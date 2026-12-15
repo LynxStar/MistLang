@@ -31,6 +31,13 @@ public enum UnitHoistingScenario
     CoalescedValue,
     CoalescingAssignment,
     ConditionalReceiver,
+    ConditionalAssignment,
+    ConditionalAssignmentValue,
+    ConditionalCoalescingAssignment,
+    ConditionalCoalescingAssignmentReceiver,
+    ConditionalCoalescingAssignmentValueType,
+    ConditionalCoalescingAssignmentOptionalValueType,
+    ConditionalCoalescingAssignmentStructReceiver,
     SwitchArm,
     ConditionalFactory,
     CoalescingReceiver,
@@ -156,6 +163,37 @@ internal sealed class UnitHoistingFixture
             case UnitHoistingScenario.ConditionalReceiver:
                 var maybe = Declare("maybe", Absent(log));
                 return HandBuiltModel.Block(maybe, Declare("taken", On(Ref("maybe"), "Take", F(), conditional: true)));
+            case UnitHoistingScenario.ConditionalAssignment:
+            case UnitHoistingScenario.ConditionalAssignmentValue:
+            case UnitHoistingScenario.ConditionalCoalescingAssignment:
+            case UnitHoistingScenario.ConditionalCoalescingAssignmentReceiver:
+                var localReceiver = scenario is UnitHoistingScenario.ConditionalAssignment or UnitHoistingScenario.ConditionalCoalescingAssignment;
+                var coalescingStore = scenario is UnitHoistingScenario.ConditionalCoalescingAssignment or UnitHoistingScenario.ConditionalCoalescingAssignmentReceiver;
+                var sink = Declare("sink", Absent(log));
+                var receiver = localReceiver ? (Expression)Ref("sink") : Call("Maybe");
+                var target = new MemberAccessExpression(Node(), receiver, optional.Name, optional.Type,
+                    isConditional: true, member: new FieldResult(optional, log, []))
+                { BoundReceiverType = log };
+                var assigned = new AssignmentExpression(Node(), target, Show(), coalescingStore ? Text : target.Type, coalescingStore);
+                return scenario == UnitHoistingScenario.ConditionalAssignmentValue
+                    ? HandBuiltModel.Block(Declare("stored", assigned))
+                    : HandBuiltModel.Block(sink, Run(assigned));
+            case UnitHoistingScenario.ConditionalCoalescingAssignmentValueType:
+            case UnitHoistingScenario.ConditionalCoalescingAssignmentOptionalValueType:
+                var liftedCount = Optional(Number);
+                var count = Field(log, "Count", scenario == UnitHoistingScenario.ConditionalCoalescingAssignmentValueType ? Number : liftedCount);
+                var countTarget = new MemberAccessExpression(Node(), Call("Maybe"), count.Name, liftedCount,
+                    isConditional: true, member: new FieldResult(count, log, []))
+                { BoundReceiverType = log };
+                return HandBuiltModel.Block(Run(new AssignmentExpression(Node(), countTarget, Call("Next", F(), Literal(Number, 7L)), Number, isCoalescing: true)));
+            case UnitHoistingScenario.ConditionalCoalescingAssignmentStructReceiver:
+                var location = Declare("location", Absent(spot));
+                var member = Field(spot, "Count", Optional(Number));
+                var conditionalTarget = new MemberAccessExpression(Node(), Ref("location"), member.Name, member.Type,
+                    isConditional: true, member: new FieldResult(member, spot, []))
+                { BoundReceiverType = spot };
+                return HandBuiltModel.Block(location, Run(new AssignmentExpression(Node(), conditionalTarget,
+                    Call("Next", F(), Literal(Number, 7L)), Number, isCoalescing: true)));
             case UnitHoistingScenario.SwitchArm:
             case UnitHoistingScenario.SwitchGuard:
                 var one = Declare("one", Literal(Number, 1L));

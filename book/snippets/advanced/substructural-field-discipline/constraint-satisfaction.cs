@@ -23,6 +23,30 @@ public class Connection
     }
 }
 
+public class Subscription
+{
+    private int Id;
+    private bool Dropped;
+
+    public Subscription(int id)
+    {
+        this.Id = default(int);
+        this.Dropped = default(bool);
+        this.Id = id;
+        this.Dropped = false;
+    }
+
+    public void Drop()
+    {
+        if (this.Dropped)
+        {
+            return;
+        }
+        this.Dropped = true;
+        System.Console.WriteLine(System.FormattableString.Invariant($"Subscription({this.Id}).Drop()"));
+    }
+}
+
 public class AffineHolder<T>
 {
     [System.Diagnostics.CodeAnalysis.AllowNull]
@@ -30,7 +54,7 @@ public class AffineHolder<T>
 
     public AffineHolder(T value)
     {
-        this.Value = value;
+        MistǀReceiver<T>.Rebind(ref this.Value, value);
     }
 
     public void Drop()
@@ -41,7 +65,7 @@ public class AffineHolder<T>
         }
         finally
         {
-            ((dynamic)this.Value!).Drop();
+            MistOwnership.Released(this.Value);
         }
     }
 }
@@ -55,7 +79,7 @@ public class RelevantHolder<T>
     public RelevantHolder(T value)
     {
         this.Dropped = default(bool);
-        this.Value = value;
+        MistǀReceiver<T>.Rebind(ref this.Value, value);
         this.Dropped = false;
     }
 
@@ -72,7 +96,7 @@ public class RelevantHolder<T>
         }
         finally
         {
-            ((dynamic)this.Value!).Drop();
+            MistOwnership.Released(this.Value);
         }
     }
 }
@@ -82,22 +106,22 @@ public class Program
     public static void Main()
     {
         {
-            var __e1309 = new Snippets.AffineHolder<Snippets.Connection>(new Snippets.Connection(1));
-            MistContext.Push<Snippets.AffineHolder<Snippets.Connection>>(__e1309);
+            var __e1 = new AffineHolder<Connection>(new Connection(1));
+            MistContext.Push<AffineHolder<Connection>>(__e1);
             try
             {
                 System.Console.WriteLine("Linear type in affine box");
             }
             finally
             {
-                MistContext.Pop<Snippets.AffineHolder<Snippets.Connection>>();
-                __e1309.Drop();
+                MistContext.Pop<AffineHolder<Connection>>();
+                __e1.Drop();
             }
         }
-        Snippets.RelevantHolder<Snippets.Connection> r = new Snippets.RelevantHolder<Snippets.Connection>(new Snippets.Connection(2));
+        RelevantHolder<Subscription> r = new RelevantHolder<Subscription>(new Subscription(2));
         try
         {
-            System.Console.WriteLine("Linear type in relevant box");
+            System.Console.WriteLine("Relevant type in relevant box");
         }
         finally
         {

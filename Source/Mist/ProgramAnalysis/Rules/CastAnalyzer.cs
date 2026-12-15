@@ -49,8 +49,9 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
     internal static bool Tests(AnalysisContext context, CastExpression cast)
     {
         return cast.ParameterType is null
-            && ConversionClassifier.Classify(cast.Operand.Type, cast.TargetType, context.Model.TypeInterner)
-                is not (ConversionKind.Identity or ConversionKind.Implicit);
+            && ConversionClassifier.ClassifyBuiltInCast(cast.Operand.Type, cast.TargetType, context.Model.TypeInterner)
+                is not (ConversionKind.Identity or ConversionKind.Implicit)
+            && !Assignability.FitsTuple(cast.Operand, cast.TargetType, context.Model.TypeInterner);
     }
 
     internal static bool HidesPurity(IMistType from, IMistType to)
@@ -154,8 +155,9 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
                 : null;
         }
 
-        if(ConversionClassifier.Classify(cast.Operand.Type, cast.TargetType, interner) != ConversionKind.None
-            || ConstantConversion.Fits(cast.Operand, cast.TargetType))
+        if(ConversionClassifier.ClassifyBuiltInCast(cast.Operand.Type, cast.TargetType, interner) != ConversionKind.None
+            || ConstantConversion.Fits(cast.Operand, cast.TargetType)
+            || Assignability.FitsTuple(cast.Operand, cast.TargetType, interner))
         {
             return null;
         }

@@ -72,7 +72,7 @@ internal sealed class DeclarationFragments
         {
             DeclarationNode = HandBuiltModel.Node(20),
             DeclaringType = owner,
-            Scope = new Scope(owner.Scope),
+            Scope = new MethodScope(owner.Scope),
         };
         owner.MethodsList.Add(method);
         return method;

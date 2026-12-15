@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -28,16 +29,16 @@ internal static class IteratorBoilerplateEmitter
 
         foreach(var (reached, definition, _) in AbstractInheritance.Reached(SlotLift.Reached(type), interner: null))
         {
-            var element = reached is ConstructedType { TypeArguments.Count: > 0 } constructed
-                ? TypeNameEmitter.Emit(constructed.TypeArguments[0])
-                : "object";
-
             if(Is(definition, WellKnownTypes.IEnumerator) && emitted.Add("enumerator"))
             {
                 EmitEnumerator(type, declared, writer, ref anyEmitted);
             }
             else if(Is(definition, WellKnownTypes.IEnumerable) && emitted.Add("enumerable"))
             {
+                var element = reached is ConstructedType { TypeArguments.Count: > 0 } constructed
+                    ? TypeNameEmitter.Emit(constructed.TypeArguments[0])
+                    : "object";
+
                 EmitEnumerable(element, writer, ref anyEmitted);
             }
         }
@@ -47,12 +48,12 @@ internal static class IteratorBoilerplateEmitter
         ConcreteType type, IReadOnlyList<Method> declared, CSharpWriter writer, ref bool anyEmitted)
     {
         TypeEmitter.SeparateMember(writer, ref anyEmitted);
-        writer.WriteLine("object System.Collections.IEnumerator.Current => Current;");
+        writer.WriteLine($"object {TypeNames.Of("System.Collections.IEnumerator")}.Current => Current;");
 
         if(!Answered(type, declared, "Reset"))
         {
             TypeEmitter.SeparateMember(writer, ref anyEmitted);
-            writer.WriteLine("public void Reset() { throw new System.NotSupportedException(); }");
+            writer.WriteLine($"public void Reset() {{ throw new {TypeNames.Of("System.NotSupportedException")}(); }}");
         }
 
         if(!Answered(type, declared, "Dispose"))
@@ -108,12 +109,12 @@ internal static class IteratorBoilerplateEmitter
     {
         TypeEmitter.SeparateMember(writer, ref anyEmitted);
         writer.WriteLine(
-            $"System.Collections.Generic.IEnumerator<{element}>"
-            + $" System.Collections.Generic.IEnumerable<{element}>.GetEnumerator() => GetEnumerator();");
+            $"{TypeNames.Of("System.Collections.Generic.IEnumerator")}<{element}>"
+            + $" {TypeNames.Of("System.Collections.Generic.IEnumerable")}<{element}>.GetEnumerator() => GetEnumerator();");
 
         TypeEmitter.SeparateMember(writer, ref anyEmitted);
         writer.WriteLine(
-            "System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()"
+            $"{TypeNames.Of("System.Collections.IEnumerator")} {TypeNames.Of("System.Collections.IEnumerable")}.GetEnumerator()"
             + " => GetEnumerator();");
     }
 

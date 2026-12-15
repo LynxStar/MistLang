@@ -1,10 +1,12 @@
 using Mist.Common.Diagnostics;
+using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
@@ -20,11 +22,11 @@ internal static class ArgumentBinder
     /// <summary>
     /// Which arguments were WRITTEN <c>ref</c>, positionally. Kept apart from the bound expressions
     /// because it is not a property of an expression -- the same expression is a different argument
-    /// depending on the keyword in front of it -- and because only overload SELECTION needs it.
-    /// Emission reads the keyword back off the parameter that was chosen, so nothing downstream of
-    /// the choice has to carry this.
+    /// depending on the keyword in front of it. Overload selection reads it, and the call records it
+    /// for the rules that judge what was written; emission reads the keyword back off the parameter
+    /// that was chosen.
     /// </summary>
-    internal static IReadOnlyList<bool> RefFlags(ArgumentListNode? argumentList)
+    private static IReadOnlyList<bool> RefFlags(ArgumentListNode? argumentList)
     {
         if(argumentList is null)
         {
@@ -50,7 +52,7 @@ internal static class ArgumentBinder
     internal static IReadOnlyList<Expression> Bind(
         ArgumentListNode? argumentList, BindingContext ctx, BuilderContext context)
     {
-        return BindTargeted(argumentList, targets: null, ctx, context);
+        return BindTargeted(argumentList, targets: null, ctx, context).Arguments;
     }
 
     /// <summary>
@@ -58,7 +60,7 @@ internal static class ArgumentBinder
     /// than declared parameters: invoking a function-typed value has a signature but no
     /// <see cref="Parameter"/> objects to read one off.
     /// </summary>
-    internal static IReadOnlyList<Expression> BindTargeted(
+    internal static (IReadOnlyList<Expression> Arguments, IReadOnlyList<bool> WrittenRef) BindTargeted(
         ArgumentListNode? argumentList,
         IReadOnlyList<IMistType>? targets,
         BindingContext ctx,
@@ -67,44 +69,108 @@ internal static class ArgumentBinder
         bool defersLambdas = false,
         bool defersContextual = false,
         PackSlot? absorbing = null,
-        IReadOnlyList<bool>? targetFailures = null)
+        IReadOnlyList<bool>? targetFailures = null,
+        IReadOnlyList<TypeParameter>? inferredParameters = null)
     {
         if(argumentList is null)
         {
-            return [];
+            return ([], []);
         }
 
         var expressions = argumentList.GetAllExpressions();
+        var written = RefFlags(argumentList);
         var bound = new List<Expression>(expressions.Length);
+        var boundRefs = new List<bool>(expressions.Length);
 
         for(var i = 0; i < expressions.Length; i++)
         {
             if(defersLambdas && expressions[i] is LambdaFormExpressionNode { Lambda: { } lambda })
             {
                 bound.Add(new UnboundLambdaExpression(lambda));
+                boundRefs.Add(written[i]);
                 continue;
             }
 
-            if(defersContextual && !(targetFailures is not null && i < targetFailures.Count && targetFailures[i]) && NeedsTarget(expressions[i]))
+            var targetFailed = targetFailures is not null && i < targetFailures.Count && targetFailures[i];
+            if(defersContextual && !targetFailed && NeedsTarget(expressions[i]))
             {
                 bound.Add(new UnboundContextualExpression(expressions[i]));
+                boundRefs.Add(written[i]);
                 continue;
             }
 
             var target = targets is not null && i < targets.Count ? targets[i] : null;
+            // A switch must contribute the type of its arms before inference can close the slot.
+            var expressionTarget = target is not null
+                && inferredParameters is { Count: > 0 }
+                && ValueOf(expressions[i], readCoalescingLeft: true) is { Suffix: [.., SwitchExpressionSuffixPostfixSuffixNode] }
+                && TypeParameterOccurrences.In(target).Overlaps(inferredParameters)
+                    ? null
+                    : target;
 
             // Pushed even when null, so that an enclosing target type stops here rather than
             // reaching an argument it has nothing to say about.
-            using(ctx.PushTargetType(target, targetFailures is not null && i < targetFailures.Count && targetFailures[i]))
+            using(ctx.PushTargetType(expressionTarget, targetFailed))
             using(ctx.PushMethodGroupSettlement(settlesMethodGroups ? ValueOf(expressions[i]) : null))
             {
+                var argument = defersContextual && !targetFailed && !written[i]
+                    ? BindTupleArgument(expressions[i], ctx, context)
+                    : ExpressionBinder.BindExpression(expressions[i], ctx, context);
                 Add(
-                    ExpressionBinder.BindExpression(expressions[i], ctx, context), target,
+                    written[i] ? Lent(argument, ctx) : argument, target,
                     absorbing is { } slot && slot.Index == i ? slot : null, bound, context);
+                boundRefs.AddRange(Enumerable.Repeat(written[i], bound.Count - boundRefs.Count));
+
+                if(argument is ErrorExpression { Node.Origin: ParsedOrigin { SplitTypeArgumentListEnd: int end } })
+                {
+                    // Keep argument indices for overload resolution while the rejected type list covers these fragments.
+                    while(i + 1 < expressions.Length && expressions[i + 1].Span.Start < end)
+                    {
+                        i++;
+                        bound.Add(new ErrorExpression(expressions[i]));
+                        boundRefs.Add(written[i]);
+                    }
+                }
             }
         }
 
-        return bound;
+        return (bound, boundRefs);
+    }
+
+    /// <summary>
+    /// A local passed by <c>ref</c> is lent as the slot it was declared as, whatever a <c>??=</c> narrowed its reads to, and
+    /// the callee may leave any value of that type in it (ownership-v3 Requirement 7.3), so the narrowing ends here, for
+    /// every name of that storage.
+    /// </summary>
+    private static Expression Lent(Expression argument, BindingContext ctx)
+    {
+        switch(argument)
+        {
+            case LocalReferenceExpression { Local: var local } reference:
+                BodyScope.Forget(ctx.Scope, local);
+                return reference.IsNarrowed ? new LocalReferenceExpression(reference.Node, local) : argument;
+
+            case MemberAccessExpression when StorageRoot(argument) is ({ } holder, _):
+                BodyScope.ForgetInside(ctx.Scope, holder);
+                return argument;
+
+            default:
+                return argument;
+        }
+    }
+
+    internal static (LocalVariable? Root, bool Whole) StorageRoot(Expression location)
+    {
+        var whole = true;
+        var current = location;
+
+        while(current is MemberAccessExpression { Member: FieldResult, Receiver: var receiver })
+        {
+            whole = false;
+            current = receiver;
+        }
+
+        return current is LocalReferenceExpression { Local: var root } ? (root, whole) : (null, whole);
     }
 
     /// <summary>
@@ -116,7 +182,7 @@ internal static class ArgumentBinder
     /// </summary>
     internal readonly record struct PackSlot(int Index, TypeParameter? Own, bool Inferring);
 
-    private static PostfixNode? ValueOf(SyntaxNode argument)
+    private static PostfixNode? ValueOf(SyntaxNode argument, bool readCoalescingLeft = false)
     {
         PostfixNode? value = null;
         var node = argument;
@@ -125,6 +191,12 @@ internal static class ArgumentBinder
         {
             value = node as PostfixNode ?? value;
 
+            if(readCoalescingLeft && node is VoidCoalescingNode coalescing)
+            {
+                node = coalescing.Left;
+                continue;
+            }
+
             var children = node.Children().Where(child => child is not null).Take(2).ToList();
             node = children.Count == 1 ? children[0] : null;
         }
@@ -132,22 +204,107 @@ internal static class ArgumentBinder
         return value;
     }
 
-    private static bool NeedsTarget(ExpressionNode expression)
+    internal static Expression BindIndex(ExpressionNode expression, BindingContext ctx, BuilderContext context)
     {
-        SyntaxNode? node = expression;
-        while(node is not null and not PostfixNode)
+        if(PrimaryOf(Unparenthesized(expression)) is not TupleLiteralExpressionPrimaryNode tuple)
         {
-            var children = node.Children().Where(child => child is not null).Take(2).ToList();
-            node = children.Count == 1 ? children[0] : null;
+            return ExpressionBinder.BindExpression(expression, ctx, context);
         }
 
-        return node is PostfixNode { Suffix.Length: 0 } value && value.Target switch
+        using(ctx.PushTargetType(null))
+        {
+            return BindUnsettledTuple(tuple, ctx, context);
+        }
+    }
+
+    internal static Expression BindUnsettledTuple(
+        TupleLiteralExpressionPrimaryNode tuple, BindingContext ctx, BuilderContext context, bool deferOtherContexts = true)
+    {
+        return LiteralBinder.BindTupleLiteral(tuple, ctx, context, element => BindTupleElement(element, ctx, context, deferOtherContexts));
+    }
+
+    internal static TupleArgumentConversion.Trials TupleTrials(BindingContext ctx, BuilderContext context)
+    {
+        return new(new LambdaTrials(ctx, context), new ContextualExpressionTrials(ctx, context), context.Resolver.ConstructTask);
+    }
+
+    internal static TupleLiteralExpressionPrimaryNode? TupleOperand(UnaryNode operand)
+    {
+        return operand is PostfixExpressionUnaryNode { Primary: { Suffix.IsDefaultOrEmpty: true } postfix }
+            ? postfix.Target switch
+            {
+                TupleLiteralExpressionPrimaryNode tuple => tuple,
+                ParenthesizedExpressionPrimaryNode parenthesized =>
+                    PrimaryOf(Unparenthesized(parenthesized.Inner)) as TupleLiteralExpressionPrimaryNode,
+                _ => null,
+            }
+            : null;
+    }
+
+    private static Expression BindTupleArgument(
+        ExpressionNode expression, BindingContext ctx, BuilderContext context, bool deferOtherContexts = true)
+    {
+        return PrimaryOf(Unparenthesized(expression)) is TupleLiteralExpressionPrimaryNode tuple
+            ? BindUnsettledTuple(tuple, ctx, context, deferOtherContexts)
+            : ExpressionBinder.BindExpression(expression, ctx, context);
+    }
+
+    internal static Expression BindTupleElement(
+        ExpressionNode element, BindingContext ctx, BuilderContext context, bool deferOtherContexts = true)
+    {
+        var inner = Unparenthesized(element);
+        if(inner is LambdaFormExpressionNode { Lambda: { } lambda })
+        {
+            var natural = LambdaTrials.NaturalType(lambda, ctx, context);
+            if(deferOtherContexts || natural is not null)
+            {
+                return new UnboundLambdaExpression(lambda, natural);
+            }
+        }
+
+        if(deferOtherContexts && NeedsTarget(inner))
+        {
+            return new UnboundContextualExpression(inner);
+        }
+
+        if(!deferOtherContexts)
+        {
+            return BindTupleArgument(element, ctx, context, deferOtherContexts: false);
+        }
+
+        using(ctx.PushMethodGroupSettlement(ValueOf(inner)))
+        {
+            return BindTupleArgument(element, ctx, context);
+        }
+    }
+
+    private static ExpressionNode Unparenthesized(ExpressionNode expression)
+    {
+        while(PrimaryOf(expression) is ParenthesizedExpressionPrimaryNode parenthesized)
+        {
+            expression = parenthesized.Inner;
+        }
+
+        return expression;
+    }
+
+    private static bool NeedsTarget(ExpressionNode expression)
+    {
+        return PrimaryOf(expression) switch
         {
             TargetTypedNewExpressionPrimaryNode or TargetTypedNewExpressionNoArgsPrimaryNode or DefaultLiteralExpressionPrimaryNode => true,
             ArrayLiteralExpressionPrimaryNode { Elements: null } => true,
             ParenthesizedExpressionPrimaryNode parenthesized => NeedsTarget(parenthesized.Inner),
             _ => false,
         };
+    }
+
+    private static PrimaryNode? PrimaryOf(ExpressionNode expression)
+    {
+        return expression.AsAssignmentOrNull() is { Group0: null } bare
+            && AssignmentTargets.BarePostfix(bare.Target) is { Suffix.IsDefaultOrEmpty: true } value
+                ? value.Target
+                : null;
     }
 
     /// <summary>
@@ -263,25 +420,26 @@ internal static class ArgumentBinder
     /// homogeneous params slot targets what it collects with its ELEMENT type: every argument once the
     /// count says the call is in expanded form, and a lambda always, since a lambda is never the array.
     /// </summary>
-    internal static IReadOnlyList<Expression> Bind<T>(
+    internal static (IReadOnlyList<Expression> Arguments, IReadOnlyList<bool> WrittenRef) Bind<T>(
         ArgumentListNode? argumentList,
         IReadOnlyList<T> candidates,
         BindingContext ctx,
         BuilderContext context,
         ConstructedType? receiverConstructed = null,
         IReadOnlyDictionary<Method, IReadOnlyList<ConstructedType>>? paths = null,
-        IReadOnlyList<IMistType>? typeArguments = null)
+        IReadOnlyList<IMistType>? typeArguments = null,
+        Func<IOverload, IReadOnlyList<IMistType>?>? statedFor = null)
         where T : Method
     {
         var count = argumentList?.GetAllExpressions().Length ?? 0;
         var interner = context.ProgramModel.TypeInterner;
-        var sole = SoleByArity(candidates, count, typeArguments);
+        var sole = SoleByArity(candidates, count, typeArguments, statedFor);
         var substitution = TypeSubstitution.ForPath(
             receiverConstructed, sole is not null && paths is { } reached ? reached.GetValueOrDefault(sole) : null, interner);
 
-        if(sole is not null && typeArguments is not null)
+        if(sole is not null && (statedFor?.Invoke(sole) ?? typeArguments) is { } stated)
         {
-            substitution = substitution.Extend(TypeSubstitution.ForMethod(sole, typeArguments));
+            substitution = substitution.Extend(TypeSubstitution.ForMethod(sole, stated));
         }
 
         var targets = sole is null ? null : Targets(sole.ParametersList, argumentList, substitution, interner);
@@ -298,7 +456,8 @@ internal static class ArgumentBinder
             defersLambdas: settled && candidates.Count > 0,
             defersContextual: candidates.Count > 0 && (sole is null || (typeArguments is null && sole.TypeParametersList.Count > 0)),
             absorbing: sole is null ? null : Absorbing(sole, inferring: typeArguments is null),
-            targetFailures: targetFailures);
+            targetFailures: targetFailures,
+            inferredParameters: typeArguments is null ? sole?.TypeParametersList : null);
     }
 
     private static PackSlot? Absorbing(Method sole, bool inferring)
@@ -326,26 +485,50 @@ internal static class ArgumentBinder
         var effective = parameters is null ? null : ValuePack.Expand(parameters, substitution, interner);
         var contextuallyBound = arguments.Select((argument, i) =>
         {
-            if(argument is not UnboundLambdaExpression and not UnboundContextualExpression)
+            if(argument is MethodGroupExpression || (argument is not (TupleLiteralExpression or SwitchExpression) && !TupleArgumentConversion.IsDeferred(argument)))
             {
                 return argument;
             }
 
             if(effective is null || effective.Count == 0)
             {
-                return new ErrorExpression(argument.Node);
+                return argument is UnboundLambdaExpression or UnboundContextualExpression ? new ErrorExpression(argument.Node) : argument;
             }
 
-            var parameter = effective[ValuePack.SlotOf(effective, arguments.Count, i)];
+            var slot = ValuePack.SlotOf(effective, arguments.Count, i);
+            var parameter = effective[slot];
             var target = ValuePack.ElementOf(parameter) is { } element
-                && (arguments.Count != effective.Count || argument is UnboundLambdaExpression)
+                && (arguments.Count != effective.Count || argument is UnboundLambdaExpression or TupleLiteralExpression)
                     ? element
                     : parameter.Type;
             target = substitution.Apply(target, interner);
 
-            return argument is UnboundLambdaExpression lambda
-                ? LambdaTrials.BindAgainst(lambda, target, ctx, context)
-                : ContextualExpressionTrials.BindAgainst((UnboundContextualExpression)argument, target, ctx, context, parameter.IsFailed);
+            if(argument is TupleLiteralExpression tuple)
+            {
+                var settled = TupleArgumentConversion.IsDeferred(tuple)
+                    ? LiteralBinder.SettleTupleValue(tuple, target, ctx, context) : tuple;
+                return parameter.Modifier.IsRef ? settled : TupleLiteralSlots.Entering(settled, target, interner, substitution);
+            }
+
+            if(argument is SwitchExpression)
+            {
+                return parameter.Modifier.IsRef ? argument : TupleLiteralSlots.Entering(argument, target, interner, substitution);
+            }
+
+            if(argument is not UnboundLambdaExpression lambda)
+            {
+                return ContextualExpressionTrials.BindAgainst((UnboundContextualExpression)argument, target, ctx, context, parameter.IsFailed);
+            }
+
+            var bound = LambdaTrials.BindAgainst(lambda, target, ctx, context);
+
+            if(bound is LambdaExpression { IsAsync: true } built && parameters!.Count == effective.Count
+                && ContextualLambdaTarget.Of(parameters[slot].Type, interner)?.ReturnType is TypeParameter)
+            {
+                built.ResultInferred = true;
+            }
+
+            return bound;
         }).ToList();
 
         return MethodGroupConversion.Settle(contextuallyBound, effective, substitution, context, ctx.Scope);
@@ -361,7 +544,8 @@ internal static class ArgumentBinder
     /// sole GENERIC candidate leaves untyped too, its parameter types waiting on the type arguments.
     /// </summary>
     private static T? SoleByArity<T>(
-        IReadOnlyList<T> candidates, int argumentCount, IReadOnlyList<IMistType>? typeArguments)
+        IReadOnlyList<T> candidates, int argumentCount, IReadOnlyList<IMistType>? typeArguments,
+        Func<IOverload, IReadOnlyList<IMistType>?>? statedFor)
         where T : Method
     {
         T? sole = null;
@@ -369,7 +553,7 @@ internal static class ArgumentBinder
         foreach(var candidate in candidates)
         {
             if(!Fills(candidate.ParametersList, argumentCount)
-                || (typeArguments is not null && candidate.TypeParametersList.Count != typeArguments.Count))
+                || ((statedFor?.Invoke(candidate) ?? typeArguments) is { } stated && candidate.TypeParametersList.Count != stated.Count))
             {
                 continue;
             }
@@ -412,7 +596,8 @@ internal static class ArgumentBinder
         {
             var parameter = effective[ValuePack.SlotOf(effective, expressions.Length, i)];
             var target = ValuePack.ElementOf(parameter) is { } element
-                && (expressions.Length != effective.Count || expressions[i] is LambdaFormExpressionNode)
+                && (expressions.Length != effective.Count || expressions[i] is LambdaFormExpressionNode
+                    || PrimaryOf(Unparenthesized(expressions[i])) is TupleLiteralExpressionPrimaryNode)
                     ? element
                     : parameter.Type;
 

@@ -1,15 +1,12 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Facts;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -66,48 +63,13 @@ internal sealed partial class RefinementAnalyzer
             var result = (BinaryExpression)CompoundAssignments.LongForm(compound).Value;
             var old = state.CompoundInputs.GetValueOrDefault(compound) ?? factReading.Read(ref state, compound.Target);
             var term = FactReading.Operation(ref state, result, old, factReading.Evaluated(ref state, compound.Value));
-            state = state with { Results = state.Results.SetItem(result, term) };
+            state = state with { Results = state.Results.SetItem(result, term).SetItem(compound.Target, old) };
             return result;
-        }
-
-        private FactState Prepare(FactState state, FlowGraph graph, IReadOnlyList<Parameter> parameters)
-        {
-            var steps = graph.Blocks.SelectMany(block => block.Steps).ToList();
-            var declared = steps.Select(step => step.Node is LocalDeclarationStatement declaration ? declaration.Local : step.Variable).OfType<LocalVariable>().ToHashSet();
-            var reads = steps.Select(step => step.Node).OfType<LocalReferenceExpression>().Where(read => !declared.Contains(read.Local));
-            foreach(var read in reads)
-            {
-                _ = factReading.Read(ref state, read);
-            }
-
-            foreach(var parameter in parameters.Where(parameter => (Requirement.OfType(parameter.Type) ?? Requirement.OfReal(parameter.Type)) is { Bounds.Length: > 0 }))
-            {
-                _ = factReading.Symbol(ref state, new SymbolicBound(parameter.Name, ComparisonKind.Equal) { Named = parameter });
-            }
-
-            foreach(var test in graph.Blocks.SelectMany(block => block.Steps).Select(step => step.Node).OfType<IsPatternExpression>())
-            {
-                bind(test.Pattern, test.Scrutinee);
-            }
-
-            return state;
-
-            void bind(Pattern pattern, Expression scrutinee)
-            {
-                if(pattern.Binding is { } binding)
-                {
-                    state = state with { PatternSources = state.PatternSources.SetItem(binding, scrutinee) };
-                }
-
-                if(pattern is TypeTestPattern { Refinement: { } refinement })
-                {
-                    bind(refinement, scrutinee);
-                }
-            }
         }
 
         private Proof? Proves(FactState state, Expression expression, Requirement required, Reading reading, Expression? measured, IMistType? target = null)
         {
+            required = reading.Owed(required);
             if(RealRequirement.KindOf(expression.Type) is { } real)
             {
                 return ProvesReal(state, expression, required, real, target is null ? required.Values.IsEverything ? RealSet.Everything(real) : null : RealRequirement.Literal(target),
@@ -188,6 +150,11 @@ internal sealed partial class RefinementAnalyzer
 
             if(bound is { Name: "Length", Member: null } && measured is not null && IntegralTypes.Range(expression.Type) is not null)
             {
+                if(SlotReads.LengthOf(measured) is { } sized)
+                {
+                    return factReading.Read(ref state, sized);
+                }
+
                 var source = factReading.Read(ref state, measured);
                 if(source.Variables is [var receiver])
                 {
@@ -205,6 +172,12 @@ internal sealed partial class RefinementAnalyzer
 
                     return new Term(length);
                 }
+            }
+
+            if(bound is { Named: TypeParameter { IsDependent: true } sibling, Member: null } && reading.Slot(sibling) is { } filled
+                && Sibling(ref state, sibling, filled) is { } slotValue)
+            {
+                return slotValue;
             }
 
             if(bound.Member is not null && reading.Member(bound, expression.Node) is { } member)
@@ -277,13 +250,47 @@ internal sealed partial class RefinementAnalyzer
                 value => details.GetValueOrDefault(value)?.Matches ?? [], matchLimit) ? new Proven() : null;
         }
 
+        private Proof? ProveRefinement(FactState state, Expression expression, IMistType target, Reading reading, Expression? measured)
+        {
+            if(ProvesStampedRefinement(state, expression, target))
+            {
+                return new Proven();
+            }
+
+            var contract = RealRequirement.KindOf(expression.Type) is null ? Requirement.OfType(target) : Requirement.OfReal(target);
+            return contract is not null ? Proves(state, expression, contract, reading, measured, target) : ProvesMatch(state, expression, target);
+        }
+
+        private bool ProvesStampedRefinement(FactState state, Expression expression, IMistType target)
+        {
+            if(Requirement.Unrefined(target) is not StructType structure || !ReferenceEquals(structure, Requirement.Unrefined(expression.Type)))
+            {
+                return false;
+            }
+
+            var term = factReading.Read(ref state, expression);
+            return SlotReads.ProvesStamped(state, term, target);
+        }
+
         // A member bound through a local rebases only through the callee's extension receiver or parameter;
         // a captured receiver is a different instance. Sibling bounds read the corresponding call argument.
-        private sealed class Reading(LocalVariable? receiver, Func<Parameter, Admitted?>? sibling, Func<Parameter, Expression?>? argument = null, Expression? instance = null, bool currentInstance = true)
+        private sealed class Reading(
+            LocalVariable? receiver, Func<Parameter, Admitted?>? sibling, Func<Parameter, Expression?>? argument = null, Expression? instance = null, bool currentInstance = true,
+            IReadOnlyDictionary<TypeParameter, IMistType>? slots = null, Func<SymbolicBound, bool>? later = null)
         {
+            public Requirement Owed(Requirement required)
+            {
+                return later is null || !required.Bounds.Any(later) ? required : new Requirement(required.Values, [.. required.Bounds.Where(bound => !later(bound))]);
+            }
+
             public Expression? Argument(Parameter parameter)
             {
                 return argument?.Invoke(parameter);
+            }
+
+            public IMistType? Slot(TypeParameter parameter)
+            {
+                return slots is not null && slots.TryGetValue(parameter, out var filled) ? filled : null;
             }
 
             public static readonly Reading None = new(null, null);
@@ -291,6 +298,11 @@ internal sealed partial class RefinementAnalyzer
             public static Reading ForReceiver(Expression instance)
             {
                 return new Reading(null, null, instance: instance);
+            }
+
+            public static Reading ForClosing(IReadOnlyDictionary<TypeParameter, IMistType>? closing, Func<SymbolicBound, bool>? later = null)
+            {
+                return closing is null ? None : new Reading(null, null, slots: closing, later: later);
             }
 
             public Expression? Member(SymbolicBound bound, Storm.Runtime.SyntaxNode node)

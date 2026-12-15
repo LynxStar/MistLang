@@ -14,8 +14,9 @@ internal static class AsyncSlotBridgeEmitter
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
         var bridged = type.ConformancesList.SelectMany(conformance => conformance.Mappings.OfType<MethodMapping>())
-            .Select(mapping => MethodEmitter.EmitSignature(mapping.Target, diagnostics,
-                $"{TypeNameEmitter.Emit(mapping.Declarer)}.{IdentifierSpelling.Of(mapping.Target.Name)}"))
+            .Select(mapping => MethodEmitter.Forwarder(mapping,
+                $"{TypeNameEmitter.Emit(mapping.Declarer)}.{OverloadNames.Spelled(mapping.Target)}", diagnostics))
+            .Select(form => form.Signature)
             .ToHashSet(StringComparer.Ordinal);
 
         foreach(var (reached, definition, substitution) in AbstractInheritance.Reached(SlotLift.Reached(type), interner: null))
@@ -24,9 +25,7 @@ internal static class AsyncSlotBridgeEmitter
 
             foreach(var slot in definition.MethodsList)
             {
-                if(slot.Modifiers.IsStatic || slot.Modifiers.IsAsync
-                    || SlotLift.Erased(slot.ReturnType) is not null
-                    || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null)
+                if(slot.Modifiers.IsStatic)
                 {
                     continue;
                 }
@@ -34,28 +33,14 @@ internal static class AsyncSlotBridgeEmitter
                 var source = fillers.FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
                     && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner: null))?.Method;
 
-                if(!AsyncPromotion.IsPromoted(source))
+                if(source is null || AsyncLentLocations.RefusesSlot(slot, source, diagnostics)
+                    || slot.Modifiers.IsAsync || !AsyncPromotion.IsPromoted(source)
+                    || SlotLift.Erased(slot.ReturnType) is not null || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null)
                 {
                     continue;
                 }
 
-                string signature;
-
-                using(TypeNameEmitter.Substituting(substitution))
-                {
-                    signature = MethodEmitter.EmitSignature(slot, diagnostics, $"{interfaceName}.{IdentifierSpelling.Of(slot.Name)}");
-                }
-
-                if(!bridged.Add(signature))
-                {
-                    continue;
-                }
-
-                var typeParameters = MethodEmitter.ForwardingTypeArguments(slot, source);
-                var arguments = MethodEmitter.ForwardingArguments(slot, source, SlotSignatures.Closing(slot, source!, substitution));
-
-                TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                writer.WriteLine($"{signature} => this.{IdentifierSpelling.Of(source!.Name)}{typeParameters}({arguments}).GetAwaiter().GetResult();");
+                SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
             }
         }
     }

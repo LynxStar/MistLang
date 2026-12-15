@@ -12,7 +12,7 @@ public interface IGreetable
     }
 }
 
-public class FriendlyDog : Snippet.IGreetable
+public class FriendlyDog : IGreetable
 {
     private string dogName;
 

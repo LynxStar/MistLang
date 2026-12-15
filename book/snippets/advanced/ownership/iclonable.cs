@@ -2,7 +2,7 @@ using Standard;
 
 namespace Snippet;
 
-public class Tag : Standard.IClonable<Snippet.Tag>
+public class Tag : IClonable<Tag>
 {
     public int Code;
 
@@ -12,9 +12,9 @@ public class Tag : Standard.IClonable<Snippet.Tag>
         this.Code = code;
     }
 
-    public Snippet.Tag Clone()
+    public Tag Clone()
     {
-        return new Snippet.Tag(this.Code);
+        return new Tag(this.Code);
     }
 
     public string Describe()
@@ -23,13 +23,40 @@ public class Tag : Standard.IClonable<Snippet.Tag>
     }
 }
 
+public class Note : IClonable<Note>
+{
+    public string Text;
+
+    public Note(string text)
+    {
+        this.Text = "";
+        this.Text = text;
+    }
+
+    public Note Clone()
+    {
+        return new Note(this.Text);
+    }
+}
+
 public class IClonableDemo
 {
-    public static void Run()
+    public static Tag Keep(Tag lent)
     {
-        Snippet.Tag shared = new Snippet.Tag(7);
-        Snippet.Tag fresh = shared.Clone();
-        System.Console.WriteLine($"source={shared.Describe()}, owned clone={fresh.Describe()}");
+        Tag fresh = lent.Clone();
+        fresh.Code = fresh.Code + 1;
+        return fresh;
+    }
+
+    public static void Main()
+    {
+        Tag original = new Tag(7);
+        Tag kept = Keep(original);
+        System.Console.WriteLine($"source={original.Describe()}, owned clone={kept.Describe()}");
+        Note note = new Note("draft");
+        Note copy = note.Clone();
+        copy.Text = "final";
+        System.Console.WriteLine($"note={note.Text}, copy={copy.Text}");
     }
 
     public IClonableDemo()

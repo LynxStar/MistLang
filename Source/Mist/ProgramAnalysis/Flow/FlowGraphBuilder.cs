@@ -1,24 +1,28 @@
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Flow;
 
 /// <summary>
 /// Branches expose bindings only on matching paths; literal conditions have only their reachable exit,
-/// so breaks from an unconditional loop count. Conditional access stays one expression because it
-/// binds nothing. A struct-field target writes storage without reading its local receiver; a class-field
-/// target dereferences and reads its receiver.
+/// so breaks from an unconditional loop count. A struct-field target writes storage without reading
+/// its local receiver; a class-field target dereferences and reads its receiver.
 /// </summary>
-internal sealed class FlowGraphBuilder
+internal sealed partial class FlowGraphBuilder
 {
     private readonly List<FlowBlock> blocks = [];
     private readonly Dictionary<object, FlowGraph> nested = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SyntaxNode, FlowSite> syntaxSites = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalFunctionStatement, FlowSite> localFunctionSites = new(ReferenceEqualityComparer.Instance);
     private readonly List<FlowLoop> loops = [];
+    private readonly HashSet<SwitchArm> fallibleGuards = new(ReferenceEqualityComparer.Instance);
     private readonly Stack<(FlowBlock Exit, int Depth)> breakTargets = new();
-    private readonly Stack<Statement> scopes = new();
+    private readonly Stack<FlowStep> scopes = new();
     private readonly FlowBlock exit;
 
     private readonly Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph> nestedBuilder;
@@ -47,35 +51,33 @@ internal sealed class FlowGraphBuilder
         var end = root switch
         {
             Statement statement => builder.Statement(statement, entry),
-            Expression expression => builder.Expression(expression, entry),
+            Expression expression => builder.Scoped(expression, expression, entry),
             _ => throw new InvalidOperationException($"ICE: no flow can be built over a {root.GetType().Name} root."),
         };
 
         end.Successors.Add(builder.exit);
 
-        return new FlowGraph(entry, builder.exit, builder.blocks, builder.loops, builder.nested);
+        return new FlowGraph(entry, builder.exit, builder.blocks, builder.loops, builder.nested, builder.syntaxSites, builder.localFunctionSites) { FallibleGuards = builder.fallibleGuards };
     }
 
-    private FlowBlock Statement(Statement statement, FlowBlock current)
+    private FlowBlock Statement(Statement statement, FlowBlock current, FlowSite? preceding = null)
     {
         switch(statement)
         {
             case Block block:
-                scopes.Push(block);
+                scopes.Push(new FlowStep(FlowStepKind.Leave, block));
 
-                foreach(var inner in block.Statements)
-                {
-                    current = Statement(inner, current);
-                }
-
-                _ = scopes.Pop();
-                current.Steps.Add(new FlowStep(FlowStepKind.Leave, block));
+                current = StatementList(block, current);
+                current.Steps.Add(scopes.Pop());
                 return current;
 
             case ExpressionStatement expressionStatement:
-                return Expression(expressionStatement.Expression, current);
+                return Scoped(expressionStatement, expressionStatement.Expression, current);
 
             case LocalDeclarationStatement declaration:
+                RecordSite(declaration.Local.DeclarationNode, current);
+                current = Captured(declaration, current);
+
                 if(declaration.Initializer is { } initializer)
                 {
                     current = Expression(initializer, current);
@@ -85,6 +87,12 @@ internal sealed class FlowGraphBuilder
                 return current;
 
             case TupleDeconstructionStatement deconstruction:
+                foreach(var target in deconstruction.Targets)
+                {
+                    RecordSite(target.DeclarationNode, current);
+                }
+
+                current = Captured(deconstruction, current);
                 current = Expression(deconstruction.Initializer, current);
 
                 foreach(var target in deconstruction.Targets)
@@ -113,8 +121,11 @@ internal sealed class FlowGraphBuilder
 
             case IfStatement ifStatement:
                 {
-                    var (then, otherwise) = Condition(ifStatement.Condition, current);
+                    scopes.Push(End(ifStatement));
+                    var (then, otherwise) = Tested(ifStatement.Condition, current);
+                    otherwise.Steps.Add(End(ifStatement));
                     then = Statement(ifStatement.ThenBranch, then);
+                    then.Steps.Add(scopes.Pop());
 
                     if(ifStatement.ElseBranch is { } elseBranch)
                     {
@@ -125,7 +136,7 @@ internal sealed class FlowGraphBuilder
                 }
 
             case WhileStatement whileStatement:
-                return Loop(current, header => Condition(whileStatement.Condition, header), whileStatement.Body, iterator: null);
+                return Loop(current, whileStatement, header => Tested(whileStatement.Condition, header), whileStatement.Body, iterator: null);
 
             case ForStatement forStatement:
                 {
@@ -133,7 +144,7 @@ internal sealed class FlowGraphBuilder
 
                     if(scoped)
                     {
-                        scopes.Push(forStatement);
+                        scopes.Push(new FlowStep(FlowStepKind.Leave, forStatement));
                     }
 
                     if(forStatement.Initializer is { } forInitializer)
@@ -143,24 +154,28 @@ internal sealed class FlowGraphBuilder
 
                     var after = Loop(
                         current,
-                        header => forStatement.Condition is { } condition ? Condition(condition, header) : (header, NewBlock()),
+                        forStatement,
+                        header => forStatement.Condition is { } condition ? Tested(condition, header) : (header, NewBlock()),
                         forStatement.Body,
                         forStatement.Iterator);
 
                     if(scoped)
                     {
-                        _ = scopes.Pop();
-                        after.Steps.Add(new FlowStep(FlowStepKind.Leave, forStatement));
+                        after.Steps.Add(scopes.Pop());
                     }
 
                     return after;
                 }
 
             case ForEachStatement forEach:
+                RecordSite(forEach.Variable.DeclarationNode, current);
+                current = Captured(forEach, current);
                 current = Expression(forEach.Collection, current);
+                current.Steps.Add(Run(forEach));
 
                 return Loop(
                     current,
+                    forEach,
                     header =>
                     {
                         var body = Successor(header);
@@ -171,7 +186,10 @@ internal sealed class FlowGraphBuilder
                     iterator: null);
 
             case WithBlockStatement withBlock:
+                RecordSite(withBlock.DeclarationNode, current);
+                current = Captured(withBlock, current);
                 current = Expression(withBlock.Value, current);
+                current.Steps.Add(Run(withBlock));
 
                 if(withBlock.Binding is { } binding)
                 {
@@ -181,6 +199,7 @@ internal sealed class FlowGraphBuilder
                 return Statement(withBlock.Body, current);
 
             case LocalFunctionStatement function:
+                RecordLocalFunction(function, current, preceding);
                 nested[function] = nestedBuilder(function.Body, function, function.Parameters);
                 current.Steps.Add(Evaluate(function));
                 return current;
@@ -196,29 +215,70 @@ internal sealed class FlowGraphBuilder
 
     private FlowBlock Loop(
         FlowBlock current,
+        Statement loop,
         Func<FlowBlock, (FlowBlock Body, FlowBlock Exit)> head,
         Block body,
         Expression? iterator)
     {
         var header = Successor(current);
-        var (bodyEntry, loopExit) = head(header);
+        var depth = scopes.Count;
+        scopes.Push(End(loop));
+        var (bodyEntry, conditionExit) = head(header);
+        conditionExit.Steps.Add(End(loop));
+        var after = Successor(conditionExit);
 
-        breakTargets.Push((loopExit, scopes.Count));
+        breakTargets.Push((after, depth));
         var bodyEnd = Statement(body, bodyEntry);
         _ = breakTargets.Pop();
 
         if(iterator is { } step)
         {
-            bodyEnd = Expression(step, bodyEnd);
+            bodyEnd = Scoped(step, step, bodyEnd);
+        }
+
+        var round = scopes.Pop();
+
+        if(loop is not ForEachStatement)
+        {
+            bodyEnd.Steps.Add(round);
         }
 
         bodyEnd.Successors.Add(header);
         loops.Add(new FlowLoop(header, bodyEnd, body));
-        return loopExit;
+        return after;
+    }
+
+    private FlowBlock Scoped(object scope, Expression expression, FlowBlock current)
+    {
+        scopes.Push(End(scope));
+        current = Expression(expression, current);
+        current.Steps.Add(scopes.Pop());
+        return current;
+    }
+
+    private (FlowBlock WhenTrue, FlowBlock WhenFalse) Tested(Expression condition, FlowBlock current)
+    {
+        scopes.Push(End(condition));
+        var (whenTrue, whenFalse) = Condition(condition, current);
+        var ended = scopes.Pop();
+
+        // A literal's other exit is a block no path enters, so its one End follows its Evaluate where the path still is.
+        if(condition is LiteralExpression { Value: bool })
+        {
+            current.Steps.Add(ended);
+        }
+        else
+        {
+            whenTrue.Steps.Add(ended);
+            whenFalse.Steps.Add(ended);
+        }
+
+        return (whenTrue, whenFalse);
     }
 
     private (FlowBlock WhenTrue, FlowBlock WhenFalse) Condition(Expression condition, FlowBlock current)
     {
+        RecordSite(condition.Node, current);
         switch(condition)
         {
             case BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd } both:
@@ -244,6 +304,7 @@ internal sealed class FlowGraphBuilder
             case IsPatternExpression test:
                 {
                     current = Expression(test.Scrutinee, current);
+                    current.Steps.Add(Run(test));
                     var (matched, unmatched) = Pattern(test.Pattern, current);
                     return Assumed(test, Evaluated(test, matched, unmatched));
                 }
@@ -258,13 +319,6 @@ internal sealed class FlowGraphBuilder
         }
     }
 
-    private static (FlowBlock, FlowBlock) Assumed(Expression condition, (FlowBlock WhenTrue, FlowBlock WhenFalse) exits)
-    {
-        exits.WhenTrue.Steps.Add(new FlowStep(FlowStepKind.Assume, condition));
-        exits.WhenFalse.Steps.Add(new FlowStep(FlowStepKind.Assume, condition, Holds: false));
-        return exits;
-    }
-
     private static (FlowBlock, FlowBlock) Evaluated(Expression node, FlowBlock whenTrue, FlowBlock whenFalse)
     {
         whenTrue.Steps.Add(Evaluate(node));
@@ -274,6 +328,7 @@ internal sealed class FlowGraphBuilder
 
     private (FlowBlock Matched, FlowBlock Unmatched) Pattern(Pattern pattern, FlowBlock current)
     {
+        RecordSite(pattern.Node, current);
         switch(pattern)
         {
             case CatchAllPattern:
@@ -281,7 +336,7 @@ internal sealed class FlowGraphBuilder
 
             case TypeTestPattern test:
                 {
-                    var (matched, unmatched) = Split(current);
+                    var (matched, unmatched) = Split(Captured(test, current));
 
                     if(test.Refinement is { } refinement)
                     {
@@ -306,7 +361,7 @@ internal sealed class FlowGraphBuilder
                 }
 
             case ConjunctionPattern conjunction:
-                return All(conjunction.Operands, current);
+                return All(conjunction.Operands.Select(operand => ((object?)null, operand)), current);
 
             case DisjunctionPattern disjunction:
                 {
@@ -325,21 +380,25 @@ internal sealed class FlowGraphBuilder
             case PropertyPattern property:
                 {
                     var (matched, unmatched) = property.TypeTest is { } typeTest ? Pattern(typeTest, current) : Split(current);
-                    var (all, some) = All(property.Subpatterns.Select(subpattern => subpattern.Pattern), matched);
+                    var (all, some) = All(property.Subpatterns.Select(subpattern => ((object?)subpattern, subpattern.Pattern)), matched);
                     return Bound(pattern, all, Join(unmatched, some));
                 }
 
             case TuplePattern tuple:
                 {
                     var (matched, unmatched) = tuple.TestedType is null ? (current, NewBlock()) : Split(current);
-                    var (all, some) = All(tuple.Elements, matched);
+                    var (all, some) = All(tuple.Elements.Select((element, index) => ((object?)new TupleElement(tuple, index), element)), matched);
                     return Bound(pattern, all, Join(unmatched, some));
                 }
 
             case ListPattern list:
                 {
+                    current.Steps.Add(Run(list));
                     var (matched, unmatched) = Split(current);
-                    var (all, some) = All(list.Elements.Select(element => element.Subpattern).OfType<Pattern>(), matched);
+                    var (all, some) = All(
+                        list.Elements.Where(element => element.Subpattern is not null)
+                            .Select(element => (element.Subpattern is CatchAllPattern { Binding: null } ? null : (object?)element, element.Subpattern!)),
+                        matched);
                     return (all, Join(unmatched, some));
                 }
 
@@ -348,13 +407,18 @@ internal sealed class FlowGraphBuilder
         }
     }
 
-    private (FlowBlock Matched, FlowBlock Unmatched) All(IEnumerable<Pattern> patterns, FlowBlock current)
+    private (FlowBlock Matched, FlowBlock Unmatched) All(IEnumerable<(object? Read, Pattern Pattern)> parts, FlowBlock current)
     {
         var matched = current;
         var unmatched = new List<FlowBlock>();
 
-        foreach(var pattern in patterns)
+        foreach(var (read, pattern) in parts)
         {
+            if(read is not null)
+            {
+                matched.Steps.Add(Run(read));
+            }
+
             var (next, failed) = Pattern(pattern, matched);
             matched = next;
             unmatched.Add(failed);
@@ -365,6 +429,11 @@ internal sealed class FlowGraphBuilder
 
     private static (FlowBlock, FlowBlock) Bound(Pattern pattern, FlowBlock matched, FlowBlock unmatched)
     {
+        if(pattern is TypeTestPattern { MovesScrutinee: true } or TuplePattern { MovesScrutinee: true })
+        {
+            matched.Steps.Add(Run(pattern));
+        }
+
         if(pattern.Binding is { } binding)
         {
             matched.Steps.Add(new FlowStep(FlowStepKind.Bind, pattern, binding));
@@ -375,10 +444,17 @@ internal sealed class FlowGraphBuilder
 
     private FlowBlock Expression(Expression expression, FlowBlock current, bool isStorageReceiver = false)
     {
+        RecordSite(expression.Node, current);
         switch(expression)
         {
+            case MemberAccessExpression or IndexExpression or InvocationExpression when HasConditionalReceiver(expression):
+                var skipped = new List<FlowBlock>();
+                var continued = Postfix(expression, current, skipped, isStorageReceiver);
+                skipped.Add(continued);
+                return Join(skipped);
+
             case MemberAccessExpression access when LocalStoragePath.Of(access) is not null || access.Type is ErrorType:
-                current = Expression(access.Receiver, current, isStorageReceiver: true);
+                current = Expression(access.Receiver, Captured(access, current), isStorageReceiver: true);
                 break;
 
             case BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr }
@@ -392,10 +468,14 @@ internal sealed class FlowGraphBuilder
             case AssignmentExpression assignment:
                 return Assignment(assignment, current);
 
+            case SwapExpression swap:
+                return Swap(swap, current);
+
+            case ReplaceExpression replace:
+                return Replace(replace, current);
+
             case CompoundAssignmentExpression compound:
-                current = Expression(compound.Value, TargetParts(compound.Target, current));
-                current.Steps.Add(Evaluate(compound));
-                return current;
+                return WithTarget(compound.Target, current, block => CompoundAssignment(compound, block));
 
             case CoalesceExpression coalesce:
                 {
@@ -412,16 +492,26 @@ internal sealed class FlowGraphBuilder
 
                     foreach(var arm in switchExpression.Arms)
                     {
+                        current.Steps.Add(Run(arm));
+                        scopes.Push(End(arm));
                         var (matched, unmatched) = Pattern(arm.Pattern, current);
 
                         if(arm.Guard is { } guard)
                         {
-                            var (held, failed) = Condition(guard, matched);
+                            var (held, failed) = Tested(guard, matched);
+                            if(Reachable(matched, failed))
+                            {
+                                _ = fallibleGuards.Add(arm);
+                            }
+
                             matched = held;
                             unmatched = Join(unmatched, failed);
                         }
 
-                        exits.Add(Expression(arm.Result, matched));
+                        unmatched.Steps.Add(End(arm) with { Holds = false });
+                        matched = Expression(arm.Result, matched);
+                        matched.Steps.Add(scopes.Pop() with { SelectionTarget = switchExpression });
+                        exits.Add(matched);
                         current = unmatched;
                     }
 
@@ -438,6 +528,22 @@ internal sealed class FlowGraphBuilder
                     return success;
                 }
 
+            case NewExpression { Initializer.Count: > 0 } creation:
+                current = Captured(creation, current);
+                foreach(var argument in creation.Arguments)
+                {
+                    current = Expression(argument, current);
+                }
+
+                current.Steps.Add(Run(creation));
+
+                foreach(var entry in creation.Initializer)
+                {
+                    current = Entry(entry, current);
+                }
+
+                break;
+
             case LambdaExpression lambda:
                 if(((object?)lambda.Body ?? lambda.Result) is { } lambdaBody)
                 {
@@ -450,16 +556,36 @@ internal sealed class FlowGraphBuilder
                 nested[asyncBlock] = nestedBuilder(asyncBlock.Body, asyncBlock, []);
                 break;
 
+            case InvocationExpression call:
+                current = CallArguments(call, Expression(call.Receiver, current));
+                break;
+
             default:
+                var captures = SlotCapture.Of(expression);
+                current = Captured(expression, current);
                 foreach(var child in BodyWalker.ChildrenOf(expression))
                 {
-                    current = Child(child, current);
+                    if(!captures.Any(capture => ReferenceEquals(capture.Initializer, child)))
+                    {
+                        current = Child(child, current);
+                    }
                 }
 
                 break;
         }
 
         current.Steps.Add(new FlowStep(FlowStepKind.Evaluate, expression, IsStorageReceiver: isStorageReceiver));
+        return current;
+    }
+
+    private FlowBlock Captured(object owner, FlowBlock current, IReadOnlyList<Expression>? operands = null)
+    {
+        foreach(var capture in SlotCapture.Of(owner).Where(capture => operands?.Any(argument => ReferenceEquals(argument, capture.Initializer)) != true))
+        {
+            current = Expression(capture.Initializer, current);
+            current.Steps.Add(new FlowStep(FlowStepKind.Declare, capture.Declaration, capture));
+        }
+
         return current;
     }
 
@@ -477,53 +603,80 @@ internal sealed class FlowGraphBuilder
 
     private FlowBlock Entry(ObjectInitializerAssignment entry, FlowBlock current)
     {
+        RecordSite(entry.Node, current);
         current = Expression(entry.Value, current);
         current.Steps.Add(Evaluate(entry));
         return current;
     }
 
-    private FlowBlock Assignment(AssignmentExpression assignment, FlowBlock current)
-    {
-        current = TargetParts(assignment.Target, current);
-
-        if(!assignment.IsCoalescing)
-        {
-            current = Expression(assignment.Value, current);
-            current.Steps.Add(Evaluate(assignment));
-            return current;
-        }
-
-        current.Steps.Add(Evaluate(assignment.Target));
-        var (present, absent) = Split(current);
-        absent = Expression(assignment.Value, absent);
-        absent.Steps.Add(Evaluate(assignment));
-        return Join(present, absent);
-    }
-
     private FlowBlock TargetParts(Expression target, FlowBlock current)
     {
+        RecordSite(target.Node, current);
         return target switch
         {
-            MemberAccessExpression member when LocalStoragePath.Of(member) is not null || member.Type is ErrorType => current,
-            MemberAccessExpression member => Expression(member.Receiver, current),
-            IndexExpression index => Expression(index.Index, Expression(index.Receiver, current)),
+            MemberAccessExpression member when member.Type is ErrorType => Captured(member, current),
+            MemberAccessExpression member when LocalStoragePath.Of(member) is not null && !NarrowedReceiver(member) => Captured(member, current),
+            MemberAccessExpression member => Expression(member.Receiver, Captured(member, current), isStorageReceiver: LocalStoragePath.Of(member) is not null),
+            IndexExpression index => Expression(index.Index, Expression(index.Receiver, Captured(index, current))),
             ExtensionPropertyAccessExpression extension => Expression(extension.Receiver, current),
+            TupleLiteralExpression tuple => tuple.Elements.Aggregate(current, (block, element) => TargetParts(element, block)),
             InvocationExpression call => Expression(call, current),
             _ => current,
         };
     }
 
+    private static bool NarrowedReceiver(Expression expression)
+    {
+        return expression switch
+        {
+            LocalReferenceExpression local => local.IsNarrowed,
+            MemberAccessExpression member => NarrowedReceiver(member.Receiver),
+            _ => false,
+        };
+    }
+
     private void Leave(FlowBlock current, int depth)
     {
-        foreach(var scope in scopes.Take(scopes.Count - depth))
-        {
-            current.Steps.Add(new FlowStep(FlowStepKind.Leave, scope));
-        }
+        current.Steps.AddRange(scopes.Take(scopes.Count - depth));
+    }
+
+    private static FlowStep Run(object node)
+    {
+        return new FlowStep(FlowStepKind.Run, node);
+    }
+
+    private static FlowStep End(object node)
+    {
+        return new FlowStep(FlowStepKind.End, node);
     }
 
     private static FlowStep Evaluate(object node)
     {
         return new FlowStep(FlowStepKind.Evaluate, node);
+    }
+
+    private static bool Reachable(FlowBlock from, FlowBlock to)
+    {
+        var seen = new HashSet<FlowBlock>();
+        var pending = new Stack<FlowBlock>();
+        pending.Push(from);
+        while(pending.TryPop(out var block))
+        {
+            if(ReferenceEquals(block, to))
+            {
+                return true;
+            }
+
+            if(seen.Add(block))
+            {
+                foreach(var successor in block.Successors)
+                {
+                    pending.Push(successor);
+                }
+            }
+        }
+
+        return false;
     }
 
     private FlowBlock NewBlock()

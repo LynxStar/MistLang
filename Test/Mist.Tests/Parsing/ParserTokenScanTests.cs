@@ -85,6 +85,59 @@ public sealed class ParserTokenScanTests
         AssertRangesAt(source, findings, ParserDiagnostics.StackallocSize, [offsets[0]], "stackalloc".Length);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FunctionElementTypesUseTheBracketsAfterTheirTypeArguments(bool isPure)
+    {
+        (TokenKind Kind, string Text)[] functionType =
+        [
+            (TokenKind.FUNC, "func"), (TokenKind.LESS_THAN, "<"),
+            (TokenKind.FUNC, "func"), (TokenKind.LESS_THAN, "<"),
+            (TokenKind.INT, "int"), (TokenKind.COMMA, ","), (TokenKind.INT, "int"), (TokenKind.GREATER_THAN, ">"),
+            (TokenKind.COMMA, ","), (TokenKind.INT, "int"), (TokenKind.GREATER_THAN, ">"),
+        ];
+        var elementType = isPure ? [(TokenKind.PURE, "pure"), .. functionType] : functionType;
+        var (source, offsets, findings) = Scan(
+        [
+            (TokenKind.STACKALLOC, "stackalloc"), .. elementType, (TokenKind.SEMICOLON, ";"),
+            (TokenKind.STACKALLOC, "stackalloc"), .. elementType,
+            (TokenKind.LEFT_BRACKET, "["), (TokenKind.RIGHT_BRACKET, "]"), (TokenKind.SEMICOLON, ";"),
+            (TokenKind.STACKALLOC, "stackalloc"), .. elementType,
+            (TokenKind.LEFT_BRACKET, "["), (TokenKind.INTEGER_LITERAL, "1"), (TokenKind.RIGHT_BRACKET, "]"),
+            (TokenKind.SEMICOLON, ";"),
+        ]);
+
+        AssertRangesAt(source, findings, ParserDiagnostics.StackallocSize, [offsets[0], offsets[elementType.Length + 2]], "stackalloc".Length);
+    }
+
+    [Fact]
+    public void PurePrimitiveAndNamedElementTypesAreCheckedForMissingSizes()
+    {
+        var (source, offsets, findings) = Scan(
+            (TokenKind.STACKALLOC, "stackalloc"), (TokenKind.PURE, "pure"), (TokenKind.INT, "int"),
+            (TokenKind.SEMICOLON, ";"),
+            (TokenKind.STACKALLOC, "stackalloc"), (TokenKind.PURE, "pure"), (TokenKind.IDENTIFIER, "Ns"),
+            (TokenKind.DOT, "."), (TokenKind.IDENTIFIER, "Step"), (TokenKind.LESS_THAN, "<"),
+            (TokenKind.INT, "int"), (TokenKind.GREATER_THAN, ">"),
+            (TokenKind.LEFT_BRACKET, "["), (TokenKind.RIGHT_BRACKET, "]"), (TokenKind.SEMICOLON, ";"));
+
+        AssertRangesAt(source, findings, ParserDiagnostics.StackallocSize, [offsets[0], offsets[4]], "stackalloc".Length);
+    }
+
+    [Fact]
+    public void IncompleteFunctionTypesAndPureUnknownDoNotReportAStackallocSizeError()
+    {
+        var (_, _, findings) = Scan(
+            (TokenKind.STACKALLOC, "stackalloc"), (TokenKind.FUNC, "func"), (TokenKind.SEMICOLON, ";"),
+            (TokenKind.STACKALLOC, "stackalloc"), (TokenKind.FUNC, "func"), (TokenKind.LESS_THAN, "<"),
+            (TokenKind.INT, "int"), (TokenKind.SEMICOLON, ";"),
+            (TokenKind.STACKALLOC, "stackalloc"), (TokenKind.PURE, "pure"), (TokenKind.UNKNOWN, "unknown"),
+            (TokenKind.SEMICOLON, ";"));
+
+        Assert.DoesNotContain(findings, finding => finding.Descriptor == ParserDiagnostics.StackallocSize);
+    }
+
     [Fact]
     public void EveryMalformedStackallocInTheFileIsReportedAndAWellFormedOneIsNot()
     {

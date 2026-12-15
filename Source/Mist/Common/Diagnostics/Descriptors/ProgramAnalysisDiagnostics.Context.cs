@@ -53,4 +53,24 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("abstractType", SlotKind.Type), new Slot("differences", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic OwnedContextReadBySlotFill = new(
+        DiagnosticNumber.Mint("MIST0612"),
+        Title: "Owned context read by slot fill",
+        Template: "'{member}' fills .NET slot '{slot}' and reads a '{contextType}' from context through '{through}': .NET may call it when no with scope has that value installed, or while it is lent.",
+        Description: "A member that fills a slot of a .NET base class or implements a member of a .NET-declared interface is called by .NET code, which holds no lease of an owned value in context, so the member may run when nothing installs the value, after the with scope has released it, or while another use of it is pending. Pass the value as a parameter instead, install it with a with scope inside the member, or keep the read out of the member .NET calls.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name), new Slot("slot", SlotKind.Name), new Slot("contextType", SlotKind.Type), new Slot("through", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic ContextReadTierInsufficient = new(
+        DiagnosticNumber.Mint("MIST0620"),
+        Title: "Insufficient access for context read",
+        Template: "Cannot supply context of type '{contextType}' to {consumer}: {holder} provides {available} access, and the context read needs {required} access.",
+        Description: "The value in scope for an owned context read provides less access than the consumer needs. Install a value at a tier that allows the read, or reduce the access the consumer needs.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("contextType", SlotKind.Type), new Slot("consumer", SlotKind.Name), new Slot("holder", SlotKind.Name), new Slot("available", SlotKind.Enum), new Slot("required", SlotKind.Enum)]);
 }

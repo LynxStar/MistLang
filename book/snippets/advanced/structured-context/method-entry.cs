@@ -11,7 +11,7 @@ public interface IReader
     }
 }
 
-public class Reader : Snippet.IReader
+public class Reader : IReader
 {
     public Reader()
     {
@@ -34,18 +34,18 @@ public class Program
     public static void Main()
     {
         {
-            var __e1309 = 7;
-            MistContext.Push<int>(__e1309);
+            var __e1 = 7;
+            MistContext.Push<int>(__e1);
             try
             {
                 {
-                    var __e1310 = "context";
-                    MistContext.Push<string>(__e1310);
+                    var __e2 = "context";
+                    MistContext.Push<string>(__e2);
                     try
                     {
-                        System.Console.WriteLine(Snippet.StringExtensions_methodentry_0.Describe("x"));
-                        Snippet.Reader reader = new Snippet.Reader();
-                        Snippet.IReader view = reader;
+                        System.Console.WriteLine(StringExtensions_methodentry_0.Describe("x"));
+                        Reader reader = new Reader();
+                        IReader view = reader;
                         System.Console.WriteLine(view.Read());
                         System.Console.WriteLine(reader.Read());
                     }

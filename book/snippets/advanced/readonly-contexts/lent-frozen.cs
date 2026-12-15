@@ -33,14 +33,14 @@ public class Sensor
 
 public class LentFrozenDemo
 {
-    public static void WithFrozenRef(Snippet.Sensor s)
+    public static void WithFrozenRef(Sensor s)
     {
         System.Console.WriteLine(System.FormattableString.Invariant($"frozen view={s.GetReading()}"));
     }
 
     public static void Main(string[] args)
     {
-        Snippet.Sensor s = new Snippet.Sensor(1, 100);
+        Sensor s = new Sensor(1, 100);
         WithFrozenRef(s);
         s.SetReading(200);
         System.Console.WriteLine($"after thaw={s.Describe()}");

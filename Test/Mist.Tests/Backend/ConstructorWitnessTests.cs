@@ -3,7 +3,9 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.GenericDefaultShapes;
@@ -176,7 +178,13 @@ public sealed class ConstructorWitnessTests
         var holder = shapes.Type("Holder");
         var item = Parameter(holder);
         item.ConstraintsList.Add(new ConstructorConstraint([]));
-        _ = Slot(holder, "Held", item, new NewExpression(HandBuiltModel.Node(), item, [], null, [], null));
+        var node = HandBuiltModel.Node();
+        holder.FieldsList.Add(new Field("Held", item, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = holder,
+            DeclarationNode = node,
+            Initializer = new NewExpression(node, item, [], null, [], null),
+        });
         _ = Constructor(holder, shapes.Integer);
 
         var emitted = Emit(holder);

@@ -141,7 +141,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0207"),
         Title: "Readonly variable reassigned",
         Template: "Readonly {kind} '{variable}' cannot be {action}.",
-        Description: "A readonly local keeps the value it was bound to, and a method cannot change its own readonly parameter: one passed by value keeps the value the caller passed, while a 'readonly ref' one may still change through its owner but not through this method. This code assigns it, or hands it by reference to code that may. Remove the write, copy the value into a local that is not readonly, or drop 'readonly'.",
+        Description: "A readonly local keeps the value it was bound to, and a method cannot change its own readonly parameter: one passed by value keeps the value the caller passed, while a 'readonly ref' one may still change through another alias of the caller's storage, but not through this method. This code assigns it, or hands it by reference to code that may. Remove the write, copy the value into a local that is not readonly, or drop 'readonly'.",
         Category: DiagnosticCategory.Eff,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -336,4 +336,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("element", SlotKind.Type), new Slot("reason", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic OptionalNarrowingInvalidated = new(
+        DiagnosticNumber.Mint("MIST0639"),
+        Title: "Optional narrowing invalidated",
+        Template: "A write can make '{local}' void before this read.",
+        Description: "This read uses the non-void type established by a coalescing assignment. Flow analysis cannot prove the local keeps a value on every path to the read. A write in a loop or through a captured local can clear it. Use an optional read or establish the value where flow analysis can prove it holds.",
+        Category: DiagnosticCategory.Flw,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("local", SlotKind.Name)]);
 }

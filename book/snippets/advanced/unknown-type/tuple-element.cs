@@ -22,10 +22,10 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        (int tag, object payload) envelope = (tag: 1, payload: new Snippet.Greeter("Mist"));
+        (int tag, object payload) envelope = (tag: 1, payload: new Greeter("Mist"));
         System.Console.WriteLine(System.FormattableString.Invariant($"tag={envelope.tag}"));
         {
-            if (envelope.payload is Snippet.Greeter g)
+            if (envelope.payload is Greeter g)
             {
                 System.Console.WriteLine($"payload: {g.Greet()}");
             }

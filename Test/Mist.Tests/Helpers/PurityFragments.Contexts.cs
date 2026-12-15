@@ -1,7 +1,9 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -140,24 +142,26 @@ internal sealed partial class PurityFragments
 
     private IReadOnlyList<Diagnostic> OwnedReturnOfThis()
     {
-        var same = new Method("Same", box, [], Public)
+        var owned = HandBuiltModel.OwnedClass("Box");
+        var same = new Method("Same", owned, [], Public)
         {
-            DeclaringType = box,
+            DeclaringType = owned,
+            DeclaredThisTier = ThisTier.Borrowed,
             ReturnOwnership = OwnershipKind.Owned,
-            Body = HandBuiltModel.Block(new ReturnStatement(new ThisExpression(Node(37), box), box)),
+            Body = HandBuiltModel.Block(new ReturnStatement(new ThisExpression(Node(37), owned), owned)),
         };
-        box.MethodsList.Add(same);
-        return Judge(new OwnershipAnalyzer(), same);
+        owned.MethodsList.Add(same);
+        return Judge(new OwnershipCheckAnalyzer(), same);
     }
 
     private IReadOnlyList<Diagnostic> ReadonlyFieldPassedByRef()
     {
         var (locked, k) = Locked();
-        var slot = Input("slot", integer, isRef: true);
-        var set = Method(locked, "Set", unit, Static, HandBuiltModel.Block(), slot);
+        var slot = new Parameter("slot", integer, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref));
+        var set = new Method("Set", unit, [slot], Static) { DeclaringType = locked };
         var twist = Method(locked, "Twist", unit, Public,
             HandBuiltModel.Block(new ExpressionStatement(Call(set, null, 0, new FieldReferenceExpression(Node(37), k)))));
-        return Judge(new ReadonlyAnalyzer(), twist);
+        return Judge(new PositionAnalyzer(), twist);
     }
 
     private IReadOnlyList<Diagnostic> ReadonlyMethodCallsAMutableConversionOperator()

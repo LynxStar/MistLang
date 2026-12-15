@@ -28,11 +28,82 @@ internal static class LocalNames
     [ThreadStatic]
     private static Dictionary<Method, string>? activeFunctions;
 
-    public static Body? Enter(Block body, IEnumerable<string> parameterNames)
+    [ThreadStatic]
+    private static AsyncLentLocations? locations;
+
+    [ThreadStatic]
+    private static Dictionary<LocalVariable, string>? patternLocations;
+
+    public static IDisposable? EnterPatterns()
+    {
+        if(patternLocations is not null)
+        {
+            return null;
+        }
+
+        patternLocations = new Dictionary<LocalVariable, string>(ReferenceEqualityComparer.Instance);
+        return new PatternScope();
+    }
+
+    private sealed class PatternScope : IDisposable
+    {
+        public void Dispose()
+        {
+            patternLocations = null;
+        }
+    }
+
+    public static string? PatternLocation(LocalVariable binding)
+    {
+        return patternLocations?.GetValueOrDefault(binding);
+    }
+
+    public static void BindPatternLocation(LocalVariable binding, string location)
+    {
+        patternLocations![binding] = location;
+    }
+
+    public static string Designation(LocalVariable binding)
+    {
+        return PatternLocation(binding) is null ? Of(binding) : "_";
+    }
+
+    public static void RefusedAlias(LocalVariable local)
+    {
+        _ = locations?.RefusedAliases.Add(local);
+    }
+
+    public static bool AliasWasRefused(LocalVariable local)
+    {
+        return locations?.RefusedAliases.Contains(local) == true;
+    }
+
+    public static bool RequiresPatternCell(LocalVariable binding)
+    {
+        return locations?.SuspendedPatterns.Contains(binding) == true;
+    }
+
+    public static bool HeldOverAwait(LocalVariable binding)
+    {
+        return locations?.HeldOverAwait(binding) == true;
+    }
+
+    public static bool HasCell(LocalVariable local)
+    {
+        return locations?.Contains(local) == true;
+    }
+
+    public static Body? Enter(Block body, IEnumerable<string> parameterNames, Method? method = null)
     {
         if(active is not null)
         {
             return null;
+        }
+
+        locations = AsyncLentLocations.In(body, method);
+        if(method is not null)
+        {
+            parameterNames = parameterNames.Concat(method.ParametersList.Select(parameter => BorrowMarker.Name(parameter, method)).OfType<string>());
         }
 
         (active, activeFunctions) = Build(body, parameterNames);
@@ -40,6 +111,17 @@ internal static class LocalNames
     }
 
     public static string Of(LocalVariable local)
+    {
+        if(PatternLocation(local) is { } location)
+        {
+            return location;
+        }
+
+        var name = Identifier(local);
+        return HasCell(local) ? $"{name}.Value" : CapturedReceivers.Read(local) ?? name;
+    }
+
+    public static string Identifier(LocalVariable local)
     {
         if(active is { } map && map.TryGetValue(local, out var name))
         {
@@ -49,6 +131,41 @@ internal static class LocalNames
         return local.IsDiscard
             ? Discards.GetValue(local, _ => $"__discard_{Interlocked.Increment(ref nextDiscard)}")
             : IdentifierSpelling.Of(local.Name);
+    }
+
+    public static void BindLocationAlias(LocalVariable lease, LocalVariable lender)
+    {
+        active![lease] = Of(lender);
+    }
+
+    public static IDisposable RenamePattern(Pattern pattern)
+    {
+        var enclosing = active;
+        active = new Dictionary<LocalVariable, string>(enclosing ?? [], ReferenceEqualityComparer.Instance);
+        foreach(var binding in BodyWalker.DescendantsAndSelf(pattern).OfType<Pattern>().Select(part => part.Binding).OfType<LocalVariable>().Distinct())
+        {
+            active[binding] = BodyEmitter.TemporaryName();
+        }
+
+        return new PatternNames(enclosing);
+    }
+
+    public static IDisposable RenamePatternBinding(LocalVariable binding, string name)
+    {
+        var enclosing = active;
+        active = new Dictionary<LocalVariable, string>(enclosing ?? [], ReferenceEqualityComparer.Instance)
+        {
+            [binding] = name,
+        };
+        return new PatternNames(enclosing);
+    }
+
+    private sealed class PatternNames(Dictionary<LocalVariable, string>? enclosing) : IDisposable
+    {
+        public void Dispose()
+        {
+            active = enclosing;
+        }
     }
 
     public static string Of(Method function)
@@ -62,6 +179,7 @@ internal static class LocalNames
         {
             active = null;
             activeFunctions = null;
+            locations = null;
         }
     }
 

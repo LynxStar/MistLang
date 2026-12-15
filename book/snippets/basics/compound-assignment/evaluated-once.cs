@@ -38,11 +38,11 @@ public class Program
         items.Add(10);
         items.Add(20);
         items.Add(30);
-        Snippet.Picker picker = new Snippet.Picker();
+        Picker picker = new Picker();
         items[picker.Next()] += 5;
         items[picker.Next()] *= 3;
         System.Console.WriteLine(System.FormattableString.Invariant($"{items[0]}, {items[1]}, {items[2]}; Next ran {picker.Calls} times"));
-        Snippet.Picker order = new Snippet.Picker();
+        Picker order = new Picker();
         items[order.Logged("index", 2)] += order.Logged("value", 100);
         System.Console.WriteLine(System.FormattableString.Invariant($"{order.Log}-> items[2] is {items[2]}"));
     }

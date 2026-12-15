@@ -46,11 +46,11 @@ public sealed class DependentValueLookupTests
     }
 
     [Fact]
-    public void AnInstanceReadFindsNothing()
+    public void AnInstanceReadFindsTheParameterItself()
     {
-        var (box, _) = Declare("Box");
+        var (box, size) = Declare("Box");
 
-        _ = Assert.IsType<NotFoundResult>(Qualified(box, "N", MemberVisibility.InstanceOnly));
+        Assert.Same(size, Assert.IsType<TypeResult>(Qualified(box, "N", MemberVisibility.InstanceOnly)).Type);
     }
 
     [Fact]

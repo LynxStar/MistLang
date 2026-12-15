@@ -1,4 +1,3 @@
-using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
@@ -32,19 +31,6 @@ public sealed class ResultFlowTests
         var failure = graph.Blocks.Single(block => block.Steps.Any(step => ReferenceEquals(step.Node, propagation.FailureReturn)));
         Assert.Equal([inner, outer], failure.Steps.Where(step => step.Kind == FlowStepKind.Leave).Select(step => step.Node));
         Assert.DoesNotContain(Reachable(failure).SelectMany(block => block.Steps), step => ReferenceEquals(step.Node, later));
-    }
-
-    [Fact]
-    public void ALinearResultInspectionCannotBeRepeated()
-    {
-        var resource = Class("Resource");
-        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
-        var local = new LocalVariable("result", shapes.Result(resource, shapes.Text));
-        var reference = new LocalReferenceExpression(Node(), local);
-        var body = Block(new LocalDeclarationStatement(local, Literal(local.Type)),
-            new ExpressionStatement(shapes.Inspect(reference)), new ExpressionStatement(shapes.Inspect(new LocalReferenceExpression(Node(2), local))));
-        var findings = shapes.Built.Analyze(new OwnershipAnalyzer(), body);
-        Assert.Contains(findings, finding => finding.Number == Mist.Common.Diagnostics.ProgramAnalysisDiagnostics.UseAfterMove.Number);
     }
 
     [Fact]
@@ -110,67 +96,6 @@ public sealed class ResultFlowTests
         Assert.True(plan.Covers(source));
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(source));
         Assert.Contains(plan.MarksAfter(returned), mark => ReferenceEquals(mark.Owner, source) && !mark.Owned);
-    }
-
-    [Fact]
-    public void AnOwnedFailureReturnKeepsTheEvaluatedCarriersProvenance()
-    {
-        var resource = Class("OwnedError");
-        var result = shapes.Result(shapes.Integer, resource);
-        var source = new LocalVariable("source", result) { Ownership = OwnershipKind.Owned };
-        var propagation = shapes.Propagate(new LocalReferenceExpression(Node(), source), result);
-        var body = Block(new LocalDeclarationStatement(source, Literal(result)));
-        var origins = new Origins(body, null, ScopeKind.Readonly);
-        Assert.True(OwnershipAnalyzer.YieldsOwned(propagation.FailureReturn.Value!, null, origins));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PassingALinearResultTransfersItsOwnerUnlessTheParameterLends(bool borrowed)
-    {
-        var resource = Class("Resource");
-        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
-        var result = shapes.Result(resource, shapes.Text);
-        var local = new LocalVariable("result", result);
-        var parameter = new Parameter("value", result, new ParameterModifier(false, false,
-            borrowed ? OwnershipKind.Borrowed : OwnershipKind.Unrestricted, default));
-        var method = new Method("Take", shapes.Void, [parameter], new MemberModifiers { IsStatic = true });
-        var reference = new LocalReferenceExpression(Node(), local);
-        var call = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method), [reference], shapes.Void, method, [result]);
-        var body = Block(new LocalDeclarationStatement(local, Literal(result)), new ExpressionStatement(call),
-            new ExpressionStatement(shapes.Inspect(new LocalReferenceExpression(Node(2), local))));
-        var findings = shapes.Built.Analyze(new OwnershipAnalyzer(), body);
-        Assert.Equal(!borrowed, findings.Any(finding => finding.Number == Mist.Common.Diagnostics.ProgramAnalysisDiagnostics.UseAfterMove.Number));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ExtractingAnOwnedSnapshotPayloadConsumesThatSnapshotUntilReassignment(bool reassign)
-    {
-        var resource = Class("Resource");
-        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
-        var inspection = shapes.Inspection(resource, shapes.Text);
-        var snapshot = new LocalVariable("snapshot", inspection);
-        var tuple = shapes.Built.Interner.GetOrCreateTupleType([shapes.True, resource]);
-        IfStatement extract()
-        {
-            var payload = new LocalVariable("payload", resource) { Ownership = OwnershipKind.Owned };
-            var pattern = new TuplePattern(Node(), [shapes.Tag(true), new CatchAllPattern(Node(), resource, payload)], tuple, null, null)
-            { CorrelatedInput = inspection, Constituent = tuple };
-            return new IfStatement(new IsPatternExpression(Node(), new LocalReferenceExpression(Node(), snapshot), pattern, shapes.Boolean), Block(), null);
-        }
-
-        var statements = new List<Statement> { new LocalDeclarationStatement(snapshot, Literal(inspection)), extract() };
-        if(reassign)
-        {
-            statements.Add(new ExpressionStatement(new AssignmentExpression(Node(), new LocalReferenceExpression(Node(), snapshot), Literal(inspection), inspection)));
-        }
-
-        statements.Add(extract());
-        var findings = shapes.Built.Analyze(new OwnershipAnalyzer(), Block([.. statements]));
-        Assert.Equal(!reassign, findings.Any(finding => finding.Number == Mist.Common.Diagnostics.ProgramAnalysisDiagnostics.UseAfterMove.Number));
     }
 
     private static IEnumerable<FlowBlock> Reachable(FlowBlock start)

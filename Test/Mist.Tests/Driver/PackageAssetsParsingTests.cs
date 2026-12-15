@@ -5,7 +5,6 @@ using Mist.Driver.Contracts;
 
 namespace Mist.Tests.Driver;
 
-[Trait("Tier", "1")]
 public sealed class PackageAssetsParsingTests
 {
     private static readonly string Packages = OperatingSystem.IsWindows() ? @"C:\nuget" : "/nuget";
@@ -57,6 +56,7 @@ public sealed class PackageAssetsParsingTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void TheGraphPath_IsReadFromTheProjectFramework()
     {
         using var document = JsonDocument.Parse(Assets);
@@ -67,6 +67,7 @@ public sealed class PackageAssetsParsingTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AnAssetsFileNamingNoGraph_HasNoGraphPath()
     {
         using var document = JsonDocument.Parse("""{ "project": { "frameworks": { "net10.0": {} } } }""");
@@ -75,6 +76,7 @@ public sealed class PackageAssetsParsingTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void ThePackageFolders_AreTheRestoresOwn_InTheirRecordedOrder()
     {
         using var document = JsonDocument.Parse("""
@@ -88,6 +90,7 @@ public sealed class PackageAssetsParsingTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void WithoutPackageFolders_TheRestorePackagesPathIsTheFolder()
     {
         using var document = JsonDocument.Parse("""{ "project": { "restore": { "packagesPath": "/isolated/nuget/" } } }""");
@@ -96,6 +99,7 @@ public sealed class PackageAssetsParsingTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AnAssetsFileNamingNoFolder_UsesTheDefaultFolder()
     {
         using var document = JsonDocument.Parse("""{ "packageFolders": {}, "project": { "restore": {} } }""");
@@ -104,6 +108,7 @@ public sealed class PackageAssetsParsingTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void APackageDirectory_FollowsTheLibraryPathTheRestoreRecorded()
     {
         using var document = JsonDocument.Parse("""
@@ -116,6 +121,7 @@ public sealed class PackageAssetsParsingTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void APackageDirectory_WithoutARecordedLibraryPath_IsTheLowercasedLibraryKey()
     {
         using var document = JsonDocument.Parse(Assets);
@@ -126,6 +132,7 @@ public sealed class PackageAssetsParsingTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void EachRuntimeTarget_BecomesAnAssetUnderThePackageDirectory()
     {
         using var document = JsonDocument.Parse(Assets);
@@ -142,6 +149,7 @@ public sealed class PackageAssetsParsingTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void ARuntimeAssetType_IsManaged_AndOtherAssetTypesOrEntriesWithoutARidAreSkipped()
     {
         using var document = JsonDocument.Parse("""
@@ -160,6 +168,7 @@ public sealed class PackageAssetsParsingTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void ALibraryWithoutRuntimeTargets_HasNone()
     {
         using var document = JsonDocument.Parse("""{ "type": "package", "compile": { "lib/net8.0/A.dll": {} } }""");
@@ -168,6 +177,7 @@ public sealed class PackageAssetsParsingTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void Selection_KeepsEachPackagesBestAssets_InPackageOrder_AndSkipsProjects()
     {
         using var document = JsonDocument.Parse(Assets);
@@ -183,6 +193,7 @@ public sealed class PackageAssetsParsingTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void Selection_ReadsTheTargetOfTheProjectFramework()
     {
         using var document = JsonDocument.Parse("""

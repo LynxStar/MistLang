@@ -38,97 +38,6 @@ intrinsic public readonly owned struct Int32 : IClonable<Int32>
     intrinsic public pure static implicit operator Decimal(Int32 value);
 
 
-    public static Result<Int32, DivisionError> operator +(Result<Int32, DivisionError> a, Int32 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av + bv)!;
-    }
-
-    public static Result<Int32, DivisionError> operator +(Int32 a, Result<Int32, DivisionError> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<Int32, DivisionError> operator +(Result<Int32, DivisionError> a, Result<Int32, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<Int32, Error> operator +(Result<Int32, Error> a, Int32 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av + bv)!;
-    }
-
-    public static Result<Int32, Error> operator +(Int32 a, Result<Int32, Error> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<Int32, Error> operator +(Result<Int32, Error> a, Result<Int32, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<Int32, Error> operator +(Result<Int32, System.Exception> a, Int32 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av + bv)!;
-    }
-
-    public static Result<Int32, Error> operator +(Int32 a, Result<Int32, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<Int32, Error> operator +(Result<Int32, System.Exception> a, Result<Int32, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<Int32, Error> operator +(Result<Int32, Error> a, Result<Int32, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<Int32, Error> operator +(Result<Int32, DivisionError> a, Result<Int32, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<Int32, Error> operator +(Result<Int32, Error> a, Result<Int32, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<Int32, Error> operator +(Result<Int32, System.Exception> a, Result<Int32, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
     public static Result<Int32, E> operator +<E>(Result<Int32, E> a, Int32 b)
     {
         var av = a!;
@@ -148,97 +57,6 @@ intrinsic public readonly owned struct Int32 : IClonable<Int32>
         var av = a!;
         var bv = b!;
         return (av + bv)!;
-    }
-
-    public static Result<Int32, DivisionError> operator -(Result<Int32, DivisionError> a, Int32 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av - bv)!;
-    }
-
-    public static Result<Int32, DivisionError> operator -(Int32 a, Result<Int32, DivisionError> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<Int32, DivisionError> operator -(Result<Int32, DivisionError> a, Result<Int32, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<Int32, Error> operator -(Result<Int32, Error> a, Int32 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av - bv)!;
-    }
-
-    public static Result<Int32, Error> operator -(Int32 a, Result<Int32, Error> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<Int32, Error> operator -(Result<Int32, Error> a, Result<Int32, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<Int32, Error> operator -(Result<Int32, System.Exception> a, Int32 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av - bv)!;
-    }
-
-    public static Result<Int32, Error> operator -(Int32 a, Result<Int32, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<Int32, Error> operator -(Result<Int32, System.Exception> a, Result<Int32, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<Int32, Error> operator -(Result<Int32, Error> a, Result<Int32, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<Int32, Error> operator -(Result<Int32, DivisionError> a, Result<Int32, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<Int32, Error> operator -(Result<Int32, Error> a, Result<Int32, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<Int32, Error> operator -(Result<Int32, System.Exception> a, Result<Int32, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
     }
 
     public static Result<Int32, E> operator -<E>(Result<Int32, E> a, Int32 b)
@@ -262,97 +80,6 @@ intrinsic public readonly owned struct Int32 : IClonable<Int32>
         return (av - bv)!;
     }
 
-    public static Result<Int32, DivisionError> operator *(Result<Int32, DivisionError> a, Int32 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av * bv)!;
-    }
-
-    public static Result<Int32, DivisionError> operator *(Int32 a, Result<Int32, DivisionError> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<Int32, DivisionError> operator *(Result<Int32, DivisionError> a, Result<Int32, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<Int32, Error> operator *(Result<Int32, Error> a, Int32 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av * bv)!;
-    }
-
-    public static Result<Int32, Error> operator *(Int32 a, Result<Int32, Error> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<Int32, Error> operator *(Result<Int32, Error> a, Result<Int32, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<Int32, Error> operator *(Result<Int32, System.Exception> a, Int32 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av * bv)!;
-    }
-
-    public static Result<Int32, Error> operator *(Int32 a, Result<Int32, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<Int32, Error> operator *(Result<Int32, System.Exception> a, Result<Int32, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<Int32, Error> operator *(Result<Int32, Error> a, Result<Int32, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<Int32, Error> operator *(Result<Int32, DivisionError> a, Result<Int32, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<Int32, Error> operator *(Result<Int32, Error> a, Result<Int32, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<Int32, Error> operator *(Result<Int32, System.Exception> a, Result<Int32, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
     public static Result<Int32, E> operator *<E>(Result<Int32, E> a, Int32 b)
     {
         var av = a!;
@@ -374,27 +101,6 @@ intrinsic public readonly owned struct Int32 : IClonable<Int32>
         return (av * bv)!;
     }
 
-    public static Result<Int32, DivisionError> operator /(Result<Int32, DivisionError> a, Int32 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av / bv)!;
-    }
-
-    public static Result<Int32, DivisionError> operator /(Int32 a, Result<Int32, DivisionError> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<Int32, DivisionError> operator /(Result<Int32, DivisionError> a, Result<Int32, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
     public static Result<Int32, Error> operator /(Result<Int32, Error> a, Int32 b)
     {
         var av = a!;
@@ -410,55 +116,6 @@ intrinsic public readonly owned struct Int32 : IClonable<Int32>
     }
 
     public static Result<Int32, Error> operator /(Result<Int32, Error> a, Result<Int32, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<Int32, Error> operator /(Result<Int32, System.Exception> a, Int32 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av / bv)!;
-    }
-
-    public static Result<Int32, Error> operator /(Int32 a, Result<Int32, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<Int32, Error> operator /(Result<Int32, System.Exception> a, Result<Int32, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<Int32, Error> operator /(Result<Int32, Error> a, Result<Int32, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<Int32, Error> operator /(Result<Int32, DivisionError> a, Result<Int32, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<Int32, Error> operator /(Result<Int32, Error> a, Result<Int32, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<Int32, Error> operator /(Result<Int32, System.Exception> a, Result<Int32, Error> b)
     {
         var av = a!;
         var bv = b!;
@@ -486,27 +143,6 @@ intrinsic public readonly owned struct Int32 : IClonable<Int32>
         return (av / bv)!;
     }
 
-    public static Result<Int32, DivisionError> operator %(Result<Int32, DivisionError> a, Int32 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av % bv)!;
-    }
-
-    public static Result<Int32, DivisionError> operator %(Int32 a, Result<Int32, DivisionError> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<Int32, DivisionError> operator %(Result<Int32, DivisionError> a, Result<Int32, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
     public static Result<Int32, Error> operator %(Result<Int32, Error> a, Int32 b)
     {
         var av = a!;
@@ -522,55 +158,6 @@ intrinsic public readonly owned struct Int32 : IClonable<Int32>
     }
 
     public static Result<Int32, Error> operator %(Result<Int32, Error> a, Result<Int32, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<Int32, Error> operator %(Result<Int32, System.Exception> a, Int32 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av % bv)!;
-    }
-
-    public static Result<Int32, Error> operator %(Int32 a, Result<Int32, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<Int32, Error> operator %(Result<Int32, System.Exception> a, Result<Int32, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<Int32, Error> operator %(Result<Int32, Error> a, Result<Int32, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<Int32, Error> operator %(Result<Int32, DivisionError> a, Result<Int32, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<Int32, Error> operator %(Result<Int32, Error> a, Result<Int32, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<Int32, Error> operator %(Result<Int32, System.Exception> a, Result<Int32, Error> b)
     {
         var av = a!;
         var bv = b!;

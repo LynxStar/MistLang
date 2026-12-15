@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
@@ -31,9 +32,9 @@ internal static class PackSlotBridgeEmitter
             foreach(var slot in definition.MethodsList)
             {
                 if(slot.Modifiers.IsStatic
-                    || Arguments(slot, substitution) is not { } arguments
                     || fillers.FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
-                        && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner: null))?.Method is not { } source)
+                        && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner: null))?.Method is not { } source
+                    || Arguments(slot, substitution, source) is not { } arguments)
                 {
                     continue;
                 }
@@ -45,21 +46,20 @@ internal static class PackSlotBridgeEmitter
 
                 using(TypeNameEmitter.Substituting(substitution))
                 {
-                    head = $"{MethodEmitter.EmitReturnType(slot)} {interfaceName}.{IdentifierSpelling.Of(slot.Name)}{typeParameters}"
-                        + $"({ParameterEmitter.Emit(slot.ParametersList, diagnostics)})";
+                    head = $"{MethodEmitter.EmitReturnType(slot)} {interfaceName}.{OverloadNames.Spelled(slot)}{typeParameters}"
+                        + $"({ParameterEmitter.Emit(slot.ParametersList, diagnostics, method: slot)})";
                 }
 
                 if(bridged.Add(head))
                 {
                     TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                    var completion = AsyncPromotion.IsPromoted(source) ? ".GetAwaiter().GetResult()" : "";
-                    writer.WriteLine($"{head} => this.{IdentifierSpelling.Of(source.Name)}{typeParameters}({arguments}){completion};");
+                    SlotBridgeBody.Emit(type, source, writer, head, $"{OverloadNames.Spelled(source)}{typeParameters}", arguments);
                 }
             }
         }
     }
 
-    internal static string? Arguments(Method slot, TypeSubstitution substitution)
+    internal static string? Arguments(Method slot, TypeSubstitution substitution, Method? answer = null)
     {
         var arguments = new List<string>();
         var unpacks = false;
@@ -70,7 +70,7 @@ internal static class PackSlotBridgeEmitter
                 || substitution.Apply(pack, interner: null) is not LiftedType { Value: TypePackValue bound }
                 || bound.Elements is [SpreadType])
             {
-                arguments.Add($"{ArgumentKeywords.For(parameter)}{IdentifierSpelling.Of(parameter.Name)}");
+                arguments.Add(MethodEmitter.ForwardArgument(slot, parameter, answer, arguments.Count));
                 continue;
             }
 
@@ -94,8 +94,8 @@ internal static class PackSlotBridgeEmitter
 
                 arguments.Add(items.Count switch
                 {
-                    0 => "default(System.ValueTuple)",
-                    1 => $"System.ValueTuple.Create({items[0]})",
+                    0 => $"default({TypeNames.Of("System.ValueTuple")})",
+                    1 => $"{TypeNames.Of("System.ValueTuple")}.Create({items[0]})",
                     _ => $"({string.Join(", ", items)})",
                 });
             }

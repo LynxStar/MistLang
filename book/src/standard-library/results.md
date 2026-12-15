@@ -18,9 +18,7 @@ and layers. A plain `var` binding does not turn a payload into a Result.
 `Inspect()` returns `(True, T) | (False, E)`, with literal bool refinements in
 the tag position. Matching the tag binds the corresponding payload from the same
 snapshot. A different Result, or a later assignment to the original, cannot
-borrow that proof. Inspection transfers an owned payload without duplicating it;
-a Result or snapshot carrying a linear resource follows that resource's move
-and cleanup rules.
+borrow that proof.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -79,9 +77,10 @@ a check of a property or call does not prove a later evaluation.
 
 Standard declares arithmetic composition for all numeric types in Result/value,
 value/Result and Result/Result arrangements. Native integer and decimal error
-channels retain their types. Concrete overloads provide `Result<T, Error>` for shared Error contracts and
-Standard CLR exception adaptation. Generic overloads retain the input error
-domain or an explicit union of domains, adding a native numeric error when needed.
+channels retain their types. Generic overloads retain the input error domain exactly, or an explicit union
+of two domains, adding a native numeric error only when the operation can fail: `Result<int, System.Exception> + int`
+stays `Result<int, System.Exception>`. Where the operation can fail (integer `/` and `%`, decimal arithmetic),
+operands already in `Result<T, Error>` stay in that shared Error contract.
 Different error destinations can be mapped explicitly through inspection. These declarations preserve one Result layer, evaluate both
 operands before entering the operator, and select the left failure when both fail.
 A final grouped postfix `!` propagates from the caller; operators themselves do
@@ -97,6 +96,28 @@ not cause an implicit return from it.
 {{#tab name="Emitted C#" }}
 ```csharp
 {{#include ../../snippets/standard-library/results/arithmetic.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+
+## Returning an Owned Value or an Error
+
+A `Result` cannot hold an owned value unless it is copyable: its type
+cannot change, is neither `linear` nor `affine`, and has no `Drop()`. Use a
+union when the success case gives the caller ownership. Here `Reserve` gives the caller
+either a linear ticket or an error string. The `is owned` pattern moves
+the ticket to its own local. That local releases the seat exactly once.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/standard-library/results/owned-payload.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/standard-library/results/owned-payload.cs}}
 ```
 {{#endtab }}
 {{#endtabs }}

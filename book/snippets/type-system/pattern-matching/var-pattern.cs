@@ -12,7 +12,7 @@ public class Program
     public static void Main(string[] args)
     {
         {
-            if (Snippet.Program.ComputeScore() is var score and > 0)
+            if (Program.ComputeScore() is var score and > 0)
             {
                 System.Console.WriteLine(System.FormattableString.Invariant($"Positive score: {score}"));
             }

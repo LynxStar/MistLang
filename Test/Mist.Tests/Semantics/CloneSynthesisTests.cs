@@ -28,7 +28,7 @@ public sealed class CloneSynthesisTests
     }
 
     [Fact]
-    public void ADerivingTypeGetsAnOwnedReadonlyCloneOfItsOwnTypeBesideItsDeclaredMethodsAndTheConformance()
+    public void AnOrdinaryDerivingTypeGetsAPlainReadonlyCloneOfItsOwnTypeBesideItsDeclaredMethodsAndTheConformance()
     {
         var point = Class("Point");
         Hold(point, "X", int32);
@@ -37,12 +37,52 @@ public sealed class CloneSynthesisTests
 
         var clone = Assert.IsType<Method>(point.DerivedClone);
         Assert.Empty(point.MethodsList);
-        Assert.True(clone is { Name: "Clone", IsDerivedClone: true, Body: null, Modifiers: { IsOwned: true, IsReadonly: true, Accessibility: Accessibility.Public } });
+        Assert.True(clone is { Name: "Clone", IsDerivedClone: true, Body: null, Modifiers: { IsOwned: false, IsReadonly: true, Accessibility: Accessibility.Public } });
         Assert.Same(point, clone.ReturnType);
         var conformance = Assert.IsType<ConstructedType>(Assert.Single(point.BaseAbstractTypes));
         Assert.Same(point.DerivedCloneConformance, conformance);
         Assert.Same(clonable, conformance.Definition);
         Assert.Same(point, Assert.Single(conformance.TypeArguments));
+    }
+
+    [Theory]
+    [InlineData("owned")]
+    [InlineData("linear")]
+    [InlineData("affine")]
+    [InlineData("unmarked-subclass")]
+    public void AnOwnedDerivingTypeGetsAnOwnedClone(string shape)
+    {
+        var engine = Class("Engine");
+        Hold(engine, "Rpm", int32);
+        var turbo = Class("Turbo");
+        turbo.BaseType = engine;
+        engine.Modifiers = shape switch
+        {
+            "linear" => DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Linear },
+            "affine" => DeclarationFragments.Public with { Discipline = SubstructuralDiscipline.Affine },
+            _ => DeclarationFragments.Public with { IsOwned = true },
+        };
+
+        Synthesize();
+
+        var derived = shape == "unmarked-subclass" ? turbo : engine;
+        Assert.True(derived.DerivedClone is { Modifiers: { IsOwned: true, IsReadonly: true } });
+    }
+
+    [Fact]
+    public void EachClassOfADerivingHierarchyGetsACloneReturningItsOwnClass()
+    {
+        var engine = Class("Engine");
+        engine.Modifiers = DeclarationFragments.Public with { IsOwned = true };
+        Hold(engine, "Rpm", int32);
+        var turbo = Class("Turbo");
+        turbo.BaseType = engine;
+        Hold(turbo, "Boost", int32);
+
+        Synthesize();
+
+        Assert.Same(engine, engine.DerivedClone?.ReturnType);
+        Assert.Same(turbo, turbo.DerivedClone?.ReturnType);
     }
 
     [Fact]

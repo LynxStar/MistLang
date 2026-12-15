@@ -1,5 +1,8 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
@@ -69,7 +72,75 @@ internal sealed class MethodGroupExpression : Expression
     /// </summary>
     public bool IsConditional { get; }
 
+    public IMistType? BoundReceiverType { get; init; }
+
     public IReadOnlyList<IMistType>? StatedTypeArguments { get; init; }
+
+    /// <summary>
+    /// Arguments resolved or packed against a candidate's own slots. A candidate may reuse the
+    /// shared type resolution and bind its own pack from it. Resolution reports belong to the
+    /// selected candidate, with <see cref="StatedShared"/> holding reports for the shared list.
+    /// </summary>
+    public IReadOnlyDictionary<Method, StatedResolution>? StatedPerCandidate { get; init; }
+
+    public Withheld? StatedShared { get; init; }
+
+    public IReadOnlyList<SlotCapture> StatedSharedCaptures { get; init; } = [];
+
+    public IReadOnlyList<SlotCapture> ReceiverCaptures { get; init; } = [];
+
+    public IReadOnlyList<IMistType>? StatedArgumentsFor(Method candidate)
+    {
+        return StatedPerCandidate is { } own && own.TryGetValue(candidate, out var resolved) ? resolved.Arguments : StatedTypeArguments;
+    }
+
+    public IReadOnlyList<SlotCapture> StatedCapturesFor(Method candidate)
+    {
+        return StatedPerCandidate is { } own && own.TryGetValue(candidate, out var resolved) ? resolved.Captures : StatedSharedCaptures;
+    }
+
+    public void SettleStated(Method? selected)
+    {
+        if(StatedPerCandidate is null)
+        {
+            return;
+        }
+
+        var reports = StatedPerCandidate.Values.Select(resolution => resolution.Withheld).OfType<Withheld>().Distinct().ToList();
+        var clean = reports.Exists(report => report.Occurrences.IsEmpty);
+        var kept = selected is not null
+            ? StatedPerCandidate.GetValueOrDefault(selected)?.Withheld
+            : StatedShared is not null || clean ? null : reports.FirstOrDefault();
+
+        if(StatedShared is { Decided: false } shared)
+        {
+            if(selected is not null ? kept is null : !clean)
+            {
+                shared.Commit();
+            }
+            else
+            {
+                shared.Discard();
+            }
+        }
+
+        foreach(var withheld in reports)
+        {
+            if(withheld.Decided)
+            {
+                continue;
+            }
+
+            if(ReferenceEquals(withheld, kept))
+            {
+                withheld.Commit();
+            }
+            else
+            {
+                withheld.Discard();
+            }
+        }
+    }
 
     public override IMistType Type { get; } = MethodGroupType.Instance;
 }

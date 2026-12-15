@@ -30,7 +30,7 @@ public class Program
             try
             {
                 System.Console.WriteLine(greeting);
-                string result = Snippet.Greeter.GetGreeting();
+                string result = Greeter.GetGreeting();
                 System.Console.WriteLine(result);
             }
             finally

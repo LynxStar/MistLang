@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.ProgramAnalysis.Facts.FactModel;
 
@@ -19,6 +20,22 @@ public sealed class HeldNamesTests
 
         Assert.Equal("a.Length", Assert.Single(names).Value);
         Assert.Equal("fails when a.Length <= i", FailingCase.Describe(new Refuted(new Alternative([Le(0, (size, 1), (i, -1))]), false) { Names = names }));
+    }
+
+    [Fact]
+    public void ASecondDependentSlotUsesItsDeclaredName()
+    {
+        var slots = new HandBuiltSlots();
+        var pair = HandBuiltSlots.Generic(HandBuiltModel.Class("Pair<,>"), "A", slots.Int);
+        var second = new TypeParameter("B", 1, pair.Scope, pair) { IsDependent = true, Domain = (MistType)slots.Int };
+        pair.TypeParametersList.Add(second);
+        var n = new LocalVariable("n", slots.Int);
+        var held = new Value(slots.Int, n.Name, HandBuiltModel.Node());
+        var instance = new Value(slots.Closed(pair, slots.Literal(4), slots.Literal(5)), "pair", HandBuiltModel.Node());
+        var bindings = Bindings.Empty.Set(n, new Value(slots.Int, n.Name, HandBuiltModel.Node()))
+            .Set(new LocalVariable("pair", instance.Type), instance).Set(new MemberHolder(instance, second), held);
+
+        Assert.Equal("pair.B", HeldNames.Of(bindings, [held], [])[held]);
     }
 
     [Fact]

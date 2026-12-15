@@ -1,0 +1,15 @@
+using Standard;
+
+public class AppConfig
+{
+    string Name;
+    string Version;
+
+    public AppConfig(string name, string version)
+    {
+        this.Name = name;
+        this.Version = version;
+    }
+
+    public string Display() { return $"{this.Name} {this.Version}"; }
+}

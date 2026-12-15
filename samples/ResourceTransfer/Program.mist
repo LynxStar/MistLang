@@ -1,5 +1,5 @@
 // ResourceTransfer -- every linear value is released exactly once on the path actually taken, whoever
-// holds it: a parameter, a Drop's field, a with scope, a for initializer, a pattern or tuple target, a
+// holds it: a parameter, a Drop's field, a with scope, a for initializer, a tuple target, a
 // field it was stored in, or the statement that only lent it.
 
 using Standard;
@@ -63,7 +63,7 @@ public linear class Keeper
 {
     Token Kept;
 
-    public Keeper(Token kept)
+    public Keeper(owned Token kept)
     {
         Kept = kept;
         Console.WriteLine($"  Keeper took Token({Kept.Id})");
@@ -72,7 +72,7 @@ public linear class Keeper
 
 public class Box
 {
-    public void Use(Token t)
+    public void Use(owned Token t)
     {
         Console.WriteLine($"  Box used Token({t.Id})");
     }
@@ -172,7 +172,7 @@ public class Program
         Console.WriteLine("--- 8. A pattern binding hands on what it views ---");
         {
             var k = new Token(20);
-            if (k is Token viewed)
+            if (k is owned Token viewed)
             {
                 Consume(viewed);
             }
@@ -211,9 +211,6 @@ public class Program
         Console.WriteLine("--- 14. A nested with over an explicit lease adds no cleanup ---");
         NestLeasedContext();
 
-        Console.WriteLine("--- 15. Reassigning the holder leaves the installed instance in context ---");
-        ReassignHolder();
-
         Console.WriteLine("--- 16. A relevant value drops in the body, at with-exit and at lexical exit ---");
         RelevantRepeatedDrops();
 
@@ -237,7 +234,7 @@ public class Program
         Console.WriteLine($"  DropWhen(early={early}) leaving");
     }
 
-    public static Token Pass(Token t, bool giveBack)
+    public static owned Token Pass(owned Token t, bool giveBack)
     {
         if (giveBack)
         {
@@ -332,18 +329,6 @@ public class Program
         }
         SeeInstalled();
         Console.WriteLine("  leased context left, owner still installed");
-    }
-
-    public static void ReassignHolder()
-    {
-        var holder = new Token(29);
-        with(holder)
-        {
-            holder = new Token(30);
-            SeeInstalled();
-            Console.WriteLine($"  holder now sees Token({holder.Id})");
-        }
-        Console.WriteLine("  owning with left");
     }
 
     public static void RelevantRepeatedDrops()

@@ -43,6 +43,14 @@ internal sealed class LambdaExpression(
 
     public bool IsLocal { get; init; }
 
+    public bool IsTargetTyped { get; init; }
+
+    /// <summary>
+    /// Whether the call this lambda is an argument of inferred a type parameter from its result, so that
+    /// its task was built from the body rather than written in the target it was bound against.
+    /// </summary>
+    public bool ResultInferred { get; internal set; }
+
     public IMistType? UnionCarrierDelegateType { get; init; }
 
     public override IMistType Type { get; } = type;

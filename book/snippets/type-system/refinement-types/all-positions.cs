@@ -30,9 +30,9 @@ public class Program
     public static void Main(string[] args)
     {
         int score = 85;
-        Snippet.Person person = new Snippet.Person("Alice");
-        int defaultAge = Snippet.Program.GetDefaultAge();
-        string desc = Snippet.Program.DescribeAge(defaultAge);
+        Person person = new Person("Alice");
+        int defaultAge = Program.GetDefaultAge();
+        string desc = Program.DescribeAge(defaultAge);
     }
 
     public Program()

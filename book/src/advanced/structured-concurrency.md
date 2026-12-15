@@ -1,12 +1,15 @@
 # Structured Concurrency
 
-Mist's concurrency model is built on a simple guarantee: no task can outlive its parent scope. Every concurrent computation is either explicitly awaited, implicitly awaited at scope exit, or returned to a caller where the same rules apply. There is no function coloring — all methods participate in the same scheduler, and the distinction between sync and async contexts determines only *when* tasks are awaited, not *whether* they can be created.
+Mist gives each task a place to finish. You can await it yourself, let
+Mist await it when the scope exits, or return it to the caller. You can
+also store a `Task<T>` in a field of a `relevant` type for cleanup.
+Both sync and async methods can start tasks.
 
 The entire program executes within a task scheduler. Concurrency is expressed through a small set of composable primitives:
 
 - **`async` modifier** — declares a method whose return type is implicitly wrapped in `Task<T>`
 - **`async` functor** — lifts any method invocation into a scheduled task
-- **`await` functor** — unwraps a `Task<T>` to its inner value `T`
+- **`await` functor** gives you the result of a `Task<T>` or a `ValueTask<T>`
 
 ## Sync vs Async Contexts
 
@@ -14,7 +17,7 @@ The behavior of async method calls depends on the context they appear in. A meth
 
 | Context | Async method call behavior | `Task<T>` obtainable via |
 |---|---|---|
-| Sync Context | Auto-unwrap to `T` (implicit await) | `async` functor only |
+| Sync Context | Auto-unwrap to `T` by default (implicit await) | Explicit `Task<T>` destination or `async` functor |
 | Async Context | Returns `Task<T>` (explicit control) | Direct call or `async` functor |
 
 This distinction gives you sequential-by-default behavior in sync code while providing full concurrency control in async code — without requiring different function signatures or call-site annotations.
@@ -63,7 +66,8 @@ On an explicitly async target, the functor preserves the task and suppresses aut
 
 ## The `await` Functor
 
-The `await` keyword is a prefix functor that unwraps a `Task<T>` to its inner value `T`. It suspends the current task until the awaited task completes.
+Write `await` before a `Task<T>` or a `ValueTask<T>` to wait for it and
+get its result. You can do this in both sync and async methods.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -78,7 +82,22 @@ The `await` keyword is a prefix functor that unwraps a `Task<T>` to its inner va
 {{#endtab }}
 {{#endtabs }}
 
-`await` is valid in both sync and async contexts. Applying `await` to an expression that is not of type `Task<T>` is a compile-time error.
+An `async valuetask` block gives you a linear `ValueTask<T>`. Here
+`await task` returns `42`. Awaiting consumes the task, so you can await
+it only once.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/structured-concurrency/await-value-task.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/structured-concurrency/await-value-task.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
 
 ## Auto-Unwrap in Sync Contexts
 
@@ -147,17 +166,33 @@ This also applies to `Task<T>` variables that are assigned but never explicitly 
 
 ## The Structured Concurrency Guarantee
 
-Mist enforces a strict rule: **no task can be orphaned**. Every task must either be:
+Mist makes sure each task has somewhere to complete. A task can be:
 
 1. Explicitly awaited with `await`
 2. Implicitly awaited at scope exit (discarded task handling)
-3. Returned from the method (transferring ownership to the caller's scope)
+3. Returned to the calling scope
+4. Held in a field for cleanup
 
-This means `Task<T>` cannot be stored in fields, properties, or collections — doing so would allow a task to escape its structured scope. The compiler reports an error if you attempt this.
+Here `GetTask()` hands the task back to `Main()`. The explicit `Task<int>`
+local keeps the task so `Main()` can choose when to await it.
 
+{{#tabs }}
+{{#tab name="Mist" }}
 ```mist
 {{#include ../../snippets/advanced/structured-concurrency/no-orphans.mist}}
 ```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/structured-concurrency/no-orphans.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+A [`relevant` type](./drop-semantics.md#relevant-types) can hold an ordinary
+task in a field. A task that holds an ownership loan must stay inside the
+lender's scope. Await the call directly or give its task a new local of its
+own. Pending tasks finish before the lender leaves scope.
 
 A `Task<T>` can be passed as a method argument because the callee's scope is nested within the caller's scope — the task remains governed by the caller's structured concurrency guarantee.
 
@@ -199,7 +234,10 @@ A `Task<T>` can be awaited multiple times. Each `await` on a completed task retu
 {{#endtab }}
 {{#endtabs }}
 
-The computation runs once. Both `first` and `second` receive the same value. This makes `Task<T>` a safe, shareable promise — you can pass it to multiple consumers without worrying about duplicate execution.
+The computation runs once. Both `first` and `second` receive the same
+value. A `Task<T>` cannot carry a changeable owned result because two
+awaits would hand out the same value twice. A linear `ValueTask<T>` can
+carry an owned result because awaiting it consumes the task.
 
 
 ## Foreign task failures

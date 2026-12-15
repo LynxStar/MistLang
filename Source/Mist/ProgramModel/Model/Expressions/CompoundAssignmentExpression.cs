@@ -24,6 +24,8 @@ internal sealed class CompoundAssignmentExpression(
 {
     public Expression Target { get; } = target;
 
+    public Expression TargetRead { get; init; } = target;
+
     public BinaryOperatorKind OperatorKind { get; } = operatorKind;
 
     public Expression Value { get; } = value;

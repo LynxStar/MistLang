@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Statements;
 
@@ -15,14 +16,19 @@ internal static class ForLowering
     {
         var initializer = (initialized ? null : loop.Initializer) switch
         {
-            LocalDeclarationStatement declaration => UnitHoisting.Plan(declaration.Initializer),
-            ExpressionStatement statement => UnitHoisting.Plan(statement.Expression, discarded: true),
-            _ => UnitHoisting.Plan(null),
+            LocalDeclarationStatement { Initializer: { } value } => BodyEmitter.NeedsStatements(value, discarded: false),
+            ExpressionStatement statement => BodyEmitter.NeedsStatements(statement.Expression, discarded: true),
+            _ => false,
         };
 
-        return !initializer.IsEmpty
+        return (!initialized && loop.Initializer is LocalDeclarationStatement local && LocalNames.HasCell(local.Local))
+            || LifetimeLowering.Active.Bound(loop).Count > 0
+            || (!initialized && loop.Initializer is { } start && LifetimeLowering.Active.Bound(start).Count > 0)
+            || (loop.Iterator is { } step && LifetimeLowering.Active.Bound(step).Count > 0)
+            || initializer
             || !UnitHoisting.Plan(loop.Condition).IsEmpty
-            || !UnitHoisting.Plan(loop.Iterator, discarded: true).IsEmpty
+            || (loop.Iterator is { } iterator && BodyEmitter.NeedsStatements(iterator, discarded: true))
+            || (!initialized && loop.Initializer is ExpressionStatement && BodyEmitter.OwnsCaptures(loop.Initializer))
             ;
     }
 
@@ -39,20 +45,31 @@ internal static class ForLowering
 
             using(writer.Block())
             {
+                if(loop.Condition is { } owned && LifetimeLowering.Active.Bound(loop).Count > 0)
+                {
+                    BodyEmitter.EmitPatternRound(loop, owned, emitBody, writer, diagnostics);
+                    return;
+                }
+
                 if(loop.Condition is { } condition)
                 {
                     GuardChain.EmitBreaks(GuardChain.Split(condition), writer, diagnostics);
                 }
 
-                using(writer.Block())
-                {
-                    BodyEmitter.EmitBlock(loop.Body, writer, diagnostics);
-                }
+                emitBody();
+            }
+        }
 
-                if(loop.Iterator is { } iterator)
-                {
-                    BodyEmitter.EmitSequenced(iterator, null, writer, diagnostics);
-                }
+        void emitBody()
+        {
+            using(writer.Block())
+            {
+                BodyEmitter.EmitBlock(loop.Body, writer, diagnostics);
+            }
+
+            if(loop.Iterator is { } iterator)
+            {
+                BodyEmitter.EmitPatternIterator(iterator, writer, diagnostics);
             }
         }
     }

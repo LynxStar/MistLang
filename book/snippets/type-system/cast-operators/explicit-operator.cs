@@ -17,9 +17,9 @@ public class Celsius
         return this.degrees;
     }
 
-    public static explicit operator Snippet.Kelvin(Snippet.Celsius c)
+    public static explicit operator Kelvin(Celsius c)
     {
-        return new Snippet.Kelvin(c.GetDegrees() + 273.15);
+        return new Kelvin(c.GetDegrees() + 273.15);
     }
 }
 

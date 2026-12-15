@@ -5,5 +5,5 @@ static void DoNothing()
     return;
 }
 DoNothing();
-Standard.Void result = Standard.Void.Instance;
+Void result = Void.Instance;
 System.Console.WriteLine($"DoNothing() returned: {result}");

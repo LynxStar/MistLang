@@ -37,7 +37,7 @@ internal static class GuardChain
         return guards;
     }
 
-    public static void EmitBreaks(List<List<Expression>> guards, CSharpWriter writer, DiagnosticBag diagnostics)
+    public static void EmitBreaks(List<List<Expression>> guards, CSharpWriter writer, DiagnosticBag diagnostics, Action? beforeBreak = null)
     {
         foreach(var guard in guards)
         {
@@ -45,10 +45,19 @@ internal static class GuardChain
 
             using(writer.Block())
             {
+                beforeBreak?.Invoke();
                 writer.WriteLine("break;");
             }
 
             writer.WriteBlankLine();
+        }
+    }
+
+    public static void EmitSkips(List<List<Expression>> guards, string label, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        foreach(var guard in guards)
+        {
+            writer.WriteLine($"if (!({Test(guard, BinaryOperatorKind.LogicalAnd, writer, diagnostics)})) goto {label};");
         }
     }
 

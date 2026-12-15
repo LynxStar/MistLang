@@ -17,24 +17,23 @@ internal sealed partial class PurityInference
             return known;
         }
 
-        var interner = context.Model.TypeInterner;
         var found = new List<object>();
 
-        foreach(var concrete in context.Types.OfType<ConcreteType>())
+        foreach(var concrete in seeded.Types.OfType<ConcreteType>())
         {
             var reaches = concrete.BaseAbstractTypes.Concat(concrete.ConformancesList.Select(conformance => conformance.AbstractType));
 
-            foreach(var (definition, substitution) in ConformanceAnalyzer.Reached(reaches, interner, concrete))
+            foreach(var (closing, definition, substitution) in ConformanceAnalyzer.ReachedTypes(reaches, interner, concrete))
             {
                 if(!ReferenceEquals(definition, abstractType))
                 {
                     continue;
                 }
 
-                object? answering = slot switch
+                var answering = slot switch
                 {
-                    Method method => AnsweringMethod(concrete, method, substitution, interner),
-                    PropertyAccessor accessor => AnsweringAccessor(concrete, accessor, substitution, interner),
+                    Method method => QualifiedAnswers.Method(concrete, closing, method, substitution, interner) ?? AnsweringMethod(concrete, method, substitution, interner),
+                    PropertyAccessor accessor => QualifiedAccessor(concrete, closing, accessor, substitution) ?? AnsweringAccessor(concrete, accessor, substitution, interner),
                     _ => null,
                 };
 
@@ -49,16 +48,29 @@ internal sealed partial class PurityInference
         return found;
     }
 
-    private Method? AnsweringMethod(ConcreteType concrete, Method slot, TypeSubstitution substitution, TypeInterner interner)
+    private object? AnsweringMethod(ConcreteType concrete, Method slot, TypeSubstitution substitution, TypeInterner interner)
     {
         var fillers = FillersOf(concrete);
         var mapped = concrete.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>()
             .FirstOrDefault(mapping => mapping.TargetName == slot.Name && Declares(mapping.Declarer, slot.DeclaringType)
                 && SlotSignatures.Answers(slot, mapping.Source, substitution, ConformanceAnswers.SourceClosing(mapping.Source, fillers), interner));
 
-        return mapped?.Source
+        var answering = mapped?.Source
             ?? SlotSignatures.ExactFirst(fillers, slot, substitution, interner).FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
                 && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner))?.Method;
+
+        return answering ?? (SlotFillers.MatchesSynthesizedDrop(slot, substitution, interner) && SlotFillers.HasSynthesizedDrop(concrete)
+            ? (object)concrete
+            : null);
+    }
+
+    private PropertyAccessor? QualifiedAccessor(ConcreteType concrete, IMistType closing, PropertyAccessor slot, TypeSubstitution substitution)
+    {
+        var owner = accessors[slot];
+
+        return owner.Property is { } property && QualifiedAnswers.Property(concrete, closing, property, substitution, interner) is { } answering
+            ? owner.IsSetter ? answering.Setter : answering.Getter
+            : null;
     }
 
     private static bool Declares(IMistType declarer, MemberType? slotOwner)

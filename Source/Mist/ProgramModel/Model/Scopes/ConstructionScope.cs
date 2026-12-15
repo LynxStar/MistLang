@@ -37,7 +37,7 @@ internal sealed class ConstructionScope(Scope parent, ConstructedType constructi
     {
         return construction.Definition is IHasTypeParameters generic
             && generic.TypeParametersList.Find(parameter => parameter.Name == request.Name) is { } parameter
-            ? new TypeResult(construction.TypeArguments[parameter.Ordinal])
+            ? new TypeResult(construction.TypeArguments[parameter.Ordinal], Slot: parameter)
             : new NotFoundResult();
     }
 }

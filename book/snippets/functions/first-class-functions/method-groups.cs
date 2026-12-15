@@ -23,7 +23,7 @@ public class Program
     {
         System.Func<int, int> fn = Negate;
         System.Console.WriteLine(System.FormattableString.Invariant($"fn(42)={fn(42)}"));
-        System.Func<int> read = ((System.Func<int>)(() => Snippet.Program.Read().GetAwaiter().GetResult()));
+        System.Func<int> read = ((System.Func<int>)(() => Program.Read().GetAwaiter().GetResult()));
         System.Console.WriteLine(System.FormattableString.Invariant($"read()={read()}"));
     }
 

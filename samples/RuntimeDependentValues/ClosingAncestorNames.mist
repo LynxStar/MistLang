@@ -1,0 +1,37 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues.Ancestors
+{
+    public struct Entry<N:ZeroOrPositiveInt>
+    {
+        public int ParentSize() { return N; }
+    }
+
+    public struct Entry<N:ZeroOrPositiveInt, M:ZeroOrPositiveInt> : Entry<N>
+    {
+        public int PairSize() { return N + M; }
+    }
+}
+
+namespace RuntimeDependentValues.Descendants
+{
+    public struct Entry<N:ZeroOrPositiveInt> : RuntimeDependentValues.Ancestors.Entry<N, 3>
+    {
+        public int LeafSize() { return N + 10; }
+    }
+}
+
+namespace RuntimeDependentValues
+{
+    public class ClosingAncestorNames
+    {
+        public static void Show(Range n)
+        {
+            Descendants.Entry<unknown> leaf = new Descendants.Entry<n>();
+            Ancestors.Entry<unknown> parent = leaf;
+            Ancestors.Entry<unknown, 3> pair = leaf;
+            Console.WriteLine($"ancestor names across namespaces and arities: {parent.ParentSize()}, {pair.PairSize()}, {leaf.LeafSize()}");
+        }
+    }
+}

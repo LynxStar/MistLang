@@ -22,7 +22,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Config cfg = new Snippet.Config() { Timeout = 60, Verbose = true, Name = "production" };
+        Config cfg = new Config() { Timeout = 60, Verbose = true, Name = "production" };
         System.Console.WriteLine(System.FormattableString.Invariant($"Timeout={cfg.Timeout}, Name={cfg.Name}"));
     }
 

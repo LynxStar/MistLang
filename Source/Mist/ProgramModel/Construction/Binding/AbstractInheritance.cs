@@ -9,6 +9,12 @@ internal static class AbstractInheritance
     public static IEnumerable<(IMistType Type, AbstractType Definition, TypeSubstitution Substitution)> Reached(
         IEnumerable<IMistType> roots, TypeInterner? interner)
     {
+        return ReachedWithPath(roots, interner).Select(each => (each.Type, each.Definition, each.Substitution));
+    }
+
+    public static IEnumerable<(IMistType Type, AbstractType Definition, TypeSubstitution Substitution, IReadOnlyList<ConstructedType> Path)> ReachedWithPath(
+        IEnumerable<IMistType> roots, TypeInterner? interner)
+    {
         var queue = new Queue<(IMistType Named, ConstructedType? Root, IReadOnlyList<ConstructedType> Path, IReadOnlyList<AbstractType> Ancestors)>();
         var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
 
@@ -34,7 +40,7 @@ internal static class AbstractInheritance
                 continue;
             }
 
-            yield return (closed, definition, substitution);
+            yield return (closed, definition, substitution, root is null ? path : [root, .. path]);
 
             foreach(var inherited in definition.BaseAbstractTypes)
             {

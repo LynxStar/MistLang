@@ -23,6 +23,8 @@ internal sealed class TypeSubstitution
 
     private readonly Dictionary<TypeParameter, IMistType?> wholePacks;
 
+    public IReadOnlyDictionary<TypeParameter, IMistType> Bindings => bindings;
+
     private TypeSubstitution(
         Dictionary<TypeParameter, IMistType> bindings, Dictionary<TypeParameter, IMistType?>? wholePacks = null)
     {
@@ -62,7 +64,12 @@ internal sealed class TypeSubstitution
     public static TypeSubstitution ForPath(
         ConstructedType? receiver, IReadOnlyList<ConstructedType>? path, TypeInterner? interner)
     {
-        var substitution = ForReceiver(receiver);
+        return ForReceiver(receiver).ThroughPath(path, interner);
+    }
+
+    public TypeSubstitution ThroughPath(IReadOnlyList<ConstructedType>? path, TypeInterner? interner)
+    {
+        var substitution = this;
 
         foreach(var construction in path ?? [])
         {
@@ -166,6 +173,28 @@ internal sealed class TypeSubstitution
         return new TypeSubstitution(combined, packs);
     }
 
+    public TypeSubstitution CloseArguments(TypeSubstitution enclosing, TypeInterner interner)
+    {
+        Dictionary<TypeParameter, IMistType>? closed = null;
+        foreach(var (parameter, argument) in bindings)
+        {
+            var substituted = enclosing.Apply(argument, interner);
+            if(!ReferenceEquals(argument, substituted))
+            {
+                closed ??= new(bindings);
+                closed[parameter] = substituted;
+            }
+        }
+
+        if(closed is null && wholePacks.Count == 0)
+        {
+            return this;
+        }
+
+        return new TypeSubstitution(closed ?? bindings, wholePacks.ToDictionary(
+            pair => pair.Key, pair => pair.Value is { } pack ? enclosing.Apply(pack, interner) : null));
+    }
+
     /// <summary>
     /// A whole-pack constraint holds of each element on its own (variadics Requirement 11.1), so a
     /// constraint that names its pack is judged with the pack rebound to the one element under judgment
@@ -255,6 +284,17 @@ internal sealed class TypeSubstitution
             return ApplyToUnion(union, interner);
         }
 
+        if(type is AnonymousType anonymous)
+        {
+            var fields = anonymous.Fields.Select(field => Apply(field.Type, interner)).ToArray();
+            if(fields.SequenceEqual(anonymous.Fields.Select(field => field.Type), ReferenceEqualityComparer.Instance))
+            {
+                return anonymous;
+            }
+
+            return interner?.GetOrCreateAnonymousType(anonymous.MemberNames, fields) ?? new AnonymousType(anonymous.MemberNames, fields);
+        }
+
         if(type is RefinedType refined)
         {
             var refinedBase = Apply(refined.BaseType, interner);
@@ -293,12 +333,18 @@ internal sealed class TypeSubstitution
         }
 
         var substituted = new IMistType[constructed.TypeArguments.Count];
+        var parameters = (constructed.Definition as IHasTypeParameters)?.TypeParametersList;
         var changed = false;
 
         for(var i = 0; i < substituted.Length; i++)
         {
-            substituted[i] = Apply(constructed.TypeArguments[i], interner);
-            changed |= !ReferenceEquals(substituted[i], constructed.TypeArguments[i]);
+            var argument = constructed.TypeArguments[i];
+            // A forwarded unknown takes the destination slot's domain. A scalar use still needs the source parameter's domain.
+            substituted[i] = parameters is not null && i < parameters.Count && parameters[i] is { IsDependent: true, IsPack: false }
+                && argument is TypeParameter { IsDependent: true, IsPack: false } slot && bindings.GetValueOrDefault(slot) is UnknownType unknown
+                    ? unknown
+                    : Apply(argument, interner);
+            changed |= !ReferenceEquals(substituted[i], argument);
         }
 
         var enclosing = constructed.Enclosing is { } reached
@@ -338,7 +384,7 @@ internal sealed class TypeSubstitution
         return closed;
     }
 
-    private static IEnumerable<TypeParameter> NamedDependents(Pattern? predicate)
+    internal static IEnumerable<TypeParameter> NamedDependents(Pattern? predicate)
     {
         return predicate switch
         {

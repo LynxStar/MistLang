@@ -1,9 +1,35 @@
 using Standard;
 
-// Each type is an independent context key
-with var cfg = new Config("db-connection");
-with var locale = new Locale("fr-FR");
+public class Config
+{
+    public string Connection;
+    public Config(string connection) { this.Connection = connection; }
+}
 
-// These access different stacks — they don't interfere
-var c = Consumers.GetConfig();   // reads Config stack
-var l = Consumers.GetLocale();   // reads Locale stack
+public class Locale
+{
+    public string Code;
+    public Locale(string code) { this.Code = code; }
+}
+
+public class Program
+{
+    public static string GetConfig() with Config config
+    {
+        return config.Connection;
+    }
+
+    public static string GetLocale() with Locale locale
+    {
+        return locale.Code;
+    }
+
+    public static void Main()
+    {
+        with var config = new Config("db-connection");
+        with var locale = new Locale("fr-FR");
+
+        Console.WriteLine(GetConfig());
+        Console.WriteLine(GetLocale());
+    }
+}

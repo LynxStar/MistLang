@@ -24,13 +24,15 @@ growth operation and its ownership contract. Those belong to the specs that own
 Array and ownership. This spec proves a contract once an operation declares one;
 it does not say which operations exist.
 
-Dependent type arguments remain compile-time constants, as
-[dependent-types](../dependent-types/requirements.md) Requirement 5 states. A
-dependent slot that takes a runtime value without a soundness hole is a stretch
-goal of this spec. It is revisited only after every other requirement here is
-settled and delivered, and nothing below depends on it.
+A dependent slot that takes a runtime value without a soundness hole is no
+longer a stretch goal of this spec. A dependent type argument may be a value
+known only when the program runs, closed with the refinement the facts this
+spec records prove for it, which revises
+[dependent-types](../dependent-types/requirements.md) Requirement 5. Nothing
+below depends on it. *(Revised 2026-12-11 by [runtime-dependent-values](../runtime-dependent-values/requirements.md) Requirement 1.)*
 
-A second stretch goal, under the same rule: a refinement on a return type that
+A stretch goal remains, revisited only after every other requirement here is
+settled and delivered: a refinement on a return type that
 mentions the parameters, so that a method states `result == x * 2` in its
 signature. One spelling under consideration is a dependent type alias over an
 expression, `type Doubled<int:x> = x * 2;` with `Doubled<x> Double(int x)`. The
@@ -187,12 +189,15 @@ holds there. Below, `x@1` names the value `x` holds after line 1.
    variable, and the facts about the previous object stay with that object.
 5. Facts SHALL be recorded only about values nothing outside the body can write
    while the body runs: its locals and parameters, and the objects it owns or
-   holds exclusively under the ownership rules. A value another party may write
+   holds exclusively under the ownership rules. Only a value of an owned type is
+   owned ([ownership-v3](../ownership-v3/requirements.md) Requirement 1), so an
+   object of an ordinary type is never one of these. A value another party may write
    between a read and a use, such as a member of a shared object, SHALL
    contribute only its type's facts. A local that a lambda or a local function
    writes is such a value.
 6. A call SHALL count as a write to every value it may write. A value handed to a
-   callee with permission to write it, by ownership transfer, by a mutable borrow,
+   callee with permission to write it, by ownership transfer, by a mutable borrow
+   (`borrowed`, or the slot borrow `borrowed ref` of ownership-v3 Requirement 7),
    or as the `this` of a method that may write the member, begins a new value
    after the call, unless the callee declares that it does not write it. A value
    the callee cannot reach is untouched. Whether a callee may write a value is
@@ -314,7 +319,7 @@ is in the bag, and the second follows from `i <= n - 1` and `n <= items.Length`.
    applies. This spec SHALL NOT read a callee's body for any fact. A relation
    between the result and the arguments reaches the caller only through a
    refinement the signature states, and no such refinement exists today; that is
-   the second stretch goal in Status and scope.
+   the stretch goal that remains in Status and scope.
 2. A callee's `where` clauses SHALL be proven at the call under Requirement 1,
    with each parameter name bound to the value passed for it. An argument that is
    an expression is a value with the facts Requirement 2 gives that expression,
@@ -391,7 +396,12 @@ other requirement here applies to them unchanged.
 2. The target SHALL be evaluated once. In `items[Next()] += 1`, `Next()` runs
    once, before `1` is evaluated, and the element it names is both read and
    written. Order: the target's receiver and index, then the value, then the
-   operation, then the write.
+   operation, then the write. Where the target is a place inside an owned value,
+   read this item with
+   [ownership-v3 Requirement 21.7](../ownership-v3/requirements.md#requirement-21-how-a-use-is-judged):
+   the operator's call uses the value when it runs, and the write looks the
+   target's place up again; the target's calls and index expressions still run
+   once.
 3. The language SHALL have `++` and `--`, prefix and postfix, on every type
    whose own addition takes two of it and returns it: the integral types except
    `char`, and `float` and `double`. As a statement, `x++` and `++x` SHALL mean

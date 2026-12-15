@@ -20,5 +20,7 @@ internal sealed class AsyncExpression(SyntaxNode node, Expression operand, IMist
     /// </summary>
     public bool IsLift { get; } = isLift;
 
+    public bool IsTargetTyped { get; init; }
+
     public override IMistType Type { get; } = type;
 }

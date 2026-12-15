@@ -10,7 +10,7 @@ public struct Box<T>
     public Box(T item)
     {
         this.Item = default(Box<T>).Item!;
-        this.Item = item;
+        MistǀReceiver<T>.Rebind(ref this.Item, item);
     }
 
     private Box(T p0, Mist.Emission.CSharp.__StructInit marker)
@@ -28,9 +28,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        StampableInference.Box<int>[] numbers = new StampableInference.Box<int>[2];
+        Box<int>[] numbers = new Box<int>[2];
         System.Console.WriteLine(System.FormattableString.Invariant($"numbers[0].Item={numbers[0].Item}"));
-        StampableInference.Box<string> text = new StampableInference.Box<string>("ready");
+        Box<string> text = new Box<string>("ready");
         System.Console.WriteLine($"text.Item={text.Item}");
     }
 

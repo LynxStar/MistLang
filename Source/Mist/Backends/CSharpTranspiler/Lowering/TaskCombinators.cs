@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -29,6 +30,11 @@ internal static class TaskCombinators
         return used;
     }
 
+    public static void Completes()
+    {
+        used = true;
+    }
+
     public static bool Combines(Method callee)
     {
         return callee is { Name: "WhenAll" or "WhenAny", ParametersList.Count: 1 }
@@ -38,7 +44,7 @@ internal static class TaskCombinators
     public static string Rewrite(Method callee, IReadOnlyList<string> arguments)
     {
         used = true;
-        return $"MistTasks.{callee.Name}({arguments[0]})";
+        return $"{TypeNames.Of("MistTasks")}.{callee.Name}({arguments[0]})";
     }
 
     /// <summary>
@@ -47,7 +53,7 @@ internal static class TaskCombinators
     /// </summary>
     public static string Discarded(Method callee, string argument)
     {
-        return $"System.Threading.Tasks.Task.{callee.Name}({argument})";
+        return $"{TypeNames.Of("System.Threading.Tasks.Task")}.{callee.Name}({argument})";
     }
 
     private static bool IsTask(MemberType? declaring)
@@ -59,44 +65,51 @@ internal static class TaskCombinators
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine("internal static class MistTasks");
 
         using(writer.Block())
         {
             writer.WriteLine(
-                "public static async System.Threading.Tasks.Task<Standard.Void[]> WhenAll(System.Threading.Tasks.Task[] tasks)");
+                $"public static async {TypeNames.Of("System.Threading.Tasks.Task")}<{TypeNames.Of("Standard.Void")}[]> WhenAll({TypeNames.Of("System.Threading.Tasks.Task")}[] tasks)");
             using(writer.Block())
             {
-                writer.WriteLine("await System.Threading.Tasks.Task.WhenAll(tasks);");
-                writer.WriteLine("return new Standard.Void[tasks.Length];");
+                writer.WriteLine($"await {TypeNames.Of("System.Threading.Tasks.Task")}.WhenAll(tasks);");
+                writer.WriteLine($"return new {TypeNames.Of("Standard.Void")}[tasks.Length];");
             }
 
             writer.WriteBlankLine();
             writer.WriteLine(
-                "public static System.Threading.Tasks.Task<T[]> WhenAll<T>(System.Threading.Tasks.Task<T>[] tasks)");
+                $"public static {TypeNames.Of("System.Threading.Tasks.Task")}<T[]> WhenAll<T>({TypeNames.Of("System.Threading.Tasks.Task")}<T>[] tasks)");
             using(writer.Block())
             {
-                writer.WriteLine("return System.Threading.Tasks.Task.WhenAll(tasks);");
+                writer.WriteLine($"return {TypeNames.Of("System.Threading.Tasks.Task")}.WhenAll(tasks);");
             }
 
             writer.WriteBlankLine();
             writer.WriteLine(
-                "public static System.Threading.Tasks.Task WhenAny(System.Threading.Tasks.Task[] tasks)");
+                $"public static {TypeNames.Of("System.Threading.Tasks.Task")} WhenAny({TypeNames.Of("System.Threading.Tasks.Task")}[] tasks)");
             using(writer.Block())
             {
                 writer.WriteLine(
-                    "return System.Threading.Tasks.TaskExtensions.Unwrap(System.Threading.Tasks.Task.WhenAny(tasks));");
+                    $"return {TypeNames.Of("System.Threading.Tasks.TaskExtensions")}.Unwrap({TypeNames.Of("System.Threading.Tasks.Task")}.WhenAny(tasks));");
             }
 
             writer.WriteBlankLine();
             writer.WriteLine(
-                "public static System.Threading.Tasks.Task<T> WhenAny<T>(System.Threading.Tasks.Task<T>[] tasks)");
+                $"public static {TypeNames.Of("System.Threading.Tasks.Task")}<T> WhenAny<T>({TypeNames.Of("System.Threading.Tasks.Task")}<T>[] tasks)");
             using(writer.Block())
             {
                 writer.WriteLine(
-                    "return System.Threading.Tasks.TaskExtensions.Unwrap(System.Threading.Tasks.Task.WhenAny(tasks));");
+                    $"return {TypeNames.Of("System.Threading.Tasks.TaskExtensions")}.Unwrap({TypeNames.Of("System.Threading.Tasks.Task")}.WhenAny(tasks));");
             }
+
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static void Complete({TypeNames.Of("System.Threading.Tasks.Task")} task) => task.GetAwaiter().GetResult();");
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static void Complete({TypeNames.Of("System.Threading.Tasks.ValueTask")} task) => task.AsTask().GetAwaiter().GetResult();");
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static void Complete<T>({TypeNames.Of("System.Threading.Tasks.ValueTask")}<T> task) => task.AsTask().GetAwaiter().GetResult();");
         }
     }
 }

@@ -1,0 +1,384 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+internal static partial class BodyEmitter
+{
+    internal static void EmitArguments(
+        IReadOnlyList<Expression> arguments,
+        IReadOnlyList<Parameter>? parameters,
+        IReadOnlyList<IMistType>? parameterTypes,
+        CSharpWriter writer,
+        DiagnosticBag diagnostics,
+        Method? callee = null)
+    {
+        if(callee?.SourceDeclaration is not null)
+        {
+            parameters = AsyncPromotion.Declaration(callee).ParametersList;
+        }
+
+        EmitLocalReceiver(callee, HasArguments(arguments, parameters), writer);
+
+        // The call site is FLAT and the parameter is one tuple, which is the whole of what `params`
+        // means on the value side. C# has no such convention, so the arguments the pack absorbs are
+        // packed here -- the one place that knows both how many there are and where they end.
+        var flattened = parameters is null ? null : FlattenedTupleSlot(parameters);
+        var collected = Collected(arguments, parameters, parameterTypes);
+        if(EmitDeferredOptionalLoans(arguments, parameters, parameterTypes, callee, flattened, collected, writer, diagnostics))
+        {
+            return;
+        }
+
+        var count = flattened is null ? arguments.Count : parameters!.Count;
+        var next = 0;
+        for(var i = 0; i < count; i++)
+        {
+            Separate(i, writer);
+            var parameter = parameters is not null && i < parameters.Count ? parameters[i] : null;
+            var target = parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : null;
+            if(i == flattened)
+            {
+                var absorbed = arguments.Count - count + 1;
+                EmitPacked(arguments, next, absorbed, target ?? parameter!.Type, writer, diagnostics);
+                next += absorbed;
+                continue;
+            }
+
+            var index = next++;
+            var argument = arguments[index];
+            if(parameter is not null)
+            {
+                writer.Append(ArgumentKeywords.Prefix(parameter, callee));
+            }
+
+            if(argument is SpreadExpression spread && TupleWidth(spread.Operand.Type) is { } width)
+            {
+                EmitTupleElements(spread, width, writer, diagnostics);
+                continue;
+            }
+
+            var closedTarget = collected is var (slot, element) && index >= slot ? element : target;
+            EmitFilledArgument(arguments, index, parameter, closedTarget, writer, diagnostics, callee);
+        }
+    }
+
+    /// <summary>
+    /// The params collection's slot and element when the call passes its arguments one by one, as the binder decides it
+    /// (<see cref="ImplicitConversions.AtParameters"/>), so each enters the element rather than the collection.
+    /// </summary>
+    internal static (int Slot, IMistType Element)? Collected(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, IReadOnlyList<IMistType>? parameterTypes)
+    {
+        if(parameters is null || ValuePack.FlattenedSlot(parameters) is not { } flattened || flattened != parameters.Count - 1)
+        {
+            return null;
+        }
+
+        var collection = parameterTypes is not null && flattened < parameterTypes.Count ? parameterTypes[flattened] : parameters[flattened].Type;
+
+        return ParamsCollection.ElementOf(collection) is { } element
+            && (arguments.Count != parameters.Count || !ParamsCollection.IsHandedWhole(arguments[flattened].Type))
+                ? (flattened, element)
+                : null;
+    }
+
+    private static void EmitFilledArgument(
+        IReadOnlyList<Expression> arguments, int index, Parameter? parameter, IMistType? closedTarget,
+        CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
+    {
+        var argument = arguments[index];
+        var keyword = parameter is null ? "" : ArgumentKeywords.For(parameter, callee);
+        EmitArgumentHandoff(argument, closedTarget ?? parameter?.Type ?? argument.Type, keyword, () =>
+        {
+            if(closedTarget is null)
+            {
+                emit();
+                return;
+            }
+
+            EmitFilling(argument, closedTarget, emit, writer, diagnostics);
+        }, writer, parameter, callee);
+
+        void emit()
+        {
+            EmitArgument(argument, parameter, closedTarget, writer, diagnostics, callee, arguments, index);
+        }
+    }
+
+    private static void EmitArgumentHandoff(
+        Expression argument, IMistType? target, string keyword, Action emit, CSharpWriter writer,
+        Parameter? parameter = null, Method? callee = null)
+    {
+        var marks = LifetimeLowering.ArgumentHandoffsAfter(argument);
+        if(marks.Count == 0)
+        {
+            emit();
+            return;
+        }
+
+        LifetimeLowering.RequireRuntime();
+        var method = keyword switch
+        {
+            "ref " => "HandedRef",
+            "in " => "HandedIn",
+            "out " => "HandedOut",
+            _ => "Handed",
+        };
+        var type = keyword.Length == 0 ? HandoffType(argument, target, parameter, callee) : null;
+        var typeArgument = type is null or "var" ? "" : $"<{type}>";
+        foreach(var _ in marks)
+        {
+            writer.Append($"{TypeNames.Of("MistOwnership")}.{method}{typeArgument}({keyword}");
+        }
+
+        emit();
+        for(var i = marks.Count - 1; i >= 0; i--)
+        {
+            var (flag, condition) = marks[i];
+            writer.Append(condition is null ? $", ref {flag})" : $", ref {flag}, {condition})");
+        }
+    }
+
+    private static string? HandoffType(Expression argument, IMistType? target, Parameter? parameter, Method? callee)
+    {
+        if(target is null || OptionalUnion.IsVoid(target))
+        {
+            return null;
+        }
+
+        if(parameter is not null)
+        {
+            if(AsyncLentLocations.TakesCell(callee, parameter)
+                || CapturedReceivers.NeedsSharedStorage(parameter, argument.Type, callee?.Modifiers.IsRef == true)
+                || (callee is not null && LendingConvention.PassesLocation(parameter)
+                    && CapturedReceivers.ArrayViewStorage(argument.Type, callee.ReturnType) is not null))
+            {
+                return null;
+            }
+
+            if(target is IFunctionType function && UnitResultSlots.Yields(parameter.Type, function))
+            {
+                return UnitResultSlots.Function(function);
+            }
+        }
+
+        return TypeNameEmitter.EmitInferable(target);
+    }
+
+    internal static void EmitArgument(
+        Expression argument, Parameter? parameter, IMistType? closedTarget, CSharpWriter writer, DiagnosticBag diagnostics,
+        Method? callee, IReadOnlyList<Expression>? arguments = null, int index = 0)
+    {
+        if(UnitHoisting.EnteredArgument(argument) is { } entered)
+        {
+            writer.Append(entered);
+            return;
+        }
+
+        using var throughBase = parameter?.Modifier.Direction is null or ByRefDirection.None ? null : LocatingThroughBase(argument);
+
+        if(parameter is not null && AsyncLentLocations.TakesCell(callee, parameter))
+        {
+            AsyncLentLocations.EmitArgument(argument, callee!, parameter, closedTarget, writer, diagnostics);
+            return;
+        }
+
+        if(parameter is not null && (ArgumentKeywords.BorrowsByRef(parameter, callee)
+            || LentValues.ReadonlyTemporary(argument, parameter, callee, FlowGraphs.Shared.Clones)))
+        {
+            if(EmitHeldConversion(argument, closedTarget, writer, diagnostics))
+            {
+                return;
+            }
+
+            EmitLocation(argument, PlanArgument(arguments ?? [argument], index, closedTarget), writer, diagnostics, readOnly: false);
+            return;
+        }
+
+        if(EmitTrackedArgument(argument, parameter, callee, writer, diagnostics) || EmitLentCopy(argument, parameter, writer, diagnostics))
+        {
+            return;
+        }
+
+        if(parameter is not null && InvariantCulture.Writes(callee, parameter) && InvariantCulture.WritesText(argument.Type))
+        {
+            writer.Append(InvariantCulture.Written(RenderAt(argument, PostfixPrecedence, diagnostics), argument.Type));
+            return;
+        }
+
+        if(callee?.Modifiers.IsIntrinsic == true || callee?.Modifiers.IsClrProjected == true)
+        {
+            var arrayStorage = parameter is not null && LendingConvention.PassesLocation(parameter)
+                ? null : CapturedReceivers.ArrayViewStorage(argument.Type, callee.ReturnType);
+            if(arrayStorage is not null)
+            {
+                writer.Append($"{CapturedReceivers.BoxType(arrayStorage)}.TrackArray(");
+            }
+
+            EmitCoerced(argument, parameter?.Type, writer, diagnostics, entered: closedTarget);
+            if(arrayStorage is not null)
+            {
+                writer.Append(")");
+            }
+
+            return;
+        }
+
+        if(EmitUnitResult(argument, parameter, closedTarget, writer, diagnostics))
+        {
+            return;
+        }
+
+        if(parameter is not null
+            && OverloadPinning.CastForArgument(argument, parameter, closedTarget ?? parameter.Type, callee) is { } pinned)
+        {
+            EmitPinnedArgument(argument, closedTarget ?? parameter.Type, pinned, writer, diagnostics);
+            return;
+        }
+
+        EmitCoerced(argument, closedTarget ?? parameter?.Type, writer, diagnostics);
+    }
+
+    /// <summary>
+    /// The absorbed arguments as ONE tuple value. The widths C#'s tuple syntax cannot spell are
+    /// named through ValueTuple, which is also why the single case uses Create rather than a
+    /// constructor -- it infers the element type the call site never wrote.
+    /// </summary>
+    private static void EmitPacked(
+        IReadOnlyList<Expression> arguments,
+        int start,
+        int count,
+        IMistType tupleType,
+        CSharpWriter writer,
+        DiagnosticBag diagnostics)
+    {
+        if(count <= 0)
+        {
+            writer.Append($"default({TypeNames.Of("System.ValueTuple")})");
+            return;
+        }
+
+        if(count == 1 && arguments[start] is SpreadExpression forwarded)
+        {
+            EmitArgumentHandoff(forwarded, tupleType, "", () => EmitExpression(forwarded.Operand, writer, diagnostics), writer);
+            return;
+        }
+
+        writer.Append(count == 1 ? $"{TypeNames.Of("System.ValueTuple")}.Create(" : "(");
+
+        var elements = tupleType switch
+        {
+            TupleType tuple => tuple.ElementTypes,
+            NamedTupleType named => named.ElementTypes,
+            _ => [],
+        };
+
+        for(var i = 0; i < count; i++)
+        {
+            Separate(i, writer);
+            var argument = arguments[start + i];
+            var target = i < elements.Count ? elements[i] : null;
+            EmitArgumentHandoff(argument, target ?? argument.Type, "", () => EmitPackedElement(argument, target, writer, diagnostics), writer);
+        }
+
+        writer.Append(")");
+    }
+
+    private static void EmitPackedElement(Expression argument, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var pinned = target is null ? null : OverloadPinning.CastFor(argument, target, overloaded: true);
+
+        if(pinned is not null)
+        {
+            writer.Append($"(({pinned})");
+            if(argument is LambdaExpression)
+            {
+                writer.Append("(");
+            }
+
+            EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
+            if(argument is LambdaExpression)
+            {
+                writer.Append(")");
+            }
+
+            writer.Append(")");
+        }
+        else
+        {
+            EmitCoerced(argument, target, writer, diagnostics);
+        }
+    }
+
+    private static void Separate(int index, CSharpWriter writer)
+    {
+        if(index > 0)
+        {
+            writer.Append(", ");
+        }
+    }
+
+    private static int? TupleWidth(IMistType type)
+    {
+        var elements = TypeNameEmitter.Closed(type) switch
+        {
+            NamedTupleType named => named.Underlying.ElementTypes,
+            TupleType tuple => tuple.ElementTypes,
+            _ => null,
+        };
+
+        if(elements is null)
+        {
+            return null;
+        }
+
+        if(!elements.Any(e => e is SpreadType))
+        {
+            return elements.Count;
+        }
+
+        return Monomorph.InScope() is { } monomorph && SpreadPack(elements) is { } pack && monomorph.Binds(pack)
+            ? elements.Count - 1 + monomorph.Expansion(pack).Count
+            : null;
+    }
+
+    private static TypeParameter? SpreadPack(IReadOnlyList<IMistType> elements)
+    {
+        return elements.OfType<SpreadType>().Select(spread => spread.Operand).OfType<TypeParameter>().FirstOrDefault();
+    }
+
+    private static void EmitTupleElements(
+        SpreadExpression spread, int width, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        for(var i = 0; i < width; i++)
+        {
+            if(i > 0)
+            {
+                writer.Append(", ");
+            }
+
+            if(i == width - 1)
+            {
+                EmitArgumentHandoff(spread, null, "", emit, writer);
+            }
+            else
+            {
+                emit();
+            }
+
+            void emit()
+            {
+                EmitExpression(spread.Operand, writer, diagnostics);
+                writer.Append($".Item{i + 1}");
+            }
+        }
+    }
+}

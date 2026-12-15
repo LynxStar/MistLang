@@ -8,9 +8,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Namespaces.Models.Player player = new Namespaces.Models.Player("Alice", 100);
+        Player player = new Player("Alice", 100);
         System.Console.WriteLine(player.Describe());
-        Namespaces.Models.Game.GameState state = new Namespaces.Models.Game.GameState(1, true);
+        GameState state = new GameState(1, true);
         System.Console.WriteLine(state.Summary());
     }
 

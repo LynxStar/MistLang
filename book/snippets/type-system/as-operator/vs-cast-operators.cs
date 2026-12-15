@@ -23,9 +23,9 @@ public struct Celsius
         return new Celsius(p0, default(Mist.Emission.CSharp.__StructInit));
     }
 
-    public static explicit operator Snippet.Fahrenheit(Snippet.Celsius c)
+    public static explicit operator Fahrenheit(Celsius c)
     {
-        return new Snippet.Fahrenheit(c.Degrees * 9.0 / 5.0 + 32.0);
+        return new Fahrenheit(c.Degrees * 9.0 / 5.0 + 32.0);
     }
 }
 
@@ -55,8 +55,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Celsius boiling = new Snippet.Celsius(100.0);
-        Snippet.Fahrenheit f = ((Snippet.Fahrenheit)(boiling));
+        Celsius boiling = new Celsius(100.0);
+        Fahrenheit f = ((Fahrenheit)(boiling));
         System.Console.WriteLine(System.FormattableString.Invariant($"{f.Degrees} F"));
     }
 

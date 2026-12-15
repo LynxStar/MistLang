@@ -12,21 +12,25 @@ public sealed class PurityRoundFiveTests
     private const string CallsImpure = "MIST0139";
     private const string StoresUnowned = "MIST0141";
     private const string PureFunctionRequired = "MIST0142";
-    private const string OwnedSourceNotOwned = "MIST0264";
-    private const string OwnedReturnNotOwned = "MIST0263";
+    private const string LentReferenceEscapes = "MIST0508";
     private const string ReadonlyCallsMutable = "MIST0257";
     private const string ReadonlyAllocatesMutable = "MIST0260";
     private const string ReadonlyWritesThroughRef = "MIST0261";
     private const string FieldAssignedInReadonlyMember = "MIST0251";
 
     [Theory]
-    [InlineData("clone-returning-this-into-an-owned-binding", "owned binding 'c'")]
-    [InlineData("clone-returning-this-into-an-owned-parameter", "owned parameter 't'")]
-    [InlineData("clone-taking-this-owned-of-a-frozen-source", "owned binding 'c'")]
-    [InlineData("clone-returning-this-inside-a-readonly-member", "owned binding 'c'")]
-    public void InsertedCloneIsTrustedToBeFresh(string fragment, string named)
+    [InlineData("clone-returning-this-into-an-owned-binding")]
+    [InlineData("clone-returning-this-into-an-owned-parameter")]
+    [InlineData("clone-returning-this-inside-a-readonly-member")]
+    public void InsertedCloneCannotReturnItsLeasedReceiver(string fragment)
     {
-        Refused(fragment, OwnedSourceNotOwned, named);
+        Refused(fragment, LentReferenceEscapes, "return readonly ref 'this'");
+    }
+
+    [Fact]
+    public void InsertedCloneCannotConsumeAFrozenSource()
+    {
+        Refused("clone-taking-this-owned-of-a-frozen-source", "MIST0231", "Clone");
     }
 
     [Fact]
@@ -52,9 +56,9 @@ public sealed class PurityRoundFiveTests
     }
 
     [Fact]
-    public void WriteThroughARefLocalIntoAnOwnedSlotFromAnUnmarkedScope()
+    public void ARefLocalCannotAliasAnOwnedFieldInAnUnmarkedScope()
     {
-        Refused("unmarked-write-through-a-ref-local-into-an-owned-field", OwnedSourceNotOwned, "the owned slot 'r' refers to");
+        Refused("unmarked-ref-local-aliasing-an-owned-field", "MIST0614", "Held");
     }
 
     [Fact]
@@ -70,33 +74,21 @@ public sealed class PurityRoundFiveTests
     }
 
     [Fact]
-    public void OwnedFieldReadIntoAnUnrestrictedLocalMovesItOutOfTheOwner()
-    {
-        Refused("owned-field-read-into-a-local-then-parent-moved", "MIST0234", "owned field 'Items' is moved");
-    }
-
-    [Fact]
-    public void OwnedFieldReadIntoALocal_RestoredBeforeTheMove_IsAdmitted()
-    {
-        Admitted("owned-field-read-into-a-local-restored-before-the-move");
-    }
-
-    [Fact]
     public void OwnedBindingStoredIntoANonOwningFieldIsRefusedAtTheStore()
     {
         Refused("owned-binding-stored-into-a-field-then-moved", "MIST0486", "non-owning field 'Plain'");
     }
 
     [Fact]
-    public void OwnedBindingStoredIntoATupleIsNotMoved()
+    public void OwnedBindingStoredIntoATupleIsMoved()
     {
-        Refused("owned-binding-stored-into-a-tuple-then-moved", OwnedSourceNotOwned, "a tuple");
+        Refused("owned-binding-stored-into-a-tuple-then-moved", "MIST0227", "'o'");
     }
 
     [Fact]
-    public void OwnedReturnOfAFreshLocalThatAlsoEscapedIntoAField()
+    public void AnOwnedReturnCannotReuseAValueMovedIntoAField()
     {
-        Refused("owned-return-of-a-fresh-local-kept-by-a-field", OwnedReturnNotOwned, "local 'b'");
+        Refused("owned-return-of-a-fresh-local-kept-by-a-field", "MIST0227", "'b'");
     }
 
     [Fact]
@@ -127,9 +119,9 @@ public sealed class PurityRoundFiveTests
     }
 
     [Fact]
-    public void ConstructionTrustedToBeFreshEvenWhenItsConstructorLeaksThis()
+    public void AConstructorCannotPassThisByOwnership()
     {
-        Refused("construction-whose-constructor-hands-out-this", OwnedSourceNotOwned, "owned binding 'x'");
+        Refused("construction-whose-constructor-hands-out-this", LentReferenceEscapes, "to parameter 'l'");
     }
 
     [Fact]

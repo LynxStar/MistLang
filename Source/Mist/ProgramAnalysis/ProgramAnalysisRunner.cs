@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
@@ -20,6 +21,8 @@ internal static class ProgramAnalysisRunner
 
     private static readonly IProgramAnalyzer[] Analyzers =
     [
+        new QualifiedMemberAnalyzer(),
+        new AbstractDefaultCallAnalyzer(),
         new OperatorAnalyzer(),
         new FailedExpressionAnalyzer(),
         new ExhaustivenessAnalyzer(),
@@ -30,32 +33,40 @@ internal static class ProgramAnalysisRunner
         new DeclarationShapeAnalyzer(),
         new DeclarationPlacementAnalyzer(),
         new ConstraintAnalyzer(),
+        new OwnedTypeArgumentAnalyzer(),
         new DefaultabilityAnalyzer(),
         new UnknownClosureAnalyzer(),
+        new StaticThroughRefinementAnalyzer(),
         new ConformanceAnalyzer(),
         new NativeSlotAnalyzer(),
         new PatternAnalyzer(),
         new RegexAnalyzer(),
         new PositionAnalyzer(),
+        new ExchangeAnalyzer(),
         new AccessorAnalyzer(),
         new InitializerAnalyzer(),
         new DefiniteAssignmentAnalyzer(),
         new StampabilityAnalyzer(),
-        new OwnershipAnalyzer(),
-        new TierAnalyzer(),
+        new TupleDisciplineAnalyzer(),
+        new OwnershipCheckAnalyzer(),
         new DisciplineAnalyzer(),
         new OwnedFieldTypeAnalyzer(),
+        new DeclarationTierAnalyzer(),
+        new AsyncResultAnalyzer(),
+        new OwnedCompositeAnalyzer(),
         new RefStructPositionAnalyzer(),
         new ReadonlyAnalyzer(),
         new PurityAnalyzer(),
         new EscapeAnalyzer(),
         new RefinementAnalyzer(),
+        new OptionalNarrowingAnalyzer(),
         new ContextAnalyzer(),
     ];
 
-    public static void Run(ProgramModelClass model, DiagnosticBag diagnostics, AnalysisTimings? timings = null)
+    public static void Run(ProgramModelClass model, DiagnosticBag diagnostics, AnalysisTimings? timings = null, SlotRefinements? refinements = null)
     {
         timings ??= new AnalysisTimings();
+        refinements ??= new SlotRefinements();
         using var graphs = FlowGraphs.Enter(model);
         var sourcePaths = SourceTypes.UnitsOf(model).Select(source => source.Unit.SourcePath).ToHashSet(StringComparer.Ordinal);
         var projectStarted = Stopwatch.GetTimestamp();
@@ -91,11 +102,12 @@ internal static class ProgramAnalysisRunner
         var clones = SourceTypes.Of(model).OfType<ConcreteType>().Where(IsClone).ToList();
         var conversions = bodies.Where(root => root.Member is CastOperator { ClonesThrough: not null }).ToList();
         var whole = new AnalysisScope([.. SourceTypes.Of(model)], bodies, [.. SourceTypes.ExtensionsOf(model)], []);
+        var closings = new Lazy<IReadOnlyList<ClosedTypeUse>>(() => ClosingSurvey.Of(model, bodies, sourcePaths));
 
         var refusals = CloneConversionRefusals.Judge(conversions, root =>
         {
             var findings = new DiagnosticBag(diagnostics.Operation, diagnostics.Stage);
-            Analyze(model, new AnalysisScope([], [root], [], [], RestrictToScope: true), whole, sourcePaths, findings, CloneConversionRefusals.None, timings, AnalysisScopeKind.CloneConversion);
+            Analyze(model, new AnalysisScope([], [root], [], [], RestrictToScope: true), whole, closings, sourcePaths, findings, CloneConversionRefusals.None, timings, AnalysisScopeKind.CloneConversion, refinements);
 
             return findings.ToImmutableArray();
         });
@@ -106,7 +118,7 @@ internal static class ProgramAnalysisRunner
             [.. SourceTypes.ExtensionsOf(model)],
             model.TypeNamings.Namings);
 
-        Analyze(model, program, whole, sourcePaths, diagnostics, refusals, timings, AnalysisScopeKind.Program);
+        Analyze(model, program, whole, closings, sourcePaths, diagnostics, refusals, timings, AnalysisScopeKind.Program, refinements);
 
         CloneDiagnostics.Run(
             clones,
@@ -114,11 +126,13 @@ internal static class ProgramAnalysisRunner
                 model,
                 new AnalysisScope([clone], [.. bodies.Where(root => root.Owner == clone).Except(conversions)], [], [], RestrictToScope: true),
                 whole,
+                closings,
                 sourcePaths,
                 diagnostics,
                 refusals,
                 timings,
-                AnalysisScopeKind.ClonedType),
+                AnalysisScopeKind.ClonedType,
+                refinements),
             diagnostics);
     }
 
@@ -126,11 +140,13 @@ internal static class ProgramAnalysisRunner
         ProgramModelClass model,
         AnalysisScope scope,
         AnalysisScope whole,
+        Lazy<IReadOnlyList<ClosedTypeUse>> closings,
         IReadOnlySet<string> sourcePaths,
         DiagnosticBag diagnostics,
         IReadOnlyDictionary<CastOperator, ConversionRefusal> refusals,
         AnalysisTimings timings,
-        AnalysisScopeKind kind)
+        AnalysisScopeKind kind,
+        SlotRefinements refinements)
     {
         timings.RecordScope(kind);
 
@@ -153,15 +169,20 @@ internal static class ProgramAnalysisRunner
                 {
                     assignedBy[compound.Target] = compound;
                 }
+
+                foreach(var written in Exchanges.Written(node))
+                {
+                    assignedBy[written] = (Expression)node;
+                }
             }
         }
 
-        var scopedModel = new AnalysisModel(model, scope, sourcePaths);
+        var scopedModel = new AnalysisModel(model, scope, sourcePaths, closings);
         var failures = new ExpressionFailures();
 
         foreach(var analyzer in Analyzers.Where(analyzer => Runs(analyzer, diagnostics.Operation.Policy)))
         {
-            var context = new AnalysisContext(model, scope, nodes, roots, assignedBy, sourcePaths, diagnostics, analyzer.Id, refusals, scopedModel, whole, failures);
+            var context = new AnalysisContext(model, scope, nodes, roots, assignedBy, sourcePaths, diagnostics, analyzer.Id, refusals, scopedModel, whole, failures, refinements: refinements);
             var started = Stopwatch.GetTimestamp();
             analyzer.Analyze(context);
             timings.Record(analyzer, Stopwatch.GetElapsedTime(started));

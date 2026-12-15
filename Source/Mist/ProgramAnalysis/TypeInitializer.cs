@@ -59,7 +59,7 @@ internal sealed class TypeInitializer
                 break;
 
             case InvocationExpression { Method: { Modifiers.IsStatic: true, DeclaringType: { } declaring } } call:
-                yield return new Trigger(declaring, Precise: true, Named(ThisTiers.ReceiverOf(call)));
+                yield return new Trigger(declaring, Precise: true, Named(Operands.ReceiverOf(call)));
                 break;
 
             case NewExpression allocation when allocation.Constructor is not null || PurityJudge.ImplicitConstructorOf(allocation) is not null:

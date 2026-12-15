@@ -21,37 +21,7 @@ public sealed class ProgramModelBuilder
         diagnostics.Stage = PipelineStage.SemanticModelConstruction;
         var programModel = new Model.ProgramModel();
 
-        // Phase 0: Establish the compilation's declaration boundaries before any type is
-        // registered, and before the context that builds scopes over them. Referenced projects are
-        // read straight off the compilation, so each appears exactly once by construction rather
-        // than by deduplicating a scan over the units it contributed.
-        //
-        // Implicit usings are supplied here and nowhere else. They belong to a project, so an
-        // assembly is the only thing that can hold them without one project's choice reaching
-        // another's files. The standard library declares none and has no mechanism to.
-        _ = programModel.AddSelfAssembly(
-            options.ProjectName,
-            compilation.GlobalUsings,
-            compilation.EntryPoint,
-            compilation.OutputType == ProjectOutputType.Library,
-            string.IsNullOrEmpty(options.ProjectFolder) ? null : Path.Combine(options.ProjectFolder, "mist.toml"));
-
-        if(compilation.HasStandardLibrary)
-        {
-            _ = programModel.AddStandardAssembly();
-        }
-
-        foreach(var project in compilation.Projects)
-        {
-            _ = programModel.AddReferenceAssembly(
-                project.Name,
-                project.CanonicalTomlPath,
-                project.GlobalUsings,
-                project.EntryPoint,
-                project.OutputType == ProjectOutputType.Library);
-        }
-
-        ValidateUniqueAssemblyNames(programModel, diagnostics);
+        RegisterAssemblies(programModel, compilation, options, diagnostics);
 
         var context = new BuilderContext(programModel, diagnostics, ambientProvider);
         var unitBuilder = new CompilationUnitBuilder(context);
@@ -90,6 +60,19 @@ public sealed class ProgramModelBuilder
         // needs the alias's target already in place when the signature is resolved.
         context.Resolver.AliasCompleter = typeAliasBuilder.Build;
 
+        var parameterizedTypes = sourceTypes.OfType<IHasTypeParameters>().ToList();
+        var pendingDomains = parameterizedTypes.SelectMany(type => type.TypeParametersList).ToHashSet();
+
+        void completeDomain(TypeParameter parameter)
+        {
+            if(pendingDomains.Remove(parameter))
+            {
+                context.Domains.Resolve(parameter, DeclarationOf(parameter.DeclaringType));
+            }
+        }
+
+        context.Resolver.DomainCompleter = completeDomain;
+
         foreach(var typeDef in sourceTypes)
         {
             if(typeDef is TypeAlias typeAliasDef)
@@ -98,13 +81,14 @@ public sealed class ProgramModelBuilder
             }
         }
 
-        // Type-level parameters were created in Phase 1, before Standard existed to resolve a
-        // domain against, so theirs is filled in here instead. After the aliases above, because a
-        // dependent parameter may name a refinement alias as its domain; before the signatures
-        // below, because resolving one can ask what a length's domain is.
-        foreach(var typeDef in sourceTypes.OfType<IHasTypeParameters>())
+        // A domain can name an alias and an alias body can need a slot's domain. Take the slot
+        // out of the pending set before resolving it so this dependency cannot re-enter it.
+        foreach(var typeDef in parameterizedTypes)
         {
-            context.Domains.Resolve(typeDef.TypeParametersList, DeclarationOf(typeDef));
+            foreach(var parameter in typeDef.TypeParametersList)
+            {
+                completeDomain(parameter);
+            }
 
             if(typeDef is MemberType memberType)
             {
@@ -115,6 +99,8 @@ public sealed class ProgramModelBuilder
                 TypeParameterDomainResolver.ProjectValues(alias);
             }
         }
+
+        context.Resolver.DomainCompleter = null;
 
         var clones = sourceTypes.OfType<ConcreteType>().Where(concrete => concrete.CloneSource is not null).ToList();
         NewtypeCloner.BindSources(clones, context);
@@ -141,6 +127,7 @@ public sealed class ProgramModelBuilder
         }
 
         CloneDiagnostics.Run(clones, concreteTypeBuilder.Build, diagnostics);
+        context.Domains.Settle();
 
         foreach(var clone in clones)
         {
@@ -158,6 +145,7 @@ public sealed class ProgramModelBuilder
 
         // Phase 2d: after conformances, which a field's clonability reads, and before bodies, which call the result.
         CloneSynthesis.Run(sourceTypes, programModel);
+        DropSynthesis.Run(sourceTypes);
 
         foreach(var clone in clones)
         {
@@ -181,29 +169,69 @@ public sealed class ProgramModelBuilder
         return programModel;
     }
 
+    internal static void RegisterAssemblies(
+        Model.ProgramModel programModel,
+        MistCompilation compilation,
+        CompilerOptions options,
+        DiagnosticBag diagnostics)
+    {
+        // Phase 0: Establish the compilation's declaration boundaries before any type is
+        // registered, and before the context that builds scopes over them. Referenced projects are
+        // read straight off the compilation, so each appears exactly once by construction rather
+        // than by deduplicating a scan over the units it contributed.
+        //
+        // Implicit usings are supplied here and nowhere else. They belong to a project, so an
+        // assembly is the only thing that can hold them without one project's choice reaching
+        // another's files. The standard library declares none and has no mechanism to.
+        _ = programModel.AddSelfAssembly(
+            options.ProjectName,
+            compilation.GlobalUsings,
+            compilation.EntryPoint,
+            compilation.OutputType == ProjectOutputType.Library,
+            string.IsNullOrEmpty(options.ProjectFolder) ? null : Path.Combine(options.ProjectFolder, "mist.toml"));
+
+        if(compilation.HasStandardLibrary)
+        {
+            _ = programModel.AddStandardAssembly();
+        }
+
+        foreach(var project in compilation.Projects)
+        {
+            _ = programModel.AddReferenceAssembly(
+                project.Name,
+                project.CanonicalTomlPath,
+                project.GlobalUsings,
+                project.EntryPoint,
+                project.OutputType == ProjectOutputType.Library,
+                project.AssemblyName);
+        }
+
+        ValidateUniqueAssemblyNames(programModel.Assemblies, diagnostics);
+    }
+
     /// <summary>
     /// Reports an error if two source-bearing assemblies share a name. Checked here rather than
     /// in a backend because it is a property of the program, not of any target: an assembly name
     /// is the handle a Mist program has on an assembly, so a duplicate is ambiguous however the
     /// program is later emitted.
     /// </summary>
-    private static void ValidateUniqueAssemblyNames(Model.ProgramModel programModel, DiagnosticBag diagnostics)
+    internal static void ValidateUniqueAssemblyNames(IReadOnlyList<MistAssembly> assemblies, DiagnosticBag diagnostics)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach(var assembly in programModel.Assemblies)
+        foreach(var assembly in assemblies)
         {
             if(!assembly.HasMistSource)
             {
                 continue;
             }
 
-            if(!seen.Add(assembly.Name))
+            if(!seen.Add(assembly.AssemblyName))
             {
                 diagnostics.ReportTyped(
                     ProgramModelDiagnostics.DuplicateAssemblyName,
                     assembly.ProjectPath is { } path ? new ProjectLocation(path, null) : new Absent(AbsenceReason.Unavailable),
-                    new NameValue(assembly.Name));
+                    new NameValue(assembly.AssemblyName));
             }
         }
     }
@@ -212,7 +240,7 @@ public sealed class ProgramModelBuilder
     /// The syntax a type was declared by, for a diagnostic that has a type in hand and needs a
     /// place to point. Null for a type with no Mist declaration, which is every ambient one.
     /// </summary>
-    private static Storm.Runtime.SyntaxNode? DeclarationOf(IHasTypeParameters type)
+    private static Storm.Runtime.SyntaxNode? DeclarationOf(MistType? type)
     {
         return type switch
         {

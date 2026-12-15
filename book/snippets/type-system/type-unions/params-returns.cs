@@ -31,9 +31,9 @@ public class Program
 
     public static void Main(string[] args)
     {
-        Snippet.Program.Describe(7);
-        Snippet.Program.Describe("Mist");
-        Union_Int32_String result = Snippet.Program.GetValue(true);
+        Program.Describe(7);
+        Program.Describe("Mist");
+        Union_Int32_String result = Program.GetValue(true);
         System.Console.WriteLine($"GetValue(true) returned a value");
     }
 

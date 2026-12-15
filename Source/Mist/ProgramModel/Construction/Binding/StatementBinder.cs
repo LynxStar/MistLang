@@ -19,6 +19,11 @@ internal static class StatementBinder
 {
     public static Statement BindStatement(StatementNode statement, BindingContext ctx, BuilderContext context)
     {
+        if(statement is WhileStatementStatementNode or ForStatementStatementNode or ForeachStatementStatementNode)
+        {
+            BodyScope.Forget(ctx.Scope, OperandFacts.RefArgumentNames(statement));
+        }
+
         return statement switch
         {
             VariableDeclarationStatementStatementNode declaration => BindVariableDeclaration(declaration, ctx, context),
@@ -46,6 +51,8 @@ internal static class StatementBinder
                 readonlyBlock.ReadonlyBlock.Body, ctx, context, isReadonly: true),
             LocalFunctionDeclarationStatementStatementNode localFunction => LocalFunctionBinder.BindBody(
                 localFunction.LocalFunction, ctx, context),
+            ExchangeStatementStatementNode exchange => ExchangeBinder.BindStatement(exchange.Exchange, ctx, context),
+            TakeDeclarationStatementStatementNode take => ExchangeBinder.BindDeclaration(take.TakeDeclaration, ctx, context),
             _ => new UnsupportedStatement(statement),
         };
     }
@@ -58,7 +65,8 @@ internal static class StatementBinder
     private static Statement BindUninitialized(
         UninitializedVariableDeclarationNode node, BindingContext ctx, BuilderContext context)
     {
-        var resolution = context.Resolver.ResolveWithFailure(node.Type, ctx.Scope);
+        var values = new SlotValueBinder(ctx, context);
+        var resolution = context.Resolver.ResolveWithFailure(node.Type, ctx.Scope, values);
         var isRef = MemberTypeBuilder.IsRefSpecifier(node.OwnershipSpecifier);
 
         if(isRef)
@@ -66,15 +74,19 @@ internal static class StatementBinder
             context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.RefLocalNeedsInitializer, node, null, new NameValue(node.Name.Lexeme));
         }
 
+        var ownership = MemberTypeBuilder.ResolveOwnership(node.OwnershipSpecifier);
         var local = new LocalVariable(node.Name.Lexeme, resolution.Type)
         {
             IsFailed = resolution.IsFailed || isRef,
             IsRef = isRef,
             IsReadonly = IsReadonlyBinding(hasReadonlyModifier: false, node.OwnershipSpecifier),
+            Ownership = ownership,
+            WrittenOwnership = ownership,
+            DeclarationNode = node,
         };
 
         ctx.Scope.DeclareLocal(local, node, context.Diagnostics, node.Name.Span);
-        return new LocalDeclarationStatement(local, initializer: null);
+        return new LocalDeclarationStatement(local, initializer: null) { Captures = values.Captures };
     }
 
     internal static bool ScopesTheTail(StatementNode node)
@@ -115,7 +127,7 @@ internal static class StatementBinder
                 rest,
                 ctx,
                 context,
-                context.Resolver.ResolveWithFailure(typed.WithTypedDeclaration.Type, ctx.Scope)),
+                WrittenKey(typed.WithTypedDeclaration.Type, ctx, context)),
 
             // The discard and push forms scope nothing, so they name no local; they differ only in
             // whether the key was written or is the value's own.
@@ -127,7 +139,7 @@ internal static class StatementBinder
                 rest,
                 ctx,
                 context,
-                context.Resolver.ResolveWithFailure(discard.WithDiscardDeclaration.Type, ctx.Scope)),
+                WrittenKey(discard.WithDiscardDeclaration.Type, ctx, context)),
 
             WithPushStatementStatementNode push => BindWithBinding(
                 push.WithPushStatement,
@@ -159,8 +171,9 @@ internal static class StatementBinder
         IReadOnlyList<StatementNode> body,
         BindingContext ctx,
         BuilderContext context,
-        TypeResolution? keyType = null)
+        (TypeResolution Resolution, IReadOnlyList<SlotCapture> Captures)? written = null)
     {
+        var keyType = written?.Resolution;
         var value = BindKeyed(initializer, keyType?.Type, ctx, context, keyType?.IsFailed == true);
         var scope = new BodyScope(ctx.Scope);
         LocalVariable? local = null;
@@ -172,7 +185,14 @@ internal static class StatementBinder
         }
 
         var block = BodyBinder.BindStatementList(bodyNode, body, scope, ctx, context);
-        return new WithBlockStatement(value, block, local, keyType?.Type);
+        return new WithBlockStatement(value, block, local, keyType?.Type) { Captures = written?.Captures ?? [], DeclarationNode = declaration };
+    }
+
+    private static (TypeResolution Resolution, IReadOnlyList<SlotCapture> Captures) WrittenKey(TypeReferenceNode type, BindingContext ctx, BuilderContext context)
+    {
+        var values = new SlotValueBinder(ctx, context);
+
+        return (context.Resolver.ResolveWithFailure(type, ctx.Scope, values), values.Captures);
     }
 
     private static Expression BindKeyed(
@@ -190,7 +210,7 @@ internal static class StatementBinder
         }
 
         var interner = context.ProgramModel.TypeInterner;
-        return ImplicitConversions.At(NewtypeLiterals.Admit(value, keyType, interner)!, keyType, interner);
+        return ImplicitConversions.At(NewtypeLiterals.Admit(value, keyType, interner)!, keyType, interner, (ctx.Scope, context));
     }
 
     private static Statement BindWithBlock(
@@ -229,9 +249,9 @@ internal static class StatementBinder
 
         if(expression is AssignmentExpression { Target: LocalReferenceExpression { Local: var local } } assignment && ctx.Scope is BodyScope body)
         {
-            if(assignment.IsCoalescing && OptionalUnion.InnerType(local.Type) is { } inner && !OptionalUnion.ContainsVoid(assignment.Value.Type))
+            if(assignment.IsCoalescing && OptionalUnion.ContainsVoid(local.Type) && !OptionalUnion.ContainsVoid(assignment.Value.Type))
             {
-                body.Narrow(local, inner);
+                body.Narrow(local, OptionalLifting.NonVoidPortion(local.Type, context.ProgramModel.TypeInterner));
             }
             else if(!assignment.IsCoalescing && (OptionalUnion.ContainsVoid(assignment.Value.Type) || OptionalUnion.IsVoid(assignment.Value.Type)))
             {
@@ -257,10 +277,7 @@ internal static class StatementBinder
     {
         return statement.VariableDeclaration switch
         {
-            TypedVariableDeclarationVariableDeclarationStatementNode typed => BindLocalDeclaration(
-                                typed, typed.Name, typed.Initializer,
-                                context.Resolver.ResolveWithFailure(typed.Type, ctx.Scope),
-                                typed.OwnershipSpecifier, typed.ReadonlyModifier is not null, ctx, context),
+            TypedVariableDeclarationVariableDeclarationStatementNode typed => BindTypedDeclaration(typed, ctx, context),
             InferredVariableDeclarationVariableDeclarationStatementNode inferred => BindLocalDeclaration(
                                 inferred, inferred.Name, inferred.Initializer, null,
                                 inferred.OwnershipSpecifier, inferred.ReadonlyModifier is not null, ctx, context),
@@ -270,9 +287,20 @@ internal static class StatementBinder
         };
     }
 
+    private static LocalDeclarationStatement BindTypedDeclaration(
+        TypedVariableDeclarationVariableDeclarationStatementNode typed, BindingContext ctx, BuilderContext context)
+    {
+        var values = new SlotValueBinder(ctx, context);
+        var declared = context.Resolver.ResolveWithFailure(typed.Type, ctx.Scope, values);
+
+        return BindLocalDeclaration(
+            typed, typed.Name, typed.Initializer, declared, typed.OwnershipSpecifier, typed.ReadonlyModifier is not null, ctx, context, values.Captures);
+    }
+
     private static LocalDeclarationStatement BindLocalDeclaration(
         StormSyntaxNode node, StormToken name, ExpressionNode? initializerNode, TypeResolution? declared,
-        OwnershipSpecifierNode? specifier, bool hasReadonlyModifier, BindingContext ctx, BuilderContext context)
+        OwnershipSpecifierNode? specifier, bool hasReadonlyModifier, BindingContext ctx, BuilderContext context,
+        IReadOnlyList<SlotCapture>? captures = null)
     {
         Expression? initializer = null;
         if(initializerNode is not null)
@@ -280,7 +308,8 @@ internal static class StatementBinder
             initializer = BindKeyed(initializerNode, declared?.Type, ctx, context, declared?.IsFailed == true);
         }
 
-        var ownership = MemberTypeBuilder.ResolveOwnership(specifier);
+        var written = MemberTypeBuilder.ResolveOwnership(specifier);
+        var ownership = written;
         if(ownership == OwnershipKind.Unrestricted && initializer is not null
             && ResultTransfers.Payloads(initializer.Type).Count > 0 && ResultTransfers.IsOwned(initializer)
             && ResultTransfers.Discipline(initializer.Type) == SubstructuralDiscipline.None)
@@ -294,18 +323,29 @@ internal static class StatementBinder
             IsRef = MemberTypeBuilder.IsRefSpecifier(specifier),
             IsReadonly = IsReadonlyBinding(hasReadonlyModifier, specifier),
             Ownership = ownership,
+            WrittenOwnership = written,
+            DeclarationNode = node,
             InfersOwnership = declared is null && specifier is null,
             IsFailed = declared?.IsFailed == true || (initializer is not null && PriorFailure.Of(initializer)),
             FailureSource = initializer,
+            Referent = MemberTypeBuilder.IsRefSpecifier(specifier) ? initializer : null,
         };
         ctx.Scope.DeclareLocal(local, node, context.Diagnostics, name.Span);
 
         if(ctx.Scope is BodyScope body)
         {
             OperandFacts.Declared(ctx, body, local, initializer);
+
+            if(local.IsRef && initializer is not null && ArgumentBinder.StorageRoot(initializer) is ({ } referent, var whole))
+            {
+                body.Alias(local, referent, whole);
+            }
         }
 
-        return new LocalDeclarationStatement(local, initializer is null ? null : OwnedProvenance.At(context.ProgramModel.Clones, ownership, initializer, local.IsRef));
+        return new LocalDeclarationStatement(local, initializer is null ? null : OwnedProvenance.At(context.ProgramModel.Clones, ownership, initializer, local.IsRef))
+        {
+            Captures = captures ?? [],
+        };
     }
 
     /// <summary>
@@ -323,8 +363,10 @@ internal static class StatementBinder
 
         for(var i = 0; i < names.Count; i++)
         {
-            var local = new LocalVariable(names[i].Lexeme, elementTypes?[i] ?? ErrorType.Instance)
+            var type = elementTypes?[i] ?? ErrorType.Instance;
+            var local = new LocalVariable(names[i].Lexeme, type)
             {
+                IsReadonly = node.ReadonlyModifier is not null,
                 IsFailed = elementTypes is null
                     || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
             };
@@ -348,24 +390,28 @@ internal static class StatementBinder
         var elementNodes = GrammarRepetition.TwoLeadsAndRepeated(
             node.First, node.Rest, node.TupleDeconstructionElements);
 
+        var values = new SlotValueBinder(ctx, context);
         var resolutions = elementNodes.ConvertAll(
-            element => context.Resolver.ResolveWithFailure(element.Type, ctx.Scope));
+            element => context.Resolver.ResolveWithFailure(element.Type, ctx.Scope, values));
         var declaredTypes = resolutions.ConvertAll(resolution => resolution.Type);
+        var interner = context.ProgramModel.TypeInterner;
+        var targetType = interner.GetOrCreateTupleType(declaredTypes);
 
         Expression initializer;
-        using(ctx.PushTargetType(context.ProgramModel.TypeInterner.GetOrCreateTupleType(declaredTypes)))
+        using(ctx.PushTargetType(targetType))
         {
             initializer = ExpressionBinder.BindExpression(node.Initializer, ctx, context);
         }
 
         var elementTypes = ElementTypesFor(initializer, elementNodes.Count, node, context);
-        var interner = context.ProgramModel.TypeInterner;
         var targets = new List<LocalVariable>(elementNodes.Count);
 
         for(var i = 0; i < elementNodes.Count; i++)
         {
             var local = new LocalVariable(elementNodes[i].Name.Lexeme, declaredTypes[i])
             {
+                DeclarationNode = elementNodes[i],
+                IsReadonly = node.ReadonlyModifier is not null,
                 IsFailed = resolutions[i].IsFailed || elementTypes is null
                     || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
             };
@@ -378,10 +424,16 @@ internal static class StatementBinder
             return new UnsupportedStatement(node);
         }
 
-        var conversions = elementTypes.Select((element, i) => ImplicitConversions.At(
-            new ElementReadExpression(node.Initializer, element), declaredTypes[i], interner) as ImplicitConversionExpression).ToList();
+        if(initializer is TupleLiteralExpression tuple)
+        {
+            var converted = ImplicitConversions.AtTupleElements(tuple, targetType, interner, (ctx.Scope, context));
+            return new TupleDeconstructionStatement(targets, converted) { Captures = values.Captures };
+        }
 
-        return new TupleDeconstructionStatement(targets, initializer, conversions);
+        var conversions = elementTypes.Select((element, i) => ImplicitConversions.At(
+            new ElementReadExpression(node.Initializer, element), declaredTypes[i], interner, (ctx.Scope, context)) as ImplicitConversionExpression).ToList();
+
+        return new TupleDeconstructionStatement(targets, initializer, conversions) { Captures = values.Captures };
     }
 
     /// <summary>
@@ -432,7 +484,7 @@ internal static class StatementBinder
             value = NewtypeLiterals.Admit(value, target, context.ProgramModel.TypeInterner)!;
         }
 
-        value = ImplicitConversions.At(value, target, context.ProgramModel.TypeInterner);
+        value = ImplicitConversions.At(value, target, context.ProgramModel.TypeInterner, (ctx.Scope, context));
 
         return new ReturnStatement(value, target, returnStatement.RefKeyword is not null) { IsExitCode = ctx.ExitCodeType is not null };
     }
@@ -491,12 +543,12 @@ internal static class StatementBinder
         var condition = ExpressionBinder.BindExpression(node, ctx, context);
         ctx.Scope = enclosing;
 
-        return AsCondition(condition, context);
+        return AsCondition(condition, scope, context);
     }
 
-    internal static Expression AsCondition(Expression condition, BuilderContext context)
+    internal static Expression AsCondition(Expression condition, Scope scope, BuilderContext context)
     {
-        return ImplicitConversions.DeclaredAt(condition, context.Resolver.LookupWellKnown(WellKnownTypes.Boolean), context.ProgramModel.TypeInterner);
+        return ImplicitConversions.DeclaredAt(condition, context.Resolver.LookupWellKnown(WellKnownTypes.Boolean), context.ProgramModel.TypeInterner, (scope, context));
     }
 
     private static ForStatement BindFor(ForStatementNode node, BindingContext ctx, BuilderContext context)
@@ -514,7 +566,7 @@ internal static class StatementBinder
         Expression? condition = null;
         if(node.Condition is not null)
         {
-            condition = AsCondition(ExpressionBinder.BindExpression(node.Condition, ctx, context), context);
+            condition = AsCondition(ExpressionBinder.BindExpression(node.Condition, ctx, context), ctx.Scope, context);
         }
 
         Expression? iterator = null;
@@ -535,14 +587,20 @@ internal static class StatementBinder
         switch(node)
         {
             case ForInitializerVariableDeclarationForInitializerNode typed:
-                return BindLocalDeclaration(
-                    typed, typed.Name, typed.Initializer,
-                    context.Resolver.ResolveWithFailure(typed.VariableDeclaration, forScope),
-                    null, false, ctx, context);
+                {
+                    var values = new SlotValueBinder(ctx, context);
+                    return BindLocalDeclaration(
+                        typed, typed.Name, typed.Initializer,
+                        context.Resolver.ResolveWithFailure(typed.VariableDeclaration, forScope, values),
+                        null, false, ctx, context, values.Captures);
+                }
 
             case ForInitializerVarDeclarationForInitializerNode varDecl:
                 return BindLocalDeclaration(
                     varDecl, varDecl.Name, varDecl.Initializer, null, null, false, ctx, context);
+
+            case ForInitializerTypedTakeForInitializerNode or ForInitializerInferredTakeForInitializerNode:
+                return ExchangeBinder.BindDeclaration(node, ctx, context);
 
             case ForInitializerExpressionForInitializerNode expr:
                 {
@@ -561,6 +619,7 @@ internal static class StatementBinder
     {
         var foreachScope = new BodyScope(ctx.Scope);
 
+        var values = new SlotValueBinder(ctx, context);
         IMistType variableType;
         Expression collection;
         StormToken variableName;
@@ -569,7 +628,7 @@ internal static class StatementBinder
         switch(node)
         {
             case TypedForeachForeachStatementNode typed:
-                var resolution = context.Resolver.ResolveWithFailure(typed.Type, foreachScope);
+                var resolution = context.Resolver.ResolveWithFailure(typed.Type, foreachScope, values);
                 variableType = resolution.Type;
                 collection = ExpressionBinder.BindExpression(typed.Collection, ctx, context);
                 failed = resolution.IsFailed || PriorFailure.Of(collection);
@@ -579,7 +638,7 @@ internal static class StatementBinder
 
             case VarForeachForeachStatementNode varForeach:
                 collection = ExpressionBinder.BindExpression(varForeach.Collection, ctx, context);
-                variableType = EnumerableElement.Of(collection.Type) ?? ErrorType.Instance;
+                variableType = EnumerableElement.FromClr(collection.Type, context) ?? ErrorType.Instance;
                 if(variableType is ErrorType && collection.Type is not ErrorType)
                 {
                     context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ForEachElementNotInferable, varForeach.Collection, null, DiagnosticSnapshot.Type(collection.Type));
@@ -600,20 +659,28 @@ internal static class StatementBinder
 
         // Read-only as C#'s iteration variable is. A loop whose element converts emits its variable as an
         // ordinary local, so Roslyn cannot be the one to refuse a reassignment.
-        var variable = new LocalVariable(variableName.Lexeme, variableType) { IsDiscard = variableName.Lexeme == "_", IsReadonly = true, IsFailed = failed };
+        var variable = new LocalVariable(variableName.Lexeme, variableType)
+        {
+            DeclarationNode = node,
+            IsDiscard = variableName.Lexeme == "_",
+            IsReadonly = true,
+            IsIterationVariable = true,
+            IsFailed = failed,
+        };
         foreachScope.DeclareLocal(variable, node, context.Diagnostics, variableName.Span);
 
         var body = new Block(bodyNode);
         BodyBinder.BindNestedBlock(body, new BodyScope(foreachScope), ctx, context);
 
-        var conversion = EnumerableElement.Of(collection.Type) is { } element
-            ? ImplicitConversions.At(new ElementReadExpression(collection.Node, element), variableType, context.ProgramModel.TypeInterner) as ImplicitConversionExpression
+        var conversion = EnumerableElement.FromClr(collection.Type, context) is { } element
+            ? ImplicitConversions.At(new ElementReadExpression(collection.Node, element), variableType, context.ProgramModel.TypeInterner, (ctx.Scope, context)) as ImplicitConversionExpression
             : null;
 
-        var members = EnumerableElement.Members(collection.Type, context.ProgramModel.TypeInterner);
+        var members = EnumerableElement.Members(collection.Type, node, ctx.Scope, context);
 
         return new ForEachStatement(variable, collection, body, conversion)
         {
+            Captures = values.Captures,
             GetEnumerator = members.GetEnumerator,
             MoveNext = members.MoveNext,
             Current = members.Current,

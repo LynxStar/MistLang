@@ -35,7 +35,7 @@ public class OwnedTypeDemo
 {
     public static void Run()
     {
-        Snippet.UniqueHandle h = new Snippet.UniqueHandle(42);
+        UniqueHandle h = new UniqueHandle(42);
         h.Touch();
         System.Console.WriteLine($"handle={h.Describe()}");
     }

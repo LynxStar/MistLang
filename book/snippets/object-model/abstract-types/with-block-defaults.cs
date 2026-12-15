@@ -12,7 +12,7 @@ public interface ITaggable
     }
 }
 
-public class Widget : Snippet.ITaggable
+public class Widget : ITaggable
 {
     public string GetWidgetTag()
     {
@@ -28,15 +28,17 @@ public class Widget : Snippet.ITaggable
         return new Widget();
     }
 
-    string Snippet.ITaggable.Tag() => this.GetWidgetTag();
+    string ITaggable.Tag() => this.GetWidgetTag();
+
+    protected string __conformanceλ536e69707065742e576964676574_0_0() => this.GetWidgetTag();
 }
 
 public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Widget widget = new Snippet.Widget();
-        Snippet.ITaggable taggable = widget;
+        Widget widget = new Widget();
+        ITaggable taggable = widget;
         System.Console.WriteLine(taggable.Tag());
         System.Console.WriteLine(taggable.DisplayTag());
     }

@@ -7,7 +7,7 @@ public interface IShow
     string Show();
 }
 
-public class Card : Snippet.IShow
+public class Card : IShow
 {
     public string Show()
     {
@@ -27,16 +27,16 @@ public class Card : Snippet.IShow
 public interface IPicker
 {
     string Pick<T>(T value)
-        where T : Snippet.IShow;
+        where T : IShow;
 
     string Name<T>(T value)
-        where T : Snippet.IShow;
+        where T : IShow;
 }
 
-public class Picker : Snippet.IPicker
+public class Picker : IPicker
 {
     public string Pick<U>(U value)
-        where U : Snippet.IShow
+        where U : IShow
     {
         return value.Show();
     }
@@ -55,17 +55,17 @@ public class Picker : Snippet.IPicker
         return new Picker();
     }
 
-    string Snippet.IPicker.Name<T>(T value) => this.Name<T>(value);
+    string IPicker.Name<T>(T value) => this.Name<T>(value);
 }
 
 public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.IPicker picker = new Snippet.Picker();
-        System.Console.WriteLine(picker.Pick<Snippet.Card>(new Snippet.Card()));
-        System.Console.WriteLine(picker.Name<Snippet.Card>(new Snippet.Card()));
-        System.Console.WriteLine(new Snippet.Picker().Name<int>(5));
+        IPicker picker = new Picker();
+        System.Console.WriteLine(picker.Pick<Card>(new Card()));
+        System.Console.WriteLine(picker.Name<Card>(new Card()));
+        System.Console.WriteLine(new Picker().Name<int>(5));
     }
 
     public Program()

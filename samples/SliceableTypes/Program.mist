@@ -1,13 +1,8 @@
-// SliceableTypes -- a range slices a countable user type through its own Range indexer or, failing one,
-// through Slice(int, int), handed the start and the length the range decodes against the count. Each line
-// names the member that produced the slice and what it was handed, so a slice reached through the wrong
-// member, a bound decoded against the wrong end, an extra read of the count or a second call changes a line.
-//
-// V2-ONLY: written after classic was retired. Its lines were captured from v2 and read against the program
-// by hand.
+// The CLR Tape records implicit Slice and Count calls to make their evaluation order observable.
 
 using Standard;
 using System;
+using SliceableTypes.Interop;
 
 namespace SliceableTypes;
 
@@ -35,34 +30,9 @@ public class Ledger
     {
         get
         {
+            range.GetOffsetAndLength(entries.Length);
             return entries[range];
         }
-    }
-}
-
-public class Tape
-{
-    public int Count
-    {
-        get
-        {
-            Console.WriteLine("  read Count");
-            return 6;
-        }
-    }
-
-    public int this[int index]
-    {
-        get
-        {
-            return index + 1;
-        }
-    }
-
-    public string Slice(int start, int length)
-    {
-        Console.WriteLine($"  Slice({start}, {length})");
-        return $"tape[{start}+{length}]";
     }
 }
 
@@ -93,19 +63,23 @@ public class Window<T>
         }
     }
 
-    public Window<T> Slice(int start, int length)
+    public Window<T> this[Range range]
     {
-        if (start == 1)
+        get
         {
-            return new Window<T>(second, second);
-        }
+            var offsets = range.GetOffsetAndLength(Length);
+            if (offsets.Offset == 1)
+            {
+                return new Window<T>(second, second);
+            }
 
-        if (length == 2)
-        {
-            return new Window<T>(first, second);
-        }
+            if (offsets.Length == 2)
+            {
+                return new Window<T>(first, second);
+            }
 
-        return new Window<T>(first, first);
+            return new Window<T>(first, first);
+        }
     }
 }
 
@@ -188,7 +162,7 @@ public class Program
         Console.WriteLine(tape[^4..^1]);
         Console.WriteLine(tape[1..^1]);
         Console.WriteLine(tape[2..2]);
-        Range window = 2..^2;
+        Range window = new Range(Index.FromStart(2), Index.FromEnd(2));
         Console.WriteLine(tape[window]);
 
         Console.WriteLine("--- Receiver, bounds and Slice each run once, in order ---");

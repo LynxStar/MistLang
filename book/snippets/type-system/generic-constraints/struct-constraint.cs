@@ -9,7 +9,7 @@ internal class ValOnly<T>
 
     public ValOnly(T item)
     {
-        this.Item = item;
+        MistǀReceiver<T>.Rebind(ref this.Item, item);
     }
 
     public string Show()

@@ -80,6 +80,7 @@ internal static class MethodProjector
         {
             Accessibility = ClrAccessibilityMap.FromMethod(method),
             IsStatic = method.IsStatic,
+            IsReadonly = method.GetCustomAttributesData().Any(attribute => attribute.AttributeType.FullName == "System.Runtime.CompilerServices.IsReadOnlyAttribute"),
             IsRef = method.ReturnType.IsByRef,
             ReturnsReadonlyRef = ParameterProjector.IsReadonlyRef(method.ReturnParameter),
             IsClrProjected = true,
@@ -91,6 +92,8 @@ internal static class MethodProjector
             DeclaringType = memberType,
             Scope = methodScope,
             SequenceLengthOperation = ClrSequenceLengths.Of(method),
+            IsProjectedRangeSlice = IsRangeSlice(method),
+            IsNativeNewSlot = method.IsVirtual && (method.Attributes & MethodAttributes.NewSlot) != 0,
             HasNativeBody = method.DeclaringType is { IsInterface: true } && method.IsPublic && !method.IsStatic && !method.IsAbstract,
             SlotKind = SlotKindOf(method),
         };
@@ -104,6 +107,14 @@ internal static class MethodProjector
         AttributeProjector.Project(method, projected.AttributesList, methodScope, resolver);
 
         return projected;
+    }
+
+    internal static bool IsRangeSlice(MethodInfo method)
+    {
+        return method.Name == "Slice" && !method.IsStatic && !method.IsGenericMethod
+            && method.GetParameters() is [var start, var length]
+            && start.ParameterType.FullName == typeof(int).FullName
+            && length.ParameterType.FullName == typeof(int).FullName;
     }
 
     internal static NativeSlotKind SlotKindOf(MethodInfo? method)

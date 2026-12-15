@@ -1,8 +1,12 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -11,9 +15,8 @@ internal static partial class BodyEmitter
     /// <summary>
     /// The operand is emitted ONCE in every form, which is what makes a side-effecting one safe. C#'s two
     /// runtime-checked spellings each bind what they tested -- <c>as</c> answers the value or null, an
-    /// <c>is</c> pattern binds it -- so neither wants the operand again; and a union needs no test at all,
-    /// because the carrier's narrowing accessor already answers the constituent or absent, which is
-    /// exactly what this expression's type says it produces.
+    /// <c>is</c> pattern binds it -- so neither wants the operand again. The carrier's narrowing accessor
+    /// exposes the held value as the constituent, and a refinement checks its predicate on that value.
     /// <para>
     /// Two spellings rather than one because C#'s <c>as</c> demands a reference or nullable target, so a
     /// value target goes through a pattern instead. <see cref="TypeNameEmitter.IsValueKind"/> decides,
@@ -25,6 +28,18 @@ internal static partial class BodyEmitter
     private static void EmitAs(
         AsExpression asExpression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var owned = asExpression.Captures.Where(Evaluates).ToList();
+        var reencodes = asExpression.Constituent is not null
+            && Unaliased(TypeNameEmitter.Closed(asExpression.TargetType)) is ITupleType or FunctionType
+            && TypeNameEmitter.ErasesDifferently(asExpression.TargetType);
+        var checkedAtRuntime = reencodes || CheckedAtRuntime(asExpression);
+
+        if(owned.Count > 0 && sequenced?.Contains(asExpression) != true && !checkedAtRuntime)
+        {
+            writer.Append(Evaluating(owned, asExpression, asExpression.Operand, () => Render(asExpression, diagnostics), diagnostics));
+            return;
+        }
+
         if(asExpression.Kind is AsConversionKind.Identity)
         {
             EmitExpression(asExpression.Operand, writer, diagnostics);
@@ -38,7 +53,21 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var target = TypeNameEmitter.EmitUnannotated(asExpression.TargetType);
+        if(asExpression.Kind is AsConversionKind.Widening && HasErasedUnionEntry(asExpression.Operand, asExpression.TargetType))
+        {
+            writer.Append(RenderExplicitUnionEntry(asExpression.Operand, asExpression.TargetType, diagnostics));
+            return;
+        }
+
+        var target = SlotBases.Answered(asExpression.TargetType) is { } based ? SlotBases.Spelled(based) : TypeNameEmitter.EmitUnannotated(asExpression.TargetType);
+
+        if(asExpression.Kind is AsConversionKind.Widening && EnteringBase(asExpression.Operand.Type, asExpression.TargetType) is var (opening, closing))
+        {
+            writer.Append(opening);
+            EmitSubExpression(asExpression.Operand, PrefixPrecedence, writer, diagnostics);
+            writer.Append(closing);
+            return;
+        }
 
         if(asExpression.Kind is AsConversionKind.Widening && UnionEntry.Factory(asExpression.Operand.Type, asExpression.TargetType) is { } entry)
         {
@@ -54,15 +83,12 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var accessor = asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType carrier
-            ? $".{UnionCarrierNames.NarrowingAccessor(TypeNameEmitter.Closed(constituent), carrier)}"
-            : null
-            ;
+        if(asExpression.Kind is AsConversionKind.UnionExtraction)
+        {
+            ReportUnboundRefinement(asExpression.TargetType, asExpression.Refinement, asExpression.Node, diagnostics);
+        }
 
-        var checkedAtRuntime = accessor is null
-            || (asExpression.Constituent is { } narrowedTo ? TypeNameEmitter.Closed(narrowedTo).FullyQualifiedName : null)
-                != TypeNameEmitter.Closed(asExpression.TargetType).FullyQualifiedName
-            ;
+        var accessor = Accessor(asExpression);
 
         if(checkedAtRuntime)
         {
@@ -75,7 +101,7 @@ internal static partial class BodyEmitter
             writer,
             diagnostics);
 
-        if(accessor is not null)
+        if(accessor is not null && owned.Count == 0)
         {
             writer.Append(accessor);
         }
@@ -85,17 +111,98 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var tested = TestedType(asExpression.TargetType, asExpression.Node, diagnostics);
-
-        if(!TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(asExpression.TargetType))
-            && ErasedShape.Members(asExpression.TargetType).Count == 0)
+        using var subjectType = Subject(asExpression.Operand.Type);
+        string tested;
+        using(reencodes ? TypeNameEmitter.Erasing() : null)
         {
-            writer.Append($" as {target})");
-            return;
+            tested = TestedType(asExpression.TargetType, asExpression.Node, diagnostics);
         }
 
         var bound = $"__as{asExpression.Node.Span.Start}";
-        writer.Append($" is {tested} {bound} ? {bound} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
+        var subject = owned.Count > 0 ? TemporaryName() : null;
+
+        if(subject is not null)
+        {
+            writer.Append($" is var {subject}");
+        }
+
+        using var prelude = subject is null ? null : EmitPrelude(owned, " && ", writer, diagnostics);
+        var compared = SlotSensitivity.AdmitsOnly(asExpression.Operand.Type, asExpression.TargetType)
+            && !SharesUnionEntry(asExpression.Operand.Type, asExpression.TargetType)
+            ? new List<string>()
+            : RuntimeComparisons(asExpression.TargetType, bound, diagnostics);
+        if(asExpression.Refinement is { } refinement)
+        {
+            compared.Add(RenderPatternCondition(refinement, bound, diagnostics));
+        }
+
+        var narrowed = subject is null ? "" : $" && {subject}{accessor}";
+
+        if(!reencodes && !TypeNameEmitter.IsValueKind(TypeNameEmitter.Closed(asExpression.TargetType))
+            && ErasedShape.Members(asExpression.TargetType).Count == 0
+            && compared.Count == 0)
+        {
+            writer.Append(subject is null
+                ? $" as {target})"
+                : $" ? {subject}{accessor} as {target} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
+            return;
+        }
+
+        var answer = SlotBases.Answered(asExpression.TargetType) is { } copiedBase && SlotBases.IsCopied(copiedBase) ? $"{bound}.{SlotBases.Copy}" : bound;
+        if(reencodes)
+        {
+            answer = Reencoded(bound, asExpression.TargetType, erasing: false) ?? answer;
+        }
+
+        writer.Append($"{narrowed} is {ViewedAs(asExpression.TargetType, asExpression.Operand.Type, bound) ?? $"{tested} {bound}"}{string.Concat(compared.Select(test => $" && {test}"))} ? {answer} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
+    }
+
+    private static string? Accessor(AsExpression asExpression)
+    {
+        return asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType carrier
+            ? $".{UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent), carrier)}"
+            : null
+            ;
+    }
+
+    private static bool HasErasedUnionEntry(Expression value, IMistType target)
+    {
+        return Unaliased(TypeNameEmitter.Closed(target)) is UnionType union && !OptionalUnion.IsOptional(union)
+            && TypeNameEmitter.ErasesDifferently(value.Type) && UnionEntry.Entered(TypeNameEmitter.Closed(value.Type), union) is not null;
+    }
+
+    private static string RenderExplicitUnionEntry(Expression value, IMistType target, DiagnosticBag diagnostics)
+    {
+        var writer = new CSharpWriter();
+        writer.Append($"(({TypeNameEmitter.Emit(target)})(");
+        EmitEntering(value, target, writer, diagnostics);
+        writer.Append("))");
+        return writer.ToString();
+    }
+
+    private static bool CheckedAtRuntime(AsExpression asExpression)
+    {
+        if(asExpression.Kind is AsConversionKind.Identity or AsConversionKind.Widening)
+        {
+            return false;
+        }
+
+        return Accessor(asExpression) is null || asExpression.Refinement is not null
+            || (asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType union
+                && UnionStorage.Shared(union, TypeNameEmitter.Closed(constituent)))
+            || (asExpression.Constituent is { } narrowedTo ? TypeNameEmitter.Closed(narrowedTo).FullyQualifiedName : null)
+                != TypeNameEmitter.Closed(asExpression.TargetType).FullyQualifiedName
+            ;
+    }
+
+    private static void ReportUnboundRefinement(IMistType target, Pattern? predicate, SyntaxNode node, DiagnosticBag diagnostics)
+    {
+        if(target is RefinedType refined && predicate is null)
+        {
+            diagnostics.ReportAtNodeTyped(
+                BackendDiagnostics.UnboundRefinementPredicate, node, null,
+                DiagnosticSnapshot.Type(refined, refined.Name), DiagnosticSnapshot.Type(refined.BaseType, refined.BaseType.Name));
+        }
     }
 
     internal static void EmitCoerced(
@@ -105,7 +212,7 @@ internal static partial class BodyEmitter
         {
             var source = Render(expression, diagnostics);
             var bare = expression is LambdaExpression { UnionCarrierDelegateType: null }
-                || (expression is FunctionReferenceExpression reference && !RespelledGroups.Applies(reference));
+                || (expression is FunctionReferenceExpression reference && (CapturedMethodGroup(reference) is not null || !RespelledGroups.Applies(reference)));
             writer.Append($"new {TypeNameEmitter.Emit(target!)}({(bare ? source : $"({source}).Invoke")})");
             return;
         }
@@ -113,12 +220,97 @@ internal static partial class BodyEmitter
         EmitEntering(expression, entered ?? target, writer, diagnostics);
     }
 
+    private static void EmitPinnedArgument(
+        Expression argument, IMistType target, string pinned, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        writer.Append($"(({pinned})");
+
+        switch(argument)
+        {
+            case TupleLiteralExpression:
+                EmitCoerced(argument, target, writer, diagnostics);
+                break;
+
+            case LambdaExpression:
+                writer.Append("(");
+                EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
+                writer.Append(")");
+                break;
+
+            default:
+                EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
+                break;
+        }
+
+        writer.Append(")");
+    }
+
     [ThreadStatic]
     private static (TupleLiteralExpression Literal, IReadOnlyList<IMistType> Slots)? enteringTuple;
+
+    [ThreadStatic]
+    private static IReadOnlySet<TypeParameter>? released;
+
+    internal static IDisposable Releasing(IReadOnlySet<TypeParameter> parameters)
+    {
+        var outer = released;
+        released = parameters;
+        return new ReleasingScope(outer);
+    }
+
+    private static string? ReleasedEntering(Expression value, IMistType? slot)
+    {
+        return slot is not null && value.Type is TypeParameter parameter && released is { Count: > 0 } set
+            && Bounds(parameter, set) is var bounds && bounds.Overlaps(set) && !(slot is TypeParameter bound && bounds.Contains(bound))
+            && Entered(slot) is { } spelled && spelled != "object" && spelled != TypeNameEmitter.Emit(parameter)
+                ? spelled
+                : null;
+    }
+
+    /// <summary>
+    /// A type parameter and every type parameter its stated constraints reach, which C# converts it to without a cast.
+    /// A released parameter's constraints are not followed, since its copy does not state the refused one. A parameter
+    /// bounded by a released one (<c>where U : T</c>, with <c>T</c>'s refused constraint dropped) reaches the closed
+    /// type no better than that parameter does, so it enters it through <c>object</c> too.
+    /// </summary>
+    private static HashSet<TypeParameter> Bounds(TypeParameter parameter, IReadOnlySet<TypeParameter> released)
+    {
+        var reached = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<TypeParameter>([parameter]);
+
+        while(pending.TryPop(out var each))
+        {
+            if(!reached.Add(each) || released.Contains(each))
+            {
+                continue;
+            }
+
+            foreach(var constraint in each.ConstraintsList.OfType<TypeConstraint>())
+            {
+                if(constraint.ConstraintType is TypeParameter bound)
+                {
+                    pending.Push(bound);
+                }
+            }
+        }
+
+        return reached;
+    }
 
     internal static void EmitEntering(
         Expression value, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(value is TupleLiteralExpression { UnionEntry: not null })
+        {
+            EmitExpression(value, writer, diagnostics);
+            return;
+        }
+
+        if(EmitReencoded(value, slot, writer, diagnostics))
+        {
+            return;
+        }
+
         if(UnknownUnions.Entering(value, slot, "") is not null)
         {
             writer.Append(UnknownUnions.Entering(value, slot, Render(value, diagnostics))!);
@@ -134,7 +326,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(UnionEntry.Factory(value.Type, slot) is { } factory)
+        if(UnionEntry.Factory(value.Type, slot) is { } factory && EnteringBase(value.Type, slot) is null)
         {
             writer.Append($"{factory}(");
             EmitExpression(value, writer, diagnostics);
@@ -151,7 +343,24 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(value is not TupleLiteralExpression tuple || UnionEntry.Elements(slot, tuple) is not { } elements)
+        if(EnteringBase(value.Type, slot) is var (opening, closing))
+        {
+            writer.Append(opening);
+            EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
+            writer.Append(closing);
+            return;
+        }
+
+        if(ReleasedEntering(value, slot) is { } entering)
+        {
+            writer.Append($"(({entering})(object)");
+            EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
+            writer.Append(")");
+            return;
+        }
+
+        if(value is not TupleLiteralExpression tuple
+            || TypeNameEmitter.TupleSlots(slot) is not { } elements || elements.Count != tuple.Elements.Count)
         {
             EmitExpression(value, writer, diagnostics);
             return;
@@ -167,6 +376,51 @@ internal static partial class BodyEmitter
         finally
         {
             enteringTuple = enclosing;
+        }
+    }
+
+    private sealed class ReleasingScope(IReadOnlySet<TypeParameter>? outer) : IDisposable
+    {
+        public void Dispose()
+        {
+            released = outer;
+        }
+    }
+
+    private static void EmitTupleLiteral(
+        TupleLiteralExpression tupleLiteral,
+        CSharpWriter writer,
+        DiagnosticBag diagnostics,
+        IReadOnlyList<IMistType>? slots)
+    {
+        if(tupleLiteral.UnionEntry is { } entry)
+        {
+            var factory = UnionEntry.Factory(entry.Constituent, entry.Target);
+            writer.Append(factory is not null ? $"{factory}(" : $"(({TypeNameEmitter.Emit(entry.Constituent)})");
+        }
+
+        writer.Append("(");
+
+        for(var i = 0; i < tupleLiteral.Elements.Count; i++)
+        {
+            if(i > 0)
+            {
+                writer.Append(", ");
+            }
+
+            if(tupleLiteral.ElementNames.Count > i && tupleLiteral.ElementNames[i] is { } name)
+            {
+                writer.Append($"{IdentifierSpelling.Of(name)}: ");
+            }
+
+            EmitCoerced(tupleLiteral.Elements[i], slots?[i] ?? Retyped(tupleLiteral, i), writer, diagnostics);
+        }
+
+        writer.Append(")");
+
+        if(tupleLiteral.UnionEntry is not null)
+        {
+            writer.Append(")");
         }
     }
 }

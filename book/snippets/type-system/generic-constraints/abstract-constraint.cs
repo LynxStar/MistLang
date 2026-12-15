@@ -8,7 +8,7 @@ internal interface IOrderable
 }
 
 internal class Sorter<T>
-    where T : Snippet.IOrderable
+    where T : IOrderable
 {
     [System.Diagnostics.CodeAnalysis.AllowNull]
     public T First;
@@ -17,8 +17,8 @@ internal class Sorter<T>
 
     public Sorter(T first, T second)
     {
-        this.First = first;
-        this.Second = second;
+        MistǀReceiver<T>.Rebind(ref this.First, first);
+        MistǀReceiver<T>.Rebind(ref this.Second, second);
     }
 
     public int GetFirstOrder()

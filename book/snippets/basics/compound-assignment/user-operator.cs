@@ -27,9 +27,9 @@ public struct Vec2
         return new Vec2(p0, p1, default(Mist.Emission.CSharp.__StructInit));
     }
 
-    public static Snippet.Vec2 operator +(Snippet.Vec2 a, Snippet.Vec2 b)
+    public static Vec2 operator +(Vec2 a, Vec2 b)
     {
-        return new Snippet.Vec2(a.X + b.X, a.Y + b.Y);
+        return new Vec2(a.X + b.X, a.Y + b.Y);
     }
 }
 
@@ -37,8 +37,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Vec2 position = new Snippet.Vec2(1, 2);
-        position += new Snippet.Vec2(10, 20);
+        Vec2 position = new Vec2(1, 2);
+        position += new Vec2(10, 20);
         System.Console.WriteLine(System.FormattableString.Invariant($"position is {position.X}, {position.Y}"));
     }
 

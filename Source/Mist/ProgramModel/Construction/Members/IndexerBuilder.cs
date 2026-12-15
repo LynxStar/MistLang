@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Members;
@@ -28,10 +29,11 @@ internal sealed class IndexerBuilder
 
     public void Resolve(IndexerDeclarationNode indexerDecl, MemberType memberType)
     {
-        var type = scopeResolver.Resolve(indexerDecl.Type, memberType.Scope);
+        var scope = new MemberScope(memberType.Scope);
+        var type = scopeResolver.Resolve(indexerDecl.Type, scope);
         var modifiers = ModifierBuilder.ForMember(indexerDecl, context.Diagnostics, memberType);
-        var parameters = parameterBuilder.Resolve(indexerDecl.Parameters, memberType.Scope);
-        constraintResolver.Resolve(indexerDecl.Constraints, [], parameters, memberType.Scope);
+        var parameters = parameterBuilder.Resolve(indexerDecl.Parameters, scope);
+        constraintResolver.Resolve(indexerDecl.Constraints, [], parameters, scope);
         var isAbstract = memberType is AbstractType;
 
         StorageTypeValidation.Validate(type, $"Indexer '{memberType.Name}.this[]'", indexerDecl, context);
@@ -86,6 +88,7 @@ internal sealed class IndexerBuilder
 
         var indexer = new Indexer(type, parameters, modifiers)
         {
+            Scope = scope,
             DeclaringType = memberType,
             DeclarationNode = indexerDecl,
             Getter = getter,

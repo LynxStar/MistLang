@@ -73,12 +73,12 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Box<int> numbers = new Snippet.Box<int>(() => default(int));
-        Snippet.Box<string> text = new Snippet.Box<string>(() => "");
-        Snippet.Box<Snippet.Direction> directions = new Snippet.Box<Snippet.Direction>(() => Snippet.Direction.__CreateDefault());
-        Snippet.Box<Snippet.Widget> widgets = new Snippet.Box<Snippet.Widget>(() => Snippet.Widget.__CreateDefault());
+        Box<int> numbers = new Box<int>(() => default(int));
+        Box<string> text = new Box<string>(() => "");
+        Box<Direction> directions = new Box<Direction>(() => Direction.__CreateDefault());
+        Box<Widget> widgets = new Box<Widget>(() => Widget.__CreateDefault());
         System.Console.WriteLine(System.FormattableString.Invariant($"number={numbers.Get()} text='{text.Get()}' direction={directions.Get()}"));
-        Snippet.Widget first = widgets.Get();
+        Widget first = widgets.Get();
         first.Value = 9;
         System.Console.WriteLine(System.FormattableString.Invariant($"fresh={widgets.Get().Value}"));
     }

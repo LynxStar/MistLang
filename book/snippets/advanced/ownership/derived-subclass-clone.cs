@@ -2,7 +2,7 @@ using Standard;
 
 namespace Snippet;
 
-public class Animal : Standard.IClonable<Snippet.Animal>
+public class Animal : IClonable<Animal>
 {
     public int Legs;
 
@@ -12,14 +12,14 @@ public class Animal : Standard.IClonable<Snippet.Animal>
         this.Legs = legs;
     }
 
-    public virtual Snippet.Animal Clone()
+    public virtual Animal Clone()
     {
-        var copy = (Snippet.Animal)MemberwiseClone();
+        var copy = (Animal)MemberwiseClone();
         return copy;
     }
 }
 
-public class Dog : Snippet.Animal, Standard.IClonable<Snippet.Dog>
+public class Dog : Animal, IClonable<Dog>
 {
     public string Name;
 
@@ -29,21 +29,21 @@ public class Dog : Snippet.Animal, Standard.IClonable<Snippet.Dog>
         this.Name = name;
     }
 
-    public override Snippet.Dog Clone()
+    public override Dog Clone()
     {
-        var copy = (Snippet.Dog)base.Clone();
+        var copy = (Dog)base.Clone();
         return copy;
     }
 }
 
 public class SubclassCloneDemo
 {
-    public static void Run()
+    public static void Main()
     {
-        Snippet.Animal pet = new Snippet.Dog(4, "Rex");
-        Snippet.Animal kept = pet.Clone();
+        Animal pet = new Dog(4, "Rex");
+        Animal kept = pet.Clone();
         {
-            if (kept is Snippet.Dog dog)
+            if (kept is Dog dog)
             {
                 System.Console.WriteLine($"kept a Dog named {dog.Name}");
             }

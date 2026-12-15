@@ -17,9 +17,9 @@ public class Celsius
         return this.degrees;
     }
 
-    public static implicit operator Snippet.Fahrenheit(Snippet.Celsius c)
+    public static implicit operator Fahrenheit(Celsius c)
     {
-        return new Snippet.Fahrenheit(c.GetDegrees() * 1.8 + 32.0);
+        return new Fahrenheit(c.GetDegrees() * 1.8 + 32.0);
     }
 }
 

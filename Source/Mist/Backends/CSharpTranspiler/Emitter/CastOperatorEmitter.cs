@@ -1,3 +1,5 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -15,6 +17,11 @@ internal static class CastOperatorEmitter
 {
     public static void Emit(CastOperator castOperator, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(AsyncOperatorEmitter.Emit(castOperator, writer, diagnostics))
+        {
+            return;
+        }
+
         if(castOperator.ClonesThrough is not null)
         {
             CloneConversionEmitter.Emit(castOperator, writer, diagnostics);
@@ -28,6 +35,8 @@ internal static class CastOperatorEmitter
             return;
         }
 
+        var method = OperatorMethods.Applies(castOperator);
+        using var reach = method ? null : SlotReach.OfOperator(castOperator);
         var modifiers = MemberModifierEmitter.Emit(castOperator.Modifiers, emitReadonly: false);
         var kind = castOperator.IsImplicit ? "implicit" : "explicit";
         var nullableCopy = castOperator.CopiesClone && TypeNameEmitter.IsReferenceKind(castOperator.TargetType);
@@ -36,14 +45,20 @@ internal static class CastOperatorEmitter
         var parameters = nullableCopy
             ? AttributeEmitter.Inline(source.DeclaredAttributesList, diagnostics)
                 + $"{TypeNameEmitter.EmitOptional(source.Type)} {IdentifierSpelling.Of(source.Name)}"
-            : ParameterEmitter.Emit(castOperator.ParametersList, diagnostics);
+            : ParameterEmitter.Emit(castOperator.ParametersList, diagnostics,
+                acceptsNull: method && OperatorMethods.HasUnknownSource(castOperator));
+        var hidden = method ? SlotRoutes.HiddenParameters(SlotRoutes.ValueRouted(castOperator.DeclaringType)).ToList() : [];
 
         if(nullableCopy)
         {
-            writer.WriteLine($"[return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(\"{source.Name}\")]");
+            writer.WriteLine($"[return: {TypeNames.Attribute("System.Diagnostics.CodeAnalysis.NotNullIfNotNull")}(\"{source.Name}\")]");
         }
 
-        writer.WriteLine($"{modifiers}{kind} operator {targetType}({parameters})");
+        writer.WriteLine(CastLowering.ByLocation(castOperator)
+            ? $"{modifiers}{targetType} {CastLowering.LocationName(castOperator)}({string.Join(", ", hidden.Append(parameters))})"
+            : method
+                ? $"{modifiers}{targetType} {OperatorMethods.Name(castOperator)}({string.Join(", ", hidden.Append(parameters))})"
+                : $"{modifiers}{kind} operator {targetType}({parameters})");
         using(writer.Block())
         {
             if(castOperator.CopiesClone)

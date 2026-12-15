@@ -4,7 +4,7 @@ namespace Snippet;
 
 public class Counter
 {
-    public int Value;
+    private int Value;
 
     public Counter(int value)
     {
@@ -23,17 +23,39 @@ public class Counter
     }
 }
 
+public class Label
+{
+    public string Text;
+
+    public Label(string text)
+    {
+        this.Text = "";
+        this.Text = text;
+    }
+}
+
 public class OwnershipInferenceDemo
 {
-    public static void Run()
+    public static void Main()
     {
-        Snippet.Counter counter = new Snippet.Counter(0);
+        Counter counter = new Counter(0);
         counter.Increment();
-        System.Console.WriteLine($"inferred owned={counter.Describe()}");
-        string label = "hello";
-        string alias = label;
-        System.Console.WriteLine($"label={label}");
-        System.Console.WriteLine($"alias={alias}");
+        {
+            Counter view = counter;
+            System.Console.WriteLine($"view={view.Describe()}");
+        }
+        {
+            Counter editor = counter;
+            editor.Increment();
+        }
+        System.Console.WriteLine($"after editor={counter.Describe()}");
+        Counter last = counter;
+        last.Increment();
+        System.Console.WriteLine($"last={last.Describe()}");
+        Label first = new Label("draft");
+        Label second = first;
+        second.Text = "final";
+        System.Console.WriteLine($"first={first.Text}, second={second.Text}");
     }
 
     public OwnershipInferenceDemo()

@@ -5,7 +5,7 @@ using System.Diagnostics;
 
 namespace Snippet;
 
-[System.Diagnostics.DebuggerTypeProxyAttribute(typeof(System.Collections.Generic.List<int>))]
+[DebuggerTypeProxyAttribute(typeof(List<int>))]
 internal class CustomList
 {
     public CustomList()
@@ -18,11 +18,11 @@ internal class CustomList
     }
 }
 
-public class TaggedAttribute<T> : System.Attribute
+public class TaggedAttribute<T> : Attribute
 {
 }
 
-[Snippet.TaggedAttribute<int>]
+[TaggedAttribute<int>]
 internal class TypedConfig
 {
     public TypedConfig()
@@ -39,8 +39,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        System.Console.WriteLine("Type literal arg: [DebuggerTypeProxy(List<int>)]");
-        System.Console.WriteLine("Generic type arg: [Tagged<int>]");
+        Console.WriteLine("Type literal arg: [DebuggerTypeProxy(List<int>)]");
+        Console.WriteLine("Generic type arg: [Tagged<int>]");
     }
 
     public Program()

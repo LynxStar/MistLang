@@ -15,9 +15,9 @@ public class Point
         this.y = y;
     }
 
-    public Snippet.Point Translate(int dx, int dy)
+    public Point Translate(int dx, int dy)
     {
-        return new Snippet.Point(this.x + dx, this.y + dy);
+        return new Point(this.x + dx, this.y + dy);
     }
 
     public string Describe()

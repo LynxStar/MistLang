@@ -1,0 +1,173 @@
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramAnalysis.Rules;
+
+/// <summary>
+/// What an exchange operator's operands are (ownership-v3 Requirements 8.2 to 8.4), judged from their shape alone. A
+/// property or an indexer is refused even when it returns by reference, and so is a call that does, and a conditional
+/// access, which names no location when its receiver is void: the operand must be named from this scope, so a path is
+/// followed down to the local, parameter, <c>this</c> or type it starts from. Two operands are the same location only
+/// when that follows from their shape: an index is compared only when both are one literal or one local, a ref local is
+/// compared as itself, and a static field is one location per construction of its type. One operand holds another when
+/// the other is reached through a field or an element of it.
+/// </summary>
+internal static class ExchangeDecision
+{
+    public static string? NotAnOperand(Expression operand)
+    {
+        if(Conditional(operand))
+        {
+            return "a conditional access";
+        }
+
+        return operand switch
+        {
+            PropertyReferenceExpression { Property: var property } => $"property '{property.Name}'",
+            MemberAccessExpression { Member: PropertyResult { Property: var property } } => $"property '{property.Name}'",
+            ExtensionPropertyAccessExpression { Property: var property } => $"extension property '{property.Name}'",
+            IndexExpression index when !IsElement(index) => $"the indexer of '{TypeDisplay.Mist(index.Receiver.Type)}'",
+            InvocationExpression { Method: { } method } => $"the result of '{method.Name}'",
+            InvocationExpression => "the result of a call",
+            _ => StorageLocations.NotAssignable(operand) ?? Unnamed(operand),
+        };
+    }
+
+    public static bool SameLocation(Expression left, Expression right)
+    {
+        var (first, second) = (Normalized(left), Normalized(right));
+
+        if(StaticField(first) is var (one, oneHolder) && StaticField(second) is var (other, otherHolder))
+        {
+            return ReferenceEquals(one, other)
+                && (ReferenceEquals(oneHolder, otherHolder) || (oneHolder is not null && otherHolder is not null && Assignability.Identical(oneHolder, otherHolder)));
+        }
+
+        return (first, second) switch
+        {
+            (LocalReferenceExpression a, LocalReferenceExpression b) => ReferenceEquals(a.Local, b.Local),
+            (ThisExpression, ThisExpression) => true,
+            (TypeReferenceExpression a, TypeReferenceExpression b) => ReferenceEquals(a.ReferencedType, b.ReferencedType),
+            (BackingFieldReferenceExpression a, BackingFieldReferenceExpression b) => ReferenceEquals(a.Property, b.Property),
+            (MemberAccessExpression { Member: FieldResult a } x, MemberAccessExpression { Member: FieldResult b } y)
+                => ReferenceEquals(a.Field, b.Field) && SameLocation(x.Receiver, y.Receiver),
+            (FieldReferenceExpression a, FieldReferenceExpression b) => ReferenceEquals(a.Field, b.Field),
+            (FieldReferenceExpression a, MemberAccessExpression { Member: FieldResult b, Receiver: ThisExpression }) => ReferenceEquals(a.Field, b.Field),
+            (MemberAccessExpression { Member: FieldResult a, Receiver: ThisExpression }, FieldReferenceExpression b) => ReferenceEquals(a.Field, b.Field),
+            (IndexExpression a, IndexExpression b) when IsElement(a) && IsElement(b)
+                => SameIndex(a.Index, b.Index) && SameLocation(a.Receiver, b.Receiver),
+            _ => false,
+        };
+    }
+
+    public static bool Holds(Expression holder, Expression held)
+    {
+        var current = Normalized(held);
+
+        while(Receiver(current) is { } receiver)
+        {
+            current = Normalized(receiver);
+            if(SameLocation(holder, current))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool ReceiverReachedThroughSource(Expression receiver, Expression source, CloneDerivation clones)
+    {
+        return OwnedTypes.IsOwnedValue(source.Type, clones) && !SameLocation(receiver, source) && Holds(source, receiver);
+    }
+
+    private static bool Conditional(Expression operand)
+    {
+        var current = Normalized(operand);
+
+        while(true)
+        {
+            switch(current)
+            {
+                case MemberAccessExpression { IsConditional: true }:
+                    return true;
+                case MemberAccessExpression access:
+                    current = Normalized(access.Receiver);
+                    continue;
+                case IndexExpression index:
+                    current = Normalized(index.Receiver);
+                    continue;
+                default:
+                    return false;
+            }
+        }
+    }
+
+    private static Expression? Receiver(Expression operand)
+    {
+        return Normalized(operand) switch
+        {
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver } => receiver,
+            IndexExpression element when IsElement(element) => element.Receiver,
+            _ => null,
+        };
+    }
+
+    private static string? Unnamed(Expression operand)
+    {
+        var root = operand;
+
+        while(root is MemberAccessExpression { Member: FieldResult } || (root is IndexExpression element && IsElement(element)))
+        {
+            root = root is MemberAccessExpression access ? access.Receiver : ((IndexExpression)root).Receiver;
+        }
+
+        return root is LocalReferenceExpression or ThisExpression or FieldReferenceExpression or BackingFieldReferenceExpression
+            or TypeReferenceExpression or ErrorExpression or UnresolvedExpression
+            ? null
+            : $"storage reached through {StorageLocations.NotALocation(root) ?? "a computed value"}";
+    }
+
+    private static bool IsElement(IndexExpression index)
+    {
+        return index.Indexer is null && StorageLocations.HoldsElements(index.Receiver.Type);
+    }
+
+    private static (Field Field, IMistType? Holder)? StaticField(Expression operand)
+    {
+        return operand switch
+        {
+            FieldReferenceExpression { Field: { Modifiers.IsStatic: true } field } => (field, field.DeclaringType),
+            MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsStatic: true } field }, Receiver: var receiver }
+                => (field, receiver is TypeReferenceExpression named ? Own(named.ReferencedType) : field.DeclaringType),
+            _ => null,
+        };
+    }
+
+    private static IMistType Own(IMistType holder)
+    {
+        return holder is ConstructedType { Definition: MemberType definition, TypeArguments: var arguments }
+            && arguments.SequenceEqual(definition.TypeParametersList)
+                ? definition
+                : holder;
+    }
+
+    private static Expression Normalized(Expression operand)
+    {
+        return operand is ImplicitConversionExpression { Operator: null } conversion ? Normalized(conversion.Operand) : operand;
+    }
+
+    private static bool SameIndex(Expression left, Expression right)
+    {
+        return (Normalized(left), Normalized(right)) switch
+        {
+            (LiteralExpression a, LiteralExpression b) => a.Value is not null && Equals(a.Value, b.Value),
+            (LocalReferenceExpression a, LocalReferenceExpression b) => ReferenceEquals(a.Local, b.Local),
+            _ => false,
+        };
+    }
+}

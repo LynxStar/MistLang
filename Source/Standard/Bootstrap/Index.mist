@@ -1,3 +1,15 @@
 namespace Standard;
 
-intrinsic public pure struct Index { }
+intrinsic public pure struct Index
+{
+    intrinsic public pure Index(int value, bool fromEnd);
+
+    intrinsic public pure int Value { get; }
+    intrinsic public pure bool IsFromEnd { get; }
+    intrinsic public pure static Index Start { get; }
+    intrinsic public pure static Index End { get; }
+
+    intrinsic public pure static Index FromStart(int value);
+    intrinsic public pure static Index FromEnd(int value);
+    intrinsic public pure int GetOffset(int length);
+}

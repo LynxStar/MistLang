@@ -8,20 +8,41 @@ public struct Point
     public int Y;
 }
 
+public owned class Gauge
+{
+    public int Level;
+
+    public Gauge(int level)
+    {
+        Level = level;
+    }
+
+    public void Raise()
+    {
+        Level = Level + 1;
+    }
+}
+
 public class Program
 {
     public static pure int Seeded()
     {
-        owned var items = new List<int>();
+        var items = new List<int>();
         items.Add(1);
         items.Add(2);
         items.Add(3);
         return items.Count;
     }
 
-    public static pure int Size(frozen List<int> xs)
+    public static pure int Doubled(frozen Gauge g)
     {
-        return xs.Count;
+        return g.Level * 2;
+    }
+
+    public static pure int Spent(owned Gauge g)
+    {
+        g.Raise();
+        return g.Level;
     }
 
     public static pure int Shifted(Point p)
@@ -34,12 +55,11 @@ public class Program
     {
         Console.WriteLine($"Seeded()={Seeded()}");
 
-        owned var xs = new List<int>();
-        xs.Add(4);
-        xs.Add(5);
-        Console.WriteLine($"Size(xs)={Size(xs)}");
-        xs.Add(6);
-        Console.WriteLine($"Size(xs) after Add={Size(xs)}");
+        var gauge = new Gauge(4);
+        Console.WriteLine($"Doubled(gauge)={Doubled(gauge)}");
+        gauge.Raise();
+        Console.WriteLine($"Doubled(gauge) after Raise={Doubled(gauge)}");
+        Console.WriteLine($"Spent(gauge)={Spent(gauge)}");
 
         var p = new Point();
         p.X = 1;

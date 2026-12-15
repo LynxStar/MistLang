@@ -6,125 +6,12 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
-internal static class OperatorBinder
+internal static partial class OperatorBinder
 {
-    internal static Expression BindVoidCoalescing(VoidCoalescingNode node, BindingContext ctx, BuilderContext context)
-    {
-        var left = BindLogicalOr(node.Left, ctx, context);
-
-        if(IsBare(node.LogicalOrs))
-        {
-            return left;
-        }
-
-        // Each link un-lifts: the right operand binds against the non-void portion of its left, since it
-        // supplies a value exactly when the left holds absence -- and the link IS that portion unless the
-        // right operand is itself still optional, in which case the absence survives to the next link.
-        foreach(var operand in node.LogicalOrs)
-        {
-            var interner = context.ProgramModel.TypeInterner;
-            var portion = OptionalLifting.NonVoidPortion(left.Type, interner);
-
-            Expression right;
-            using(ctx.PushTargetType(portion))
-            {
-                right = ImplicitConversions.At(BindLogicalOr(operand, ctx, context), portion, interner);
-            }
-
-            var resultType = OptionalUnion.ContainsVoid(right.Type)
-                ? OptionalLifting.Lift(portion, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner)
-                : portion;
-
-            left = new CoalesceExpression(node, left, right, resultType);
-        }
-
-        return left;
-    }
-
-    private static Expression BindLogicalOr(LogicalOrNode node, BindingContext ctx, BuilderContext context)
-    {
-        var left = BindLogicalAnd(node.Left, ctx, context);
-
-        if(IsBare(node.LogicalAnds))
-        {
-            return left;
-        }
-
-        foreach(var operand in node.LogicalAnds)
-        {
-            var right = BindLogicalAnd(operand, ctx, context);
-            left = MakeBinary(node, left, BinaryOperatorKind.LogicalOr, right, ctx, context);
-        }
-
-        return left;
-    }
-
-    private static Expression BindLogicalAnd(LogicalAndNode node, BindingContext ctx, BuilderContext context)
-    {
-        var left = BindEquality(node.Left, ctx, context);
-
-        if(IsBare(node.Equalitys))
-        {
-            return left;
-        }
-
-        foreach(var operand in node.Equalitys)
-        {
-            var right = BindEquality(operand, ctx, context);
-            left = MakeBinary(node, left, BinaryOperatorKind.LogicalAnd, right, ctx, context);
-        }
-
-        return left;
-    }
-
-    private static Expression BindEquality(EqualityNode node, BindingContext ctx, BuilderContext context)
-    {
-        var left = BindRelational(node.Left, ctx, context);
-
-        foreach(var group in node.Group0)
-        {
-            var op = MapOperator(group.Operator.Lexeme);
-            var right = BindRelational(group.Right, ctx, context);
-            left = MakeBinary(node, left, op, right, ctx, context);
-        }
-
-        return left;
-    }
-
-    private static Expression BindRelational(RelationalNode node, BindingContext ctx, BuilderContext context)
-    {
-        switch(node)
-        {
-            case IsExpressionRelationalNode isExpression:
-                return BindIs(isExpression, ctx, context);
-
-            case AsExpressionRelationalNode asExpression:
-                return BindAs(asExpression, ctx, context);
-
-            case RelationalComparisonRelationalNode comparison:
-                {
-                    var left = BindAdditive(comparison.Left, ctx, context);
-
-                    foreach(var group in comparison.Group0)
-                    {
-                        var op = MapOperator(group.Operator.Lexeme);
-                        var right = BindAdditive(group.Right, ctx, context);
-                        left = MakeBinary(node, left, op, right, ctx, context);
-                    }
-
-                    return left;
-                }
-
-            default:
-                return new UnresolvedExpression(node);
-        }
-    }
-
     private static Expression BindIs(
         IsExpressionRelationalNode node, BindingContext ctx, BuilderContext context)
     {
@@ -161,7 +48,8 @@ internal static class OperatorBinder
             operand = BindAdditive(node.Left, ctx, context);
         }
 
-        var target = context.Resolver.Resolve(node.TargetType, ctx.Scope);
+        var values = new SlotValueBinder(ctx, context);
+        var target = context.Resolver.Resolve(node.TargetType, ctx.Scope, values);
 
         if(operand.Type is ErrorType || target is ErrorType)
         {
@@ -187,7 +75,11 @@ internal static class OperatorBinder
                 context.ProgramModel.TypeInterner)
             ;
 
-        return new AsExpression(node, operand, target, classified, constituent, resultType);
+        return new AsExpression(node, operand, target, classified, constituent, resultType)
+        {
+            Captures = values.Captures,
+            Refinement = classified is AsConversionKind.UnionExtraction ? PatternBinder.TestRefinement(target, node, ctx, context) : null,
+        };
     }
 
     /// <summary>
@@ -234,7 +126,7 @@ internal static class OperatorBinder
             return (AsConversionKind.UnionExtraction, constituent);
         }
 
-        if(source is UnknownType || ConversionRelation.IsWithinAsItself(target, source))
+        if(source is UnknownType || ConversionRelation.IsWithinAsItself(target, source) || TestsRefinementClosing(source, target))
         {
             return (AsConversionKind.Narrowing, null);
         }
@@ -313,7 +205,7 @@ internal static class OperatorBinder
                         ? context.Resolver.LookupWellKnown(promoted)
                         : choice.Type;
 
-                    return MakeUnary(node, UnaryOperatorKind.Negate, operand, negated, choice, context);
+                    return MakeUnary(node, UnaryOperatorKind.Negate, operand, negated, choice, ctx, context);
                 }
 
             case PrefixIncrementUnaryNode prefix:
@@ -333,7 +225,7 @@ internal static class OperatorBinder
                     var operand = BindUnary(logicalNot.Operand, ctx, context);
                     var choice = OperatorAdmissibility.Unary(UnaryOperatorKind.LogicalNot, operand.Type, context.ProgramModel.TypeInterner);
 
-                    return MakeUnary(node, UnaryOperatorKind.LogicalNot, operand, choice.Type, choice, context);
+                    return MakeUnary(node, UnaryOperatorKind.LogicalNot, operand, choice.Type, choice, ctx, context);
                 }
 
             // Alone among the unary arms this does not answer with its operand's type. `^1` is an
@@ -362,13 +254,16 @@ internal static class OperatorBinder
 
             case AsyncExpressionUnaryNode asyncExpression:
                 {
+                    var target = ctx.TargetType;
                     var operand = Suppressed(asyncExpression.Operand, ctx, context);
 
-                    return TaskResult.IsTask(operand.Type)
-                        ? new AsyncExpression(node, operand, operand.Type, isLift: false)
-                        : new AsyncExpression(
-                            node, operand, context.Resolver.ConstructTask(operand.Type), isLift: true)
-                        ;
+                    if(TaskResult.IsTask(operand.Type))
+                    {
+                        return new AsyncExpression(node, operand, operand.Type, isLift: false);
+                    }
+
+                    var lifted = context.Resolver.ConstructTask(operand.Type);
+                    return new AsyncExpression(node, operand, lifted, isLift: true) { IsTargetTyped = Gives(target, lifted) };
                 }
 
             case AwaitExpressionUnaryNode await:
@@ -398,36 +293,7 @@ internal static class OperatorBinder
                 }
 
             case CastExpressionUnaryNode cast:
-                {
-                    // The target type is pushed away rather than through: an operand that reads its
-                    // position's expected type would take the cast's own target for it, which is the
-                    // one type a cast says the operand is NOT already.
-                    Expression operand;
-                    using(ctx.PushTargetType(null))
-                    {
-                        operand = BindUnary(cast.Operand, ctx, context);
-                    }
-
-                    var targetType = context.Resolver.Resolve(cast.TargetType, ctx.Scope);
-
-                    if(LiteralBinder.AsRegexLiteral(operand, targetType) is { } pattern)
-                    {
-                        return pattern;
-                    }
-
-                    var called = CastOperatorSelection.Best(
-                        operand.Type, targetType, context.ProgramModel.TypeInterner, ConstantConversion.IntegerConstant(operand));
-
-                    if(called is [var chosen])
-                    {
-                        chosen.Operator.IsCalled = true;
-                        operand = ImplicitConversions.At(operand, chosen.Parameter, context.ProgramModel.TypeInterner);
-                    }
-
-                    return new CastExpression(
-                        node, operand, targetType, called,
-                        called is [var selected] ? selected.Result : CastResultType(operand.Type, targetType, context));
-                }
+                return BindCast(cast, ctx, context);
 
             default:
                 return new UnresolvedExpression(node);
@@ -450,75 +316,6 @@ internal static class OperatorBinder
         };
 
         return lexeme is null ? null : IntegerLiterals.NegatedType(lexeme);
-    }
-
-    private static IMistType CastResultType(IMistType operand, IMistType target, BuilderContext context)
-    {
-        var interner = context.ProgramModel.TypeInterner;
-
-        return target is EnumType
-            && ConversionClassifier.Classify(operand, target, interner) is ConversionKind.Explicit or ConversionKind.None
-            ? OptionalLifting.Lift(target, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner)
-            : target
-            ;
-    }
-
-    /// <summary>
-    /// The block is an ASYNC context of its own: it produces the task, so a call inside it yields a
-    /// task rather than being awaited, exactly as inside an async method.
-    /// </summary>
-    private static Expression BindAsyncBlock(
-        UnaryNode node, BlockNode bodyNode, bool isValueTask, BindingContext ctx, BuilderContext context)
-    {
-        var body = new Block(bodyNode);
-        var enclosingIsAsync = ctx.IsAsyncContext;
-        var enclosingReturn = ctx.ReturnType;
-        var enclosingExitCode = ctx.ExitCodeType;
-        ctx.IsAsyncContext = true;
-        ctx.ReturnType = null;
-        ctx.ExitCodeType = null;
-
-        try
-        {
-            BodyBinder.BindNestedBlock(body, ctx.Scope, ctx, context, returnType: null);
-        }
-        finally
-        {
-            ctx.IsAsyncContext = enclosingIsAsync;
-            ctx.ReturnType = enclosingReturn;
-            ctx.ExitCodeType = enclosingExitCode;
-        }
-
-        var produced = LambdaBinder.InferredReturnType(body, node, context)
-            ?? context.Resolver.LookupWellKnown(WellKnownTypes.Void);
-
-        var kind = isValueTask ? WellKnownTypes.ValueTaskGeneric : WellKnownTypes.TaskGeneric;
-
-        return new AsyncBlockExpression(
-            node, body, context.Resolver.ConstructTask(kind, produced), isValueTask);
-    }
-
-    /// <summary>
-    /// An operand of <c>await</c> or of the <c>async</c> functor: bound with no target, since both say
-    /// what to do with a TASK and a position expecting the result would push that result down as the
-    /// operand's own target, which is the one type it is not.
-    /// <para>
-    /// An auto-drop the sync context inserted is then UNDONE rather than stacked. Both operators ask
-    /// for the task, so `await f()` drops what f produces rather than the value already unwrapped from
-    /// it, and `async f()` yields that task rather than lifting the unwrapped value back into a new one.
-    /// </para>
-    /// </summary>
-    private static Expression Suppressed(UnaryNode operandNode, BindingContext ctx, BuilderContext context)
-    {
-        Expression operand;
-        using(ctx.PushTargetType(null))
-        {
-            operand = BindUnary(operandNode, ctx, context);
-        }
-
-        return operand is InvocationExpression { IsImplicit: true } inserted && TaskResult.Dropped(inserted) is { } task
-            ? task
-            : operand;
     }
 
     /// <summary>
@@ -566,14 +363,14 @@ internal static class OperatorBinder
             choice = choice with { Type = numeric };
         }
 
-        if(selected is { Declaration.TypeParametersList.Count: > 0 })
+        if(selected is not null)
         {
             var arguments = selected.Declaration.TypeParametersList.Select(parameter => selected.Closing.Apply(parameter, interner)).ToArray();
             context.ProgramModel.GenericCalls.Record(selected.Declaration, arguments);
             context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected.Declaration, arguments, selected.Closing, node, ctx.Scope);
         }
 
-        var operands = ImplicitConversions.AtParameters([left, right], selected?.Declaration, selected?.ParameterTypes, interner);
+        var operands = ImplicitConversions.AtParameters([left, right], selected?.Declaration, selected?.ParameterTypes, interner, (ctx.Scope, context));
 
         return new BinaryExpression(node, operands[0], op, operands[1], choice.Type ?? ErrorType.Instance)
         {
@@ -642,7 +439,7 @@ internal static class OperatorBinder
 
         var interner = context.ProgramModel.TypeInterner;
         var parameters = method.ParametersList.ConvertAll(parameter => parameter.Type);
-        var arguments = operands.Select((operand, i) => ImplicitConversions.At(operand, parameters[i], interner)).ToList();
+        var arguments = operands.Select((operand, i) => ImplicitConversions.At(operand, parameters[i], interner, (ctx.Scope, context))).ToList();
         var callee = new MemberAccessExpression(
             node, new TypeReferenceExpression(node, owner), methodName, method.ReturnType, [], isConditional: false, new MethodGroupResult([method]));
 
@@ -650,17 +447,17 @@ internal static class OperatorBinder
     }
 
     private static UnaryExpression MakeUnary(
-        UnaryNode node, UnaryOperatorKind op, Expression operand, IMistType? type, OperatorChoice choice, BuilderContext context)
+        UnaryNode node, UnaryOperatorKind op, Expression operand, IMistType? type, OperatorChoice choice, BindingContext ctx, BuilderContext context)
     {
         var selected = choice.Selected;
-        if(selected is { Declaration.TypeParametersList.Count: > 0 })
+        if(selected is not null)
         {
             var arguments = selected.Declaration.TypeParametersList.Select(parameter => selected.Closing.Apply(parameter, context.ProgramModel.TypeInterner)).ToArray();
             context.ProgramModel.GenericCalls.Record(selected.Declaration, arguments);
-            context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected.Declaration, arguments, selected.Closing, node);
+            context.ProgramModel.ConstructorConstraintClosures.RecordMethod(selected.Declaration, arguments, selected.Closing, node, ctx.Scope);
         }
 
-        var converted = ImplicitConversions.AtParameters([operand], selected?.Declaration, selected?.ParameterTypes, context.ProgramModel.TypeInterner);
+        var converted = ImplicitConversions.AtParameters([operand], selected?.Declaration, selected?.ParameterTypes, context.ProgramModel.TypeInterner, (ctx.Scope, context));
 
         return new UnaryExpression(node, op, converted[0], type ?? ErrorType.Instance)
         {

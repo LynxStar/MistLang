@@ -1,6 +1,6 @@
 using Standard;
 
-public class Pair
+public owned class Pair
 {
     public int X;
     public int Y;

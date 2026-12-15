@@ -29,7 +29,7 @@ public class Counter
 
     public static void Main(string[] args)
     {
-        Snippet.Counter c = new Snippet.Counter("Alpha");
+        Counter c = new Counter("Alpha");
         c.Increment();
         c.Increment();
         System.Console.WriteLine(c.Describe());

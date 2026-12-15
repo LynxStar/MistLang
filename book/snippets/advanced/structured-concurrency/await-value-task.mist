@@ -1,0 +1,10 @@
+using Standard;
+
+public class Program
+{
+    public static void Main()
+    {
+        owned ValueTask<int> task = async valuetask { return 42; };
+        Console.WriteLine(await task);
+    }
+}

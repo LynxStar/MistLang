@@ -19,8 +19,8 @@ internal static class ResultPropagationBinder
         var interner = context.ProgramModel.TypeInterner;
         var error = new ElementReadExpression(node, result.Error, operand);
         var target = ResultTypes.Of(ctx.ReturnType);
-        var returned = target is null ? ImplicitConversions.At(error, ctx.ReturnType, interner) : new ResultConstructionExpression(node,
-            ImplicitConversions.At(error, target.Error, interner), target.Type, ResultCase.Failure);
+        var returned = target is null ? ImplicitConversions.At(error, ctx.ReturnType, interner, (ctx.Scope, context)) : new ResultConstructionExpression(node,
+            ImplicitConversions.At(error, target.Error, interner, (ctx.Scope, context)), target.Type, ResultCase.Failure);
 
         var inspection = result.Inspection(interner);
         var success = inspection.Constituents.Single(part => part is ITupleType tuple && Requirement.ValuesOf(tuple.ElementTypes[0])?.Contains(1) is true);

@@ -29,7 +29,7 @@ public static partial class ProgramModelDiagnostics
         DiagnosticNumber.Mint("MIST0290"),
         Title: "Multiple file-scoped namespaces",
         Template: "Only one file-scoped namespace is permitted per file.",
-        Description: "A source file declares a second file-scoped namespace, but a file-scoped declaration already covers the whole file and so can appear only once. Remove the extra declaration, or switch to block namespaces if the file must span several.",
+        Description: "A source file declares more than one top-level file-scoped namespace. Remove the extra declaration, or switch to block namespaces if the file must span several.",
         Category: DiagnosticCategory.Syn,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error);
@@ -38,7 +38,7 @@ public static partial class ProgramModelDiagnostics
         DiagnosticNumber.Mint("MIST0291"),
         Title: "Mixed namespace styles",
         Template: "File-scoped and block namespaces cannot be mixed in the same file.",
-        Description: "A file uses both a file-scoped namespace and a block namespace, and the two forms cannot coexist because a file-scoped declaration already claims the whole file. Pick one style for the file.",
+        Description: "A file contains separate top-level namespace declarations in both file-scoped and block styles. A block in the body of the file-scoped namespace is allowed and inherits its namespace prefix.",
         Category: DiagnosticCategory.Syn,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error);
@@ -498,6 +498,16 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("name", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic DuplicateRefinementConstraint = new(
+        DiagnosticNumber.Mint("MIST0642"),
+        Title: "Duplicate refinement constraint",
+        Template: "Duplicate refinement constraint on '{name}'. Combine predicates using 'and' in a single where clause.",
+        Description: "A declaration has more than one refinement where clause naming the same parameter or dependent type parameter, but a name takes its refinement from a single clause. Only the first clause is kept and each later one is refused; join the predicates with 'and' in one clause instead.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("name", SlotKind.Name)]);
+
     public static readonly MistDiagnostic ConflictingConstraints = new(
         DiagnosticNumber.Mint("MIST0339"),
         Title: "Conflicting constraints",
@@ -555,4 +565,14 @@ public static partial class ProgramModelDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic RefThisTier = new(
+        DiagnosticNumber.Mint("MIST0561"),
+        Title: "Ref is not a this tier",
+        Template: "A 'with ref' clause gives 'this' no tier; {remedy}.",
+        Description: "A 'with' clause chooses the ownership tier a member takes its receiver at, and a bare 'ref' is no tier: it names a storage location and grants no ownership. On an owned type write 'owned', 'borrowed', 'frozen' or 'readonly ref'; on any other type only 'readonly ref' applies. Or remove the clause so that the tier is inferred from the body.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("remedy", SlotKind.Text)]);
 }

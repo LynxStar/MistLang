@@ -102,28 +102,37 @@ public sealed class ReadonlyInferenceReachTests
         Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(Keep(Fresh(element)))));
     }
 
-    [Theory]
-    [InlineData(true, "handed", false)]
-    [InlineData(true, "fresh", true)]
-    [InlineData(false, "handed", true)]
-    [InlineData(true, "handed-unchangeable", true)]
-    public void AnInitializerEntryStoringWhatTheMemberDoesNotOwnIntoAnOwnedPropertyIsAWrite_UnlessItCannotChange(bool owned, string value, bool expected)
+    [Fact]
+    public void AnInitializerForAPropertyMarkedOwnedIsJudgedByItsSetter()
     {
         var holder = HandBuiltModel.Class("Holder");
-        var frozen = HandBuiltModel.Class("Frozen");
-        frozen.Modifiers = new MemberModifiers { IsReadonly = true };
-        var slot = value == "handed-unchangeable" ? frozen : box;
-        var held = new Property("Held", slot, new MemberModifiers { IsOwned = owned })
+        var held = new Property("Held", box, new MemberModifiers { IsOwned = true })
         {
             Getter = new PropertyAccessor { IsAuto = true },
             Setter = new PropertyAccessor { IsAuto = true },
             DeclaringType = holder,
         };
         holder.PropertiesList.Add(held);
-        Expression stored = value == "fresh" ? new NewExpression(HandBuiltModel.Node(), box, [], null, [], []) : Parameter("b", slot);
-        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), held.Name, stored, slot, member: new PropertyResult(held, holder, []));
+        var entry = new ObjectInitializerAssignment(HandBuiltModel.Node(), held.Name, Parameter("b", box), box, member: new PropertyResult(held, holder, []));
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(Keep(new NewExpression(HandBuiltModel.Node(), holder, [], null, [entry], [])))));
+        Assert.True(new ReadonlyInference().IsReadonly(Make(Keep(new NewExpression(HandBuiltModel.Node(), holder, [], null, [entry], [])))));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AStoreOfExternalStateIntoAnOwnedTupleElementIsAWrite(bool owned, bool expected)
+    {
+        var element = owned ? HandBuiltModel.OwnedClass("Owned") : box;
+        var tuple = new TupleType([element, integer]);
+        var value = new TupleLiteralExpression(HandBuiltModel.Node(), [new NewExpression(HandBuiltModel.Node(), element, [], null, [], []), One()], [null, null], tuple);
+        var field = tuple.PositionalFields[0];
+        var local = new LocalVariable("pair", tuple);
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), local), field.Name, element,
+            member: new FieldResult(field, tuple, []));
+        var store = new AssignmentExpression(HandBuiltModel.Node(), target, Parameter("b", element), element);
+
+        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(new LocalDeclarationStatement(local, value), new ExpressionStatement(store))));
     }
 
     [Theory]
@@ -318,6 +327,34 @@ public sealed class ReadonlyInferenceReachTests
     }
 
     [Theory]
+    [InlineData("missing", false, true)]
+    [InlineData("auto", false, true)]
+    [InlineData("writes-a-static", false, true)]
+    [InlineData("writes-a-static", true, false)]
+    public void ALocalSetterOnAnOwnedReceiverOnlyDependsOnTheGetterForAReadModifyWrite(string getter, bool compound, bool expected)
+    {
+        var depth = new Property("Depth", integer, default)
+        {
+            Getter = getter switch
+            {
+                "auto" => new PropertyAccessor { IsAuto = true },
+                "writes-a-static" => new PropertyAccessor { Body = Returning(total) },
+                _ => null,
+            },
+            Setter = new PropertyAccessor { Body = Writes(count), OwnModifiers = new MemberModifiers { IsLocal = true } },
+            DeclaringType = box,
+        };
+        box.PropertiesList.Add(depth);
+        var made = new LocalVariable("made", box);
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), Held("fresh", made), depth.Name, integer, member: new PropertyResult(depth, box, []));
+        Expression assignment = compound
+            ? new CompoundAssignmentExpression(HandBuiltModel.Node(), access, BinaryOperatorKind.Add, One(), integer, null, IncrementForm.None)
+            : new AssignmentExpression(HandBuiltModel.Node(), access, One(), integer);
+
+        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(Made(made), Run(assignment))));
+    }
+
+    [Theory]
     [InlineData("fresh", "local-writing-its-own-field", true)]
     [InlineData("handed", "local-writing-its-own-field", false)]
     [InlineData("fresh", "writing-nothing", false)]
@@ -338,12 +375,14 @@ public sealed class ReadonlyInferenceReachTests
     }
 
     [Theory]
-    [InlineData("auto", "readonly", true)]
-    [InlineData("writing-a-static", "readonly", false)]
-    [InlineData("readonly-writing-a-static", "readonly", true)]
-    [InlineData("bodiless", "readonly", false)]
-    [InlineData("auto", "writing-a-static", false)]
-    public void IndexingFromTheEndIsJudgedByTheCountGetterItCallsAsWellAsTheIndexersGetter(string counted, string getter, bool expected)
+    [InlineData("auto", "readonly", false, true)]
+    [InlineData("writing-a-static", "readonly", false, false)]
+    [InlineData("readonly-writing-a-static", "readonly", false, true)]
+    [InlineData("bodiless", "readonly", false, false)]
+    [InlineData("auto", "writing-a-static", false, false)]
+    [InlineData("auto", "writing-a-static", true, true)]
+    [InlineData("writing-a-static", "readonly", true, false)]
+    public void IndexingFromTheEndAlwaysCallsCountAndOnlyCallsTheIndexerGetterWhenReading(string counted, string getter, bool write, bool expected)
     {
         var length = new Property("Count", integer, default)
         {
@@ -359,12 +398,21 @@ public sealed class ReadonlyInferenceReachTests
         var cell = new Indexer(integer, [new Parameter("i", integer)], default)
         {
             Getter = new PropertyAccessor { Body = Returning(total), OwnModifiers = getter == "readonly" ? new MemberModifiers { IsReadonly = true } : null },
+            Setter = new PropertyAccessor { Body = Writes(count), OwnModifiers = new MemberModifiers { IsLocal = true } },
             DeclaringType = box,
         };
+        var made = new LocalVariable("made", box);
         var last = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.FromEnd, One(), model.Type("Index"));
-        var element = new IndexExpression(HandBuiltModel.Node(), Parameter("b", box), last, integer) { Indexer = cell, FromEnd = new CountedIndexer(cell, integer, length) };
+        var element = new IndexExpression(HandBuiltModel.Node(), Held(write ? "fresh" : "handed", made), last, integer)
+        {
+            Indexer = cell,
+            FromEnd = new CountedIndexer(cell, integer, length),
+        };
+        var method = write
+            ? Make(Made(made), Run(new AssignmentExpression(HandBuiltModel.Node(), element, One(), integer)))
+            : Make(Keep(element));
 
-        Assert.Equal(expected, new ReadonlyInference().IsReadonly(Make(Keep(element))));
+        Assert.Equal(expected, new ReadonlyInference().IsReadonly(method));
     }
 
     [Theory]

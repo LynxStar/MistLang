@@ -8,7 +8,7 @@ public interface IShape
 }
 
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-public struct Circle : Snippet.IShape
+public struct Circle : IShape
 {
     private Circle(Mist.Emission.CSharp.__StructInit marker)
     {
@@ -35,7 +35,7 @@ public struct Circle : Snippet.IShape
 }
 
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-public struct Square : Snippet.IShape
+public struct Square : IShape
 {
     private Square(Mist.Emission.CSharp.__StructInit marker)
     {
@@ -65,7 +65,7 @@ public class Program
 {
     public static void Main(string[] cmdArgs)
     {
-        Snippet.ShapePair_2<Snippet.Circle, Snippet.Square> pair = new Snippet.ShapePair_2<Snippet.Circle, Snippet.Square>((new Snippet.Circle(), new Snippet.Square()));
+        ShapePair_2<Circle, Square> pair = new ShapePair_2<Circle, Square>((new Circle(), new Square()));
         System.Console.WriteLine(System.FormattableString.Invariant($"area={pair.TotalArea()}"));
     }
 

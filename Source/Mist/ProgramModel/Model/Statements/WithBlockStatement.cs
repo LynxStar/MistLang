@@ -1,5 +1,7 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
+using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Statements;
 
@@ -20,6 +22,10 @@ internal sealed class WithBlockStatement(
     public Expression Value { get; } = value;
 
     public Block Body { get; } = body;
+
+    public SyntaxNode? DeclarationNode { get; init; }
+
+    public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
 
     /// <summary>
     /// The type the value is made ambient UNDER, which is the declared one where a form names it and

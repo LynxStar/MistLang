@@ -1,468 +1,241 @@
-// Tier 3 (Component): admitted moves, leases, lends, receivers, disciplines, readonly contexts and
-// captures, plus model reach facts. OwnershipAnalyzer, ThisTiers and the readonly/escape rules state
-// the current contracts. Unresolved plain-linear-parameter transfer and frozen-lease call policies
-// remain MIST-122 and MIST-061 in Carbonek.
-
-using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
-using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.LifetimeFragments;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-public sealed class OwnershipDecisionTests : ProgramModelProbe
+[Trait("Tier", "2")]
+public sealed class OwnershipDecisionTests
 {
-    private static readonly string[] Ids =
-    [
-        "MIST0227", "MIST0228", "MIST0229", "MIST0230",
-        "MIST0234", "MIST0235",
-        "MIST0231", "MIST0232", "MIST0233",
-        "MIST0236", "MIST0238", "MIST0239",
-        "MIST0240", "MIST0241",
-        "MIST0242", "MIST0243", "MIST0244",
-        "MIST0251", "MIST0252",
-        "MIST0262", "MIST0265", "MIST0269",
-        "MIST0266", "MIST0267", "MIST0268", "MIST0245",
-        "MIST0246", "MIST0247", "MIST0248",
-        "MIST0249", "MIST0250",
-    ];
-
-    public OwnershipDecisionTests()
-        : base("MistOwnership_")
-    {
-    }
-
-    protected override string Fixtures { get; } = """
-        public owned class Engine
-        {
-            public int Rpm;
-
-            public Engine(int rpm)
-            {
-                this.Rpm = rpm;
-            }
-
-            public void Rev(int by)
-            {
-                this.Rpm = this.Rpm + by;
-            }
-
-            public int Get()
-            {
-                return Rpm;
-            }
-        }
-
-        public class Widget
-        {
-            public int Value;
-
-            public Widget(int value)
-            {
-                this.Value = value;
-            }
-
-            public void SetValue(int v)
-            {
-                this.Value = v;
-            }
-
-            public int GetValue()
-            {
-                return Value;
-            }
-        }
-
-        public class Account
-        {
-            public owned int Balance;
-            public int Plain;
-
-            public Account(owned int balance)
-            {
-                this.Balance = balance;
-                this.Plain = 0;
-            }
-
-            public void Deposit(owned int amount)
-            {
-                this.Balance = this.Balance + amount;
-            }
-
-            public void DepositTwice()
-            {
-                Deposit(1);
-                Deposit(1);
-            }
-
-            public void BumpPlain()
-            {
-                this.Plain = this.Plain + 1;
-            }
-
-            public int Read()
-            {
-                return Balance;
-            }
-
-            public string Close() with owned
-            {
-                return "closed";
-            }
-        }
-
-        public class Car
-        {
-            public owned Engine Front;
-            public Engine Spare;
-            public Account Book;
-
-            public Car()
-            {
-                this.Front = new Engine(1);
-                this.Spare = new Engine(2);
-                this.Book = new Account(1);
-            }
-
-            public void Service()
-            {
-                Front.Rev(1);
-                this.Front.Rev(1);
-                this.Spare.Rev(1);
-                this.Book.Deposit(1);
-            }
-        }
-
-        public struct Vec2
-        {
-            public int X;
-
-            public Vec2(int x)
-            {
-                this.X = x;
-            }
-        }
-
-        public linear class Handle
-        {
-            public int Fd;
-
-            public Handle(int fd)
-            {
-                this.Fd = fd;
-            }
-
-            public void Drop()
-            {
-            }
-
-            public int Get()
-            {
-                return Fd;
-            }
-        }
-
-        public relevant class Resource
-        {
-            public void Drop()
-            {
-            }
-
-            public int Peek()
-            {
-                return 1;
-            }
-        }
-
-        public linear class Session
-        {
-            public Handle Held;
-            public Resource Shared;
-            public Task<int> Work;
-
-            public Session(Handle h, Resource r, Task<int> w)
-            {
-                this.Held = h;
-                this.Shared = r;
-                this.Work = w;
-            }
-
-            public void Drop()
-            {
-            }
-        }
-
-        public linear class LinearBox<T> where T : linear
-        {
-            public T Value;
-
-            public LinearBox(T value)
-            {
-                this.Value = value;
-            }
-
-            public void Drop()
-            {
-            }
-        }
-
-        public class Counter
-        {
-            public int Count;
-            public readonly int Id;
-
-            public Counter(int id)
-            {
-                this.Id = id;
-                this.Count = 0;
-            }
-
-            public readonly Counter(int id, int count)
-            {
-                this.Id = id;
-                this.Count = count;
-            }
-
-            public void Increment()
-            {
-                this.Count = this.Count + 1;
-            }
-
-            public readonly int Peek()
-            {
-                return Count;
-            }
-
-            public readonly int Twice()
-            {
-                return Peek() * 2;
-            }
-
-            public void Safe()
-            {
-                readonly
-                {
-                    this.Count = 2;
-                }
-            }
-        }
-
-        public ref struct Cursor
-        {
-            public int Pos;
-
-            public Cursor(int pos)
-            {
-                this.Pos = pos;
-            }
-        }
-
-        public ref struct Window
-        {
-            public Cursor Start;
-
-            public Window(Cursor start)
-            {
-                this.Start = start;
-            }
-        }
-
-        public class Keeper
-        {
-            public Engine Field;
-
-            public Keeper()
-            {
-                this.Field = new Engine(0);
-            }
-
-            public void Store(owned Engine e)
-            {
-                this.Field = e;
-                Console.WriteLine(e.Get());
-            }
-        }
-
-        public class Helpers
-        {
-            public static void Consume(owned Engine e) { Console.WriteLine(e.Get()); }
-            public static void Borrow(borrowed Engine e) { e.Rev(1); }
-            public static void Freeze(frozen Engine e) { Console.WriteLine(e.Get()); }
-            public static void View(readonly ref Engine e) { Console.WriteLine(e.Get()); }
-            public static void Relend(borrowed Engine e) { View(e); Freeze(e); Borrow(e); Consume(e); }
-            public static void Lift(frozen Engine e) { Freeze(e); View(e); Consume(e); }
-            public static void Hand(readonly ref Engine e) { View(e); Consume(e); }
-            public static void Borrow2(borrowed Vec2 v) { Console.WriteLine(v.X); }
-            public static void Freeze2(frozen Vec2 v) { Console.WriteLine(v.X); }
-            public static void Take(Handle h) { Console.WriteLine(h.Get()); }
-            public static void Read(Account a) { Console.WriteLine(a.Read()); }
-            public static void Bump(Account a) { a.BumpPlain(); }
-            public static void Twice(Account a) { a.DepositTwice(); }
-            public static Account Make() { return new Account(1); }
-            public static Cursor Advance(Cursor c) { return new Cursor(c.Pos + 1); }
-            public static int Sum(Span<int> s) { return s[0]; }
-        
-        }
-        """;
-
-    protected override string Preamble { get; } = """
-        var flag = true;
-        """;
+    private readonly LifetimeFragments f = new();
 
     [Theory]
-    [InlineData("owned var e = new Engine(1); owned var f = e; Console.WriteLine(f.Get());")]
-    [InlineData("owned var e = new Engine(1); owned var f = e; e = new Engine(3); Console.WriteLine(e.Get());")]
-    [InlineData("owned var e = new Engine(1); if(flag) { Helpers.Consume(e); } else { Helpers.Consume(e); }")]
-    [InlineData("owned var e = new Engine(1); if(flag) { Helpers.Consume(e); } else { Console.WriteLine(e.Get()); }")]
-    [InlineData("owned var e = new Engine(1); if(flag) { Helpers.Consume(e); return; } Console.WriteLine(e.Get());")]
-    [InlineData("owned var e = new Engine(1); if(flag) { Helpers.Consume(e); } e = new Engine(2); Console.WriteLine(e.Get());")]
-    [InlineData("owned var e = new Engine(1); while(flag) { Helpers.Consume(e); e = new Engine(2); flag = false; } Console.WriteLine(e.Get());")]
-    [InlineData("owned var e = new Engine(1); while(flag) { Helpers.Borrow(e); flag = false; } Console.WriteLine(e.Get());")]
-    [InlineData("var e = new Engine(1); var f = e; Console.WriteLine(e.Get());")]
-    [InlineData("owned var e = new Engine(1); e.Rpm = 5; Helpers.Consume(e);")]
-    [InlineData("owned var e = new Engine(1); Console.WriteLine(e.Get()); owned var f = e;")]
-    [InlineData("owned var v = new Vec2(1); owned var w = v; Console.WriteLine(v.X);")]
-    [InlineData("var k = new Keeper(); k.Store(new Engine(1));")]
-    [InlineData("var f = new Handle(1); Helpers.Take(f); Console.WriteLine(f.Get());")]
-    [InlineData("var r = new Resource(); r.Drop(); Console.WriteLine(r.Peek());")]
-    [InlineData("var r = new Resource(); var alias = r; Console.WriteLine(r.Peek() + alias.Peek());")]
-    [InlineData("owned var e = new Engine(1); Console.WriteLine(e.Get());")]
-    public void AMoveClassicAdmits_IsAdmitted(string statement)
+    [InlineData("read destination")]
+    [InlineData("replace after move")]
+    [InlineData("move on both branches")]
+    [InlineData("read on other branch")]
+    [InlineData("exit moved branch")]
+    [InlineData("replace after join")]
+    [InlineData("replace before loop back edge")]
+    [InlineData("grant inside loop")]
+    [InlineData("infer a view for later source use")]
+    [InlineData("write before move")]
+    [InlineData("read before move")]
+    [InlineData("read a fresh local")]
+    public void MovesAreAdmittedWhenNoLaterPathUsesTheMovedValue(string shape)
     {
-        AssertSilent(statement);
+        var type = f.DisciplinedValue("class", SubstructuralDiscipline.Linear);
+        var source = f.Local("source", type);
+        var destination = f.Local("destination", type, OwnershipKind.Owned);
+        var take = new Method("Take", f.Void, [Owned("value", type)], new MemberModifiers { IsStatic = true });
+        var read = Run(f.Count(source));
+        Statement move()
+        {
+            return Run(f.Call(take, Ref(source)));
+        }
+
+        var moved = move();
+        var replace = Run(Assign(source, Fresh(type)));
+        var declared = Declare(source, Fresh(type));
+
+        Statement[] after = shape switch
+        {
+            "read destination" => [Declare(destination, Ref(source)), Run(f.Count(destination))],
+            "replace after move" => [Declare(destination, Ref(source)), replace, read],
+            "move on both branches" => [f.If(HandBuiltModel.Block(moved), HandBuiltModel.Block(move()))],
+            "read on other branch" => [f.If(HandBuiltModel.Block(moved), HandBuiltModel.Block(read))],
+            "exit moved branch" => [f.If(HandBuiltModel.Block(moved, new ReturnStatement(null, null))), read],
+            "replace after join" => [f.If(HandBuiltModel.Block(moved)), replace, read],
+            "replace before loop back edge" => [f.While(HandBuiltModel.Block(moved, replace)), read],
+            "grant inside loop" => [f.While(HandBuiltModel.Block(Grant(source, "borrowed"))), read],
+            "infer a view for later source use" => [Declare(f.Local("alias", type), Ref(source)), read],
+            "write before move" => [Run(Write(source)), moved],
+            "read before move" => [read, moved],
+            _ => [read],
+        };
+
+        Assert.Empty(f.AnalyzeMoves(HandBuiltModel.Block([declared, .. after]), type));
     }
 
     [Theory]
-    [InlineData("owned var e = new Engine(1); frozen var f = e; Console.WriteLine(e.Get()); Console.WriteLine(f.Get());")]
-    [InlineData("owned var e = new Engine(1); frozen var f = e; frozen var g = e; Console.WriteLine(f.Get() + g.Get());")]
-    [InlineData("owned var e = new Engine(1); frozen var f = e; Helpers.Borrow(e); Console.WriteLine(f.Get());")]
-    [InlineData("owned var e = new Engine(1); readonly ref var r = e; e.Rev(1); Console.WriteLine(r.Get());")]
-    [InlineData("owned var e = new Engine(1); { frozen var f = e; Console.WriteLine(f.Get()); } e.Rpm = 2;")]
-    [InlineData("owned var e = new Engine(1); { borrowed var b = e; Console.WriteLine(b.Get()); } Console.WriteLine(e.Get());")]
-    [InlineData("owned var e = new Engine(1); while(flag) { frozen var f = e; Console.WriteLine(f.Get()); break; } e.Rev(1);")]
-    [InlineData("owned var e = new Engine(1); if(flag) { borrowed var b = e; b.Rev(1); return; } Console.WriteLine(e.Get());")]
-    [InlineData("owned var e = new Engine(1); Helpers.View(e); Helpers.Freeze(e); e.Rev(1); Helpers.Borrow(e); Console.WriteLine(e.Get());")]
-    [InlineData("var e = new Engine(1); Helpers.View(e);")]
-    [InlineData("var e = new Engine(1); Helpers.Consume(e);")]
-    [InlineData("owned var e = new Engine(1); Helpers.Relend(e);")]
-    [InlineData("owned var e = new Engine(1); Helpers.Lift(e);")]
-    [InlineData("owned var e = new Engine(1); Helpers.Hand(e);")]
-    [InlineData("var v = new Vec2(1); Helpers.Borrow2(v); Helpers.Freeze2(v); Console.WriteLine(v.X);")]
-    public void ALeaseOrLendClassicAdmits_IsAdmitted(string statement)
+    [InlineData("frozen", false)]
+    [InlineData("frozen", true)]
+    [InlineData("readonly ref", true)]
+    [InlineData("borrowed", false)]
+    public void ScopedGrantsProtectTheLenderUntilTheirScopeEnds(string tier, bool second)
     {
-        AssertSilent(statement);
+        var type = f.DisciplinedValue("class", SubstructuralDiscipline.Linear);
+        var source = f.Local("source", type);
+        var alias = Lease("alias", type, tier);
+        var statements = new List<Statement> { Declare(alias, Ref(source)), Run(f.Count(alias)) };
+        if(second)
+        {
+            var other = Lease("other", type, tier);
+            statements.Add(Declare(other, Ref(source)));
+            statements.Add(Run(f.Count(other)));
+        }
+
+        if(tier == "readonly ref")
+        {
+            statements.Add(Run(Write(source)));
+        }
+        else if(tier == "frozen")
+        {
+            statements.Add(Run(f.Count(source)));
+        }
+
+        var body = HandBuiltModel.Block(Declare(source, Fresh(type)), HandBuiltModel.Block([.. statements]), Run(Write(source)));
+
+        Assert.Empty(f.AnalyzeMoves(body, type));
     }
 
     [Theory]
-    [InlineData("owned var w = new Widget(1); w.SetValue(2);")]
-    [InlineData("var a = new Account(1); a.Deposit(1); var closed = a.Close();")]
-    [InlineData("owned var a = new Account(1); a.Deposit(1); a.Deposit(1); Console.WriteLine(a.Read());")]
-    [InlineData("Helpers.Read(new Account(1));")]
-    [InlineData("Helpers.Bump(new Account(1));")]
-    [InlineData("Helpers.Twice(new Account(1));")]
-    [InlineData("var car = new Car(); car.Service(); car.Front.Rev(1); car.Spare.Rev(1);")]
-    [InlineData("new Account(1).Deposit(1);")]
-    [InlineData("Helpers.Make().Deposit(1);")]
-    public void AReceiverClassicAdmits_IsAdmitted(string statement)
+    [InlineData("break")]
+    [InlineData("return")]
+    public void LeavingALeaseScopeEarlyDoesNotExtendItsGrant(string exit)
     {
-        AssertSilent(statement);
-    }
+        var type = f.DisciplinedValue("class", SubstructuralDiscipline.Linear);
+        var source = f.Local("source", type);
+        var alias = Lease("alias", type, exit == "break" ? "frozen" : "borrowed");
+        var loop = HandBuiltModel.Block(Declare(alias, Ref(source)), Run(f.Count(alias)), new BreakStatement());
+        var branch = HandBuiltModel.Block(Declare(alias, Ref(source)), Run(Write(alias)), new ReturnStatement(null, null));
+        var body = HandBuiltModel.Block(Declare(source, Fresh(type)), exit == "break" ? f.While(loop) : f.If(branch), Run(Write(source)));
 
-    /// <summary>
-    /// Owned-fields Requirements 16.2 and 16.7: an owned field read out of an owned holder into a shared
-    /// binding is a move of that field, so the read after it is refused.
-    /// </summary>
-    [Theory]
-    [InlineData("owned var car = new Car(); var f = car.Front; Console.WriteLine(car.Front.Get());")]
-    public void AnOwnedFieldReadOutOfAnOwnedHolder_IsAMoveOfThatField(string statement)
-    {
-        Assert.Equal("MIST0227", Assert.Single(Analyse(statement)).Number.Value);
+        Assert.Empty(f.AnalyzeMoves(body, type));
     }
 
     [Theory]
-    [Trait("Tier", "3")]
-    [InlineData("owned var car = new Car(); owned var f = car.Front; Console.WriteLine(car.Front.Get());")]
-    public void AnOwnedFieldOfADerivingTypeReadIntoAnOwnedBinding_IsAClone(string statement)
+    [InlineData("readonly ref")]
+    [InlineData("frozen")]
+    [InlineData("borrowed")]
+    [InlineData("owned")]
+    public void ACallGrantsOrTakesTheValueAtItsParameterTier(string tier)
     {
-        AssertSilent(statement);
+        var source = f.Local("source");
+        var next = tier == "owned" ? Run(Drop(source)) : Run(f.Call(f.Peek, Ref(source)));
+        var body = HandBuiltModel.Block(Declare(source, f.New(1)), Grant(source, tier), next);
+
+        if(tier == "owned")
+        {
+            Assert.Equal("MIST0227", Assert.Single(f.AnalyzeMoves(body, f.Token)).Number.Value);
+        }
+        else
+        {
+            Assert.Empty(f.AnalyzeMoves(body, f.Token));
+        }
+    }
+
+    [Fact]
+    public void BorrowingAWholeValueWhileItIsFrozenIsRefused()
+    {
+        var source = f.Local("source");
+        var frozen = Lease("frozen", f.Token, "frozen");
+        var body = HandBuiltModel.Block(Declare(source, f.New(1)), Declare(frozen, Ref(source)), Grant(source, "borrowed"));
+
+        Assert.Equal("MIST0229", Assert.Single(f.AnalyzeMoves(body, f.Token)).Number.Value);
     }
 
     [Theory]
-    [InlineData("var s = new Session(new Handle(1), new Resource(), Task.FromResult(1));")]
-    [InlineData("var b = new LinearBox<Handle>(new Handle(1));")]
-    [InlineData("var c = new Counter(1); c.Increment(); c.Safe(); Console.WriteLine(c.Twice());")]
-    [InlineData("var c = new Counter(1, 2); Console.WriteLine(c.Peek());")]
-    [InlineData("var w = new Window(new Cursor(1)); Console.WriteLine(w.Start.Pos);")]
-    [InlineData("Cursor c = new Cursor(1); Console.WriteLine(Helpers.Advance(c).Pos);")]
-    [InlineData("Span<int> s = stackalloc int[4]; Console.WriteLine(s[0]); Console.WriteLine(Helpers.Sum(s));")]
-    [InlineData("var e = new Engine(1); func<int, int> f = x => x + e.Get(); Console.WriteLine(f(1));")]
-    [InlineData("owned var e = new Engine(1); func<int, int> f = static x => x + 1; Console.WriteLine(f(1));")]
-    public void ADeclarationOrContextClassicAdmits_IsAdmitted(string statement)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMethodMayMutateAnOwnedReceiverWhetherItIsNamedOrFresh(bool named)
     {
-        AssertSilent(statement);
+        var owned = f.DisciplinedValue("class", SubstructuralDiscipline.Linear);
+        var receiver = f.Local("holder", owned);
+        var mutate = new Method("Mutate", f.Void, [], default) { DeclaredThisTier = ThisTier.Borrowed, DeclaringType = (MemberType)owned };
+        ((MemberType)owned).MethodsList.Add(mutate);
+        var call = LendFragments.Call(mutate, named ? Ref(receiver) : Fresh(owned));
+        var body = named ? HandBuiltModel.Block(Declare(receiver, Fresh(owned)), Run(call)) : HandBuiltModel.Block(Run(call));
+
+        Assert.Empty(f.AnalyzeMoves(body, owned));
     }
 
     [Theory]
-    [InlineData("owned var e = new Engine(1); Helpers.Consume(e); Console.WriteLine(e.Get() + e.Get());")]
-    [InlineData("owned var e = new Engine(1); borrowed var b = e; Console.WriteLine(e.Get()); Console.WriteLine(e.Get()); b.Rev(1);")]
-    [InlineData("owned var e = new Engine(1); while(flag) { Helpers.Consume(e); flag = false; }")]
-    public void AFindingIsReportedOnce(string statement)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConsumingCallCannotBeRepeatedWithoutReinitialization(bool loop)
     {
-        _ = Assert.Single(Analyse(statement));
+        var source = f.Local("source");
+        var use = Run(Drop(source));
+        var body = HandBuiltModel.Block(Declare(source, f.New(1)), loop ? f.While(HandBuiltModel.Block(use)) : HandBuiltModel.Block(use, Run(Drop(source))));
+
+        var diagnostic = Assert.Single(f.AnalyzeMoves(body, f.Token));
+
+        Assert.Equal("MIST0227", diagnostic.Number.Value);
     }
 
     [Theory]
-    [InlineData("Console.WriteLine(nothing.Get());")]
-    [InlineData("owned var e = new Engine(1); Helpers.Consume(e); Console.WriteLine(nothing);")]
-    public void AValueThatAlreadyFailed_IsNotReportedAgain(string statement)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ATaskCanBeDroppedRepeatedlyOnlyWhereItsDisciplineAllowsIt(bool linear, bool awaited)
     {
-        AssertSilent(statement);
+        var task = linear ? f.ValueTask : f.Task;
+        var local = f.Local("task", task);
+        var start = new Method("Start", task, [], new MemberModifiers { IsStatic = true }) { ReturnOwnership = linear ? OwnershipKind.Owned : OwnershipKind.Unrestricted };
+        var call = f.Call(start);
+        var first = Drop(local);
+        var second = Drop(local);
+        Statement consume(InvocationExpression drop)
+        {
+            return awaited ? Declare(f.Local("outcome", f.Int32), drop) : Run(drop);
+        }
+
+        var body = HandBuiltModel.Block(Declare(local, call), consume(first), consume(second));
+        var diagnostics = f.AnalyzeMoves(body, task);
+
+        if(linear)
+        {
+            Assert.Equal("MIST0227", Assert.Single(diagnostics).Number.Value);
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+        }
     }
 
-    /// <summary>
-    /// A relevant task may be dropped any number of times, and `await` is its Drop, so awaiting one
-    /// twice is admitted where a linear ValueTask's second drop is refused.
-    /// </summary>
     [Theory]
-    [InlineData("async int Fetch() { return 1; } Standard.Task<int> t = Fetch(); int a = await t; int b = await t;")]
-    [InlineData("async int Fetch() { return 1; } Standard.Task<int> t = Fetch(); int a = t.Drop(); int b = await t;")]
-    public void ARelevantTaskDroppedTwice_IsAdmitted(string statement)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFailedOperandDoesNotProduceAnAdditionalOwnershipReport(bool afterMove)
     {
-        AssertTaskBound(statement, "t");
-        AssertSilent(statement);
+        var parameter = Owned("source", f.Token);
+        var source = new LocalVariable("source", f.Token) { Parameter = parameter, IsFailed = true };
+        var failed = new LocalReferenceExpression(HandBuiltModel.Node(37), source);
+        var start = new List<Statement>();
+        if(afterMove)
+        {
+            start.Add(Grant(source, "owned"));
+        }
+
+        var use = new Method("Use", f.Void, [Owned("value", f.Token)], new MemberModifiers { IsStatic = true });
+        var body = HandBuiltModel.Block([.. start, Run(f.Call(use, failed))]);
+
+        Assert.Empty(f.AnalyzeMoves(body, f.Token));
     }
 
-    [Theory]
-    [InlineData("Standard.ValueTask<int> v = async valuetask { return 1; }; int a = v.Drop(); int b = v.Drop();")]
-    [InlineData("Standard.ValueTask<int> v = async valuetask { return 1; }; int a = await v; int b = await v;")]
-    public void ALinearTaskDroppedTwice_IsRefused(string statement)
+    private static LocalVariable Lease(string name, IMistType type, string tier)
     {
-        AssertTaskBound(statement, "v");
-        var finding = Assert.Single(Analyse(statement));
-
-        Assert.Equal("MIST0227", finding.Number.Value);
+        var written = LendFragments.Tier(tier);
+        return new LocalVariable(name, type) { Ownership = written.Ownership, IsRef = written.IsRef, IsReadonly = written.IsReadonly };
     }
 
-    private void AssertTaskBound(string statement, string name)
+    private Statement Grant(LocalVariable local, string tier)
     {
-        var task = BodyIn(statement).Statements.OfType<LocalDeclarationStatement>().Single(d => d.Local.Name == name).Local.Type;
-
-        Assert.True(TaskResult.IsTask(task), $"the task local bound to {task.Name} rather than a task");
+        var parameter = new Parameter("value", local.Type, LendFragments.Tier(tier));
+        var method = new Method("Use", f.Void, [parameter], new MemberModifiers { IsStatic = true });
+        return Run(f.Call(method, Ref(local)));
     }
 
-    private void AssertSilent(string statement)
+    private AssignmentExpression Write(LocalVariable local)
     {
-        Assert.Empty(Analyse(statement));
-    }
-
-    private List<Diagnostic> Analyse(string statement)
-    {
-        var model = BuildModel(statement, extraTypes: "", extraPreamble: "", out _);
-        var findings = new DiagnosticBag();
-
-        ProgramAnalysisRunner.Run(model, findings);
-
-        return [.. findings.ToImmutableArray().Where(d => Ids.Contains(d.Number.Value))];
+        return new AssignmentExpression(HandBuiltModel.Node(), f.Count(local), HandBuiltModel.Literal(f.Int32, 1L), f.Int32);
     }
 }

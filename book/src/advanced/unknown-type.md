@@ -63,9 +63,18 @@ Inside the `if` branch, `narrowed` is typed `int` — not `unknown` — so arith
 
 You can chain multiple `is` checks to handle different possible types:
 
+{{#tabs }}
+{{#tab name="Mist" }}
 ```mist
 {{#include ../../snippets/advanced/unknown-type/chained-checks.mist}}
 ```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/unknown-type/chained-checks.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
 
 Each branch narrows independently — the compiler tracks the narrowed type within each guarded scope.
 

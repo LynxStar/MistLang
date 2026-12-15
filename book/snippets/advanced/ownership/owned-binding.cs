@@ -23,9 +23,9 @@ public class Point
 
 public class OwnedBindingDemo
 {
-    public static void Run()
+    public static void Main()
     {
-        Snippet.Point p = new Snippet.Point(3, 7);
+        Point p = new Point(3, 7);
         System.Console.WriteLine($"owned binding={p.Describe()}");
     }
 

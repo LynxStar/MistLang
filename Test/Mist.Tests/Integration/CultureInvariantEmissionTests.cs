@@ -49,7 +49,7 @@ public sealed class CultureInvariantEmissionTests : IDisposable
 
             public static pure string Sorted()
             {
-                owned var words = new List<string>();
+                var words = new List<string>();
                 words.Add("b");
                 words.Add("a");
                 words.Add("B");

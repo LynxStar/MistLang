@@ -25,6 +25,8 @@ internal sealed class MemberAccessExpression(
     /// </summary>
     public bool IsConditional { get; } = isConditional;
 
+    public IMistType? BoundReceiverType { get; init; }
+
     public string MemberName { get; } = memberName;
 
     /// <summary>
@@ -39,7 +41,7 @@ internal sealed class MemberAccessExpression(
     /// What the name resolved to -- a field, a property, an enum variant -- with the type it was found on.
     /// Recorded because the expression otherwise keeps only the NAME, and a rule judging the access, as
     /// accessibility does, would have to resolve it a second time and could disagree with the binder.
-    /// Null where the access resolved no member of its own: a spread element, a callee.
+    /// A callee retains the lookup when its method was reached through an inherited construction.
     /// </summary>
     public LookupResult? Member { get; } = member;
 
@@ -52,4 +54,6 @@ internal sealed class MemberAccessExpression(
     /// said would swallow the only diagnostic an unknown receiver gets.
     /// </summary>
     public bool IsFailed { get; } = isFailed;
+
+    public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
 }

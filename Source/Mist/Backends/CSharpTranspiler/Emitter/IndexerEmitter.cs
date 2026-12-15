@@ -1,3 +1,5 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Members;
@@ -9,10 +11,29 @@ internal static class IndexerEmitter
     public static void Emit(
         Indexer indexer, bool emitReadonly, bool readonlyGetter, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var fillsNativeSlot = NativeSlotFills.Fills(indexer);
+        var asyncGetter = AsyncPromotion.IsPromoted(indexer.Getter);
+        var asyncSetter = AsyncPromotion.IsPromoted(indexer.Setter);
+        if(asyncGetter || asyncSetter)
+        {
+            if(AsyncAccessorEmitter.Refused(indexer, indexer.DeclaringType, indexer.Modifiers, indexer.DeclarationNode, fillsNativeSlot, diagnostics))
+            {
+                return;
+            }
+
+            var offset = indexer.DeclarationNode?.Span.Start ?? 0;
+            AsyncAccessorEmitter.Emit(indexer.Getter, indexer, "Item", offset, indexer.Type, false, indexer.Modifiers, indexer.ParametersList, writer, diagnostics);
+            AsyncAccessorEmitter.Emit(indexer.Setter, indexer, "Item", offset, indexer.Type, true, indexer.Modifiers, indexer.ParametersList, writer, diagnostics);
+            if((asyncGetter || indexer.Getter is null) && (asyncSetter || indexer.Setter is null))
+            {
+                return;
+            }
+        }
+
         var metadataName = IndexerMetadataName.Of(indexer.DeclaringType);
         if(metadataName != "Item")
         {
-            writer.WriteLine($"[System.Runtime.CompilerServices.IndexerName(\"{metadataName}\")]");
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.IndexerName")}(\"{metadataName}\")]");
         }
 
         if(IntrinsicCloneEmitter.Forwards(indexer.Modifiers, indexer.DeclaringType))
@@ -21,22 +42,31 @@ internal static class IndexerEmitter
             return;
         }
 
-        var modifiers = MemberModifierEmitter.Emit(indexer.Modifiers, emitReadonly, NativeSlotFills.Fills(indexer));
-        var type = TypeNameEmitter.Emit(indexer.Type);
-        var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics);
+        var remaining = asyncGetter ? indexer.Setter : asyncSetter ? indexer.Getter : null;
+        var ownModifiers = remaining is { Accessibility: ProgramModel.Model.Enums.Accessibility.Private }
+            ? indexer.Modifiers with { Accessibility = remaining.Accessibility } : indexer.Modifiers;
+        var memberReadonly = emitReadonly || (asyncSetter && readonlyGetter);
+        var modifiers = MemberModifierEmitter.Emit(ownModifiers, memberReadonly, fillsNativeSlot);
+        var type = RefKeywords.For(indexer.Modifiers.IsRef, indexer.Modifiers.ReturnsReadonlyRef) + TypeNameEmitter.Emit(indexer.Type);
+        var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics, isIndexer: true);
+
+        if(OverloadNames.Marker(indexer) is { } marker)
+        {
+            parameters = $"{OverloadNames.MarkerParameter(marker)}, {parameters}";
+        }
 
         AttributeEmitter.EmitLines(indexer.DeclaredAttributesList, writer, diagnostics);
         writer.WriteLine($"{modifiers}{type} this[{parameters}]");
         using(writer.Block())
         {
-            if(indexer.Getter is { } getter)
+            if(indexer.Getter is { } getter && !asyncGetter)
             {
-                AccessorEmitter.Emit(getter, isSetter: false, readonlyGetter, writer, diagnostics, indexer.Type);
+                AccessorEmitter.Emit(getter, indexer, isSetter: false, readonlyGetter && !asyncSetter, writer, diagnostics, indexer.Type, sole: asyncSetter, memberReadonly: memberReadonly);
             }
 
-            if(indexer.Setter is { } setter)
+            if(indexer.Setter is { } setter && !asyncSetter)
             {
-                AccessorEmitter.Emit(setter, isSetter: true, isReadonly: false, writer, diagnostics);
+                AccessorEmitter.Emit(setter, indexer, isSetter: true, isReadonly: false, writer, diagnostics, sole: asyncGetter, memberReadonly: memberReadonly);
             }
         }
     }

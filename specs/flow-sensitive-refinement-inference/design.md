@@ -51,8 +51,9 @@ facts, and the binding is recorded so the next read yields the same value.
 
 Which holders carry facts beyond their type (Requirement 3.5): every local and
 parameter except one that a lambda, a local function or an async block writes;
-fields of `this`; the members of an object the body owns or holds exclusively
-under the ownership rules; and members whose value cannot change while the
+fields of `this`; the members of a value of an owned type that the body owns or
+holds exclusively under the ownership rules (only an owned type is owned,
+[ownership-v3](../ownership-v3/requirements.md) Requirement 1); and members whose value cannot change while the
 receiver value is the same object: the `Length` of `Array`, `Span`,
 `ReadOnlySpan` and `string`, readonly fields, and the members
 `StableMembers.IsStable` admits. Any other holder yields a fresh value at every
@@ -65,7 +66,8 @@ call may write is the ownership and purity rules' judgement, member by member: a
 method on `this` that writes `B` leaves the facts about `A` in place.
 
 The compiler proves less than this in two places MIST-1641 builds. With
-`Take(Five f)` taking `int >= 5 and <= 5`, each `Take` below is refused today and
+`Take(Five f)` taking `int >= 5 and <= 5` and `Box` declared
+`owned class Box { public int V; }`, each `Take` below is refused today and
 is proven under this design:
 
 ```mist
@@ -78,9 +80,11 @@ SetB();         // writes only B
 Take(A);        // every mutable field of this ends at the call
 ```
 
-Member holders of owned and exclusively held objects are not fact-bearing, and
-`FieldEffects.MayWrite` answers for all mutable fields together where
-`ThisTiers.FieldUses` holds the per-field answer.
+Member holders of owned and exclusively held values are not fact-bearing, and
+`FieldEffects.MayWrite` answers for all mutable fields together. Ownership-v3
+Requirement 21.6 gives a member one level on `this` rather than a level per
+field, so the per-field answer the second program needs has no source in the
+ownership rules today.
 
 A local, a parameter or a field of `this` passed by `ref` or `out` or named by a
 `ref` local keeps its facts until the write itself, as the rule above states.
@@ -272,8 +276,9 @@ Transfer, by step kind:
 - Evaluate of an assignment: the same for the target holder, whether a local, a
   field of `this` or a member holder (Requirement 3.1, 3.4).
 - Evaluate of a call, a `new` or a user operator: every member of `this` or of
-  an owned or exclusively held object that the call may write gets a new value
-  with type facts, and so does the holder behind every `ref` or `out` argument,
+  a value of an owned type the body owns or holds exclusively, that the call may
+  write, gets a new value with type facts, and so does the holder behind every
+  `ref`, `out` or `borrowed ref` argument,
   after the arguments are read. The result is a fresh
   value with the return type's facts, `LiftedReturns.Produced` included
   (Requirement 6.1).

@@ -13,7 +13,7 @@ internal sealed partial class PurityInference
 {
     private void Seed()
     {
-        foreach(var type in context.Types.OfType<MemberType>())
+        foreach(var type in seeded.Types.OfType<MemberType>())
         {
             foreach(var property in type.PropertiesList)
             {
@@ -26,7 +26,7 @@ internal sealed partial class PurityInference
             }
         }
 
-        foreach(var block in context.Extensions)
+        foreach(var block in seeded.Extensions)
         {
             foreach(var property in block.PropertiesList)
             {
@@ -36,7 +36,7 @@ internal sealed partial class PurityInference
             shadowed.UnionWith(block.MethodsList.Where(RunsTheObjectsOwn));
         }
 
-        foreach(var root in context.Bodies)
+        foreach(var root in seeded.Bodies)
         {
             object? member = root.Member switch
             {

@@ -11,8 +11,8 @@ public class KeyValueStore<K, V>
 
     public KeyValueStore(K key, V value)
     {
-        this.key = key;
-        this.value = value;
+        MistǀReceiver<K>.Rebind(ref this.key, key);
+        MistǀReceiver<V>.Rebind(ref this.value, value);
     }
 
     public K GetKey()

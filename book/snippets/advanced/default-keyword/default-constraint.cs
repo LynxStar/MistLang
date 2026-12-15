@@ -40,7 +40,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Pair p = Snippet.Factory.Create<Snippet.Pair>(() => Snippet.Pair.__CreateDefault());
+        Pair p = Factory.Create<Pair>(() => Pair.__CreateDefault());
         System.Console.WriteLine(System.FormattableString.Invariant($"X={p.X} Y={p.Y}"));
     }
 

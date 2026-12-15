@@ -40,7 +40,7 @@ internal sealed class ReadonlyEmission
         return membersTakeReadonly
             && !method.Modifiers.IsStatic
             && method is not Constructor
-            && (owner is null || DropInsertion.FieldsOwedBy(method, owner).Count == 0)
+            && (owner is null || (DropInsertion.FieldsOwedBy(method, owner).Count == 0 && DropInsertion.PropertiesOwedBy(method, owner).Count == 0))
             && inference.IsReadonly(method);
     }
 

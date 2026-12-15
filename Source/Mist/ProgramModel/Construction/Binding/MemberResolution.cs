@@ -51,7 +51,7 @@ internal static class MemberResolution
             return new MemberLookup(new NotFoundResult(), null, Reported: false);
         }
 
-        var found = TypeMemberLookup.Find(declaring, LookupRequest.Member(memberName, visibility, node));
+        var found = TypeMemberLookup.Find(receiver, LookupRequest.Member(memberName, visibility, node));
         HiddenMember? hidden = null;
         var closedWithUnknown = constructed is not null && UnknownViews.IsClosedWithUnknown(constructed);
 
@@ -109,12 +109,20 @@ internal static class MemberResolution
 
     // A refinement is a nominal SUBTYPE of what it refines, so its members are that type's. The
     // predicate says which VALUES the type admits, never which members they answer to. An alias
-    // named in expression position, `Task.Yield()`, is likewise its aliased type's.
+    // named in expression position, `Task.Yield()`, is likewise its aliased type's, and a slot's
+    // value, which a read such as `arr.Length` is typed by, is its domain's.
     internal static IMistType Answering(IMistType type)
     {
         var unaliased = type is TypeAlias { AliasedType: { } aliased } ? aliased : type;
 
-        return unaliased is RefinedType refined ? refined.BaseType : unaliased;
+        return unaliased switch
+        {
+            RefinedType refined => refined.BaseType,
+            LiftedType lifted => lifted.Type,
+            UnknownValueType unknown => unknown.Domain,
+            CapturedValue captured => captured.Domain,
+            _ => unaliased,
+        };
     }
 
     internal readonly record struct StorageLookup(IMistType? Type, LookupResult Found)
@@ -133,7 +141,7 @@ internal static class MemberResolution
     /// </para>
     /// </summary>
     public static StorageLookup ResolveStorage(
-        IMistType type, string memberName, SyntaxNode node, BuilderContext context)
+        IMistType type, string memberName, SyntaxNode node, Scope boundIn, BuilderContext context)
     {
         var (found, constructed, reported) = Resolve(type, memberName, MemberVisibility.InstanceAndStatic, node, context);
 
@@ -144,18 +152,17 @@ internal static class MemberResolution
             _ => null,
         };
 
-        return new StorageLookup(
-            memberType is null
-                ? null
-                : ClrInboundLifting.Close(
-                    found,
-                    TypeSubstitution
-                        .ForMember(constructed, found, context.ProgramModel.TypeInterner)
-                        .Apply(memberType, context.ProgramModel.TypeInterner),
-                    context.Resolver.LookupWellKnown(WellKnownTypes.Void),
-                    context.ProgramModel.TypeInterner),
-            found)
-        { Reported = reported };
+        if(memberType is null)
+        {
+            return new StorageLookup(null, found) { Reported = reported };
+        }
+
+        var interner = context.ProgramModel.TypeInterner;
+        var closing = TypeSubstitution.ForMember(constructed, found, interner);
+        context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, closing, node, boundIn);
+        var result = ClrInboundLifting.Close(found, closing.Apply(memberType, interner),
+            context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
+        return new StorageLookup(result, found) { Reported = reported };
     }
 
     internal static bool IsStaticStorage(LookupResult found)

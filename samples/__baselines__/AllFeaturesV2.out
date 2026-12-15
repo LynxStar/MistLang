@@ -1623,16 +1623,9 @@ sizeCalls=2
 --- 2. Linear container holds affine field ---
   LinearHoldsAffine.Drop()
   AffineToken(2).Drop()
---- 3. Linear container holds relevant field ---
-  LinearHoldsRelevant.Drop()
-  RelevantToken(3).Drop()
---- 4. Linear container holds unrestricted field ---
-  LinearHoldsPlain.Drop()
 --- 5. Affine container holds affine field ---
   AffineHoldsAffine.Drop()
   AffineToken(5).Drop()
---- 6. Affine container holds unrestricted field ---
-  AffineHoldsPlain.Drop()
 --- 7. Relevant container holds relevant field ---
   RelevantHoldsRelevant.Drop()
   RelevantToken(7).Drop()
@@ -1651,18 +1644,10 @@ sizeCalls=2
   AffineBoxWithLinear.Drop()
   AffineBox<T>.Drop()
   LinearToken(12).Drop()
---- 13. Linear satisfies relevant constraint ---
-  RelevantBoxWithLinear.Drop()
-  RelevantBox<T>.Drop()
-  LinearToken(13).Drop()
 --- 14. Task<T> stored in relevant container ---
   RelevantTaskHolder<T>.Resolve()
   result=42
   RelevantTaskHolder<T>.Drop()
---- 15. Task<T> stored in linear container ---
-  LinearTaskHolder<T>.Resolve()
-  result=99
-  LinearTaskHolder<T>.Drop()
 --- 16. ValueTask<T> stored in linear container ---
   LinearValueTaskHolder<T>.Resolve()
   result=7
@@ -1890,30 +1875,20 @@ voidCall=Void voidBlock=Void
   caller after children=generic-required
 === Structured Context Done ===
 --- Ownership ---
-[non-owned-binding] readonly method=10
-[non-owned-binding] describe=Widget(10, alpha)
-[non-owned-binding] field from method=Widget(10, label-1)
-[non-owned-binding] field from move=Widget(10, label-2)
-[non-owned-binding] field from clone=Widget(10, shared-label)
-[non-owned-binding] shared still usable=shared-label
-[non-owned-binding] after move=Widget(10, shared-label)
-[non-owned-binding] unrestricted mutable call=Widget(99, shared)
 [owned-type-binding] initial=Engine(Rpm=1000, Temp=80)
 [owned-type-binding] after rev=Engine(Rpm=1500, Temp=130)
 [owned-type-binding] after second rev=Engine(Rpm=1700, Temp=150)
 [owned-type-binding] getRpm=1700
-[provenance] initial=Container(Inner=Widget(1, first))
-[provenance] after replace=Container(Inner=Widget(2, second))
-[provenance] c2=Container(Inner=Widget(3, third))
-[iclonable] shared=Config(Timeout=30, Host=localhost)
+[provenance] initial=Container(Inner=Engine(Rpm=1, Temp=10))
+[provenance] after replace=Container(Inner=Engine(Rpm=2, Temp=20))
+[provenance] c2=Container(Inner=Engine(Rpm=3, Temp=30))
+[iclonable] source=Config(Timeout=30, Host=localhost)
 [iclonable] cloned=Config(Timeout=30, Host=localhost)
-[iclonable] shared after modify=Config(Timeout=60, Host=localhost)
+[iclonable] source after modify=Config(Timeout=60, Host=localhost)
 [iclonable] clone unaffected=Config(Timeout=30, Host=localhost)
-[iclonable] implicit clone=Config(Timeout=60, Host=localhost)
-[iclonable] shared after second modify=Config(Timeout=90, Host=localhost)
-[iclonable] implicit clone unaffected=Config(Timeout=60, Host=localhost)
-[iclonable] vault from shared=Vault(Setting=Config(Timeout=90, Host=localhost))
-[iclonable] shared after host change=Config(Timeout=90, Host=remote)
+[iclonable] source after second modify=Config(Timeout=90, Host=localhost)
+[iclonable] vault from source=Vault(Setting=Config(Timeout=90, Host=localhost))
+[iclonable] source after host change=Config(Timeout=90, Host=remote)
 [iclonable] vault unaffected=Vault(Setting=Config(Timeout=90, Host=localhost))
 [iclonable] vault after replace=Vault(Setting=Config(Timeout=90, Host=remote))
 [clone-lent] from borrowed=Config(Timeout=15, Host=origin)
@@ -1946,48 +1921,62 @@ voidCall=Void voidBlock=Void
 [truth-table] freeze=1100
 [truth-table] after frozen returns, write=Engine(Rpm=1150, Temp=115)
 [move] after owned-to-owned=Engine(Rpm=3000, Temp=100)
-[move] after owned-to-unrestricted=Engine(Rpm=4000, Temp=110)
+[move] after owned-to-inferred=Engine(Rpm=4000, Temp=110)
 [move] consumed=Engine(Rpm=6000, Temp=220)
 [move] transfer complete
 [default] explicit default(T)=Engine(Rpm=0, Temp=0)
 [default] bare default=Engine(Rpm=0, Temp=0)
 [default] e1 after rev=Engine(Rpm=100, Temp=10)
 [default] e2 unaffected=Engine(Rpm=0, Temp=0)
-[owned-field] initial=Document(v1: Hello, world)
-[owned-field] after update=Document(v2: Updated content)
-[owned-field] after bump=Document(v3: Updated content)
-[owned-field] direct assign=Document(v3: Direct assignment)
-[owned-field] cloned=Document(v3: Cloned content)
-[owned-field] shared still alive=Cloned content
-[owned-field] version set=Document(v99: Cloned content)
-[owned-field] shared write=Document(v2: shared-updated)
-[owned-field] shared clone-read=shared-updated
 [owned-type-restrict] initial=Vault(accesses=0, secret=top-secret-123)
 [owned-type-restrict] rotated=Vault(accesses=1, secret=new-secret-456)
 [owned-type-restrict] replaced=Vault(accesses=1, secret=replaced-789)
-[partial-move] extracted=alpha
-[partial-move] right still live=beta
-[partial-move] cloned from right=beta
-[partial-move] right after clone=beta
-[partial-move] left restored=restored
-[partial-move] both live, left=restored, right=beta
-[field-lending] frozen left=alpha
-[field-lending] right during freeze=beta
-[field-lending] right after write=modified-during-freeze
-[field-lending] left after freeze ends=alpha
-[field-lending] both live again, left=alpha, right=modified-during-freeze
+[partial-move] taken=Engine(Rpm=100, Temp=10)
+[partial-move] left holds its default=Engine(Rpm=0, Temp=0)
+[partial-move] right still live=Engine(Rpm=200, Temp=20)
+[partial-move] clone of right changed=Engine(Rpm=1200, Temp=120)
+[partial-move] right after clone=Engine(Rpm=200, Temp=20)
+[partial-move] left restored=Engine(Rpm=105, Temp=10)
+[partial-move] replaced default=Engine(Rpm=0, Temp=0)
+[field-lending] frozen left=Engine(Rpm=300, Temp=30)
+[field-lending] right during freeze=Engine(Rpm=400, Temp=40)
+[field-lending] right after write=Engine(Rpm=450, Temp=45)
+[field-lending] frozen left unchanged=Engine(Rpm=300, Temp=30)
+[field-lending] left written after freeze ends=Engine(Rpm=301, Temp=30)
 [this-tier] summary=Account(Alice, balance=100)
 [this-tier] after deposit=Account(Alice, balance=150)
 [this-tier] peek=Alice
-[this-tier] shared summary=Account(Bob, balance=200)
+[this-tier] inferred summary=Account(Bob, balance=200)
 [this-tier] closed=Closed account: Charlie with balance 300
 [inference] inferred owned=Account(Inferred, balance=75)
 [inference] copy=Account(Original, balance=101)
 [inference] original still live=Account(Original, balance=101)
 [inference] simple=just a string
 [inference] alias=just a string
-[struct-copy] original plain=7, owned=1
-[struct-copy] original plain=99, owned=1
+[slot-borrow] rotated out Session(1)
+[slot-borrow] caller's local now holds Session(2)
+[slot-borrow] rotated out Session(1)
+[slot-borrow] desk's field now holds Session(2)
+[slot-borrow] narrowed to Session(3)
+[slot-borrow] cleared Session(3)
+[slot-borrow] tested again after the call: empty
+[exchange] popped 3, 2, 1; empty after=True
+[exchange] swapped left=Engine(Rpm=20, Temp=2) right=Engine(Rpm=10, Temp=1)
+[exchange] replace result used: Page(1) out, Page(2) in
+[page] Page(2) released
+[exchange] after the replace statement
+[exchange] replace result dropped: Page(3) in
+[page] Page(1) released
+[page] Page(3) released
+[exchange] logger scope ended
+[pattern] leased Page(7)
+[pattern] lender still holds Page(7)
+[pattern] consumed Page(7)
+[page] Page(7) released
+[pattern] after the moving pattern
+[pattern] moved Page(8) into the branch
+[page] Page(8) released
+[pattern] after the branch
 --- Ownership Done ---
 === Anonymous Types Sample ===
 --- Explicit property assignment ---
@@ -2284,8 +2273,6 @@ Factory<Box<string>, string>: Box g
 Spawner<Box<int>>.Spawn: Box 12
 === Purity Sample ===
 [core] Seeded()=3
-[core] Size(xs)=2
-[core] Size(xs) after Add=3
 [core] Counted(3, 4)=17
 [functions] Twice(n => n + 1, 3)=5
 [functions] Twice(AddTen, 1)=21
@@ -2433,12 +2420,6 @@ eight levels: 8
   SeeInstalled sees Token(28)
   leased context left, owner still installed
   Token(28) released
---- 15. Reassigning the holder leaves the installed instance in context ---
-  SeeInstalled sees Token(29)
-  holder now sees Token(30)
-  Token(29) released
-  owning with left
-  Token(30) released
 --- 16. A relevant value drops in the body, at with-exit and at lexical exit ---
   Note(31).Drop() released
   relevant value dropped in body
@@ -2635,11 +2616,6 @@ drop=1
 success=42
 drop=1
 error=failed
-nested payload=8
-drop=8
-success=8
-owned error=9
-drop=9
 payload=2
 drop=2
 success=2
@@ -2647,10 +2623,6 @@ inspected=3
 drop=3
 fresh=5
 drop=5
-payload=6
-drop=6
-success=6
-owned=7
 snapshot=4
 drop=4
 === CLR Catch ===
@@ -2767,9 +2739,7 @@ code from join: OSL
 code from regex: SFO
 === Automatic Clone ===
 --- 1. Implicit clones of a derived type ---
-  local: shared=99 mine=1
-  plain parameter copy=1099 shared=99
-  borrowed parameter copy=2099 shared=99 label=a
+  borrowed parameter copy=2099 source=99 label=a
 --- 2. An owned graph copied whole ---
   original title=sans frame=2/1 edge=4/3 note=5 count=6 footer=7
   copy     title=serif frame=12/11 edge=14/13 note=15 count=16 footer=17
@@ -2786,3 +2756,405 @@ code from regex: SFO
   socket 7 closed
 --- 6. An inferred generic copy keeps its own contents ---
   copy=1 original=99
+=== Explicit Closing Implementations Sample ===
+--- 1. Each closing of a generic abstract has its own member ---
+  for int / for string
+  passed as each closing: for int / for string
+--- 2. Each literal closing has its own member ---
+  17 / 5000
+  passed as each closing: 17 / 5000
+--- 3. The default fills only the closing nothing else fills ---
+  qualified 17 / default 30
+--- 4. One closing: a call on the class runs the qualified member ---
+  on the class 41, from its body 82, on a derived class 41
+  as a method value 41
+--- 5. A plain member answers every other closing and the class ---
+  class: plain, int: qualified for int, string: plain
+--- 6. A generic class qualifies by its own parameter ---
+  box of 7 / box of text
+--- 7. Qualified properties ---
+  through the closing: start (5)
+  set on the class, read on the class: changed (7)
+--- 8. A struct keeps what its qualified member writes ---
+  ticks 1, 2; the struct holds 2
+=== Explicit Closing Implementations Done ===
+=== Lendable Composites ===
+  borrowed optional: the lender holds 510
+  borrowed union lent a member: the callee saw 310, the lender holds 310
+  the same as a statement: the lender holds 320
+  an earlier argument writes first: 670, the lender holds 340
+  a call that returns a reference: 350, the lender holds 350
+  borrowed tuple: 111, the lender holds 110 and 1 item
+  no keyword: the callee bumped its copy to 17, the caller keeps 7
+  no keyword: a list of 2 and a field the callee reads as 11
+=== Lendable Composites Done ===
+=== Runtime Dependent Values Sample ===
+--- 1. Sizes: a slot closed with what is provable ---
+a: length 15, last 15
+d: length 7
+a: length 25, last 25
+b: length 25
+d: length 7
+--- 2. Fits: a closing fits where its refinement fits ---
+a: length 20
+cell holds 15
+as a Cell<15>: 15
+a: length 20
+cell holds 12
+--- 3. Written: a name in a slot ---
+a: length 16
+b: length 2
+--- 4. Reads: the slot read through a value ---
+ring holds 4
+its slots: 4
+a Ring<4>: 4
+ring holds 9
+its slots: 9
+--- 5. Signatures: a relation through a signature ---
+b: length 3
+b[0] after the copy: 1
+b: length 0
+--- 6. Tests: testing a value against a closing ---
+is a Ring<n>: True
+is any Ring: True
+is a Ring<n>: True
+found a Ring<15>: 15
+is any Ring: True
+is a Ring<n>: False
+is any Ring: False
+--- 7. Statics: static storage by value ---
+Counter<2>.hits = 0
+Counter<n>.hits = 5
+Counter<n>.slots: length 1
+Twice(3) = 6
+--- 8. Abstracts: an abstract at more than one value ---
+two.N = 2, b.N = 2
+Use(b) = 2
+as ISized<1>: 1
+is ISized<ZeroOrPositiveInt>: False
+--- 9. Boundary: closings in containers ---
+cell from a List: 15
+ring from a List: 15
+stamped: 15
+--- 10. Domains: a readonly stampable struct as a slot's domain ---
+m.Sum() = 3, m.P.X = 1
+Combine(m, n) = 6
+other.Sum() = 7
+PointCounter<q>.hits = 5
+PointCounter<r>.hits = 0
+--- 11. Closings: values and containers ---
+literal values: 15, 15, 15
+literal identity: 15, 15, 15
+literal factory: 15, 15, 15
+literal lists: 15, 15, 15
+literal tuples: 15, 15, 15
+literal unions: 15, 15, 15
+literal function results: 15, 15, 15
+literal unknown tests: 15, 15, 15
+literal optionals: 15, 15, 15
+literal inference: 15, 15, 15
+literal lambda: 45
+captured values: 15, 15, 15
+captured identity: 15, 15, 15
+captured factory: 15, 15, 15
+captured lists: 15, 15, 15
+captured tuples: 15, 15, 15
+captured unions: 15, 15, 15
+captured function results: 15, 15, 15
+captured unknown tests: 15, 15, 15
+captured optionals: 15, 15, 15
+captured inference: 15, 15, 15
+captured lambda: 45
+refined values: 15, 15, 15
+refined identity: 15, 15, 15
+refined factory: 15, 15, 15
+refined lists: 15, 15, 15
+refined tuples: 15, 15, 15
+refined unions: 15, 15, 15
+refined function results: 15, 15, 15
+refined unknown tests: 15, 15, 15
+refined optionals: 15, 15, 15
+refined inference: 15, 15, 15
+refined lambda: 45
+forwarded literal values: 15, 15, 15
+forwarded literal identity: 15, 15, 15
+forwarded literal factory: 15, 15, 15
+forwarded literal lists: 15, 15, 15
+forwarded literal tuples: 15, 15, 15
+forwarded literal unions: 15, 15, 15
+forwarded literal function results: 15, 15, 15
+forwarded literal unknown tests: 15, 15, 15
+forwarded literal optionals: 15, 15, 15
+forwarded literal inference: 15, 15, 15
+forwarded literal lambda: 45
+forwarded capture values: 15, 15, 15
+forwarded capture identity: 15, 15, 15
+forwarded capture factory: 15, 15, 15
+forwarded capture lists: 15, 15, 15
+forwarded capture tuples: 15, 15, 15
+forwarded capture unions: 15, 15, 15
+forwarded capture function results: 15, 15, 15
+forwarded capture unknown tests: 15, 15, 15
+forwarded capture optionals: 15, 15, 15
+forwarded capture inference: 15, 15, 15
+forwarded capture lambda: 45
+--- 12. Closings: arrays and initialized fields ---
+literal array elements: 15, 15, 15
+literal array factory: 15, 15, 15
+literal explicit array arguments: 4, 5, 6
+literal inferred array arguments: 4, 5, 6
+literal array writes: 7, 7
+literal initialized array fields: 15, 15, 15
+captured array elements: 15, 15, 15
+captured array factory: 15, 15, 15
+arrays at equal refinements: 15, 15, 15
+captured initialized array fields: 15, 15, 15
+refined array elements: 15, 15, 15
+refined initialized array fields: 15, 15, 15
+forwarded literal array elements: 15, 15, 15
+forwarded literal array factory: 15, 15, 15
+forwarded literal explicit array arguments: 4, 5, 6
+forwarded literal inferred array arguments: 4, 5, 6
+forwarded literal array writes: 7, 7
+forwarded literal initialized array fields: 15, 15, 15
+forwarded capture array elements: 15, 15, 15
+forwarded capture array factory: 15, 15, 15
+forwarded capture explicit array arguments: 4, 5, 6
+forwarded capture inferred array arguments: 4, 5, 6
+forwarded capture array writes: 7, 7
+forwarded capture initialized array fields: 15, 15, 15
+--- 13. Closings: holders, patterns and abstract results ---
+literal struct fields: 15, 15, 15, 15, 15, 15
+literal class fields: 15, 15, 15, 15, 15, 15
+captured struct fields: 15, 15, 15, 15, 15, 15
+captured class fields: 15, 15, 15, 15, 15, 15
+literal origin literal tests: 15, 15, 15
+literal origin literal switch arms: 15, 15, 15
+captured origin literal tests: 15, 15, 15
+captured origin literal switch arms: 15, 15, 15
+refined origin literal tests: 15, 15, 15
+refined origin literal switch arms: 15, 15, 15
+different value literal tests: no match
+different value literal switch arms: -1, -1, -1
+literal abstract results: 15, 15, 15, 15
+captured abstract results: 15, 15, 15, 15
+refined abstract results: 15, 15, 15, 15
+forwarded abstract results: 15, 15, 15, 15
+--- 14. Captured values, domains and signatures ---
+captured once: 15, 16, 21, 15
+captured results: 15, 15
+value and qualified refinement: 15, 15
+bool and char slot domains: True, z
+exclusion in the tested slot: False
+equality resolves a slot: True
+guarded lengths: 4, 4
+narrowed abstract closings: 15, 15
+own slot and static call: 15, 15, True
+instance storage: 1, 1, 0
+inherited signature: 15, 2, 15
+abstract signature: 15
+guarded inherited result: 15
+constrained signature: 15
+return length expression: 16, 16, 1, 1 evaluation(s)
+argument: 16
+dependent argument evaluated first: 31, 16
+later closing: 20
+cast and as: 15, True
+distinct abstract closings: 1, 2, True, True
+abstract closing through a union: 15
+runtime length tests: True, 16, 16, False, True
+spans take their length from storage: 16, 16
+runtime length tests: False, -1, -1, False, False
+spans take their length from storage: 5, 5
+method slots bounded by the owner: 9, 9, 2
+guard and enclosing relations at written closings: 43, -1
+enclosing argument and method bounds: 15, 15
+enclosing where at member writes: 10, 12, 15
+forwarded named refinement: 4, -1, 4
+nested whole-domain length: 6
+boolean slot tests: True, False
+boolean slot tests: False, True
+unknown slot patterns: 4, -1, -1, -1
+unknown slot patterns: -1, 5, -1, -1
+unknown slot patterns: -1, -1, 2, -1
+unknown slot patterns: -1, -1, -1, 9
+unknown slot patterns: -1, -1, -1, -1
+unknown slot patterns: -1, -1, -1, -1
+receiver overloads: ring 15, object, ring 3, ring 15, length 15
+dependent overload entry points: ring 15, pair 30, ring 15, ring key 15, ring 15
+type and value arguments beside each other: type argument, value argument 18
+static dependent receiver overloads: ring 15, object text
+array overloads: object three, string four, three, four, three object
+generic and params overloads: T three, int four, params three 0, four, objects 2, string three
+method slots and erased class overloads: make long 5, make value 6, object three, string four, ring three, ring four
+constructor and indexer overloads: object three, string four, 3, 3, 10
+method group, extension and operator overloads: object three, object three, object three, object three, 33, 44
+abstract and nested overloads: interface object three, interface string four, tuple three 7, tuple four 7
+overloads on inherited and stored receivers: base three, derived four, object three, object three, object three, object three
+struct overloads in construction and compound assignment: struct object three, struct string four, 4, 18
+length slots nested in list and function overloads: list three 3, function three 3
+generic method and type-routed overloads: generic three, int four, 3, 6
+--- 15. Closings through inheritance, tuples and storage ---
+dependent extension properties: 15, 15
+literal inherited and cloned slots: 15, 15, 15
+later slot in a contract: 20
+inherited static storage: 16, 17, 5
+initialized refinement fields: 15, 15, 15
+widened struct field and auto-property: 16, 16
+ancestor conversions: 15, 15, 15, 15
+allocated derived value: 15
+unknown generic field and inherited slots: 15, 15, 3
+ancestor switch: 15, True
+ancestor switch without a binding: fifteen, other
+inferred ancestor slot: 15, 16
+ancestor property and tuple patterns: True, 15
+ancestor as: 15
+explicit ancestor union entries: 15, 15
+write through narrowed optional: 8, 15
+ancestor cast and deconstruction: 15, 15, 3
+ancestor initializers and index key: 15, 15, 30
+ancestor extension method and property: 30, 15
+ancestor params element: 30
+ancestor for initializer: 15, 15
+ancestor coalesce fallback: 15, 15
+stored ancestor values: 15, 15, 15, 15, 15, 15, 7
+class ancestor cast and deconstruction: 15, 15, 3
+class ancestor initializers and index key: 15, 15, 30
+class ancestor extension method and property: 30, 15
+class ancestor for initializer: 15, 15
+class ancestor coalesce fallback: 15, 15
+class ancestor coalesce assignment: 15, 15
+ancestor names across namespaces and arities: 15, 18, 25
+foreach boxed tuple copy: 15, 1
+foreach source value: 9
+foreach unfilled tuple slot: 0, 0
+copy from narrowed optional: 21, 15
+copy from a tuple with a boxed closing: 17, 15, 4
+tuple pattern: 15, 3
+nested tuple literal: 15, 4, 5
+active tuple alternative: 16
+tuple value enters its own union member: 15, 4
+tuple literal initialized with a closing: 15, 2, 15, 5
+tuple argument: 21
+tuple switch argument: 22
+tuple switch replacement: 15, 5, 15, 9
+tuple switch argument: 20
+tuple switch replacement: 12, 5, 12, 10
+dependent tuple constructor entries: 15, 1, 2, 3
+dependent tuple field entries: 4, 6, 5, 7, 15
+dependent tuple union argument: 23, -1
+native sizes and refinement rank: 3, 4, 5, 3, 15, 9
+native integer array lengths: 6, 7
+nested alias allocated on heap and stack: 2, 17, 2, 19
+allocated tuple and function closings: 3, 5, 7
+stampable refinement through pattern: 4
+stampable refinement from a slot copy: 4
+stampable refinements from both conjuncts: 4, 4
+stampable refinement shared by alternatives: 4
+stampable refinement after either guard (True): 4
+stampable refinement after either guard (False): 4
+stampable refinement through pattern: 12
+stampable refinement from a slot copy: 12
+stampable refinement shared by alternatives: 12
+stampable refinement after either guard (True): 12
+stampable refinement after either guard (False): 12
+--- 16. Closing-sensitive operations ---
+same closing swap: 2, 1
+widening replace: 15, 15, 4
+widening take: 15, 1, 15, 15
+slot borrow took: 16
+equal closing slot borrow: 17
+equal closing ref: 16
+routed field replacement: replacement slot (18, 21)
+routed field swap: slot length (17, 21)
+routed field take: slot (17, 0)
+typed foreach: 15
+typed deconstruction: 15, 7
+default and method group: 15, 15
+lambda capture per call: 15, 16
+returned method group captures: slot slot (15, 16, 15)
+nested default capture: slot (15, 16)
+typed with capture: 15
+receiver slot through optional and switch (True): 15, 15
+constructor and field relation: 15, 15
+coalesced blit with a present target: 7, 0
+coalesced blit with an absent target: 7, 8
+coalesced blit through both switch arms: 9, 10
+receiver slot through optional and switch (False): 15, 15
+constructor and field relation: 15, 15
+receiver own slot and exact method group: 4, 0, 5
+narrowed optional across await: 9, 9
+narrowed optional in async lambda: 11, 11
+narrowed optional in synchronous lambda: 13, 13
+narrowed optional in async lift: 17, 17
+synchronous lambda beside await: 21, 19
+element capture before array length: slot length (2, 15, 15)
+hoisted unit call capture: slot touch use
+promoted conditional unit captures: slot async use | use
+promoted conditional unit in a tuple: slot async tuple 4 | tuple 4
+foreach capture before value: slot value (15)
+deconstruction capture before value: slot value (15, 4)
+with capture before value: slot value (15)
+stack element capture before length: slot length (2, 15, 16)
+routed receiver across await: select earlier await (17, 17, 0)
+routed ref argument across await: select await (19, 19, 8)
+routed readonly ref argument across await: select await (34, 1)
+routed ref argument before unit and await: select mark await carry (20, 9)
+routed readonly ref argument before unit and await: select mark await carry (35, 1)
+routed field receiver across await: select earlier await (17, 0)
+routed static receiver across await: earlier await (17)
+routed ref result: earlier carry (17, 20)
+routed ref-returning argument: place carry (35)
+target types in a routed call: earlier earlier carry (28)
+routed generic unit group: pick carry load 0/15 (15)
+routed generic unit group statement: pick carry load 0/15
+routed dependent default: slot carry touch (30)
+routed value before a unit in its carrier: earlier mark carry (17, 1)
+routed span before its carrier: 18 carry
+routed unit in loop headers and lambda: carry start/15 body carry step/15 carry lambda/15
+inferred slot from a creation in a statement: first create last use 15/15/21/1/2
+inferred slot from a call result: first make last use 16/16/22/3/4 (16)
+inferred slot from an element before await: first pick last await use 18/18/24/5/6 (18)
+inferred slot from a member in lambdas: first holder last use 17/17/23/7/8 first holder last use 17/17/23/9/10 (17)
+inferred slot under a conditional call: first holder last use 17/17/23/11/12 first holder last use 17/17/23/13/14 (17) | (-1)
+abstract defaults by closing: 15, 15, 20
+closing witness: True, False, 15
+witnessed element storage: 7, 8, 15, 16
+witnessed stack element: 15, 16
+stamped static struct fields: 15, 16, 7, 8
+stamped static struct properties: 16, 17, 7, 8
+operator operand closing witness: True, False
+forwarded closing witness: True, False
+generic static storage: 5, 6
+witnessed constructor capture: slot (3, True, False)
+witnessed static constructor: True, False, 1, 1
+same default through diamond and constraint: 7, 8
+from-end index through one inherited closing: 3
+one inherited answer for two closings: 14
+distinct literal abstract defaults: 2, 3
+struct default on concrete storage: 2, 2
+struct default keeps receiver mutation: 10, 12, 12, 10
+struct abstract ToString: slot 15, slot 15, slot 15
+nested closing witness: True, False
+enclosing slot through nested instances: 15, 16, 15
+enclosing generic witness: True, False
+nested static storage: 3, 4, 5, 6
+dependent user conversion: 5, 9, 14, 15, 4, 119
+dependent conversion borrows its operand: 15, 17, 17
+restated defaults with closed method bounds: first, 5, second
+--- 17. Closings in unions ---
+delegate union keeps its result refinement: 5, 15, False, False
+union widens a pure delegate: False, 7
+union widens a tuple with a pure delegate: False, 7, 3
+widened shared union member: 15, True
+shared union switch and as: 15, 15
+abstract union sibling: 2, 1
+abstract union sibling patterns: False, True, 2
+abstract union sibling patterns: True, False, -1
+abstract union sibling patterns: True, False, -1
+shared union entry widened to the entire domain: 5, True, False
+shared union entry widened to the entire domain: 7, False, True
+specialized method with a dependent parameter: 15
+specialized closing: 15, 15, 16, 16
+specialized union closings: 5, 7, False, False
+specialized static local function: 5, 16

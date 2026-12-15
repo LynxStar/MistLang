@@ -25,9 +25,9 @@ public class Accumulator
 
 public class OwnedTypeFullAccessDemo
 {
-    public static void Run()
+    public static void Main()
     {
-        Snippet.Accumulator a = new Snippet.Accumulator(100);
+        Accumulator a = new Accumulator(100);
         a.Add(5);
         a.Add(20);
         System.Console.WriteLine($"owned type={a.Describe()}");

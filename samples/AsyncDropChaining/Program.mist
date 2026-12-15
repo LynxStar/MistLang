@@ -58,7 +58,7 @@ public linear class DropChainBox
     // Drop() returns ResourceHandle — which is itself droppable (linear, has Drop)
     // The recursive drop rule means: DropChainBox.Drop() fires → returns ResourceHandle →
     // not assigned → triggers ResourceHandle.Drop() → returns string → not droppable → done
-    public ResourceHandle Drop()
+    public owned ResourceHandle Drop()
     {
         Console.WriteLine($"  DropChainBox({Label}).Drop() called, yielding ResourceHandle");
         return new ResourceHandle(Label);

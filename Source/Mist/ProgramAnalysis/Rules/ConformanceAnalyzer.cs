@@ -32,12 +32,12 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             }
 
             var fillers = Fillers(concrete).ToList();
-            var reached = Reached(concrete.BaseAbstractTypes, context.Model.TypeInterner, concrete).ToList();
+            var reached = ReachedTypes(concrete.BaseAbstractTypes, context.Model.TypeInterner, concrete).ToList();
             var definitions = reached.ConvertAll(each => each.Abstract);
 
-            foreach(var (abstractType, substitution) in reached)
+            foreach(var (closing, abstractType, substitution) in reached)
             {
-                CheckSlots(context, inference, concrete, node, abstractType, substitution, fillers, mappings: null, definitions);
+                CheckSlots(context, inference, concrete, node, (closing, abstractType, substitution), fillers, mappings: null, definitions);
                 CheckTypeSlots(context, concrete, node, abstractType, substitution);
             }
 
@@ -59,68 +59,89 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            var conformed = Reached([conformance.AbstractType], context.Model.TypeInterner, concrete).ToList();
+            var conformed = ReachedTypes([conformance.AbstractType], context.Model.TypeInterner, concrete).ToList();
             var definitions = conformed.ConvertAll(each => each.Abstract);
 
-            foreach(var (abstractType, substitution) in conformed)
+            foreach(var (closing, abstractType, substitution) in conformed)
             {
-                CheckSlots(context, inference, concrete, conformance.DeclarationNode, abstractType, substitution, fillers, conformance, definitions);
+                CheckSlots(context, inference, concrete, conformance.DeclarationNode, (closing, abstractType, substitution), fillers, conformance, definitions);
                 CheckTypeSlots(context, concrete, conformance.DeclarationNode, abstractType, substitution);
             }
         }
     }
 
     private static void CheckSlots(
-        AnalysisContext context, PurityInference inference, ConcreteType concrete, SyntaxNode at, AbstractType abstractType,
-        TypeSubstitution substitution, List<Filler> fillers, ConformanceDeclaration? mappings, IReadOnlyList<AbstractType> reached)
+        AnalysisContext context, PurityInference inference, ConcreteType concrete, SyntaxNode at,
+        (IMistType Closing, AbstractType Abstract, TypeSubstitution Substitution) reaching,
+        List<Filler> fillers, ConformanceDeclaration? mappings, IReadOnlyList<AbstractType> reached)
     {
         var interner = context.Model.TypeInterner;
+        var (closing, abstractType, substitution) = reaching;
 
         foreach(var slot in abstractType.MethodsList.Where(method => !method.Modifiers.IsStatic))
         {
-            var answer = ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner);
+            var answer = ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner, closing: closing, conformer: concrete);
             var answering = answer?.Member;
 
             if(answering is not null)
             {
-                if(Strengthened(context, concrete, abstractType, slot, answer!, substitution, answering.DeclarationNode ?? at))
-                {
-                    continue;
-                }
+                _ = Strengthened(context, concrete, abstractType, slot, answer!, substitution, answering.DeclarationNode ?? at);
 
-                if(SlotSignatures.ReturnsOwned(slot) && !SlotSignatures.ReturnsOwned(answering))
+                if(SlotSignatures.OwesOwnedReturn(slot, substitution, interner, context.Model.Clones) && !SlotSignatures.ReturnsOwned(answering))
                 {
                     context.Report(
                         ProgramAnalysisDiagnostics.SlotReturnNotOwned, answering.DeclarationNode ?? at, [],
-                        DiagnosticSnapshot.Type(concrete), new NameValue(SlotSignatures.Display(slot, substitution, interner)), DiagnosticSnapshot.Type(abstractType), new NameValue(answering.Name));
+                        DiagnosticSnapshot.Type(concrete), new NameValue(SlotSignatures.Display(slot, substitution, interner, owed: true)), DiagnosticSnapshot.Type(abstractType), new NameValue(answering.Name));
                 }
-                else if(slot is { Modifiers.IsReadonly: true } && !inference.IsReadonly(answering))
+
+                if(slot is { Modifiers.IsReadonly: true } && !inference.IsReadonly(answering))
                 {
                     ReportContract(context, concrete, abstractType, answering.Name, answering.DeclarationNode ?? at);
                 }
-                else
+
+                _ = CheckPromise(context, inference.ThroughSlot(slot, answering), concrete, abstractType, slot.Name, slot.Modifiers, answering.Name, answering.DeclarationNode ?? at);
+
+                continue;
+            }
+
+            if(NativeDefaults.Answer(slot, abstractType, reached) || mappings?.UnresolvedTargets.Contains(slot.Name) == true
+                || QualifiedAnswers.Claims(concrete, closing, slot.Name))
+            {
+                continue;
+            }
+
+            var synthesizedDrop = slot.Name == "Drop" && SlotFillers.HasSynthesizedDrop(concrete);
+            if(synthesizedDrop && SlotFillers.MatchesSynthesizedDrop(slot, substitution, interner))
+            {
+                if(Promise.Declared(slot.Modifiers) != Promise.None)
                 {
-                    _ = CheckPromise(context, inference.ThroughSlot(slot, answering), concrete, abstractType, slot.Name, slot.Modifiers, answering.Name, answering.DeclarationNode ?? at);
+                    var kept = inference.ThroughSlot(slot, concrete);
+                    if(slot.Modifiers.IsReadonly && !kept.Readonly)
+                    {
+                        ReportContract(context, concrete, abstractType, slot.Name, at);
+                    }
+
+                    _ = CheckPromise(context, kept, concrete, abstractType, slot.Name, slot.Modifiers, slot.Name, at);
                 }
 
                 continue;
             }
 
-            if(slot.Body is not null || NativeDefaults.Answer(slot, abstractType, reached) || mappings?.UnresolvedTargets.Contains(slot.Name) == true)
+            if(slot.Body is not null)
             {
                 continue;
             }
 
             ReportUnanswered(
                 context, concrete, at, abstractType, mappings, SlotSignatures.Display(slot, substitution, interner),
-                slot.Name, fillers.Any(filler => filler.Method?.Name == slot.Name));
+                slot.Name, synthesizedDrop || fillers.Any(filler => filler.Method?.Name == slot.Name));
         }
 
         foreach(var slot in abstractType.PropertiesList.Where(IsPropertySlot))
         {
-            var answer = ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner)?.Member;
+            var answer = ConformanceAnswers.Property(slot, substitution, fillers, mappings, interner, concrete, closing)?.Member;
 
-            if(answer is null && mappings?.UnresolvedTargets.Contains(slot.Name) == true)
+            if(answer is null && (mappings?.UnresolvedTargets.Contains(slot.Name) == true || QualifiedAnswers.Claims(concrete, closing, slot.Name)))
             {
                 continue;
             }
@@ -378,32 +399,31 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
     }
 
     internal static IEnumerable<(AbstractType Abstract, TypeSubstitution Substitution)> Reached(
-        IEnumerable<IMistType> roots, TypeInterner interner, MemberType? conformer = null)
+        IEnumerable<IMistType> roots, TypeInterner? interner, MemberType? conformer = null)
+    {
+        return ReachedTypes(roots, interner, conformer).Select(each => (each.Abstract, each.Substitution));
+    }
+
+    internal static IEnumerable<(IMistType Type, AbstractType Abstract, TypeSubstitution Substitution)> ReachedTypes(
+        IEnumerable<IMistType> roots, TypeInterner? interner, MemberType? conformer, TypeSubstitution? receiver = null)
     {
         var reached = AbstractInheritance.Reached(roots, interner).ToList();
         var slots = conformer is null ? TypeSubstitution.Empty : TypeSlots.Closing(conformer, reached.Select(each => each.Definition));
-
-        foreach(var (_, definition, substitution) in reached)
+        if(receiver is not null && slots.Bindings.Count > 0)
         {
-            yield return (definition, substitution.Extend(slots));
+            slots = TypeSubstitution.ForParameters([.. slots.Bindings.Keys], [.. slots.Bindings.Values.Select(type => receiver.Apply(type, interner))]);
+        }
+
+        foreach(var (type, definition, substitution) in reached)
+        {
+            yield return (type, definition, substitution.Extend(slots));
         }
     }
 
-    internal static IEnumerable<Filler> Fillers(ConcreteType concrete)
+    internal static IEnumerable<Filler> Fillers(IMistType receiver)
     {
-        var substitution = TypeSubstitution.Empty;
-
-        for(IMistType? current = concrete; current is not null;)
+        foreach(var (type, _, substitution) in ReceiverChain(receiver))
         {
-            var definition = current is ConstructedType constructed ? constructed.Definition : current;
-
-            if(definition is not ConcreteType type)
-            {
-                yield break;
-            }
-
-            substitution = substitution.Extend(TypeSubstitution.ForReceiver(current as ConstructedType));
-
             foreach(var method in type.MethodsList.Where(method => IsPublicInstance(method.Modifiers)))
             {
                 yield return new Filler(method, null, null, substitution);
@@ -423,7 +443,19 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             {
                 yield return new Filler(null, null, indexer, substitution);
             }
+        }
+    }
 
+    internal static IEnumerable<(ConcreteType Type, IMistType Reached, TypeSubstitution Substitution)> ReceiverChain(IMistType receiver)
+    {
+        var substitution = TypeSubstitution.Empty;
+        var seen = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+
+        for(var current = receiver;
+            current is not null && (current is ConstructedType constructed ? constructed.Definition : current) is ConcreteType type && seen.Add(type);)
+        {
+            substitution = substitution.Extend(TypeSubstitution.ForReceiver(current as ConstructedType));
+            yield return (type, current, substitution);
             current = type.BaseType is { } baseType ? substitution.Apply(baseType, interner: null) : null;
         }
     }

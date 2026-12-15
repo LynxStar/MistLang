@@ -127,6 +127,23 @@ public sealed class ClrStorageProjectionTests
         Assert.Same(shell.FieldsList[0], shell.ImportedStorage.Fields.Single(field => field.Name == nameof(PrimitiveStorage.Visible)).Field);
     }
 
+    [Theory]
+    [InlineData("System.Runtime.InteropServices.GCHandle", true)]
+    [InlineData("System.Runtime.InteropServices.GCHandle`1", true)]
+    [InlineData("System.Runtime.InteropServices.PinnedGCHandle`1", true)]
+    [InlineData("System.Runtime.InteropServices.WeakGCHandle`1", true)]
+    [InlineData("System.Runtime.DependentHandle", true)]
+    [InlineData("System.DateTime", false)]
+    public void AGcHandleKeepsAChangeableHandleItsReferenceStorageHides(string name, bool handle)
+    {
+        var (shell, resolver) = Project(typeof(PrimitiveStorage));
+
+        StorageProjector.Project(shell, new RenamedType(typeof(PrimitiveStorage), name), resolver);
+
+        Assert.Equal(handle, shell.ImportedStorage!.Fields.Any(field => field.Type is ErrorType));
+        Assert.Equal(!handle, shell.ImportedStorage.IsComplete);
+    }
+
     [Fact]
     public void UnreadableMetadataCannotBecomeAnEmptyCompleteLayout()
     {
@@ -178,6 +195,16 @@ public sealed class ClrStorageProjectionTests
     private sealed class ReferenceAssemblyMarker : CustomAttributeData
     {
         public override Type AttributeType => typeof(ReferenceAssemblyAttribute);
+    }
+
+    private sealed class RenamedType(Type type, string name) : TypeDelegator(type)
+    {
+        public override string FullName => name;
+
+        public override IList<CustomAttributeData> GetCustomAttributesData()
+        {
+            return typeImpl.GetCustomAttributesData();
+        }
     }
 
     private sealed class UnreadableStorageType(Type type) : TypeDelegator(type)

@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -61,6 +62,62 @@ public sealed class ReadonlyReferenceSiteTests
         };
 
         Assert.Empty(model.Analyze(new PositionAnalyzer(), root));
+    }
+
+    [Theory]
+    [InlineData(false, "MIST0262")]
+    [InlineData(true, null)]
+    public void AReturnFromReadonlyStorageGrantsOnlyTheAccessInItsSignature(bool readonlyRef, string? expected)
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        var field = new Field("Value", Integer, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = owner };
+        var source = new FieldReferenceExpression(HandBuiltModel.Node(), field);
+        var method = Returning(source, readonlyRef);
+
+        var findings = model.Analyze(new PositionAnalyzer(), method.Body, member: method);
+
+        if(expected is null)
+        {
+            Assert.Empty(findings);
+        }
+        else
+        {
+            Assert.Equal(expected, Assert.Single(findings).Number.Value);
+        }
+    }
+
+    [Fact]
+    public void AReadonlyRefReturnStillNeedsAnAddressableLocation()
+    {
+        var tuple = new TupleType([Integer, Integer]);
+        var literal = new TupleLiteralExpression(HandBuiltModel.Node(), [HandBuiltModel.Literal(Integer, 1L), HandBuiltModel.Literal(Integer, 2L)], [null, null], tuple);
+        var method = Returning(OwnedSlotFragments.Access(literal, tuple.PositionalFields[0]), readonlyRef: true);
+
+        var refused = Assert.Single(model.Analyze(new PositionAnalyzer(), method.Body, member: method));
+
+        Assert.Equal("MIST0209", refused.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EachReturnUsesTheSignatureOfItsOwnFunction(bool outerReadonly)
+    {
+        var inner = Returning(View(37), readonlyRef: !outerReadonly);
+        var outer = Returning(View(17), outerReadonly, new LocalFunctionStatement(inner, []));
+
+        var refused = Assert.Single(model.Analyze(new PositionAnalyzer(), outer.Body, member: outer));
+
+        Assert.Equal("MIST0208", refused.Number.Value);
+        Assert.Equal(outerReadonly ? 38 : 18, refused.Position().Start.Column);
+    }
+
+    private Method Returning(Expression location, bool readonlyRef, params Statement[] beforeReturn)
+    {
+        return new Method("Read", Integer, [], new MemberModifiers { IsRef = true, ReturnsReadonlyRef = readonlyRef })
+        {
+            Body = HandBuiltModel.Block([.. beforeReturn, new ReturnStatement(location, Integer, isRef: true)]),
+        };
     }
 
     [Fact]

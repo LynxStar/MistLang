@@ -26,7 +26,7 @@ public class MyList<T>
 
     public void Add(T value)
     {
-        this.item0 = value;
+        MistǀReceiver<T>.Rebind(ref this.item0, value);
         this.count = this.count + 1;
     }
 }
@@ -35,7 +35,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.MyList<int> ints = new Snippet.MyList<int>();
+        MyList<int> ints = new MyList<int>();
         ints.Add(42);
         dynamic widened = ints;
         System.Console.WriteLine(System.FormattableString.Invariant($"size: {widened.Size()}"));
@@ -47,7 +47,7 @@ public class Program
             }
         }
         {
-            if (widened is Snippet.MyList<int> narrowed)
+            if (widened is MyList<int> narrowed)
             {
                 narrowed.Add(7);
                 System.Console.WriteLine(System.FormattableString.Invariant($"narrowed size: {narrowed.Size()}"));

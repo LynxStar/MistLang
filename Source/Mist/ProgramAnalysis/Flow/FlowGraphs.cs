@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -7,27 +9,42 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.ProgramAnalysis.Flow;
 
-// A compile holds its bodies' graphs and inferred ownership strongly under one weak entry for its model, ambient on the thread
-// while analysis or emission runs so that a consumer handed only a body reaches them. A weak entry per body is a handle every
-// collection visits, so only a body outside any compile gets one.
+// A compile holds its bodies' graphs and the ownership check's results strongly under one weak entry
+// for its model, ambient on the thread while analysis or emission runs so that a consumer handed only a body reaches them. A
+// weak entry per body is a handle every collection visits, so only a body outside any compile gets one. Outside a compile
+// nothing says which program a check was of, so it is made again on each ask and never kept.
 internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariable>, FlowGraph>? build = null)
 {
     private static readonly ConditionalWeakTable<ProgramModelClass, FlowGraphs> Compiles = new();
 
     private static readonly FlowGraphs Unowned = new() { Loose = new() };
 
+    private static readonly CloneDerivation NoClones = new([]);
+
     [ThreadStatic]
     private static FlowGraphs? entered;
 
     private readonly ConcurrentDictionary<object, Body> held = new(ReferenceEqualityComparer.Instance);
 
+    private OwnershipResults? check;
+
+    private object? checking;
+
+    private Dictionary<object, object>? members;
+
+    private int making;
+
     private ConditionalWeakTable<object, Body>? Loose { get; init; }
+
+    private ProgramModelClass? Model { get; init; }
 
     public static FlowGraphs Shared => entered ?? Unowned;
 
+    public CloneDerivation Clones => Model?.Clones ?? NoClones;
+
     public static IDisposable Enter(ProgramModelClass model)
     {
-        return Enter(Compiles.GetValue(model, static _ => new FlowGraphs()));
+        return Enter(Compiles.GetValue(model, static compiled => new FlowGraphs { Model = compiled }));
     }
 
     public static IDisposable Enter(FlowGraphs graphs)
@@ -42,17 +59,42 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
         return Of(root).Graph;
     }
 
-    public LocalOwnership OwnershipOf(object root, Func<object, LocalOwnership> infer)
+    public OwnershipResults Checked(Func<OwnershipResults> check)
     {
-        var body = Of(root);
-        if(body.Ownership is { } known)
+        return Loose is null ? LazyInitializer.EnsureInitialized(ref this.check, ref checking, () => Made(check)) : check();
+    }
+
+    // The check reads purity's promises, purity counts the drops a scope's exit runs, and the lifetime plan behind those asks
+    // here for a local's Tier. So an ask the check makes of itself, on the thread that is making it, is answered with nothing.
+    public OwnershipResults? Check()
+    {
+        return Model is null || making == Environment.CurrentManagedThreadId ? null : check ?? OwnershipResults.Of(Model);
+    }
+
+    private OwnershipResults Made(Func<OwnershipResults> check)
+    {
+        making = Environment.CurrentManagedThreadId;
+
+        try
         {
-            return known;
+            return check();
+        }
+        finally
+        {
+            making = 0;
+        }
+    }
+
+    public object? MemberOf(object root)
+    {
+        if(Model is null)
+        {
+            return null;
         }
 
-        var inferred = infer(root);
-
-        return Interlocked.CompareExchange(ref body.Ownership, inferred, null) ?? inferred;
+        members ??= SourceBodies.Of(Model).Where(body => body.Member is not null)
+            .GroupBy(body => body.Root, ReferenceEqualityComparer.Instance).ToDictionary(group => group.Key!, group => group.First().Member!, ReferenceEqualityComparer.Instance);
+        return members.GetValueOrDefault(root);
     }
 
     public void Register(object root)
@@ -117,8 +159,6 @@ internal sealed class FlowGraphs(Func<object, object?, IReadOnlyList<LocalVariab
 
     private sealed class Body(FlowGraph graph)
     {
-        public LocalOwnership? Ownership;
-
         public FlowGraph Graph { get; } = graph;
     }
 

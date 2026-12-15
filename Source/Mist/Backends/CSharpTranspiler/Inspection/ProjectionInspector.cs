@@ -30,6 +30,11 @@ internal static class ProjectionInspector
         var visible = new List<VisibleMember>();
         var hidden = new List<HiddenMember>();
 
+        if(projection is MemberType { ProjectedRangeIndexer: { } range } && Exposed(range.Modifiers))
+        {
+            visible.Add(Shown(range, null));
+        }
+
         foreach(var member in ClrMembers(clrType))
         {
             var declaringType = member.DeclaringType!;

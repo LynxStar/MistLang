@@ -3,7 +3,7 @@ using Standard;
 namespace Snippet;
 
 internal class Pair<K, V>
-    where K : Snippet.IOrderable
+    where K : IOrderable
     where V : new()
 {
     private readonly System.Func<V> __construct_V_0;
@@ -19,7 +19,7 @@ internal class Pair<K, V>
     public Pair(System.Func<V> __construct_V_0, K key)
     {
         this.__construct_V_0 = __construct_V_0;
-        this.Key = key;
-        this.Value = __construct_V_0();
+        MistǀReceiver<K>.Rebind(ref this.Key, key);
+        MistǀReceiver<V>.Rebind(ref this.Value, __construct_V_0());
     }
 }

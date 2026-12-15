@@ -41,6 +41,15 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("name", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic MovingPatternWithoutVariable = new(
+        DiagnosticNumber.Mint("MIST0512"),
+        Title: "Owned type pattern without a variable",
+        Template: "An 'owned' type pattern moves the value into the variable it declares, and this one declares none. Name the variable, as in 'x is owned T name', or remove 'owned' to test the type alone.",
+        Description: "Writing 'owned' before the type in a type pattern asks for the matched value to be moved out of the scrutinee into the pattern's variable, which then owns it. A bare type or a discard gives the value nowhere to go, so the move has no meaning. Declare a variable to receive the value, or drop 'owned' when only the type test is wanted.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error);
+
     public static readonly MistDiagnostic PatternSubpatternNotStorage = new(
         DiagnosticNumber.Mint("MIST0349"),
         Title: "Subpattern target not storage",
@@ -84,8 +93,8 @@ public static partial class ProgramModelDiagnostics
     public static readonly MistDiagnostic ReceiverNotSliceable = new(
         DiagnosticNumber.Mint("MIST0353"),
         Title: "Receiver not sliceable",
-        Template: "'{type}' cannot be sliced by a range. A sub-sequence comes from an array, a span or a string, or from a type with an int Length or Count and either a Range indexer or a Slice(int, int) method.",
-        Description: "A range index is applied to a value whose type offers no way to take a sub-sequence. Slice an array, span or string, or give the type an int Length or Count together with a Range indexer or a Slice(int, int) method.",
+        Template: "'{type}' cannot be sliced by a range. Use an array, a span, a string, a Range indexer, or a compatible CLR slicing member.",
+        Description: "A range index is applied to a value whose type offers no way to take a sub-sequence. Define a Range indexer on a Mist type. A CLR type can supply a Range indexer or a compatible Length or Count and Slice method.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

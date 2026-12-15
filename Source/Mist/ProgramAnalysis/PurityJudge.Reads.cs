@@ -79,10 +79,48 @@ internal static partial class PurityJudge
 
             if(IsValueStorage(index.Receiver))
             {
+                if(Origins.IsView(index.Receiver.Type))
+                {
+                    deferredViewReads.Add(index);
+                }
+
                 return;
             }
 
-            JudgeStorageRead(origins.Of(index.Receiver), $"an element of {Spell(index.Receiver)}", index.Node, [index], index.Receiver);
+            JudgeElementRead(index);
+        }
+
+        private void JudgeDeferredViewReads()
+        {
+            // Receiver diagnostics take precedence. Walk the deferred indexes inside out because the body walk visits enclosing indexes first.
+            for(var i = deferredViewReads.Count - 1; i >= 0; i--)
+            {
+                var index = deferredViewReads[i];
+
+                if(!HasRefusedHop(index))
+                {
+                    JudgeElementRead(index);
+                }
+            }
+        }
+
+        private bool HasRefusedHop(Expression expression)
+        {
+            for(var hop = (Expression?)expression; hop is not null; hop = ChainOf(hop))
+            {
+                if(silenced.Contains(hop))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private void JudgeElementRead(IndexExpression index)
+        {
+            var receiver = index.Receiver;
+            JudgeStorageRead(origins.Of(receiver), $"an element of {Spell(receiver)}", index.Node, [index], receiver);
         }
 
         private void JudgeSlice(CountedSlice slice, Origin holder, SyntaxNode at, Expression about)
@@ -177,6 +215,7 @@ internal static partial class PurityJudge
                 FieldReferenceExpression field => $"read '{field.Field.Name}'",
                 PropertyReferenceExpression property => $"read '{property.Property.Name}'",
                 BinaryExpression { Operator: { } declared } => $"call operator {declared.Symbol}",
+                CompoundAssignmentExpression { Operator: { } declared } => $"call operator {declared.Symbol}",
                 UnaryExpression { Operator: { } declared } => $"call operator {declared.Symbol}",
                 CastExpression { Operator: null } cast => $"convert to '{TypeDisplay.Mist(cast.TargetType)}'",
                 CastExpression cast => $"call the conversion to '{TypeDisplay.Mist(cast.TargetType)}'",
@@ -312,7 +351,7 @@ internal static partial class PurityJudge
                 case TuplePattern tuple:
                     foreach(var element in tuple.Elements)
                     {
-                        JudgePattern(element, ThisTiers.IsValue(element.NarrowedType) ? scrutinee : Origin.External, about, level: null);
+                        JudgePattern(element, OwnedTypes.IsValue(element.NarrowedType) ? scrutinee : Origin.External, about, level: null);
                     }
 
                     break;
@@ -349,7 +388,7 @@ internal static partial class PurityJudge
             {
                 if(element.Subpattern is { } subpattern)
                 {
-                    JudgePattern(subpattern, ThisTiers.IsValue(subpattern.NarrowedType) ? Origin.Own : Origin.External, about, level: null);
+                    JudgePattern(subpattern, OwnedTypes.IsValue(subpattern.NarrowedType) ? Origin.Own : Origin.External, about, level: null);
                 }
             }
         }
@@ -363,7 +402,7 @@ internal static partial class PurityJudge
                 return Origin.External;
             }
 
-            if(level is null || ThisTiers.IsValue(level) || !ThisTiers.IsValue(type) || Origins.IsView(type))
+            if(level is null || OwnedTypes.IsValue(level) || !OwnedTypes.IsValue(type) || Origins.IsView(type))
             {
                 return scrutinee;
             }
@@ -395,7 +434,7 @@ internal static partial class PurityJudge
 
                 case PropertyResult { Property: var property }:
                     JudgeGetter(property, property.Modifiers.IsStatic ? Origin.External : scrutinee, subpattern.Node, [about]);
-                    return ThisTiers.IsValue(property.Type) ? Origin.Own : Origin.External;
+                    return OwnedTypes.IsValue(property.Type) ? Origin.Own : Origin.External;
 
                 default:
                     return Origin.Own;

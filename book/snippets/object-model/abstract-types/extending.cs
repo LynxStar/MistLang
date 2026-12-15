@@ -7,7 +7,7 @@ internal interface IDescribable
     string Describe();
 }
 
-internal interface IFullyDescribable : Snippet.IDescribable
+internal interface IFullyDescribable : IDescribable
 {
     string DetailedDescribe();
 }

@@ -285,13 +285,15 @@ Mist's ownership system restricts what types can be captured to prevent safety v
 
 | Type Category | Capturable? | Reason |
 |---|---|---|
-| Value types (`int`, `bool`, structs) | ✅ Yes | Copied into closure safely |
-| Reference types (classes) | ✅ Yes | Shared reference is safe |
+| Copyable values such as `int` and `bool` | ✅ Yes | The closure can keep the value |
+| Shared references to ordinary classes | ✅ Yes | Shared reference is safe |
 | `ref struct` types | ❌ No | Cannot escape the stack |
-| `owned` types | ❌ No | Ownership transfer into closure is ambiguous |
-| `ref` / `readonly ref` / `frozen ref` | ❌ No | Borrowed references cannot outlive their scope |
+| Changeable owned values | ❌ No | The closure cannot take ownership or keep a loan |
+| `ref` aliases and ownership loans | ❌ No | The closure may outlive the location or loan |
 
-Attempting to capture a restricted type produces a compile-time error (`MIST_TC_0110 (historical)` through `MIST_TC_0112 (historical)`).
+A function value is a shared reference. You can use `readonly ref` to
+read a function variable through an alias. The alias grants no ownership.
+A function type cannot take a changeable owned value as a type argument.
 
 ## Type Aliases for Function Types
 

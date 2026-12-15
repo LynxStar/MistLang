@@ -20,7 +20,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.DatabaseConnection db = new Snippet.DatabaseConnection("Server=localhost", 30);
+        DatabaseConnection db = new DatabaseConnection("Server=localhost", 30);
         System.Console.WriteLine(System.FormattableString.Invariant($"conn={db.ConnectionString} timeout={db.Timeout}"));
     }
 

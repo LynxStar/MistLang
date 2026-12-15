@@ -24,6 +24,10 @@ internal class Method(
 
     public SequenceLengthOperation SequenceLengthOperation { get; init; }
 
+    public bool IsProjectedRangeSlice { get; init; }
+
+    public bool IsNativeNewSlot { get; init; }
+
     public bool IsTopLevelProgram { get; init; }
 
     /// <summary>
@@ -31,6 +35,15 @@ internal class Method(
     /// what it copies is <see cref="Construction.CloneDerivation"/>'s to decide and how is each backend's.
     /// </summary>
     public bool IsDerivedClone { get; init; }
+
+    public bool IsSynthesizedDrop { get; init; }
+
+    /// <summary>
+    /// The closing a qualified member such as <c>int ISized.Size()</c> implements. Such a member stays in
+    /// the type's member lists, so every rule over bodies still sees it, but name lookup never finds it:
+    /// it answers only through that closing (explicit-closing-implementations Requirement 5).
+    /// </summary>
+    public IMistType? ImplementedClosing { get; init; }
 
     public List<AttributeData> AttributesList { get; } = [];
 
@@ -87,6 +100,28 @@ internal class Method(
     // A closed signature keeps its body on the canonical declaration, whose parameter and receiver
     // identities remain coherent and whose inferred promises hold for every admitted construction.
     public Method? SourceDeclaration { get; init; }
+
+    /// <summary>A lookup candidate carries its closing while the bound call keeps the declaration's identity.</summary>
+    public IMistType? DefaultClosing { get; private set; }
+
+    public Method? DefaultDeclaration { get; private set; }
+
+    public Method AtDefaultClosing(IMistType closing)
+    {
+        var candidate = (Method)MemberwiseClone();
+        candidate.DefaultClosing = closing;
+        candidate.DefaultDeclaration = this;
+        return candidate;
+    }
+
+    internal Method? ConstraintDeclaration { get; private set; }
+
+    internal Method ForConstraintPath()
+    {
+        var candidate = (Method)MemberwiseClone();
+        candidate.ConstraintDeclaration = this;
+        return candidate;
+    }
 
     IReadOnlyList<ITypeParameter> IGenericDeclaration.TypeParameters => TypeParametersList;
     IReadOnlyList<IContextBinding> IMethod.ContextBindings => ContextBindingsList;

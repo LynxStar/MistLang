@@ -2,12 +2,12 @@ using Standard;
 
 namespace Snippet;
 
-public class Node : Standard.IClonable<Snippet.Node>
+public class Node : IClonable<Node>
 {
     public int Item;
-    public Snippet.Node? Next;
+    public Node? Next;
 
-    public Node(int item, Snippet.Node? next)
+    public Node(int item, Node? next)
     {
         this.Item = default(int);
         this.Next = null;
@@ -15,18 +15,18 @@ public class Node : Standard.IClonable<Snippet.Node>
         this.Next = next;
     }
 
-    public Snippet.Node Clone()
+    public Node Clone()
     {
-        return new Snippet.Node(this.Item, this.Next?.Clone());
+        return new Node(this.Item, this.Next?.Clone());
     }
 }
 
-public class Chain : Standard.IClonable<Snippet.Chain>
+public class Chain : IClonable<Chain>
 {
     public int Item;
-    public Snippet.Chain? Next;
+    public Chain? Next;
 
-    public Chain(int item, Snippet.Chain? next)
+    public Chain(int item, Chain? next)
     {
         this.Item = default(int);
         this.Next = null;
@@ -34,25 +34,25 @@ public class Chain : Standard.IClonable<Snippet.Chain>
         this.Next = next;
     }
 
-    public Snippet.Chain Clone()
+    public Chain Clone()
     {
-        return new Snippet.Chain(this.Item, this.Next?.Clone());
+        return new Chain(this.Item, this.Next?.Clone());
     }
 
-    public static explicit operator Snippet.Chain(Snippet.Node @this)
+    public static explicit operator Chain(Node @this)
     {
-        return new Snippet.Chain(@this.Item, (@this.Next is { } __converted283 ? (Snippet.Chain)(__converted283) : null));
+        return new Chain(@this.Item, (@this.Next is { } __converted277 ? (Chain)(__converted277) : null));
     }
 }
 
 public class Program
 {
-    public static string Spell(Snippet.Chain? head)
+    public static string Spell(Chain? head)
     {
         string text = "";
-        Snippet.Chain? cursor = head;
+        Chain? cursor = head;
         {
-            while (cursor is Snippet.Chain here)
+            while (cursor is Chain here)
             {
                 text = System.FormattableString.Invariant($"{text} {here.Item}");
                 cursor = here.Next;
@@ -63,11 +63,11 @@ public class Program
 
     public static void Main(string[] args)
     {
-        Snippet.Node? end = null;
-        Snippet.Node nodes = new Snippet.Node(1, new Snippet.Node(2, end));
-        Snippet.Chain chain = ((Snippet.Chain)(nodes));
+        Node? end = null;
+        Node nodes = new Node(1, new Node(2, end));
+        Chain chain = ((Chain)(nodes));
         {
-            if (nodes.Next is Snippet.Node second)
+            if (nodes.Next is Node second)
             {
                 second.Item = 99;
             }

@@ -18,11 +18,11 @@ public class AffineToken
     }
 }
 
-public class PlainData
+public class Counter
 {
     private int Value;
 
-    public PlainData(int v)
+    public Counter(int v)
     {
         this.Value = default(int);
         this.Value = v;
@@ -31,13 +31,16 @@ public class PlainData
 
 public class AffineContainer
 {
-    private Snippets.AffineToken Inner;
-    private Snippets.PlainData Data;
+    private AffineToken Inner;
+    private Counter Uses;
+    private int Id;
 
     public AffineContainer(int id)
     {
-        this.Inner = new Snippets.AffineToken(id);
-        this.Data = new Snippets.PlainData(id);
+        this.Id = default(int);
+        this.Inner = new AffineToken(id);
+        this.Uses = new Counter(0);
+        this.Id = id;
     }
 
     public void Drop()
@@ -58,16 +61,16 @@ public class Program
     public static void Main()
     {
         {
-            var __e1309 = new Snippets.AffineContainer(1);
-            MistContext.Push<Snippets.AffineContainer>(__e1309);
+            var __e1 = new AffineContainer(1);
+            MistContext.Push<AffineContainer>(__e1);
             try
             {
                 System.Console.WriteLine("Inside with block — container will be dropped");
             }
             finally
             {
-                MistContext.Pop<Snippets.AffineContainer>();
-                __e1309.Drop();
+                MistContext.Pop<AffineContainer>();
+                __e1.Drop();
             }
         }
         System.Console.WriteLine("Done");

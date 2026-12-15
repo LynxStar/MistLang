@@ -13,7 +13,7 @@ public class Animal
     }
 }
 
-public class Dog : Snippet.Animal
+public class Dog : Animal
 {
     public string Breed;
 
@@ -24,7 +24,7 @@ public class Dog : Snippet.Animal
     }
 }
 
-public class Cat : Snippet.Animal
+public class Cat : Animal
 {
     public int Lives;
 
@@ -39,8 +39,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Animal animal = new Snippet.Cat("Luna", 7);
-        Snippet.Dog dog = (animal as Snippet.Dog) ?? new Snippet.Dog("Default", "Unknown");
+        Animal animal = new Cat("Luna", 7);
+        Dog dog = (animal as Dog) ?? new Dog("Default", "Unknown");
         System.Console.WriteLine($"{dog.Name}, {dog.Breed}");
     }
 

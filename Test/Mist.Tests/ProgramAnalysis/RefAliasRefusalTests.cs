@@ -1,12 +1,10 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LendFragments;
 
@@ -15,92 +13,77 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "2")]
 public sealed class RefAliasRefusalTests
 {
-    private readonly LendFragments f = new();
+    private readonly UsesFragments f = new();
 
     [Theory]
-    [InlineData("A1", "owned binding 'b'")]
-    [InlineData("A2", "owned field 'p.Kept'")]
-    [InlineData("A3", "owned field 'p.Kept'")]
-    public void AnAliasOfAnOwnedBindingOrOwnedFieldPassedByBareRefIsRefusedAtTheArgument(string program, string passed)
+    [InlineData(false, "value")]
+    [InlineData(true, "owner.Inner")]
+    public void ABareRefLocalIsRefusedWhereItAliasesOwningStorage(bool field, string place)
     {
-        var diagnostic = Assert.Single(f.Analyze(new TierAnalyzer(), Program(program)));
+        var box = f.F.Engine;
+        var owner = new LocalVariable(field ? "owner" : "value", field ? f.Gauge : box);
+        var alias = new LocalVariable("alias", box) { IsRef = true };
+        var source = field ? (Expression)Access(Ref(owner), f.Inner, 37) : Ref(owner, 37);
+        var body = HandBuiltModel.Block(Declare(owner, UsesFragments.New(owner.Type, null, [])), Declare(alias, source));
 
-        Assert.Equal("MIST0509", diagnostic.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
-        Assert.Contains($"Cannot pass {passed} to bare ref parameter 'x'", diagnostic.Message, StringComparison.Ordinal);
+        AssertRefusal(Assert.Single(Analyze(body)), place);
     }
 
     [Theory]
-    [InlineData("A4")]
-    [InlineData("ref return stored directly")]
-    public void ARefReturnOfAnOwnedFieldStoredInAStaticIsRefusedAtTheStore(string program)
+    [InlineData("implicit", "Inner")]
+    [InlineData("explicit", "this.Inner")]
+    [InlineData("parameter", "owner.Inner")]
+    [InlineData("copyable", "this.V")]
+    public void ARefResultCannotExposeAnOwnedValuesField(string receiver, string place)
     {
-        var diagnostic = Assert.Single(f.Analyze(new OwnershipAnalyzer(), Program(program)));
-
-        Assert.Equal("MIST0486", diagnostic.Number.Value);
-        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
-        Assert.Contains("Cannot store owned value 'p.Kept' in non-owning field 'S'", diagnostic.Message, StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData("ref local of an owned int passed by ref")]
-    [InlineData("ref return of a plain field passed by ref")]
-    public void AnAliasOfStorageThatIsNotOwnedOrCannotChangeIsStillPassed(string program)
-    {
-        var body = Program(program);
-
-        Assert.Empty(f.Analyze(new TierAnalyzer(), body));
-        Assert.Empty(f.Analyze(new OwnershipAnalyzer(), body));
-    }
-
-    private Block Program(string program)
-    {
-        var b = new LocalVariable("b", f.Box) { Ownership = OwnershipKind.Owned };
-        var p = new LocalVariable("p", f.Holder) { Ownership = OwnershipKind.Owned };
-        var r = new LocalVariable("r", f.Box) { IsRef = true };
-        Statement declareP = Declare(p, Fresh(f.Holder));
-        var get = Returning("Get", f.Kept);
-
-        switch(program)
+        var host = f.Gauge;
+        var owner = Parameter("owner", host, Tier("borrowed"));
+        Expression value = receiver switch
         {
-            case "A1":
-                return HandBuiltModel.Block(Declare(b, Fresh(f.Box)), Declare(r, Ref(b)), Pass("Keep", Ref(r, 37), Store(Static(f.S), Ref(Callee))));
-            case "A2":
-                return HandBuiltModel.Block(declareP, Declare(r, Access(Ref(p), f.Kept)), Pass("Keep", Ref(r, 37), Store(Static(f.S), Ref(Callee))));
-            case "A3":
-                return HandBuiltModel.Block(declareP, Pass("Keep", Call(get, Ref(p), 37), Store(Static(f.S), Ref(Callee))));
-            case "A4":
-                return HandBuiltModel.Block(declareP, Declare(r, Call(get, Ref(p))), Run(Store(Static(f.S), Ref(r, 37))));
-            case "ref return stored directly":
-                return HandBuiltModel.Block(declareP, Run(Store(Static(f.S), Call(get, Ref(p), 37))));
-            case "ref local of an owned int passed by ref":
-                var int32 = new StructType("Int32", "Standard", new Scope(null), null, null);
-                var n = new LocalVariable("n", int32) { Ownership = OwnershipKind.Owned };
-                var rn = new LocalVariable("rn", int32) { IsRef = true };
-                return HandBuiltModel.Block(Declare(n, HandBuiltModel.Literal(int32, 5L)), Declare(rn, Ref(n)), Pass("Bump", Ref(rn)));
-            default:
-                return HandBuiltModel.Block(declareP, Pass("Renew", Call(Returning("Plain", f.In), Ref(p)), Store(Ref(Callee), Fresh(f.Box))));
-        }
-    }
-
-    private Method Returning(string name, Field field)
-    {
-        var returned = Access(new ThisExpression(HandBuiltModel.Node(), f.Holder), field);
-        return new Method(name, f.Box, [], new MemberModifiers { IsRef = true })
-        {
-            DeclaringType = f.Holder,
-            Body = HandBuiltModel.Block(new ReturnStatement(returned, f.Box, isRef: true)),
+            "implicit" => new FieldReferenceExpression(HandBuiltModel.Node(37), f.Inner),
+            "parameter" => Access(Ref(owner), f.Inner, 37),
+            "copyable" => Access(new ThisExpression(HandBuiltModel.Node(), host), f.V, 37),
+            _ => Access(new ThisExpression(HandBuiltModel.Node(), host), f.Inner, 37),
         };
+        var body = HandBuiltModel.Block(new ReturnStatement(value, value.Type, isRef: true));
+        var method = new Method("Get", value.Type, receiver == "parameter" ? [owner.Parameter!] : [],
+            new MemberModifiers { IsRef = true, IsStatic = receiver == "parameter" })
+        {
+            DeclaringType = host,
+            DeclaredThisTier = receiver == "parameter" ? null : ThisTier.ReadonlyRef,
+            Body = body,
+        };
+
+        AssertRefusal(Assert.Single(Analyze(body, method)), place);
     }
 
-    private LocalVariable Callee { get; } = Parameter("x", HandBuiltModel.Class("Box"), Tier("ref"));
-
-    private ExpressionStatement Pass(string name, Expression argument, params Expression[] body)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAliasOfOrdinaryStorageCanStillBePassedByRef(bool field)
     {
-        var method = new Method(name, f.Model.Type("Void"), [new Parameter("x", argument.Type, Tier("ref"))], new MemberModifiers { IsStatic = true })
-        {
-            Body = HandBuiltModel.Block([.. body.Select(Run)]),
-        };
-        return Run(Call(method, null, 0, argument));
+        var ordinary = HandBuiltModel.Class("Ordinary");
+        var owner = new LocalVariable("owner", ordinary);
+        var slot = Member(ordinary, "Slot", f.F.Int32);
+        var scalar = new LocalVariable("value", f.F.Int32);
+        var alias = new LocalVariable("alias", f.F.Int32) { IsRef = true };
+        var use = f.Static("Use", f.F.Int32, new Parameter("value", f.F.Int32, Tier("ref")));
+        var source = field ? (Expression)Access(Ref(owner), slot) : Ref(scalar);
+        var body = HandBuiltModel.Block(Declare(owner, Fresh(ordinary)), Declare(scalar, HandBuiltModel.Literal(f.F.Int32, 0L)),
+            Declare(alias, source), Run(Call(use, null, 0, Ref(alias))));
+
+        Assert.Empty(Analyze(body));
+    }
+
+    private IReadOnlyList<Diagnostic> Analyze(Block body, Method? member = null)
+    {
+        return f.F.Model.Analyze(new OwnershipCheckAnalyzer(), body, [.. f.F.Types, f.Gauge], member?.DeclaringType, member);
+    }
+
+    private static void AssertRefusal(Diagnostic diagnostic, string place)
+    {
+        Assert.Equal("MIST0614", diagnostic.Number.Value);
+        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+        Assert.Contains(place, diagnostic.Message, StringComparison.Ordinal);
     }
 }

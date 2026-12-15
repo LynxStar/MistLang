@@ -1,9 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
@@ -112,6 +114,58 @@ public sealed class StructuredContextKeyEmissionTests
         Assert.Contains("MistContext.Pop<MistContext.Optional<string>>();", writer.ToString(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AUnionContextInstallsTheCarrierForEitherConstituent(bool useGauge)
+    {
+        var gauge = HandBuiltModel.OwnedStruct("Gauge");
+        var box = HandBuiltModel.Class("Box");
+        var union = new UnionType([gauge, box]);
+        var input = new LocalVariable("input", useGauge ? gauge : box);
+        var binding = new LocalVariable("ambient", union);
+        var value = new LocalReferenceExpression(HandBuiltModel.Node(), input);
+        var scope = new WithBlockStatement(value, HandBuiltModel.Block(), binding, union);
+        var body = HandBuiltModel.Block(scope);
+        var method = new Method("Read", union, [], default) { Body = body };
+        method.ContextBindingsList.Add(new ContextBinding(union, "prior"));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitMethodBody(method, body, writer, diagnostics);
+
+        var emitted = writer.ToString();
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("var prior = (Union_Box_Gauge)MistContext.Peek<Union_Box_Gauge>();", emitted, StringComparison.Ordinal);
+        Assert.Contains("Union_Box_Gauge ambient = input;", emitted, StringComparison.Ordinal);
+        Assert.Contains("MistContext.Push<Union_Box_Gauge>(ambient);", emitted, StringComparison.Ordinal);
+        Assert.Contains("MistContext.Pop<Union_Box_Gauge>();", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AUnionContextUsesTheEntryFactoryForConstituentsWithTheSameClrType()
+    {
+        var shortArray = SizedSequenceTypes.ArrayOf(integer, 3);
+        var longArray = SizedSequenceTypes.ArrayOf(integer, 5);
+        var union = new UnionType([shortArray, longArray]);
+        var input = new LocalVariable("input", shortArray);
+        var value = new LocalReferenceExpression(HandBuiltModel.Node(), input);
+        var scope = new WithBlockStatement(value, HandBuiltModel.Block(), keyType: union);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitStatement(scope, writer, diagnostics);
+
+        var emitted = writer.ToString();
+        var carrier = TypeNameEmitter.Emit(union);
+        var factory = UnionCarrierNames.EntryFactory(shortArray, union);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains($"{carrier}.{factory}(input);", emitted, StringComparison.Ordinal);
+        Assert.Contains($"MistContext.Push<{carrier}>(", emitted, StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AnOpenClauseReadsItsKeyParameterAndAWithBlockUnderItFilesByTheSameParameter()
@@ -150,6 +204,102 @@ public sealed class StructuredContextKeyEmissionTests
 
         Assert.Equal("string Read<T>()", MethodEmitter.EmitSignature(method, diagnostics));
         Assert.Contains("var value = (string?)MistContext.Peek<MistContext.Optional<string>>();", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMethodClauseIsReadAtEntryWhetherItsBodyUsesTheValue(bool readable)
+    {
+        var value = new LocalVariable("s", text);
+        Expression result = readable ? new LocalReferenceExpression(HandBuiltModel.Node(), value) : HandBuiltModel.Literal(text, "unused");
+        var body = HandBuiltModel.Block(new ReturnStatement(result, text));
+        var method = new Method("Get", text, [], default) { Body = body };
+        method.ContextBindingsList.Add(new ContextBinding(text, value.Name));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitMethodBody(method, body, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("var s = (string)MistContext.Peek<string>();", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains(readable ? "return s;" : "return \"unused\";", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AConstructorClauseIsReadAtEntry()
+    {
+        var owner = HandBuiltModel.Class("Greeter");
+        var constructor = new Constructor("Greeter", owner, [], default)
+        {
+            DeclaringType = owner,
+            Body = HandBuiltModel.Block(),
+        };
+        constructor.ContextBindingsList.Add(new ContextBinding(text, "message"));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitConstructorBody(constructor, owner, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("var message = (string)MistContext.Peek<string>();", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CallsAndMethodValuesPassTheClosedOptionalKey(bool methodValue)
+    {
+        var method = OpenConsumer();
+        var optional = Optional(text);
+        var node = HandBuiltModel.Node();
+        Expression expression = methodValue
+            ? new FunctionReferenceExpression(node, null, method, new FunctionType([], optional))
+            {
+                TypeArguments = [optional],
+                ContextTypes = [optional],
+            }
+            : new InvocationExpression(node, new MethodReferenceExpression(node, method, [optional]), [], optional, method, [])
+            {
+                ContextTypes = [optional],
+            };
+        var diagnostics = new DiagnosticBag();
+
+        Assert.Contains("Get<string?>(typeof(MistContext.Optional<string>))",
+            BodyEmitter.Render(expression, diagnostics), StringComparison.Ordinal);
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnOpenClausePassesTheKeyItReceived()
+    {
+        var callee = OpenConsumer();
+        var caller = OpenConsumer();
+        var key = caller.TypeParametersList[0];
+        var node = HandBuiltModel.Node();
+        var call = new InvocationExpression(node, new MethodReferenceExpression(node, callee, [key]), [], key, callee, [])
+        {
+            ContextTypes = [key],
+        };
+        var diagnostics = new DiagnosticBag();
+        using var entering = ContextKeyWitnesses.Entering(caller);
+
+        Assert.Equal("Get<T>(__context_0)", BodyEmitter.Render(call, diagnostics));
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    private static Method OpenConsumer()
+    {
+        var owner = HandBuiltModel.Class("Erased");
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var method = new Method("Get", parameter, [], new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        method.TypeParametersList.Add(parameter);
+        method.ContextBindingsList.Add(new ContextBinding(parameter, "value"));
+        return method;
     }
 
     private UnionType Optional(IMistType inner)

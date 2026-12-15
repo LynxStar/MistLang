@@ -1,0 +1,216 @@
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.RuntimeDependentValues;
+
+/// <summary>
+/// The Stage 5 rule for a static member reached through a closing written with a refinement (runtime-dependent-values
+/// Requirement 10.4 and design <em>Static storage</em>), over hand-built declarations and bodies: refused where its
+/// signature names the slot, where its body, a lambda or local function in it, or a member of the declaration it
+/// calls reads the slot or reads or writes the declaration's static storage, and, by the owner's ruling on
+/// MIST-2249, where the declaration has a static constructor or a computed property's declaration has a static
+/// initializer; admitted otherwise.
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class StaticThroughRefinementFlowTests
+{
+    private readonly HandBuiltSlots slots = new();
+    private readonly ClassType counter;
+    private readonly TypeParameter n;
+    private readonly Field hits;
+
+    public StaticThroughRefinementFlowTests()
+    {
+        counter = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Counter<>"), "N", slots.ZeroOrPositive);
+        n = counter.TypeParametersList[0];
+        hits = Static(counter, "hits");
+    }
+
+    private Field Static(ClassType owner, string name, Expression? initializer = null)
+    {
+        var field = new Field(name, slots.Int, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = owner,
+            Initializer = initializer
+        };
+        owner.FieldsList.Add(field);
+        return field;
+    }
+
+    private Method Method(ClassType owner, string name, params Statement[] body)
+    {
+        return MethodOver(owner, name, [], body);
+    }
+
+    private Method MethodOver(ClassType owner, string name, List<Parameter> parameters, params Statement[] body)
+    {
+        var method = new Method(name, slots.Int, parameters, new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = owner,
+            Body = HandBuiltModel.Block(body),
+        };
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
+    private Property Computed(ClassType owner, string name, params Statement[] body)
+    {
+        var property = new Property(name, slots.Int, new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block(body) },
+        };
+        owner.PropertiesList.Add(property);
+        return property;
+    }
+
+    private ReturnStatement Returns(Expression value)
+    {
+        return new ReturnStatement(value, slots.Int);
+    }
+
+    private ReturnStatement ReturnsFour()
+    {
+        return Returns(slots.Refinements.Literal(4L));
+    }
+
+    private ReturnStatement ReturnsN()
+    {
+        return Returns(new TypeReferenceExpression(HandBuiltModel.Node(), n));
+    }
+
+    private InvocationExpression Call(Method method, Expression? receiver = null)
+    {
+        return new InvocationExpression(
+            HandBuiltModel.Node(), new MethodGroupExpression(HandBuiltModel.Node(), receiver, method.Name, [method], null), [], slots.Int, method, []);
+    }
+
+    private RefinementUse? Judge(object member)
+    {
+        return StaticThroughRefinement.Judge(member, [n]);
+    }
+
+    [Fact]
+    public void AStaticMethodThatTouchesNeitherIsAdmitted()
+    {
+        Assert.Null(Judge(Method(counter, "Twice", ReturnsFour())));
+    }
+
+    [Fact]
+    public void AStaticMethodThatReadsTheSlotIsRefusedNamingTheRead()
+    {
+        Assert.Equal(new RefinementUse("it reads", "N", null), Judge(Method(counter, "Width", ReturnsN())));
+    }
+
+    [Fact]
+    public void AStaticMethodThatCallsOneThatReadsTheSlotIsRefusedNamingTheCalleesRead()
+    {
+        var width = Method(counter, "Width", ReturnsN());
+
+        Assert.Equal(new RefinementUse("it reads", "N", "Width"), Judge(Method(counter, "Wider", Returns(Call(width)))));
+    }
+
+    [Fact]
+    public void ACallThroughALiteralClosingOfTheDeclarationReadsThatLiteralAndIsAdmitted()
+    {
+        var width = Method(counter, "Width", ReturnsN());
+        var literal = new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(counter, slots.Literal(5)));
+
+        Assert.Null(Judge(Method(counter, "Five", Returns(Call(width, literal)))));
+    }
+
+    [Fact]
+    public void AReadOfTheSlotInsideALambdaIsRefused()
+    {
+        var function = slots.Refinements.Built.Interner.GetOrCreateFunctionType([], slots.Int, isPure: false);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], new TypeReferenceExpression(HandBuiltModel.Node(), n), null, isStatic: false, function);
+
+        Assert.Equal(new RefinementUse("it reads", "N", null), Judge(Method(counter, "Lam", HandBuiltRefinements.Evaluate(lambda), ReturnsFour())));
+    }
+
+    [Fact]
+    public void AReadOfTheSlotInsideALocalFunctionIsRefused()
+    {
+        var inner = new Method("inner", slots.Int, [], new MemberModifiers()) { Body = HandBuiltModel.Block(ReturnsN()) };
+
+        Assert.Equal(new RefinementUse("it reads", "N", null), Judge(Method(counter, "Loc", new LocalFunctionStatement(inner, []), ReturnsFour())));
+    }
+
+    [Fact]
+    public void AWriteOfAStaticFieldIsRefusedAsAWrite()
+    {
+        var read = new FieldReferenceExpression(HandBuiltModel.Node(), hits);
+        var bump = HandBuiltRefinements.Evaluate(HandBuiltRefinements.Assign(
+            new FieldReferenceExpression(HandBuiltModel.Node(), hits), slots.Refinements.Binary(read, BinaryOperatorKind.Add, slots.Refinements.Literal(1L))));
+
+        Assert.Equal(new RefinementUse("it writes", "hits", null), Judge(Method(counter, "Bump", bump, ReturnsFour())));
+        Assert.Equal(new RefinementUse("it reads", "hits", null), Judge(Method(counter, "Peek", Returns(new FieldReferenceExpression(HandBuiltModel.Node(), hits)))));
+    }
+
+    [Fact]
+    public void ASignatureThatNamesTheSlotIsRefusedWhateverTheBody()
+    {
+        var sized = slots.ArrayOf(n);
+        var same = MethodOver(counter, "Same", [new Parameter("a", sized), new Parameter("b", sized)], ReturnsFour());
+
+        Assert.Equal(new RefinementUse("its signature names", "N", null), Judge(same));
+    }
+
+    [Fact]
+    public void AComputedStaticPropertyIsJudgedByItsGetter()
+    {
+        Assert.Null(Judge(Computed(counter, "Four", ReturnsFour())));
+        Assert.Equal(new RefinementUse("it reads", "N", null), Judge(Computed(counter, "Size", ReturnsN())));
+    }
+
+    [Fact]
+    public void AStaticConstructorIsRunByEveryStaticMemberAndIsRefused()
+    {
+        var loud = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Loud<>"), "N", slots.ZeroOrPositive);
+        loud.ConstructorsList.Add(new Constructor("Loud", loud, [], new MemberModifiers { IsStatic = true }) { DeclaringType = loud, Body = HandBuiltModel.Block() });
+        var unnamed = loud.TypeParametersList;
+
+        var runs = new RefinementUse("it runs the static constructor of", "Loud", null);
+        Assert.Equal(runs, StaticThroughRefinement.Judge(Method(loud, "Twice", ReturnsFour()), unnamed));
+        Assert.Equal(runs, StaticThroughRefinement.Judge(Computed(loud, "Four", ReturnsFour()), unnamed));
+    }
+
+    [Fact]
+    public void AStaticInitializerIsRunByAComputedPropertyAndIsRefusedThereAlone()
+    {
+        var show = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Show<>"), "N", slots.ZeroOrPositive);
+        _ = Static(show, "count", slots.Refinements.Literal(7L));
+        var unnamed = show.TypeParametersList;
+
+        Assert.Equal(new RefinementUse("it runs the initializer of", "count", null), StaticThroughRefinement.Judge(Computed(show, "Four", ReturnsFour()), unnamed));
+        Assert.Null(StaticThroughRefinement.Judge(Method(show, "Twice", ReturnsFour()), unnamed));
+    }
+
+    [Fact]
+    public void AComputedPropertyOnADeclarationWhoseStaticFieldsHaveNoInitializerIsAdmitted()
+    {
+        Assert.Null(Judge(Computed(counter, "Four", ReturnsFour())));
+    }
+
+    [Fact]
+    public void TheAnalyzerReportsACallThroughTheRefinementAndNotThroughALiteral()
+    {
+        var width = Method(counter, "Width", ReturnsN());
+        var range = slots.Refinements.Between(slots.Int, 11L, 29L, "Range");
+        var through = slots.Closed(counter, slots.Refinements.Built.Interner.GetOrCreateRefinement(slots.Int, range, slots.ZeroOrPositive));
+        var refined = Call(width, new TypeReferenceExpression(HandBuiltModel.Node(), through));
+        var literal = Call(width, new TypeReferenceExpression(HandBuiltModel.Node(), slots.Closed(counter, slots.Literal(15))));
+
+        var reported = slots.Refinements.Built.Analyze(
+            new StaticThroughRefinementAnalyzer(), HandBuiltModel.Block(HandBuiltRefinements.Evaluate(refined), HandBuiltRefinements.Evaluate(literal)));
+
+        var refused = Assert.Single(reported);
+        Assert.Equal("MIST0630", refused.Number.Value);
+        Assert.Equal("'Width' is reached through 'Counter<Range>', which names no single value of 'N', and it reads 'N'.", refused.Message);
+    }
+}

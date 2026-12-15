@@ -1,8 +1,14 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.OwnedSlotFragments;
 
 namespace Mist.Tests.ProgramAnalysis;
 
@@ -22,6 +28,41 @@ public sealed class AssignmentTargetSiteTests
         Assert.Equal("MIST0210", diagnostic.Number.Value);
         Assert.StartsWith("Cannot assign to the result of 'Abs':", diagnostic.Message, StringComparison.Ordinal);
         Assert.Equal(38, diagnostic.Position().Start.Column);
+    }
+
+    [Theory]
+    [InlineData("ints")]
+    [InlineData("owned")]
+    [InlineData("call")]
+    public void ATupleOfExistingLocationsIsRefusedOnlyForItsTarget(string shape)
+    {
+        var f = new OwnedSlotFragments();
+        IMistType element = shape == "ints" ? f.Int32 : f.Engine;
+        var ownership = shape == "ints" ? OwnershipKind.Unrestricted : OwnershipKind.Owned;
+        var a = Local("a", element, ownership);
+        var b = Local("b", element, ownership);
+        var pair = Tuple(element, element);
+        var target = Literal(pair, Ref(a), Ref(b));
+        var make = new Method("Make", pair, [], new MemberModifiers { IsStatic = true }) { ReturnOwnership = OwnershipKind.Owned };
+        Expression value = shape == "call" ? Call(make) : Literal(pair, Ref(b), Ref(a));
+        Expression initial()
+        {
+            return shape == "ints" ? HandBuiltModel.Literal(element, 1L) : new NewExpression(HandBuiltModel.Node(), element, [], null, [], []);
+        }
+
+        var body = HandBuiltModel.Block(Declare(a, initial()), Declare(b, initial()), Run(Assign(target, value)));
+        var owner = f.Counter;
+        var member = new Method("Probe", f.Void, [], new MemberModifiers { IsStatic = true }) { DeclaringType = owner, Body = body };
+        var diagnostics = new DiagnosticBag();
+        var failures = new ExpressionFailures();
+        foreach(var analyzer in new IProgramAnalyzer[] { new PositionAnalyzer(), new OwnershipCheckAnalyzer() })
+        {
+            analyzer.Analyze(f.Model.Context(analyzer, diagnostics, body, f.Types, owner, member, failures: failures));
+        }
+
+        var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0210", diagnostic.Number.Value);
+        Assert.StartsWith("Cannot assign to a tuple literal:", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Fact]

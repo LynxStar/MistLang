@@ -1,4 +1,4 @@
 using Standard;
 
-Standard.Void unit = Standard.Void.Instance;
+Void unit = Void.Instance;
 System.Console.WriteLine($"typed void variable: {unit}");

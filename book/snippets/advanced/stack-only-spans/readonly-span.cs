@@ -5,9 +5,9 @@ using Snippet;
 System.ReadOnlySpan<int> ro = stackalloc int[3];
 System.Console.WriteLine(System.FormattableString.Invariant($"ro.Length={ro.Length}"));
 System.Console.WriteLine(System.FormattableString.Invariant($"ro[0]={ro[0]}"));
-System.Span<Snippet.Point> points = stackalloc Snippet.Point[2];
-points[0] = new Snippet.Point(1, 2);
-points[1] = new Snippet.Point(3, 4);
+System.Span<Point> points = stackalloc Point[2];
+MistǀReceiver<Point>.Rebind(ref points[0], new Point(1, 2));
+MistǀReceiver<Point>.Rebind(ref points[1], new Point(3, 4));
 System.Console.WriteLine(System.FormattableString.Invariant($"points[0].x={points[0].x}"));
 System.Console.WriteLine(System.FormattableString.Invariant($"points[1].y={points[1].y}"));
 

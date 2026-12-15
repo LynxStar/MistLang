@@ -2,11 +2,6 @@ using Standard;
 
 namespace Snippets;
 
-// Each discipline makes a drop-count promise:
-//   linear   → exactly once
-//   affine   → 0 or 1 times
-//   relevant → 1 or more times
-
 public linear class Resource
 {
     int Id;
@@ -34,26 +29,29 @@ public relevant class Subscription
     }
 }
 
-public class PlainData
+public readonly class Label
 {
-    int Value;
-    public PlainData(int v) { this.Value = v; }
+    string Text;
+    public Label(string text) { this.Text = text; }
 }
 
-// Linear containers can hold ANY discipline — exactly-once satisfies all invariants
+public class Tally
+{
+    public int Count;
+    public Tally(int count) { this.Count = count; }
+}
+
 public linear class LinearHolder
 {
     Resource Lin;
     Token Aff;
-    Subscription Rel;
-    PlainData Plain;
+    Label Name;
 
     public LinearHolder()
     {
         this.Lin = new Resource(1);
         this.Aff = new Token(2);
-        this.Rel = new Subscription(3);
-        this.Plain = new PlainData(4);
+        this.Name = new Label("holder");
     }
 
     public void Drop()
@@ -62,12 +60,33 @@ public linear class LinearHolder
     }
 }
 
+public relevant class RelevantHolder
+{
+    Subscription Rel;
+    Tally Seen;
+    bool Dropped;
+
+    public RelevantHolder()
+    {
+        this.Rel = new Subscription(3);
+        this.Seen = new Tally(0);
+        this.Dropped = false;
+    }
+
+    public void Drop()
+    {
+        if (Dropped) { return; }
+        this.Dropped = true;
+        Console.WriteLine("RelevantHolder.Drop()");
+    }
+}
+
 public class Program
 {
     public static void Main()
     {
         var holder = new LinearHolder();
-        Console.WriteLine("Linear container holds all four disciplines:");
-        // auto-drop fires exactly once at scope exit
+        var feed = new RelevantHolder();
+        Console.WriteLine("Each container holds what its discipline can promise:");
     }
 }

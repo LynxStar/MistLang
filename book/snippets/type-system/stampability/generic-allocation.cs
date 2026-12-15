@@ -36,8 +36,8 @@ public class Program
     private static int AllocationLength<T>()
         where T : unmanaged
     {
-        T[] items = new T[2];
-        System.Span<T> buffer = stackalloc T[3];
+        T[] items = MistStamp.Array(new T[2]);
+        System.Span<T> buffer = MistStamp.Span(stackalloc T[3]);
         return items.Length + buffer.Length;
     }
 
@@ -50,7 +50,7 @@ public class Program
     public static void Main(string[] args)
     {
         System.Console.WriteLine(System.FormattableString.Invariant($"int length={Forward<int>()}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"point length={Forward<StampableConstraint.Point>()}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"point length={Forward<Point>()}"));
     }
 
     public Program()

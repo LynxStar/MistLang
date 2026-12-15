@@ -21,7 +21,7 @@ public class Program
 {
     public static int Turned(int by)
     {
-        PurityAccessors.Dial dial = new PurityAccessors.Dial();
+        Dial dial = new Dial();
         dial.Level = 4;
         dial.Level = dial.Level + by;
         return dial.Level;

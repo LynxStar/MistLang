@@ -1,3 +1,4 @@
+using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Scopes;
@@ -16,9 +17,9 @@ public sealed class ArrayLoweringTests
     [Fact]
     public void AnInitializerConstructionIsGeneratedFromTheElementSpellingAndTheLiftedLength()
     {
-        var generated = ArrayLowering.Generated(SizedSequenceTypes.ArrayOf(SizedSequenceTypes.StringType, 3), 1);
+        var generated = ArrayLowering.Generated(SizedSequenceTypes.ArrayOf(SizedSequenceTypes.StringType, 3), 1, Rendered);
 
-        Assert.Equal(("string", 3L), generated);
+        Assert.Equal(("string", "3"), generated);
         Assert.True(ArrayLowering.Used());
     }
 
@@ -27,7 +28,7 @@ public sealed class ArrayLoweringTests
     [InlineData("ProbeArray")]
     public void AnotherOneArgumentLengthIndexedConstructionIsNotGeneratedAndLeavesTheHelperUnused(string shape)
     {
-        var generated = ArrayLowering.Generated(LengthIndexed(shape), 1);
+        var generated = ArrayLowering.Generated(LengthIndexed(shape), 1, Rendered);
 
         Assert.Null(generated);
         Assert.False(ArrayLowering.Used());
@@ -36,11 +37,16 @@ public sealed class ArrayLoweringTests
     [Fact]
     public void ResetForgetsAnEarlierGeneratedConstruction()
     {
-        _ = ArrayLowering.Generated(SizedSequenceTypes.ArrayOf(SizedSequenceTypes.IntegerType, 2), 1);
+        _ = ArrayLowering.Generated(SizedSequenceTypes.ArrayOf(SizedSequenceTypes.IntegerType, 2), 1, Rendered);
 
         ArrayLowering.Reset();
 
         Assert.False(ArrayLowering.Used());
+    }
+
+    private static string? Rendered(IMistType length)
+    {
+        return length is LiftedType lifted ? Convert.ToString(lifted.Value, CultureInfo.InvariantCulture) : null;
     }
 
     private static IMistType LengthIndexed(string shape)

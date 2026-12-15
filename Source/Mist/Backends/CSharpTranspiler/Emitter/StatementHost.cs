@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
@@ -23,6 +24,13 @@ internal static class StatementHost
         CSharpWriter writer,
         DiagnosticBag diagnostics)
     {
+        if(AsyncCallGraph.OwnNodes(value).OfType<Expression>().Any(AsyncPromotion.RequiresSpecialAwait))
+        {
+            AsyncMemberPosition.Refuse(value.Node, "a synchronous initializer", diagnostics);
+            writer.Append("default!");
+            return null;
+        }
+
         if(!BodyEmitter.NeedsStatements(value, discarded: false))
         {
             BodyEmitter.EmitEntering(value, type, writer, diagnostics);
@@ -35,13 +43,13 @@ internal static class StatementHost
         return new Hosted(name, value, type, read);
     }
 
-    public static void EmitMethods(IEnumerable<Hosted> hosted, CSharpWriter writer, DiagnosticBag diagnostics)
+    public static void EmitMethods(IEnumerable<Hosted> hosted, CSharpWriter writer, DiagnosticBag diagnostics, bool instance = false)
     {
         foreach(var method in hosted)
         {
             writer.WriteBlankLine();
             writer.WriteLine(
-                $"private static {TypeNameEmitter.Emit(method.Type)} {method.Name}({ParameterEmitter.Emit(method.Parameters, diagnostics)})");
+                $"private {(instance ? "" : "static ")}{TypeNameEmitter.Emit(method.Type)} {method.Name}({ParameterEmitter.Emit(method.Parameters, diagnostics)})");
 
             using(writer.Block())
             {

@@ -1,0 +1,85 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Mist.Backends.CSharpTranspiler.AmbientProvider;
+using Mist.Driver;
+
+namespace Mist.MetadataAudit;
+
+internal static class PhaseObserver
+{
+    private static readonly string? Destination = Environment.GetEnvironmentVariable("MIST_METADATA_AUDIT");
+    private static readonly ConcurrentQueue<object> Events = new();
+    private static readonly ConditionalWeakTable<object, Identity> Identities = new();
+    private static int nextIdentity;
+    private static int sequence;
+    [ThreadStatic] private static Stack<int>? parents;
+
+    static PhaseObserver()
+    {
+        if(Destination is not null)
+        {
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                Directory.CreateDirectory(Destination);
+                File.WriteAllText(Path.Combine(Destination, $"{Environment.ProcessId}.json"), JsonSerializer.Serialize(Events.ToArray()));
+            };
+        }
+    }
+
+    private sealed record Identity(int Value);
+
+    internal static int Id(object? value)
+    {
+        return value is null ? 0 : Identities.GetValue(value, _ => new Identity(Interlocked.Increment(ref nextIdentity))).Value;
+    }
+
+    internal static object FileInput(string path)
+    {
+        return new { path, bytes = File.Exists(path) ? new FileInfo(path).Length : -1,
+            sha256 = File.Exists(path) ? Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path))) : null };
+    }
+
+    internal static object AssemblyInput(LoadedAssemblyInfo info)
+    {
+        return new { file = FileInput(info.FilePath), assembly = info.MetadataAssembly.FullName,
+            mvid = info.MetadataAssembly.ManifestModule.ModuleVersionId, identity = Id(info.MetadataAssembly) };
+    }
+
+    internal static int Record(string phase, object? input = null)
+    {
+        if(Destination is null)
+        {
+            return 0;
+        }
+
+        var callers = new StackTrace(1, true).GetFrames().Select(frame => new
+        {
+            method = frame.GetMethod()?.DeclaringType?.FullName + "." + frame.GetMethod()?.Name,
+            file = frame.GetFileName(), line = frame.GetFileLineNumber(),
+        }).ToArray();
+        var ordinal = Interlocked.Increment(ref sequence);
+        Events.Enqueue(new { ordinal, phase, thread = Environment.CurrentManagedThreadId,
+            parent = parents is { Count: > 0 } ? parents.Peek() : 0, input, callers });
+        return ordinal;
+    }
+
+    internal static IDisposable Begin(string phase, object? input = null)
+    {
+        var id = Record(phase, input);
+        (parents ??= new Stack<int>()).Push(id);
+        return new End(phase, id);
+    }
+
+    private sealed class End(string phase, int id) : IDisposable
+    {
+        public void Dispose()
+        {
+            Record(phase + "/end", new { begin = id });
+            _ = parents!.Pop();
+        }
+    }
+}

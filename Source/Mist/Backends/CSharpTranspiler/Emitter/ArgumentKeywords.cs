@@ -1,3 +1,5 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 
@@ -26,14 +28,30 @@ internal static class ArgumentKeywords
     /// modifier flags and need opposite keywords, so any rule written here from the flags alone is
     /// wrong for one of them whichever way it goes.
     /// </summary>
-    public static string For(Parameter parameter)
+    public static string For(Parameter parameter, Method? callee = null)
     {
+        if(AsyncLentLocations.TakesCell(callee, parameter))
+        {
+            return "";
+        }
+
         return parameter.Modifier.Direction switch
         {
             ByRefDirection.Ref => "ref ",
             ByRefDirection.In => "in ",
             ByRefDirection.Out => "out ",
-            _ => "",
+            _ => BorrowsByRef(parameter, callee) ? "ref " : "",
         };
+    }
+
+    public static string Prefix(Parameter parameter, Method? method)
+    {
+        var keyword = For(parameter, method);
+        return BorrowMarker.Name(parameter, method) is null ? keyword : $"default({BorrowMarker.Type}), {keyword}";
+    }
+
+    public static bool BorrowsByRef(Parameter parameter, Method? method)
+    {
+        return LendingConvention.ByLocation(parameter) && (method is null || !AsyncPromotion.EmitsAsync(method));
     }
 }

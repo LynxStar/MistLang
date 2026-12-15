@@ -30,6 +30,8 @@ internal class TypeParameter : MistType, ITypeParameter
 
     public MistType? Domain { get; internal set; }
 
+    public bool DomainResolutionFailed { get; internal set; }
+
     /// <summary>
     /// How this parameter's type arguments are supplied. The two spellings differ in that and in
     /// nothing else: <c>params TArgs</c> and <c>Type[]:TArgs</c> both declare a slot holding a
@@ -84,6 +86,12 @@ internal class TypeParameter : MistType, ITypeParameter
     public Storm.Runtime.SyntaxNode? RefinementNode { get; internal set; }
 
     public Pattern? Refinement { get; internal set; }
+
+    public IMistType? ValueContract => this switch
+    {
+        { Domain: { } domain, RefinementNode: { } node, Refinement: { } predicate } => new RefinedType(domain, node) { Predicate = predicate },
+        _ => Domain,
+    };
 
     public Property? ValueProperty { get; internal set; }
 

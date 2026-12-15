@@ -20,10 +20,10 @@ public class Payload
 
 public class Envelope
 {
-    private Snippet.Payload Body;
+    private Payload Body;
     private int Stamp;
 
-    public Envelope(Snippet.Payload body)
+    public Envelope(Payload body)
     {
         this.Stamp = default(int);
         this.Body = body;
@@ -32,7 +32,7 @@ public class Envelope
 
     public void Reseal()
     {
-        this.Body = new Snippet.Payload(0);
+        this.Body = new Payload(0);
         this.Stamp = this.Stamp + 1;
     }
 
@@ -44,10 +44,10 @@ public class Envelope
 
 public class CooperationContractDemo
 {
-    public static void Run()
+    public static void Main()
     {
-        Snippet.Payload body = new Snippet.Payload(256);
-        Snippet.Envelope e = new Snippet.Envelope(body);
+        Payload body = new Payload(256);
+        Envelope e = new Envelope(body);
         e.Reseal();
         System.Console.WriteLine($"contract={e.Describe()}");
     }

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -7,6 +8,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -34,6 +36,51 @@ public sealed class RefinementValueRefusalTests
         };
 
         Assert.Equal(expected, LiteralPredicates.Satisfied(target, value.Type, null, value));
+    }
+
+    [Theory]
+    [InlineData("real", "declared", true, true)]
+    [InlineData("real", "declared", false, false)]
+    [InlineData("real", "intrinsic", true, false)]
+    [InlineData("real", "absent", true, false)]
+    [InlineData("string", "declared", true, true)]
+    [InlineData("string", "declared", false, false)]
+    [InlineData("string", "intrinsic", true, false)]
+    [InlineData("string", "absent", true, false)]
+    public void LiteralPredicateTrustRequiresAMatchingDeclaredBinaryReturnContract(string domain, string selection, bool sameTarget, bool expected)
+    {
+        var h = new HandBuiltRefinements();
+        var real = domain == "real";
+        var type = real ? h.Double : h.String;
+        var comparison = real ? ComparisonKind.GreaterThan : ComparisonKind.Equal;
+        var result = h.Refine(type, comparison, real ? 0.0 : "x", "Result");
+        var target = sameTarget ? result : h.Refine(type, comparison, real ? 10.0 : "y", "Other");
+        var owner = HandBuiltModel.Class("Producer");
+        var left = HandBuiltRefinements.Local(owner, "left");
+        var right = HandBuiltRefinements.Local(owner, "right");
+        var value = new BinaryExpression(HandBuiltModel.Node(), left, BinaryOperatorKind.Add, right, result)
+        {
+            Operator = selection == "absent" ? null : new Operator(OperatorKind.Plus, result,
+                [new Parameter("left", owner), new Parameter("right", owner)], new MemberModifiers { IsStatic = true, IsIntrinsic = selection == "intrinsic" }),
+        };
+
+        Assert.Equal(expected, LiteralPredicates.Satisfied(target, value.Type, null, value));
+    }
+
+    [Theory]
+    [InlineData("real", false)]
+    [InlineData("real", true)]
+    [InlineData("string", false)]
+    [InlineData("string", true)]
+    public void LiteralPredicateTrustAcceptsAValueAlreadyOfThatRefinement(string domain, bool aliased)
+    {
+        var h = new HandBuiltRefinements();
+        var target = domain == "real" ? h.Refine(h.Double, ComparisonKind.GreaterThan, 0.0, "PositiveReal")
+            : h.Regex("[a-z]+", "Word");
+        IMistType held = aliased ? new TypeAlias("Held", "Probe", new Scope(null), null, new TypeAliasDeclarationNode()) { AliasedType = target } : target;
+        var value = HandBuiltRefinements.Local(held);
+
+        Assert.True(LiteralPredicates.Satisfied(target, value.Type, null, value));
     }
 
     [Theory]

@@ -50,10 +50,10 @@ readonly var (a, b) = (1, 2);
 
 // Typed tuple deconstruction
 readonly (int x, string label) = (10, "hello");
-
-// Combined with ownership specifiers
-readonly owned var resource = new MyResource();
 ```
+
+A readonly local of an owned type can also carry an ownership keyword.
+For example, if `MyResource` is an owned type, `readonly owned var resource = new MyResource();` gives the local ownership and prevents reassignment.
 
 A readonly local requires an initializer — you cannot declare one without assigning it immediately. The restriction is purely about reassignment: you cannot point the variable at a different value, and you cannot pass it by mutable `ref`.
 
@@ -430,9 +430,11 @@ var w = new Wrapper(buf);
 buf.Increment();  // w.Buffer.Count is now 1
 ```
 
-The readonly type guarantees that `Wrapper`'s fields won't be reassigned, but it cannot prevent mutation of the objects those fields point to. For a deep immutability guarantee — where nothing nested can be mutated either — combine `readonly` types with the `owned` ownership modifier. See the [Ownership](../advanced/ownership.md) chapter for details.
-
-> **Open design decision:** This shallow enforcement may be revisited. The `owned` modifier already requires that owned types only contain owned members. A similar constraint for readonly types — requiring that fields of a readonly type must themselves be readonly — could provide deep immutability by default. The current shallow behavior can be surprising since the intent of marking a type `readonly` suggests full immutability.
+`Wrapper` keeps the same buffer reference after construction. That buffer
+is a shared reference, so `buf.Increment()` changes what `w.Buffer.Count`
+reads. If an [owned type](../advanced/ownership.md#fields-of-an-owned-type)
+holds changeable data, the data must itself be owned. A frozen loan of that
+value keeps its data unchanged for the duration of the loan.
 
 ## Further Reading
 

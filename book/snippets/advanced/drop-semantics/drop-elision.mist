@@ -24,13 +24,13 @@ public linear class Connection
 
 public class Program
 {
-    public static void Send(Connection conn)
+    public static void Send(owned Connection conn)
     {
         Console.WriteLine($"Sending on {conn.GetHost()}");
         // conn.Drop() fires here — callee owns it
     }
 
-    public static Connection Upgrade(Connection conn)
+    public static owned Connection Upgrade(owned Connection conn)
     {
         Console.WriteLine($"Upgrading {conn.GetHost()}");
         // no Drop() — ownership returned to caller

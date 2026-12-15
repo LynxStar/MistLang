@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -16,9 +17,8 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// A read settles only the slots it needs to avoid repeated complaints on that path. Pattern bindings
-/// become assigned only on success. Constructor fields exclude type parameters, whose defaults depend
-/// on the closing, and are read-checked only through explicit <c>this</c>: bare reads, calls on
-/// <c>this</c> and handing <c>this</c> away stay admitted. The stricter policy is MIST-120 in Carbonek.
+/// become assigned only on success. A constructor tracks storage whose lack of a default is known,
+/// including fields read through explicit <c>this</c>, exchanged or lent as a slot.
 /// </summary>
 internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 {
@@ -29,9 +29,9 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
         foreach(var root in context.Bodies)
         {
             var constructor = root.Member as Constructor;
-            var storage = constructor is { Modifiers.IsStatic: false, ChainKind: not ConstructorChainKind.This, DeclaringType: ConcreteType owner }
+            var storage = constructor is { ChainKind: not ConstructorChainKind.This, DeclaringType: ConcreteType owner }
                 && ReferenceEquals(root.Root, constructor.Body)
-                ? Unassigned(owner)
+                ? Unassigned(owner, constructor.Modifiers.IsStatic)
                 : [];
 
             var tracked = BodyWalker.DescendantsAndSelf(root.Root)
@@ -66,8 +66,13 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             .Select(pattern => pattern.Binding).OfType<LocalVariable>();
     }
 
-    private static List<object> Unassigned(ConcreteType owner)
+    private static List<object> Unassigned(ConcreteType owner, bool isStatic)
     {
+        if(isStatic)
+        {
+            return StorageDefaults.StaticWithoutRefinementValue(owner).Select(slot => slot.Member).ToList();
+        }
+
         return InstanceStorage.Of(owner)
             .Where(slot => !Defaultability.IsUndecided(slot.Type) && !StorageDefaults.HasConstructorDefault(slot))
             .Select(slot => slot.Member)
@@ -126,6 +131,8 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     => state.Union(Written(assignment.Target)),
                 { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }
                     => state.Union(Written(compound.Target)),
+                { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }
+                    => state.Union(Exchanges.Written(step.Node).SelectMany(Written)),
                 { Kind: FlowStepKind.Evaluate, IsStorageReceiver: false, Node: Expression expression }
                     when LocalStoragePath.Of(expression) is { } read && slots.Tracks(read)
                     => state.Union(slots.Required(read)),
@@ -151,9 +158,26 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
 
         private void Judge(FlowGraph graph, ImmutableHashSet<object> state, FlowStep step)
         {
-            if(step.Kind != FlowStepKind.Evaluate || step.IsStorageReceiver)
+            if(step.IsStorageReceiver)
             {
                 return;
+            }
+
+            if(constructor is not null && step is
+            { Kind: FlowStepKind.Run, Node: NewExpression } or
+            { Kind: FlowStepKind.Evaluate, Node: InvocationExpression or NewExpression { Initializer.Count: 0 } })
+            {
+                JudgeLentFields(state, (Expression)step.Node);
+            }
+
+            if(step.Kind != FlowStepKind.Evaluate)
+            {
+                return;
+            }
+
+            foreach(var exchanged in Exchanges.Written(step.Node))
+            {
+                JudgeExchanged(state, exchanged);
             }
 
             var judged = step.Node is CompoundAssignmentExpression compound ? compound.Target : step.Node;
@@ -165,8 +189,9 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                     context.Report(ProgramAnalysisDiagnostics.LocalReadBeforeAssignment, expression.Node, [expression], new NameValue(path.Name));
                     break;
 
-                case MemberAccessExpression { Receiver: ThisExpression } access
-                    when Storage(access.Member) is { } member && storage.Contains(member) && !state.Contains(member):
+                case Expression access when storage.Count > 0
+                    && (constructor?.Modifiers.IsStatic == true || access is MemberAccessExpression { Receiver: ThisExpression })
+                    && DirectStorage(access) is { } member && storage.Contains(member) && !state.Contains(member):
                     context.Report(
                         ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, access.Node, [access],
                         new NameValue(NameOf(member)), new NameValue(constructor!.Name));
@@ -196,6 +221,50 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
             }
         }
 
+        private void JudgeLentFields(ImmutableHashSet<object> state, Expression call)
+        {
+            foreach(var site in SlotBorrowArguments.Of(call))
+            {
+                if(SlotBorrowArguments.Location(site.Argument) is FieldReferenceExpression { Field: var field } lent
+                    && storage.Contains(field) && !state.Contains(field))
+                {
+                    context.Report(
+                        ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, lent.Node, [lent],
+                        new NameValue(field.Name), new NameValue(constructor!.Name));
+                }
+            }
+
+            if(LocalFunctionReads.Entered(call) is not { Body: { } body } function)
+            {
+                return;
+            }
+
+            var unassigned = BodyWalker.DescendantsAndSelf(body).SelectMany(SlotBorrowArguments.Of)
+                .Select(site => Storage(SlotBorrowArguments.Location(site.Argument))).OfType<Field>()
+                .FirstOrDefault(field => storage.Contains(field) && !state.Contains(field));
+            if(unassigned is not null)
+            {
+                context.Report(ProgramAnalysisDiagnostics.LocalFunctionReadsUnassigned, call.Node, [call], new NameValue(function.Name), new NameValue(unassigned.Name));
+            }
+        }
+
+        private void JudgeExchanged(ImmutableHashSet<object> state, Expression exchanged)
+        {
+            if(LocalStoragePath.Of(exchanged) is { } path && slots.Tracks(path) && !slots.Required(path).All(state.Contains))
+            {
+                context.Report(ProgramAnalysisDiagnostics.LocalReadBeforeAssignment, exchanged.Node, [exchanged], new NameValue(path.Name));
+            }
+            else if(Storage(exchanged) is { } field && storage.Contains(field) && !state.Contains(field))
+            {
+                context.Report(ProgramAnalysisDiagnostics.FieldReadBeforeAssignment, exchanged.Node, [exchanged], new NameValue(field.Name), new NameValue(constructor!.Name));
+            }
+        }
+
+        private Field? Storage(Expression location)
+        {
+            return DirectStorage(location) as Field;
+        }
+
         private IEnumerable<object> Written(Expression target)
         {
             if(target is SpreadExpression spread)
@@ -208,15 +277,38 @@ internal sealed class DefiniteAssignmentAnalyzer : IProgramAnalyzer
                 return slots.Written(path);
             }
 
-            var member = target switch
+            if(Operands.Unwrapped(target) is ThisExpression)
+            {
+                return storage;
+            }
+
+            return DirectStorage(target) is { } member ? [member] : [];
+        }
+
+        private object? DirectStorage(Expression target)
+        {
+            return target switch
             {
                 FieldReferenceExpression field => field.Field,
                 PropertyReferenceExpression property => property.Property,
                 MemberAccessExpression { Receiver: ThisExpression } access => Storage(access.Member),
+                MemberAccessExpression { Receiver: TypeReferenceExpression reference } access
+                    when constructor is { Modifiers.IsStatic: true, DeclaringType: MemberType owner }
+                        && NamesCurrentClosing(Ancestry.Unwrap(reference.ReferencedType), owner) => Storage(access.Member),
                 _ => null,
             };
+        }
 
-            return member is null ? [] : [member];
+        private static bool NamesCurrentClosing(IMistType written, MemberType owner)
+        {
+            if(written is not ConstructedType closing)
+            {
+                return ReferenceEquals(written, owner);
+            }
+
+            return ReferenceEquals(closing.Definition, owner) && closing.TypeArguments.SequenceEqual(owner.TypeParametersList)
+                && (closing.Enclosing is null
+                    || (owner.DeclaringType is MemberType enclosing && NamesCurrentClosing(closing.Enclosing, enclosing)));
         }
 
         private static object? Storage(LookupResult? member)

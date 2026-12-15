@@ -4,8 +4,14 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
+
+internal sealed record ClrCatchAdapter(ResultTypes Result, bool Awaits)
+{
+    public ConstructedType? AdaptedStorage => Awaits ? Result.Type : null;
+}
 
 internal static class ClrCatch
 {
@@ -34,13 +40,35 @@ internal static class ClrCatch
         return false;
     }
 
-    public static IMistType Adapt(Method method, IMistType declared, Func<IMistType, IMistType> task, TypeInterner interner)
+    public static (IMistType ReturnType, ClrCatchAdapter? Adapter) Adapt(
+        Method method, IMistType declared, Func<IMistType, IMistType>? task, TypeInterner interner)
     {
-        if(!Is(method) || ResultTypes.Of(declared) is not { } result || TaskResult.Of(result.Success) is not { } completion)
+        if(!Is(method) || ResultTypes.Of(declared) is not { } result)
         {
-            return declared;
+            return (declared, null);
         }
 
-        return task(interner.GetOrCreateConstructedType(result.Type.Definition, [completion, result.Error]));
+        if(TaskResult.Of(Unaliased(result.Success)) is not { } completion)
+        {
+            return (declared, new ClrCatchAdapter(result, Awaits: false));
+        }
+
+        if(task is null)
+        {
+            return (declared, null);
+        }
+
+        var storage = interner.GetOrCreateConstructedType(result.Type.Definition, [completion, result.Error]);
+        var adapted = task(storage);
+
+        return (adapted, adapted is ErrorType ? null : new ClrCatchAdapter(result with { Type = storage, Success = completion }, Awaits: true));
+    }
+
+    private static IMistType Unaliased(IMistType type)
+    {
+        return type is TypeAlias { AliasedType: ConstructedType aliased }
+            && (type.FullyQualifiedName == WellKnownTypes.Task.FullyQualifiedName || type.FullyQualifiedName == WellKnownTypes.ValueTask.FullyQualifiedName)
+            ? aliased
+            : type;
     }
 }

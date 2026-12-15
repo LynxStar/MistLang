@@ -31,8 +31,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Config prod = new Snippet.Config("production");
-        Snippet.Config dev = Snippet.Config.__CreateDefault();
+        Config prod = new Config("production");
+        Config dev = Config.__CreateDefault();
         System.Console.WriteLine(System.FormattableString.Invariant($"new: env={prod.Environment} retries={prod.MaxRetries}"));
         System.Console.WriteLine(System.FormattableString.Invariant($"default: env={dev.Environment} retries={dev.MaxRetries}"));
     }

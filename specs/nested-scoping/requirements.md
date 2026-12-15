@@ -16,7 +16,7 @@ The fully qualified name (FQN) of a nested type uses the closed generic form of 
 - **CSharp_Emitter**: The backend that transpiles the Mist AST into equivalent C# source code.
 - **Pretty_Printer**: The component that formats AST nodes back into Mist source text.
 - **Nested_Type**: A type declaration (class, struct, interface, trait, or enum) that appears within the member list of another type declaration.
-- **File_Scoped_Namespace**: A namespace declared with the semicolon syntax (`namespace Foo;`) that applies to all subsequent declarations in the file.
+- **File_Scoped_Namespace**: A namespace declared with the semicolon syntax (`namespace Foo;`) that supplies the file's default namespace. Its body includes subsequent types, extensions, and namespace blocks up to the next item that can only appear at the top level, such as a using declaration or another file-scoped namespace header.
 - **Block_Namespace**: A namespace declared with braces (`namespace Foo { ... }`) that scopes only the declarations within its block.
 - **FQN**: Fully Qualified Name — the dot-separated path from the root namespace to a type, using closed generic forms for generic parents.
 - **Closed_Generic**: A generic type with all type parameters substituted with concrete type arguments (e.g., `Foo<int>`).
@@ -58,9 +58,9 @@ The fully qualified name (FQN) of a nested type uses the closed generic form of 
 
 #### Acceptance Criteria
 
-1. WHEN a file contains more than one file-scoped namespace declaration (e.g., two `namespace Foo;` statements), THE Semantic_Model_Builder SHALL report a diagnostic error at the location of the second declaration indicating that only one file-scoped namespace is permitted per file.
-2. WHEN a file contains a file-scoped namespace declaration followed by a block namespace declaration, THE Semantic_Model_Builder SHALL report a diagnostic error at the location of the block namespace declaration indicating that file-scoped and block namespaces cannot be mixed in the same file.
-3. WHEN a file contains a block namespace declaration followed by a file-scoped namespace declaration, THE Semantic_Model_Builder SHALL report a diagnostic error at the location of the file-scoped namespace declaration indicating that file-scoped and block namespaces cannot be mixed in the same file.
+1. WHEN a file contains more than one top-level file-scoped namespace declaration (e.g., two adjacent `namespace Foo;` statements), THE Semantic_Model_Builder SHALL report MIST0290 on each declaration header after the first.
+2. WHEN a top-level file-scoped namespace declaration is followed by a separate top-level block namespace declaration, THE Semantic_Model_Builder SHALL report MIST0291 on the block declaration header. A block in the file-scoped body is permitted under Requirement 5.4. An intervening top-level using declaration ends that body, so a block after the using is a separate declaration.
+3. WHEN a top-level block namespace declaration is followed by a top-level file-scoped namespace declaration, THE Semantic_Model_Builder SHALL report MIST0291 on the file-scoped declaration header.
 
 ### Requirement 4: Block Namespace Repetition
 
@@ -83,7 +83,7 @@ The fully qualified name (FQN) of a nested type uses the closed generic form of 
 2. THE Semantic_Model_Builder SHALL compute the FQN of a nested namespace by concatenating the enclosing namespace's fully-qualified name, a dot separator, and the nested namespace's declared name, applied recursively at each nesting level (e.g., block `A` containing block `B` containing block `C` yields FQNs `A`, `A.B`, and `A.B.C`).
 3. THE Parser SHALL accept namespace nesting up to at least 8 levels deep.
 4. WHEN a block namespace is nested inside a file-scoped namespace, THE Semantic_Model_Builder SHALL compute the FQN by prepending the file-scoped namespace's fully-qualified name (e.g., file-scoped `A` containing block `B` containing block `C` yields `A.B` and `A.B.C`).
-5. IF a file-scoped namespace declaration appears inside a block namespace body, THEN THE Parser SHALL report a diagnostic error and not produce a FileScopedNamespace AST node at that position.
+5. IF a file-scoped namespace declaration appears inside a block namespace body, THEN THE Parser SHALL preserve its header as a recovery item and continue parsing the block body. THE Semantic_Model_Builder SHALL report MIST0292 on the recovery item's header.
 
 ### Requirement 6: Nest Types Within Namespaces
 
@@ -93,7 +93,7 @@ The fully qualified name (FQN) of a nested type uses the closed generic form of 
 
 1. WHEN a TypeDeclaration appears inside a block namespace with a single-segment name, THE Semantic_Model_Builder SHALL set the type's ContainingNamespace to that segment and register the type in the corresponding namespace scope such that the type's fully qualified name equals the namespace name followed by a dot and the type's DisplayName (e.g., namespace `Foo` containing class `Bar` yields `Foo.Bar`).
 2. WHEN a TypeDeclaration appears inside a block namespace with a multi-segment qualified name, THE Semantic_Model_Builder SHALL set the type's ContainingNamespace to the full dotted namespace path and register the type in the corresponding namespace scope such that the type's fully qualified name equals the full namespace path followed by a dot and the type's DisplayName (e.g., namespace `Foo.Bar.Baz` containing class `Qux` yields `Foo.Bar.Baz.Qux`).
-3. WHEN a TypeDeclaration appears after a file-scoped namespace declaration, THE Semantic_Model_Builder SHALL set the type's ContainingNamespace to the file-scoped namespace name and register the type in the corresponding namespace scope such that the type's fully qualified name equals the file-scoped namespace name followed by a dot and the type's DisplayName.
+3. WHEN a TypeDeclaration belongs to a file-scoped namespace, THE Semantic_Model_Builder SHALL set the type's ContainingNamespace to the full declared namespace name and register the type in that scope. The namespace name joins every identifier segment with dots, regardless of whitespace around the dots. The type's fully qualified name appends a dot and the type's DisplayName.
 4. WHEN a TypeDeclaration appears at the top level without any enclosing or preceding namespace declaration, THE Semantic_Model_Builder SHALL set the type's ContainingNamespace to the inferred namespace derived from the file's path relative to the project folder and the project's namespace root.
 
 ### Requirement 7: Generic Type Parameter Inheritance for Nested Types
@@ -184,8 +184,8 @@ The fully qualified name (FQN) of a nested type uses the closed generic form of 
 
 #### Acceptance Criteria
 
-1. IF a file-scoped namespace is declared more than once in the same file, THEN THE Semantic_Model_Builder SHALL report a diagnostic error at the location of the duplicate (second) declaration with a message indicating only one file-scoped namespace is allowed per file.
-2. IF a file mixes file-scoped and block namespace declarations, THEN THE Semantic_Model_Builder SHALL report a diagnostic error at the location of the declaration that creates the conflict (the second style encountered) indicating the two styles cannot be combined in the same file.
+1. IF a file contains duplicate top-level file-scoped namespace declarations, THEN THE Semantic_Model_Builder SHALL report MIST0290 as specified in Requirement 3.1.
+2. IF a file contains separate top-level file-scoped and block namespace declarations, THEN THE Semantic_Model_Builder SHALL report MIST0291 as specified in Requirements 3.2 and 3.3. Requirement 5.4 governs blocks nested in the file-scoped body.
 3. IF a nested type has the same name as a sibling nested type within the same parent (regardless of type kind), THEN THE Semantic_Model_Builder SHALL report a diagnostic error at the location of the duplicate declaration, with a message indicating a duplicate type name and naming the conflicting type.
 
 ### Requirement 15: TextMate Grammar Update

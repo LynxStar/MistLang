@@ -6,11 +6,11 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.FriendlyDog dog = new Snippet.FriendlyDog("Rex");
-        Snippet.FormalCat cat = new Snippet.FormalCat("Whiskers");
+        FriendlyDog dog = new FriendlyDog("Rex");
+        FormalCat cat = new FormalCat("Whiskers");
         System.Console.WriteLine(dog.Greet());
         System.Console.WriteLine(cat.Greet());
-        Snippet.IGreetable greeter = dog;
+        IGreetable greeter = dog;
         System.Console.WriteLine(greeter.Greet());
     }
 

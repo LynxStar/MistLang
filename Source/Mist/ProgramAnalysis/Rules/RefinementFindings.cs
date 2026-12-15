@@ -2,6 +2,7 @@ using System.Globalization;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -125,6 +126,13 @@ internal static class RefinementFindings
         context.Report(ProgramAnalysisDiagnostics.ConstraintUnproven, at, about, new NameValue(shown), new NameValue(Describe(slot)), new NameValue(parameter), Case(null));
     }
 
+    public static TypeValue Snapshot(IMistType type)
+    {
+        return Requirement.IsAnonymous(type)
+            ? DiagnosticSnapshot.Type(type, $"{TypeDisplay.Mist(type)} where {Describe(type)}")
+            : DiagnosticSnapshot.Type(type);
+    }
+
     private static string Describe(IMistType constituent)
     {
         return Requirement.Refined(constituent) is RefinedType refined
@@ -161,6 +169,12 @@ internal static class RefinementFindings
 
     public static string Display(Expression expression)
     {
+        return Display(expression, expression.Type);
+    }
+
+    // A member is read from the value an optional receiver holds, so a receiver spelled by its type is spelled by the held one.
+    private static string Display(Expression expression, IMistType spelled)
+    {
         return expression switch
         {
             LocalReferenceExpression local => local.Local.Name,
@@ -168,7 +182,7 @@ internal static class RefinementFindings
             PropertyReferenceExpression property => property.Property.Name,
             ThisExpression => "this",
             TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true } named } => named.Name,
-            MemberAccessExpression access => $"{Display(access.Receiver)}.{access.MemberName}",
+            MemberAccessExpression access => $"{Display(access.Receiver, OptionalUnion.InnerType(SlotReads.Plain(access.Receiver.Type)) ?? access.Receiver.Type)}.{access.MemberName}",
             LiteralExpression { Value: { } constant } => Convert.ToString(constant, CultureInfo.InvariantCulture) ?? "",
             UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd, Operand: var offset } => $"^{Display(offset)}",
             UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operand: LiteralExpression { Value: not null } negated } => $"-{Display(negated)}",
@@ -186,7 +200,7 @@ internal static class RefinementFindings
             CompoundAssignmentExpression compound => $"{Display(compound.Target)} {Arithmetic(compound.OperatorKind)}= {Display(compound.Value)}",
             ImplicitConversionExpression conversion => Display(conversion.Operand),
             CastExpression cast => $"({TypeDisplay.Mist(cast.TargetType)}){Grouped(cast.Operand)}",
-            _ => TypeDisplay.Mist(expression.Type),
+            _ => TypeDisplay.Mist(spelled),
         };
     }
 

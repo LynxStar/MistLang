@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -37,7 +38,7 @@ internal static class CloneCopyEmitter
 
         writer.WriteLine(Definition(to) is StructType
             ? $"var copy = default({target});"
-            : $"var copy = ({target})System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof({target}));");
+            : $"var copy = ({target}){TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.GetUninitializedObject(typeof({target}));");
 
         var clone = (ConcreteType)conversion.DeclaringType!;
 
@@ -83,7 +84,7 @@ internal static class CloneCopyEmitter
             var receiver = slot.Definition is StructType ? $"ref {owner}" : owner;
 
             lines.Add(
-                $"[System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = \"{slot.Storage}\")]");
+                $"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = \"{slot.Storage}\")]");
             lines.Add($"{accessibility} static extern ref {TypeNameEmitter.Emit(slot.Type)} {name(slot)}({receiver} target);");
         }
 
@@ -93,7 +94,7 @@ internal static class CloneCopyEmitter
     private static string Call(ConcreteType clone, Slot slot, string variable)
     {
         var accessor = slot.Owner is ConstructedType { TypeArguments: var arguments } && !IsFlat(clone, slot.Definition)
-            ? $"{Holder(clone, slot.Definition)}<{string.Join(", ", arguments.Select(TypeNameEmitter.Emit))}>.__{Sanitized(slot.Storage)}"
+            ? $"{Holder(clone, slot.Definition)}<{string.Join(", ", arguments.Select((argument, ordinal) => TypeNameEmitter.EmitArgument(slot.Definition, ordinal, argument)))}>.__{Sanitized(slot.Storage)}"
             : AccessorName(slot);
 
         return slot.Definition is StructType

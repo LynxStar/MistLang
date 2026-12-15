@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -26,28 +27,43 @@ internal static class ArrayLowering
     [ThreadStatic]
     private static bool used;
 
+    [ThreadStatic]
+    private static bool stamped;
+
     public static void Reset()
     {
         used = false;
+        stamped = false;
     }
 
     public static bool Used()
     {
-        return used;
+        return used || stamped;
     }
 
-    public static (string Element, long Length)? Generated(IMistType type, int argumentCount)
+    public static string Stamp()
+    {
+        stamped = true;
+        return "MistArray.Stamp";
+    }
+
+    /// <summary>
+    /// The element type and length of a generated array construction, or null when this is not one. The
+    /// length is whatever the slot holds, rendered by <paramref name="value"/> as a read through a closing is.
+    /// </summary>
+    public static (string Element, string Length)? Generated(IMistType type, int argumentCount, Func<IMistType, string?> value)
     {
         if(argumentCount != 1
             || type is not ConstructedType constructed
             || constructed.Definition.FullyQualifiedName != WellKnownTypes.Array.FullyQualifiedName
-            || constructed.TypeArguments is not [{ } element, LiftedType { Value: long length }])
+            || constructed.TypeArguments is not [{ } element, { } length]
+            || value(length) is not { } rendered)
         {
             return null;
         }
 
         used = true;
-        return (TypeNameEmitter.Emit(element), length);
+        return (TypeNameEmitter.Emit(element), rendered);
     }
 
     public static bool Generates(Constructor constructor)
@@ -58,25 +74,53 @@ internal static class ArrayLowering
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine("internal static class MistArray");
 
         using(writer.Block())
         {
-            writer.WriteLine("public static T[] Generate<T>(int length, System.Func<int, T> factory)");
-
-            using(writer.Block())
+            if(used)
             {
-                writer.WriteLine("var result = new T[length];");
-                writer.WriteBlankLine();
-                writer.WriteLine("for (var i = 0; i < length; i++)");
+                writer.WriteLine($"public static T[] Generate<T>(int length, {TypeNames.Of("System.Func")}<int, T> factory)");
+
                 using(writer.Block())
                 {
-                    writer.WriteLine("result[i] = factory(i);");
+                    writer.WriteLine("var result = new T[length];");
+                    writer.WriteBlankLine();
+                    writer.WriteLine("for (var i = 0; i < length; i++)");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine("result[i] = factory(i);");
+                    }
+
+                    writer.WriteBlankLine();
+                    writer.WriteLine("return result;");
+                }
+            }
+
+            if(used && stamped)
+            {
+                writer.WriteBlankLine();
+            }
+
+            if(stamped)
+            {
+                writer.WriteLine("public static T[] Stamp<T>(T[] storage, T stamp)");
+
+                using(writer.Block())
+                {
+                    writer.WriteLine($"{TypeNames.Of("System.Array")}.Fill(storage, stamp);");
+                    writer.WriteLine("return storage;");
                 }
 
                 writer.WriteBlankLine();
-                writer.WriteLine("return result;");
+                writer.WriteLine($"public static {TypeNames.Of("System.Span")}<T> Stamp<T>({TypeNames.Of("System.Span")}<T> storage, T stamp)");
+
+                using(writer.Block())
+                {
+                    writer.WriteLine("storage.Fill(stamp);");
+                    writer.WriteLine("return storage;");
+                }
             }
         }
     }

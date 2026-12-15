@@ -47,7 +47,7 @@ internal static class SlotBridgeEmitter
 
                 ReportParameters(method, definition, diagnostics);
 
-                if(SlotLift.Erased(method.ReturnType) is not { } erased)
+                if(SlotLift.Erased(method.ReturnType) is null)
                 {
                     continue;
                 }
@@ -55,13 +55,12 @@ internal static class SlotBridgeEmitter
                 var interfaceName = TypeNameEmitter.Emit(SlotLift.Base(reached, type) ?? reached);
                 var source = fillers.FirstOrDefault(filler => filler.Method is { } own && own.Name == method.Name
                     && SlotSignatures.Answers(method, own, substitution, filler.Substitution, interner: null))?.Method;
-                var completion = AsyncPromotion.IsPromoted(source) ? ".GetAwaiter().GetResult()" : "";
 
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                writer.WriteLine(
-                    $"{TypeNameEmitter.Emit(substitution.Apply(erased, interner: null))}"
-                    + $" {interfaceName}.{IdentifierSpelling.Of(method.Name)}({Parameters(method, substitution)})"
-                    + $" => this.{IdentifierSpelling.Of(method.Name)}({Arguments(method)}){completion};");
+                var name = $"{interfaceName}.{OverloadNames.Spelled(method)}";
+                var (signature, arguments) = MethodEmitter.Forwarder(method, source, name, diagnostics, substitution);
+                var target = OverloadNames.Spelled(source ?? method) + MethodEmitter.ForwardingTypeArguments(method, source);
+                SlotBridgeBody.Emit(type, source, writer, signature, target, arguments, method.Modifiers.IsRef ? "ref " : "");
             }
         }
     }
@@ -80,16 +79,5 @@ internal static class SlotBridgeEmitter
                     DiagnosticSnapshot.Type(SlotLift.Definition(parameter.Type)));
             }
         }
-    }
-
-    private static string Parameters(Method method, TypeSubstitution substitution)
-    {
-        return string.Join(", ", ContextKeyWitnesses.Parameters(method).Concat(method.ParametersList.Select(parameter =>
-            $"{TypeNameEmitter.Emit(substitution.Apply(parameter.Type, interner: null))} {IdentifierSpelling.Of(parameter.Name)}")));
-    }
-
-    private static string Arguments(Method method)
-    {
-        return string.Join(", ", ContextKeyWitnesses.Names(method).Concat(method.ParametersList.Select(parameter => IdentifierSpelling.Of(parameter.Name))));
     }
 }

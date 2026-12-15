@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
@@ -56,33 +57,31 @@ public sealed class CompoundAssignmentAnalysisTests
         var f = new LifetimeFragments();
         var type = f.DisciplinedValue(shape, SubstructuralDiscipline.Linear);
         var source = f.Local("source", type);
-        var destination = f.Local("destination", type);
+        var destination = f.Local("destination", type, OwnershipKind.Owned);
         var write = new CompoundAssignmentExpression(HandBuiltModel.Node(37), f.Count(source), BinaryOperatorKind.Add,
             HandBuiltModel.Literal(f.Int32, 2L), f.Int32, null, IncrementForm.None);
 
         var diagnostic = Assert.Single(f.AnalyzeMoves(HandBuiltModel.Block(
             LifetimeFragments.Declare(source, LifetimeFragments.Fresh(type)),
             LifetimeFragments.Declare(destination, LifetimeFragments.Ref(source)),
-            LifetimeFragments.Run(write))));
+            LifetimeFragments.Run(write)), type));
 
         Assert.Equal("MIST0227", diagnostic.Number.Value);
         Assert.Equal(38, diagnostic.Position().Start.Column);
     }
 
-    [Theory]
-    [InlineData(OwnershipKind.Owned, "MIST0264")]
-    [InlineData(OwnershipKind.Unrestricted, null)]
-    public void AnOwnedBindingRefusesASharedOperatorResultAsTheLongFormDoes(OwnershipKind ownership, string? expected)
+    [Fact]
+    public void AnOrdinaryOperatorResultIsAdmittedByEitherStoreForm()
     {
         var box = HandBuiltModel.Class("Box");
         var constructor = new Constructor(box.Name, box, [], default) { DeclaringType = box, Body = HandBuiltModel.Block() };
         box.ConstructorsList.Add(constructor);
         var plus = new Operator(OperatorKind.Plus, box, [new Parameter("left", box), new Parameter("right", Integer)], new MemberModifiers { IsStatic = true }) { DeclaringType = box };
-        var held = new LocalVariable("held", box) { Ownership = ownership };
+        var held = new LocalVariable("held", box);
 
         IReadOnlyList<string> findings(Expression write)
         {
-            return model.Analyze(new OwnershipAnalyzer(), HandBuiltModel.Block(
+            return model.Analyze(new OwnershipCheckAnalyzer(), HandBuiltModel.Block(
                 new LocalDeclarationStatement(held, new NewExpression(HandBuiltModel.Node(), box, [], constructor, [], [])),
                 Run(write))).Select(finding => finding.Number.Value).ToList();
         }
@@ -92,7 +91,7 @@ public sealed class CompoundAssignmentAnalysisTests
         var longForm = findings(new AssignmentExpression(HandBuiltModel.Node(), Ref(held),
             new BinaryExpression(HandBuiltModel.Node(37), Ref(held), BinaryOperatorKind.Add, HandBuiltModel.Literal(Integer, 1L), box) { Operator = plus }, box));
 
-        Assert.Equal(expected is null ? [] : [expected], shortForm);
+        Assert.Empty(shortForm);
         Assert.Equal(longForm, shortForm);
     }
 
@@ -246,6 +245,38 @@ public sealed class CompoundAssignmentAnalysisTests
 
         Assert.Equal(long_.Values, short_.Values);
         Assert.Equal(Admitted.Exactly(expected), short_.Values);
+    }
+
+    [Theory]
+    [InlineData("++i", 14L, 15L, 15L)]
+    [InlineData("i++", 14L, 14L, 15L)]
+    [InlineData("--i", 14L, 13L, 13L)]
+    [InlineData("i--", 14L, 14L, 13L)]
+    [InlineData("i++", (long)int.MaxValue, (long)int.MaxValue, null)]
+    [InlineData("++i", (long)int.MaxValue, null, null)]
+    public void AnIncrementInsideAnExpressionYieldsTheValueItsStatementFormRecords(string spelling, long start, long? yielded, long? after)
+    {
+        var i = new LocalVariable("i", Integer);
+        var m = new LocalVariable("m", Integer);
+        var compound = new CompoundAssignmentExpression(HandBuiltModel.Node(), Ref(i),
+            spelling.Contains('-', StringComparison.Ordinal) ? BinaryOperatorKind.Subtract : BinaryOperatorKind.Add,
+            HandBuiltModel.Literal(Integer, 1L), Integer, null, spelling.StartsWith('i') ? IncrementForm.Postfix : IncrementForm.Prefix);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(i, HandBuiltModel.Literal(Integer, start)), new LocalDeclarationStatement(m, compound));
+        var solution = FlowSolution<FactState>.Solve(FlowGraphBuilder.Build(body), new FactFlow(BodyHolders.Of(body), new LiftedReturns()), FactFlow.Nothing);
+        var (yieldedValues, afterValues) = (Knowledge.Unknown.Values, Knowledge.Unknown.Values);
+        solution.Replay((state, step) =>
+        {
+            if(step.Kind == FlowStepKind.Leave && ReferenceEquals(step.Node, body))
+            {
+                Assert.True(state.TryGetValue(m, out var known));
+                Assert.True(state.TryGetValue(i, out var held));
+                (yieldedValues, afterValues) = (known.Values, held.Values);
+            }
+        });
+
+        var wide = Admitted.Between(int.MinValue, int.MaxValue);
+        Assert.Equal(yielded is { } value ? Admitted.Exactly(value) : wide, yieldedValues);
+        Assert.Equal(after is { } written ? Admitted.Exactly(written) : wide, afterValues);
     }
 
     [Fact]

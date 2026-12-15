@@ -15,8 +15,11 @@ internal static class IdentifierBinder
 {
     internal static Expression BindIdentifier(IdentifierExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
-        var name = node.Name.Lexeme;
+        return BindName(node, node.Name.Lexeme, ctx, context);
+    }
 
+    internal static Expression BindName(Storm.Runtime.SyntaxNode node, string name, BindingContext ctx, BuilderContext context)
+    {
         // An expression position admits every kind of member, so the request starts wide; the
         // scopes narrow it themselves on the way out of a static member or a nested type.
         var result = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node));
@@ -24,6 +27,12 @@ internal static class IdentifierBinder
         if(result is TypeResult named)
         {
             context.ProgramModel.TypeNamings.Record(named.Type, ctx.Scope, node);
+        }
+
+        if(result is FieldResult or PropertyResult)
+        {
+            var closing = TypeSubstitution.ForMember(null, result, context.ProgramModel.TypeInterner);
+            context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(result, closing, node, ctx.Scope);
         }
 
         return result switch
@@ -36,6 +45,7 @@ internal static class IdentifierBinder
                 BaseConstructions = property.BaseConstructions,
             },
             TypeResult { IsFailed: true } => new ErrorExpression(node),
+            TypeResult { Slot: { } slot } closed => new TypeReferenceExpression(node, context.ProgramModel.TypeInterner.ReadOf(slot, closed.Type)),
             TypeResult type => new TypeReferenceExpression(node, type.Type),
             MethodGroupResult { Methods.Count: > 0 } group => new MethodGroupExpression(node, null, name, group.Methods, null) { Paths = group.Paths },
             NamespaceResult ns => new NamespaceReferenceExpression(node, ns.NamespaceName),
@@ -57,7 +67,7 @@ internal static class IdentifierBinder
         return path.Count == 0 ? null : TypeSubstitution.ForPath(receiver: null, path, interner).Apply(declared, interner);
     }
 
-    private static Expression ReportUnresolved(IdentifierExpressionPrimaryNode node, string name, BindingContext ctx, BuilderContext context)
+    private static Expression ReportUnresolved(Storm.Runtime.SyntaxNode node, string name, BindingContext ctx, BuilderContext context)
     {
         ProjectedWithholding.Report(context.Diagnostics, ProgramModelDiagnostics.UnresolvedIdentifier, node,
             ProjectedWithholding.Frames(ctx.Scope, name), new NameValue(name));
@@ -68,7 +78,7 @@ internal static class IdentifierBinder
     }
 
     private static Expression ReportAmbiguous(
-        IdentifierExpressionPrimaryNode node, string name, AmbiguousResult ambiguous, BuilderContext context)
+        Storm.Runtime.SyntaxNode node, string name, AmbiguousResult ambiguous, BuilderContext context)
     {
         context.Diagnostics.ReportAtNodeTyped(
             ProgramModelDiagnostics.AmbiguousIdentifier, node, null, new NameValue(name), MemberResolution.Describe(ambiguous));

@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
@@ -25,6 +24,11 @@ internal static class ConformanceEmitter
 
             foreach(var mapping in conformance.Mappings)
             {
+                if(mapping is MethodMapping dispatched && AbstractDispatch.Dispatches(type, dispatched))
+                {
+                    continue;
+                }
+
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
 
                 var interfaceName = TypeNameEmitter.Emit(mapping.Declarer);
@@ -32,7 +36,7 @@ internal static class ConformanceEmitter
                 switch(mapping)
                 {
                     case MethodMapping method:
-                        EmitMethod(method, interfaceName, writer, diagnostics);
+                        EmitMethod(type, method, interfaceName, writer, diagnostics);
                         break;
 
                     case PropertyMapping property:
@@ -44,17 +48,19 @@ internal static class ConformanceEmitter
     }
 
     private static void EmitMethod(
-        MethodMapping mapping, string interfaceName, CSharpWriter writer, DiagnosticBag diagnostics)
+        ConcreteType type, MethodMapping mapping, string interfaceName, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var slot = mapping.Target;
-        var typeParams = MethodEmitter.ForwardingTypeArguments(slot, mapping.Source);
-        var arguments = MethodEmitter.ForwardingArguments(slot, mapping.Source);
-        var aliased = slot.Modifiers.IsRef ? "ref " : "";
-        var completion = AsyncPromotion.IsPromoted(mapping.Source) ? ".GetAwaiter().GetResult()" : "";
+        if(AsyncLentLocations.RefusesSlot(slot, mapping.Source, diagnostics))
+        {
+            return;
+        }
 
-        writer.WriteLine(
-            MethodEmitter.EmitSignature(slot, diagnostics, $"{interfaceName}.{IdentifierSpelling.Of(slot.Name)}")
-            + $" => {aliased}this.{IdentifierSpelling.Of(mapping.Source.Name)}{typeParams}({arguments}){completion};");
+        var typeParams = MethodEmitter.ForwardingTypeArguments(slot, mapping.Source);
+        var aliased = slot.Modifiers.IsRef ? "ref " : "";
+        var name = $"{interfaceName}.{OverloadNames.Spelled(slot)}";
+        var (signature, arguments) = MethodEmitter.Forwarder(mapping, name, diagnostics);
+        SlotBridgeBody.Emit(type, mapping.Source, writer, signature, $"{OverloadNames.Spelled(mapping.Source)}{typeParams}", arguments, aliased);
     }
 
     private static void EmitProperty(PropertyMapping mapping, string interfaceName, CSharpWriter writer)

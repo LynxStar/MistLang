@@ -1,3 +1,4 @@
+using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
@@ -17,6 +18,36 @@ public sealed class ConstructorStorageDefaultsDecisionTests
     private static readonly MemberModifiers Public = new() { Accessibility = Accessibility.Public };
 
     private readonly HandBuiltModel model = new();
+
+    [Theory]
+    [InlineData("direct")]
+    [InlineData("alias")]
+    [InlineData("tuple")]
+    [InlineData("ordinary")]
+    [InlineData("default-binding")]
+    public void MissingFieldDefault_IdentifiesAClosingThatNeedsItsOwnValue(string shape)
+    {
+        var slots = new HandBuiltSlots();
+        var ring = HandBuiltSlots.Generic(HandBuiltModel.Struct("Ring<>"), "N", slots.Int);
+        var refined = slots.Closed(ring, new RefinementArgument(slots.Int, slots.ZeroOrPositive, contract: null));
+        var type = shape switch
+        {
+            "alias" => (IMistType)new TypeAlias("RS", "Probe", null, null, new TypeAliasDeclarationNode()) { AliasedType = refined },
+            "tuple" => model.Interner.GetOrCreateTupleType([refined, slots.Int]),
+            "ordinary" => HandBuiltModel.Class("Ordinary"),
+            _ => refined,
+        };
+        var owner = HandBuiltModel.Class("Holder");
+        owner.FieldsList.Add(new Field("Item", type, OwnershipKind.Unrestricted, Public));
+        if(shape == "default-binding")
+        {
+            owner.DefaultBlock = new DefaultBlock(
+                [new DefaultBindingEntry("Item", refined, [], new DefaultTypeBindingDefaultFieldInitializerNode())], new DefaultBlockDeclarationNode());
+        }
+
+        Assert.Same(shape is "ordinary" or "default-binding" ? ProgramAnalysisDiagnostics.FieldHasNoDefault : ProgramAnalysisDiagnostics.NotDefaultable,
+            DefaultabilityAnalyzer.MissingStorageDefault(owner, Assert.Single(InstanceStorage.Of(owner))));
+    }
 
     [Theory]
     [InlineData("intrinsic", true)]

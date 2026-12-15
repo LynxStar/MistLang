@@ -159,13 +159,13 @@ public sealed class NullableEmissionTests
     [InlineData(TypeParameterConstraintKind.Affine)]
     [InlineData(TypeParameterConstraintKind.Relevant)]
     [Trait("Tier", "1")]
-    public void GenericDropProvesItsHeldReceiverPresent(TypeParameterConstraintKind kind)
+    public void GenericDropHandsItsHeldValueToTheRuntimeUnasserted(TypeParameterConstraintKind kind)
     {
         var parameter = new TypeParameter("T", 0, new Scope(null), null);
         parameter.ConstraintsList.Add(new KeywordConstraint(kind));
         var field = new Field("Value", parameter, OwnershipKind.Unrestricted, DeclarationFragments.Public);
 
-        Assert.Equal("((dynamic)this.Value!).Drop();", DropInsertion.FieldDrop(field));
+        Assert.Equal("MistOwnership.Released(this.Value);", DropInsertion.FieldDrop(field));
     }
 
     [Theory]

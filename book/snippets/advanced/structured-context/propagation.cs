@@ -24,7 +24,7 @@ public class Intermediary
 {
     public static string Forward()
     {
-        return Snippet.Consumer.GetMessage();
+        return Consumer.GetMessage();
     }
 
     public Intermediary()
@@ -46,7 +46,7 @@ public class Program
             MistContext.Push<string>(message);
             try
             {
-                string result = Snippet.Intermediary.Forward();
+                string result = Intermediary.Forward();
                 System.Console.WriteLine(result);
             }
             finally

@@ -10,15 +10,26 @@ public linear class Connection
     public void Drop() { Console.WriteLine($"Connection({Id}).Drop()"); }
 }
 
-// An affine box requires 'where T : affine'
+public relevant class Subscription
+{
+    int Id;
+    bool Dropped;
+    public Subscription(int id) { this.Id = id; this.Dropped = false; }
+    public void Drop()
+    {
+        if (Dropped) { return; }
+        this.Dropped = true;
+        Console.WriteLine($"Subscription({Id}).Drop()");
+    }
+}
+
 public affine class AffineHolder<T> where T : affine
 {
     T Value;
-    public AffineHolder(T value) { this.Value = value; }
+    public AffineHolder(owned T value) { this.Value = value; }
     public void Drop() { Console.WriteLine("AffineHolder<T>.Drop()"); }
 }
 
-// A relevant box requires 'where T : relevant'
 public relevant class RelevantHolder<T> where T : relevant
 {
     T Value;
@@ -36,14 +47,13 @@ public class Program
 {
     public static void Main()
     {
-        // Linear satisfies affine: exactly-once ⊆ at-most-once
+
         with (new AffineHolder<Connection>(new Connection(1)))
         {
             Console.WriteLine("Linear type in affine box");
         }
 
-        // Linear satisfies relevant: exactly-once ⊆ at-least-once
-        var r = new RelevantHolder<Connection>(new Connection(2));
-        Console.WriteLine("Linear type in relevant box");
+        var r = new RelevantHolder<Subscription>(new Subscription(2));
+        Console.WriteLine("Relevant type in relevant box");
     }
 }

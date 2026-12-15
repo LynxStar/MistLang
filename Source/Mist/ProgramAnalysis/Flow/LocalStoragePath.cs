@@ -27,37 +27,31 @@ internal sealed record LocalStoragePath(LocalVariable Local, LocalStoragePath? R
         };
     }
 
-    private static LocalStoragePath Member(LocalStoragePath receiver, IMistType type, Field field)
+    internal static IReadOnlyList<object> Keys(IMistType type, Field field)
     {
         if(field.StorageSource is { } aggregate && field.StorageElementIndex is { } projection)
         {
-            return new LocalStoragePath(receiver.Local, Member(receiver, type, aggregate), ElementIndex: projection);
+            return [.. Keys(type, aggregate), projection];
         }
 
-        var tuple = type is NamedTupleType named ? named.Underlying : type as TupleType;
-        if(tuple is not null)
+        var named = type as NamedTupleType;
+        var tuple = named?.Underlying ?? type as TupleType;
+        if(tuple?.DeclaredIndex(field, named?.ElementNames) is { } index)
         {
-            var canonical = tuple.PositionalFields.FirstOrDefault(candidate => ReferenceEquals(candidate, field));
-            for(var index = 0; canonical is null && index < tuple.PositionalFields.Count; index++)
+            var canonical = tuple.PositionalFields[index];
+            var storage = ValueStorage.Describe(tuple).Fields.FirstOrDefault(slot => ReferenceEquals(slot.Field, canonical));
+            if(storage is not null)
             {
-                if(field.Name == TupleType.PositionalName(index + 1)
-                    || (type is NamedTupleType aliases && index < aliases.ElementNames.Count && aliases.ElementNames[index] == field.Name))
-                {
-                    canonical = tuple.PositionalFields[index];
-                }
-            }
-
-            var layout = ValueStorage.Describe(type);
-            for(var index = 0; canonical is not null && index < layout.Fields.Count; index++)
-            {
-                if(ReferenceEquals(layout.Fields[index].Field, canonical))
-                {
-                    return new LocalStoragePath(receiver.Local, receiver, ElementIndex: index);
-                }
+                return [storage.TupleElementIndex is { } position ? position : canonical];
             }
         }
 
-        return new LocalStoragePath(receiver.Local, receiver, field);
+        return [field];
+    }
+
+    private static LocalStoragePath Member(LocalStoragePath receiver, IMistType type, Field field)
+    {
+        return Keys(type, field).Aggregate(receiver, (path, key) => new LocalStoragePath(receiver.Local, path, key as Field, key as int?));
     }
 
     private static bool IsValueType(IMistType type)

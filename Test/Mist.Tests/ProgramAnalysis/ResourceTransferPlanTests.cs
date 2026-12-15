@@ -90,6 +90,19 @@ public sealed class ResourceTransferPlanTests
     }
 
     [Fact]
+    public void AnOwnedAffineMethodParameterOwesNoExitRelease()
+    {
+        var parameter = Owned("t", f.Once);
+        var body = HandBuiltModel.Block();
+        var method = f.Function("Use", body, parameter);
+
+        var plan = LocalLifetimes.Plan(body, method);
+
+        Assert.True(plan.Covers(parameter));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(parameter));
+    }
+
+    [Fact]
     public void ALeaseParameterIsNeverReleasedByItsCallee()
     {
         var frozen = Owned("f", f.Token, OwnershipKind.Frozen);
@@ -344,6 +357,19 @@ public sealed class ResourceTransferPlanTests
     }
 
     [Fact]
+    public void AnOwnedAffineLocalFunctionParameterOwesNoExitRelease()
+    {
+        var parameter = Owned("t", f.Once);
+        var local = new LocalVariable(parameter.Name, parameter.Type) { Parameter = parameter, Ownership = OwnershipKind.Owned };
+        var inner = f.Function("Inner", HandBuiltModel.Block(), parameter);
+
+        var plan = Plan(new LocalFunctionStatement(inner, [local]));
+
+        Assert.True(plan.Covers(parameter));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(parameter));
+    }
+
+    [Fact]
     public void ADeconstructedElementIsOwnedByItsTargetAsADeclarationWouldBe()
     {
         var t = f.Local("t");
@@ -384,6 +410,20 @@ public sealed class ResourceTransferPlanTests
 
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(t));
         Assert.Equal([new LifetimeMark(t, Owned: false)], plan.MarksAfter(passed));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACallThatMayNotBeEnteredLeavesTheArmOfASelectionItWasHandedOwnedUntilItRuns(bool conditional)
+    {
+        var t = f.Local("t");
+        var named = Ref(t);
+        var call = f.CallOn(Ref(new LocalVariable("b", f.Box)), conditional, f.Selected("coalesce", named, f.New(2)));
+        var plan = Plan(Declare(t, f.New(1)), Run(call));
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(t));
+        Assert.Equal([new LifetimeMark(t, Owned: false, conditional ? null : call)], plan.MarksAfter(named));
     }
 
     [Fact]

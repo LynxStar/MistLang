@@ -26,6 +26,7 @@ public class Shelf
     {
         get
         {
+            range.GetOffsetAndLength(this.books.Length);
             return this.books[range];
         }
     }
@@ -50,9 +51,13 @@ public class Tape
         }
     }
 
-    public string Slice(int start, int length)
+    public string this[System.Range range]
     {
-        return System.FormattableString.Invariant($"start={start} length={length}");
+        get
+        {
+            (int Offset, int Length) offsets = range.GetOffsetAndLength(Length);
+            return System.FormattableString.Invariant($"start={offsets.Offset} length={offsets.Length}");
+        }
     }
 
     public Tape()
@@ -69,12 +74,12 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Shelf shelf = new Snippet.Shelf();
+        Shelf shelf = new Shelf();
         foreach (string book in shelf[1..3])
         {
             System.Console.WriteLine(book);
         }
-        Snippet.Tape tape = new Snippet.Tape();
+        Tape tape = new Tape();
         System.Console.WriteLine(tape[2..5]);
         System.Console.WriteLine(tape[^3..]);
         {

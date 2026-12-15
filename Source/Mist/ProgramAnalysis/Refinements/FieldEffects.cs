@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -38,6 +39,12 @@ internal sealed class FieldEffects
             ImplicitConversionExpression { Operator: { Modifiers.IsIntrinsic: false } called } conversion =>
                 !Keeps(conversion, called, [conversion.Operand], called.ParametersList, handed),
             NewExpression => true,
+            ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry =>
+                !(add.SourceDeclaration ?? add).Modifiers.IsReadonly
+                || !ArgumentKeepsFields(entry.Value, add.ParametersList.ElementAtOrDefault(ValuePack.SlotOf(add.ParametersList, 1, 0)), handed),
+            ObjectInitializerAssignment { IsTargetFailed: false, Member: PropertyResult { Property: { Setter: { } setter } property } } =>
+                !ReadonlyInference.Declared(setter, property.Modifiers).IsReadonly
+                && (property.DeclaringType is AbstractType || (!setter.IsAuto && !property.Modifiers.IsIntrinsic)),
             AssignmentExpression { Target: MemberAccessExpression { Member: PropertyResult { Property: var property } } } => !Keeps(property.Setter, property, property.Modifiers, property.DeclaringType),
             AssignmentExpression { Target: PropertyReferenceExpression { Property: var property } } => !Keeps(property.Setter, property, property.Modifiers, property.DeclaringType),
             AssignmentExpression { Target: ExtensionPropertyAccessExpression { Property: var property } } => !Keeps(property.Setter, property, property.Modifiers, property.DeclaringType),
@@ -64,8 +71,7 @@ internal sealed class FieldEffects
         {
             var parameter = parameters is not null && i < parameters.Count ? parameters[i] : null;
 
-            if(parameter is null || (handed && (parameter.Modifier.IsRef || parameter.Modifier.Direction is not ByRefDirection.None))
-                || arguments[i].Type is IFunctionType { IsPure: false })
+            if(!ArgumentKeepsFields(arguments[i], parameter, handed))
             {
                 return false;
             }
@@ -80,6 +86,12 @@ internal sealed class FieldEffects
 
         return method.Modifiers.IsReadonly || method is CastOperator { CopiesClone: true }
             || (method is not { DeclaringType: AbstractType, Modifiers.IsStatic: false } && method.Body is not null && inference.IsReadonly(method));
+    }
+
+    private static bool ArgumentKeepsFields(Expression argument, Parameter? parameter, bool handed)
+    {
+        return parameter is not null && (!handed || parameter.Modifier is { IsRef: false, Direction: ByRefDirection.None })
+            && argument.Type is not IFunctionType { IsPure: false };
     }
 
     private bool Keeps(PropertyAccessor? accessor, object member, MemberModifiers owner, MemberType? declaring)

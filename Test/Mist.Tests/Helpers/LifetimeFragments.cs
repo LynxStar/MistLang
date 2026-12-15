@@ -90,6 +90,18 @@ internal sealed partial class LifetimeFragments
 
     public StructType Lease { get; }
 
+    public void AddSourceTypes(params DeclaredType[] types)
+    {
+        var assembly = Model.Model.AddSelfAssembly("Probe");
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        assembly.CompilationUnits.Add(unit);
+        foreach(var type in types)
+        {
+            type.Assembly = assembly;
+            unit.Types.Add(type);
+        }
+    }
+
     public LocalVariable Local(string name, IMistType? type = null, OwnershipKind ownership = OwnershipKind.Unrestricted)
     {
         return new LocalVariable(name, type ?? Token) { Ownership = ownership };

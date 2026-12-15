@@ -9,7 +9,7 @@ public class GenericBox<T>
 
     public GenericBox(T item)
     {
-        this.item = item;
+        MistǀReceiver<T>.Rebind(ref this.item, item);
     }
 
     public T GetItem()

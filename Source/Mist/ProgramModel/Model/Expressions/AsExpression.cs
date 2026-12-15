@@ -1,4 +1,6 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Expressions;
@@ -10,7 +12,7 @@ namespace Mist.ProgramModel.Model.Expressions;
 /// carried -- <see cref="TargetType"/> spells the test, <see cref="Type"/> spells what the test produces.
 /// <para>
 /// <see cref="Kind"/> and <see cref="Constituent"/> are resolved here rather than left to emission, for
-/// the reason <see cref="Patterns.TypeTestPattern.Constituent"/> gives: the lookup that classifies the
+/// the reason <see cref="TypeTestPattern.Constituent"/> gives: the lookup that classifies the
 /// conversion is the same one that decides whether there is any C# to write for it.
 /// </para>
 /// <para>
@@ -35,7 +37,11 @@ internal sealed class AsExpression(
 
     public IMistType? Constituent { get; } = constituent;
 
+    public Pattern? Refinement { get; init; }
+
     public override IMistType Type { get; } = resultType;
+
+    public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
 }
 
 internal enum AsConversionKind

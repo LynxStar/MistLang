@@ -6,7 +6,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        System.Func<int, string> classify = (int n) => 
+        System.Func<int, string> classify = (int n) =>
         {
             if (n > 0)
             {

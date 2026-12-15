@@ -2,7 +2,7 @@ using Standard;
 
 namespace Snippet;
 
-public class GuideDog : Snippet.Dog
+public class GuideDog : Dog
 {
     private string handler;
 

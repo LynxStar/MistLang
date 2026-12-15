@@ -12,20 +12,20 @@ public class Program
 
     public static void Main(string[] args)
     {
-        System.Collections.Generic.List<int> numbers = new System.Collections.Generic.List<int>();
+        List<int> numbers = new List<int>();
         numbers.Add(-2);
         numbers.Add(-1);
         numbers.Add(0);
         numbers.Add(1);
         numbers.Add(2);
         numbers.Add(3);
-        System.Collections.Generic.List<int> positives = numbers.FindAll((int x) => x > 0);
+        List<int> positives = numbers.FindAll((int x) => x > 0);
         System.Console.WriteLine(System.FormattableString.Invariant($"positives={positives.Count}"));
-        System.Collections.Generic.List<int> alsoPositives = numbers.FindAll(IsPositive);
+        List<int> alsoPositives = numbers.FindAll(IsPositive);
         System.Console.WriteLine(System.FormattableString.Invariant($"alsoPositives={alsoPositives.Count}"));
         System.Func<int, bool> isEven = (int x) => x % 2 == 0;
         System.Predicate<int> predicate = new System.Predicate<int>((isEven).Invoke);
-        System.Collections.Generic.List<int> evens = numbers.FindAll(predicate);
+        List<int> evens = numbers.FindAll(predicate);
         System.Console.WriteLine(System.FormattableString.Invariant($"evens={evens.Count}"));
         System.Func<int, bool> backToFunc = new System.Func<int, bool>((predicate).Invoke);
         System.Console.WriteLine($"backToFunc(4)={backToFunc(4)}");

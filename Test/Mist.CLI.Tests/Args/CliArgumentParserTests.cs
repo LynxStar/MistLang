@@ -1,4 +1,5 @@
 using Mist.CLI.Args;
+using Mist.Common.Diagnostics;
 
 namespace Mist.CLI.Tests.Args;
 
@@ -12,6 +13,20 @@ public class CliArgumentParserTests
         Assert.NotNull(result.Arguments);
         Assert.Equal(CliCommand.None, result.Arguments!.Command);
         Assert.Empty(result.Errors);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("--quiet")]
+    [InlineData("--backend", "js")]
+    [InlineData("--diagnostic-format", "text")]
+    public void Parse_OptionsWithoutCommandOrProject_ReportsUsageError(params string[] args)
+    {
+        var result = CliArgumentParser.Parse(args);
+
+        Assert.Null(result.Arguments);
+        Assert.Null(result.DiagnosticError);
+        Assert.Same(CommandDiagnostics.CommandOrProjectRequired, Assert.Single(result.Errors).Descriptor);
     }
 
     [Fact]

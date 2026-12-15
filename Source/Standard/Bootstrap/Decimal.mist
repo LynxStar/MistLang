@@ -32,27 +32,6 @@ intrinsic public readonly owned struct Decimal : IClonable<Decimal>
     intrinsic public pure static Decimal Divide(Decimal a, Decimal b);
     intrinsic public pure static Decimal Remainder(Decimal a, Decimal b);
 
-    public static Result<Decimal, System.Exception> operator +(Result<Decimal, System.Exception> a, Decimal b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av + bv)!;
-    }
-
-    public static Result<Decimal, System.Exception> operator +(Decimal a, Result<Decimal, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<Decimal, System.Exception> operator +(Result<Decimal, System.Exception> a, Result<Decimal, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
     public static Result<Decimal, Error> operator +(Result<Decimal, Error> a, Decimal b)
     {
         var av = a!;
@@ -68,20 +47,6 @@ intrinsic public readonly owned struct Decimal : IClonable<Decimal>
     }
 
     public static Result<Decimal, Error> operator +(Result<Decimal, Error> a, Result<Decimal, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<Decimal, Error> operator +(Result<Decimal, Error> a, Result<Decimal, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<Decimal, Error> operator +(Result<Decimal, System.Exception> a, Result<Decimal, Error> b)
     {
         var av = a!;
         var bv = b!;
@@ -109,27 +74,6 @@ intrinsic public readonly owned struct Decimal : IClonable<Decimal>
         return (av + bv)!;
     }
 
-    public static Result<Decimal, System.Exception> operator -(Result<Decimal, System.Exception> a, Decimal b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av - bv)!;
-    }
-
-    public static Result<Decimal, System.Exception> operator -(Decimal a, Result<Decimal, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<Decimal, System.Exception> operator -(Result<Decimal, System.Exception> a, Result<Decimal, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
     public static Result<Decimal, Error> operator -(Result<Decimal, Error> a, Decimal b)
     {
         var av = a!;
@@ -145,20 +89,6 @@ intrinsic public readonly owned struct Decimal : IClonable<Decimal>
     }
 
     public static Result<Decimal, Error> operator -(Result<Decimal, Error> a, Result<Decimal, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<Decimal, Error> operator -(Result<Decimal, Error> a, Result<Decimal, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<Decimal, Error> operator -(Result<Decimal, System.Exception> a, Result<Decimal, Error> b)
     {
         var av = a!;
         var bv = b!;
@@ -186,27 +116,6 @@ intrinsic public readonly owned struct Decimal : IClonable<Decimal>
         return (av - bv)!;
     }
 
-    public static Result<Decimal, System.Exception> operator *(Result<Decimal, System.Exception> a, Decimal b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av * bv)!;
-    }
-
-    public static Result<Decimal, System.Exception> operator *(Decimal a, Result<Decimal, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<Decimal, System.Exception> operator *(Result<Decimal, System.Exception> a, Result<Decimal, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
     public static Result<Decimal, Error> operator *(Result<Decimal, Error> a, Decimal b)
     {
         var av = a!;
@@ -222,20 +131,6 @@ intrinsic public readonly owned struct Decimal : IClonable<Decimal>
     }
 
     public static Result<Decimal, Error> operator *(Result<Decimal, Error> a, Result<Decimal, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<Decimal, Error> operator *(Result<Decimal, Error> a, Result<Decimal, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<Decimal, Error> operator *(Result<Decimal, System.Exception> a, Result<Decimal, Error> b)
     {
         var av = a!;
         var bv = b!;
@@ -263,27 +158,6 @@ intrinsic public readonly owned struct Decimal : IClonable<Decimal>
         return (av * bv)!;
     }
 
-    public static Result<Decimal, System.Exception> operator /(Result<Decimal, System.Exception> a, Decimal b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av / bv)!;
-    }
-
-    public static Result<Decimal, System.Exception> operator /(Decimal a, Result<Decimal, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<Decimal, System.Exception> operator /(Result<Decimal, System.Exception> a, Result<Decimal, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
     public static Result<Decimal, Error> operator /(Result<Decimal, Error> a, Decimal b)
     {
         var av = a!;
@@ -299,20 +173,6 @@ intrinsic public readonly owned struct Decimal : IClonable<Decimal>
     }
 
     public static Result<Decimal, Error> operator /(Result<Decimal, Error> a, Result<Decimal, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<Decimal, Error> operator /(Result<Decimal, Error> a, Result<Decimal, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<Decimal, Error> operator /(Result<Decimal, System.Exception> a, Result<Decimal, Error> b)
     {
         var av = a!;
         var bv = b!;
@@ -340,27 +200,6 @@ intrinsic public readonly owned struct Decimal : IClonable<Decimal>
         return (av / bv)!;
     }
 
-    public static Result<Decimal, System.Exception> operator %(Result<Decimal, System.Exception> a, Decimal b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av % bv)!;
-    }
-
-    public static Result<Decimal, System.Exception> operator %(Decimal a, Result<Decimal, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<Decimal, System.Exception> operator %(Result<Decimal, System.Exception> a, Result<Decimal, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
     public static Result<Decimal, Error> operator %(Result<Decimal, Error> a, Decimal b)
     {
         var av = a!;
@@ -376,20 +215,6 @@ intrinsic public readonly owned struct Decimal : IClonable<Decimal>
     }
 
     public static Result<Decimal, Error> operator %(Result<Decimal, Error> a, Result<Decimal, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<Decimal, Error> operator %(Result<Decimal, Error> a, Result<Decimal, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<Decimal, Error> operator %(Result<Decimal, System.Exception> a, Result<Decimal, Error> b)
     {
         var av = a!;
         var bv = b!;

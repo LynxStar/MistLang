@@ -14,13 +14,7 @@ internal static class AccessDomains
 
     public static bool Admits(MistType? owner, MistAssembly? assembly, Accessibility accessibility, MistType declaring)
     {
-        return accessibility switch
-        {
-            Accessibility.Public => true,
-            Accessibility.Private => Encloses(declaring, owner),
-            Accessibility.Protected => DerivesFrom(owner, declaring),
-            _ => declaring.Assembly == assembly,
-        };
+        return MemberAccess.Admits(owner, assembly, accessibility, declaring);
     }
 
     public static bool Reaches(AnalysisContext context, object use, IMistType type)
@@ -78,34 +72,5 @@ internal static class AccessDomains
             MistType mist => mist,
             _ => null,
         };
-    }
-
-    private static bool Encloses(MistType declaring, MistType? owner)
-    {
-        for(var type = owner; type is not null; type = type.DeclaringType)
-        {
-            if(ReferenceEquals(type, declaring))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool DerivesFrom(MistType? owner, MistType declaring)
-    {
-        for(var type = owner; type is not null; type = type.DeclaringType)
-        {
-            for(IMistType? current = type; current is not null; current = (Definition(current) as ConcreteType)?.BaseType)
-            {
-                if(ReferenceEquals(Definition(current), declaring))
-                {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 }

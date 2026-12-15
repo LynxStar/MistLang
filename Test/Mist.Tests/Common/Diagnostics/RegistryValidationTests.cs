@@ -1,3 +1,4 @@
+using System.Reflection;
 using Mist.Common.Diagnostics;
 
 namespace Mist.Tests.Common.Diagnostics;
@@ -41,6 +42,21 @@ public sealed class RegistryValidationTests
     }
 
     [Fact]
+    public void TheIndexListsEveryClassThatDeclaresADescriptor()
+    {
+        var declaring = typeof(DiagnosticRegistry).Assembly.GetTypes()
+            .Where(type => type.Namespace == typeof(DiagnosticRegistry).Namespace && type.IsClass)
+            .Where(type => type.GetFields(BindingFlags.Public | BindingFlags.Static)
+                .Any(field => field.IsInitOnly && field.FieldType == typeof(MistDiagnostic)))
+            .Select(type => type.FullName)
+            .Order(StringComparer.Ordinal);
+
+        var indexed = DiagnosticRegistry.Index.Entries.Select(entry => entry.DeclaringType.FullName).Distinct();
+
+        Assert.Equal(declaring, indexed);
+    }
+
+    [Fact]
     public void AFixtureIsNotInTheIndex()
     {
         var fixture = DiagnosticFixtures.Descriptor("FIXTURE_PROBE", "probe");
@@ -57,7 +73,6 @@ public sealed class RegistryValidationTests
     }
 
     [Theory]
-    [InlineData("malformed")]
     [InlineData("tombstone")]
     [InlineData("missing-title")]
     [InlineData("long-title")]
@@ -78,6 +93,36 @@ public sealed class RegistryValidationTests
         var problems = RegistryValidator.Validate(entries, tombstones);
 
         _ = Assert.Single(problems);
+    }
+
+    [Theory]
+    [InlineData("MIST9999\n")]
+    [InlineData("MIST9999\r")]
+    [InlineData("MIST9999\r\n")]
+    [InlineData("\nMIST9999")]
+    [InlineData("MIST9999 ")]
+    [InlineData("mist9999")]
+    [InlineData("MIST0000")]
+    [InlineData("MIST999")]
+    [InlineData("MIST99999")]
+    [InlineData("mist-second")]
+    public void MalformedNumbersAreRejected(string number)
+    {
+        var entry = Entry("Probe", number, "Probe value", "Value is probed.", "Remove the probed value.");
+
+        var problem = Assert.Single(RegistryValidator.Validate([entry], []));
+
+        Assert.Equal($"{entry.Field}: number '{number}' is malformed", problem);
+    }
+
+    [Theory]
+    [InlineData("MIST0001")]
+    [InlineData("MIST9999")]
+    public void CanonicalNumberBoundsAreAccepted(string number)
+    {
+        var entry = Entry("Probe", number, "Probe value", "Value is probed.", "Remove the probed value.");
+
+        Assert.Empty(RegistryValidator.Validate([entry], []));
     }
 
     [Fact]
@@ -204,7 +249,6 @@ public sealed class RegistryValidationTests
         {
             "none" => second,
             "duplicate" => second with { Descriptor = second.Descriptor with { Number = first.Descriptor.Number } },
-            "malformed" => second with { Descriptor = second.Descriptor with { Number = DiagnosticNumber.Mint("mist-second") } },
             "tombstone" => second with { Descriptor = second.Descriptor with { Number = tombstones[0].Number } },
             "missing-title" => second with { Descriptor = second.Descriptor with { Title = "" } },
             "long-title" => second with { Descriptor = second.Descriptor with { Title = "A title of far too many words here" } },

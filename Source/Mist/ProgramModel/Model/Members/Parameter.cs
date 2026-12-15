@@ -20,6 +20,8 @@ internal sealed class Parameter(
 
     public ParameterNode? DeclarationNode { get; init; }
 
+    public bool RefPrecedesOwnership { get; init; }
+
     /// <summary>
     /// Declared with <c>params</c>, so the call site supplies a flat comma-separated list where this
     /// one slot stands. True for both spellings: a value pack (<c>params TArgs args</c>), whose type
@@ -39,6 +41,8 @@ internal sealed class Parameter(
     /// <see cref="Type"/> stays non-optional when this is set; see <see cref="Construction.Binding.ClrInboundLifting"/>.
     /// </summary>
     public bool ClrDeclaresNullable { get; init; }
+
+    public bool IsClrProjected { get; init; }
 
     public List<AttributeData> AttributesList { get; } = [];
 

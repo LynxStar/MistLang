@@ -24,6 +24,7 @@ internal sealed partial class PurityFragments
             "frozen-local-declared-over-an-owned-binding" => FrozenLocalDeclaredOver(owned: true),
             "frozen-parameter-lent-a-field-of-an-unrestricted-input" => FrozenParameterLent(LentFrom.Field),
             "frozen-parameter-lent-a-call-result" => FrozenParameterLent(LentFrom.Call),
+            "frozen-parameter-lent-a-readonly-reference" => FrozenParameterLentAReadonlyReference(),
             "frozen-parameter-lent-an-owned-binding" => FrozenParameterLent(LentFrom.Owned),
             "with-frozen-receiver-through-a-plain-local" => WithFrozenReceiver(OwnershipKind.Unrestricted),
             "with-frozen-receiver-through-a-frozen-parameter" => WithFrozenReceiver(OwnershipKind.Frozen),
@@ -51,8 +52,6 @@ internal sealed partial class PurityFragments
             "constructor-context-clause-read-without-declaring-it" => ConstructorContextClause(chained: false),
             "chained-constructor-context-clause-read-without-declaring-it" => ConstructorContextClause(chained: true),
             "enum-variant-read-runs-member-value-initializers" => EnumVariantReadRunsMemberValueInitializers(),
-            "owned-field-of-an-owned-holder-moved-into-another-owned-slot" => OwnedFieldOfAnOwnedHolderMoved(intoBinding: false),
-            "owned-field-of-an-owned-holder-extracted-into-an-owned-binding" => OwnedFieldOfAnOwnedHolderMoved(intoBinding: true),
             _ => RoundFourDispatch(name),
         };
     }
@@ -122,8 +121,25 @@ internal sealed partial class PurityFragments
         return Judge(new PurityAnalyzer(), count);
     }
 
+    private IReadOnlyList<Diagnostic> FrozenParameterLentAReadonlyReference()
+    {
+        box.Modifiers = box.Modifiers with { IsOwned = true };
+        var input = new LocalVariable("source", box)
+        {
+            IsRef = true,
+            IsReadonly = true,
+            Parameter = new Parameter("source", box, new ParameterModifier(true, true, OwnershipKind.Unrestricted)),
+        };
+        var frozen = Input("frozen", box, OwnershipKind.Frozen);
+        var size = Method(probe, "Size", integer, PureStatic, Returning(Access(Ref(frozen), n)), frozen);
+        var reader = Method(probe, "Read", integer, PureStatic, Returning(Call(size, null, 0, Ref(input, 37))), input);
+
+        return Judge(new PurityAnalyzer(), reader);
+    }
+
     private IReadOnlyList<Diagnostic> WithFrozenReceiver(OwnershipKind tier)
     {
+        box.Modifiers = box.Modifiers with { IsOwned = true };
         var get = Method(box, "Get", integer, Pure, Returning(new FieldReferenceExpression(Node(), n)));
         get.DeclaredThisTier = ThisTier.Frozen;
         var b = Input("b", box, tier);
@@ -135,6 +151,19 @@ internal sealed partial class PurityFragments
 
         var read = Method(probe, "Read", integer, PureStatic, body, b);
         return Judge(new PurityAnalyzer(), read);
+    }
+
+    public IReadOnlyList<Diagnostic> FrozenReceiverFunctionReference(bool owned)
+    {
+        box.Modifiers = box.Modifiers with { IsOwned = owned };
+        var get = Method(box, "Get", integer, Pure, Returning(new FieldReferenceExpression(Node(), n)));
+        get.DeclaredThisTier = ThisTier.Frozen;
+        var b = Input("b", box);
+        var f = new LocalVariable("f", Function(pure: true, integer));
+        var reference = new FunctionReferenceExpression(Node(37), Ref(b), get, f.Type);
+        var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block(new LocalDeclarationStatement(f, reference)), b);
+
+        return Judge(new PurityAnalyzer(), main);
     }
 
     private IReadOnlyList<Diagnostic> TieredParameterErasedByPureFunctionTypeConversion(OwnershipKind tier)
@@ -410,26 +439,6 @@ internal sealed partial class PurityFragments
         var read = new MemberAccessExpression(Node(37), new TypeReferenceExpression(Node(), level), "Low", level, member: new EnumMemberResult(low, level));
         var check = Method(probe, "Check", level, PureStatic, Returning(read));
         return Judge(new PurityAnalyzer(), check);
-    }
-
-    private IReadOnlyList<Diagnostic> OwnedFieldOfAnOwnedHolderMoved(bool intoBinding)
-    {
-        var holder = HandBuiltModel.Class("Holder");
-        var items = Field(holder, "Items", box, ownership: OwnershipKind.Owned);
-        _ = PureConstructor(holder);
-        var h1 = new LocalVariable("h1", holder) { Ownership = OwnershipKind.Owned };
-        var h2 = new LocalVariable("h2", holder) { Ownership = OwnershipKind.Owned };
-        var x = new LocalVariable("x", box) { Ownership = OwnershipKind.Owned };
-
-        Statement moved = intoBinding
-            ? new LocalDeclarationStatement(x, Access(Ref(h1), items, 37))
-            : new ExpressionStatement(Assign(Access(Ref(h2), items), Access(Ref(h1), items, 37)));
-
-        var main = Method(probe, "Main", unit, Static, HandBuiltModel.Block(
-            new LocalDeclarationStatement(h1, Fresh(holder)),
-            new LocalDeclarationStatement(h2, Fresh(holder)),
-            moved));
-        return Judge(new OwnershipAnalyzer(), main);
     }
 
     private static NewExpression Fresh(ConcreteType type)

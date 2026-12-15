@@ -36,12 +36,10 @@ public sealed class ClonableConversionPrograms
                 this.stripes = stripes;
             }
 
-            public owned Tiger Clone()
+            public Tiger Clone()
             {
                 made = made + 1;
-                var copy = new Tiger(Name, lives);
-                copy.stripes = this.stripes;
-                return copy;
+                return new Tiger(Name, lives) { stripes = this.stripes };
             }
         }
 
@@ -51,7 +49,7 @@ public sealed class ClonableConversionPrograms
 
             public Lion() { }
 
-            public owned Lion Clone()
+            public Lion Clone()
             {
                 return new Lion { Mate = Mate };
             }
@@ -61,7 +59,7 @@ public sealed class ClonableConversionPrograms
         {
             public Feline() { }
 
-            public owned Feline Clone() { return new Feline(); }
+            public Feline Clone() { return new Feline(); }
         }
 
         public class Ocelot : Feline
@@ -83,7 +81,7 @@ public sealed class ClonableConversionPrograms
 
             public Cell(T content) { this.content = content; }
 
-            public owned Cell<T> Clone()
+            public Cell<T> Clone()
             {
                 made = made + 1;
                 return new Cell<T>(content);
@@ -101,7 +99,7 @@ public sealed class ClonableConversionPrograms
                 this.Next = next;
             }
 
-            public owned Link Clone()
+            public Link Clone()
             {
                 return new Link(this.Item, this.Next?.Clone());
             }
@@ -118,7 +116,7 @@ public sealed class ClonableConversionPrograms
                 this.Next = next;
             }
 
-            public owned Branch<T> Clone()
+            public Branch<T> Clone()
             {
                 if(this.Next is Branch<T> next)
                 {
@@ -141,7 +139,7 @@ public sealed class ClonableConversionPrograms
                 this.Next = next;
             }
 
-            public owned Rung Clone()
+            public Rung Clone()
             {
                 return new Rung(this.Item, this.Next?.Clone());
             }
@@ -422,7 +420,7 @@ public sealed class ClonableNewtypeConversionDecisionTests(ClonableConversionPro
         jaguar.CloneSourceType = tiger;
         foreach(var (owner, source, target) in new[] { (jaguar, tiger, jaguar), (tiger, jaguar, tiger) })
         {
-            var clone = new Method("Clone", owner, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = owner };
+            var clone = new Method("Clone", owner, [], DeclarationFragments.Public) { DeclaringType = owner };
             owner.MethodsList.Add(clone);
             jaguar.CastOperatorsList.Add(new CastOperator(target, new Parameter("value", source), false, DeclarationFragments.Public)
             { DeclaringType = jaguar, ClonesThrough = clone });

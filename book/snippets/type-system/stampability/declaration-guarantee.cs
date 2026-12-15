@@ -40,7 +40,7 @@ public struct Box<T>
     public Box(T item)
     {
         this.Item = default(Box<T>).Item!;
-        this.Item = item;
+        MistǀReceiver<T>.Rebind(ref this.Item, item);
     }
 
     private Box(T p0, Mist.Emission.CSharp.__StructInit marker)
@@ -58,8 +58,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        StampableGuarantee.Point[] points = new StampableGuarantee.Point[2];
-        StampableGuarantee.Box<StampableGuarantee.Point>[] boxes = new StampableGuarantee.Box<StampableGuarantee.Point>[2];
+        Point[] points = new Point[2];
+        Box<Point>[] boxes = new Box<Point>[2];
         System.Console.WriteLine(System.FormattableString.Invariant($"points[0].X={points[0].X}"));
         System.Console.WriteLine(System.FormattableString.Invariant($"boxes[0].Item.Y={boxes[0].Item.Y}"));
     }

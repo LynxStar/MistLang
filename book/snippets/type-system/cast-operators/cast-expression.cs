@@ -6,8 +6,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Celsius body = new Snippet.Celsius(37.0);
-        Snippet.Kelvin bodyK = ((Snippet.Kelvin)(body));
+        Celsius body = new Celsius(37.0);
+        Kelvin bodyK = ((Kelvin)(body));
         System.Console.WriteLine(bodyK.Describe());
     }
 

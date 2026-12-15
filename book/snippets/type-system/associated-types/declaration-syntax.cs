@@ -8,7 +8,7 @@ internal interface IStringable
 }
 
 internal interface IProducer<Output>
-    where Output : Snippet.IStringable
+    where Output : IStringable
 {
     Output CreateOutput(string msg);
 }

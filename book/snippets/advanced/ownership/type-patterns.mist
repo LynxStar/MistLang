@@ -1,0 +1,53 @@
+using Standard;
+
+namespace Snippet;
+
+public owned class Ticket
+{
+    public int Seat;
+
+    public Ticket(int seat)
+    {
+        this.Seat = seat;
+    }
+}
+
+public class Program
+{
+    public static owned Ticket | string Issue(int seat)
+    {
+        if (seat < 1)
+        {
+            return "no such seat";
+        }
+
+        return new Ticket(seat);
+    }
+
+    public static void Keep(owned Ticket ticket)
+    {
+        Console.WriteLine($"kept seat {ticket.Seat}");
+    }
+
+    public static void Main()
+    {
+        owned var issued = Issue(12);
+
+        if (issued is Ticket seen)
+        {
+            seen.Seat = seen.Seat + 1;
+            Console.WriteLine($"lent: seat {seen.Seat}");
+        }
+
+        if (issued is owned Ticket mine)
+        {
+            Keep(mine);
+        }
+
+        owned var refused = Issue(0);
+        if (refused is string reason)
+        {
+            Console.WriteLine($"refused: {reason}");
+        }
+    }
+}

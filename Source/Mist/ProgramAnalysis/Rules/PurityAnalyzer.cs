@@ -233,7 +233,8 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
                     ProgramAnalysisDiagnostics.PureFunctionRequired, reference.Node, [reference],
                     new NameValue(reference.Method.Name), DiagnosticSnapshot.Type(reference.Type), new NameValue(promise.Display));
             }
-            else if(reference.Method.DeclaredThisTier == ThisTier.Frozen && reference.Receiver is { } receiver && !Origins.IsUnchangeable(receiver.Type))
+            else if(reference.Method.DeclaredThisTier == ThisTier.Frozen && reference.Receiver is { } receiver && !Origins.IsUnchangeable(receiver.Type)
+                && OwnedTypes.IsOwnedType(receiver.Type, context.Model.Clones))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.PureFunctionRequired, reference.Node, [reference],
@@ -305,7 +306,10 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
         {
             var noInputs = new Origins(root, member, ScopeKind.Pure);
 
-            foreach(var finding in PurityJudge.Judge(root, ScopeKind.Pure, scope, noInputs, inference.Of))
+            var findings = PurityJudge.Judge(root, ScopeKind.Pure, scope, noInputs, inference.Of)
+                .DistinctBy(finding => (finding.At, finding.Descriptor.Number, DiagnosticRenderer.Render(finding.Descriptor, [.. finding.Args])));
+
+            foreach(var finding in findings)
             {
                 context.ReportWrapped(
                     ProgramAnalysisDiagnostics.DefaultNotConsistent, finding,

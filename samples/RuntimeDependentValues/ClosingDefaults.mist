@@ -1,0 +1,120 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+public abstract IMeter<N:ZeroOrPositiveInt>
+{
+    int Measure(int value) { return N + value; }
+    int[2] Readings() { return [N, N + 1]; }
+}
+
+public abstract ILeftMeter : IMeter<2> { }
+public abstract IRightMeter : IMeter<2> { }
+public abstract IDiamondMeter : ILeftMeter, IRightMeter, IMeter<2> { }
+
+public class DiamondMeter : IDiamondMeter { }
+
+public abstract ISharedMeter : IMeter<2>, IMeter<3>
+{
+    int Measure(int value) { return value * 2; }
+}
+
+public abstract ILeftSharedMeter : ISharedMeter { }
+public abstract IRightSharedMeter : ISharedMeter { }
+public abstract IInheritedMeter : ILeftSharedMeter, IRightSharedMeter, IMeter<2> { }
+
+public class InheritedMeter : IInheritedMeter { }
+
+public abstract IUpdatingMeter<N:ZeroOrPositiveInt>
+{
+    int Value { get; set; }
+
+    int Add(Ring<N> value)
+    {
+        Value += value.Size();
+        return Value;
+    }
+}
+
+public struct UpdatingMeter : IUpdatingMeter<1>, IUpdatingMeter<2>
+{
+    public int Value { get; set; }
+
+    public int Add(Ring<1> value)
+    {
+        Value += 10 * value.Size();
+        return Value;
+    }
+}
+
+public struct SingleUpdatingMeter : IUpdatingMeter<2>
+{
+    public int Value { get; set; }
+}
+
+public abstract IShowSlot
+{
+    string ToString();
+    string Describe() { return ToString(); }
+    string DescribeThis() { return this.ToString(); }
+}
+
+public struct ShownSlot<N:ZeroOrPositiveInt> : IShowSlot
+{
+    public string ToString() { return $"slot {N}"; }
+}
+
+public abstract ILiteralDefault<N:int>
+{
+    int ReadSlot() { return N; }
+}
+
+public class TwoLiteralDefaults : ILiteralDefault<2>, ILiteralDefault<3> { }
+
+public class ClosingDefaults
+{
+    public static void InheritedDefaults()
+    {
+        IDiamondMeter? optional = new DiamondMeter();
+        var measured = optional?.Measure(5) ?? 0;
+        var constrained = ThroughDiamond<DiamondMeter>(new DiamondMeter(), 6);
+        Console.WriteLine($"same default through diamond and constraint: {measured}, {constrained}");
+
+        IDiamondMeter diamond = new DiamondMeter();
+        Console.WriteLine($"from-end index through one inherited closing: {diamond.Readings()[^1]}");
+
+        IInheritedMeter inherited = new InheritedMeter();
+        Console.WriteLine($"one inherited answer for two closings: {inherited.Measure(7)}");
+
+        var defaults = new TwoLiteralDefaults();
+        ILiteralDefault<2> two = defaults;
+        ILiteralDefault<3> three = defaults;
+        Console.WriteLine($"distinct literal abstract defaults: {two.ReadSlot()}, {three.ReadSlot()}");
+    }
+
+    private static int ThroughDiamond<T>(T meter, int value) where T : IDiamondMeter
+    {
+        return meter.Measure(value);
+    }
+
+    public static void StructDefaults(Range n)
+    {
+        var direct = new SingleUpdatingMeter();
+        var result = direct.Add(new Ring<2>());
+        Console.WriteLine($"struct default on concrete storage: {result}, {direct.Value}");
+
+        var meter = new UpdatingMeter();
+        var own = meter.Add(new Ring<1>());
+        IUpdatingMeter<Above1> view = meter;
+        if (view.N == 2)
+        {
+            var inherited = view.Add(new Ring<2>());
+            Console.WriteLine($"struct default keeps receiver mutation: {own}, {inherited}, {view.Value}, {meter.Value}");
+        }
+
+        var slot = new ShownSlot<n>();
+        IShowSlot shown = slot;
+        Console.WriteLine($"struct abstract ToString: {shown.ToString()}, {slot.Describe()}, {slot.DescribeThis()}");
+    }
+}

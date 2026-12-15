@@ -1,0 +1,31 @@
+using Standard;
+
+type Range = int > 10 and < 30;
+
+public struct Cell<N:ZeroOrPositiveInt>
+{
+    public int Size() { return N; }
+}
+
+public class Program
+{
+    public static void Fits(Range n, Range m)
+    {
+        var a = new int[n];
+        a = new int[m];
+        Console.WriteLine($"a: length {a.Length}");
+        var cell = new Cell<n>();
+        Console.WriteLine($"cell holds {cell.N}");
+        if (n == 15)
+        {
+            Cell<15> y = cell;
+            Console.WriteLine($"as a Cell<15>: {y.Size()}");
+        }
+    }
+
+    public static void Main()
+    {
+        Fits(15, 20);
+        Fits(12, 20);
+    }
+}

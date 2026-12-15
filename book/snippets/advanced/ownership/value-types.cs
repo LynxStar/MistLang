@@ -35,32 +35,32 @@ public struct Vec2
 
 public class ValueTypeDemo
 {
-    public static void AcceptReadonly(ref readonly Snippet.Vec2 v)
+    public static void AcceptReadonly(ref readonly Vec2 v)
     {
         System.Console.WriteLine($"readonly ref vec={v.Describe()}");
     }
 
-    public static void AcceptFrozen(Snippet.Vec2 v)
+    public static void AcceptFrozen(Vec2 v)
     {
         System.Console.WriteLine($"frozen vec={v.Describe()}");
     }
 
-    public static void AcceptBorrowed(Snippet.Vec2 v)
+    public static void AcceptBorrowed(scoped ref Vec2 v)
     {
         System.Console.WriteLine($"borrowed vec={v.Describe()}");
     }
 
-    public static void AcceptOwned(Snippet.Vec2 v)
+    public static void AcceptOwned(Vec2 v)
     {
         System.Console.WriteLine($"owned vec={v.Describe()}");
     }
 
-    public static void Run()
+    public static void Main()
     {
-        Snippet.Vec2 v = new Snippet.Vec2(3, 4);
+        Vec2 v = new Vec2(3, 4);
         AcceptReadonly(in v);
         AcceptFrozen(v);
-        AcceptBorrowed(v);
+        AcceptBorrowed(ref v);
         AcceptOwned(v);
         System.Console.WriteLine($"original after all passes={v.Describe()}");
     }

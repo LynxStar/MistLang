@@ -25,7 +25,7 @@ public class Gauge
 
 public class Panel
 {
-    public Snippet.Gauge Main = new Snippet.Gauge(3);
+    public Gauge Main = new Gauge(3);
 
     public Panel()
     {
@@ -39,14 +39,14 @@ public class Panel
 
 public class Program
 {
-    public static int Report(Snippet.Panel panel)
+    public static int Report(Panel panel)
     {
         return panel.Main.Level + panel.Main.Doubled();
     }
 
     public static void Main(string[] args)
     {
-        Snippet.Panel panel = new Snippet.Panel();
+        Panel panel = new Panel();
         panel.Main.Raise();
         System.Console.WriteLine(System.FormattableString.Invariant($"report={Report(panel)}"));
     }

@@ -58,8 +58,8 @@ public class Program
 {
     public static void Main(string[] cmdArgs)
     {
-        Snippet.Pick__P2__Standard_String__Standard_Int32 numbers = new Snippet.Pick__P2__Standard_String__Standard_Int32();
-        Snippet.Pick__P2__Standard_Int32__Standard_String words = new Snippet.Pick__P2__Standard_Int32__Standard_String();
+        Pick__P2__Standard_String__Standard_Int32 numbers = new Pick__P2__Standard_String__Standard_Int32();
+        Pick__P2__Standard_Int32__Standard_String words = new Pick__P2__Standard_Int32__Standard_String();
         words.Second = "b";
         System.Console.WriteLine($"{numbers.Show()} {words.Show()}");
     }

@@ -41,7 +41,7 @@ public class Program
 {
     public static void Main()
     {
-        Snippet.WideCounter<Const_7> counter = new Snippet.NarrowCounter<Const_7>();
+        Snippet.WideCounter<Const_7> counter = new NarrowCounter<Const_7>();
         System.Console.WriteLine(counter.Remaining(2).ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 

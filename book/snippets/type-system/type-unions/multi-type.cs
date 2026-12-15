@@ -31,9 +31,9 @@ public class Program
         Union_Boolean_Int32_String tri1 = 99;
         Union_Boolean_Int32_String tri2 = "triple";
         Union_Boolean_Int32_String tri3 = true;
-        Snippet.Program.DescribeTriple(tri1);
-        Snippet.Program.DescribeTriple(tri2);
-        Snippet.Program.DescribeTriple(tri3);
+        Program.DescribeTriple(tri1);
+        Program.DescribeTriple(tri2);
+        Program.DescribeTriple(tri3);
     }
 
     public Program()

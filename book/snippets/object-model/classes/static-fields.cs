@@ -21,8 +21,8 @@ public class Counter
 
     public static void Main(string[] args)
     {
-        Snippet.Counter a = new Snippet.Counter("Alpha");
-        Snippet.Counter b = new Snippet.Counter("Beta");
-        System.Console.WriteLine(System.FormattableString.Invariant($"Total created: {Snippet.Counter.GetTotalCreated()}"));
+        Counter a = new Counter("Alpha");
+        Counter b = new Counter("Beta");
+        System.Console.WriteLine(System.FormattableString.Invariant($"Total created: {Counter.GetTotalCreated()}"));
     }
 }

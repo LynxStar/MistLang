@@ -10,9 +10,10 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// The imports an emitted file can carry, which are fewer than the ones Mist accepted. Mist judges a
 /// using against its own namespaces, and a namespace whose declarations all erase -- aliases, <c>with</c>
 /// declarations, intrinsics, a variadic family written as top-level monomorphs -- is one a Mist file may
-/// import and a C# using cannot name. Dropping such a using loses nothing, since every type the emitter
-/// writes is spelled in full. C# has a namespace when an emitted declaration sits in it, when a referenced
-/// CLR assembly declares it, or when it encloses either, as <c>namespace A.B</c> declares <c>A</c> too.
+/// import and a C# using cannot name. Dropping such a using loses nothing, since
+/// <see cref="Naming.TypeNames"/> shortens a type only as far as the usings a file keeps allow. C# has a
+/// namespace when an emitted declaration sits in it, when a referenced CLR assembly declares it, or when
+/// it encloses either, as <c>namespace A.B</c> declares <c>A</c> too.
 /// Decided over the whole model before any file is written, so no file's answer depends on which
 /// declarations were emitted ahead of it.
 /// </summary>

@@ -21,7 +21,7 @@ public class Program
 {
     public static void Main()
     {
-        System.Console.WriteLine(Snippet.Mask<Const_18446744073709551615>.Bits.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        System.Console.WriteLine(Mask<Const_18446744073709551615>.Bits.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public Program()

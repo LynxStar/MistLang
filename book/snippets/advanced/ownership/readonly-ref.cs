@@ -4,7 +4,7 @@ namespace Snippet;
 
 public class ReadonlyRefDemo
 {
-    public static void ReadPair(ref readonly Snippet.Pair p)
+    public static void ReadPair(ref readonly Pair p)
     {
         int sum = p.X + p.Y;
         System.Console.WriteLine(System.FormattableString.Invariant($"readonly ref sum={sum}"));
@@ -12,7 +12,7 @@ public class ReadonlyRefDemo
 
     public static void Run()
     {
-        Snippet.Pair p = new Snippet.Pair(3, 7);
+        Pair p = new Pair(3, 7);
         ReadPair(in p);
         p.SetX(100);
         System.Console.WriteLine($"after readonly ref={p.Describe()}");

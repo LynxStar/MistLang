@@ -26,6 +26,31 @@ public sealed class ReadonlyContextBodyTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void APlainAccessorCannotWriteItsBackingFieldInsideAReadonlyBlock(bool inGetter, bool inReadonlyBlock)
+    {
+        var body = HandBuiltModel.Block();
+        var block = HandBuiltModel.Block();
+        block.IsReadonly = inReadonlyBlock;
+        body.Statements = [block];
+        var level = new Property("Level", integer, default)
+        {
+            Getter = new PropertyAccessor { Body = inGetter ? body : HandBuiltModel.Block() },
+            Setter = new PropertyAccessor { Body = inGetter ? HandBuiltModel.Block() : body },
+            DeclaringType = counter,
+        };
+        block.Statements = [Run(Write(new BackingFieldReferenceExpression(HandBuiltModel.Node(37), level)))];
+
+        var findings = model.Analyze(new ReadonlyAnalyzer(), body, owner: counter, member: level);
+
+        Assert.Equal(inReadonlyBlock
+            ? ["MIST0255: Cannot assign to field 'field' inside a readonly block, which admits no field write and suspends a constructor's privilege to make one."]
+            : [], findings.Select(finding => $"{finding.Number.Value}: {finding.Message}"));
+    }
+
+    [Theory]
     [InlineData(true, "Cannot assign to field 'field' within readonly member 'Level'.")]
     [InlineData(false, null)]
     public void OnlyTheSetterOfAReadonlyPropertyMayWriteItsBackingField(bool inGetter, string? message)
@@ -176,6 +201,49 @@ public sealed class ReadonlyContextBodyTests
         var findings = Analyze(isReadonly: true, new LocalDeclarationStatement(new LocalVariable("last", integer), last));
 
         Assert.Equal(message is null ? [] : [message], findings.Select(finding => finding.Message));
+    }
+
+    [Theory]
+    [InlineData("readonly", "MIST0259")]
+    [InlineData("pure", null)]
+    [InlineData("local readonly", null)]
+    public void PureAndLocalReadonlyUseTheirOwnEffectRulesForSetters(string declared, string? expected)
+    {
+        var level = new Property("Level", integer, default)
+        {
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
+            DeclaringType = counter,
+        };
+        var body = HandBuiltModel.Block(Run(Write(new ExtensionPropertyAccessExpression(HandBuiltModel.Node(37), Handed(), level, "CounterExtensions", integer))));
+        var modifiers = declared switch
+        {
+            "pure" => new MemberModifiers { IsReadonly = true, IsPure = true },
+            "local readonly" => new MemberModifiers { IsReadonly = true, IsLocal = true },
+            _ => new MemberModifiers { IsReadonly = true },
+        };
+        var method = new Method("Peek", integer, [], modifiers) { Body = body, DeclaringType = counter };
+
+        var findings = model.Analyze(new ReadonlyAnalyzer(), body, owner: counter, member: method);
+
+        Assert.Equal(expected is null ? [] : [expected], findings.Select(finding => finding.Number.Value));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void ReadonlyFieldWritesAreRefusedEvenWhenPurityJudgesTheEffects(bool isPure, bool isLocalReadonly)
+    {
+        var field = new Field("Fixed", integer, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = counter };
+        counter.FieldsList.Add(field);
+        var body = HandBuiltModel.Block(Run(Write(new FieldReferenceExpression(HandBuiltModel.Node(37), field))));
+        var modifiers = new MemberModifiers { IsReadonly = isPure || isLocalReadonly, IsPure = isPure, IsLocal = isLocalReadonly };
+        var method = new Method("Write", integer, [], modifiers) { Body = body, DeclaringType = counter };
+
+        var refused = Assert.Single(model.Analyze(new ReadonlyAnalyzer(), body, owner: counter, member: method));
+
+        Assert.Equal("MIST0262", refused.Number.Value);
     }
 
     private IReadOnlyList<Diagnostic> Analyze(bool isReadonly, params Statement[] statements)

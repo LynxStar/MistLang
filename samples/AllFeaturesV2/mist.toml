@@ -109,3 +109,6 @@ ProofArithmetic = { path = "../ProofArithmetic" }
 CompoundAssignment = { path = "../CompoundAssignment" }
 FlowFacts = { path = "../FlowFacts" }
 AutomaticClone = { path = "../AutomaticClone" }
+ExplicitClosingImplementations = { path = "../ExplicitClosingImplementations" }
+LendableComposites = { path = "../LendableComposites" }
+RuntimeDependentValues = { path = "../RuntimeDependentValues" }

@@ -29,6 +29,9 @@ internal sealed class PurityJudgeFragments
     private readonly Operator plus;
     private readonly ClassType host = HandBuiltModel.Class("Host");
     private readonly ClassType bag = HandBuiltModel.Class("Bag");
+    private readonly ClassType hoard = Owned("Hoard");
+    private readonly ClassType keeper = Owned("Keeper");
+    private readonly ClassType vault = Owned("Vault");
     private readonly ClassType vec = HandBuiltModel.Class("Vec");
     private readonly StructType pt = HandBuiltModel.Struct("Pt");
     private readonly ClassType holder = HandBuiltModel.Class("Holder");
@@ -43,6 +46,8 @@ internal sealed class PurityJudgeFragments
     private readonly Field axis;
     private readonly Field coordinate;
     private readonly Field item;
+    private readonly Field hoarded;
+    private readonly Field vaulted;
     private readonly Field caption;
     private readonly Field point;
     private readonly Field n;
@@ -51,18 +56,23 @@ internal sealed class PurityJudgeFragments
     private readonly Field limit;
     private readonly Field pool;
     private readonly Constructor bagConstructor;
+    private readonly Constructor hoardConstructor;
     private readonly Constructor vecConstructor;
     private readonly Constructor loudConstructor;
     private readonly Method bagAdd;
     private readonly Method bagSize;
     private readonly Method bagPeek;
     private readonly Method bagPoke;
+    private readonly Method hoardAdd;
+    private readonly Method hoardSize;
+    private readonly Method hoardPeek;
+    private readonly Method hoardPoke;
     private readonly Method hostAdd;
     private readonly Method hostSize;
     private readonly Method hostPeek;
     private readonly Method hostPoke;
     private readonly Method doubled;
-    private readonly Method keep;
+    private readonly Method stash;
     private readonly Method label;
 
     public PurityJudgeFragments()
@@ -82,6 +92,9 @@ internal sealed class PurityJudgeFragments
         stored = Field(bag, "Count", integer, Public);
         bagConstructor = Constructor(bag, Pure);
         (bagAdd, bagSize, bagPeek, bagPoke) = Counting(bag, stored);
+        hoarded = Field(hoard, "Count", integer, Public);
+        hoardConstructor = Constructor(hoard, Pure);
+        (hoardAdd, hoardSize, hoardPeek, hoardPoke) = Counting(hoard, hoarded);
         axis = Field(vec, "X", integer, Readonly);
         vec.Modifiers = Pure;
         var start = Input("x", integer);
@@ -92,8 +105,9 @@ internal sealed class PurityJudgeFragments
         caption = Field(holder, "Text", text, Public);
         point = Field(holder, "P", pt, Public);
         n = Field(holder, "N", integer, Public);
-        var kept = Input("b", bag);
-        keep = Method(holder, "Keep", unit, Local, HandBuiltModel.Block(Set(Bare(item), Ref(kept))), kept);
+        vaulted = Field(vault, "Item", hoard, Public);
+        var lent = Input("b", hoard, OwnershipKind.Borrowed);
+        stash = Method(vault, "Keep", unit, Local, HandBuiltModel.Block(Set(Bare(vaulted), Ref(lent))), lent);
         var labelled = Input("s", text);
         label = Method(holder, "Label", unit, Local, HandBuiltModel.Block(Set(Bare(caption), Ref(labelled))), labelled);
         volume = Field(loud, "V", integer, Public);
@@ -101,7 +115,7 @@ internal sealed class PurityJudgeFragments
         _ = Method(res, "Drop", unit, Public, HandBuiltModel.Block(Set(StaticRead(counter), Lit(1))));
         count = Field(host, "Count", integer, Public);
         seed = Field(host, "Fixed", integer, Readonly);
-        mine = Field(host, "Mine", bag, Public, OwnershipKind.Owned);
+        mine = Field(keeper, "Mine", hoard, Public);
         shared = Field(host, "Shared", bag, Public);
         (hostAdd, hostSize, hostPeek, hostPoke) = Counting(host, count);
     }
@@ -115,19 +129,21 @@ internal sealed class PurityJudgeFragments
             : Local;
         var returns = header.EndsWith("void", StringComparison.Ordinal) ? unit : integer;
         var (inputs, statements) = Body(member[(signature + 1)..]);
-        var method = Method(host, "M", returns, modifiers, HandBuiltModel.Block(statements), inputs);
-        return model.Analyze(new PurityAnalyzer(), method.Body, [host, bag, vec, pt, holder, loud, res, globals], host, method);
+        var owner = member.Contains("Mine", StringComparison.Ordinal) ? keeper : host;
+        var method = Method(owner, "M", returns, modifiers, HandBuiltModel.Block(statements), inputs);
+        return model.Analyze(new PurityAnalyzer(), method.Body, [host, bag, hoard, keeper, vault, vec, pt, holder, loud, res, globals], owner, method);
     }
 
     private (LocalVariable[] Inputs, Statement[] Statements) Body(string key)
     {
         var b = new LocalVariable("b", bag);
-        var ownedBag = new LocalVariable("b", bag) { Ownership = OwnershipKind.Owned };
-        var f = Input("f", bag, OwnershipKind.Frozen);
+        var ownedHoard = new LocalVariable("b", hoard) { Ownership = OwnershipKind.Owned, WrittenOwnership = OwnershipKind.Owned };
+        var f = Input("f", hoard, OwnershipKind.Frozen);
+        var lent = Input("other", hoard, OwnershipKind.Borrowed);
+        var v2 = new LocalVariable("h", vault);
         var x = Input("x", bag);
         var other = Input("other", bag);
         var v = Input("v", vec);
-        var frozenVec = Input("v", vec, OwnershipKind.Frozen);
         var freshVec = new LocalVariable("v", vec);
         var s = Input("s", text);
         var p = Input("p", pt);
@@ -147,18 +163,18 @@ internal sealed class PurityJudgeFragments
         return key switch
         {
             "M() { var b = new Bag(); b.Count = 1; return b.Count; }" => ([], [FreshBag(b), Set(Access(Ref(b), stored), Lit(1)), Return(Access(Ref(b), stored))]),
-            "M() { owned var b = new Bag(); b.Count = 1; return b.Count; }" => ([], [FreshBag(ownedBag), Set(Access(Ref(ownedBag), stored), Lit(1)), Return(Access(Ref(ownedBag), stored))]),
+            "M() { owned var b = new Hoard(); b.Count = 1; return b.Count; }" => ([], [Declare(ownedHoard, New(hoard, hoardConstructor)), Set(Access(Ref(ownedHoard), hoarded), Lit(1)), Return(Access(Ref(ownedHoard), hoarded))]),
             "M() { var b = new Bag(); b.Count = 1; }" => ([], [FreshBag(b), Set(Access(Ref(b), stored), Lit(1))]),
             "M() { int[] xs = [0, 0]; xs[0] = 1; return xs[0]; }" => ([], [Declare(xs, Elements(0, 0)), Set(Index(xs), Lit(1)), Return(Index(xs))]),
             "M() { int[] xs = [0, 0]; xs[0] = 1; }" => ([], [Declare(xs, Elements(0, 0)), Set(Index(xs), Lit(1))]),
             "M() { Count = 1; return 1; }" => ([], [Set(Bare(count), Lit(1)), Return(Lit(1))]),
             "M() { Count = 1; }" => ([], [Set(Bare(count), Lit(1))]),
-            "M() { Mine.Count = 1; }" => ([], [Set(Access(Bare(mine), stored), Lit(1))]),
+            "M() { Mine.Count = 1; }" => ([], [Set(Access(Bare(mine), hoarded), Lit(1))]),
             "M() { Shared.Count = 1; }" => ([], [Set(Access(Bare(shared), stored), Lit(1))]),
             "M() { Globals.Counter = 1; return 1; }" => ([], [Set(StaticRead(counter), Lit(1)), Return(Lit(1))]),
             "M() { Globals.Counter = 1; }" => ([], [Set(StaticRead(counter), Lit(1))]),
-            "M(frozen Bag f) { f.Count = 1; return 1; }" => ([f], [Set(Access(Ref(f), stored), Lit(1)), Return(Lit(1))]),
-            "M(frozen Bag f) { f.Count = 1; }" => ([f], [Set(Access(Ref(f), stored), Lit(1))]),
+            "M(frozen Hoard f) { f.Count = 1; return 1; }" => ([f], [Set(Access(Ref(f), hoarded), Lit(1)), Return(Lit(1))]),
+            "M(frozen Hoard f) { f.Count = 1; }" => ([f], [Set(Access(Ref(f), hoarded), Lit(1))]),
             "M(Bag x) { x.Count = 1; return 1; }" => ([x], [Set(Access(Ref(x), stored), Lit(1)), Return(Lit(1))]),
             "M(Bag x) { x.Count = 1; }" => ([x], [Set(Access(Ref(x), stored), Lit(1))]),
             "M() { return Fixed; }" => ([], [Return(Bare(seed))]),
@@ -167,38 +183,37 @@ internal sealed class PurityJudgeFragments
             "M(Pt p) { return p.X; }" => ([p], [Return(Access(Ref(p), coordinate))]),
             "M() { var b = new Bag(); return b.Count; }" => ([], [FreshBag(b), Return(Access(Ref(b), stored))]),
             "M() { int[] xs = [1]; return xs[0]; }" => ([], [Declare(xs, Elements(1)), Return(Index(xs))]),
-            "M(frozen Bag f) { return f.Count; }" => ([f], [Return(Access(Ref(f), stored))]),
+            "M(frozen Hoard f) { return f.Count; }" => ([f], [Return(Access(Ref(f), hoarded))]),
             "M() { return Count; }" => ([], [Return(Bare(count))]),
             "M() { return Globals.Counter; }" => ([], [Return(StaticRead(counter))]),
             "M(Bag x) { return x.Count; }" => ([x], [Return(Access(Ref(x), stored))]),
             "M() { return Shared.Count; }" => ([], [Return(Access(Bare(shared), stored))]),
-            "M() { return Mine.Count; }" => ([], [Return(Access(Bare(mine), stored))]),
+            "M() { return Mine.Count; }" => ([], [Return(Access(Bare(mine), hoarded))]),
             "M(Vec v) { return v.Doubled(); }" => ([v], [Return(Call(doubled, Ref(v)))]),
-            "M(frozen Vec v) { return v.Doubled(); }" => ([frozenVec], [Return(Call(doubled, Ref(frozenVec)))]),
             "M() { var v = new Vec(1); return v.Doubled(); }" => ([], [Declare(freshVec, New(vec, vecConstructor, Lit(1))), Return(Call(doubled, Ref(freshVec)))]),
             "M() { var v = new Vec(1); return v.X; }" => ([], [Declare(freshVec, New(vec, vecConstructor, Lit(1))), Return(Access(Ref(freshVec), axis))]),
             "M() { var b = new Bag(); return b.Size(); }" => ([], [FreshBag(b), Return(Call(bagSize, Ref(b)))]),
-            "M(frozen Bag f) { return f.Size(); }" => ([f], [Return(Call(bagSize, Ref(f)))]),
+            "M(frozen Hoard f) { return f.Size(); }" => ([f], [Return(Call(hoardSize, Ref(f)))]),
             "M(Bag x) { return x.Size(); }" => ([x], [Return(Call(bagSize, Ref(x)))]),
-            "M() { return Mine.Size(); }" => ([], [Return(Call(bagSize, Bare(mine)))]),
+            "M() { return Mine.Size(); }" => ([], [Return(Call(hoardSize, Bare(mine)))]),
             "M() { return Shared.Size(); }" => ([], [Return(Call(bagSize, Bare(shared)))]),
             "M() { return Size(); }" => ([], [Return(Call(hostSize, null))]),
             "M() { var b = new Bag(); b.Add(1); return b.Count; }" => ([], [FreshBag(b), Statement(Call(bagAdd, Ref(b), Lit(1))), Return(Access(Ref(b), stored))]),
             "M() { var b = new Bag(); b.Add(1); }" => ([], [FreshBag(b), Statement(Call(bagAdd, Ref(b), Lit(1)))]),
             "M() { var b = new Bag(); b.Add(Globals.Limit); return 1; }" => ([], [FreshBag(b), Statement(Call(bagAdd, Ref(b), StaticRead(limit))), Return(Lit(1))]),
-            "M(frozen Bag f) { f.Add(1); return 1; }" => ([f], [Statement(Call(bagAdd, Ref(f), Lit(1))), Return(Lit(1))]),
+            "M(frozen Hoard f) { f.Add(1); return 1; }" => ([f], [Statement(Call(hoardAdd, Ref(f), Lit(1))), Return(Lit(1))]),
             "M(Bag x) { x.Add(1); return 1; }" => ([x], [Statement(Call(bagAdd, Ref(x), Lit(1))), Return(Lit(1))]),
             "M() { Add(1); }" => ([], [Statement(Call(hostAdd, null, Lit(1)))]),
-            "M() { Mine.Add(1); }" => ([], [Statement(Call(bagAdd, Bare(mine), Lit(1)))]),
+            "M() { Mine.Add(1); }" => ([], [Statement(Call(hoardAdd, Bare(mine), Lit(1)))]),
             "M() { Shared.Add(1); }" => ([], [Statement(Call(bagAdd, Bare(shared), Lit(1)))]),
             "M() { var b = new Bag(); return b.Peek(); }" => ([], [FreshBag(b), Return(Call(bagPeek, Ref(b)))]),
-            "M(frozen Bag f) { return f.Peek(); }" => ([f], [Return(Call(bagPeek, Ref(f)))]),
+            "M(frozen Hoard f) { return f.Peek(); }" => ([f], [Return(Call(hoardPeek, Ref(f)))]),
             "M(Bag x) { return x.Peek(); }" => ([x], [Return(Call(bagPeek, Ref(x)))]),
             "M() { return Peek(); }" => ([], [Return(Call(hostPeek, null))]),
             "M() { return Shared.Peek(); }" => ([], [Return(Call(bagPeek, Bare(shared)))]),
             "M() { var b = new Bag(); b.Poke(); return 1; }" => ([], [FreshBag(b), Statement(Call(bagPoke, Ref(b))), Return(Lit(1))]),
             "M() { var b = new Bag(); b.Poke(); }" => ([], [FreshBag(b), Statement(Call(bagPoke, Ref(b)))]),
-            "M(frozen Bag f) { f.Poke(); return 1; }" => ([f], [Statement(Call(bagPoke, Ref(f))), Return(Lit(1))]),
+            "M(frozen Hoard f) { f.Poke(); return 1; }" => ([f], [Statement(Call(hoardPoke, Ref(f))), Return(Lit(1))]),
             "M(Bag x) { x.Poke(); return 1; }" => ([x], [Statement(Call(bagPoke, Ref(x))), Return(Lit(1))]),
             "M() { Poke(); }" => ([], [Statement(Call(hostPoke, null))]),
             "M() { Shared.Poke(); }" => ([], [Statement(Call(bagPoke, Bare(shared)))]),
@@ -208,13 +223,13 @@ internal sealed class PurityJudgeFragments
             "M() { int[] xs = new int[2]; return xs[0]; }" => ([], [Declare(xs, new ArrayCreationExpression(Node(), integer, Lit(2), integers)), Return(Index(xs))]),
             "M() { var f = (int n) => n + 1; return 1; }" => ([], [Declare(held, new LambdaExpression(Node(), [argument], Sum(Ref(argument), Lit(1)), null, false, held.Type)), Return(Lit(1))]),
             "M() { var l = new Loud(); return l.V; }" => ([], [Declare(l, New(loud, loudConstructor)), Return(Access(Ref(l), volume))]),
-            "M(frozen Bag f) { var h = new Holder(); h.Item = f; return 1; }" => ([f], [Declare(h, New(holder, null)), Set(Access(Ref(h), item), Ref(f)), Return(Lit(1))]),
-            "M(frozen Bag f) { var h = new Holder(); h.Keep(f); return 1; }" => ([f], [Declare(h, New(holder, null)), Statement(Call(keep, Ref(h), Ref(f))), Return(Lit(1))]),
-            "M(frozen Bag f) { var h = new Holder(); h.Keep(f); }" => ([f], [Declare(h, New(holder, null)), Statement(Call(keep, Ref(h), Ref(f)))]),
+            "M(frozen Hoard f) { var h = new Vault(); h.Item = f; return 1; }" => ([f], [Declare(v2, New(vault, null)), Set(Access(Ref(v2), vaulted), Ref(f)), Return(Lit(1))]),
+            "M(frozen Hoard f) { var h = new Vault(); h.Keep(f); return 1; }" => ([f], [Declare(v2, New(vault, null)), Statement(Call(stash, Ref(v2), Ref(f))), Return(Lit(1))]),
+            "M(frozen Hoard f) { var h = new Vault(); h.Keep(f); }" => ([f], [Declare(v2, New(vault, null)), Statement(Call(stash, Ref(v2), Ref(f)))]),
             "M() { var h = new Holder(); h.Item = Globals.Pool; return 1; }" => ([], [Declare(h, New(holder, null)), Set(Access(Ref(h), item), StaticRead(pool)), Return(Lit(1))]),
             "M() { Shared = Globals.Pool; }" => ([], [Set(Bare(shared), StaticRead(pool))]),
             "M(Bag other) { Shared = other; }" => ([other], [Set(Bare(shared), Ref(other))]),
-            "M(Bag other) { Mine = other; }" => ([other], [Set(Bare(mine), Ref(other))]),
+            "M(borrowed Hoard other) { Mine = other; }" => ([lent], [Set(Bare(mine), Ref(lent))]),
             "M(string s) { var h = new Holder(); h.Text = s; return 1; }" => ([s], [Declare(h, New(holder, null)), Set(Access(Ref(h), caption), Ref(s)), Return(Lit(1))]),
             "M(string s) { var h = new Holder(); h.Text = s; }" => ([s], [Declare(h, New(holder, null)), Set(Access(Ref(h), caption), Ref(s))]),
             "M(Pt p) { var h = new Holder(); h.P = p; return 1; }" => ([p], [Declare(h, New(holder, null)), Set(Access(Ref(h), point), Ref(p)), Return(Lit(1))]),
@@ -238,6 +253,13 @@ internal sealed class PurityJudgeFragments
         return (add, size, peek, poke);
     }
 
+    private static ClassType Owned(string name)
+    {
+        var type = HandBuiltModel.Class(name);
+        type.Modifiers = new MemberModifiers { IsOwned = true };
+        return type;
+    }
+
     private ClassType Primitive(string name)
     {
         var type = model.Type(name);
@@ -250,9 +272,9 @@ internal sealed class PurityJudgeFragments
         return model.Interner.GetOrCreateFunctionType([integer], integer, pure);
     }
 
-    private static Field Field(ConcreteType owner, string name, IMistType type, MemberModifiers modifiers, OwnershipKind ownership = OwnershipKind.Unrestricted)
+    private static Field Field(ConcreteType owner, string name, IMistType type, MemberModifiers modifiers)
     {
-        var field = new Field(name, type, ownership, modifiers) { DeclaringType = owner };
+        var field = new Field(name, type, OwnershipKind.Unrestricted, modifiers) { DeclaringType = owner };
         owner.FieldsList.Add(field);
         return field;
     }

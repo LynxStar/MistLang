@@ -75,6 +75,25 @@ public sealed class CandidateSetDecisionTests
     }
 
     [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void ADerivedCloneOfTheNearerClassStandsOverTheInheritedDerivedClone(bool nearerDerived, bool fartherDerived, bool nearerStands)
+    {
+        var nearerClass = HandBuiltModel.Class("Derived");
+        var fartherClass = HandBuiltModel.Class("Base");
+        var nearer = Clone(nearerClass, nearerDerived);
+        var farther = Clone(fartherClass, fartherDerived);
+        var candidates = new CandidateSet();
+        candidates.Add(new MethodGroupResult([nearer]), depth: 0);
+        candidates.Add(new MethodGroupResult([farther]), depth: 1);
+
+        var group = Assert.IsType<MethodGroupResult>(candidates.Resolve());
+
+        Assert.Same(nearerStands ? nearer : farther, Assert.Single(group.Methods));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void DistinctOrUnresolvedSignaturesOfOneArityAreBothKept(bool unresolved)
@@ -107,6 +126,15 @@ public sealed class CandidateSetDecisionTests
         return new Method("Foo", ErrorType.Instance, [new Parameter("value", parameterType)], DeclarationFragments.Public)
         {
             DeclaringType = declaringType,
+        };
+    }
+
+    private static Method Clone(MemberType declaringType, bool derived)
+    {
+        return new Method("Clone", declaringType, [], DeclarationFragments.Public)
+        {
+            DeclaringType = declaringType,
+            IsDerivedClone = derived,
         };
     }
 

@@ -1,0 +1,23 @@
+using Standard;
+
+public abstract INamed<T>
+{
+    string Name();
+}
+
+public class Mixed : INamed<int>, INamed<string>
+{
+    public string Name() { return "plain"; }
+    string INamed<int>.Name() { return "qualified for int"; }
+}
+
+public class Program
+{
+    public static void Main(string[] args)
+    {
+        var mixed = new Mixed();
+        INamed<int> ints = mixed;
+        INamed<string> strings = mixed;
+        Console.WriteLine($"{mixed.Name()}, {ints.Name()}, {strings.Name()}");
+    }
+}

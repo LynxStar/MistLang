@@ -6,15 +6,15 @@ namespace Snippet;
 
 internal class Validator
 {
-    [System.ComponentModel.DataAnnotations.RangeAttribute(1, 100)]
+    [RangeAttribute(1, 100)]
     public int Score;
-    [System.ComponentModel.DataAnnotations.DisplayAttribute(Name = "User Score")]
+    [DisplayAttribute(Name = "User Score")]
     public int DisplayScore;
 
-    [System.ObsoleteAttribute("use ValidateV2", true)]
+    [ObsoleteAttribute("use ValidateV2", true)]
     public void Validate()
     {
-        System.Console.WriteLine("Validating");
+        Console.WriteLine("Validating");
     }
 
     public Validator()
@@ -33,8 +33,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Validator v = new Snippet.Validator();
-        System.Console.WriteLine($"Score field exists: true");
+        Validator v = new Validator();
+        Console.WriteLine($"Score field exists: true");
     }
 
     public Program()

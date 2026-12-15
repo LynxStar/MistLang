@@ -1,10 +1,16 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -23,6 +29,8 @@ internal sealed class CloneDemand
     [ThreadStatic]
     private static CloneDemand? active;
 
+    private readonly Dictionary<Expression, OwnedCopy> privateCopies = new(ReferenceEqualityComparer.Instance);
+
     private readonly HashSet<ConcreteType> reached = new(ReferenceEqualityComparer.Instance);
 
     private readonly Dictionary<StructType, List<OwnedCopy>> structCopies = new(ReferenceEqualityComparer.Instance);
@@ -39,13 +47,16 @@ internal sealed class CloneDemand
 
     private readonly CloneDerivation clones;
 
+    private readonly Func<CloneExpression, bool?> runsClone;
+
     private readonly AbstractType? clonable;
 
     private bool copiesGenericSlots;
 
-    private CloneDemand(ProgramModelClass model)
+    private CloneDemand(ProgramModelClass model, Func<CloneExpression, bool?> runsClone, LocalTiers tiers)
     {
         clones = model.Clones;
+        this.runsClone = runsClone;
         clonable = model.TypesByFQN.GetValueOrDefault(WellKnownTypes.IClonable.FullyQualifiedName) as AbstractType;
         var types = SourceTypes.Of(model).OfType<ConcreteType>().ToList();
         derivable = types.Where(type => type.DerivedClone is not null && type is not StructType { IsRef: true }).ToList();
@@ -79,18 +90,60 @@ internal sealed class CloneDemand
             }
         }
 
+        var lendsCopies = false;
         foreach(var root in SourceBodies.Of(model))
         {
+            if(root.Member is Constructor { ChainedConstructor: { } chained } constructor
+                && root.Root is Expression argument && constructor.ChainArgumentsList.IndexOf(argument) is var index
+                && index >= 0 && CallArguments.ParameterAt(chained.ParametersList, index) is { } parameter)
+            {
+                NeedLentArguments(chained, [new CallArgument(argument, parameter, parameter.Modifier)]);
+            }
+
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
+                var arguments = CallArguments.Of(node, clones);
+                lendsCopies = lendsCopies || arguments?.Any(pair => LendingConvention.LendsCopy(pair.Parameter, pair.Argument.Type)) == true;
+                if(arguments is not null)
+                {
+                    var callee = CallArguments.Callee(node);
+                    if(node is InvocationExpression or NewExpression || AsyncOperators.Applies(callee))
+                    {
+                        NeedLentArguments(callee, arguments);
+                    }
+                }
+
                 switch(node)
                 {
+                    case LocalDeclarationStatement declaration:
+                        var lease = StructLeases.Of(declaration.Local, tiers, addressable: true, asynchronous: false);
+                        if(lease == StructLease.Location && LendingConvention.AllowsCopy(declaration.Local.Type)
+                            && root.Member is Method method && AsyncLentLocations.AsyncBody(method) is not null)
+                        {
+                            lease = StructLease.Clone;
+                        }
+
+                        if(LentCopies.Lease(lease, declaration, clones, copy => runsClone(copy) == false) is { } construction)
+                        {
+                            NeedConstruction(construction);
+                        }
+
+                        break;
+
+                    case CloneExpression clone when runsClone(clone) == false:
+                        break;
+
                     case CloneExpression { CopiesOwnedFields: true } copy:
                         NeedConstruction(OwnedStructCopies.Of(copy.Type, clones));
                         break;
 
                     case CloneExpression clone:
                         Need(clone.Source.Type);
+                        foreach(var leaf in SelectedLeaves(clone.Source))
+                        {
+                            Need(leaf.Type);
+                        }
+
                         break;
 
                     case InvocationExpression { Method: { } called } when(called.SourceDeclaration ?? called).IsDerivedClone:
@@ -105,10 +158,30 @@ internal sealed class CloneDemand
 
                         break;
 
-                    case CastExpression { Operator: CastOperator { CopiesDerivedClone: true } conversion }:
-                        Need(conversion.SourceParameter.Type);
-                        Need(conversion.TargetType);
+                    case CastExpression { Operator: { } conversion } cast:
+                        if(conversion.CopiesDerivedClone)
+                        {
+                            Need(conversion.SourceParameter.Type);
+                            Need(conversion.TargetType);
+                        }
+
+                        NeedLentOperand(conversion, cast.Operand);
                         break;
+
+                    case ImplicitConversionExpression { Operator: { } conversion } implicitly:
+                        NeedLentOperand(conversion, implicitly.Operand);
+                        break;
+                }
+            }
+        }
+
+        if(lendsCopies)
+        {
+            foreach(var closing in model.ConstructorConstraintClosures.Closings)
+            {
+                if(closing.Parameter.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Owned))
+                {
+                    NeedConstruction(OwnedStructCopies.Of(closing.Argument, clones));
                 }
             }
         }
@@ -119,11 +192,101 @@ internal sealed class CloneDemand
         }
     }
 
-    public static IDisposable Enter(ProgramModelClass model)
+    private void NeedLentArguments(Method? callee, IReadOnlyList<CallArgument> arguments)
+    {
+        for(var i = 0; i < arguments.Count; i++)
+        {
+            var (argument, parameter) = arguments[i];
+            var cell = AsyncLentLocations.TakesCell(callee, parameter);
+            if(!cell && !ArgumentKeywords.BorrowsByRef(parameter, callee))
+            {
+                if(LentCopies.ClonesArgument(parameter, argument, clones, copy => runsClone(copy) == false))
+                {
+                    Need(argument.Type);
+                }
+
+                continue;
+            }
+
+            if(!LendingConvention.AllowsPrivateCopy(parameter, argument.Type)
+                || !LendingConvention.ClonesStructCopy(parameter, argument.Type, clones))
+            {
+                continue;
+            }
+
+            if(cell)
+            {
+                Need(argument.Type);
+            }
+            else
+            {
+                var acrossAwait = arguments.Skip(i + 1).Any(next => BodyEmitter.ContainsAwait(next.Argument));
+                NeedPrivateCopies(argument, acrossAwait, construct: false);
+            }
+        }
+    }
+
+    private void NeedLentOperand(CastOperator conversion, Expression operand)
+    {
+        if(LentCopies.ClonesOperand(conversion.SourceParameter, operand, clones, copy => runsClone(copy) == false))
+        {
+            NeedConstruction(OwnedStructCopies.Of(operand.Type, clones));
+        }
+        else if(CastLowering.ByLocation(conversion) && LendingConvention.AllowsCopy(operand.Type))
+        {
+            NeedPrivateCopies(operand, acrossAwait: false, construct: true);
+        }
+    }
+
+    private void NeedPrivateCopies(Expression argument, bool acrossAwait, bool construct)
+    {
+        foreach(var source in BodyEmitter.PrivateLocations(argument, acrossAwait))
+        {
+            if(LentCopies.Fresh(source, clones, copy => runsClone(copy) == false))
+            {
+                continue;
+            }
+
+            var plan = construct ? OwnedStructCopies.Of(source.Type, clones) : new OwnedCopy(source.Type, OwnedCopyKind.Clone, [], []);
+            if(plan.Required)
+            {
+                privateCopies[source] = plan;
+                NeedConstruction(plan);
+            }
+        }
+    }
+
+    private static IEnumerable<Expression> SelectedLeaves(Expression expression)
+    {
+        return Operands.Unwrapped(expression) switch
+        {
+            ResultIdentityExpression identity => SelectedLeaves(identity.Operand),
+            CoalesceExpression coalesce => SelectedLeaves(coalesce.Left).Concat(SelectedLeaves(coalesce.Right)),
+            SwitchExpression choice => choice.Arms.SelectMany(arm => SelectedLeaves(arm.Result)),
+            var leaf => [leaf],
+        };
+    }
+
+    public static IDisposable Enter(ProgramModelClass model, Func<CloneExpression, bool?>? runsClone = null, LocalTiers? tiers = null)
     {
         var enclosing = active;
-        active = new CloneDemand(model);
+        active = new CloneDemand(model, runsClone ?? CheckedClone, tiers ?? LocalTiers.Current);
         return new Scope(() => active = enclosing);
+    }
+
+    public static OwnedCopy? PrivateCopy(Expression source)
+    {
+        return active?.privateCopies.GetValueOrDefault(source);
+    }
+
+    public static bool IsSkipped(CloneExpression clone)
+    {
+        return (active is { } demand ? demand.runsClone(clone) : CheckedClone(clone)) == false;
+    }
+
+    private static bool? CheckedClone(CloneExpression clone)
+    {
+        return FlowGraphs.Shared.Check()?.RunsClone(clone);
     }
 
     public static CloneDerivation? Clones => active?.clones;
@@ -187,6 +350,11 @@ internal sealed class CloneDemand
     public static bool Overrides(ConcreteType type)
     {
         return Definition(type.BaseType) is ConcreteType { DerivedClone: not null } baseType && Emits(baseType);
+    }
+
+    public static IReadOnlyList<ConcreteType> SubclassesOf(ConcreteType type)
+    {
+        return active?.subclasses.GetValueOrDefault(type) ?? [];
     }
 
     public static bool IsOverridden(ConcreteType type)
@@ -294,7 +462,7 @@ internal sealed class CloneDemand
 
     public static IEnumerable<InstanceStorage> SlotsNeedingCopy(ConcreteType type, CloneDerivation clones)
     {
-        return InstanceStorage.Of(type).Where(slot => clones.Judge(slot.Type).Kind != CloneKind.Unchangeable);
+        return InstanceStorage.Of(type).Where(slot => clones.Judge(slot.Type).Kind != CloneKind.Unchangeable || StoredLocations.SharedByCopy(slot.Type));
     }
 
     private static bool Mentions(IMistType type)

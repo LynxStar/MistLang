@@ -20,14 +20,14 @@ public class Sensor
 
 public class Program
 {
-    public static void ReadSensor(ref readonly Snippet.Sensor s)
+    public static void ReadSensor(ref readonly Sensor s)
     {
         System.Console.WriteLine($"reading={s.Describe()}");
     }
 
     public static void Main()
     {
-        Snippet.Sensor s = new Snippet.Sensor(42);
+        Sensor s = new Sensor(42);
         ReadSensor(in s);
         s.Reading = 100;
         System.Console.WriteLine($"after={s.Describe()}");

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
@@ -9,6 +10,8 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed class ResultErrorFlow : IFlowLattice<ImmutableHashSet<LocalVariable>>
 {
+    private static readonly ConditionalWeakTable<ReplaceExpression, LocalVariable> Yields = [];
+
     public static void Judge(object root, AnalysisContext context)
     {
         Judge(context.GraphOf(root), context, ImmutableHashSet<LocalVariable>.Empty);
@@ -23,7 +26,7 @@ internal sealed class ResultErrorFlow : IFlowLattice<ImmutableHashSet<LocalVaria
                 context.Report(ProgramAnalysisDiagnostics.ResultErrorIsNotIdentity, identity.Node, [identity]);
             }
 
-            if(graph.Nested.TryGetValue(step.Node, out var nested))
+            if(step.Kind == FlowStepKind.Evaluate && graph.Nested.TryGetValue(step.Node, out var nested))
             {
                 Judge(nested, context, state);
             }
@@ -48,8 +51,26 @@ internal sealed class ResultErrorFlow : IFlowLattice<ImmutableHashSet<LocalVaria
             { Kind: FlowStepKind.Declare, Node: LocalDeclarationStatement { Local: var local, Initializer: { } value } } => Set(state, local, IsError(value, state)),
             { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { Target: LocalReferenceExpression { Local: var local }, Value: var value } } => Set(state, local, IsError(value, state)),
             { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression { Target: LocalReferenceExpression { Local: var local } } } => state.Remove(local),
+            { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression } => Exchanged(state, step.Node),
             _ => state,
         };
+    }
+
+    private static ImmutableHashSet<LocalVariable> Exchanged(ImmutableHashSet<LocalVariable> state, object exchange)
+    {
+        var yielded = exchange is ReplaceExpression replace ? Set(state, Yielded(replace), IsError(replace.Slot, state)) : state;
+        return Exchanges.Stores(exchange)
+            .Where(store => store.Target is LocalReferenceExpression)
+            .Aggregate(yielded, (exchanged, store) => Set(exchanged, ((LocalReferenceExpression)store.Target).Local, IsError(store.Value, state)));
+    }
+
+    /// <summary>
+    /// A replace yields its slot's old value, which the replace's own store has already overwritten by the time
+    /// anything reads the result, so the result is tracked as a stand-in local of its own.
+    /// </summary>
+    private static LocalVariable Yielded(ReplaceExpression replace)
+    {
+        return Yields.GetValue(replace, replaced => new LocalVariable("<replaced>", replaced.Type));
     }
 
     private static ImmutableHashSet<LocalVariable> Set(ImmutableHashSet<LocalVariable> state, LocalVariable local, bool error)
@@ -62,6 +83,7 @@ internal sealed class ResultErrorFlow : IFlowLattice<ImmutableHashSet<LocalVaria
         return expression switch
         {
             LocalReferenceExpression reference => state.Contains(reference.Local),
+            ReplaceExpression replace => state.Contains(Yielded(replace)),
             ResultIdentityExpression identity => IsError(identity.Operand, state),
             ImplicitConversionExpression conversion => IsError(conversion.Operand, state),
             CastExpression cast => IsError(cast.Operand, state),

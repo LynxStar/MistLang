@@ -1,0 +1,379 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Lowering;
+
+/// <summary>
+/// Where a value-routed slot's value reaches in the C# being written. A bare read names the hidden field or
+/// the hidden parameter of the member it sits in, which every member of the declaring type, of the method
+/// or block declaring the slot, every type nested in that type, which carries the slot as its own, and every
+/// local function and lambda inside them has. Four positions have neither, and each enters a reach around
+/// what it writes so that <see cref="DependentCarrierNames.ValueRead"/> finds the innermost: a C# operator or
+/// conversion takes no hidden parameter, so it reads the owner's slot from the first operand whose type carries
+/// it (one that no operand carries is emitted as a method instead, see <see cref="OperatorMethods"/>); an
+/// attribute argument is a constant; an abstract's default body
+/// restated in an implementing type reads the abstract's slot as that type's closing supplies it; a
+/// declaration copied per instantiation (see <see cref="UnionSpecialization"/>) with a closing standing in
+/// a type argument, <c>Holder&lt;Ring&lt;N&gt;&gt;</c> or Ring's own <c>Same&lt;Ring&lt;N&gt;&gt;</c>, is one
+/// C# copy for every value of that closing's slot, which belongs to whatever named the instance and not to
+/// the copy's receiver or hidden parameter. When the argument and the body name the same slot, the
+/// substitution marks the argument's occurrence so the body can still read its own value. A read no reach supplies
+/// is refused by name rather than written as a member C# cannot find.
+/// </summary>
+internal sealed class SlotReach : IDisposable
+{
+    [ThreadStatic]
+    private static SlotReach? current;
+
+    private readonly SlotReach? enclosing;
+    private readonly Dictionary<TypeParameter, string?> sources;
+    private readonly IReadOnlyList<ConstructorFactoryWitness> factories;
+    private readonly bool every;
+    private readonly string site;
+
+    private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site, IReadOnlyList<ConstructorFactoryWitness>? factories = null)
+    {
+        enclosing = current;
+        this.sources = sources;
+        this.factories = factories ?? [];
+        this.every = every;
+        this.site = site;
+        current = this;
+    }
+
+    public void Dispose()
+    {
+        current = enclosing;
+    }
+
+    public static string Read(TypeParameter slot)
+    {
+        return Read(slot, SlotRoutes.Hidden(slot));
+    }
+
+    public static string Read(TypeParameter slot, string fallback)
+    {
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            if(!reach.sources.TryGetValue(slot, out var source) && !reach.every)
+            {
+                continue;
+            }
+
+            if(source is not null)
+            {
+                return source;
+            }
+
+            EmissionDiagnostics.Refuse(
+                BackendDiagnostics.ValueRoutedSlotOutOfReach, new NameValue(slot.Name), new NameValue(Owner(slot)), new EnumValue(reach.site));
+            return "default";
+        }
+
+        return fallback;
+    }
+
+    public static IReadOnlyList<TypeParameter> StructClosureSlots(MemberType? declaring, object body, StructType? owner = null)
+    {
+        if(declaring is not StructType source)
+        {
+            return [];
+        }
+
+        owner ??= source;
+        var routed = SlotRoutes.ValueRouted(source);
+        var carried = SlotRoutes.Carried(owner);
+        if(routed.Count == 0 && carried.Count == 0)
+        {
+            return [];
+        }
+
+        var nested = StructClosureNodes(body).ToList();
+        var referenced = nested.Select(node => node switch
+            {
+                TypeReferenceExpression reference => reference.ReferencedType,
+                MemberAccessExpression { Receiver: ThisExpression } access when InstanceSlotReads.Through(access) is var (_, slot) => slot,
+                TypeTestPattern test => test.NarrowedType,
+                PropertyPattern pattern => pattern.NarrowedType,
+                Expression expression => expression.Type,
+                _ => null,
+            })
+            .OfType<IMistType>()
+            .SelectMany(TypeParameterReach.Collect)
+            .ToHashSet(ReferenceEqualityComparer.Instance);
+        var captures = routed.Where(referenced.Contains);
+        if(carried.Count > 0 && nested.Any(node => StaticHolders.ImplicitCallHolder(node, owner) is not null))
+        {
+            captures = captures.Union<TypeParameter>(carried, ReferenceEqualityComparer.Instance);
+        }
+
+        return [.. captures];
+    }
+
+    internal static IEnumerable<object> StructClosureNodes(object body)
+    {
+        return BodyWalker.DescendantsAndSelf(body, false,
+                static (node, nested) => nested || node is LocalFunctionStatement or LambdaExpression or AsyncBlockExpression or AsyncExpression { IsLift: true })
+            .Where(entry => entry.State)
+            .Select(entry => entry.Node);
+    }
+
+    public static IDisposable? OfStructClosures(IReadOnlyList<TypeParameter> slots, CSharpWriter writer)
+    {
+        if(slots.Count == 0)
+        {
+            return null;
+        }
+
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+        var names = new HashSet<string>(StringComparer.Ordinal);
+
+        // A slot's value is fixed for the life of the struct, so C# closures can capture it independently of the receiver.
+        foreach(var slot in slots)
+        {
+            var hidden = SlotRoutes.Hidden(slot);
+            var local = $"{hidden}ǀcaptured";
+            for(var suffix = 2; !names.Add(local); suffix++)
+            {
+                local = $"{hidden}ǀcaptured{suffix}";
+            }
+
+            var value = Read(slot, $"{ReceiverSpelling.This}.{hidden}");
+            writer.WriteLine($"var {local} = {value};");
+            sources.Add(slot, local);
+        }
+
+        return new SlotReach(sources, every: false, "a struct member's closure");
+    }
+
+    public static IDisposable? OfOperator(Method op)
+    {
+        var routed = SlotRoutes.Carried(op.DeclaringType);
+
+        if(routed.Count == 0)
+        {
+            return null;
+        }
+
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+
+        foreach(var slot in routed)
+        {
+            sources[slot] = BodyEmitter.OperandRead(op, slot);
+        }
+
+        var site = op switch
+        {
+            CastOperator cast => $"the conversion from '{TypeDisplay.Mist(cast.SourceParameter.Type)}', whose operand does not carry it",
+            Operator user => $"'operator {user.Symbol}', whose operands do not carry it",
+            _ => $"'{op.Name}', whose operands do not carry it",
+        };
+
+        return new SlotReach(sources, every: false, site);
+    }
+
+    public static IDisposable OfAttributeArgument()
+    {
+        return new SlotReach(new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance), every: true, "an attribute argument, which is a constant");
+    }
+
+    public static IDisposable? OfInherited(IReadOnlyList<InheritedSlot> inherited)
+    {
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+
+        foreach(var slot in inherited.Where(slot => slot.Name != SlotRoutes.Hidden(slot.Slot)))
+        {
+            sources[slot.Slot] = slot.Name;
+        }
+
+        return sources.Count == 0 ? null : new SlotReach(sources, every: false, "the struct absorbing it");
+    }
+
+    public static IDisposable? OfInheritedStatics(IReadOnlyList<InheritedSlot> inherited)
+    {
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+
+        foreach(var slot in inherited)
+        {
+            _ = sources.TryAdd(slot.Slot, slot.Value);
+        }
+
+        return sources.Count == 0 ? null : new SlotReach(sources, every: false, "the static storage of the struct absorbing it");
+    }
+
+    public static IDisposable? OfAbsorbedStatic(Method method, MemberType absorbing)
+    {
+        if(absorbing is not StructType || method is not { Modifiers.IsStatic: true, DeclaringType: MemberType declaring } || ReferenceEquals(declaring, absorbing))
+        {
+            return null;
+        }
+
+        var carried = SlotRoutes.Carried(declaring);
+
+        if(carried.Count == 0)
+        {
+            return null;
+        }
+
+        var closing = SlotRoutes.ClosingFrom(absorbing, declaring);
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+
+        foreach(var slot in carried)
+        {
+            sources[slot] = SlotRoutes.Hidden(slot);
+        }
+
+        foreach(var slot in carried)
+        {
+            if(SlotRoutes.Argument(closing, slot) is TypeParameter passed && !sources.ContainsKey(passed))
+            {
+                sources[passed] = SlotRoutes.Hidden(slot);
+            }
+        }
+
+        foreach(var own in SlotRoutes.Carried(absorbing))
+        {
+            _ = sources.TryAdd(own, null);
+        }
+
+        return new SlotReach(
+            sources, every: false,
+            $"the static '{MistType.StripArity(method.Name)}' absorbed from '{MistType.StripArity(declaring.Name)}', whose hidden parameters carry only the slots '{MistType.StripArity(declaring.Name)}' is closed with");
+    }
+
+    public static IDisposable OfAbsorbingHolder(StructType holder)
+    {
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+
+        foreach(var slot in SlotRoutes.Carried(holder))
+        {
+            sources[slot] = StaticHolders.AbsorbingParameter(slot);
+        }
+
+        return new SlotReach(sources, every: false, "the static method of the absorbing struct", StaticHolders.AbsorbingFactories(holder));
+    }
+
+    public static string? AbsorbingFactory(ConstructorFactoryWitness witness)
+    {
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            if(reach.factories.Any(factory => ReferenceEquals(factory.Parameter, witness.Parameter) && factory.Index == witness.Index))
+            {
+                return StaticHolders.AbsorbingFactory(witness);
+            }
+        }
+
+        return null;
+    }
+
+    public static IDisposable? OfRestated(Method method, IReadOnlyList<ConstructedType> path, DiagnosticBag diagnostics)
+    {
+        var routed = SlotRoutes.Carried(method.DeclaringType);
+
+        if(routed.Count == 0)
+        {
+            return null;
+        }
+
+        var closing = TypeSubstitution.ForPath(receiver: null, path, interner: null);
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+
+        foreach(var slot in routed)
+        {
+            sources[slot] = slot.IsDependent
+                ? BodyEmitter.SlotValue(closing.Apply(slot, interner: null), diagnostics) ?? EmissionDiagnostics.Fallback("slot value", $"{Owner(slot)}.{slot.Name}", "default")
+                : BodyEmitter.Witness(closing.Apply(slot, interner: null), diagnostics);
+        }
+
+        return new SlotReach(sources, every: false, $"the restated default '{method.Name}'");
+    }
+
+    public static (TypeSubstitution Substitution, IDisposable? Reach) OfSpecialized(ConstructedType instance)
+    {
+        var own = (instance.Definition as IHasTypeParameters)?.TypeParametersList ?? [];
+
+        return OfSpecialized(
+            instance.TypeArguments, own, SlotRoutes.ValueRouted(instance), TypeSubstitution.ForReceiver(instance),
+            $"the copy of '{MistType.StripArity(instance.Definition.Name)}' emitted for '{TypeDisplay.Mist(instance)}', which is one C# type for every value of it standing in its type arguments");
+    }
+
+    public static (TypeSubstitution Substitution, IDisposable? Reach) OfSpecialized(Method method, IReadOnlyList<IMistType> arguments)
+    {
+        var name = MistType.StripArity(method.Name);
+
+        return OfSpecialized(
+            arguments, method.TypeParametersList,
+            [.. SlotRoutes.ValueRouted(method.DeclaringType), .. SlotRoutes.ValueRouted(method.TypeParametersList)],
+            TypeSubstitution.ForMethod(method, arguments),
+            $"the copy of '{name}' emitted for '{name}<{string.Join(", ", arguments.Select(TypeDisplay.Mist))}>', which is one C# method for every value of it standing in its type arguments");
+    }
+
+    private static (TypeSubstitution, IDisposable?) OfSpecialized(
+        IReadOnlyList<IMistType> arguments, IReadOnlyList<TypeParameter> own, IReadOnlyList<TypeParameter> bodySlots,
+        TypeSubstitution substitution, string site)
+    {
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+        var renamed = TypeSubstitution.Empty;
+
+        for(var ordinal = 0; ordinal < arguments.Count && ordinal < own.Count; ordinal++)
+        {
+            var argument = arguments[ordinal];
+            if(ReferenceEquals(argument, own[ordinal]))
+            {
+                continue;
+            }
+
+            foreach(var slot in TypeParameterReach.Collect(argument).Where(SlotRoutes.IsValueRouted))
+            {
+                if(!bodySlots.Contains(slot))
+                {
+                    sources[slot] = null;
+                    continue;
+                }
+
+                if(!renamed.Bindings.ContainsKey(slot))
+                {
+                    var fromArgument = new SpecializedSlot(slot);
+                    sources[fromArgument] = null;
+                    renamed = renamed.With(slot, fromArgument);
+                }
+            }
+
+            var marked = renamed.Apply(argument, interner: null);
+            if(!ReferenceEquals(marked, argument))
+            {
+                substitution = substitution.With(own[ordinal], marked);
+            }
+        }
+
+        return (substitution, sources.Count == 0 ? null : new SlotReach(sources, every: false, site));
+    }
+
+    internal static string Owner(TypeParameter slot)
+    {
+        return slot switch
+        {
+            { DeclaringMethod: { } method } => MistType.StripArity(method.Name),
+            { DeclaringType: { } type } => MistType.StripArity(type.Name),
+            { Scope: ExtensionScope { Block: { } block } } => Owner(block),
+            _ => slot.Name,
+        };
+    }
+
+    internal static string Owner(ExtensionBlock block)
+    {
+        return block.ResolvedReceiverType is { } receiver
+            ? $"extension({TypeDisplay.Mist(receiver)} {block.ReceiverParameterName})"
+            : $"extension({block.ReceiverParameterName})";
+    }
+}

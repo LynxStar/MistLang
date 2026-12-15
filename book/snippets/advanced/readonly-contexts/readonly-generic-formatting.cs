@@ -3,7 +3,7 @@ using System;
 
 namespace Snippet;
 
-public class Celsius : System.IFormattable
+public class Celsius : IFormattable
 {
     public double Degrees;
 
@@ -13,9 +13,9 @@ public class Celsius : System.IFormattable
         this.Degrees = degrees;
     }
 
-    public string ToString(string? format, System.IFormatProvider? provider)
+    public string ToString(string? format, IFormatProvider? provider)
     {
-        return System.FormattableString.Invariant($"{this.Degrees} C");
+        return FormattableString.Invariant($"{this.Degrees} C");
     }
 }
 
@@ -28,8 +28,8 @@ public class Program
 
     public static void Main(string[] args)
     {
-        System.Console.WriteLine(Label<Snippet.Celsius>(new Snippet.Celsius(21.5)));
-        System.Console.WriteLine(Label<int>(7));
+        Console.WriteLine(Label<Celsius>(new Celsius(21.5)));
+        Console.WriteLine(Label<int>(7));
     }
 
     public Program()

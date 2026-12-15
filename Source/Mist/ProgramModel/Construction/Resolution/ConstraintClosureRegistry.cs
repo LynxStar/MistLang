@@ -27,10 +27,18 @@ namespace Mist.ProgramModel.Construction.Resolution;
 internal sealed class ConstraintClosureRegistry
 {
     private readonly Dictionary<(IMistType, string), ConstraintClosure> closures = [];
+    private readonly List<TypeClosing> typeClosings = [];
+    private readonly List<MemberClosing> memberClosings = [];
     private readonly List<TypeArgumentClosing> closings = [];
     private readonly List<TypeArgumentClosing> openClosings = [];
+    private readonly Dictionary<SyntaxNode, (ClosingSite Site, MistType Subject)> sites = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Scope, (SyntaxNode? Target, List<SubstitutionTypeApplication> Applications)> substitutionTargets = [];
 
     public IEnumerable<ConstraintClosure> Closures => closures.Values;
+
+    public IReadOnlyList<TypeClosing> TypeClosings => typeClosings;
+
+    public IReadOnlyList<MemberClosing> MemberClosings => memberClosings;
 
     /// <summary>
     /// Every type argument written or inferred in source against the parameter it closes, whatever
@@ -48,14 +56,45 @@ internal sealed class ConstraintClosureRegistry
     public IEnumerable<TypeArgumentClosing> StampableOpenClosings => openClosings.Where(closing =>
         closing.Parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable));
 
-    public void RecordType(
-        IMistType definition, IReadOnlyList<IMistType> typeArguments, SyntaxNode node, ConstructedType? enclosing = null, Scope? boundIn = null)
+    /// <summary>
+    /// Marks the node a declaration's implements list, a conformance or a constraint bound is written at,
+    /// before it is resolved, so the closing of the named type carries the site and subject. Its
+    /// qualifiers can share the same diagnostic node but are ordinary uses, as are its nested arguments.
+    /// </summary>
+    public void MarkSite(SyntaxNode node, ClosingSite site, MistType subject)
     {
+        sites[node] = (site, subject);
+    }
+
+    public void RecordType(
+        IMistType definition, IReadOnlyList<IMistType> typeArguments, SyntaxNode node, ConstructedType? enclosing = null, Scope? boundIn = null,
+        bool isQualifier = false)
+    {
+        var location = SiteAt(node, isQualifier);
+
+        if(boundIn is not null && substitutionTargets.TryGetValue(boundIn, out var capture))
+        {
+            capture.Applications.Add(new SubstitutionTypeApplication(
+                new ConstructedType(definition, typeArguments, enclosing), !isQualifier && ReferenceEquals(node, capture.Target)));
+        }
+
+        if(definition is MemberType or TypeAlias or Newtype or EnumType
+            && (enclosing is not null || typeArguments.Any(argument => argument is not ErrorType)))
+        {
+            typeClosings.Add(new TypeClosing(definition, typeArguments, enclosing, node, boundIn, location.Site, location.Subject));
+        }
+
         if(definition is TypeAlias alias)
         {
             var aliasClosing = TypeSubstitution.ForReceiver(enclosing)
                 .Extend(TypeSubstitution.ForParameters(alias.TypeParametersList, typeArguments));
-            Record(alias.TypeParametersList, typeArguments, aliasClosing, node, boundIn);
+            Record(alias.TypeParametersList, typeArguments, aliasClosing, node, boundIn, location);
+            return;
+        }
+
+        if(definition is Newtype newtype)
+        {
+            Record(newtype.TypeParametersList, typeArguments, TypeSubstitution.ForParameters(newtype.TypeParametersList, typeArguments), node, boundIn, location);
             return;
         }
 
@@ -67,49 +106,133 @@ internal sealed class ConstraintClosureRegistry
         var closing = TypeSubstitution.ForReceiver(enclosing)
             .Extend(TypeSubstitution.ForParameters(member.TypeParametersList, typeArguments));
 
-        Record(member.TypeParametersList, typeArguments, closing, node, boundIn);
+        Record(member.TypeParametersList, typeArguments, closing, node, boundIn, location);
     }
 
-    public void RecordStampableType(
-        IMistType definition, IReadOnlyList<IMistType> typeArguments, SyntaxNode node, ConstructedType? enclosing = null, Scope? boundIn = null)
+    public IMistType BindSubstitutionTarget(DeclaredType definition, Scope scope, SyntaxNode? target, Func<IMistType> bind)
     {
-        if(definition is MemberType member)
+        // Resolving a transparent alias can erase applications that still need checking when the declaration is closed.
+        var applications = new List<SubstitutionTypeApplication>();
+        substitutionTargets.Add(scope, (target, applications));
+
+        try
         {
-            var closing = TypeSubstitution.ForReceiver(enclosing)
-                .Extend(TypeSubstitution.ForParameters(member.TypeParametersList, typeArguments));
-            Record(member.TypeParametersList, typeArguments, closing, node, boundIn, stampableOnly: true);
+            var type = bind();
+            definition.SubstitutionApplications = applications;
+            return type;
+        }
+        finally
+        {
+            _ = substitutionTargets.Remove(scope);
+        }
+    }
+
+    public void RecordSubstitutionTargetComposite(IMistType type, Scope scope)
+    {
+        if(substitutionTargets.TryGetValue(scope, out var capture))
+        {
+            capture.Applications.Add(new SubstitutionTypeApplication(type, IsTarget: false));
         }
     }
 
     public void RecordMethod(
-        Method method, IReadOnlyList<IMistType> typeArguments, TypeSubstitution closing, SyntaxNode node, Scope? boundIn = null)
+        Method method, IReadOnlyList<IMistType> typeArguments, TypeSubstitution closing, SyntaxNode node, Scope? boundIn = null,
+        ConstructedType? adaptedStorage = null)
     {
-        Record(method.TypeParametersList, typeArguments, method.BlockClosing.Extend(closing), node, boundIn);
+        if(adaptedStorage is not null)
+        {
+            typeClosings.Add(new TypeClosing(adaptedStorage.Definition, adaptedStorage.TypeArguments, adaptedStorage.Enclosing, node, boundIn));
+        }
+
+        var substitution = method.BlockClosing.Extend(closing);
+        RecordCallable(method, substitution, node, boundIn, adaptedStorage is not null);
+        Record(method.TypeParametersList, typeArguments, substitution, node, boundIn, SiteAt(node));
+    }
+
+    public void RecordCallable(Method method, TypeSubstitution substitution, SyntaxNode node, Scope? boundIn, bool hasAdaptedStorage = false)
+    {
+        RecordMember(method.Scope, substitution, node, boundIn, hasAdaptedStorage);
+    }
+
+    public void RecordStorageMember(LookupResult member, TypeSubstitution substitution, SyntaxNode node, Scope boundIn)
+    {
+        switch(member)
+        {
+            case FieldResult field:
+                RecordMember(field.Field.Scope, substitution, node, boundIn);
+                break;
+
+            case PropertyResult property:
+                RecordMember(property.Property.Scope, substitution, node, boundIn);
+                break;
+
+            case ExtensionPropertyResult property:
+                RecordMember(property.Property.Scope, property.BlockClosing ?? substitution, node, boundIn);
+                break;
+        }
+    }
+
+    public void RecordMember(
+        Scope? target, TypeSubstitution substitution, SyntaxNode node, Scope? boundIn, bool hasAdaptedStorage = false)
+    {
+        if(target is null)
+        {
+            return;
+        }
+
+        // An unqualified call or a local function can forward outer parameters without a receiver expression.
+        var lexical = TypeSubstitution.Empty;
+        for(var scope = target.Parent; scope is not null; scope = scope.Parent)
+        {
+            var parameters = scope switch
+            {
+                TypeScope { Type: IHasTypeParameters type } => type.TypeParametersList,
+                ExtensionScope { Block: { } block } => block.TypeParametersList,
+                MemberScope member => member.TypeParameters,
+                _ => Array.Empty<TypeParameter>(),
+            };
+
+            if(parameters.Count > 0 && Contains(scope, boundIn))
+            {
+                lexical = lexical.Extend(TypeSubstitution.ForParameters(parameters, parameters));
+            }
+        }
+
+        var closing = lexical.Extend(substitution);
+        if(closing.Bindings.Values.Any(argument => argument is not ErrorType))
+        {
+            memberClosings.Add(new MemberClosing(target, closing, node, boundIn, hasAdaptedStorage));
+        }
+    }
+
+    private static bool Contains(Scope scope, Scope? inner)
+    {
+        for(var current = inner; current is not null; current = current.Parent)
+        {
+            if(ReferenceEquals(current, scope))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private (ClosingSite Site, MistType? Subject) SiteAt(SyntaxNode node, bool isQualifier = false)
+    {
+        return !isQualifier && sites.TryGetValue(node, out var marked) ? marked : (ClosingSite.Written, null);
     }
 
     private void Record(
         IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> typeArguments, TypeSubstitution closing, SyntaxNode node, Scope? boundIn,
-        bool stampableOnly = false)
+        (ClosingSite Site, MistType? Subject) location)
     {
+        var (site, subject) = location;
+
         for(var i = 0; i < parameters.Count && i < typeArguments.Count; i++)
         {
-            // A dependent slot is recorded at every site, because what fills it is a value its domain
-            // judges wherever the closing is written -- an alias or a type named for a static included.
-            if(stampableOnly
-                && parameters[i] is not { IsDependent: true, IsPack: false }
-                && !parameters[i].ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable))
-            {
-                continue;
-            }
-
-            if(typeArguments[i] is not TypeParameter)
-            {
-                closings.Add(new TypeArgumentClosing(parameters[i], typeArguments[i], node, closing, boundIn));
-            }
-            else
-            {
-                openClosings.Add(new TypeArgumentClosing(parameters[i], typeArguments[i], node, closing, boundIn));
-            }
+            var recorded = new TypeArgumentClosing(parameters[i], typeArguments[i], node, closing, boundIn, site, subject);
+            (typeArguments[i] is TypeParameter ? openClosings : closings).Add(recorded);
 
             foreach(var signature in Parameterized(parameters[i]))
             {
@@ -152,6 +275,26 @@ internal sealed class ConstraintClosureRegistry
     }
 }
 
+internal sealed record TypeClosing(
+    IMistType Definition, IReadOnlyList<IMistType> Arguments, ConstructedType? Enclosing, SyntaxNode Node, Scope? BoundIn,
+    ClosingSite Site = ClosingSite.Written, MistType? Subject = null)
+{
+    public IMistType? Resolve(TypeInterner? interner)
+    {
+        return Definition switch
+        {
+            TypeAlias { AliasedType: { } aliased } alias => TypeSubstitution.ForReceiver(Enclosing)
+                .Extend(TypeSubstitution.ForParameters(alias.TypeParametersList, Arguments)).Apply(aliased, interner),
+            MemberType or Newtype or EnumType => interner?.GetOrCreateConstructedType(Definition, Arguments, Enclosing)
+                ?? new ConstructedType(Definition, Arguments, Enclosing),
+            _ => null,
+        };
+    }
+}
+
+internal sealed record MemberClosing(
+    Scope Target, TypeSubstitution Substitution, SyntaxNode Node, Scope? BoundIn = null, bool HasAdaptedStorage = false);
+
 internal sealed record ConstraintClosure(
     IMistType TypeArgument, IReadOnlyList<IMistType> Signature, IReadOnlyList<IMistType> Closed, SyntaxNode Node);
 
@@ -160,4 +303,14 @@ internal sealed record ConstraintClosure(
 /// parameter, the receiver's or an enclosing declaration's -- <c>where U : T</c>, <c>where T : IRank of T</c> --
 /// and is only judged once every parameter it names is replaced by what this site closed it with.
 /// </param>
-internal sealed record TypeArgumentClosing(TypeParameter Parameter, IMistType Argument, SyntaxNode Node, TypeSubstitution Closing, Scope? BoundIn = null);
+internal sealed record TypeArgumentClosing(
+    TypeParameter Parameter, IMistType Argument, SyntaxNode Node, TypeSubstitution Closing, Scope? BoundIn = null,
+    ClosingSite Site = ClosingSite.Written, MistType? Subject = null);
+
+internal enum ClosingSite
+{
+    Written,
+    ImplementsList,
+    Conformance,
+    ConstraintBound,
+}

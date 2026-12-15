@@ -1,0 +1,35 @@
+using Standard;
+
+namespace Snippet;
+
+public owned class Counter
+{
+    public int Value;
+    public Counter(int start) { this.Value = start; }
+}
+
+public class Program
+{
+    public static int Read() with Counter count
+    {
+        return count.Value;
+    }
+
+    public static void Bump() with Counter count
+    {
+        count.Value = count.Value + 1;
+    }
+
+    public static void Main()
+    {
+        owned var counter = new Counter(1);
+        with (counter)
+        {
+            Console.WriteLine(Read());
+            Bump();
+            Console.WriteLine(Read());
+        }
+
+        Console.WriteLine(counter.Value);
+    }
+}

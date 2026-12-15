@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramModel.Model.Types;
@@ -55,4 +56,8 @@ internal abstract class DeclaredType : MistType
     /// <see cref="TypeScope"/>.
     /// </summary>
     public TypeScope TypeScope => (TypeScope)Scope;
+
+    internal IReadOnlyList<SubstitutionTypeApplication> SubstitutionApplications { get; set; } = [];
 }
+
+internal sealed record SubstitutionTypeApplication(IMistType Type, bool IsTarget);

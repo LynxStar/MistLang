@@ -66,7 +66,7 @@ internal static class LocalFunctionReads
         return reads;
     }
 
-    private static IEnumerable<(LocalFunctionStatement Function, FlowGraph Body)> Functions(FlowGraph graph)
+    public static IEnumerable<(LocalFunctionStatement Function, FlowGraph Body)> Functions(FlowGraph graph)
     {
         foreach(var (node, nested) in graph.Nested)
         {

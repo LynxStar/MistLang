@@ -27,6 +27,16 @@ internal sealed class ListPattern(
 
     public CountedSlice? Slice { get; init; }
 
+    /// <summary>
+    /// The indexer each positional element is read through and the count read before any of them, whatever the
+    /// indexer's parameter takes. Both are null where the indexer is <c>intrinsic</c> or the scrutinee is an array:
+    /// the target supplies those reads, and there is no member to call. <see cref="Reads"/> repeats them for the
+    /// one indexer whose parameter meets a position a rule can judge.
+    /// </summary>
+    public Indexer? Indexer { get; init; }
+
+    public Property? Count { get; init; }
+
     public override LocalVariable? Binding => null;
 }
 

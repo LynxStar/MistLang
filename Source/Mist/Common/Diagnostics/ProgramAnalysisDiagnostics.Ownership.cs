@@ -62,6 +62,16 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("declared", SlotKind.Enum), new Slot("required", SlotKind.Enum)]);
 
+    public static readonly MistDiagnostic AccessorChangesThis = new(
+        DiagnosticNumber.Mint("MIST0571"),
+        Title: "Getter changes its receiver",
+        Template: "Cannot change '{target}' in a getter of '{member}': a getter holds '{receiver}' at readonly ref, and this change needs {required} access. Make the change in a method or a setter.",
+        Description: "Reading a property or an indexer must not change the value it is read from, so a getter of an owned type holds its receiver at readonly ref, as a 'with readonly ref' method does. This getter writes a field of its receiver, or lends one to code that may. Move the change into a method or a setter, which may hold the receiver at borrowed.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("target", SlotKind.Name), new Slot("member", SlotKind.Name), new Slot("receiver", SlotKind.Name), new Slot("required", SlotKind.Enum)]);
+
     public static readonly MistDiagnostic SharedExtract = new(
         DiagnosticNumber.Mint("MIST0233"),
         Title: "Extract through shared binding",
@@ -105,8 +115,8 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic OwnedFieldType = new(
         DiagnosticNumber.Mint("MIST0237"),
         Title: "Owned type field not ownable",
-        Template: "{kind} '{member}' of owned type '{type}' has type '{memberType}', {reason}. Every field of an owned type must be an owned type, implement 'IClonable<T>' (declared or derived from fields that all do), or be an unchangeable value type, so that the owned type owns its whole graph.",
-        Description: "An owned type must own its whole graph, so every field must be an owned type, an unchangeable value type, or implement 'IClonable<T>', and this field's type is none of these. Change the field's type, or give that type an 'IClonable<T>' implementation.",
+        Template: "{kind} '{member}' of owned type '{type}' has type '{memberType}', {reason}. Every field of an owned type must be an owned type, an unchangeable type, or a type parameter constrained 'owned', 'linear' or 'affine', so that the owned type owns its whole graph.",
+        Description: "An owned type must own its whole graph, so every field must be an owned type, an unchangeable type, or a type parameter constrained 'owned', 'linear' or 'affine', judged from the standing the field type's own declaration settled. A linear or affine type follows the same rule. Declare the field's type 'owned', or give the field a type that cannot change.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -135,8 +145,8 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic FieldDisciplineContainment = new(
         DiagnosticNumber.Mint("MIST0240"),
         Title: "Field discipline containment",
-        Template: "{discipline} type '{type}' cannot contain {fieldDiscipline} field '{field}': {reason}.",
-        Description: "A type of one discipline may contain fields only of disciplines it can enforce, and this field's discipline is stronger than its container's. Move the field to a type of a matching discipline, or change the container's discipline.",
+        Template: "Type '{type}' ({discipline}) cannot contain {fieldDiscipline} field '{field}': {reason}.",
+        Description: "A type may contain fields only of disciplines it can enforce, and this field's discipline is stronger than its container's, which may have none. Move the field to a type of a matching discipline, or change the container's discipline.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -472,6 +482,46 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("value", SlotKind.Name), new Slot("field", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic UnprovenOwnedValue = new(
+        DiagnosticNumber.Mint("MIST0566"),
+        Title: "Owned value from an unproven source",
+        Template: "Cannot narrow {value} of type '{from}' to the owned value type '{to}': a value of '{from}' may have other holders, so nothing proves the result owned.",
+        Description: "A value of an ordinary type, such as an interface, 'unknown' or an unconstrained type parameter, is a shared reference that any number of places may reach. A cast, an 'as' or a type pattern that narrows it to an owned value type would make one of those references look like the value's one owner. Keep owned values in owned places from their creation, and test or convert the owned value itself.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("value", SlotKind.Name), new Slot("from", SlotKind.Type), new Slot("to", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic TupleDisciplineGap = new(
+        DiagnosticNumber.Mint("MIST0567"),
+        Title: "Tuple holding a disciplined value",
+        Template: "Cannot hold a value whose discipline is {discipline} in {holder} of tuple type '{type}': a tuple carries no discipline of its own, so the value would be neither tracked nor dropped as its discipline requires.",
+        Description: "A linear, affine or relevant value must be tracked and dropped as its discipline says, and a tuple carries no discipline of its own, so a tuple holding such a value would lose it. Take the tuple apart where it is written, as in 'var (n, t) = (3, new Ticket(3));', or hold the value in a field of an owned, linear or affine class. Tuples do not yet carry their members' disciplines.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("holder", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("discipline", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic LeaseOfUnownedValue = new(
+        DiagnosticNumber.Mint("MIST0568"),
+        Title: "Lease of a value nothing owns",
+        Template: "Cannot give {tier} '{variable}' {value}: a lease refers to a value its owner keeps, and nothing owns this one, so it would never be dropped or given back.",
+        Description: "A borrowed or frozen binding refers to an owned value without owning it. A fresh value, such as a construction, a clone, 'default', a call returning owned or the old value a replace yields, and an element of a tuple that a deconstruction consumes, have no owner but the place they are put, so a lease cannot hold them. Declare the binding owned, or give the value an owned binding first and lend that.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("tier", SlotKind.Enum), new Slot("variable", SlotKind.Name), new Slot("value", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic NoTierFits = new(
+        DiagnosticNumber.Mint("MIST0569"),
+        Title: "No tier fits a local",
+        Template: "No ownership tier fits local '{variable}': {reason}.",
+        Description: "A local of an owned value type declared with no tier takes the first of owned, borrowed, frozen and readonly ref that its value can grant and its uses allow, and is never a shared reference. When none fits, the first use that readonly ref cannot serve is refused; when its value comes from a source that proves no owner, such as an untiered context binding or a construction whose constructor lets 'this' escape, the local is refused at its initializer. Declare the local with the tier it needs, give it a value that grants that tier, or use the place the value comes from directly.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("variable", SlotKind.Name), new Slot("reason", SlotKind.Name)]);
+
     public static readonly MistDiagnostic LentConstructionNotFresh = new(
         DiagnosticNumber.Mint("MIST0507"),
         Title: "Lent construction not fresh",
@@ -494,6 +544,16 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("action", SlotKind.Enum), new Slot("tier", SlotKind.Enum), new Slot("variable", SlotKind.Name), new Slot("destination", SlotKind.Name)],
         Related: [IncompatibleLend.Number, CapturedBinding.Number]);
 
+    public static readonly MistDiagnostic AssignmentValueUsed = new(
+        DiagnosticNumber.Mint("MIST0625"),
+        Title: "Restricted assignment result used",
+        Template: "Cannot use the result of this assignment of type '{type}': it is or contains an owned, linear or affine value.",
+        Description: "An assignment stores its value in the destination and gives no ownership to the surrounding expression. Use the assignment as a statement, then name the destination in a separate expression.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type)]);
+
     public static readonly MistDiagnostic OwnedPassedByRef = new(
         DiagnosticNumber.Mint("MIST0509"),
         Title: "Owned value passed by bare ref",
@@ -507,11 +567,31 @@ public static partial class ProgramAnalysisDiagnostics
 
     public static readonly MistDiagnostic StaticOwnedField = new(
         DiagnosticNumber.Mint("MIST0510"),
-        Title: "Static field marked owned",
-        Template: "Static field '{field}' of '{type}' cannot be marked 'owned': ownership semantics require an instance-level owner, and a static field belongs to no instance.",
-        Description: "An 'owned' field makes the instance that holds it its object's sole owner, and a static field is held by no instance, so there is no owner to give it. Remove 'owned', or make the field an instance field.",
+        Title: "Static field owned",
+        Template: "Static field '{field}' of '{type}' cannot be marked 'owned' or hold an owned value: a static field is reachable from everywhere, so its value would be shared.",
+        Description: "An owned value has exactly one owner, and a static field is reachable from every member of the program, so whatever it holds is shared. A static field can neither be marked 'owned' nor have a type whose values are owned. Make the field an instance field of an owned type, or give it a type that cannot change.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("field", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic OwnedValueInOrdinaryType = new(
+        DiagnosticNumber.Mint("MIST0531"),
+        Title: "Owned value in ordinary type",
+        Template: "Field '{field}' of '{type}' has owned value type '{fieldType}', but '{type}' is not an owned type, and an ordinary type holds no owned value. {remedy}",
+        Description: "An owned field reached through a parent that is not itself owned can be aliased through that parent, so only an owned type may hold an owned value. Where the holding type and its base classes are Mist classes or structs that are not relevant, declare them 'owned', 'linear' or 'affine'; otherwise give the field a type whose values are not owned.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("field", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("fieldType", SlotKind.Type), new Slot("remedy", SlotKind.Text)]);
+
+    public static readonly MistDiagnostic OwnedCompositeMember = new(
+        DiagnosticNumber.Mint("MIST0532"),
+        Title: "Owned composite member not ownable",
+        Template: "This {kind} has owned value member '{owned}', so it is owned, and its member '{member}' {reason}. Every other member of an owned union or tuple must be an owned type, an unchangeable type, or a type parameter constrained 'owned', 'linear' or 'affine'.",
+        Description: "A union or tuple with an owned value among its members is owned, so it must own everything it holds, as an owned type's fields must. Give the other member a type that is owned or cannot change, or keep the owned value apart from it.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("kind", SlotKind.Enum), new Slot("owned", SlotKind.Type), new Slot("member", SlotKind.Type), new Slot("reason", SlotKind.Name)]);
 }

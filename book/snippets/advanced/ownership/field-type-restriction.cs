@@ -29,9 +29,9 @@ public class Vault
 
 public class FieldTypeRestrictionDemo
 {
-    public static void Run()
+    public static void Main()
     {
-        Snippet.Vault vault = new Snippet.Vault("top-secret");
+        Vault vault = new Vault("top-secret");
         System.Console.WriteLine($"initial={vault.Describe()}");
         vault.RotateSecret("new-secret");
         System.Console.WriteLine($"rotated={vault.Describe()}");

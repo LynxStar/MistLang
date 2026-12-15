@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -52,6 +53,31 @@ public sealed class CountedSliceEmissionTests
     }
 
     [Fact]
+    public void ARangeReadPropagatesSuspensionFromThePropertyInSliceToItsCaller()
+    {
+        var body = HandBuiltModel.Block();
+        var f = new Fixture(Accessibility.Public, body);
+        var integer = f.Built.Type("Int32");
+        var read = new Method("Read", integer, [], default) { DeclaringType = f.Strip };
+        var callee = new MethodReferenceExpression(HandBuiltModel.Node(), read);
+        var getter = new PropertyAccessor { ExpressionBody = new InvocationExpression(callee.Node, callee, [], integer, read, []) };
+        var size = new Property("Size", integer, default) { DeclaringType = f.Strip, Getter = getter };
+        f.Strip.PropertiesList.Add(size);
+        body.Statements = [LifetimeFragments.Return(new PropertyReferenceExpression(HandBuiltModel.Node(), size))];
+        var caller = new Method("Use", integer, [], default) { DeclaringType = f.Strip, Body = HandBuiltModel.Block(LifetimeFragments.Return(f.Sliced())) };
+        f.Strip.MethodsList.Add(caller);
+        var unit = new CompilationUnit { SourcePath = "strip.mist" };
+        unit.Types.Add(f.Strip);
+        f.Built.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
+        f.Built.Model.TaskDrops.RecordDrop(read);
+
+        using var promotion = AsyncPromotion.Enter(f.Built.Model);
+
+        Assert.True(AsyncPromotion.IsPromoted(caller));
+        Assert.True(AsyncPromotion.RequiresSpecialAwait(f.Sliced()));
+    }
+
+    [Fact]
     public void AListPatternCannotWaitForAPromotedSlice()
     {
         var f = new Fixture(Accessibility.Public);
@@ -93,7 +119,7 @@ public sealed class CountedSliceEmissionTests
         private readonly CountedSlice read;
         private readonly LocalVariable s;
 
-        public Fixture(Accessibility sliceAccess)
+        public Fixture(Accessibility sliceAccess, Block? body = null)
         {
             var integer = Built.Type("Int32");
             Strip = HandBuiltModel.Class("Strip");
@@ -105,6 +131,7 @@ public sealed class CountedSliceEmissionTests
             Slice = new Method("Slice", integer, [new Parameter("start", integer), new Parameter("length", integer)], new MemberModifiers { Accessibility = sliceAccess })
             {
                 DeclaringType = Strip,
+                Body = body,
             };
             Strip.PropertiesList.Add(count);
             Strip.MethodsList.Add(Slice);

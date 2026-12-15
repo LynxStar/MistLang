@@ -27,7 +27,7 @@ public class Program
 {
     public static void Main()
     {
-        Snippets.FileHandle f = new Snippets.FileHandle(42);
+        FileHandle f = new FileHandle(42);
         try
         {
             System.Console.WriteLine(System.FormattableString.Invariant($"Using handle {f.GetFd()}"));

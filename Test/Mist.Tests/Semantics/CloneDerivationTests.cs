@@ -32,29 +32,31 @@ public sealed class CloneDerivationTests
         Assert.True(Clones().Derives(point));
     }
 
-    [Theory]
-    [InlineData("declared")]
-    [InlineData("conformance")]
-    [InlineData("derived")]
-    public void AnOwnedFieldIsMetByATypeThatImplementsIClonableHoweverItDoes(string how)
-    {
-        IMistType held = how switch
-        {
-            "declared" => WithDeclaredClone(Class("Config")),
-            "conformance" => Conforming(new ClassType("Shell", "System", new Scope(null), null, null)),
-            _ => Style(),
-        };
-        var page = Class("Page");
-        Hold(page, "Title", held, owned: true);
-
-        Assert.Equal(CloneKind.Derived, Judge(page).Kind);
-    }
-
     [Fact]
     public void EveryFieldOfAnOwnedTypeCountsAsOwned()
     {
         var page = Class("Page");
         page.Modifiers = DeclarationFragments.Public with { IsOwned = true };
+        Hold(page, "Title", Style());
+
+        Assert.Equal(CloneKind.Derived, Judge(page).Kind);
+    }
+
+    [Theory]
+    [InlineData("linear")]
+    [InlineData("affine")]
+    [InlineData("unmarked-subclass")]
+    public void EveryFieldOfALinearAffineOrInheritingOwnedTypeCountsAsOwned(string shape)
+    {
+        var page = shape == "unmarked-subclass"
+            ? Class("Page", Owned(Class("Sheet")))
+            : Class("Page");
+
+        if(shape != "unmarked-subclass")
+        {
+            page.Modifiers = DeclarationFragments.Public with { Discipline = shape == "linear" ? SubstructuralDiscipline.Linear : SubstructuralDiscipline.Affine };
+        }
+
         Hold(page, "Title", Style());
 
         Assert.Equal(CloneKind.Derived, Judge(page).Kind);
@@ -130,7 +132,7 @@ public sealed class CloneDerivationTests
 
         Assert.Equal(CloneKind.Refused, verdict.Kind);
         Assert.Equal(
-            "'Person' cannot be cloned: field 'Home' of 'Person' is not owned and holds 'Style', which can change; make that field 'owned' or give the type a 'Clone()' of its own",
+            "'Person' cannot be cloned: field 'Home' of 'Person' is not owned and holds 'Style', which can change; declare the field's type owned, and the type that holds it, or give the type a 'Clone()' of its own",
             CloneDerivation.Describe(person, verdict.Refusal!));
         Assert.False(Clones().Derives(person));
     }
@@ -142,8 +144,51 @@ public sealed class CloneDerivationTests
         Hold(page, "Buffer", stringBuilder, owned: true);
 
         Assert.Equal(
-            "field 'Buffer' of 'Page' is owned but holds 'StringBuilder', which cannot be cloned (it implements no 'IClonable<T>')",
-            Judge(page).Refusal?.Why);
+            "'Page' cannot be cloned: field 'Buffer' of 'Page' is owned but holds 'StringBuilder', which cannot be cloned (it implements no 'IClonable<T>')",
+            CloneDerivation.Describe(page, Judge(page).Refusal!));
+    }
+
+    [Theory]
+    [InlineData("array", false)]
+    [InlineData("dotnet-class", false)]
+    [InlineData("abstract", false)]
+    [InlineData("derived-from-dotnet", false)]
+    [InlineData("mist-class", true)]
+    public void AnUnownedSlotsRefusalOffersOwnershipOnlyWhereTheHeldTypeCanBeDeclaredOwned(string shape, bool remedied)
+    {
+        IMistType held = shape switch
+        {
+            "array" => model.Interner.GetOrCreateConstructedType(ArrayDefinition(), [int32, model.Interner.GetOrCreateUnknownValue(int32)]),
+            "dotnet-class" => stringBuilder,
+            "abstract" => new AbstractType("Shape", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()),
+            "derived-from-dotnet" => Class("Fault", new ClassType("Exception", "System", new Scope(null), null, null)),
+            _ => Style(),
+        };
+        var doc = Class("Doc");
+        Hold(doc, "Cells", held);
+
+        var refusal = Judge(doc).Refusal!;
+
+        Assert.Equal(remedied, refusal.Remedied);
+        Assert.Equal(remedied, CloneDerivation.Describe(doc, refusal).Contains("; declare the field's type owned", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ASlotHoldingAnUnconstrainedTypeParameterIsRefusedWithNoOwnershipRemedy()
+    {
+        var holder = Class("Holder");
+        Hold(holder, "Item", DeclarationFragments.Parameter(holder, holder.Scope, "T"));
+        var user = Class("User");
+        var u = DeclarationFragments.Parameter(user, user.Scope, "U");
+        var closed = model.Interner.GetOrCreateConstructedType(holder, [u]);
+
+        var refusal = Judge(closed).Refusal!;
+
+        Assert.False(refusal.Remedied);
+        Assert.EndsWith(
+            "field 'Item' of 'Holder' holds type parameter 'U', which is not constrained so that every argument can be copied",
+            CloneDerivation.Describe(closed, refusal),
+            StringComparison.Ordinal);
     }
 
     [Theory]
@@ -169,6 +214,47 @@ public sealed class CloneDerivationTests
             "field 'Value' of 'Box' is not owned and holds 'Style', which can change",
             Judge(model.Interner.GetOrCreateConstructedType(box, [Style()])).Refusal?.Why);
         Assert.True(Clones().Derives(box));
+    }
+
+    [Theory]
+    [InlineData(true, nameof(CloneKind.Unchangeable))]
+    [InlineData(false, nameof(CloneKind.Refused))]
+    public void ANewtypeOverAnIntrinsicIsJudgedByItsStorageAndADotNetStructByItsTypeArguments(bool newtype, string expected)
+    {
+        var id = new StructType("Id<>", "Probe", new Scope(null), null, newtype ? DeclarationFragments.At<BodyTypeTypeDeclarationNode>() : null)
+        {
+            Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsReadonly = true },
+            CloneSource = newtype ? int32 : null,
+        };
+        _ = DeclarationFragments.Parameter(id, id.Scope, "T");
+        Hold(id, "Value", int32);
+
+        Assert.Equal(expected, Judge(model.Interner.GetOrCreateConstructedType(id, [Style()])).Kind.ToString());
+    }
+
+    [Theory]
+    [InlineData(false, nameof(CloneKind.Unchangeable))]
+    [InlineData(true, nameof(CloneKind.Refused))]
+    public void ADotNetStructIsJudgedByTheFieldsItsAssemblyLists(bool holdsAChangeableObject, string expected)
+    {
+        var handle = new StructType("Handle", "System", new Scope(null), null, null)
+        {
+            Modifiers = DeclarationFragments.Public,
+            ImportedStorage = new StorageLayout(IsComplete: false, [new StorageField("value", holdsAChangeableObject ? stringBuilder : int32)]),
+        };
+
+        Assert.Equal(expected, Judge(handle).Kind.ToString());
+    }
+
+    [Theory]
+    [InlineData(false, nameof(CloneKind.Unchangeable))]
+    [InlineData(true, nameof(CloneKind.Refused))]
+    public void AConstructedNewtypeIsJudgedAsItsSourceClosedOverItsArguments(bool changeable, string expected)
+    {
+        var wrapped = new Newtype("Wrapped<>", "Probe", new Scope(null), null, DeclarationFragments.At<NewtypeDeclarationNode>());
+        wrapped.SourceType = DeclarationFragments.Parameter(wrapped, new Scope(null), "T");
+
+        Assert.Equal(expected, Judge(new ConstructedType(wrapped, [changeable ? stringBuilder : int32])).Kind.ToString());
     }
 
     [Theory]
@@ -206,7 +292,7 @@ public sealed class CloneDerivationTests
         Hold(cat, "Friend", animal);
 
         Assert.Equal(
-            "'Animal' cannot be cloned: its subclass 'Cat' cannot be copied, because field 'Friend' of 'Cat' is not owned and holds 'Animal', which can change; make that field 'owned' or give the type a 'Clone()' of its own",
+            "'Animal' cannot be cloned: its subclass 'Cat' cannot be copied, because field 'Friend' of 'Cat' is not owned and holds 'Animal', which can change; declare the field's type owned, and the type that holds it, or give the type a 'Clone()' of its own",
             CloneDerivation.Describe(animal, Judge(animal).Refusal!));
         Assert.Equal(CloneKind.Derived, Judge(dog).Kind);
     }
@@ -258,22 +344,21 @@ public sealed class CloneDerivationTests
     }
 
     [Theory]
-    [InlineData(SubstructuralDiscipline.None, true, false)]
-    [InlineData(SubstructuralDiscipline.Linear, false, false)]
-    [InlineData(SubstructuralDiscipline.Affine, true, false)]
-    [InlineData(SubstructuralDiscipline.Linear, false, true)]
-    public void DropAndSubstructuralModifiersNeitherCauseNorPreventDerivation(SubstructuralDiscipline discipline, bool drops, bool changeable)
+    [InlineData(SubstructuralDiscipline.None, true)]
+    [InlineData(SubstructuralDiscipline.Linear, false)]
+    [InlineData(SubstructuralDiscipline.Affine, true)]
+    public void DropAndSubstructuralModifiersDoNotPreventDerivation(SubstructuralDiscipline discipline, bool drops)
     {
         var socket = Class("Socket");
         socket.Modifiers = DeclarationFragments.Public with { Discipline = discipline };
-        Hold(socket, "Socket", changeable ? Style() : int32);
+        Hold(socket, "Socket", int32);
 
         if(drops)
         {
             socket.MethodsList.Add(new Method("Drop", nothing, [], DeclarationFragments.Public) { DeclaringType = socket });
         }
 
-        Assert.Equal(changeable ? CloneKind.Refused : CloneKind.Derived, Judge(socket).Kind);
+        Assert.Equal(CloneKind.Derived, Judge(socket).Kind);
     }
 
     [Fact]
@@ -301,6 +386,28 @@ public sealed class CloneDerivationTests
         Assert.True(Clones().Derives(margin));
     }
 
+    [Fact]
+    public void TheConformersOfAnAbstractTypeAreTheTypesThatReachItInTheOrderTheyAreDeclared()
+    {
+        var closable = new AbstractType("Closable", "Probe", new Scope(null), null, null);
+        var socketlike = new AbstractType("Socketlike", "Probe", new Scope(null), null, null);
+        socketlike.BaseAbstractTypes.Add(closable);
+        var plug = Class("Plug");
+        plug.BaseAbstractTypes.Add(socketlike);
+        var stream = Class("Stream");
+        stream.BaseAbstractTypes.Add(closable);
+        _ = Class("Loose");
+        var file = Class("File", stream);
+        var pipe = Class("Pipe");
+        pipe.ConformancesList.Add(new ConformanceDeclaration(pipe, closable, "Probe", [], [], HandBuiltModel.Node()));
+        var tube = Class("Tube", pipe);
+        var cell = Struct("Cell");
+        cell.BaseAbstractTypes.Add(closable);
+
+        Assert.Equal<ConcreteType>([plug, stream, file, pipe, tube, cell], Clones().ConformersOf(closable));
+        Assert.Equal<ConcreteType>([plug], Clones().ConformersOf(socketlike));
+    }
+
     private CloneVerdict Judge(IMistType type)
     {
         return Clones().Judge(type);
@@ -309,6 +416,12 @@ public sealed class CloneDerivationTests
     private CloneDerivation Clones()
     {
         return new CloneDerivation(declared);
+    }
+
+    private static ClassType Owned(ClassType type)
+    {
+        type.Modifiers = DeclarationFragments.Public with { IsOwned = true };
+        return type;
     }
 
     private ClassType Style()
@@ -335,6 +448,14 @@ public sealed class CloneDerivationTests
         return type;
     }
 
+    private static ClassType ArrayDefinition()
+    {
+        return new ClassType("Array<,>", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+        {
+            Modifiers = DeclarationFragments.Public with { IsIntrinsic = true },
+        };
+    }
+
     private StructType Struct(string name)
     {
         var type = new StructType(name, "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
@@ -347,18 +468,17 @@ public sealed class CloneDerivationTests
 
     private static ClassType WithDeclaredClone(ClassType type)
     {
-        type.MethodsList.Add(new Method("Clone", type, [], DeclarationFragments.Public with { IsOwned = true }) { DeclaringType = type });
-        return type;
-    }
-
-    private ClassType Conforming(ClassType type)
-    {
-        type.BaseAbstractTypes.Add(model.Interner.GetOrCreateConstructedType(clonable, [type]));
+        type.MethodsList.Add(new Method("Clone", type, [], DeclarationFragments.Public) { DeclaringType = type });
         return type;
     }
 
     private static void Hold(ConcreteType holder, string name, IMistType type, bool owned = false)
     {
+        if(owned)
+        {
+            holder.Modifiers = holder.Modifiers with { IsOwned = true };
+        }
+
         holder.FieldsList.Add(new Field(name, type, owned ? OwnershipKind.Owned : OwnershipKind.Unrestricted, default) { DeclaringType = holder });
     }
 }

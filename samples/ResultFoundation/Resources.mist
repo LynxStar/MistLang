@@ -17,19 +17,9 @@ public linear class Token
     }
 }
 
-public class Box
-{
-    public int Id;
-
-    public Box(int id)
-    {
-        Id = id;
-    }
-}
-
 public class Resources
 {
-    public static Result<Token, string> Make(int id)
+    public static owned Token | string Make(int id)
     {
         return new Token(id);
     }
@@ -42,104 +32,55 @@ public class Resources
         return value;
     }
 
-    public static Result<int, string> Consume(Result<Token, string> result)
+    public static Result<int, string> Consume(owned Token | string result)
     {
-        var token = result!;
-        Console.WriteLine($"payload={token.Id}");
-        return token.Id;
-    }
+        if (result is owned Token token)
+        {
+            Console.WriteLine($"payload={token.Id}");
+            return token.Id;
+        }
 
-    public static Result<Result<Token, string>, string> Nested(int id)
-    {
-        return Result<Result<Token, string>, string>.Success(Make(id));
-    }
+        if (result is string error)
+        {
+            return error;
+        }
 
-    public static Result<int, string> ConsumeNested()
-    {
-        var token = Nested(8)!!;
-        Console.WriteLine($"nested payload={token.Id}");
-        return token.Id;
-    }
-
-    public static owned Result<int, Token> OwnedError()
-    {
-        return new Token(9);
-    }
-
-    public static owned Result<int, Token> PropagateOwnedError()
-    {
-        return OwnedError()!;
+        return "unreachable";
     }
 
     public static void RunDemo()
     {
         Console.WriteLine(Program.Describe(Cleanup(false)));
         Console.WriteLine(Program.Describe(Cleanup(true)));
-        Console.WriteLine(Program.Describe(ConsumeNested()));
         {
-            var result = PropagateOwnedError();
-            if (result.Inspect() is (false, var error))
-            {
-                Console.WriteLine($"owned error={error.Id}");
-                error.Drop();
-            }
-        }
-        {
-            var result = Make(2);
+            owned var result = Make(2);
             Console.WriteLine(Program.Describe(Consume(result)));
         }
         {
-            var result = Make(3);
-            var inspected = result.Inspect();
-            if (inspected is (true, var token))
+            owned var result = Make(3);
+            if (result is Token token)
             {
                 Console.WriteLine($"inspected={token.Id}");
             }
-            else if (inspected is (false, var error))
+            else if (result is string error)
             {
                 Console.WriteLine(error);
             }
         }
         {
-            var inspected = Make(5).Inspect();
-            if (inspected is (true, var token))
+            if (Make(5) is owned Token token)
             {
                 Console.WriteLine($"fresh={token.Id}");
                 token.Drop();
             }
-            else if (inspected is (false, var error))
-            {
-                Console.WriteLine(error);
-            }
         }
         {
-            var token = new Token(6);
-            var projection = token.AsSuccess();
-            Result<Token, string> result = projection;
-            Console.WriteLine(Program.Describe(Consume(result)));
-        }
-        {
-            owned var box = new Box(7);
-            Result<Box, string> result = box.AsSuccess();
-            var snapshot = result.Inspect();
-            if (snapshot is (true, var payload))
-            {
-                owned var moved = payload;
-                Console.WriteLine($"owned={moved.Id}");
-            }
-            else if (snapshot is (false, var error))
-            {
-                Console.WriteLine(error);
-            }
-        }
-        {
-            var result = Make(4);
-            var snapshot = result.Inspect();
-            if (snapshot is (true, var token))
+            owned var result = Make(4);
+            if (result is owned Token token)
             {
                 Console.WriteLine($"snapshot={token.Id}");
             }
-            else if (snapshot is (false, var error))
+            else if (result is string error)
             {
                 Console.WriteLine(error);
             }

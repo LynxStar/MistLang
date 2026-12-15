@@ -1,0 +1,6 @@
+using Standard;
+
+public class UserService
+{
+    public string Greet(User user) { return $"Hello, {user.Name}!"; }
+}

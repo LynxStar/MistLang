@@ -2,7 +2,6 @@ using Standard;
 
 namespace Snippet;
 
-// Animal derives a Clone() only because every subclass could be copied too; the copy keeps the value's class.
 public class Animal
 {
     public int Legs;
@@ -25,10 +24,10 @@ public class Dog : Animal
 
 public class SubclassCloneDemo
 {
-    public static void Run()
+    public static void Main()
     {
         Animal pet = new Dog(4, "Rex");
-        owned Animal kept = pet;
+        var kept = pet.Clone();
 
         if (kept is Dog dog)
         {

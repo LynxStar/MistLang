@@ -31,7 +31,11 @@ internal sealed class NewExpression(
 
     public IReadOnlyList<IMistType> ContextTypes { get; init; } = ContextBinding.TypesOf(constructor);
 
+    public IReadOnlyList<bool> WrittenRef { get; init; } = [];
+
     public IReadOnlyList<ObjectInitializerAssignment> Initializer { get; } = initializer;
+
+    public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
 
     public override IMistType Type { get; } = type;
 }

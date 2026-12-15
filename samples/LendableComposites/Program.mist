@@ -1,0 +1,161 @@
+// LendableComposites -- an optional, union or tuple of an owned struct that is not readonly: a
+// borrowed name of one changes the lender's value, and with no keyword it is used as an ordinary type is.
+
+using Standard;
+
+namespace LendableComposites;
+
+public owned struct Gauge
+{
+    public int Rpm;
+
+    public Gauge(int rpm)
+    {
+        this.Rpm = rpm;
+    }
+
+    public int Bump()
+    {
+        this.Rpm += 10;
+        return this.Rpm;
+    }
+}
+
+public owned struct Meter
+{
+    public int Level;
+
+    public Meter(int level)
+    {
+        this.Level = level;
+    }
+}
+
+public class Box
+{
+    public int V;
+
+    public Box(int v)
+    {
+        this.V = v;
+    }
+}
+
+public class Holder
+{
+    public Gauge | Box Slot;
+
+    public Holder()
+    {
+        this.Slot = new Gauge(1);
+    }
+}
+
+public class Program
+{
+    private static void Spin(borrowed Gauge? o)
+    {
+        if (o is Gauge g)
+        {
+            g.Bump();
+        }
+    }
+
+    private static int Read(borrowed Gauge | Meter u)
+    {
+        if (u is Gauge g)
+        {
+            return g.Bump();
+        }
+        return 0;
+    }
+
+    private static void Nudge(borrowed Gauge | Meter u)
+    {
+        if (u is Gauge g)
+        {
+            g.Bump();
+        }
+    }
+
+    private static int Twice(borrowed Gauge? a, int k)
+    {
+        if (a is Gauge g)
+        {
+            return g.Bump() + k;
+        }
+        return k;
+    }
+
+    private static ref int Pick(borrowed Gauge | Meter u, ref int slot)
+    {
+        if (u is Gauge g)
+        {
+            slot = g.Bump();
+        }
+        return ref slot;
+    }
+
+    private static int Tune(borrowed (Gauge, List<int>) t)
+    {
+        t.Item2.Add(1);
+        return t.Item1.Bump() + t.Item2.Count;
+    }
+
+    private static int Peek(Gauge | Box u)
+    {
+        if (u is Gauge g)
+        {
+            return g.Bump();
+        }
+        return 0;
+    }
+
+    public static void RunDemo()
+    {
+        Console.WriteLine("=== Lendable Composites ===");
+
+        owned Gauge? o = new Gauge(500);
+        Spin(o);
+        if (o is Gauge spun)
+        {
+            Console.WriteLine($"  borrowed optional: the lender holds {spun.Rpm}");
+        }
+
+        owned var g = new Gauge(300);
+        var read = Read(g);
+        Console.WriteLine($"  borrowed union lent a member: the callee saw {read}, the lender holds {g.Rpm}");
+        Nudge(g);
+        Console.WriteLine($"  the same as a statement: the lender holds {g.Rpm}");
+        var twice = Twice(g, Read(g));
+        Console.WriteLine($"  an earlier argument writes first: {twice}, the lender holds {g.Rpm}");
+
+        var slot = 0;
+        var picked = Pick(g, ref slot);
+        Console.WriteLine($"  a call that returns a reference: {picked}, the lender holds {g.Rpm}");
+
+        (Gauge, List<int>) pair = (new Gauge(100), new List<int>());
+        var tuned = Tune(pair);
+        Console.WriteLine($"  borrowed tuple: {tuned}, the lender holds {pair.Item1.Rpm} and {pair.Item2.Count} item");
+
+        Gauge | Box u = new Gauge(7);
+        var peeked = Peek(u);
+        if (u is Gauge kept)
+        {
+            Console.WriteLine($"  no keyword: the callee bumped its copy to {peeked}, the caller keeps {kept.Rpm}");
+        }
+
+        var list = new List<Gauge | Box>();
+        list.Add(u);
+        list.Add(new Box(3));
+        var holder = new Holder();
+        Console.WriteLine($"  no keyword: a list of {list.Count} and a field the callee reads as {Peek(holder.Slot)}");
+
+        Console.WriteLine("=== Lendable Composites Done ===");
+    }
+
+    public static void Main()
+    {
+        RunDemo();
+    }
+}

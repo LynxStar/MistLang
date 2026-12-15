@@ -1,0 +1,10 @@
+{
+  "all_source_site_counters_exact": true,
+  "all_gc_process_totals_exact": true,
+  "all_spawns_exact": true,
+  "all_original_metric_observations_exact": true,
+  "all_case_class_stratum_population_outputs_exact": true,
+  "counter_input_sha256": "3b22b7fb22c977c8c643374037cb7a3cb78fea998e9b492c6dd5b66e291c3f2f",
+  "analysis_sha256": "c0d8de3339c18086415a2849a8e5c3d50f27ad1f9a0115f7b788570b2931814b",
+  "schema": 1
+}

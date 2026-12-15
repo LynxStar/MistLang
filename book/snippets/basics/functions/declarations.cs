@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -17,8 +17,8 @@ public class MathUtils
     public static void Main(string[] args)
     {
         int result = Add(3, 4);
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Add(3, 4) = {result}"));
-        global::System.Console.WriteLine(Greet("Mist"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Add(3, 4) = {result}"));
+        System.Console.WriteLine(Greet("Mist"));
     }
 
     public MathUtils()

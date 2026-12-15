@@ -10,6 +10,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -568,8 +569,9 @@ internal sealed class UnionSpecialization
         }
 
         var extensionNodes = SourceTypes.ExtensionsOf(model)
-            .SelectMany(block => block.MethodsList.SelectMany(method => method.TypeParametersList
-                .Select(parameter => (parameter, node: method.DeclarationNode ?? block.DeclarationNode))))
+            .SelectMany(block => block.TypeParametersList.Select(parameter => (parameter, node: (SyntaxNode?)block.DeclarationNode))
+                .Concat(block.MethodsList.SelectMany(method => method.TypeParametersList
+                    .Select(parameter => (parameter, node: method.DeclarationNode ?? block.DeclarationNode)))))
             .Where(entry => entry.node is not null)
             .ToDictionary(entry => entry.parameter, entry => entry.node!);
 

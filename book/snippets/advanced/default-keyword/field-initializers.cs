@@ -1,8 +1,8 @@
-using global::Standard;
+using Standard;
 
-using global::Snippet;
+using Snippet;
 
-global::Snippet.Settings s = global::Snippet.Settings.__CreateDefault();
+Settings s = Settings.__CreateDefault();
 
 namespace Snippet
 {

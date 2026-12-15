@@ -37,12 +37,12 @@ internal static partial class TypeEmitter
 
     private static void EmitNestedTypes(
         MemberType owner, ConstraintClosureMap closures, VariadicUseRegistry uses,
-        CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+        CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, ILookup<MistType, IReadOnlyList<int>>? nestedWidths)
     {
         UnionCarriers.EmitNested(owner, writer, ref anyEmitted);
         foreach(var nested in owner.NestedTypes.OfType<DeclaredType>())
         {
-            Emit(nested, closures, uses, writer, diagnostics, ref anyEmitted);
+            MonomorphEmitter.EmitNested(nested, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
         }
     }
 
@@ -63,20 +63,21 @@ internal static partial class TypeEmitter
         VariadicUseRegistry uses,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        ref bool anyEmitted)
+        ref bool anyEmitted,
+        ILookup<MistType, IReadOnlyList<int>>? nestedWidths = null)
     {
         if(type is MemberType member && UnionSpecialization.Specializes(member))
         {
             foreach(var instance in UnionSpecialization.InstancesInScope(member))
             {
                 using var specializing = Specializing(instance);
-                EmitDeclaration(type, closures, uses, writer, diagnostics, ref anyEmitted);
+                EmitDeclaration(type, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
             }
 
             return;
         }
 
-        EmitDeclaration(type, closures, uses, writer, diagnostics, ref anyEmitted);
+        EmitDeclaration(type, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
     }
 
     private static void EmitDeclaration(
@@ -85,7 +86,8 @@ internal static partial class TypeEmitter
         VariadicUseRegistry uses,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        ref bool anyEmitted)
+        ref bool anyEmitted,
+        ILookup<MistType, IReadOnlyList<int>>? nestedWidths)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, Declarations.NodeOf(type));
         using var emitting = DelegateCeiling.Emitting(Declarations.NodeOf(type), MistType.StripArity(type.Name), DiagnosticSnapshot.Type(type).Identity);
@@ -111,7 +113,7 @@ internal static partial class TypeEmitter
             case MemberType memberType:
                 SeparateMember(writer, ref anyEmitted);
                 UnspellableTypeGuard.Report(memberType, diagnostics);
-                EmitTypeBody(memberType, closures, uses, writer, diagnostics);
+                EmitTypeBody(memberType, closures, uses, writer, diagnostics, nestedWidths);
                 break;
 
             default:

@@ -144,6 +144,29 @@ public sealed class ChainTests
         Assert.Contains("x >= 11", refused.FailingCase.ToString());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PairMemoKeepsTheFailingCaseForEachDenial(bool wideFirst)
+    {
+        var model = new FactModel();
+        var x = model.Value("x");
+        var y = model.Value("y");
+        var xBound = Le(1, (x, 1));
+        var yBound = Le(4, (y, -1));
+        var bag = MakeBag(xBound);
+        var contract = new HashSet<Value> { x, y };
+        var narrow = new Alternative([yBound]);
+        var wide = new Alternative([xBound, yBound]);
+        var (first, second) = wideFirst ? (wide, narrow) : (narrow, wide);
+
+        var firstProof = Assert.IsType<Refuted>(Chain.Prove(bag, [first], contract, Limit));
+        var secondProof = Assert.IsType<Refuted>(Chain.Prove(bag, [second], contract, Limit));
+
+        Assert.Equal(first, firstProof.FailingCase);
+        Assert.Equal(second, secondProof.FailingCase);
+    }
+
     [Fact]
     public void ProjectionRunsIdenticalReachableAlternativesOnce()
     {

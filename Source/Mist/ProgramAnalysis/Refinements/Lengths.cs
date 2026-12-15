@@ -31,9 +31,7 @@ internal static class Lengths
 
     public static Admitted? Typed(IMistType type)
     {
-        var unaliased = type is TypeAlias { AliasedType: { } aliased } ? aliased : type;
-
-        if(unaliased is not ConstructedType { Definition: var definition, TypeArguments: [_, LiftedType { Value: var length }] } || !IsIndexable(definition))
+        if(Requirement.Unrefined(type) is not ConstructedType { Definition: var definition, TypeArguments: [_, LiftedType { Value: var length }] } || !IsIndexable(definition))
         {
             return null;
         }

@@ -264,7 +264,8 @@ public sealed class PackageRestoreOutcomeTests : IDisposable
             (_, directory) =>
             {
                 restoreDirectory = directory;
-                return restore(directory);
+                var (exitCode, stdout, stderr) = restore(directory);
+                return new DotnetOutcome(exitCode, stdout, stderr, TimedOut: false);
             },
             runtimeIdentifier);
     }

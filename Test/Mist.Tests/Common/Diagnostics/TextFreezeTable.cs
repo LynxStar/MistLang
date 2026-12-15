@@ -40,6 +40,7 @@ internal static class TextFreezeTable
         ["CommandDiagnostics.InspectTypeNotProjected"] = "Could not resolve type 'arg0': it is not projected into Mist.",
         ["CommandDiagnostics.ProcessStartFailed"] = "Failed to start 'arg0' process.",
         ["CommandDiagnostics.ProcessLaunchFailed"] = "Failed to launch 'arg0': arg1",
+        ["CommandDiagnostics.CommandOrProjectRequired"] = "Build options require a command or project folder. Use 'mist build' for the current directory.",
         ["BackendDiagnostics.MissingIntrinsicEmissionTemplate"] = "No emission template found for intrinsic 'arg0' in backend 'CSharp'.",
         ["BackendDiagnostics.BuildError"] = "No C# source files found to compile.",
         ["BackendDiagnostics.CSharpError"] = "arg0",
@@ -220,6 +221,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.MoveOutOfOwningSlot"] = "Cannot arg0 'arg1': a field or a 'borrowed ref' parameter is never left empty. arg2",
         ["ProgramAnalysisDiagnostics.DuplicateExtensionMethod"] = "Extension method 'arg0' for receiver 'arg1' repeats signature arg2.",
         ["ProgramAnalysisDiagnostics.DuplicateExtensionProperty"] = "Extension property 'arg0' for receiver 'arg1' is already declared.",
+        ["ProgramAnalysisDiagnostics.ReadonlyExtensionProperty"] = "Extension property 'arg0' is read-only.",
         ["ProgramAnalysisDiagnostics.OwnedValueTypeArgument"] = "Cannot close type parameter 'arg1' with the owned type 'arg0': 'arg1' is not constrained 'owned', 'linear' or 'affine', so the generic code treats its values as shared references.",
         ["ProgramAnalysisDiagnostics.TypeArgumentNotHoldable"] = "Cannot close type parameter 'arg1' of 'arg2' with 'arg0': 'arg2' holds what 'arg1' stands for, so the argument must be an owned type, an unchangeable type or a type parameter constrained 'owned', 'linear' or 'affine'.",
         ["ProgramAnalysisDiagnostics.OwnedValueElement"] = "arg1 cannot be of the owned type 'arg0': an array, a stack buffer or a function type is an ordinary type, which treats what it holds or passes as shared references.",
@@ -586,5 +588,6 @@ internal static class TextFreezeTable
         ["ProgramModelDiagnostics.LocalFunctionGeneric"] = "Local function 'arg0' cannot declare type parameters.",
         ["ProgramModelDiagnostics.SpreadValueParameter"] = "'arg0' uses a spread suffix in a value-parameter declaration. Declare a value pack with 'params' instead: 'params TArgs arg0'.",
         ["ProgramModelDiagnostics.SpreadNonPackArgument"] = "'arg0...' cannot fill a fixed type-argument slot of 'arg1'. A symbolic spread requires a pack slot that accepts every permitted width.",
+        ["ProgramModelDiagnostics.SpreadOperandNotPack"] = "'arg0' is not a type pack and cannot be spread.",
     };
 }

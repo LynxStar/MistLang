@@ -22,6 +22,7 @@ internal sealed partial class CSharpEmitterV2
     private readonly IProgramModel programModel;
 
     private IReadOnlyList<(MistType Definition, IReadOnlyList<int> Widths)> monomorphs = [];
+    private ILookup<MistType, IReadOnlyList<int>>? nestedWidths;
     private VariadicUseRegistry variadicUses = new();
     private readonly CompilerOptions options;
     private readonly ImmutableArray<string> referencePaths;
@@ -169,6 +170,7 @@ internal sealed partial class CSharpEmitterV2
         using var staticCopyReach = StaticCopyReach.Enter((ProgramModel.Model.ProgramModel)programModel);
 
         (monomorphs, variadicUses) = MonomorphSet.Discover((ProgramModel.Model.ProgramModel)programModel);
+        nestedWidths = MonomorphEmitter.NestedWidths(monomorphs);
 
         ReportForeignConformances();
 
@@ -238,6 +240,7 @@ internal sealed partial class CSharpEmitterV2
         string outputDir,
         GeneratedFiles files)
     {
+        MethodEmitter.ReportReadonlyRefReturns(unit.Types, diagnostics);
         var emittableTypes = WrittenDeclarations(unit);
         var emittableBlocks = unit.Extensions;
 
@@ -438,12 +441,13 @@ internal sealed partial class CSharpEmitterV2
     {
         var writer = new CSharpWriter();
 
-        if(!MonomorphEmitter.Emit(monomorphs, closures, variadicUses, writer, diagnostics))
+        if(!MonomorphEmitter.Emit(monomorphs, closures, variadicUses, writer, diagnostics, nestedWidths))
         {
             return;
         }
 
-        files.Add(Path.Combine(outputDir, "__Variadics.g.cs"), writer.ToString(), [.. monomorphs.Select(monomorph => monomorph.Definition)]);
+        files.Add(Path.Combine(outputDir, "__Variadics.g.cs"), writer.ToString(),
+            [.. monomorphs.Select(monomorph => monomorph.Definition).Where(definition => definition.DeclaringType is null)]);
     }
 
     private static void EmitVoidStandIn(string outputDir, GeneratedFiles files)
@@ -673,7 +677,7 @@ internal sealed partial class CSharpEmitterV2
         var anyEmitted = false;
         foreach(var type in types)
         {
-            TypeEmitter.Emit(type, closures, variadicUses, writer, diagnostics, ref anyEmitted);
+            TypeEmitter.Emit(type, closures, variadicUses, writer, diagnostics, ref anyEmitted, nestedWidths);
         }
 
         foreach(var block in blocks)

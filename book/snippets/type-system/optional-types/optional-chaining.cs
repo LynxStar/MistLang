@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -22,12 +22,12 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.Item? present = new global::Snippet.Item(5);
-        global::Snippet.Item? absent = null;
+        Item? present = new Item(5);
+        Item? absent = null;
         int? result1 = present?.GetValue();
         int? result2 = absent?.GetValue();
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"present?.GetValue()={(object?)result1 ?? "Void"}"));
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"absent?.GetValue()={(object?)result2 ?? "Void"}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"present?.GetValue()={(object?)result1 ?? "Void"}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"absent?.GetValue()={(object?)result2 ?? "Void"}"));
     }
 
     public Program()

@@ -1,10 +1,10 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
 public static class GreetingExtensions_withparams_0
 {
-    public static global::Snippet.Greeting Repeat(this global::Snippet.Greeting self, int times)
+    public static Greeting Repeat(this Greeting self, int times)
     {
         string repeated = "";
         for (int i = 0; i < times; i = i + 1)
@@ -15,6 +15,6 @@ public static class GreetingExtensions_withparams_0
             }
             repeated = repeated + self.Message;
         }
-        return new global::Snippet.Greeting(repeated);
+        return new Greeting(repeated);
     }
 }

@@ -1,26 +1,26 @@
-using global::Standard;
+using Standard;
 
-using global::Snippet;
+using Snippet;
 
-static global::Snippet.Result<global::Standard.Void> SuccessResult()
+static Result<Void> SuccessResult()
 {
-    return new global::Snippet.Result<global::Standard.Void>(global::Standard.Void.Instance, true);
+    return new Result<Void>(Void.Instance, true);
 }
-global::Snippet.Result<global::Standard.Void> success = SuccessResult();
-global::System.Console.WriteLine($"IsSuccess: {success.IsSuccess()}");
+Result<Void> success = SuccessResult();
+System.Console.WriteLine($"IsSuccess: {success.IsSuccess()}");
 
 namespace Snippet
 {
     public class Result<T>
     {
-        [global::System.Diagnostics.CodeAnalysis.AllowNull]
+        [System.Diagnostics.CodeAnalysis.AllowNull]
         private T value;
         private bool success;
 
         public Result(T value, bool success)
         {
             this.success = default(bool);
-            this.value = value;
+            MistǀReceiver<T>.Rebind(ref this.value, value);
             this.success = success;
         }
 

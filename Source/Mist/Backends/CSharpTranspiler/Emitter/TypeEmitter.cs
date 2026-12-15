@@ -21,7 +21,8 @@ internal static partial class TypeEmitter
         ConstraintClosureMap closures,
         VariadicUseRegistry uses,
         CSharpWriter writer,
-        DiagnosticBag diagnostics)
+        DiagnosticBag diagnostics,
+        ILookup<MistType, IReadOnlyList<int>>? nestedWidths = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, type.DeclarationNode);
         var closedConstraints = ClosingWitnesses.NeedsConstructionFactory(type) ? [] : closures.For(type);
@@ -370,7 +371,7 @@ internal static partial class TypeEmitter
                 EmitConstraintFactory(type, witness, writer);
             }
 
-            EmitNestedTypes(type, closures, uses, writer, diagnostics, ref anyEmitted);
+            EmitNestedTypes(type, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
             AccessorHolder.WritePending(type, writer);
         }
 
@@ -513,7 +514,6 @@ internal static partial class TypeEmitter
         Method method, MemberType type, bool emitReadonly, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         using var emitting = DelegateCeiling.Emitting(method.DeclarationNode, $"{MistType.StripArity(type.Name)}.{method.Name}", DiagnosticSnapshot.Symbol(method, method.Name).Identity);
-        MethodEmitter.ReportReadonlyRefReturn(method, type.DeclarationNode, diagnostics);
         var holder = StaticHolders.AbsorbingHolder(method, type);
         using var holderSlots = holder is null ? null : SlotReach.OfAbsorbingHolder(holder);
         using var absorbed = holder is null ? SlotReach.OfAbsorbedStatic(method, type) : SlotReach.OfInheritedStatics(InheritedSlots.Of(holder, diagnostics));

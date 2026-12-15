@@ -1,7 +1,7 @@
-using global::Standard;
+using Standard;
 
-global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Received {args.Length} arguments"));
+System.Console.WriteLine(System.FormattableString.Invariant($"Received {args.Length} arguments"));
 if (args.Length > 0)
 {
-    global::System.Console.WriteLine($"First argument: {args[0]}");
+    System.Console.WriteLine($"First argument: {args[0]}");
 }

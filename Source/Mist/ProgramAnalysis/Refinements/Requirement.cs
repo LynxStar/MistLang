@@ -130,6 +130,18 @@ internal sealed record Requirement(Admitted Values, ImmutableArray<SymbolicBound
         };
     }
 
+    public static bool TrustsResultType(Expression? expression)
+    {
+        return expression switch
+        {
+            UnaryExpression { Operator.Modifiers.IsIntrinsic: false }
+                or BinaryExpression { Operator.Modifiers.IsIntrinsic: false } => true,
+            UnaryExpression or BinaryExpression => false,
+            CloneExpression clone => TrustsResultType(clone.Source),
+            _ => true,
+        };
+    }
+
     public static IMistType Unrefined(IMistType type)
     {
         return type switch

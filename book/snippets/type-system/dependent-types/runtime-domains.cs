@@ -30,19 +30,19 @@ public readonly struct Point
 
 public class Marker
 {
-    public readonly Snippet.Point __P;
+    public readonly Point __P;
 
     public int Sum()
     {
         return __P.X + __P.Y;
     }
 
-    public Marker(Snippet.Point __P)
+    public Marker(Point __P)
     {
         this.__P = __P;
     }
 
-    public static Marker __CreateDefault(Snippet.Point __P)
+    public static Marker __CreateDefault(Point __P)
     {
         return new Marker(__P);
     }
@@ -50,33 +50,33 @@ public class Marker
 
 public class PointCounter
 {
-    public readonly Snippet.Point __P;
+    public readonly Point __P;
 
     public sealed class __Statics
     {
-        public readonly Snippet.Point __P;
+        public readonly Point __P;
         public int hits;
 
-        public __Statics(Snippet.Point __P)
+        public __Statics(Point __P)
         {
             this.__P = __P;
-            __statics.Enter(new MistStatics.Value<Snippet.Point>(__P), this);
+            __statics.Enter(new MistStatics.Value<Point>(__P), this);
         }
     }
 
-    private static readonly MistStatics.Table<MistStatics.Value<Snippet.Point>, __Statics> __statics = new MistStatics.Table<MistStatics.Value<Snippet.Point>, __Statics>(static key => new __Statics(key.Of));
+    private static readonly MistStatics.Table<MistStatics.Value<Point>, __Statics> __statics = new MistStatics.Table<MistStatics.Value<Point>, __Statics>(static key => new __Statics(key.Of));
 
-    public static __Statics __StaticsOf(Snippet.Point __P)
+    public static __Statics __StaticsOf(Point __P)
     {
-        return __statics.Of(new MistStatics.Value<Snippet.Point>(__P));
+        return __statics.Of(new MistStatics.Value<Point>(__P));
     }
 
-    public PointCounter(Snippet.Point __P)
+    public PointCounter(Point __P)
     {
         this.__P = __P;
     }
 
-    public static PointCounter __CreateDefault(Snippet.Point __P)
+    public static PointCounter __CreateDefault(Point __P)
     {
         return new PointCounter(__P);
     }
@@ -84,27 +84,27 @@ public class PointCounter
 
 public class Program
 {
-    public static int Combine(Snippet.Point __P, Snippet.Marker a, Snippet.Marker b)
+    public static int Combine(Point __P, Marker a, Marker b)
     {
         return a.Sum() + b.Sum();
     }
 
-    public static void Domains(Snippet.Point p, Snippet.Point q, Snippet.Point r)
+    public static void Domains(Point p, Point q, Point r)
     {
-        Snippet.Marker m = new Snippet.Marker(p);
+        Marker m = new Marker(p);
         System.Console.WriteLine(System.FormattableString.Invariant($"m.Sum() = {m.Sum()}, m.P.X = {m.__P.X}"));
-        Snippet.Marker n = new Snippet.Marker(p);
+        Marker n = new Marker(p);
         System.Console.WriteLine(System.FormattableString.Invariant($"Combine(m, n) = {Combine(m.__P, m, n)}"));
-        Snippet.Marker other = new Snippet.Marker(r);
+        Marker other = new Marker(r);
         System.Console.WriteLine(System.FormattableString.Invariant($"other.Sum() = {other.Sum()}"));
-        Snippet.PointCounter.__StaticsOf(p).hits = 5;
-        System.Console.WriteLine(System.FormattableString.Invariant($"PointCounter<q>.hits = {Snippet.PointCounter.__StaticsOf(q).hits}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"PointCounter<r>.hits = {Snippet.PointCounter.__StaticsOf(r).hits}"));
+        PointCounter.__StaticsOf(p).hits = 5;
+        System.Console.WriteLine(System.FormattableString.Invariant($"PointCounter<q>.hits = {PointCounter.__StaticsOf(q).hits}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"PointCounter<r>.hits = {PointCounter.__StaticsOf(r).hits}"));
     }
 
     public static void Main()
     {
-        Domains(new Snippet.Point(1, 2), new Snippet.Point(1, 2), new Snippet.Point(3, 4));
+        Domains(new Point(1, 2), new Point(1, 2), new Point(3, 4));
     }
 
     public Program()

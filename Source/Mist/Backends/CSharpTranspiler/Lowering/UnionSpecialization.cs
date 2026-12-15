@@ -374,7 +374,7 @@ internal sealed class UnionSpecialization
         var types = requiredTypes.ToDictionary(type => type, _ => new List<ConstructedType>());
         var methods = requiredMethods.ToDictionary(method => method, _ => new List<IReadOnlyList<IMistType>>());
         var seenByDeclaration = new Dictionary<object, HashSet<string>>();
-        var units = new Queue<(TypeSubstitution Substitution, IReadOnlyList<TypeParameter> Own)>();
+        var units = new Queue<(TypeSubstitution Substitution, IHasTypeParameters Owner, Method? Method)>();
         var growth = new SpecializationGrowth(model, diagnostics);
 
         HashSet<string> seen(object declaration)
@@ -402,7 +402,7 @@ internal sealed class UnionSpecialization
             list.Add(candidate);
 
             var substitution = TypeSubstitution.ForReceiver(candidate);
-            units.Enqueue((substitution, definition.TypeParametersList));
+            units.Enqueue((substitution, definition, null));
 
             foreach(var method in definition.MethodsList)
             {
@@ -410,7 +410,7 @@ internal sealed class UnionSpecialization
                 {
                     units.Enqueue((
                         substitution.Extend(TypeSubstitution.ForMethod(method, arguments)),
-                        [.. definition.TypeParametersList, .. method.TypeParametersList]));
+                        definition, method));
                 }
             }
         }
@@ -435,12 +435,12 @@ internal sealed class UnionSpecialization
                 {
                     units.Enqueue((
                         TypeSubstitution.ForReceiver(instance).Extend(own),
-                        [.. declaring.TypeParametersList, .. method.TypeParametersList]));
+                        declaring, method));
                 }
             }
             else
             {
-                units.Enqueue((own, method.TypeParametersList));
+                units.Enqueue((own, method, null));
             }
         }
 
@@ -456,11 +456,21 @@ internal sealed class UnionSpecialization
 
         while(units.Count > 0 && !growth.Unbounded)
         {
-            var (substitution, own) = units.Dequeue();
+            var (substitution, owner, methodOwner) = units.Dequeue();
+            var ownerWidths = SpecializationGrowth.Widths(owner.TypeParametersList, substitution);
+            var sourceWidths = owner.TypeParametersList.ToDictionary(parameter => parameter, _ => ownerWidths);
+            if(methodOwner is not null)
+            {
+                var methodWidths = SpecializationGrowth.Widths(methodOwner.TypeParametersList, substitution);
+                foreach(var parameter in methodOwner.TypeParametersList)
+                {
+                    sourceWidths.Add(parameter, methodWidths);
+                }
+            }
 
             foreach(var union in interner.UnionTypes.ToList())
             {
-                if(Mentions(union, own))
+                if(Mentions(union, sourceWidths))
                 {
                     _ = substitution.Apply(union, interner);
                 }
@@ -468,10 +478,10 @@ internal sealed class UnionSpecialization
 
             foreach(var constructed in interner.ConstructedTypes.ToList())
             {
-                if(Mentions(constructed, own) && substitution.Apply(constructed, interner) is ConstructedType closed)
+                if(Mentions(constructed, sourceWidths) && substitution.Apply(constructed, interner) is ConstructedType closed)
                 {
                     if(closed.Definition is MemberType definition && types.ContainsKey(definition)
-                        && IsClosed([closed]) && growth.Reaches(definition, constructed.TypeArguments, own))
+                        && IsClosed([closed]) && growth.Reaches(definition, constructed.TypeArguments, closed.TypeArguments, substitution, sourceWidths))
                     {
                         break;
                     }
@@ -487,11 +497,11 @@ internal sealed class UnionSpecialization
 
             foreach(var (method, arguments) in calls)
             {
-                if(methods.ContainsKey(method) && arguments.Any(argument => Mentions(argument, own)))
+                if(methods.ContainsKey(method) && arguments.Any(argument => Mentions(argument, sourceWidths)))
                 {
                     var closed = arguments.Select(argument => substitution.Apply(argument, interner)).ToList();
 
-                    if(IsClosed(closed) && growth.Reaches(method, arguments, own))
+                    if(IsClosed(closed) && growth.Reaches(method, arguments, closed, substitution, sourceWidths))
                     {
                         break;
                     }
@@ -544,9 +554,9 @@ internal sealed class UnionSpecialization
         });
     }
 
-    private static bool Mentions(IMistType type, IReadOnlyList<TypeParameter> parameters)
+    private static bool Mentions(IMistType type, IReadOnlyDictionary<TypeParameter, string> widths)
     {
-        return TypeParameterReach.Carried(type).Any(parameter => parameters.Contains(Declared(parameter)));
+        return TypeParameterReach.Carried(type).Any(parameter => widths.ContainsKey(Declared(parameter)));
     }
 
     private static TypeParameter Declared(TypeParameter parameter)

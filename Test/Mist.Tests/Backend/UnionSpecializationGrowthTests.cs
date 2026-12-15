@@ -79,6 +79,40 @@ public sealed class UnionSpecializationGrowthTests
     }
 
     [Fact]
+    public void GrowthThroughAnOpenPackSpread_ReportsTheTypeUse()
+    {
+        var (grow, pack) = OpenPackClass();
+        var integer = built.Type("Int32");
+        var nested = Wrap(Pack(new SpreadType(pack)));
+        IReadOnlyList<IMistType> growing = [nested, Pack(nested)];
+        _ = built.Interner.GetOrCreateConstructedType(grow, [integer, Pack(integer)]);
+        _ = built.Interner.GetOrCreateConstructedType(grow, growing);
+        built.Model.ConstructorConstraintClosures.RecordType(grow, growing, HandBuiltModel.Node(31));
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        var error = Assert.Single(diagnostics.Admitted);
+        Assert.Equal(BackendDiagnostics.UnboundedSpecialization.Number, error.Number);
+        Assert.Equal(31, Assert.IsType<SourceRange>(error.Location).Offset);
+        Assert.Contains("Grow<", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void GrowthFromAnOpenPackThatIsReset_Closes()
+    {
+        var (grow, pack) = OpenPackClass();
+        var integer = built.Type("Int32");
+        var stringType = built.Type("String");
+        _ = built.Interner.GetOrCreateConstructedType(grow, [integer, Pack(integer, stringType)]);
+        _ = built.Interner.GetOrCreateConstructedType(grow, [Wrap(Pack(new SpreadType(pack))), Pack()]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        Assert.Equal(3, UnionSpecialization.InstancesOf(grow).Count);
+    }
+
+    [Fact]
     public void GrowthFromAPackElementThatIsReset_Closes()
     {
         var (grow, pack) = PackClass(length: 2);
@@ -242,6 +276,18 @@ public sealed class UnionSpecializationGrowthTests
             _ = Union(pack.ElementAt(0), built.Type("String"));
         }
 
+        return (type, pack);
+    }
+
+    private (ClassType Type, TypeParameter Pack) OpenPackClass()
+    {
+        wrapper.TypeParametersList[0].PackKind = TypePackKind.Unbracketed;
+        var type = HandBuiltModel.Class("Grow<,>");
+        var parameter = new TypeParameter("T", 0, type.Scope, type);
+        var pack = new TypeParameter("Ts", 1, type.Scope, type) { PackKind = TypePackKind.Unbracketed, IsDependent = true };
+        type.TypeParametersList.AddRange([parameter, pack]);
+        _ = built.Model.RegisterType(type);
+        _ = Union(parameter, built.Type("String"));
         return (type, pack);
     }
 

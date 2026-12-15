@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
@@ -8,27 +9,31 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBag diagnostics)
 {
-    private readonly SpecializationCycles<TypeParameter, SpecializationUse> cycles = new();
+    // A spread can route the same element to different positions at different widths.
+    private readonly SpecializationCycles<(TypeParameter Parameter, string Widths), SpecializationUse> cycles = new();
 
     public bool Unbounded { get; private set; }
 
-    public bool Reaches(IHasTypeParameters declaration, IReadOnlyList<IMistType> arguments, IReadOnlyList<TypeParameter> own)
+    public bool Reaches(
+        IHasTypeParameters declaration, IReadOnlyList<IMistType> arguments, IReadOnlyList<IMistType> closed,
+        TypeSubstitution substitution, IReadOnlyDictionary<TypeParameter, string> sourceWidths)
     {
+        var targetWidths = Widths(declaration.TypeParametersList, TypeSubstitution.ForParameters(declaration.TypeParametersList, closed));
+
         foreach(var (parameter, argument) in declaration.TypeParametersList.Zip(arguments))
         {
-            foreach(var (target, part) in Positions(parameter, argument))
+            foreach(var (target, part) in Positions(parameter, argument, substitution))
             {
-                foreach(var (source, strict) in Occurrences(part, strict: false))
+                foreach(var (source, strict) in Occurrences(part, substitution, strict: false))
                 {
                     var declared = source is PackElementType element ? element.Pack : source;
-                    if(source.IsPack || source.IsDependent || !own.Contains(declared)
-                        || source is PackElementType { Pack.PackLength: null })
+                    if(source.IsPack || source.IsDependent || !sourceWidths.TryGetValue(declared, out var widths))
                     {
                         continue;
                     }
 
                     var use = new SpecializationUse(declaration, arguments, parameter, argument);
-                    if(cycles.Add(source, target, strict, use) is { } cycle)
+                    if(cycles.Add((source, widths), (target, targetWidths), strict, use) is { } cycle)
                     {
                         cycle.Report(model, diagnostics, BackendDiagnostics.UnboundedSpecialization);
                         Unbounded = true;
@@ -41,7 +46,20 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
         return Unbounded;
     }
 
-    private static IEnumerable<(TypeParameter Target, IMistType Part)> Positions(TypeParameter parameter, IMistType argument)
+    public static string Widths(IReadOnlyList<TypeParameter> parameters, TypeSubstitution substitution)
+    {
+        return string.Join(",", parameters.Where(parameter => parameter is { IsPack: true, PackLength: null })
+            .Select(parameter => PackWidth(parameter, substitution)));
+    }
+
+    private static int? PackWidth(TypeParameter parameter, TypeSubstitution substitution)
+    {
+        return substitution.Bindings.GetValueOrDefault(parameter) is LiftedType { Value: TypePackValue pack }
+            ? pack.Elements.Length : parameter.PackLength;
+    }
+
+    private static IEnumerable<(TypeParameter Target, IMistType Part)> Positions(
+        TypeParameter parameter, IMistType argument, TypeSubstitution substitution)
     {
         if(!parameter.IsPack)
         {
@@ -53,7 +71,7 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
             yield break;
         }
 
-        if(parameter.PackLength is null || argument is not LiftedType { Value: TypePackValue pack })
+        if(argument is not LiftedType { Value: TypePackValue pack })
         {
             yield break;
         }
@@ -63,7 +81,7 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
         {
             if(part is SpreadType spread)
             {
-                if(spread.Operand is not TypeParameter { PackLength: { } length } source)
+                if(spread.Operand is not TypeParameter { IsPack: true } source || PackWidth(source, substitution) is not { } length)
                 {
                     yield break;
                 }
@@ -81,10 +99,12 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
     }
 
     // Union normalization flattens and deduplicates, so only a constructor that survives normalization adds depth.
-    private static IEnumerable<(TypeParameter Parameter, bool Strict)> Occurrences(IMistType argument, bool strict)
+    private static IEnumerable<(TypeParameter Parameter, bool Strict)> Occurrences(
+        IMistType argument, TypeSubstitution substitution, bool strict)
     {
-        if(argument is SpreadType { Operand: TypeParameter { PackLength: { } length } pack })
+        if(argument is SpreadType { Operand: TypeParameter { IsPack: true } pack })
         {
+            var length = PackWidth(pack, substitution) ?? 0;
             for(var index = 0; index < length; index++)
             {
                 yield return (pack.ElementAt(index), strict);
@@ -117,7 +137,7 @@ internal sealed class SpecializationGrowth(ProgramModelClass model, DiagnosticBa
 
         foreach(var child in children)
         {
-            foreach(var occurrence in Occurrences(child, nested))
+            foreach(var occurrence in Occurrences(child, substitution, nested))
             {
                 yield return occurrence;
             }

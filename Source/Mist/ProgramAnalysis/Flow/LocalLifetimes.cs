@@ -606,10 +606,18 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
 
     private static bool MayThrow(Expression expression)
     {
-        return expression is not (LiteralExpression or LocalReferenceExpression or ThisExpression or DefaultExpression
-            or LambdaExpression or FunctionReferenceExpression or MethodGroupExpression or MethodReferenceExpression
-            or TypeReferenceExpression or TypeLiteralExpression or NamespaceReferenceExpression or VoidLiteralExpression or TupleLiteralExpression
-            or FieldReferenceExpression { Field.Modifiers.IsStatic: false }
-            or MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult { Field.Modifiers.IsStatic: false } });
+        return expression switch
+        {
+            // Binding a delegate can fail even when reading its receiver cannot.
+            FunctionReferenceExpression reference => reference.Receiver is not (null or ThisExpression or TypeReferenceExpression)
+                || reference.Captures.Count > 0,
+            DefaultExpression defaulted => defaulted.Captures.Count > 0
+                || (defaulted.Type is not ConcreteType { IsIntrinsic: true } && !OptionalUnion.IsOptional(defaulted.Type)),
+            _ => expression is not (LiteralExpression or LocalReferenceExpression or ThisExpression
+                or LambdaExpression or MethodGroupExpression or MethodReferenceExpression
+                or TypeReferenceExpression or TypeLiteralExpression or NamespaceReferenceExpression or VoidLiteralExpression or TupleLiteralExpression
+                or FieldReferenceExpression { Field.Modifiers.IsStatic: false }
+                or MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult { Field.Modifiers.IsStatic: false } }),
+        };
     }
 }

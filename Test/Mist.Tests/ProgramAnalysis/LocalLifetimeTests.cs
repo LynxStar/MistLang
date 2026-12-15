@@ -193,6 +193,61 @@ public sealed class LocalLifetimeTests
         Assert.Equal([new LifetimeMark(t, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
     }
 
+    [Theory]
+    [InlineData("call", true)]
+    [InlineData("local", true)]
+    [InlineData("type", false)]
+    public void AMethodGroupWithAnEvaluatedReceiverSettlesTheHandoff(string receiverKind, bool delaysHandoff)
+    {
+        var token = f.Local("token");
+        var passed = Ref(token);
+        var node = HandBuiltModel.Node();
+        var type = new FunctionType([], f.Int32);
+        var target = new Method("Target", f.Box, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        Expression receiver = receiverKind switch
+        {
+            "call" => f.Call(target),
+            "local" => Ref(f.Local("reader", f.Box)),
+            _ => new TypeReferenceExpression(node, f.Box),
+        };
+        var read = new Method("Read", f.Int32, [], new MemberModifiers { IsStatic = receiverKind == "type" }) { DeclaringType = f.Box };
+        var group = new FunctionReferenceExpression(node, receiver, read, type);
+        var consume = new Method("Consume", f.Void, [Owned("token", f.Token), new Parameter("read", type)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var plan = Plan(Declare(token, f.New(1)), Run(f.Call(f.Risky)), Run(f.Call(consume, passed, group)));
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.Release(token));
+        if(delaysHandoff)
+        {
+            Assert.Empty(plan.MarksAfter(passed));
+            Assert.Empty(plan.MarksAfter(receiver));
+            Assert.Empty(plan.MarksAfter(group));
+            Assert.Equal([new LifetimeMark(token, Owned: false, AtArgument: true)], plan.MarksAfter(group, atArgument: true));
+        }
+        else
+        {
+            Assert.Equal([new LifetimeMark(token, Owned: false)], plan.MarksAfter(passed));
+            Assert.Empty(plan.MarksAfter(group, atArgument: true));
+        }
+    }
+
+    [Fact]
+    public void AConstructedDefaultKeepsTheEarlierOwnerUntilItsFactoryReturns()
+    {
+        var token = f.Local("token");
+        var passed = Ref(token);
+        var defaulted = new DefaultExpression(HandBuiltModel.Node(), f.Box);
+        var consume = new Method("Consume", f.Void, [Owned("token", f.Token), new Parameter("value", f.Box)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var plan = Plan(Declare(token, f.New(1)), Run(f.Call(consume, passed, defaulted)));
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.Release(token));
+        Assert.Empty(plan.MarksAfter(passed));
+        Assert.Equal([new LifetimeMark(token, Owned: false, AtArgument: true)], plan.MarksAfter(defaulted, atArgument: true));
+    }
+
     [Fact]
     public void AnArgumentFollowedByNothingThatThrowsIsHandedOnAtItself()
     {

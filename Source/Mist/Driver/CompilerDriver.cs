@@ -251,19 +251,7 @@ public sealed class CompilerDriver : ICompilerDriver
             // Record the project itself alongside its files, so later
             // stages can group units by project without inferring the
             // grouping back out of per-unit fields.
-            var projGlobalUsings = proj.Configuration.GlobalUsings.IsDefault
-                ? ImmutableArray<string>.Empty
-                : proj.Configuration.GlobalUsings;
-
-            refProjectBuilder.Add(new MistProject(
-                proj.Configuration.NamespaceRoot,
-                proj.ProjectFolder,
-                proj.CanonicalTomlPath)
-            {
-                GlobalUsings = projGlobalUsings,
-                EntryPoint = proj.Configuration.EntryPoint,
-                OutputType = proj.Configuration.OutputType,
-            });
+            refProjectBuilder.Add(MistProject.FromReference(proj));
 
             foreach(var path in proj.SourcePaths)
             {

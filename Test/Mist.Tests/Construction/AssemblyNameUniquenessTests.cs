@@ -25,7 +25,7 @@ public sealed class AssemblyNameUniquenessTests
         var first = Manifest("First");
         var second = Manifest("Second");
 
-        var diagnostics = Build("App", hasStandardLibrary: false, Project("Shared", first), Project("Shared", second));
+        var diagnostics = Build("App", hasStandardLibrary: false, Project("Shared", first, "Left"), Project("Shared", second, "Right"));
 
         var duplicate = Assert.Single(diagnostics, d => d.Number.Value == "MIST0384");
         Assert.Equal(DiagnosticSeverity.Error, duplicate.Severity);
@@ -38,7 +38,7 @@ public sealed class AssemblyNameUniquenessTests
     {
         var reference = Manifest("Other");
 
-        var diagnostics = Build("App", hasStandardLibrary: false, Project("App", reference));
+        var diagnostics = Build("App", hasStandardLibrary: false, Project("App", reference, "Other"));
 
         var duplicate = Assert.Single(diagnostics, d => d.Number.Value == "MIST0384");
         Assert.Equal(new ProjectLocation(reference, null), duplicate.Location);
@@ -68,8 +68,8 @@ public sealed class AssemblyNameUniquenessTests
     {
         var shared = Manifest("Shared");
 
-        var diagnostics = Build(
-            "App", hasStandardLibrary: true, Project("Shared", shared), Project("Shared", shared), Project("Other", Manifest("Other")));
+        var diagnostics = Build("App", hasStandardLibrary: true,
+            Project("Shared", shared, "App"), Project("Shared", shared, "App"), Project("Other", Manifest("Other"), "App"));
 
         Assert.DoesNotContain(diagnostics, d => d.Number.Value == "MIST0384");
     }
@@ -96,9 +96,9 @@ public sealed class AssemblyNameUniquenessTests
         return diagnostics.ToImmutableArray();
     }
 
-    private static MistProject Project(string name, string manifest)
+    private static MistProject Project(string name, string manifest, string namespaceRoot)
     {
-        return new MistProject(name, Path.GetDirectoryName(manifest)!, manifest);
+        return new MistProject(namespaceRoot, Path.GetDirectoryName(manifest)!, manifest) { AssemblyName = name };
     }
 
     private static string Manifest(string folder)

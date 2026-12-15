@@ -48,7 +48,8 @@ public sealed class ProgramModelBuilder
                 project.CanonicalTomlPath,
                 project.GlobalUsings,
                 project.EntryPoint,
-                project.OutputType == ProjectOutputType.Library);
+                project.OutputType == ProjectOutputType.Library,
+                project.AssemblyName);
         }
 
         ValidateUniqueAssemblyNames(programModel, diagnostics);
@@ -216,12 +217,12 @@ public sealed class ProgramModelBuilder
                 continue;
             }
 
-            if(!seen.Add(assembly.Name))
+            if(!seen.Add(assembly.AssemblyName))
             {
                 diagnostics.ReportTyped(
                     ProgramModelDiagnostics.DuplicateAssemblyName,
                     assembly.ProjectPath is { } path ? new ProjectLocation(path, null) : new Absent(AbsenceReason.Unavailable),
-                    new NameValue(assembly.Name));
+                    new NameValue(assembly.AssemblyName));
             }
         }
     }

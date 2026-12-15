@@ -97,6 +97,7 @@ internal static partial class BodyEmitter
         {
             using var keys = capturesContext ? null : ContextKeyWitnesses.Entering(method);
             using var extension = method.DeclaringBlock is { } block ? ReceiverSpelling.EnterExtension(block) : null;
+            using var receiverLambdas = LocalReceiverLambdas.Enter(method, body, EnclosingType);
             using var names = LocalNames.Enter(body, method.ParametersList.Select(parameter => parameter.Name)
                 .Concat(method.ContextBindingsList.Select(binding => binding.Identifier))
                 .Concat(additionalParameterNames ?? []), method);
@@ -1556,6 +1557,11 @@ internal static partial class BodyEmitter
     private static void EmitCall(InvocationExpression invocation, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         LifetimeLowering.Capture(invocation);
+        if(EmitLocalReceiverLambdaCall(invocation, writer, diagnostics))
+        {
+            return;
+        }
+
         string? marker = null;
 
         // The member access is emitted from HERE when it carries type arguments, because

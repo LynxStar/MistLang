@@ -168,7 +168,8 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
 
     internal static MistDiagnostic? Decide(TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner, CloneDerivation clones)
     {
-        if(closing.Argument is ErrorType || Closed(declared, closing.Closing, interner) is not { } constraint)
+        if(closing.Argument is ErrorType || (closing.Argument is ITupleType tuple && Failed(tuple))
+            || Closed(declared, closing.Closing, interner) is not { } constraint)
         {
             return null;
         }
@@ -253,7 +254,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
             ErrorType => true,
             ConstructedType constructed => constructed.TypeArguments.Any(Failed),
             UnionType union => union.Constituents.Any(Failed),
-            TupleType tuple => tuple.ElementTypes.Any(Failed),
+            ITupleType tuple => tuple.ElementTypes.Any(Failed),
             FunctionType function => function.ParameterTypes.Any(Failed) || Failed(function.ReturnType),
             _ => false,
         };
@@ -263,7 +264,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
     {
         return kind switch
         {
-            TypeParameterConstraintKind.Class => definition is not (StructType or EnumType),
+            TypeParameterConstraintKind.Class => definition is not (StructType or EnumType or ITupleType),
             TypeParameterConstraintKind.Struct => definition is not (ClassType or AbstractType),
             TypeParameterConstraintKind.Stampable => argument is TypeParameter { IsPack: true } pack
                 ? pack.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable)

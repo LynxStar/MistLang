@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -272,25 +273,52 @@ public sealed class ConstraintClauseTargetTests
     }
 
     [Fact]
-    public void SecondGenericClauseIsRefusedWithoutReplacingTheFirst()
+    public void SecondGenericClauseIsRefusedAndItsBoundRemainsAvailableForBinding()
     {
         var f = new BindingFragments();
+        var animal = HandBuiltModel.Class("Animal");
+        f.Register(animal);
         var target = new TypeParameter("T", 0, f.Scope, null);
         var other = new TypeParameter("U", 1, f.Scope, null);
-        var second = Generic("T", 48, new ConstructorConstraintConstraintNode());
+        var second = Generic("T", 48, new TypeConstraintConstraintNode { Type = BindingFragments.TypeName("Animal") });
         var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
 
         resolver.Resolve(
-            [Generic("T", 12, new ClassConstraintConstraintNode()), Generic("U", 30, new StructConstraintConstraintNode()), second],
+            [Generic("T", 12, new StructConstraintConstraintNode()), Generic("U", 30, new ClassConstraintConstraintNode()), second],
             [target, other], f.Scope);
 
         var finding = Assert.Single(f.Diagnostics.Admitted);
         Assert.Equal("MIST0646", finding.Number.Value);
         Assert.Equal(new SlotValue[] { new NameValue("T") }, finding.Arguments);
         Assert.Equal(DiagnosticHelper.ResolveLocation(second).Location, finding.Location);
-        Assert.Equal(TypeParameterConstraintKind.Class, Assert.Single(target.ConstraintsList).Kind);
+        Assert.Collection(
+            target.ConstraintsList,
+            constraint => Assert.Equal(TypeParameterConstraintKind.Struct, constraint.Kind),
+            constraint => Assert.Same(animal, Assert.IsType<TypeConstraint>(constraint).ConstraintType));
         Assert.True(target.HasInvalidConstraints);
         Assert.False(other.HasInvalidConstraints);
+    }
+
+    [Fact]
+    public void ACloneKeepsTheRecoveryBoundOfARepeatedGenericClause()
+    {
+        var f = new BindingFragments();
+        var animal = HandBuiltModel.Class("Animal");
+        f.Register(animal);
+        var target = new TypeParameter("M", 0, f.Scope, null);
+        var targets = new Dictionary<string, TypeParameter> { ["T"] = target };
+        var first = Generic("T", 12, new ConstructorConstraintConstraintNode());
+        var second = Generic("T", 48, new TypeConstraintConstraintNode { Type = BindingFragments.TypeName("Animal") });
+        var resolver = new ConstraintResolver(f.Builder, f.Builder.Resolver);
+
+        resolver.ResolveRenamed([first, second], targets, f.Scope);
+
+        Assert.Empty(f.Diagnostics.Admitted);
+        Assert.Collection(
+            target.ConstraintsList,
+            constraint => Assert.IsType<ConstructorConstraint>(constraint),
+            constraint => Assert.Same(animal, Assert.IsType<TypeConstraint>(constraint).ConstraintType));
+        Assert.True(target.HasInvalidConstraints);
     }
 
     [Fact]

@@ -99,6 +99,26 @@ public sealed class ConstraintRefusalTests
         Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, constraint, built.Interner, built.Model.Clones)?.Number.Value);
     }
 
+    [Theory]
+    [InlineData(false, false, "MIST0178")]
+    [InlineData(true, false, "MIST0178")]
+    [InlineData(false, true, null)]
+    [InlineData(true, true, null)]
+    public void TupleClosingsSatisfyStructAndReportClassOnlyWhenResolved(bool named, bool unresolvedElement, string? expectedClass)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var element = built.Type("Int32");
+        var tuple = new TupleType([unresolvedElement ? ErrorType.Instance : element, element]);
+        IMistType argument = named ? new NamedTupleType(tuple, ["left", "right"]) : tuple;
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        var reference = new KeywordConstraint(TypeParameterConstraintKind.Class);
+        var value = new KeywordConstraint(TypeParameterConstraintKind.Struct);
+        Assert.Equal(expectedClass, ConstraintAnalyzer.Decide(closing, reference, built.Interner, built.Model.Clones)?.Number.Value);
+        Assert.Null(ConstraintAnalyzer.Decide(closing, value, built.Interner, built.Model.Clones));
+    }
+
     [Fact]
     public void FailedSiblingConstraintIsSilent()
     {

@@ -61,15 +61,6 @@ internal sealed class ConstraintResolver
                     break;
             }
         }
-
-        foreach(var typeParam in typeParameters)
-        {
-            if(typeParam.ConstraintsList.Count > 0)
-            {
-                ValidateConstraints(typeParam, whereClauses.OfType<GenericConstraintClauseWhereClauseNode>()
-                    .FirstOrDefault(clause => clause.Name.Lexeme == typeParam.Name) ?? DeclarationOf(typeParam));
-            }
-        }
     }
 
     /// <summary>
@@ -86,6 +77,7 @@ internal sealed class ConstraintResolver
 
         var repeated = RepeatedRefinements(whereClauses);
         var genericTargets = new HashSet<string>(StringComparer.Ordinal);
+        var recoveryClauses = new List<(GenericConstraintClauseWhereClauseNode Clause, TypeParameter Target)>();
 
         foreach(var clause in whereClauses)
         {
@@ -99,6 +91,7 @@ internal sealed class ConstraintResolver
                     else
                     {
                         target.HasInvalidConstraints = true;
+                        recoveryClauses.Add((generic, target));
                     }
 
                     break;
@@ -113,6 +106,11 @@ internal sealed class ConstraintResolver
         {
             ValidateConstraints(target, whereClauses.OfType<GenericConstraintClauseWhereClauseNode>()
                 .FirstOrDefault(clause => targets.TryGetValue(clause.Name.Lexeme, out var parameter) && ReferenceEquals(parameter, target)) ?? DeclarationOf(target));
+        }
+
+        foreach(var (clause, target) in recoveryClauses)
+        {
+            AppendConstraints(clause.Constraints, target, Constraining(target, scope));
         }
     }
 
@@ -156,10 +154,12 @@ internal sealed class ConstraintResolver
         if(!genericTargets.Add(name))
         {
             ReportInvalidConstraint(target, ProgramModelDiagnostics.DuplicateGenericConstraintClause, generic, new NameValue(name));
-            return;
         }
 
+        // Binding can use every written bound while validation stays within each clause.
+        var firstConstraint = target.ConstraintsList.Count;
         AppendConstraints(generic.Constraints, target, Constraining(target, scope));
+        ValidateConstraints(target, generic, firstConstraint);
     }
 
     private static Scope Constraining(TypeParameter target, Scope scope)
@@ -311,19 +311,23 @@ internal sealed class ConstraintResolver
     // Validation
     // ═══════════════════════════════════════════════════════════════════════
 
-    private void ValidateConstraints(TypeParameter typeParam, SyntaxNode? declaration)
+    private void ValidateConstraints(TypeParameter typeParam, SyntaxNode? declaration, int firstConstraint = 0)
     {
         var keywords = new HashSet<TypeParameterConstraintKind>();
         var baseClasses = 0;
         var parameterless = false;
 
-        _ = typeParam.ConstraintsList.RemoveAll(constraint =>
+        var constraints = typeParam.ConstraintsList;
+        for(var index = firstConstraint; index < constraints.Count; index++)
         {
+            var constraint = constraints[index];
             if(constraint is KeywordConstraint && !keywords.Add(constraint.Kind))
             {
                 ReportConstraint(ProgramModelDiagnostics.DuplicateConstraint, declaration,
                     new NameValue(typeParam.Name), new EnumValue(GetConstraintKeyword(constraint.Kind)));
-                return true;
+                constraints.RemoveAt(index);
+                index--;
+                continue;
             }
 
             if(constraint is TypeConstraint typed)
@@ -341,8 +345,7 @@ internal sealed class ConstraintResolver
             }
 
             parameterless |= constraint is ConstructorConstraint { ParameterTypes.Count: 0 };
-            return false;
-        });
+        }
 
         if(baseClasses > 1)
         {

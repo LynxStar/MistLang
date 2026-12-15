@@ -100,6 +100,12 @@ if (Test-Path $steeringSrc) {
     Write-Warning "Steering files not found at $steeringSrc — 'mist steering' will not be available."
 }
 
+& $binaryDst --refresh-sdk-cache
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Error: SDK reference cache refresh command failed."
+    exit 1
+}
+
 Write-Host "Configuring PATH..."
 
 $profileUpdated = $false

@@ -388,6 +388,6 @@ public sealed class GrammarAlternativePrettyPrinterTests
 
     private static void AssertPrinted(string expected, CompilationUnitNode program)
     {
-        Assert.Equal(expected + "\n", MistPrettyPrinter.Print(program).ReplaceLineEndings("\n"));
+        Assert.Equal(expected.ReplaceLineEndings("\n") + "\n", MistPrettyPrinter.Print(program).ReplaceLineEndings("\n"));
     }
 }

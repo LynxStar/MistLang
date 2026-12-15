@@ -58,10 +58,10 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
                     Report(context, CompositeKind.Tuple, held.Type, tuple.Node, [tuple]);
                     break;
 
-                case TupleDeconstructionStatement { HasExplicitTypes: true } deconstruction
-                    when deconstruction.Initializer is TupleLiteralExpression { IsTargetTyped: true } or SwitchExpression
-                        && deconstruction.Targets.FirstOrDefault(target => RefStructs.Is(target.Type)) is { } target:
-                    Report(context, CompositeKind.Tuple, target.Type, deconstruction.Initializer.Node, [deconstruction.Initializer]);
+                case TupleDeconstructionStatement { HasExplicitTypes: true, Initializer: { Type: ITupleType sourceTuple } initializer }
+                    when initializer is not TupleLiteralExpression { IsTargetTyped: false }
+                        && sourceTuple.ElementTypes.FirstOrDefault(RefStructs.Is) is { } elementType:
+                    Report(context, CompositeKind.Tuple, elementType, initializer.Node, [initializer]);
                     break;
 
                 case ArrayLiteralExpression { IsTargetTyped: false } array when RefStructs.Is(array.ElementType):

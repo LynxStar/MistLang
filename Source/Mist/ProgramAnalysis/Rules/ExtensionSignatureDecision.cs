@@ -7,6 +7,18 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal static class ExtensionSignatureDecision
 {
+    public static IEnumerable<SyntaxNode> ReceiverNameConflicts(ExtensionBlock block)
+    {
+        if(block.DeclarationNode is null)
+        {
+            return [];
+        }
+
+        var methods = block.MethodsList.Where(method => method.Name == block.ReceiverParameterName).Select(method => method.DeclarationNode);
+        var properties = block.PropertiesList.Where(property => property.Name == block.ReceiverParameterName).Select(property => property.DeclarationNode);
+        return methods.Concat(properties).OfType<SyntaxNode>();
+    }
+
     public static IEnumerable<ExtensionSignatureRepeat> Repeats(IEnumerable<ExtensionBlock> blocks)
     {
         var methods = new Dictionary<(string Namespace, string Receiver, string Name, string Signature), SyntaxNode>();

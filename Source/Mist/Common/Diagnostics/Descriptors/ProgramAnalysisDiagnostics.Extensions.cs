@@ -23,4 +23,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("receiver", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic ExtensionReceiverShadowed = new(
+        DiagnosticNumber.Mint("MIST0643"),
+        Title: "Extension receiver name shadowed",
+        Template: "Extension member '{name}' shadows the receiver parameter of the same name.",
+        Description: "An extension member and its receiver parameter share a name. Rename either declaration so the member and receiver have distinct names.",
+        Category: DiagnosticCategory.Dec,
+        Policy: PolicyClass.Promotable,
+        DefaultSeverity: DiagnosticSeverity.Warning,
+        Slots: [new Slot("name", SlotKind.Name)]);
 }

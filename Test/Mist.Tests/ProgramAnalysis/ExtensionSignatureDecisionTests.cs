@@ -9,6 +9,32 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class ExtensionSignatureDecisionTests
 {
     [Fact]
+    public void ReceiverNameConflictsPointToTheMatchingMethodAndPropertyDeclarations()
+    {
+        var f = new ExtensionSignatureFragments();
+        var block = f.Block(f.Integer);
+        var method = f.Method(block, "self");
+        var property = f.Property(block, "self");
+        _ = f.Method(block, "Self");
+        _ = f.Property(block, "Size");
+
+        Assert.Collection(ExtensionSignatureDecision.ReceiverNameConflicts(block),
+            declaration => Assert.Same(method.DeclarationNode, declaration),
+            declaration => Assert.Same(property.DeclarationNode, declaration));
+    }
+
+    [Fact]
+    public void ProjectedExtensionsHaveNoSourceReceiverNameConflict()
+    {
+        var f = new ExtensionSignatureFragments();
+        var block = f.Block(f.Integer, source: false);
+        _ = f.Method(block, "self");
+        _ = f.Property(block, "self");
+
+        Assert.Empty(ExtensionSignatureDecision.ReceiverNameConflicts(block));
+    }
+
+    [Fact]
     public void DifferentParametersCoexistWithinAndAcrossBlocks()
     {
         var f = new ExtensionSignatureFragments();

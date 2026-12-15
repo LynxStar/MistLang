@@ -58,7 +58,7 @@ internal static partial class BodyEmitter
                 for(var i = 0; i < count; i++)
                 {
                     Separate(i, writer);
-                    EmitArgument(arguments[start + i], null, element, writer, diagnostics, callee);
+                    EmitFilledArgument(arguments, start + i, null, element, writer, diagnostics, callee);
                 }
 
                 writer.Append("]");

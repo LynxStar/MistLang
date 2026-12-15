@@ -33,18 +33,7 @@ internal static class LiteralPredicates
     internal static bool Satisfied(IMistType target, IMistType source, LiteralValue? value, Expression? expression, TimeSpan matchLimit)
     {
         return IsRefused(target) || (Decide(target, value, matchLimit)
-            ?? (TrustsType(expression) && ReferenceEquals(Requirement.Refined(source), Requirement.Refined(target))));
-    }
-
-    private static bool TrustsType(Expression? expression)
-    {
-        return expression switch
-        {
-            UnaryExpression { Operator.Modifiers.IsIntrinsic: false } => true,
-            UnaryExpression or BinaryExpression => false,
-            CloneExpression clone => TrustsType(clone.Source),
-            _ => true,
-        };
+            ?? (Requirement.TrustsResultType(expression) && ReferenceEquals(Requirement.Refined(source), Requirement.Refined(target))));
     }
 
     public static bool? Decide(IMistType target, LiteralValue? value)

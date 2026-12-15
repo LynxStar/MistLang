@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -20,11 +20,11 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.Interval r = new global::Snippet.Interval(10, 50);
+        Interval r = new Interval(10, 50);
         {
-            if (r is global::Snippet.Interval and { Start: >= 0 } and var valid)
+            if (r is Interval and { Start: >= 0 } and var valid)
             {
-                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Valid: Start={valid.Start}"));
+                System.Console.WriteLine(System.FormattableString.Invariant($"Valid: Start={valid.Start}"));
             }
         }
     }

@@ -1,11 +1,11 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
 internal class RefOnly<T>
     where T : class
 {
-    [global::System.Diagnostics.CodeAnalysis.AllowNull]
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     public T Item;
 
     public RefOnly(T item)
@@ -15,6 +15,6 @@ internal class RefOnly<T>
 
     public string Show()
     {
-        return $"RefOnly: {(global::MistInvariant.Text(this.Item))}";
+        return $"RefOnly: {MistInvariant.Text(this.Item)}";
     }
 }

@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Namespaces.Helpers;
 

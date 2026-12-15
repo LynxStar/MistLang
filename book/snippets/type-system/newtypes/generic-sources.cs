@@ -1,15 +1,15 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
 public class Box<T>
 {
-    [global::System.Diagnostics.CodeAnalysis.AllowNull]
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     private T item;
 
     public Box(T item)
     {
-        this.item = item;
+        MistǀReceiver<T>.Rebind(ref this.item, item);
     }
 
     public T Get()
@@ -17,14 +17,14 @@ public class Box<T>
         return this.item;
     }
 
-    public global::Snippet.Box<T> Again()
+    public Box<T> Again()
     {
-        return new global::Snippet.Box<T>(this.item);
+        return new Box<T>(this.item);
     }
 
-    public global::Snippet.Box<string> Label()
+    public Box<string> Label()
     {
-        return new global::Snippet.Box<string>($"<{(global::MistInvariant.Text(this.item))}>");
+        return new Box<string>($"<{MistInvariant.Text(this.item)}>");
     }
 }
 
@@ -43,47 +43,47 @@ internal class IntBox
         return this.item;
     }
 
-    public global::Snippet.IntBox Again()
+    public IntBox Again()
     {
-        return new global::Snippet.IntBox(this.item);
+        return new IntBox(this.item);
     }
 
-    public global::Snippet.Box<string> Label()
+    public Box<string> Label()
     {
-        return new global::Snippet.Box<string>(global::System.FormattableString.Invariant($"<{this.item}>"));
+        return new Box<string>(System.FormattableString.Invariant($"<{this.item}>"));
     }
 
-    [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static explicit operator global::Snippet.Box<int>?(global::Snippet.IntBox? value)
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static explicit operator Box<int>?(IntBox? value)
     {
         if(value is null)
         {
             return null;
         }
 
-        var copy = (global::Snippet.Box<int>)global::System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(global::Snippet.Box<int>));
+        var copy = (Box<int>)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Box<int>));
         __Snippet_Box_Access<int>.__item(copy) = __Snippet_IntBox_item(value);
         return copy;
     }
 
-    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "item")]
-    private static extern ref int __Snippet_IntBox_item(global::Snippet.IntBox target);
+    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "item")]
+    private static extern ref int __Snippet_IntBox_item(IntBox target);
 
     private static class __Snippet_Box_Access<T>
     {
-        [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "item")]
-        public static extern ref T __item(global::Snippet.Box<T> target);
+        [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "item")]
+        public static extern ref T __item(Box<T> target);
     }
 
-    [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static explicit operator global::Snippet.IntBox?(global::Snippet.Box<int>? value)
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static explicit operator IntBox?(Box<int>? value)
     {
         if(value is null)
         {
             return null;
         }
 
-        var copy = (global::Snippet.IntBox)global::System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(global::Snippet.IntBox));
+        var copy = (IntBox)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(IntBox));
         __Snippet_IntBox_item(copy) = __Snippet_Box_Access<int>.__item(value);
         return copy;
     }
@@ -91,12 +91,12 @@ internal class IntBox
 
 internal class Boxed<T>
 {
-    [global::System.Diagnostics.CodeAnalysis.AllowNull]
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     private T item;
 
     public Boxed(T item)
     {
-        this.item = item;
+        MistǀReceiver<T>.Rebind(ref this.item, item);
     }
 
     public T Get()
@@ -104,41 +104,41 @@ internal class Boxed<T>
         return this.item;
     }
 
-    public global::Snippet.Boxed<T> Again()
+    public Boxed<T> Again()
     {
-        return new global::Snippet.Boxed<T>(this.item);
+        return new Boxed<T>(this.item);
     }
 
-    public global::Snippet.Boxed<string> Label()
+    public Boxed<string> Label()
     {
-        return new global::Snippet.Boxed<string>($"<{(global::MistInvariant.Text(this.item))}>");
+        return new Boxed<string>($"<{MistInvariant.Text(this.item)}>");
     }
 
-    [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static explicit operator global::Snippet.Box<T>?(global::Snippet.Boxed<T>? value)
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static explicit operator Box<T>?(Boxed<T>? value)
     {
         if(value is null)
         {
             return null;
         }
 
-        var copy = (global::Snippet.Box<T>)global::System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(global::Snippet.Box<T>));
+        var copy = (Box<T>)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Box<T>));
         __Snippet_Boxed_1__Snippet_Box_Access<T>.__item(copy) = __Snippet_Boxed_item(value);
         return copy;
     }
 
-    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "item")]
-    private static extern ref T __Snippet_Boxed_item(global::Snippet.Boxed<T> target);
+    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "item")]
+    private static extern ref T __Snippet_Boxed_item(Boxed<T> target);
 
-    [return: global::System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static explicit operator global::Snippet.Boxed<T>?(global::Snippet.Box<T>? value)
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
+    public static explicit operator Boxed<T>?(Box<T>? value)
     {
         if(value is null)
         {
             return null;
         }
 
-        var copy = (global::Snippet.Boxed<T>)global::System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(global::Snippet.Boxed<T>));
+        var copy = (Boxed<T>)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Boxed<T>));
         __Snippet_Boxed_item(copy) = __Snippet_Boxed_1__Snippet_Box_Access<T>.__item(value);
         return copy;
     }
@@ -146,20 +146,20 @@ internal class Boxed<T>
 
 file static class __Snippet_Boxed_1__Snippet_Box_Access<T>
 {
-    [global::System.Runtime.CompilerServices.UnsafeAccessor(global::System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "item")]
-    public static extern ref T __item(global::Snippet.Box<T> target);
+    [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "item")]
+    public static extern ref T __item(Box<T> target);
 }
 
 public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.IntBox box = new global::Snippet.IntBox(5);
-        global::Snippet.IntBox again = box.Again();
-        global::Snippet.Box<string> label = box.Label();
-        global::Snippet.Boxed<bool> boxed = new global::Snippet.Boxed<bool>(true);
-        global::Snippet.Boxed<string> relabelled = boxed.Label();
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"again={again.Get()} label={label.Get()} relabelled={relabelled.Get()}"));
+        IntBox box = new IntBox(5);
+        IntBox again = box.Again();
+        Box<string> label = box.Label();
+        Boxed<bool> boxed = new Boxed<bool>(true);
+        Boxed<string> relabelled = boxed.Label();
+        System.Console.WriteLine(System.FormattableString.Invariant($"again={again.Get()} label={label.Get()} relabelled={relabelled.Get()}"));
     }
 
     public Program()

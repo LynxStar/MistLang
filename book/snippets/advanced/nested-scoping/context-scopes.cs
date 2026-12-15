@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -6,8 +6,8 @@ public class Logger
 {
     public static void Log(string msg)
     {
-        var prefix = (string)global::MistContext.Peek<string>();
-        global::System.Console.WriteLine($"[{prefix}] {msg}");
+        var prefix = (string)MistContext.Peek<string>();
+        System.Console.WriteLine($"[{prefix}] {msg}");
     }
 
     public Logger()
@@ -26,29 +26,29 @@ public class ContextScopeDemo
     {
         {
             var prefix = "OUTER";
-            global::MistContext.Push<string>(prefix);
+            MistContext.Push<string>(prefix);
             try
             {
-                global::Snippet.Logger.Log("message 1");
+                Logger.Log("message 1");
                 {
                     {
                         var prefix_1 = "INNER";
-                        global::MistContext.Push<string>(prefix_1);
+                        MistContext.Push<string>(prefix_1);
                         try
                         {
-                            global::Snippet.Logger.Log("message 2");
+                            Logger.Log("message 2");
                         }
                         finally
                         {
-                            global::MistContext.Pop<string>();
+                            MistContext.Pop<string>();
                         }
                     }
                 }
-                global::Snippet.Logger.Log("message 3");
+                Logger.Log("message 3");
             }
             finally
             {
-                global::MistContext.Pop<string>();
+                MistContext.Pop<string>();
             }
         }
     }

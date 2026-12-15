@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -27,11 +27,11 @@ public class Animal
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"{this.name} (age {this.age})");
+        return System.FormattableString.Invariant($"{this.name} (age {this.age})");
     }
 }
 
-public class Dog : global::Snippet.Animal
+public class Dog : Animal
 {
     private string breed;
 

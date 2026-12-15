@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -6,11 +6,11 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::System.Func<int, bool> isEven = (int x) => x % 2 == 0;
-        global::System.Func<int, string> toStr = (int x) => global::System.FormattableString.Invariant($"val={x}");
-        global::System.Console.WriteLine($"isEven(4)={isEven(4)}");
-        global::System.Console.WriteLine($"isEven(7)={isEven(7)}");
-        global::System.Console.WriteLine($"toStr(99)={toStr(99)}");
+        System.Func<int, bool> isEven = (int x) => x % 2 == 0;
+        System.Func<int, string> toStr = (int x) => System.FormattableString.Invariant($"val={x}");
+        System.Console.WriteLine($"isEven(4)={isEven(4)}");
+        System.Console.WriteLine($"isEven(7)={isEven(7)}");
+        System.Console.WriteLine($"toStr(99)={toStr(99)}");
     }
 
     public Program()

@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
-global::Namespaces.AppConfig config = new global::Namespaces.AppConfig("Namespace Demo", "1.0");
-global::System.Console.WriteLine(config.Display());
+Namespaces.AppConfig config = new Namespaces.AppConfig("Namespace Demo", "1.0");
+System.Console.WriteLine(config.Display());

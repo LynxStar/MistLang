@@ -394,7 +394,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
     private static void JudgeGetter(
         Property property, Expression at, Frame frame, AnalysisContext context, PurityInference inference)
     {
-        if(!inference.IsReadonlyGetter(property) && !frame.LocalOnOwn(property.Getter, property.Modifiers, at, inference))
+        if(property.Getter is { } getter && !inference.IsReadonlyGetter(property) && !frame.LocalOnOwn(getter, property.Modifiers, at, inference))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, at.Node, [at],
@@ -502,42 +502,11 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             return;
         }
 
-        if(ReadonlyInference.IndexedWriteTargetName(target) is { } reached)
+        if(target is IndexExpression index)
         {
-            if(frame.IsReadonly && !own)
+            if(frame.IsReadonly)
             {
-                context.Report(
-                    ProgramAnalysisDiagnostics.ReadonlyContextWritesThroughIndex, target.Node,
-                    [target], new NameValue(reached), new NameValue(frame.Describe()));
-            }
-
-            return;
-        }
-
-        if(target is IndexExpression { Indexer: null } element)
-        {
-            if(frame.IsReadonly && !own)
-            {
-                context.Report(
-                    ProgramAnalysisDiagnostics.ReadonlyContextWritesThroughIndex, target.Node,
-                    [target], new NameValue(element.Receiver is LocalReferenceExpression handed ? handed.Local.Name : "the value"), new NameValue(frame.Describe()));
-            }
-
-            return;
-        }
-
-        if(target is IndexExpression { Indexer: { } indexer })
-        {
-            if(ReadonlyInference.Declared(indexer.Setter, indexer.Modifiers).IsReadonly)
-            {
-                return;
-            }
-
-            if(frame.IsReadonly && !(own && LocalSetter(indexer.Setter, inference)))
-            {
-                context.Report(
-                    ProgramAnalysisDiagnostics.ReadonlyContextSetsProperty, target.Node,
-                    [target], new NameValue("this[]"), new NameValue(frame.Describe()));
+                JudgeIndexedAssignment(index, own, frame, context, inference);
             }
 
             return;
@@ -559,9 +528,16 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         {
             if(frame.IsReadonly && !frame.BackingFieldExempt)
             {
-                context.Report(
-                    ProgramAnalysisDiagnostics.FieldAssignedInReadonlyMember, target.Node,
-                    [target], new NameValue("field"), new NameValue(frame.MemberName()));
+                if(frame.InReadonlyBlock)
+                {
+                    context.Report(ProgramAnalysisDiagnostics.FieldAssignedInReadonlyBlock, target.Node, [target], new NameValue("field"));
+                }
+                else
+                {
+                    context.Report(
+                        ProgramAnalysisDiagnostics.FieldAssignedInReadonlyMember, target.Node,
+                        [target], new NameValue("field"), new NameValue(frame.MemberName()));
+                }
             }
 
             return;
@@ -597,6 +573,26 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, target.Node,
                 [target], new NameValue(field.Name), field.DeclaringType is { } declaring ? DiagnosticSnapshot.Type(declaring, declaring.Name) : new TypeValue("unavailable", "?"));
         }
+    }
+
+    private static void JudgeIndexedAssignment(IndexExpression index, bool own, Frame frame, AnalysisContext context, PurityInference inference)
+    {
+        if(own && (index.Indexer is null || LocalSetter(index.Indexer.Setter, inference)))
+        {
+            return;
+        }
+
+        var reached = own ? null : ReadonlyInference.IndexedWriteTargetName(index);
+        if(index.Indexer is not null && reached is null)
+        {
+            context.Report(ProgramAnalysisDiagnostics.ReadonlyContextSetsProperty, index.Node,
+                [index], new NameValue("this[]"), new NameValue(frame.Describe()));
+            return;
+        }
+
+        reached ??= index.Receiver is LocalReferenceExpression handed ? handed.Local.Name : "the value";
+        context.Report(ProgramAnalysisDiagnostics.ReadonlyContextWritesThroughIndex, index.Node,
+            [index], new NameValue(reached), new NameValue(frame.Describe()));
     }
 
     private static Property? SetProperty(Expression target)

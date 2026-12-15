@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippets;
 
@@ -14,7 +14,7 @@ public class Resource
 
     public void Drop()
     {
-        global::System.Console.WriteLine($"Resource({this.Name}).Drop()");
+        System.Console.WriteLine($"Resource({this.Name}).Drop()");
     }
 }
 
@@ -23,15 +23,15 @@ public class Program
     public static void Main()
     {
         {
-            var r = new global::Snippets.Resource("db-conn");
-            global::MistContext.Push<global::Snippets.Resource>(r);
+            var r = new Resource("db-conn");
+            MistContext.Push<Resource>(r);
             try
             {
-                global::System.Console.WriteLine($"using {r.Name}");
+                System.Console.WriteLine($"using {r.Name}");
             }
             finally
             {
-                global::MistContext.Pop<global::Snippets.Resource>();
+                MistContext.Pop<Resource>();
                 r.Drop();
             }
         }

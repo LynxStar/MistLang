@@ -90,8 +90,10 @@ internal static class PredicateBinder
         {
             if(parameter.RefinementNode is AndPatternNode predicate && parameter.Refinement is null)
             {
-                parameter.Refinement = PatternBinder.BindPredicate(
-                    predicate, parameter.Domain ?? context.Resolver.LookupWellKnown(WellKnownTypes.Int32), Context(scope), context);
+                var valueType = parameter.Domain is { } domain
+                    ? OperatorAdmissibility.Underlying(domain)
+                    : context.Resolver.LookupWellKnown(WellKnownTypes.Int32);
+                parameter.Refinement = PatternBinder.BindPredicate(predicate, valueType, Context(scope), context);
             }
         }
     }

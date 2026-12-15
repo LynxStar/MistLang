@@ -26,6 +26,31 @@ public sealed class ReadonlyContextBodyTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void APlainAccessorCannotWriteItsBackingFieldInsideAReadonlyBlock(bool inGetter, bool inReadonlyBlock)
+    {
+        var body = HandBuiltModel.Block();
+        var block = HandBuiltModel.Block();
+        block.IsReadonly = inReadonlyBlock;
+        body.Statements = [block];
+        var level = new Property("Level", integer, default)
+        {
+            Getter = new PropertyAccessor { Body = inGetter ? body : HandBuiltModel.Block() },
+            Setter = new PropertyAccessor { Body = inGetter ? HandBuiltModel.Block() : body },
+            DeclaringType = counter,
+        };
+        block.Statements = [Run(Write(new BackingFieldReferenceExpression(HandBuiltModel.Node(37), level)))];
+
+        var findings = model.Analyze(new ReadonlyAnalyzer(), body, owner: counter, member: level);
+
+        Assert.Equal(inReadonlyBlock
+            ? ["MIST0255: Cannot assign to field 'field' inside a readonly block, which admits no field write and suspends a constructor's privilege to make one."]
+            : [], findings.Select(finding => $"{finding.Number.Value}: {finding.Message}"));
+    }
+
+    [Theory]
     [InlineData(true, "Cannot assign to field 'field' within readonly member 'Level'.")]
     [InlineData(false, null)]
     public void OnlyTheSetterOfAReadonlyPropertyMayWriteItsBackingField(bool inGetter, string? message)

@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -13,7 +13,7 @@ public class Animal
     }
 }
 
-public class Dog : global::Snippet.Animal
+public class Dog : Animal
 {
     public string Breed;
 
@@ -28,16 +28,16 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.Animal animal = new global::Snippet.Dog("Fido", "Beagle");
-        global::Snippet.Dog? maybeDog = (animal as global::Snippet.Dog);
+        Animal animal = new Dog("Fido", "Beagle");
+        Dog? maybeDog = (animal as Dog);
         {
-            if (maybeDog is global::Snippet.Dog d)
+            if (maybeDog is Dog d)
             {
-                global::System.Console.WriteLine($"Got a dog: {d.Breed}");
+                System.Console.WriteLine($"Got a dog: {d.Breed}");
             }
             else
             {
-                global::System.Console.WriteLine("Not a dog");
+                System.Console.WriteLine("Not a dog");
             }
         }
     }

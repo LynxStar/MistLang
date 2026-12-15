@@ -9,6 +9,20 @@ namespace Mist.Tests.Semantics;
 public sealed class WrappedTypeParameterOccurrenceTests
 {
     [Fact]
+    public void AClosedPackMentionsParametersInItsElements()
+    {
+        var bundle = UnknownViewDecisionTests.Generic("Bundle<>", null, "TArgs");
+        var caller = UnknownViewDecisionTests.Generic("Caller<>", null, "T");
+        var element = caller.TypeParametersList[0];
+        var built = new HandBuiltModel();
+        var domain = new ConstructedType(built.Type("Array<,>"), [built.Type("Type"), built.Interner.GetOrCreateUnknownValue(built.Type("Int32"))]);
+        var pack = new LiftedType(domain, new TypePackValue([built.Type("String"), new TupleType([element, built.Type("Int32")])]));
+        var wrapped = new ConstructedType(bundle, [pack]);
+
+        Assert.Same(element, Assert.Single(TypeParameterOccurrences.In(wrapped)));
+    }
+
+    [Fact]
     public void AConstructedNestedTypeMentionsItsEnclosingArgumentByIdentity()
     {
         var outer = UnknownViewDecisionTests.Generic("Outer<>", null, "Length");

@@ -161,6 +161,24 @@ public sealed class ClosingWitnessEmissionTests
     }
 
     [Theory]
+    [InlineData(false, "[]", "__w2 is int[] { Length: 5 }")]
+    [InlineData(true, "[(int)(n)]", "(__w2 is int[] __w3 && __w3.Length == (int)__s[0])")]
+    public void AUnionWitnessTestsTheSizedArrayLength(bool captured, string values, string lengthTest)
+    {
+        var capture = slots.Capture(new LocalVariable("n", slots.Int));
+        var array = slots.ArrayOf(captured ? capture.Value : slots.Literal(5));
+        var union = new UnionType([array, slots.Refinements.Built.Type("String")]);
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        using var kept = Kept((capture, 0, 10));
+        var carrier = TypeNameEmitter.Emit(union);
+
+        Assert.Equal($"new Probe.Tester<{carrier}>(new MistClosing<{carrier}>({values}, static (__v, __s) => "
+            + $"((__v is {carrier} __w1 ? __w1.Payload : __v) is var __w2 && ({lengthTest} || __w2 is string)), null))",
+            Emit(New(slots.Closed(tester, union), captured ? [capture] : [])));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AUnionWitnessTestsADependentTupleElementInTheRestOfTheTuple(bool named)

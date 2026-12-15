@@ -45,11 +45,11 @@ public sealed class ClosingWitnessDecisionTests
     }
 
     [Fact]
-    public void ATestedParameterFilledByAUnionOfPlainTypesTakesAWitness()
+    public void AUnionOfPlainTypesCarriesAWitness()
     {
         var union = new UnionType([slots.Int, slots.Refinements.Built.Type("String")]);
 
-        Assert.Equal([t], Decide([TestOf(t)], [(tester, [union])]));
+        Assert.True(ClosingWitnesses.Carries(union, new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance)));
     }
 
     [Fact]

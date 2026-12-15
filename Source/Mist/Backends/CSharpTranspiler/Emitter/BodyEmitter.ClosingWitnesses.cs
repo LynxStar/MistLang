@@ -235,27 +235,62 @@ internal static partial class BodyEmitter
                 cursor.Spread(parameter);
                 return $"{SlotReach.Read(parameter)}.Is({value})";
 
+            case ConstructedType sized when unionMember && LengthErasure.RuntimeLength(sized) is { } length:
+                cursor.Skip(sized.TypeArguments[0]);
+                return WitnessLengthTest(sized, length.Slot, length.Argument, value, cursor);
+
             case ConstructedType constructed when !SlotSensitivity.IsContainer(constructed) && ClosingWitnesses.Carries(constructed):
                 return ConstructedTest(constructed, value, cursor, unionMember);
 
-            case TupleType or NamedTupleType when ClosingWitnesses.Carries(closed):
-                var elements = closed is TupleType tuple ? tuple.ElementTypes : ((NamedTupleType)closed).ElementTypes;
+            case ITupleType tuple when ClosingWitnesses.Carries(closed) || (unionMember && TestsRuntimeLength(tuple)):
+                var elements = tuple.ElementTypes;
                 var bound = $"__w{cursor.Next()}";
                 var spelled = ValueTupleNesting.Spelled([.. elements.Select(TypeNameEmitter.Emit)]);
                 var parts = elements.Select((element, i) => WitnessTest(element, $"{bound}.{ValueTupleNesting.Path(i)}", cursor, unionMember)).ToList();
                 return $"({value} is {spelled} {bound} && {string.Join(" && ", parts)})";
 
-            case UnionType when OptionalUnion.IsOptional(closed) && OptionalUnion.InnerType(closed) is { } inner && ClosingWitnesses.Carries(inner):
+            case UnionType when OptionalUnion.InnerType(closed) is { } inner && (unionMember || ClosingWitnesses.Carries(inner)):
                 return $"({value} is null || {WitnessTest(inner, value, cursor, unionMember)})";
 
             case UnionType union when !OptionalUnion.IsOptional(union):
                 return UnionWitnessTest(union, value, cursor);
 
             default:
-                cursor.Skip(closed);
-                var spelledType = OptionalUnion.IsVoid(closed) ? TypeNames.Of("Standard.Void") : TypeNameEmitter.EmitAsPatternType(closed);
+                cursor.Skip(closed, unionMember);
+                if(OptionalUnion.IsVoid(closed))
+                {
+                    return $"{value} is {TypeNames.Of("Standard.Void")}";
+                }
+
+                var spelledType = unionMember ? ErasedShape.Tested(closed) : TypeNameEmitter.EmitAsPatternType(closed);
                 return $"{value} is {spelledType}";
         }
+    }
+
+    private static bool TestsRuntimeLength(IMistType type)
+    {
+        return Unaliased(TypeNameEmitter.Closed(type)) switch
+        {
+            ConstructedType sized => LengthErasure.RuntimeLength(sized) is not null,
+            ITupleType tuple => tuple.ElementTypes.Any(TestsRuntimeLength),
+            UnionType union when OptionalUnion.InnerType(union) is { } inner => TestsRuntimeLength(inner),
+            _ => false,
+        };
+    }
+
+    private static string WitnessLengthTest(ConstructedType sized, TypeParameter slot, IMistType argument, string value, WitnessCursor cursor)
+    {
+        var bound = $"__w{cursor.Next()}";
+        var read = $"{bound}.Length";
+        var pattern = $"{value} is {TypeNameEmitter.EmitAsPatternType(sized)}";
+        if(argument is RefinementArgument)
+        {
+            return SlotPredicates.Condition(read, slot, argument) is { } condition ? $"({pattern} {bound} && {condition})" : pattern;
+        }
+
+        var stored = $"({SlotRoutes.Keyword(slot)})__s[{cursor.Offset}]";
+        cursor.Value();
+        return $"({pattern} {bound} && {read} == {stored})";
     }
 
     private static string UnionWitnessTest(UnionType union, string value, WitnessCursor cursor)
@@ -414,11 +449,11 @@ internal static partial class BodyEmitter
 
     private sealed class WitnessLayout
     {
-        private readonly HashSet<IMistType> seen = new(ReferenceEqualityComparer.Instance);
+        private readonly HashSet<IMistType> active = new(ReferenceEqualityComparer.Instance);
 
         public List<WitnessPart> Parts { get; } = [];
 
-        public void Walk(IMistType type)
+        public void Walk(IMistType type, bool unionMember = false)
         {
             var closed = Unaliased(TypeNameEmitter.Closed(type));
 
@@ -443,6 +478,11 @@ internal static partial class BodyEmitter
                         }
                     }
 
+                    if(unionMember && LengthErasure.RuntimeLength(constructed) is { Argument: CapturedValue or TypeParameter } length)
+                    {
+                        Parts.Add(new WitnessPart(length.Slot, length.Argument, null));
+                    }
+
                     if(constructed.Enclosing is { } enclosing)
                     {
                         Walk(enclosing);
@@ -451,16 +491,18 @@ internal static partial class BodyEmitter
                     break;
 
                 default:
-                    if(!seen.Add(closed))
+                    if(!active.Add(closed))
                     {
                         return;
                     }
 
+                    var testsPayload = unionMember || (closed is UnionType && !OptionalUnion.IsOptional(closed));
                     foreach(var part in WitnessParts(closed))
                     {
-                        Walk(part);
+                        Walk(part, testsPayload);
                     }
 
+                    _ = active.Remove(closed);
                     break;
             }
         }
@@ -497,10 +539,10 @@ internal static partial class BodyEmitter
             _ = spreads.Append($" + {SlotReach.Read(parameter)}.Values.Length");
         }
 
-        public void Skip(IMistType type)
+        public void Skip(IMistType type, bool unionMember = false)
         {
             var layout = new WitnessLayout();
-            layout.Walk(type);
+            layout.Walk(type, unionMember);
 
             foreach(var part in layout.Parts)
             {

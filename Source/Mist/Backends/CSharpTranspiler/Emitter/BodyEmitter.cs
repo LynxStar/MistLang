@@ -1140,9 +1140,7 @@ internal static partial class BodyEmitter
                 break;
 
             case CoalesceExpression coalesce:
-                EmitSubExpression(coalesce.Left, CoalescePrecedence + 1, writer, diagnostics);
-                writer.Append(" ?? ");
-                EmitFallback(coalesce, writer, diagnostics);
+                EmitCoalesce(coalesce, writer, diagnostics);
                 break;
 
             case BinaryExpression binary when CarriedOperator.Applies(binary):
@@ -2790,26 +2788,6 @@ internal static partial class BodyEmitter
         });
 
         writer.Append(" }");
-    }
-
-    private static void EmitFallback(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        var fallback = Unaliased(TypeNameEmitter.Closed(coalesce.Left.Type)) is UnionType held && OptionalUnion.InnerType(held) is { } inner ? inner : coalesce.Type;
-
-        if(EmitReencoded(coalesce.Right, fallback, writer, diagnostics))
-        {
-            return;
-        }
-
-        if(EnteringBase(coalesce.Right.Type, fallback) is var (opening, closing))
-        {
-            writer.Append(opening);
-            EmitSubExpression(coalesce.Right, PrefixPrecedence, writer, diagnostics);
-            writer.Append(closing);
-            return;
-        }
-
-        EmitSubExpression(coalesce.Right, CoalescePrecedence, writer, diagnostics);
     }
 
     /// <summary>

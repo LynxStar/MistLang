@@ -63,7 +63,10 @@ internal static class ConditionalLowering
     {
         if(!valued)
         {
-            writer.WriteLine($"if ({BodyEmitter.RenderAt(coalesce.Left, BodyEmitter.RelationalPrecedence, diagnostics)} is null)");
+            writer.Write("if (");
+            BodyEmitter.EmitCoalesceTest(coalesce.Left, null, writer, diagnostics);
+            writer.Append(")");
+            writer.AppendLine();
             using(writer.Block())
             {
                 BodyEmitter.EmitSequenced(coalesce.Right, Discarding(coalesce.Right), writer, diagnostics);
@@ -76,11 +79,14 @@ internal static class ConditionalLowering
         var present = BodyEmitter.TemporaryName();
 
         writer.WriteLine($"{TypeNameEmitter.EmitInferable(coalesce.Type)} {result};");
-        writer.WriteLine($"if ({BodyEmitter.RenderAt(coalesce.Left, BodyEmitter.RelationalPrecedence, diagnostics)} is {{ }} {present})");
+        writer.Write("if (");
+        BodyEmitter.EmitCoalesceTest(coalesce.Left, present, writer, diagnostics);
+        writer.Append(")");
+        writer.AppendLine();
 
         using(writer.Block())
         {
-            writer.WriteLine($"{result} = {present};");
+            writer.WriteLine($"{result} = {BodyEmitter.CoalescedPresent(coalesce, present)};");
         }
 
         writer.WriteLine("else");

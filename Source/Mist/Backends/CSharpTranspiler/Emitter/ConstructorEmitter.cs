@@ -46,6 +46,7 @@ internal static class ConstructorEmitter
         var modifiers = ResolveModifiers(constructor, declaringType);
         var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
         var concrete = declaringType as ConcreteType;
+        using var defaults = !constructor.Modifiers.IsStatic && concrete is not null ? DefaultWitnesses.UsingStored(concrete) : null;
         var witnesses = constructor.Modifiers.IsStatic || concrete is null ? [] : DefaultWitnesses.Stored(concrete);
         var constructionWitnesses = constructor.Modifiers.IsStatic || concrete is null ? [] : ConstructorWitnesses.Stored(concrete);
         var routed = constructor.Modifiers.IsStatic || concrete is null ? [] : SlotRoutes.Carried(concrete);

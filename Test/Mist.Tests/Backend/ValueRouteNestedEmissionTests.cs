@@ -76,7 +76,7 @@ public sealed class ValueRouteNestedEmissionTests
     }
 
     [Fact]
-    public void ACreationWhoseDefaultWitnessIsMissingStillPassesTheEnclosingSlotToTheCompatibilityConstructor()
+    public void ACreationPassesTheEnclosingSlotAndSemanticDefaultTogether()
     {
         var item = new TypeParameter("T", 1, ring.Scope, ring);
         ring.TypeParametersList.Add(item);
@@ -86,9 +86,10 @@ public sealed class ValueRouteNestedEmissionTests
 
         var lines = TypeBody(ring);
 
-        Assert.Null(DefaultWitnesses.ConstructionArguments(node, Named()));
-        Assert.Contains("return new Probe.Ring<T>.Node(__Capacity);", lines);
-        Assert.Contains(TypeBody(node), line => line.StartsWith("public Node(int __Capacity) : this(__Capacity, ", StringComparison.Ordinal));
+        Assert.Contains("private readonly System.Func<T> __default_T;", lines);
+        Assert.Contains("this.__default_T = __default_T;", lines);
+        Assert.Contains("return new Probe.Ring<T>.Node(__Capacity, __default_T);", lines);
+        Assert.Contains("public Node(int __Capacity, System.Func<T> __default_T) : this(__Capacity, default(Mist.Emission.CSharp.__DefaultInit), __default_T)", TypeBody(node));
     }
 
     [Fact]

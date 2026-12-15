@@ -1,11 +1,14 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.GenericDefaultShapes;
@@ -136,6 +139,33 @@ public sealed class ConstructorWitnessTests
         source.ConstraintsList.Add(new ConstructorConstraint([shapes.Integer]));
 
         Assert.Equal(["__construct_U_0"], ConstructorWitnesses.Arguments([destination], [source]));
+    }
+
+    [Theory]
+    [InlineData(false, "return new T();")]
+    [InlineData(true, "return T.__New(7);")]
+    [Trait("Tier", "2")]
+    public void AbstractDefault_ConstructsItsTypeParameterThroughTheInterfaceConstraint(bool parameterized, string expected)
+    {
+        var owner = new AbstractType("Factory", "Probe", new Scope(null), null, new BodyTypeTypeDeclarationNode());
+        var item = new TypeParameter("T", 0, owner.Scope, owner);
+        item.ConstraintsList.Add(new TypeConstraint(shapes.Type("Base")));
+        IReadOnlyList<IMistType> signature = parameterized ? [shapes.Integer] : [];
+        item.ConstraintsList.Add(new ConstructorConstraint(signature));
+        owner.TypeParametersList.Add(item);
+        var args = parameterized ? new[] { HandBuiltModel.Literal(shapes.Integer, 7L) } : [];
+        var creation = new NewExpression(HandBuiltModel.Node(), item, args, null, [], signature);
+        var method = new Method("Make", item, [], new MemberModifiers())
+        {
+            DeclaringType = owner,
+            Scope = owner.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(creation, item)),
+        };
+
+        var writer = new CSharpWriter();
+        TypeEmitter.EmitInterfaceMethod(method, writer, new DiagnosticBag());
+
+        Assert.Contains(expected, writer.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

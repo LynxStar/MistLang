@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text;
 using System.Text.RegularExpressions;
 using Mist.Common.Diagnostics;
 using Mist.Driver.Contracts;
@@ -409,26 +410,8 @@ public static partial class ProjectFileParser
 
                 foreach(var (rawKey, propValue) in csprojPropsTable)
                 {
-                    if(string.IsNullOrWhiteSpace(rawKey))
+                    if(!ValidateCsprojPropertyKey(rawKey, filePath, diagnostics))
                     {
-                        diagnostics.ReportTyped(DriverDiagnostics.CsprojPropertyEmptyKey, new FileOnly(filePath), new PathValue(filePath));
-                        continue;
-                    }
-
-                    if(!ValidNamePattern().IsMatch(rawKey))
-                    {
-                        var invalidChars = rawKey
-                            .Where(c => !char.IsLetterOrDigit(c) && c != '-' && c != '_' && c != '.')
-                            .Distinct()
-                            .OrderBy(c => c);
-
-                        diagnostics.ReportTyped(DriverDiagnostics.CsprojPropertyInvalidKey, new FileOnly(filePath), new NameValue(rawKey), new PathValue(filePath), new SequenceValue(SlotKind.Name, [.. invalidChars.Select(character => new NameValue(character.ToString()))], ItemPrefix: "'", ItemSuffix: "'"));
-                        continue;
-                    }
-
-                    if(rawKey.Length > MaxNameLength)
-                    {
-                        diagnostics.ReportTyped(DriverDiagnostics.CsprojPropertyKeyTooLong, new FileOnly(filePath), new NameValue(rawKey[..32] + "..."), new PathValue(filePath), new QuantityValue(MaxNameLength), new QuantityValue(rawKey.Length));
                         continue;
                     }
 
@@ -481,6 +464,42 @@ public static partial class ProjectFileParser
         }
 
         return new ProjectConfiguration(name, namespaceRoot, references.ToImmutable(), entryPoint, globalUsings, packages, frameworkReferences, targetFramework, csprojProperties, outputType, policy);
+    }
+
+    internal static bool ValidateCsprojPropertyKey(string key, string filePath, DiagnosticBag diagnostics)
+    {
+        if(string.IsNullOrWhiteSpace(key))
+        {
+            diagnostics.ReportTyped(DriverDiagnostics.CsprojPropertyEmptyKey, new FileOnly(filePath), new PathValue(filePath));
+            return false;
+        }
+
+        ImmutableArray<SlotValue> invalidCharacters =
+        [
+            .. key.EnumerateRunes()
+                .Where(character => !character.IsAscii || (!Rune.IsLetterOrDigit(character) && character.Value is not ('-' or '_' or '.')))
+                .Distinct()
+                .Order()
+                .Select(character => new NameValue(character.ToString()))
+        ];
+
+        if(!invalidCharacters.IsEmpty)
+        {
+            diagnostics.ReportTyped(DriverDiagnostics.CsprojPropertyInvalidKey, new FileOnly(filePath),
+                new NameValue(key), new PathValue(filePath),
+                new SequenceValue(SlotKind.Name, invalidCharacters, ItemPrefix: "'", ItemSuffix: "'"));
+            return false;
+        }
+
+        if(key.Length > MaxNameLength)
+        {
+            diagnostics.ReportTyped(DriverDiagnostics.CsprojPropertyKeyTooLong, new FileOnly(filePath),
+                new NameValue(key[..32] + "..."), new PathValue(filePath),
+                new QuantityValue(MaxNameLength), new QuantityValue(key.Length));
+            return false;
+        }
+
+        return true;
     }
 
     internal static DiagnosticPolicy? ReadDiagnosticsPolicy(TomlTable model, string filePath, DiagnosticBag diagnostics)

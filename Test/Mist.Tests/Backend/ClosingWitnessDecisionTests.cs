@@ -45,6 +45,14 @@ public sealed class ClosingWitnessDecisionTests
     }
 
     [Fact]
+    public void ATestedParameterFilledByAUnionOfPlainTypesTakesAWitness()
+    {
+        var union = new UnionType([slots.Int, slots.Refinements.Built.Type("String")]);
+
+        Assert.Equal([t], Decide([TestOf(t)], [(tester, [union])]));
+    }
+
+    [Fact]
     public void ATestedParameterOnlyPlainTypesFillTakesNone()
     {
         using var routes = SlotRoutes.Enter([capacity]);

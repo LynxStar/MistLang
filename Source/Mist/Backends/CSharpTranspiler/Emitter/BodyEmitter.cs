@@ -2278,7 +2278,8 @@ internal static partial class BodyEmitter
         }
 
         if(EmitTupleSlotTest(typeTest, property: null, hoisted, writer, diagnostics)
-            || EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics))
+            || EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics)
+            || EmitWitnessMembership(typeTest, hoisted, writer))
         {
             return;
         }

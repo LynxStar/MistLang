@@ -6,6 +6,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -13,8 +14,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
 /// The witness a writer builds for a type argument (runtime-dependent-values design, <em>Identity by value: a closing as
-/// a type argument</em>): a parameter that takes one passes its own on, a type mentioning no closing of a value-routed
-/// type and no witnessed parameter takes the shared plain witness, and any other is built where it is written. Its
+/// a type argument</em>): a parameter that takes one passes its own on, a carried union or a type mentioning a closing
+/// of a value-routed type or a witnessed parameter builds one where it is written, and other types use the shared witness. Its
 /// values are the slot values in pre-order, each closing's own slots before the next argument, a witnessed parameter
 /// contributing its witness's values where it stands, so two writers that spell one closing differently build equal
 /// values. The test and the stamp read every value back from the stored array rather than from where it was written,
@@ -63,6 +64,21 @@ internal static partial class BodyEmitter
             NamedTupleType named => named.ElementTypes.Any(WitnessAsked),
             _ => false,
         };
+    }
+
+    private static bool EmitWitnessMembership(TypeTestPattern test, List<HoistedTest>? hoisted, CSharpWriter writer)
+    {
+        if(hoisted is null || test is not { Binding: null, Refinement: null }
+            || Unaliased(TypeNameEmitter.Closed(test.NarrowedType)) is not TypeParameter parameter
+            || !ClosingWitnesses.IsWitnessed(parameter) || !Compared(parameter))
+        {
+            return false;
+        }
+
+        var value = TemporaryName();
+        writer.Append($"var {value}");
+        hoisted.Add(new HoistedTest($"{SlotReach.Read(parameter)}.Is({value})"));
+        return true;
     }
 
     internal static List<string> WitnessComparisons(IMistType tested, string bound, DiagnosticBag? diagnostics = null)
@@ -209,7 +225,7 @@ internal static partial class BodyEmitter
         return SlotValue(argument, diagnostics) ?? EmissionDiagnostics.Fallback("witness value", TypeDisplay.Mist(argument), "default");
     }
 
-    private static string WitnessTest(IMistType type, string value, WitnessCursor cursor)
+    private static string WitnessTest(IMistType type, string value, WitnessCursor cursor, bool unionMember = false)
     {
         var closed = Unaliased(TypeNameEmitter.Closed(type));
 
@@ -220,25 +236,55 @@ internal static partial class BodyEmitter
                 return $"{SlotReach.Read(parameter)}.Is({value})";
 
             case ConstructedType constructed when !SlotSensitivity.IsContainer(constructed) && ClosingWitnesses.Carries(constructed):
-                return ConstructedTest(constructed, value, cursor);
+                return ConstructedTest(constructed, value, cursor, unionMember);
 
             case TupleType or NamedTupleType when ClosingWitnesses.Carries(closed):
                 var elements = closed is TupleType tuple ? tuple.ElementTypes : ((NamedTupleType)closed).ElementTypes;
                 var bound = $"__w{cursor.Next()}";
                 var spelled = $"{TypeNames.Of("System.ValueTuple")}<{string.Join(", ", elements.Select(TypeNameEmitter.Emit))}>";
-                var parts = elements.Select((element, i) => WitnessTest(element, $"{bound}.Item{i + 1}", cursor)).ToList();
+                var parts = elements.Select((element, i) => WitnessTest(element, $"{bound}.Item{i + 1}", cursor, unionMember)).ToList();
                 return $"({value} is {spelled} {bound} && {string.Join(" && ", parts)})";
 
             case UnionType when OptionalUnion.IsOptional(closed) && OptionalUnion.InnerType(closed) is { } inner && ClosingWitnesses.Carries(inner):
-                return $"({value} is null || {WitnessTest(inner, value, cursor)})";
+                return $"({value} is null || {WitnessTest(inner, value, cursor, unionMember)})";
+
+            case UnionType union when !OptionalUnion.IsOptional(union):
+                return UnionWitnessTest(union, value, cursor);
 
             default:
                 cursor.Skip(closed);
-                return $"{value} is {TypeNameEmitter.Emit(closed)}";
+                var spelledType = OptionalUnion.IsVoid(closed) ? TypeNames.Of("Standard.Void") : TypeNameEmitter.EmitAsPatternType(closed);
+                return $"{value} is {spelledType}";
         }
     }
 
-    private static string ConstructedTest(ConstructedType constructed, string value, WitnessCursor cursor)
+    private static string UnionWitnessTest(UnionType union, string value, WitnessCursor cursor)
+    {
+        var carrier = TypeNameEmitter.Emit(union);
+        var boxed = $"__w{cursor.Next()}";
+        var payload = $"__w{cursor.Next()}";
+        var alternatives = union.Constituents.Select(constituent => UnionAlternativeTest(constituent, payload, cursor));
+        return $"(({value} is {carrier} {boxed} ? {boxed}.Payload : {value}) is var {payload} && ({string.Join(" || ", alternatives)}))";
+    }
+
+    private static string UnionAlternativeTest(IMistType type, string value, WitnessCursor cursor)
+    {
+        var closed = TypeNameEmitter.Closed(type);
+        if(closed is TypeAlias { AliasedType: { } aliased })
+        {
+            return UnionAlternativeTest(aliased, value, cursor);
+        }
+
+        if(closed is RefinedType refined)
+        {
+            var tested = new TypeTestPattern(refined.PredicateNode, refined, binding: null, refinement: refined.Predicate);
+            return RenderPatternCondition(tested, value, EmissionDiagnostics.Ambient ?? new DiagnosticBag());
+        }
+
+        return WitnessTest(closed, value, cursor, unionMember: true);
+    }
+
+    private static string ConstructedTest(ConstructedType constructed, string value, WitnessCursor cursor, bool unionMember)
     {
         var bound = $"__w{cursor.Next()}";
         var checks = new List<string> { $"{value} is {TypeNameEmitter.Emit(constructed)} {bound}" };
@@ -262,7 +308,12 @@ internal static partial class BodyEmitter
                     var read = $"{bound}.{SlotRoutes.Hidden(slot)}";
                     var closed = TypeNameEmitter.Closed(argument);
 
-                    if(!SlotPredicates.Refines(slot, closed))
+                    // Membership in a union closed over a capture uses the value fixed when that union was formed.
+                    if(unionMember && closed is CapturedValue)
+                    {
+                        checks.Add($"object.Equals({read}, __s[{cursor.Offset}])");
+                    }
+                    else if(!SlotPredicates.Refines(slot, closed))
                     {
                         checks.Add($"{read} == ({SlotRoutes.Keyword(slot)})__s[{cursor.Offset}]");
                     }

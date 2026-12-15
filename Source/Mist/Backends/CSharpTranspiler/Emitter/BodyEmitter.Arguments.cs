@@ -183,6 +183,34 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(parameter is not null && BorrowedCarrier.PassesLoan(parameter, callee))
+        {
+            if(GenericReadonlyLoan.Applies(parameter, callee))
+            {
+                EmitGenericReadonlyLoan(argument, closedTarget ?? argument.Type, writer, diagnostics);
+            }
+            else
+            {
+                EmitBorrowedCarrier(argument, closedTarget ?? parameter.Type, BorrowedCarrier.IsReadonly(parameter),
+                    arguments ?? [argument], index, writer, diagnostics);
+            }
+
+            return;
+        }
+
+        if(parameter?.Modifier.Direction == ByRefDirection.In && ForwardedBorrow(argument) is { } loan)
+        {
+            writer.Append($"{loan}.ReadonlyNative");
+            return;
+        }
+
+        if(parameter?.Modifier.Direction == ByRefDirection.In && ReturnedLoanCall(argument) is { } returned)
+        {
+            EmitReturnedLoan(returned, writer, diagnostics, argument);
+            writer.Append(".ReadonlyNative");
+            return;
+        }
+
         using var throughBase = parameter?.Modifier.Direction is null or ByRefDirection.None ? null : LocatingThroughBase(argument);
 
         if(parameter is not null && AsyncLentLocations.TakesCell(callee, parameter))

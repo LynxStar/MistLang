@@ -32,7 +32,7 @@ internal static class ParameterEmitter
                 type = AsyncLentLocations.CellType(type);
                 passing = "";
             }
-            else if(!isIndexer && ArgumentKeywords.BorrowsByRef(parameter, method))
+            else if(!isIndexer)
             {
                 if(BorrowMarker.Name(parameter, method) is { } marker)
                 {
@@ -40,7 +40,17 @@ internal static class ParameterEmitter
                     parts.Add($"{BorrowMarker.Type} {marker}");
                 }
 
-                passing = "scoped ref ";
+                if(BorrowedCarrier.PassesLoan(parameter, method))
+                {
+                    type = GenericReadonlyLoan.Applies(parameter, method)
+                        ? GenericReadonlyLoan.Type(parameter.Type)
+                        : BorrowedCarrier.Type(parameter.Type, BorrowedCarrier.IsReadonly(parameter));
+                    passing = GenericReadonlyLoan.CanReturn(parameter, method!) ? "" : "scoped ";
+                }
+                else if(ArgumentKeywords.BorrowsByRef(parameter, method))
+                {
+                    passing = "scoped ref ";
+                }
             }
 
             parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + passing + Collects(parameter)

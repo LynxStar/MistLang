@@ -68,7 +68,8 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         return loop.Iterator is { } step ? condition.Concat(Within(step, step)) : condition;
     }
 
-    private IEnumerable<MovingPatternSite> OfArm(SwitchArm arm, Expression scrutinee, object holderScope, bool implicitOwners, bool resumes)
+    private IEnumerable<MovingPatternSite> OfArm(
+        SwitchArm arm, Expression scrutinee, object holderScope, bool implicitOwners, bool resumes, bool hasLaterTest)
     {
         var moving = Moving(arm.Pattern);
         var pattern = moving ?? (implicitOwners ? Binding(arm.Pattern, includeCatchAll: resumes) : null)
@@ -79,7 +80,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
             {
                 HolderScope = holderScope,
                 ResumingSwitch = resumes,
-                ResumesOnFailure = resumes && moving is null && arm.Guard is not null,
+                ResumesOnFailure = hasLaterTest && moving is null && arm.Guard is not null,
             };
         }
 
@@ -122,10 +123,10 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
         if(node is SwitchExpression choice)
         {
-            var resumes = ResumesTemporary(choice);
-            // With no later binding arm to resume into, each binding arm owns the temporary and ends it itself.
+            var lastTest = LastTestOfResumingSwitch(choice);
+            var resumes = lastTest >= 0;
             var implicitOwners = resumes || (Temporary(choice.Scrutinee) && !choice.Arms.Any(arm => Moving(arm.Pattern) is not null));
-            foreach(var site in choice.Arms.SelectMany(arm => OfArm(arm, choice.Scrutinee, scope, implicitOwners, resumes)))
+            foreach(var site in choice.Arms.SelectMany((arm, index) => OfArm(arm, choice.Scrutinee, scope, implicitOwners, resumes, index < lastTest)))
             {
                 yield return site;
             }
@@ -150,26 +151,35 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
     internal bool ResumesTemporary(SwitchExpression choice)
     {
+        return LastTestOfResumingSwitch(choice) >= 0;
+    }
+
+    private int LastTestOfResumingSwitch(SwitchExpression choice)
+    {
         if(!LocalLifetimes.IsTracked(choice.Scrutinee.Type))
         {
-            return false;
+            return -1;
         }
 
-        var laterTest = false;
-        foreach(var arm in choice.Arms.Reverse())
+        var lastTest = -1;
+        for(var index = choice.Arms.Count - 1; index >= 0; index--)
         {
-            if(laterTest && arm.Guard is not null && Moving(arm.Pattern) is null
+            var arm = choice.Arms[index];
+            if(lastTest >= 0 && arm.Guard is not null && Moving(arm.Pattern) is null
                 && Binding(arm.Pattern, includeCatchAll: true)?.Binding is { } binding
                 && (ownedValue(binding.Type) || LocalLifetimes.IsTracked(binding.Type))
                 && guardCanFail(arm))
             {
-                return SelectsTemporary(choice.Scrutinee);
+                return SelectsTemporary(choice.Scrutinee) ? lastTest : -1;
             }
 
-            laterTest |= arm.Pattern is not CatchAllPattern { Binding: null };
+            if(lastTest < 0 && arm.Pattern is not CatchAllPattern { Binding: null })
+            {
+                lastTest = index;
+            }
         }
 
-        return false;
+        return -1;
     }
 
     private bool SelectsTemporary(Expression scrutinee)

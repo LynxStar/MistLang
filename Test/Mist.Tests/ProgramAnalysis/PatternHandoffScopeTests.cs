@@ -89,6 +89,39 @@ public sealed class PatternHandoffScopeTests
     }
 
     [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public void AGuardFailureReturnsTheTemporaryOnlyIfALaterArmTestsIt(int bindingCount, bool laterTypeTest)
+    {
+        var scrutinee = f.Call(f.Make);
+        var result = HandBuiltModel.Literal(f.Int32, 0);
+        var bindings = Enumerable.Range(0, bindingCount).Select(i => new SwitchArm(HandBuiltModel.Node(),
+            new TypeTestPattern(HandBuiltModel.Node(), f.Token, f.Local($"binding{i}")), f.Condition(), result)).ToArray();
+        var arms = bindings.ToList();
+        if(laterTypeTest)
+        {
+            arms.Add(new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, null), f.Condition(), result));
+        }
+
+        var discard = new CatchAllPattern(HandBuiltModel.Node(), f.Token, null);
+        arms.Add(new SwitchArm(HandBuiltModel.Node(), discard, f.Condition(), result));
+        arms.Add(new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, null), null, result));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee, arms, f.Int32);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
+
+        Assert.True(plan.HoldsScrutinee(choice));
+        for(var i = 0; i < bindings.Length; i++)
+        {
+            var handoff = Assert.Single(plan.Bound(bindings[i]));
+            Assert.Same(scrutinee, handoff.Holder);
+            Assert.Equal(i < bindings.Length - 1 || laterTypeTest, handoff.Site.ResumesOnFailure);
+            Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(handoff.Site.Binding));
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ASelectedUnionKeepsItsReleaseObligationAcrossAnUntrackedOwnedGuard(bool discard)

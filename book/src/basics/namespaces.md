@@ -1,10 +1,10 @@
 # Namespaces
 
-Namespaces organize your code into logical groups and prevent naming conflicts between types. Mist supports the same namespace mechanics as C# — file-scoped declarations, block declarations, and `using` imports — plus automatic namespace inference from your project's directory structure.
+Namespaces organize your code into logical groups and prevent naming conflicts between types. Mist supports file-scoped declarations, block declarations, `using` imports, and automatic namespace inference from your project's directory structure.
 
 ## File-Scoped Namespace Declarations
 
-A file-scoped namespace applies to the entire file. Place it at the top (after any `using` declarations) and terminate it with a semicolon. All types declared in the file belong to that namespace.
+A file-scoped declaration sets the file's default namespace. Place it after any opening `using` declarations and terminate it with a semicolon. A namespace block in its body inherits its prefix, so a block named `Models` within the file-scoped namespace `MyApp` declares `MyApp.Models`. A file can have one file-scoped declaration or multiple separate top-level blocks.
 
 {{#tabs }}
 {{#tab name="Mist" }}

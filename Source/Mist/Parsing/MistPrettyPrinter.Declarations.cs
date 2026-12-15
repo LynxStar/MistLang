@@ -97,6 +97,9 @@ public sealed partial class MistPrettyPrinter
             case NamespaceNamespaceItemNamespaceBodyItemNode nsItem:
                 EmitNamespaceDeclaration(nsItem.NamespaceDeclaration);
                 break;
+            case MisplacedFileScopeNamespaceBodyItemNode misplaced:
+                AppendLine($"namespace {ExtractQualifiedName(misplaced.Header.Name)};");
+                break;
         }
     }
 

@@ -221,6 +221,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.MoveOutOfOwningSlot"] = "Cannot arg0 'arg1': a field or a 'borrowed ref' parameter is never left empty. arg2",
         ["ProgramAnalysisDiagnostics.DuplicateExtensionMethod"] = "Extension method 'arg0' for receiver 'arg1' repeats signature arg2.",
         ["ProgramAnalysisDiagnostics.DuplicateExtensionProperty"] = "Extension property 'arg0' for receiver 'arg1' is already declared.",
+        ["ProgramAnalysisDiagnostics.ReadonlyExtensionProperty"] = "Extension property 'arg0' is read-only.",
         ["ProgramAnalysisDiagnostics.ExtensionReceiverShadowed"] = "Extension member 'arg0' shadows the receiver parameter of the same name.",
         ["ProgramAnalysisDiagnostics.OwnedValueTypeArgument"] = "Cannot close type parameter 'arg1' with the owned type 'arg0': 'arg1' is not constrained 'owned', 'linear' or 'affine', so the generic code treats its values as shared references.",
         ["ProgramAnalysisDiagnostics.TypeArgumentNotHoldable"] = "Cannot close type parameter 'arg1' of 'arg2' with 'arg0': 'arg2' holds what 'arg1' stands for, so the argument must be an owned type, an unchangeable type or a type parameter constrained 'owned', 'linear' or 'affine'.",

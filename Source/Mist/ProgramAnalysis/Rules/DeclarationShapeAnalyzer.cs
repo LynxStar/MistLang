@@ -101,6 +101,14 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
             }
         }
 
+        foreach(var property in context.Extensions.SelectMany(block => block.PropertiesList))
+        {
+            if(ExtensionPropertyDecision.Declaration(property) is { } refusal)
+            {
+                Report(context, property.DeclarationNode, refusal, new NameValue(property.Name));
+            }
+        }
+
         foreach(var backing in context.Nodes.OfType<BackingFieldReferenceExpression>().Where(backing => ComputedPropertyDecision.RefusesField(backing.Property)))
         {
             Report(context, backing.Node, ProgramAnalysisDiagnostics.FieldInComputedProperty, new NameValue(backing.Property.Name));

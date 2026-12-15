@@ -24,6 +24,16 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("receiver", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic ReadonlyExtensionProperty = new(
+        DiagnosticNumber.Mint("MIST0644"),
+        Title: "Read-only extension property",
+        Template: "Extension property '{member}' is read-only.",
+        Description: "Extension properties expose only a getter. Remove the setter, init accessor, or assignment. Use an extension method for operations that change the receiver.",
+        Category: DiagnosticCategory.Dec,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name)]);
+
     public static readonly MistDiagnostic ExtensionReceiverShadowed = new(
         DiagnosticNumber.Mint("MIST0644"),
         Title: "Extension receiver name shadowed",

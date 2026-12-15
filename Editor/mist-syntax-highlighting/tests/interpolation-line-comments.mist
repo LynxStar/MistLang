@@ -9,3 +9,29 @@ var s = $"{8 / 2 // [()]} $" { tail
 // ^ punctuation.definition.interpolation.end.mist
 //   ^^^^ string.interpolated.mist
 //       ^ punctuation.definition.string.end.mist
+
+var quoted = $"{"inner //"}";
+//                     ^^ string.quoted.double.mist -comment
+//                        ^ punctuation.definition.interpolation.end.mist
+var afterQuoted = 2;
+// <- keyword.other.mist -meta.embedded.expression.mist
+
+var nested = $"{$"inner // {1}"}";
+//                      ^^ string.interpolated.mist -comment
+//                          ^ meta.embedded.expression.mist constant.numeric.integer.mist
+//                           ^ punctuation.definition.interpolation.end.mist
+//                             ^ punctuation.definition.interpolation.end.mist
+var afterNested = 2;
+// <- keyword.other.mist -meta.embedded.expression.mist
+
+var pattern = $"{`inner//`}";
+//                     ^^ string.regexp.mist -comment
+//                        ^ punctuation.definition.interpolation.end.mist
+var afterPattern = 2;
+// <- keyword.other.mist -meta.embedded.expression.mist
+
+var character = $"{'}' // }
+//                  ^ string.quoted.single.mist -punctuation.definition.interpolation.end.mist
+//                     ^^^^ comment.line.double-slash.mist
+}";
+// <- punctuation.definition.interpolation.end.mist

@@ -86,11 +86,32 @@ public sealed class FieldEffectLiftedReturnTests
         var h = new HandBuiltRefinements();
         var (three, threeOwner) = Counted(h, "Three", 3L);
         var (seven, sevenOwner) = Counted(h, "Seven", 7L);
+        var (forty, fortyOwner) = Counted(h, "Forty", 40L);
         var lifted = new LiftedReturns();
 
         Assert.Equal(Admitted.Exactly(3), lifted.Of(new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), threeOwner),
             three.Name, three.Type, member: new PropertyResult(three, threeOwner, []))));
         Assert.Equal(Admitted.Exactly(7), lifted.Of(new PropertyReferenceExpression(HandBuiltModel.Node(), seven)));
+        Assert.Equal(Admitted.Exactly(40), lifted.Of(new ExtensionPropertyAccessExpression(HandBuiltModel.Node(),
+            HandBuiltRefinements.Local(fortyOwner), forty, "Extensions", forty.Type)));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnExtensionGetterWithABlockLiftsOnlyWhenEveryReturnSuppliesFacts(bool allConstant)
+    {
+        var h = new HandBuiltRefinements();
+        var owner = HandBuiltModel.Class("Crock");
+        var other = allConstant ? (Expression)h.Literal(40L) : HandBuiltRefinements.Local(h.Int);
+        var body = HandBuiltModel.Block(new IfStatement(HandBuiltRefinements.Local(h.Bool),
+            HandBuiltModel.Block(new ReturnStatement(h.Literal(17L), h.Int)),
+            HandBuiltModel.Block(new ReturnStatement(other, h.Int))));
+        var property = new Property("Age", h.Int, new MemberModifiers()) { Getter = new PropertyAccessor { Body = body } };
+        var value = new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(owner), property, "Extensions", property.Type);
+
+        Assert.Equal(allConstant ? Admitted.Exactly(17).Or(Admitted.Exactly(40)) : null, new LiftedReturns().Of(value));
     }
 
     // Requirement 18.5: an async member lifts nothing, whether its use is a call or the member itself.

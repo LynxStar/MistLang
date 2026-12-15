@@ -511,7 +511,7 @@ public static partial class ProjectFileParser
 
         if(value is not TomlTable table)
         {
-            diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsTableExpected, new FileOnly(filePath), new PathValue(filePath));
+            diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsTableExpected, new ProjectLocation(filePath, null), new PathValue(filePath));
             return null;
         }
 
@@ -548,7 +548,7 @@ public static partial class ProjectFileParser
                     break;
 
                 default:
-                    diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsKeyUnknown, new FileOnly(filePath), new NameValue(key), new PathValue(filePath));
+                    diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsKeyUnknown, new ProjectLocation(filePath, null), new NameValue(key), new PathValue(filePath));
                     faults++;
                     break;
             }
@@ -577,14 +577,14 @@ public static partial class ProjectFileParser
 
             if(DiagnosticRegistry.Index.Find(code) is not { } descriptor)
             {
-                diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsNumberUnknown, new FileOnly(filePath), new NameValue(code), new NameValue(key), new PathValue(filePath));
+                diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsNumberUnknown, new ProjectLocation(filePath, null), new NameValue(code), new NameValue(key), new PathValue(filePath));
                 faults++;
                 continue;
             }
 
             if(switchable && descriptor.Policy != PolicyClass.Optional)
             {
-                diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsNumberNotOptional, new FileOnly(filePath), new NameValue(code), new NameValue(key), new PathValue(filePath), new EnumValue(descriptor.Policy.ToString()));
+                diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsNumberNotOptional, new ProjectLocation(filePath, null), new NameValue(code), new NameValue(key), new PathValue(filePath), new EnumValue(descriptor.Policy.ToString()));
                 faults++;
                 continue;
             }
@@ -597,7 +597,7 @@ public static partial class ProjectFileParser
 
     private static void ReportInvalidDiagnosticsValue(DiagnosticBag diagnostics, string key, string filePath, string expected)
     {
-        diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsValueInvalid, new FileOnly(filePath), new NameValue(key), new PathValue(filePath), new TextValue(expected));
+        diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsValueInvalid, new ProjectLocation(filePath, null), new NameValue(key), new PathValue(filePath), new TextValue(expected));
     }
 
     private static ProjectReference? ReferenceTo(string refName, string normalizedPath)

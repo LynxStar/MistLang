@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -10,7 +10,7 @@ public class Program
         {
             if (numbers is [> 0, var _, var third])
             {
-                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"third={third}"));
+                System.Console.WriteLine(System.FormattableString.Invariant($"third={third}"));
             }
         }
     }

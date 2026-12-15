@@ -1,10 +1,10 @@
-using global::Standard;
-using global::System;
+using Standard;
+using System;
 
 namespace Snippet;
 
-[global::System.SerializableAttribute]
-[global::System.ObsoleteAttribute("combined")]
+[SerializableAttribute]
+[ObsoleteAttribute("combined")]
 internal class Legacy
 {
     public Legacy()
@@ -17,8 +17,8 @@ internal class Legacy
     }
 }
 
-[global::System.SerializableAttribute]
-[global::System.ObsoleteAttribute("use NewService")]
+[SerializableAttribute]
+[ObsoleteAttribute("use NewService")]
 internal class OldService
 {
     public OldService()
@@ -35,8 +35,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::System.Console.WriteLine("Multiple attributes in one list: [Serializable, Obsolete]");
-        global::System.Console.WriteLine("Multiple attribute lists: [Serializable] [Obsolete]");
+        Console.WriteLine("Multiple attributes in one list: [Serializable, Obsolete]");
+        Console.WriteLine("Multiple attribute lists: [Serializable] [Obsolete]");
     }
 
     public Program()

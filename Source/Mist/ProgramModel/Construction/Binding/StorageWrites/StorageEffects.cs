@@ -217,11 +217,12 @@ internal sealed class StorageEffects(ProgramModelClass model)
 
     private void Call(InvocationExpression invocation, MistType? owner, StorageEffect into)
     {
-        var argumentTypes = invocation.Arguments.Select(argument => argument.Type).ToList();
+        var method = invocation.Method;
+        var declaration = method?.SourceDeclaration ?? method;
 
-        if(invocation.Method is not { } method || method.Body is null)
+        if(method is null || declaration?.Body is null)
         {
-            Foreign(argumentTypes, into);
+            Foreign(invocation.Arguments.Select(argument => argument.Type).ToList(), into);
             return;
         }
 
@@ -234,8 +235,7 @@ internal sealed class StorageEffects(ProgramModelClass model)
 
         if(method.DeclaringBlock is not null || method.ClosedBlock is not null)
         {
-            var canonical = method.SourceDeclaration ?? method;
-            into.Edges.Add(new StorageEdge(canonical, StorageAccess.Read, method.BlockClosing.Extend(TypeSubstitution.ForMethod(canonical, typeArguments))));
+            into.Edges.Add(new StorageEdge(declaration, StorageAccess.Read, method.BlockClosing.Extend(TypeSubstitution.ForMethod(declaration, typeArguments))));
         }
         else if(method.DeclaringType is { } declaring)
         {

@@ -1,3 +1,3 @@
-using global::Standard;
+using Standard;
 
-global::System.Console.WriteLine("Mist is installed!");
+System.Console.WriteLine("Mist is installed!");

@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Enums;
 
@@ -12,17 +12,17 @@ public sealed record class Permission(string Value)
 
     public static explicit operator Permission?(string value)
     {
-        if(Equals(value, global::Enums.Permission.Read.Value)) return global::Enums.Permission.Read;
-        if(Equals(value, global::Enums.Permission.Write.Value)) return global::Enums.Permission.Write;
-        if(Equals(value, global::Enums.Permission.Execute.Value)) return global::Enums.Permission.Execute;
+        if(Equals(value, Permission.Read.Value)) return Permission.Read;
+        if(Equals(value, Permission.Write.Value)) return Permission.Write;
+        if(Equals(value, Permission.Execute.Value)) return Permission.Execute;
         return null;
     }
 
     public override string ToString()
     {
-        if(ReferenceEquals(this, global::Enums.Permission.Read)) return "Read";
-        if(ReferenceEquals(this, global::Enums.Permission.Write)) return "Write";
-        if(ReferenceEquals(this, global::Enums.Permission.Execute)) return "Execute";
+        if(ReferenceEquals(this, Permission.Read)) return "Read";
+        if(ReferenceEquals(this, Permission.Write)) return "Write";
+        if(ReferenceEquals(this, Permission.Execute)) return "Execute";
         return Value.ToString()!;
     }
 }
@@ -37,17 +37,17 @@ public sealed record class Environment(string Value)
 
     public static explicit operator Environment?(string value)
     {
-        if(Equals(value, global::Enums.Environment.Development.Value)) return global::Enums.Environment.Development;
-        if(Equals(value, global::Enums.Environment.Staging.Value)) return global::Enums.Environment.Staging;
-        if(Equals(value, global::Enums.Environment.Production.Value)) return global::Enums.Environment.Production;
+        if(Equals(value, Environment.Development.Value)) return Environment.Development;
+        if(Equals(value, Environment.Staging.Value)) return Environment.Staging;
+        if(Equals(value, Environment.Production.Value)) return Environment.Production;
         return null;
     }
 
     public override string ToString()
     {
-        if(ReferenceEquals(this, global::Enums.Environment.Development)) return "Development";
-        if(ReferenceEquals(this, global::Enums.Environment.Staging)) return "Staging";
-        if(ReferenceEquals(this, global::Enums.Environment.Production)) return "Production";
+        if(ReferenceEquals(this, Environment.Development)) return "Development";
+        if(ReferenceEquals(this, Environment.Staging)) return "Staging";
+        if(ReferenceEquals(this, Environment.Production)) return "Production";
         return Value.ToString()!;
     }
 }
@@ -56,10 +56,10 @@ public class Program
 {
     public static void Main()
     {
-        string perm = global::Enums.Permission.Read;
-        global::System.Console.WriteLine(perm);
-        string env = global::Enums.Environment.Staging;
-        global::System.Console.WriteLine(env);
+        string perm = Permission.Read;
+        System.Console.WriteLine(perm);
+        string env = Environment.Staging;
+        System.Console.WriteLine(env);
     }
 
     public Program()

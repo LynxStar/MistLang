@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -9,10 +9,10 @@ public class Program
         string outer = "visible everywhere";
         {
             string inner = "only visible in this block";
-            global::System.Console.WriteLine(inner);
-            global::System.Console.WriteLine(outer);
+            System.Console.WriteLine(inner);
+            System.Console.WriteLine(outer);
         }
-        global::System.Console.WriteLine(outer);
+        System.Console.WriteLine(outer);
     }
 
     public Program()

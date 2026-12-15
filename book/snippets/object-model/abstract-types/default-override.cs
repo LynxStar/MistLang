@@ -1,8 +1,8 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
-public class FormalCat : global::Snippet.IGreetable
+public class FormalCat : IGreetable
 {
     private string catName;
 

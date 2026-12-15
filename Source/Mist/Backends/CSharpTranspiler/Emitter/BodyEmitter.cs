@@ -2207,7 +2207,8 @@ internal static partial class BodyEmitter
 
     private static string? CopiedBinding(TypeTestPattern typeTest)
     {
-        return typeTest.Binding is { } binding && SlotBases.Copies(binding) && SlotBases.Answered(typeTest.NarrowedType) is { } based
+        return typeTest.Binding is { } binding && LocalNames.PatternLocation(binding) is null
+            && SlotBases.Copies(binding) && SlotBases.Answered(typeTest.NarrowedType) is { } based
             ? $"{SlotBases.Spelled(based)} {{ {SlotBases.Copy}: {Declaring(typeTest)} {LocalNames.Of(binding)} }}"
             : null;
     }
@@ -2369,7 +2370,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var bound = DeferPatternCopy(property.Binding, hoisted) ?? (property.Binding is { } whole ? LocalNames.Of(whole) : null);
+        var bound = DeferPatternCopy(property.Binding, hoisted)
+            ?? (property.Binding is { } whole && LocalNames.PatternLocation(whole) is null ? LocalNames.Of(whole) : null);
         if(property.TypeTest is { Refinement: null, TestsAbsence: false, Binding: null, NarrowedType: not RefinedType } merged)
         {
             var compared = Compared(merged.NarrowedType);

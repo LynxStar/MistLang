@@ -1,5 +1,5 @@
-using global::Standard;
+using Standard;
 
 bool flag = true;
 bool done = false;
-global::System.Console.WriteLine($"flag={flag} done={done}");
+System.Console.WriteLine($"flag={flag} done={done}");

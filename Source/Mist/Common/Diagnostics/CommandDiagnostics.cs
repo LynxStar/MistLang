@@ -325,4 +325,13 @@ public static class CommandDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("executable", SlotKind.Name), new Slot("message", SlotKind.Text)]);
+
+    public static readonly MistDiagnostic CommandOrProjectRequired = new(
+        DiagnosticNumber.Mint("MIST0643"),
+        Title: "Command or project folder required",
+        Template: "Build options require a command or project folder. Use 'mist build' for the current directory.",
+        Description: "Supply a command or a project folder with the build options.",
+        Category: DiagnosticCategory.Cfg,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error);
 }

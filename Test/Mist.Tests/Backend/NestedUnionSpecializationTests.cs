@@ -164,12 +164,14 @@ public sealed class NestedUnionSpecializationTests
         Assert.Contains("\n    public class Inner__Standard_Int32", emitted, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void CopiesUsingAnAncestorsPrivateArgumentShareItsScopeAndKeepDistinctNames()
+    [Theory]
+    [InlineData(Accessibility.Private, "private")]
+    [InlineData(Accessibility.Protected, "protected")]
+    public void CopiesUsingAnAncestorsRestrictedArgumentShareItsScopeAndKeepDistinctNames(Accessibility access, string modifier)
     {
         var outer = Declare("Outer");
         var token = Declare("Token", outer);
-        token.Modifiers = Public with { Accessibility = Accessibility.Private };
+        token.Modifiers = Public with { Accessibility = access };
         var left = Declare("Left", outer);
         var right = Declare("Right", outer);
         var leftInner = Declare("Inner<>", left);
@@ -195,9 +197,9 @@ public sealed class NestedUnionSpecializationTests
         Assert.StartsWith("Probe.Outer.", rightName, StringComparison.Ordinal);
         Assert.Equal(3, leftName.Split('.').Length);
         Assert.Equal(3, rightName.Split('.').Length);
-        Assert.Contains($"\n    private class {leftName.Split('.')[^1]}", emitted, StringComparison.Ordinal);
-        Assert.Contains($"\n    private class {rightName.Split('.')[^1]}", emitted, StringComparison.Ordinal);
-        Assert.Contains("\n    private readonly struct Union_String_Token", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    {modifier} class {leftName.Split('.')[^1]}", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    {modifier} class {rightName.Split('.')[^1]}", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    {modifier} readonly struct Union_String_Token", emitted, StringComparison.Ordinal);
         Assert.Equal(2, emitted.Split('\n').Count(line => line == "        public Outer.Union_String_Token Value;"));
         Assert.Equal("Probe.Outer.Left.Inner__Standard_Int32", TypeNameEmitter.Emit(publicCopy));
         Assert.Contains("\n        public class Inner__Standard_Int32", emitted, StringComparison.Ordinal);

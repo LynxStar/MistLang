@@ -8,7 +8,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
-internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? Construction, string Name)
+internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? Construction, string Name, Accessibility Access)
 {
     public static NestedUnionPlacement? For(ConstructedType instance)
     {
@@ -20,7 +20,7 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
         }
 
         var restrictions = CarrierVisibility.Restrictions(instance)
-            .Where(site => site.Access == Accessibility.Private).ToList();
+            .OrderByDescending(site => site.Access == Accessibility.Private).ToList();
         if(restrictions.Count == 0)
         {
             return null;
@@ -28,6 +28,8 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
 
         var skipped = new List<string>();
         var enclosing = instance.Enclosing;
+        var parentType = (IMistType?)enclosing ?? parent;
+        var childAccess = definition.Modifiers.Accessibility;
         for(var owner = parent; owner is not null; owner = owner.DeclaringType as MemberType)
         {
             if(UnionSpecialization.Specializes(owner) && enclosing is null)
@@ -37,9 +39,18 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
 
             if(restrictions.FirstOrDefault(site => site.IsOwnedBy(owner, enclosing)) is { } restriction)
             {
-                return skipped.Count > 0 && Exposes(definition, instance, restriction)
-                    ? new(owner, enclosing, RelocatedName(skipped, instance))
-                    : null;
+                if(restriction.Access == Accessibility.Private && skipped.Count == 0)
+                {
+                    return null;
+                }
+
+                var alreadyRestricted = skipped.Count == 0
+                    || (restriction.Access == Accessibility.Protected && childAccess == Accessibility.Protected)
+                    || restriction.IsInheritedBy(parentType);
+                if(!alreadyRestricted && Exposes(definition, instance, restriction))
+                {
+                    return new(owner, enclosing, RelocatedName(skipped, instance), restriction.Access);
+                }
             }
 
             if(owner.Modifiers.Accessibility == Accessibility.Private)
@@ -52,6 +63,7 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
                 : MistType.StripArity(owner.Name);
             skipped.Add($"{segment.Length}_{segment}");
             enclosing = enclosing?.Enclosing;
+            childAccess = owner.Modifiers.Accessibility;
         }
 
         return null;
@@ -91,7 +103,7 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
 
     private static string RelocatedName(List<string> skipped, ConstructedType instance)
     {
-        // The private payload's owner supplies the access domain for every member of the copy.
+        // The payload's owner supplies the access domain for every member of the copy.
         skipped.Reverse();
         return IdentifierSpelling.Generated("__MistUnion", $"{string.Join("_", skipped)}_{UnionSpecialization.Name(instance)}");
     }

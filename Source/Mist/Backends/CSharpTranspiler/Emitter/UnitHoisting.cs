@@ -85,6 +85,14 @@ internal static partial class UnitHoisting
         return new Hoisting(planner.Steps, planner.Unplaced);
     }
 
+    public static Hoisting PlanConditionalArguments(InvocationExpression present)
+    {
+        var planner = new Planner(null, branchTaken: false);
+        var operands = CallArguments(present).ToList();
+        _ = planner.VisitAll(operands, owner: present, suspensionIndex: operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression)));
+        return new Hoisting(planner.Steps, planner.Unplaced);
+    }
+
     private static bool YieldsNothing(InvocationExpression call)
     {
         return TaskResult.Dropped(call) is { } task
@@ -101,6 +109,7 @@ internal static partial class UnitHoisting
     {
         var operands = Operands(expression);
         return expression is ResultPropagationExpression || (expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
+            || (expression is InvocationExpression call && BodyEmitter.SequencesConditionalArguments(call))
             || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression).Any()
             || SuspensionIndex(operands) >= 0 || operands.Exists(operand => NeedsSequencing(operand.Expression));
     }
@@ -233,6 +242,7 @@ internal static partial class UnitHoisting
                 || (expression is AssignmentExpression { IsCoalescing: true } assignment && TaggedOptional.VoidArm(assignment.Target.Type) is not null)
                 || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
                 || conditionalSlotCall
+                || (expression is InvocationExpression conditional && BodyEmitter.SequencesConditionalArguments(conditional))
                 || operands.Exists(operand => operand.Conditional && (NeedsSequencing(operand.Expression) || (suspension >= 0 && operand.Reading == Reading.Location))))
             {
                 return Lower(expression, operands, isValue, reading, conditionalSlotCall ? slotCall : null) || hoisted;

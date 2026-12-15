@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -6,7 +6,7 @@ public class Program
 {
     public static void Reserve(int needed, int available)
     {
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Reserved {needed} of {available}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Reserved {needed} of {available}"));
     }
 
     public static void Demo(int used, int capacity)

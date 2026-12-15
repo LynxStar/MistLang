@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -334,6 +335,16 @@ internal static partial class PurityJudge
         {
             var source = origins.Of(clone.Source);
 
+            if(clone.CopiesOwnedFields)
+            {
+                foreach(var (type, fieldClone) in CloneCalls.ForOwnedFields(clone, FlowGraphs.Shared.Clones))
+                {
+                    _ = JudgeCall(fieldClone, source, $"call 'Clone' on a '{TypeDisplay.Mist(type)}' field of {Spell(clone.Source)}", clone.Node, [clone]);
+                }
+
+                return;
+            }
+
             if(CloneOf(clone.Type) is { } method)
             {
                 _ = JudgeCall(method, source, $"call 'Clone' on {Spell(clone.Source)}", clone.Node, [clone]);
@@ -390,9 +401,9 @@ internal static partial class PurityJudge
             }
         }
 
-        private Promise JudgeCall(object callee, Origin receiver, string operation, SyntaxNode at, IReadOnlyList<Expression> about)
+        private Promise JudgeCall(object? callee, Origin receiver, string operation, SyntaxNode at, IReadOnlyList<Expression> about)
         {
-            var promise = promiseOf(callee);
+            var promise = callee is null ? Promise.None : promiseOf(callee);
 
             if(!Admits(kind, promise, receiver))
             {

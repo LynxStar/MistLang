@@ -1,15 +1,15 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
 public class GenericBox<T>
 {
-    [global::System.Diagnostics.CodeAnalysis.AllowNull]
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     private T item;
 
     public GenericBox(T item)
     {
-        this.item = item;
+        MistǀReceiver<T>.Rebind(ref this.item, item);
     }
 
     public T GetItem()
@@ -19,6 +19,6 @@ public class GenericBox<T>
 
     public string Describe()
     {
-        return $"GenericBox({(global::MistInvariant.Text(this.item))})";
+        return $"GenericBox({MistInvariant.Text(this.item)})";
     }
 }

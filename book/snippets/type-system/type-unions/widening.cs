@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -11,7 +11,7 @@ public class Program
         {
             if (widened.AsInt32OrNull is int n)
             {
-                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"widened int: {n}"));
+                System.Console.WriteLine(System.FormattableString.Invariant($"widened int: {n}"));
             }
         }
     }

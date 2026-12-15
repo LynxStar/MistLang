@@ -118,6 +118,11 @@ internal sealed class AnalysisContext(
             return AccessDirection.Read;
         }
 
+        return AssignmentDirection(assignment);
+    }
+
+    public static AccessDirection AssignmentDirection(Expression assignment)
+    {
         return assignment is AssignmentExpression { IsCoalescing: false } ? AccessDirection.Write : AccessDirection.ReadWrite;
     }
 

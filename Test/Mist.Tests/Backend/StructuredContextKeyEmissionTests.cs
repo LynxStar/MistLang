@@ -114,6 +114,58 @@ public sealed class StructuredContextKeyEmissionTests
         Assert.Contains("MistContext.Pop<MistContext.Optional<string>>();", writer.ToString(), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AUnionContextInstallsTheCarrierForEitherConstituent(bool useGauge)
+    {
+        var gauge = HandBuiltModel.OwnedStruct("Gauge");
+        var box = HandBuiltModel.Class("Box");
+        var union = new UnionType([gauge, box]);
+        var input = new LocalVariable("input", useGauge ? gauge : box);
+        var binding = new LocalVariable("ambient", union);
+        var value = new LocalReferenceExpression(HandBuiltModel.Node(), input);
+        var scope = new WithBlockStatement(value, HandBuiltModel.Block(), binding, union);
+        var body = HandBuiltModel.Block(scope);
+        var method = new Method("Read", union, [], default) { Body = body };
+        method.ContextBindingsList.Add(new ContextBinding(union, "prior"));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitMethodBody(method, body, writer, diagnostics);
+
+        var emitted = writer.ToString();
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("var prior = (Union_Box_Gauge)MistContext.Peek<Union_Box_Gauge>();", emitted, StringComparison.Ordinal);
+        Assert.Contains("Union_Box_Gauge ambient = input;", emitted, StringComparison.Ordinal);
+        Assert.Contains("MistContext.Push<Union_Box_Gauge>(ambient);", emitted, StringComparison.Ordinal);
+        Assert.Contains("MistContext.Pop<Union_Box_Gauge>();", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AUnionContextUsesTheEntryFactoryForConstituentsWithTheSameClrType()
+    {
+        var shortArray = SizedSequenceTypes.ArrayOf(integer, 3);
+        var longArray = SizedSequenceTypes.ArrayOf(integer, 5);
+        var union = new UnionType([shortArray, longArray]);
+        var input = new LocalVariable("input", shortArray);
+        var value = new LocalReferenceExpression(HandBuiltModel.Node(), input);
+        var scope = new WithBlockStatement(value, HandBuiltModel.Block(), keyType: union);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitStatement(scope, writer, diagnostics);
+
+        var emitted = writer.ToString();
+        var carrier = TypeNameEmitter.Emit(union);
+        var factory = UnionCarrierNames.EntryFactory(shortArray, union);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains($"{carrier}.{factory}(input);", emitted, StringComparison.Ordinal);
+        Assert.Contains($"MistContext.Push<{carrier}>(", emitted, StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AnOpenClauseReadsItsKeyParameterAndAWithBlockUnderItFilesByTheSameParameter()

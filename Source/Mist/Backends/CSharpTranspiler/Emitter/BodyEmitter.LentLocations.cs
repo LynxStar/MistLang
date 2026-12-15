@@ -352,7 +352,7 @@ internal static partial class BodyEmitter
             && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && ConvertsAlongPath(receiver))
         {
             var reached = UnsafeReach.Access(access, () => RenderDirectLocation(receiver, diagnostics));
-            return reached ?? $"{RenderDirectLocation(receiver, diagnostics)}.{IdentifierSpelling.Of(access.MemberName)}";
+            return reached ?? $"{RenderDirectLocation(receiver, diagnostics)}.{IdentifierSpelling.Of(TupleMemberNames.For(access))}";
         }
 
         return Render(location, diagnostics);

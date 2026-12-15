@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -14,16 +14,16 @@ public class Payload
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"Payload({this.Size})");
+        return System.FormattableString.Invariant($"Payload({this.Size})");
     }
 }
 
 public class Envelope
 {
-    private global::Snippet.Payload Body;
+    private Payload Body;
     private int Stamp;
 
-    public Envelope(global::Snippet.Payload body)
+    public Envelope(Payload body)
     {
         this.Stamp = default(int);
         this.Body = body;
@@ -32,13 +32,13 @@ public class Envelope
 
     public void Reseal()
     {
-        this.Body = new global::Snippet.Payload(0);
+        this.Body = new Payload(0);
         this.Stamp = this.Stamp + 1;
     }
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"Envelope(Body={this.Body.Describe()}, Stamp={this.Stamp})");
+        return System.FormattableString.Invariant($"Envelope(Body={this.Body.Describe()}, Stamp={this.Stamp})");
     }
 }
 
@@ -46,10 +46,10 @@ public class CooperationContractDemo
 {
     public static void Main()
     {
-        global::Snippet.Payload body = new global::Snippet.Payload(256);
-        global::Snippet.Envelope e = new global::Snippet.Envelope(body);
+        Payload body = new Payload(256);
+        Envelope e = new Envelope(body);
         e.Reseal();
-        global::System.Console.WriteLine($"contract={e.Describe()}");
+        System.Console.WriteLine($"contract={e.Describe()}");
     }
 
     public CooperationContractDemo()

@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -34,17 +34,17 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::System.Collections.Generic.List<int> items = new global::System.Collections.Generic.List<int>();
+        System.Collections.Generic.List<int> items = new System.Collections.Generic.List<int>();
         items.Add(10);
         items.Add(20);
         items.Add(30);
-        global::Snippet.Picker picker = new global::Snippet.Picker();
+        Picker picker = new Picker();
         items[picker.Next()] += 5;
         items[picker.Next()] *= 3;
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"{items[0]}, {items[1]}, {items[2]}; Next ran {picker.Calls} times"));
-        global::Snippet.Picker order = new global::Snippet.Picker();
+        System.Console.WriteLine(System.FormattableString.Invariant($"{items[0]}, {items[1]}, {items[2]}; Next ran {picker.Calls} times"));
+        Picker order = new Picker();
         items[order.Logged("index", 2)] += order.Logged("value", 100);
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"{order.Log}-> items[2] is {items[2]}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"{order.Log}-> items[2] is {items[2]}"));
     }
 
     public Program()

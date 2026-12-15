@@ -1,9 +1,9 @@
-using global::Standard;
-using global::System;
+using Standard;
+using System;
 
 namespace Snippet;
 
-public class Celsius : global::System.IFormattable
+public class Celsius : IFormattable
 {
     public double Degrees;
 
@@ -13,9 +13,9 @@ public class Celsius : global::System.IFormattable
         this.Degrees = degrees;
     }
 
-    public string ToString(string? format, global::System.IFormatProvider? provider)
+    public string ToString(string? format, IFormatProvider? provider)
     {
-        return global::System.FormattableString.Invariant($"{this.Degrees} C");
+        return FormattableString.Invariant($"{this.Degrees} C");
     }
 }
 
@@ -23,13 +23,13 @@ public class Program
 {
     public static string Label<T>(T value)
     {
-        return $"[{(global::MistInvariant.Text(value))}]";
+        return $"[{MistInvariant.Text(value)}]";
     }
 
     public static void Main(string[] args)
     {
-        global::System.Console.WriteLine(Label<global::Snippet.Celsius>(new global::Snippet.Celsius(21.5)));
-        global::System.Console.WriteLine(Label<int>(7));
+        Console.WriteLine(Label<Celsius>(new Celsius(21.5)));
+        Console.WriteLine(Label<int>(7));
     }
 
     public Program()

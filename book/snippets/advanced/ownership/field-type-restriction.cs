@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -23,7 +23,7 @@ public class Vault
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"Vault(accesses={this.AccessCount}, secret={this.Secret})");
+        return System.FormattableString.Invariant($"Vault(accesses={this.AccessCount}, secret={this.Secret})");
     }
 }
 
@@ -31,10 +31,10 @@ public class FieldTypeRestrictionDemo
 {
     public static void Main()
     {
-        global::Snippet.Vault vault = new global::Snippet.Vault("top-secret");
-        global::System.Console.WriteLine($"initial={vault.Describe()}");
+        Vault vault = new Vault("top-secret");
+        System.Console.WriteLine($"initial={vault.Describe()}");
         vault.RotateSecret("new-secret");
-        global::System.Console.WriteLine($"rotated={vault.Describe()}");
+        System.Console.WriteLine($"rotated={vault.Describe()}");
     }
 
     public FieldTypeRestrictionDemo()

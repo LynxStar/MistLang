@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -76,5 +77,28 @@ internal sealed partial class ScopeResolver
     {
         return found is { Slot: { IsDependent: true, IsPack: false } }
             or { Type: TypeParameter { IsDependent: true, IsPack: false } };
+    }
+
+    public bool RefuseOpenAttributeSlot(TypeResult found, Scope scope, Storm.Runtime.SyntaxNode node, string name)
+    {
+        if(!IsDependentValue(found) || found.Type is LiftedType or ErrorType || found.IsFailed || !AttributeScope.Contains(scope))
+        {
+            return false;
+        }
+
+        ReportResolutionFailure(ProgramModelDiagnostics.DependentValueInAttribute, node, null, new NameValue(name));
+        return true;
+    }
+
+    public bool RefuseOpenAttributeType(IMistType type, Scope scope, Storm.Runtime.SyntaxNode node)
+    {
+        if(!AttributeScope.Contains(scope)
+            || TypeParameterOccurrences.In(type).FirstOrDefault(parameter => parameter is { IsDependent: true, IsPack: false }) is not { } slot)
+        {
+            return false;
+        }
+
+        ReportResolutionFailure(ProgramModelDiagnostics.DependentValueInAttribute, node, null, new NameValue(slot.Name));
+        return true;
     }
 }

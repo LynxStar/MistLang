@@ -73,7 +73,7 @@ internal static partial class PostfixBinder
             return new ErrorExpression(group.Node);
         }
 
-        return TypeNameValues.AsValue(result, context);
+        return TypeNameValues.AsValue(result, ctx.Scope, context);
     }
 
     /// <summary>
@@ -136,7 +136,7 @@ internal static partial class PostfixBinder
             ? context.Resolver.ExpandAlias(alias, typeArgs, node, ctx.Scope)
             : context.Resolver.Construct(definition, typeArgs, ctx.Scope, enclosing);
 
-        return new TypeLiteralExpression(node, type, context.Resolver.LookupWellKnown(WellKnownTypes.Type));
+        return TypeNameValues.Literal(node, type, ctx.Scope, context);
     }
 
     private static Expression BindPostfixSuffix(

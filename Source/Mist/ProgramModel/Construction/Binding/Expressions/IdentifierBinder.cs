@@ -26,6 +26,11 @@ internal static class IdentifierBinder
 
         if(result is TypeResult named)
         {
+            if(context.Resolver.RefuseOpenAttributeSlot(named, ctx.Scope, node, name))
+            {
+                return new ErrorExpression(node);
+            }
+
             context.ProgramModel.TypeNamings.Record(named.Type, ctx.Scope, node);
         }
 

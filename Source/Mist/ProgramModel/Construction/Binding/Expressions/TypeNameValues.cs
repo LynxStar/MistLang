@@ -1,5 +1,8 @@
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
@@ -12,10 +15,17 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// </summary>
 internal static class TypeNameValues
 {
-    public static Expression AsValue(Expression bound, BuilderContext context)
+    public static Expression AsValue(Expression bound, Scope scope, BuilderContext context)
     {
         return bound is TypeReferenceExpression { ReferencedType: not (TypeParameter { IsPack: true } or TypeParameter { IsDependent: true } or LiftedType) } reference
-            ? new TypeLiteralExpression(reference.Node, reference.ReferencedType, context.Resolver.LookupWellKnown(WellKnownTypes.Type))
+            ? Literal(reference.Node, reference.ReferencedType, scope, context)
             : bound;
+    }
+
+    public static Expression Literal(SyntaxNode node, IMistType referencedType, Scope scope, BuilderContext context)
+    {
+        return context.Resolver.RefuseOpenAttributeType(referencedType, scope, node)
+            ? new ErrorExpression(node)
+            : new TypeLiteralExpression(node, referencedType, context.Resolver.LookupWellKnown(WellKnownTypes.Type));
     }
 }

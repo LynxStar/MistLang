@@ -144,7 +144,7 @@ internal sealed partial class ScopeResolver
             && scope.Lookup(new LookupRequest(first, MemberVisibility.None, written)) is TypeResult found
             && IsDependentValue(found))
         {
-            return found.Type;
+            return RefuseOpenAttributeSlot(found, scope, name, first) ? ErrorType.Instance : found.Type;
         }
 
         if(slotValues is not null)

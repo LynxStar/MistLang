@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -54,6 +55,97 @@ public sealed class AttributeBindingTests
         Assert.Same(ProgramModelDiagnostics.DependentValueUsedAsType, diagnostic.Descriptor);
         Assert.Equal(new NameValue("N"), Assert.Single(diagnostic.Arguments));
         Assert.Equal(18, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AttributeArgumentRefusesAnOpenDependentValue(bool named)
+    {
+        var f = new BindingFragments();
+        var scope = new TypeScope(f.Types, DependentOwner(f));
+        var read = BindingFragments.Expression(BindingFragments.Identifier("N"));
+        if(named)
+        {
+            read = BindingFragments.Expression(new ParenthesizedExpressionPrimaryNode { Inner = read });
+        }
+
+        var value = new RegularExpressionAttributeExpressionNode { Expr = read };
+        AttributeArgumentNode argument = named
+            ? new NamedAttributeArgumentAttributeArgumentNode { Name = BindingFragments.Token("Value"), Value = value }
+            : new PositionalAttributeArgumentAttributeArgumentNode { Value = value };
+
+        var applied = BindMarker(f, scope, argument);
+
+        _ = Assert.IsType<ErrorExpression>(named ? Assert.Single(applied.NamedArguments).Value : Assert.Single(applied.PositionalArguments));
+        AssertOpenAttributeValueDiagnostic(f);
+    }
+
+    [Fact]
+    public void AttributeTypeLiteralRefusesAnOpenDependentClosing()
+    {
+        var f = new BindingFragments();
+        var owner = DependentOwner(f);
+        f.Register(owner);
+        var scope = new TypeScope(f.Types, owner);
+        var written = BindingFragments.At<QualifiedIdentifierNode>();
+        written.IDENTIFIER = BindingFragments.Token("N");
+        var argument = new TypeReferenceTypeArgumentTypeArgumentNode
+        {
+            Type = new TypeReferenceNode { First = new NamedSingleTypeRefSingleTypeRefNode { Name = written } },
+        };
+        var value = new GenericTypeLiteralExpressionAttributeExpressionNode
+        {
+            Name = BindingFragments.Name("Ring"),
+            TypeArgs = new TypeArgumentListNode { TypeArgument = argument },
+        };
+
+        _ = BindMarker(f, scope, new PositionalAttributeArgumentAttributeArgumentNode { Value = value });
+
+        AssertOpenAttributeValueDiagnostic(f);
+    }
+
+    [Fact]
+    public void AClosedDependentArgumentStaysAValueAndATypeNameBindsAsATypeLiteral()
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var literal = f.Built.Interner.LiftLiteral(integer, 6L);
+        var scope = new ConstructionScope(f.Types, new ConstructedType(DependentOwner(f), [literal]));
+        var applied = BindMarker(f, scope,
+            new PositionalAttributeArgumentAttributeArgumentNode
+            {
+                Value = new RegularExpressionAttributeExpressionNode { Expr = BindingFragments.Expression(BindingFragments.Identifier("N")) },
+            },
+            new PositionalAttributeArgumentAttributeArgumentNode
+            {
+                Value = new RegularExpressionAttributeExpressionNode { Expr = BindingFragments.Expression(BindingFragments.Identifier("Int32")) },
+            });
+
+        Assert.Same(literal, Assert.IsType<TypeReferenceExpression>(applied.PositionalArguments[0]).ReferencedType);
+        var typeLiteral = Assert.IsType<TypeLiteralExpression>(applied.PositionalArguments[1]);
+        Assert.Same(integer, typeLiteral.ReferencedType);
+        Assert.Same(f.Built.Type("Type"), typeLiteral.Type);
+        Assert.Empty(f.Diagnostics.Admitted);
+    }
+
+    [Fact]
+    public void AttributeTypeLiteralRefusesAnAliasThatDependsOnAnOpenValue()
+    {
+        var f = new BindingFragments();
+        var owner = DependentOwner(f);
+        var scope = new TypeScope(f.Types, owner);
+        var type = new ConstructedType(owner, [owner.TypeParametersList[0]]);
+        f.Register(new TypeAlias("Alias", "Probe", scope, owner, new TypeAliasDeclarationNode()) { AliasedType = type });
+        var value = new RegularExpressionAttributeExpressionNode
+        {
+            Expr = BindingFragments.Expression(BindingFragments.Identifier("Alias")),
+        };
+
+        var applied = BindMarker(f, scope, new PositionalAttributeArgumentAttributeArgumentNode { Value = value });
+
+        _ = Assert.IsType<ErrorExpression>(Assert.Single(applied.PositionalArguments));
+        AssertOpenAttributeValueDiagnostic(f);
     }
 
     [Fact]
@@ -209,6 +301,31 @@ public sealed class AttributeBindingTests
         f.Builder.Attributes.Build([new AttributeListNode { Attribute = attribute }], applied, scope);
 
         return Assert.Single(applied);
+    }
+
+    private static DeclaredAttribute BindMarker(BindingFragments f, Scope scope, AttributeArgumentNode first, params AttributeArgumentNode[] rest)
+    {
+        f.Register(HandBuiltModel.Class("MarkerAttribute", new ClassType("Attribute", "System", null, null, null)));
+        var attribute = new AttributeNode
+        {
+            Name = BindingFragments.Name("Marker"),
+            Arguments = new AttributeArgumentsNode
+            {
+                ArgList = new AttributeArgumentListNode { AttributeArgument = first, AttributeArguments = [.. rest] },
+            },
+        };
+        var applied = new List<DeclaredAttribute>();
+        f.Builder.Attributes.Build([new AttributeListNode { Attribute = attribute }], applied, scope);
+
+        return Assert.Single(applied);
+    }
+
+    private static void AssertOpenAttributeValueDiagnostic(BindingFragments f)
+    {
+        var diagnostic = Assert.Single(f.Diagnostics.Admitted);
+        Assert.Same(ProgramModelDiagnostics.DependentValueInAttribute, diagnostic.Descriptor);
+        Assert.Equal(new NameValue("N"), Assert.Single(diagnostic.Arguments));
+        Assert.Equal(30, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
     }
 
     private sealed class CandidateScope(ClassType written, ClassType suffixed) : Scope(null)

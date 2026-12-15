@@ -102,7 +102,13 @@ internal sealed class AttributeBuilder(BuilderContext context)
 
     private DeclaredAttribute Resolve(AttributeNode node, Scope scope, IMistType? definition)
     {
-        var attributeType = ResolveAttributeType(node, scope, definition);
+        var metadataScope = new AttributeScope(scope);
+        var attributeType = ResolveAttributeType(node, metadataScope, definition);
+        if(context.Resolver.RefuseOpenAttributeType(attributeType, metadataScope, node.Name))
+        {
+            attributeType = ErrorType.Instance;
+        }
+
         var positional = new List<Expression>();
         var named = new List<(string, Expression)>();
 
@@ -113,10 +119,10 @@ internal sealed class AttributeBuilder(BuilderContext context)
                 switch(argument)
                 {
                     case NamedAttributeArgumentAttributeArgumentNode namedArgument:
-                        named.Add((namedArgument.Name.Lexeme, BindValue(namedArgument.Value, scope)));
+                        named.Add((namedArgument.Name.Lexeme, BindValue(namedArgument.Value, metadataScope)));
                         break;
                     case PositionalAttributeArgumentAttributeArgumentNode positionalArgument:
-                        positional.Add(BindValue(positionalArgument.Value, scope));
+                        positional.Add(BindValue(positionalArgument.Value, metadataScope));
                         break;
                 }
             }
@@ -209,7 +215,7 @@ internal sealed class AttributeBuilder(BuilderContext context)
         return value switch
         {
             GenericTypeLiteralExpressionAttributeExpressionNode generic => BindGenericTypeLiteral(generic, scope),
-            RegularExpressionAttributeExpressionNode regular => AsValue(BindOrdinary(regular.Expr, scope)),
+            RegularExpressionAttributeExpressionNode regular => BindOrdinary(regular.Expr, scope),
             _ => new ErrorExpression(value),
         };
     }
@@ -228,7 +234,7 @@ internal sealed class AttributeBuilder(BuilderContext context)
         var typeArguments = context.Resolver.ResolveTypeArguments(node.TypeArgs, scope, definition);
         var referenced = context.ProgramModel.TypeInterner.GetOrCreateConstructedType(definition, typeArguments);
 
-        return new TypeLiteralExpression(node, referenced, context.Resolver.LookupWellKnown(WellKnownTypes.Type));
+        return TypeNameValues.Literal(node, referenced, scope, context);
     }
 
     private Expression BindOrdinary(ExpressionNode node, Scope scope)
@@ -236,19 +242,5 @@ internal sealed class AttributeBuilder(BuilderContext context)
         var bindingContext = new BindingContext(new BodyScope(new InitializerScope(scope)), returnType: null);
 
         return ExpressionBinder.BindExpression(node, bindingContext, context);
-    }
-
-    /// <summary>
-    /// A bare type name is a VALUE here, where in an ordinary expression it is nearly always the
-    /// RECEIVER of a static member access. Binding cannot tell the two apart and settles on the
-    /// receiver reading, which emits the name unadorned. Left alone that puts <c>[Proxy(Widget)]</c>
-    /// into the output as C# that does not compile -- and nothing upstream reports it, because
-    /// every step of the binding succeeded.
-    /// </summary>
-    private static Expression AsValue(Expression bound)
-    {
-        return bound is TypeReferenceExpression reference
-            ? new TypeLiteralExpression(reference.Node, reference.ReferencedType, reference.Type)
-            : bound;
     }
 }

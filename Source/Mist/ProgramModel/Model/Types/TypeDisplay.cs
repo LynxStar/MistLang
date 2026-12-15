@@ -119,6 +119,7 @@ internal static class TypeDisplay
             FunctionType function => $"{(function.IsPure ? "pure " : string.Empty)}func<{string.Join(", ", function.TypeArgumentsInSourceOrder().Select(mist))}>",
             RefinedType refined when refined.IsAnonymous || refined.IsSubstituted => mist(refined.BaseType),
             TypeParameter parameter when spell?.Invoke(parameter, null, parameter.Ordinal) is { } spelled => spelled,
+            MethodGroupType => "method group",
             _ => MistType.StripArity(Keyword(type)),
         };
     }

@@ -124,7 +124,7 @@ internal sealed class UnionSpecialization
             .Select(instance => new ConstructedType(definition, instance.TypeArguments, enclosing));
     }
 
-    private static string SpecializationPath(ConstructedType? instance)
+    internal static string SpecializationPath(ConstructedType? instance)
     {
         if(instance is null)
         {
@@ -252,11 +252,38 @@ internal sealed class UnionSpecialization
 
     private static ConstructedType? DeclaringConstruction(IMistType receiver, MemberType declaring)
     {
-        for(var current = (IMistType?)receiver; current is not null; current = BaseOf(current))
+        receiver = BodyEmitter.Unaliased(receiver);
+        var pending = new Queue<IMistType>();
+        var seen = new HashSet<IMistType>();
+        pending.Enqueue(OptionalUnion.InnerType(receiver) ?? receiver);
+
+        while(pending.TryDequeue(out var next))
         {
+            var current = BodyEmitter.Unaliased(next);
+            if(!seen.Add(current))
+            {
+                continue;
+            }
+
             if(current is ConstructedType constructed && ReferenceEquals(constructed.Definition, declaring))
             {
                 return constructed;
+            }
+
+            if(current is TypeParameter parameter)
+            {
+                foreach(var constraint in parameter.ConstraintsList.OfType<TypeConstraint>())
+                {
+                    var bound = BodyEmitter.Unaliased(TypeNameEmitter.Closed(constraint.ConstraintType));
+                    if(bound is TypeParameter or ClassType or ConstructedType { Definition: ClassType })
+                    {
+                        pending.Enqueue(bound);
+                    }
+                }
+            }
+            else if(BaseOf(current) is { } baseType)
+            {
+                pending.Enqueue(baseType);
             }
         }
 
@@ -265,14 +292,6 @@ internal sealed class UnionSpecialization
 
     private static IMistType? BaseOf(IMistType type)
     {
-        if(type is TypeParameter parameter)
-        {
-            var constraint = parameter.ConstraintsList.OfType<TypeConstraint>().FirstOrDefault(candidate =>
-                candidate.ConstraintType is ClassType or ConstructedType { Definition: ClassType });
-
-            return constraint is null ? null : TypeNameEmitter.Closed(constraint.ConstraintType);
-        }
-
         return (type, type is ConstructedType constructed ? constructed.Definition : type) switch
         {
             (ConstructedType construction, ConcreteType { BaseType: { } baseType })

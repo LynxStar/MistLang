@@ -162,7 +162,9 @@ internal sealed partial class CSharpEmitterV2
         using var demand = CloneDemand.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var carriedOperators = CarriedOperatorUses.Enter();
         using var anchors = SlotAnchors.Enter([]);
-        using var unionNames = UnionCarrierNames.Disambiguating(ClosedUnions());
+        var unions = ClosedUnions().ToList();
+        using var unionNames = UnionCarrierNames.Disambiguating(unions);
+        using var unionCarriers = UnionCarriers.Enter(unions);
         using var overloads = OverloadNames.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var staticCopyReach = StaticCopyReach.Enter((ProgramModel.Model.ProgramModel)programModel);
 
@@ -333,44 +335,14 @@ internal sealed partial class CSharpEmitterV2
         files.Add(Path.Combine(outputDir, "__StructInit.g.cs"), writer.ToString());
     }
 
-    /// <summary>
-    /// One tag-and-payload carrier struct per distinct non-optional union, top-level in a single
-    /// generated file so it is reachable from every emitted namespace. The interner is read
-    /// rather than the emitted surface walked, because every union a program mentions passes
-    /// through it exactly once -- locals, signatures and casts alike. Optionals never get a
-    /// carrier; <see cref="TypeNameEmitter"/> lowers them to Nullable or the bare type.
-    /// </summary>
-    private void EmitUnionCarriers(string outputDir, GeneratedFiles files)
+    private static void EmitUnionCarriers(string outputDir, GeneratedFiles files)
     {
-        var carriers = new SortedDictionary<string, UnionType>(StringComparer.Ordinal);
-
-        // A union over a type parameter is never a runtime type: only its closed substitutions are,
-        // and each of those is interned and carried on its own.
-        foreach(var union in ClosedUnions())
-        {
-            carriers[UnionCarrierNames.CarrierName(union)] = union;
-        }
-
-        if(carriers.Count == 0)
-        {
-            return;
-        }
-
         var writer = new CSharpWriter();
-        var first = true;
-
-        foreach(var (name, union) in carriers)
+        UnionCarriers.EmitGlobal(writer);
+        if(writer.Length > 0)
         {
-            if(!first)
-            {
-                writer.WriteBlankLine();
-            }
-
-            first = false;
-            UnionCarrierEmitter.Emit(name, union, carriers, writer);
+            files.Add(Path.Combine(outputDir, "__Unions.g.cs"), writer.ToString());
         }
-
-        files.Add(Path.Combine(outputDir, "__Unions.g.cs"), writer.ToString());
     }
 
     private IEnumerable<UnionType> ClosedUnions()

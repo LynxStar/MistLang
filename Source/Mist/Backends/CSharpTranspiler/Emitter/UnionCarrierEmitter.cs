@@ -13,11 +13,19 @@ internal static class UnionCarrierEmitter
     public static void Emit(
         string name, UnionType union, IReadOnlyDictionary<string, UnionType> carriers, CSharpWriter writer)
     {
+        Emit(new UnionCarriers.Carrier(name, union, Site: null),
+            carriers.Select(entry => new UnionCarriers.Carrier(entry.Key, entry.Value, Site: null)), writer);
+    }
+
+    public static void Emit(
+        UnionCarriers.Carrier carrier, IEnumerable<UnionCarriers.Carrier> carriers, CSharpWriter writer)
+    {
+        var (name, union, site) = carrier;
         var inline = StoredLocations.StoresInline(union);
         var modifier = inline ? "" : "readonly ";
         var entries = UnionStorage.Members(union);
         writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
-        writer.WriteLine($"{(CarrierVisibility.IsPublic(union) ? "public" : "internal")} {modifier}struct {name}");
+        writer.WriteLine($"{MemberModifierEmitter.Spell(carrier.Access())}{modifier}struct {name}");
 
         using(writer.Block())
         {
@@ -29,7 +37,7 @@ internal static class UnionCarrierEmitter
                 writer.WriteLine($"internal static {name} {UnionCarrierNames.SharedEntry}(byte tag, object value) => new {name}(tag, value);");
             }
 
-            if(UnionCarrierNames.DefaultCarrierName(union) is var displayName && displayName != name)
+            if(UnionCarrierNames.DefaultCarrierName(union) is var displayName && (site is not null || displayName != name))
             {
                 writer.WriteBlankLine();
                 writer.WriteLine($"public override string ToString() => \"{displayName}\";");
@@ -57,13 +65,15 @@ internal static class UnionCarrierEmitter
 
             // A union widens into any union holding every constituent of it, as the binder already
             // admits; the carrier is where C# can be told so once, rather than at each use site.
-            foreach(var (narrowName, narrow) in carriers)
+            foreach(var source in carriers)
             {
-                if(narrowName == name || WideningArms(name, narrow, union, entries) is not { } arms)
+                var narrow = source.Union;
+                if(source.Name == name || WideningArms(name, narrow, union, entries) is not { } arms)
                 {
                     continue;
                 }
 
+                var narrowName = source.Reference();
                 writer.WriteBlankLine();
                 writer.WriteLine($"public static implicit operator {name}({narrowName} value)");
                 writer.WriteLine($"    => {string.Join(" : ", arms)};");

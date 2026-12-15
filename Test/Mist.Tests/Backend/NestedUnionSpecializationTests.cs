@@ -93,6 +93,49 @@ public sealed class NestedUnionSpecializationTests
         Assert.Contains($"public {TypeNameEmitter.Emit(closedUnion)} Value;", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(Accessibility.Public, Accessibility.Private, "private")]
+    [InlineData(Accessibility.Public, Accessibility.Protected, "protected")]
+    [InlineData(Accessibility.Internal, Accessibility.Protected, "protected")]
+    public void ACarrierForARestrictedNestedCopyIsDeclaredInTheCopyOwner(
+        Accessibility ownerAccess, Accessibility access, string modifier)
+    {
+        var outer = Declare("Outer<>");
+        outer.Modifiers = Public with { Accessibility = ownerAccess };
+        var outerParameter = AddParameter(outer, "A");
+        var inner = Declare("Inner<>", outer);
+        inner.Modifiers = Public with { Accessibility = access };
+        var parameter = AddParameter(inner, "T");
+        var text = built.Type("String");
+        AddUnionField(outer, outerParameter, text);
+        AddUnionField(inner, parameter, text);
+        var innerReference = built.Interner.GetOrCreateConstructedType(inner, [integer]);
+        var union = built.Interner.GetOrCreateUnionType([innerReference, integer, text]);
+        outer.FieldsList.Add(new Field("Held", union, OwnershipKind.Unrestricted, Public with { Accessibility = access })
+        {
+            DeclaringType = outer,
+        });
+        var closing = built.Interner.GetOrCreateConstructedType(outer, [boolean]);
+
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var unions = built.Interner.UnionTypes.Where(candidate => !CSharpEmitterV2.IsOpen(candidate)).ToList();
+        using var names = UnionCarrierNames.Disambiguating(unions);
+        using var carriers = UnionCarriers.Enter(unions);
+        var emitted = Emit(outer, diagnostics);
+        var global = new CSharpWriter();
+        UnionCarriers.EmitGlobal(global);
+
+        var closedUnion = Assert.Single(unions, candidate => candidate.Constituents.Any(
+            type => type is ConstructedType nested && ReferenceEquals(nested.Definition, inner) && nested.Enclosing == closing));
+        var name = UnionCarrierNames.CarrierName(closedUnion);
+        Assert.Contains($"\n    {modifier} class Inner__Standard_Int32", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    {modifier} readonly struct {name}", emitted, StringComparison.Ordinal);
+        Assert.Contains($"{modifier} Probe.Outer__Standard_Boolean.{name} Held;", emitted, StringComparison.Ordinal);
+        Assert.Contains($"operator {name}(Union_Int32_String value)", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain(name, global.ToString(), StringComparison.Ordinal);
+    }
+
     private ClassType Declare(string name, ClassType? declaring = null)
     {
         var type = new ClassType(name, "Probe", new Scope(declaring?.Scope), declaring, null) { Modifiers = Public };

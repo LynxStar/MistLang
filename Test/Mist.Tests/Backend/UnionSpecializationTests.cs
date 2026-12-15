@@ -82,6 +82,15 @@ public sealed class UnionSpecializationTests
         Assert.Contains($"return item.{overload}(", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("TransitiveConstraint", "item.Take__o1(3)")]
+    [InlineData("OptionalReceiver", "item?.Take__o1(3)")]
+    public void ACallKeepsTheOverloadNameThroughAnIndirectReceiver(string owner, string call)
+    {
+        Assert.Contains(call, Declarations.EmitType(owner), StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AMethodGroupOfACoincidingPairIsNamedForTheOverloadMistChose_WhereverItWasChosen()

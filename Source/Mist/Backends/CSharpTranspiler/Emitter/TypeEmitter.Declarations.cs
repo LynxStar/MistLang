@@ -35,6 +35,17 @@ internal static partial class TypeEmitter
             || (type is AbstractType && ClrProjection.Projects(type));
     }
 
+    private static void EmitNestedTypes(
+        MemberType owner, ConstraintClosureMap closures, VariadicUseRegistry uses,
+        CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    {
+        UnionCarriers.EmitNested(owner, writer, ref anyEmitted);
+        foreach(var nested in owner.NestedTypes.OfType<DeclaredType>())
+        {
+            Emit(nested, closures, uses, writer, diagnostics, ref anyEmitted);
+        }
+    }
+
     /// <summary>
     /// Total over every declaration kind, and it OWNS the blank line that precedes what it writes --
     /// so a kind that writes nothing leaves no separator behind and no caller has to ask first. A

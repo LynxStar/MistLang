@@ -370,11 +370,7 @@ internal static partial class TypeEmitter
                 EmitConstraintFactory(type, witness, writer);
             }
 
-            foreach(var nested in type.NestedTypes.OfType<DeclaredType>())
-            {
-                Emit(nested, closures, uses, writer, diagnostics, ref anyEmitted);
-            }
-
+            EmitNestedTypes(type, closures, uses, writer, diagnostics, ref anyEmitted);
             AccessorHolder.WritePending(type, writer);
         }
 

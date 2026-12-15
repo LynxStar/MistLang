@@ -28,6 +28,33 @@ internal sealed class AttributeBuilder(BuilderContext context)
     private const string ConventionSuffix = "Attribute";
     private const string AttributeBaseName = "System.Attribute";
 
+    private sealed record PendingList(ImmutableArray<AttributeListNode> Lists, List<DeclaredAttribute> Target, Scope Scope);
+
+    private List<PendingList>? deferred;
+
+    public Action Defer(Action buildDeclarations)
+    {
+        var pending = new List<PendingList>();
+        var previous = deferred;
+        deferred = pending;
+        try
+        {
+            buildDeclarations();
+        }
+        finally
+        {
+            deferred = previous;
+        }
+
+        return () =>
+        {
+            foreach(var (lists, target, scope) in pending)
+            {
+                BindLists(lists, target, scope);
+            }
+        };
+    }
+
     public void Build(ImmutableArray<AttributeListNode> lists, List<DeclaredAttribute> target, Scope scope)
     {
         if(lists.IsDefaultOrEmpty)
@@ -35,6 +62,17 @@ internal sealed class AttributeBuilder(BuilderContext context)
             return;
         }
 
+        if(deferred is { } pending)
+        {
+            pending.Add(new PendingList(lists, target, scope));
+            return;
+        }
+
+        BindLists(lists, target, scope);
+    }
+
+    private void BindLists(ImmutableArray<AttributeListNode> lists, List<DeclaredAttribute> target, Scope scope)
+    {
         foreach(var list in lists)
         {
             foreach(var attribute in AllAttributes(list))
@@ -136,12 +174,16 @@ internal sealed class AttributeBuilder(BuilderContext context)
 
     private static bool DerivesFromAttribute(IMistType? type)
     {
-        for(var current = type; current is not null; current = (current as ConcreteType)?.BaseType)
+        var visited = new HashSet<ClassType>();
+        while((type is ConstructedType constructed ? constructed.Definition : type) is ClassType current
+            && visited.Add(current))
         {
             if(current.FullyQualifiedName == AttributeBaseName)
             {
                 return true;
             }
+
+            type = current.BaseType;
         }
 
         return false;

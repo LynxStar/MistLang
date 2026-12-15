@@ -5,6 +5,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
@@ -72,10 +73,6 @@ public sealed class ProgramModelBuilder
         NewtypeCloner.CloneAll(context);
 
         // Phase 2a: Resolve member signatures on all registered types.
-        var concreteTypeBuilder = new ConcreteTypeBuilder(context, context.Resolver);
-        var abstractTypeBuilder = new AbstractTypeBuilder(context, context.Resolver);
-        var enumTypeBuilder = new EnumTypeBuilder(context, context.Resolver);
-        var newtypeBuilder = new NewtypeBuilder(context, context.Resolver);
         var typeAliasBuilder = new TypeAliasBuilder(context, context.Resolver);
 
         var sourceTypes = programModel
@@ -135,28 +132,7 @@ public sealed class ProgramModelBuilder
         var clones = sourceTypes.OfType<ConcreteType>().Where(concrete => concrete.CloneSource is not null).ToList();
         NewtypeCloner.BindSources(clones, context);
 
-        foreach(var typeDef in sourceTypes)
-        {
-            switch(typeDef)
-            {
-                case ConcreteType { CloneSource: not null }:
-                    break;
-                case ConcreteType concrete when concrete.DeclarationNode is not null:
-                    concreteTypeBuilder.Build(concrete);
-                    break;
-                case AbstractType abstractDef:
-                    abstractTypeBuilder.Build(abstractDef);
-                    break;
-                case EnumType enumDef:
-                    enumTypeBuilder.Build(enumDef);
-                    break;
-                case Newtype newtypeDef:
-                    newtypeBuilder.Build(newtypeDef);
-                    break;
-            }
-        }
-
-        CloneDiagnostics.Run(clones, concreteTypeBuilder.Build, diagnostics);
+        BuildMemberSignatures(sourceTypes, clones, context);
         context.Domains.Settle();
 
         foreach(var clone in clones)
@@ -197,6 +173,48 @@ public sealed class ProgramModelBuilder
             context);
 
         return programModel;
+    }
+
+    internal static void BuildMemberSignatures(
+        IReadOnlyList<IMistType> sourceTypes, IReadOnlyList<ConcreteType> clones, BuilderContext context)
+    {
+        var concreteTypeBuilder = new ConcreteTypeBuilder(context, context.Resolver);
+        var abstractTypeBuilder = new AbstractTypeBuilder(context, context.Resolver);
+        var enumTypeBuilder = new EnumTypeBuilder(context, context.Resolver);
+        var newtypeBuilder = new NewtypeBuilder(context, context.Resolver);
+
+        // Attribute suffix lookup needs the base chains of all candidate classes, including forward declarations.
+        var bindAttributes = context.Attributes.Defer(() =>
+        {
+            foreach(var typeDef in sourceTypes)
+            {
+                switch(typeDef)
+                {
+                    case ConcreteType { CloneSource: not null }:
+                        break;
+                    case ConcreteType concrete when concrete.DeclarationNode is not null:
+                        concreteTypeBuilder.Build(concrete);
+                        break;
+                    case AbstractType abstractDef:
+                        abstractTypeBuilder.Build(abstractDef);
+                        break;
+                    case EnumType enumDef:
+                        enumTypeBuilder.Build(enumDef);
+                        break;
+                    case Newtype newtypeDef:
+                        newtypeBuilder.Build(newtypeDef);
+                        break;
+                }
+            }
+        });
+
+        var cloneAttributes = new Dictionary<ConcreteType, Action>();
+        CloneDiagnostics.Run(clones,
+            clone => cloneAttributes.Add(clone, context.Attributes.Defer(() => concreteTypeBuilder.Build(clone))),
+            context.Diagnostics);
+
+        bindAttributes();
+        CloneDiagnostics.Run(clones, clone => cloneAttributes[clone](), context.Diagnostics);
     }
 
     /// <summary>

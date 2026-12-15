@@ -67,9 +67,57 @@ public sealed class AttributeBindingTests
         Assert.Empty(f.Diagnostics.Admitted);
     }
 
-    private static ClassType DependentOwner(BindingFragments f)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AForwardDeclaredSuffixedAttributeWinsAfterBaseTypesAreLinked(bool genericBase)
     {
-        var owner = HandBuiltModel.Class("Ring<>");
+        var f = new BindingFragments();
+        var attributeBase = new ClassType("Attribute", "System", null, null, null);
+        f.Register(attributeBase);
+        var node = new AttributeNode { Name = BindingFragments.Name("N") };
+        var ownerDeclaration = ClassDeclaration("Ring");
+        ownerDeclaration.TypeBody.Attributes = [new AttributeListNode { Attribute = node }];
+        var owner = DependentOwner(f, ownerDeclaration);
+        var suffixed = DeclareClassWithBase(f, "NAttribute", genericBase ? "BaseAttribute" : "Attribute",
+            genericBase ? BindingFragments.TypeArguments("Int32") : null);
+        var declarations = new List<DeclaredType> { owner, suffixed };
+        if(genericBase)
+        {
+            var intermediate = DeclareClassWithBase(f, "BaseAttribute<>", "Attribute");
+            intermediate.TypeParametersList.Add(new TypeParameter("T", 0, intermediate.Scope, intermediate));
+            declarations.Add(intermediate);
+        }
+
+        ProgramModelBuilder.BuildMemberSignatures(declarations, [], f.Builder);
+
+        Assert.Same(suffixed, Assert.Single(owner.DeclaredAttributesList).AttributeType);
+        Assert.Empty(f.Diagnostics.Admitted);
+    }
+
+    private static ClassType DeclareClassWithBase(BindingFragments f, string name, string baseName, TypeArgumentListNode? arguments = null)
+    {
+        var declaration = ClassDeclaration(MistType.StripArity(name));
+        declaration.TypeBody.BaseList = new BaseListNode
+        {
+            First = new BaseTypeRefNode { Name = BindingFragments.Name(baseName), TypeArgs = arguments },
+        };
+        var type = new ClassType(name, "Probe", f.Types, null, declaration);
+        f.Register(type);
+        return type;
+    }
+
+    private static BodyTypeTypeDeclarationNode ClassDeclaration(string name)
+    {
+        return new BodyTypeTypeDeclarationNode
+        {
+            TypeBody = new TypeBodyDeclarationNode { Name = BindingFragments.Token(name), Keyword = new ClassKeywordTypeKeywordNode() },
+        };
+    }
+
+    private static ClassType DependentOwner(BindingFragments f, TypeDeclarationNode? declaration = null)
+    {
+        var owner = new ClassType("Ring<>", "Probe", f.Types, null, declaration);
         owner.TypeParametersList.Add(new TypeParameter("N", 0, owner.Scope, owner)
         {
             IsDependent = true,

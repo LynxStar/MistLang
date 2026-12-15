@@ -293,9 +293,15 @@ internal sealed partial class ReadonlyInference(
 
     private bool CloneWrites(CloneExpression clone, Origins origins, List<object> callees)
     {
-        return !clone.CopiesOwnedFields && PurityJudge.CloneOf(clone.Type) is { } method
-            && !(origins.Of(clone.Source) is Origin.Own && IsLocalMember(method, method.Modifiers))
-            && Unproven(method, callees);
+        bool writes(Method method)
+        {
+            return !(origins.Of(clone.Source) is Origin.Own && IsLocalMember(method, method.Modifiers))
+                && Unproven(method, callees);
+        }
+
+        return clone.CopiesOwnedFields
+            ? CloneCalls.ForOwnedFields(clone, cloneDerivation).Any(call => call.Method is not { } fieldClone || writes(fieldClone))
+            : PurityJudge.CloneOf(clone.Type) is { } method && writes(method);
     }
 
     private bool LoopWrites(ForEachStatement loop, Origins origins, List<object> callees)

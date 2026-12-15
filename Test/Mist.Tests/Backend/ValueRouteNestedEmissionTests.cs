@@ -121,6 +121,42 @@ public sealed class ValueRouteNestedEmissionTests
         Assert.Contains("return new Probe.Pair<T>.Node(ǀ__default_T);", lines);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStructCallableCapturesTheDefaultPassedToAStaticCall(bool methodGroup)
+    {
+        var pair = HandBuiltModel.Struct("Pair");
+        var item = GenericDefaultShapes.Parameter(pair);
+        _ = GenericDefaultShapes.Slot(Nested(pair, "Node"), "Held", item);
+        var marker = new Method("Marker", slots.Int, [], new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public })
+        {
+            DeclaringType = pair,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 42L), slots.Int)),
+        };
+        var closed = new TypeReferenceExpression(HandBuiltModel.Node(), new ConstructedType(pair, [item]));
+        var function = new FunctionType([], slots.Int);
+        var local = new Method("Local", slots.Int, [], new MemberModifiers { IsStatic = true })
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(ValueRouteProbes.Through(closed, marker, [], [], []), slots.Int)),
+        };
+        var result = methodGroup ? (IMistType)function : slots.Int;
+        var method = new Method("Read", result, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = pair,
+            Body = methodGroup
+                ? HandBuiltModel.Block(new ReturnStatement(new FunctionReferenceExpression(HandBuiltModel.Node(), closed, marker, function), result))
+                : HandBuiltModel.Block(new LocalFunctionStatement(local, []), new ReturnStatement(Call(local, [], [], []), result)),
+        };
+        pair.MethodsList.AddRange([marker, method]);
+
+        var lines = TypeBody(pair);
+
+        var copy = lines.IndexOf("var ǀ__default_T = this.__default_T;");
+        var forwarded = lines.FindIndex(line => line.Contains("Probe.Pair<T>.Marker(ǀ__default_T)", StringComparison.Ordinal));
+        Assert.True(copy >= 0 && forwarded > copy, string.Join("\n", lines));
+    }
+
     [Fact]
     public void ACreationOutsideFillsTheParameterFromTheClosingWrittenAtOneAndAtTwoLevels()
     {

@@ -120,10 +120,11 @@ internal sealed class SlotReach : IDisposable
         return [.. captures];
     }
 
-    internal static IEnumerable<object> StructClosureNodes(object body)
+    internal static IEnumerable<object> StructClosureNodes(object body, bool includeFunctionReferences = false)
     {
         return BodyWalker.DescendantsAndSelf(body, false,
-                static (node, nested) => nested || node is LocalFunctionStatement or LambdaExpression or AsyncBlockExpression or AsyncExpression { IsLift: true })
+                (node, nested) => nested || node is LocalFunctionStatement or LambdaExpression or AsyncBlockExpression or AsyncExpression { IsLift: true }
+                    || (includeFunctionReferences && node is FunctionReferenceExpression))
             .Where(entry => entry.State)
             .Select(entry => entry.Node);
     }

@@ -17,7 +17,8 @@ internal static partial class BodyEmitter
             return [];
         }
 
-        var reads = SlotReach.StructClosureNodes(body).SelectMany(DefaultReads).ToHashSet(ReferenceEqualityComparer.Instance);
+        var reads = SlotReach.StructClosureNodes(body, includeFunctionReferences: true).SelectMany(DefaultReads)
+            .ToHashSet(ReferenceEqualityComparer.Instance);
         return [.. stored.Where(reads.Contains)];
     }
 
@@ -32,6 +33,9 @@ internal static partial class BodyEmitter
             DefaultExpression value when TypeNameEmitter.Closed(value.Type) is var type
                 && DefaultSynthesis.DeclarationWithDefault(type) is { } declaration
                 => DefaultWitnesses.InputParameters(type, DefaultWitnesses.Of(declaration)),
+            InvocationExpression { Method: { } method } call => DefaultWitnesses.StaticInputParameters(method, WitnessReceiver(call)),
+            FunctionReferenceExpression reference
+                => DefaultWitnesses.StaticInputParameters(reference.Method, reference.Receiver?.Type ?? reference.Method.DeclaringType),
             _ => [],
         };
     }

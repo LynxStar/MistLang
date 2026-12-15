@@ -72,10 +72,17 @@ internal static class DefaultWitnesses
         return method is { Modifiers.IsStatic: true, DeclaringType: ConcreteType owner } ? Stored(owner) : [];
     }
 
+    internal static IEnumerable<TypeParameter> StaticInputParameters(Method method, IMistType? receiverType)
+    {
+        return StaticParameters(method) is { Count: > 0 } parameters && MethodOwner(method, receiverType) is { } closed
+            ? InputParameters(closed, parameters)
+            : [];
+    }
+
     public static List<string?> MethodArguments(
         Method method, IReadOnlyList<IMistType> typeArguments, IMistType? receiverType, IReadOnlyList<IMistType>? contextKeys = null)
     {
-        var closed = method.DeclaringType is { } owner && receiverType is not null ? UnsafeReach.ClosedOwner(owner, receiverType) : receiverType;
+        var closed = MethodOwner(method, receiverType);
         var arguments = (closed is null ? [] : Arguments(StaticParameters(method), closed) ?? [])
             .Select(argument => (string?)argument).ToList();
         arguments.AddRange(DefaultConstraintWitness.Arguments(method.TypeParametersList, typeArguments));
@@ -91,6 +98,11 @@ internal static class DefaultWitnesses
 
         arguments.AddRange(ContextKeyWitnesses.Arguments(method, contextKeys ?? ContextBinding.TypesOf(method)));
         return arguments;
+    }
+
+    private static IMistType? MethodOwner(Method method, IMistType? receiverType)
+    {
+        return method.DeclaringType is { } owner && receiverType is not null ? UnsafeReach.ClosedOwner(owner, receiverType) : receiverType;
     }
 
     public static IReadOnlyList<TypeParameter> ConstructionOf(ConcreteType declaration)

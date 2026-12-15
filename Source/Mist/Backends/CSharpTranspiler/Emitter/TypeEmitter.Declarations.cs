@@ -44,6 +44,12 @@ internal static partial class TypeEmitter
         {
             MonomorphEmitter.EmitNested(nested, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
         }
+
+        foreach(var instance in UnionSpecialization.RelocatedInScope(owner))
+        {
+            using var specializing = Specializing(instance);
+            EmitDeclaration((MemberType)instance.Definition, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
+        }
     }
 
     /// <summary>

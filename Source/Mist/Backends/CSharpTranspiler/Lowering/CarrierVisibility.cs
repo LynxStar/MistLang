@@ -14,6 +14,11 @@ internal static class CarrierVisibility
     {
         if(instance is ConstructedType { Definition: MemberType { DeclaringType: MemberType owner } } closing)
         {
+            if(NestedUnionPlacement.For(closing) is not null)
+            {
+                return Accessibility.Private;
+            }
+
             foreach(var restriction in Restrictions(closing))
             {
                 if(restriction.IsOwnedBy(owner, closing.Enclosing) || restriction.IsInheritedBy(closing.Enclosing ?? (IMistType)owner))

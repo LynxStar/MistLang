@@ -75,6 +75,7 @@ internal sealed class UnionSpecialization
     private readonly Dictionary<TypeParameter, Method> methodsByFirstParameter;
 
     private readonly TypeInterner interner;
+    private ILookup<MemberType, (NestedUnionPlacement Placement, ConstructedType Instance)>? relocated;
 
     private UnionSpecialization(
         Dictionary<MemberType, List<ConstructedType>> types,
@@ -122,7 +123,27 @@ internal sealed class UnionSpecialization
         return InstancesOf(definition)
             .Where(instance => SpecializationPath(instance.Enclosing) == scope)
             .DistinctBy(Name, StringComparer.Ordinal)
-            .Select(instance => new ConstructedType(definition, instance.TypeArguments, enclosing));
+            .Select(instance => new ConstructedType(definition, instance.TypeArguments, enclosing))
+            .Where(instance => NestedUnionPlacement.For(instance) is null);
+    }
+
+    public static IEnumerable<ConstructedType> RelocatedInScope(MemberType owner)
+    {
+        if(active is not { } plan)
+        {
+            return [];
+        }
+
+        plan.relocated ??= plan.types.Values.SelectMany(instances => instances)
+            .Select(instance => (Placement: NestedUnionPlacement.For(instance), Instance: instance))
+            .Where(entry => entry.Placement is not null)
+            .ToLookup(entry => entry.Placement!.Owner, entry => (entry.Placement!, entry.Instance));
+
+        var scope = SpecializationPath(current);
+        return plan.relocated[owner]
+            .Where(entry => SpecializationPath(entry.Placement.Construction) == scope)
+            .DistinctBy(entry => entry.Placement.Name, StringComparer.Ordinal)
+            .Select(entry => entry.Instance);
     }
 
     internal static string SpecializationPath(ConstructedType? instance)

@@ -39,9 +39,10 @@ internal static partial class TypeEmitter
             ClassType => "class",
             _ => throw new InvalidOperationException($"ICE: unexpected MemberType kind '{type.GetType().Name}' in TypeEmitter"),
         };
-        var instance = UnionSpecialization.Current();
-        var accessibility = MemberModifierEmitter.Spell(CarrierVisibility.Restrict(type.Modifiers.Accessibility,
-            ReferenceEquals(instance?.Definition, type) ? instance : null));
+        var current = UnionSpecialization.Current();
+        var instance = ReferenceEquals(current?.Definition, type) ? current : null;
+        var placement = instance is null ? null : NestedUnionPlacement.For(instance);
+        var accessibility = MemberModifierEmitter.Spell(CarrierVisibility.Restrict(type.Modifiers.Accessibility, instance));
         var sealedModifier = type is ClassType && type.Modifiers.IsSealed ? "sealed " : "";
         var readonlyModifier = type.IsReadonly && type is StructType ? "readonly " : "";
 
@@ -89,6 +90,9 @@ internal static partial class TypeEmitter
         ConstraintEmitter.Emit(Parameters(type), writer);
         using var holding = type is ConcreteType holder
             ? FieldReceiver.Holding(holder, typeName, flattened?.Fields.Select(field => field.Field) ?? holder.FieldsList)
+            : null;
+        using var relocatedReach = instance is not null && placement is not null && type is ConcreteType relocated
+            ? UnsafeReach.Enter(relocated, instance, placement.Owner, diagnostics)
             : null;
         using(writer.Block())
         {
@@ -372,6 +376,7 @@ internal static partial class TypeEmitter
             }
 
             EmitNestedTypes(type, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
+            relocatedReach?.Emit(writer);
             AccessorHolder.WritePending(type, writer);
         }
 
@@ -663,7 +668,8 @@ internal static partial class TypeEmitter
 
         if(IsSpecializing(type))
         {
-            return UnionSpecialization.Name(UnionSpecialization.Current()!);
+            var instance = UnionSpecialization.Current()!;
+            return NestedUnionPlacement.For(instance)?.Name ?? UnionSpecialization.Name(instance);
         }
 
         return MistType.StripArity(type.Name);

@@ -1,0 +1,95 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Lowering;
+
+internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? Construction, string Name)
+{
+    public static NestedUnionPlacement? For(ConstructedType instance)
+    {
+        if(instance.Definition is not MemberType { DeclaringType: MemberType parent } definition
+            || definition.Modifiers.Accessibility == Accessibility.Private
+            || parent.DeclaringType is null)
+        {
+            return null;
+        }
+
+        var restrictions = CarrierVisibility.Restrictions(instance)
+            .Where(site => site.Access == Accessibility.Private).ToList();
+        if(restrictions.Count == 0)
+        {
+            return null;
+        }
+
+        var skipped = new List<string>();
+        var enclosing = instance.Enclosing;
+        for(MemberType? owner = parent; owner is not null; owner = owner.DeclaringType as MemberType)
+        {
+            if(UnionSpecialization.Specializes(owner) && enclosing is null)
+            {
+                return null;
+            }
+
+            if(restrictions.FirstOrDefault(site => site.IsOwnedBy(owner, enclosing)) is { } restriction)
+            {
+                return skipped.Count > 0 && Exposes(definition, instance, restriction)
+                    ? new(owner, enclosing, RelocatedName(skipped, instance))
+                    : null;
+            }
+
+            if(owner.Modifiers.Accessibility == Accessibility.Private)
+            {
+                return null;
+            }
+
+            var segment = enclosing is not null && UnionSpecialization.Specializes(owner)
+                ? UnionSpecialization.Name(enclosing)
+                : MistType.StripArity(owner.Name);
+            skipped.Add($"{segment.Length}_{segment}");
+            enclosing = enclosing?.Enclosing;
+        }
+
+        return null;
+    }
+
+    private static bool Exposes(MemberType definition, ConstructedType instance, CarrierVisibility.Site restriction)
+    {
+        var substitution = TypeSubstitution.ForReceiver(instance);
+        return ExposedTypes(definition).Select(type => substitution.Apply(type, interner: null))
+            .SelectMany(CarrierVisibility.Restrictions)
+            .Any(site => site.Access == restriction.Access && site.IsOwnedBy(restriction.Owner, restriction.Construction));
+    }
+
+    private static IEnumerable<IMistType> ExposedTypes(MemberType definition)
+    {
+        var methods = definition.EnumerateDelegates().Where(method => method.Modifiers.Accessibility != Accessibility.Private);
+        var properties = definition.PropertiesList.Where(property => property.Modifiers.Accessibility != Accessibility.Private);
+        var indexers = definition.IndexersList.Where(indexer => indexer.Modifiers.Accessibility != Accessibility.Private);
+        var types = definition.BaseAbstractTypes.Cast<IMistType>()
+            .Concat(methods.SelectMany(MethodEmitter.SignatureTypes))
+            .Concat(properties.Select(property => property.Type))
+            .Concat(indexers.SelectMany(indexer => indexer.ParametersList.Select(parameter => parameter.Type).Append(indexer.Type)))
+            .Concat(definition.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList)
+                .OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType))
+            .Concat(definition.NestedTypes.OfType<MemberType>()
+                .Where(nested => nested.Modifiers.Accessibility != Accessibility.Private).SelectMany(ExposedTypes));
+        if(definition is not ConcreteType concrete)
+        {
+            return types;
+        }
+
+        var fields = concrete.FieldsList.Where(field => field.Modifiers.Accessibility != Accessibility.Private);
+        return types.Concat(fields.Select(field => field.Type)).Concat(concrete.BaseType is { } basis ? [basis] : []);
+    }
+
+    private static string RelocatedName(List<string> skipped, ConstructedType instance)
+    {
+        // The private payload's owner supplies the access domain for every member of the copy.
+        skipped.Reverse();
+        return IdentifierSpelling.Generated("__MistUnion", $"{string.Join("_", skipped)}_{UnionSpecialization.Name(instance)}");
+    }
+}

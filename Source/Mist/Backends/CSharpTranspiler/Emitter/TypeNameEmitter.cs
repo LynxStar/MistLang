@@ -476,8 +476,7 @@ internal static class TypeNameEmitter
 
         if(UnionSpecialization.NameOf(constructed) is { } specializedName)
         {
-            var anchors = Spelled(constructed, anchorsOnly: true);
-            return Qualify(constructed.Definition, specializedName, anchors.Count == 0 ? "" : $"<{string.Join(", ", anchors)}>");
+            return SpellSpecialization(constructed, specializedName, Spelled(constructed, anchorsOnly: true));
         }
 
         // A variadic construction names the SPECIALIZATION its arity asks for, with the pack
@@ -613,7 +612,7 @@ internal static class TypeNameEmitter
     {
         if(UnionSpecialization.NameOf(closing) is { } specializedName)
         {
-            return Qualify(closing.Definition, $"{specializedName}{SlotAnchors.Stored}", "");
+            return SpellSpecialization(closing, specializedName, [], suffix: SlotAnchors.Stored);
         }
 
         var args = new List<string>();
@@ -668,16 +667,33 @@ internal static class TypeNameEmitter
             return outer;
         }
 
-        var specialized = UnionSpecialization.NameOf(nested);
-        if(specialized is null && MonomorphReference.Emit(nested, Emit, outer) is { } monomorph)
+        if(UnionSpecialization.NameOf(nested) is { } specialized)
+        {
+            return SpellSpecialization(nested, specialized, Spelled(nested, anchorsOnly: true), outer);
+        }
+
+        if(MonomorphReference.Emit(nested, Emit, outer) is { } monomorph)
         {
             return monomorph;
         }
 
-        var segment = IdentifierSpelling.Of(specialized ?? MistType.StripArity(nested.Definition.Name));
-        var args = Spelled(nested, anchorsOnly: specialized is not null);
+        var segment = IdentifierSpelling.Of(MistType.StripArity(nested.Definition.Name));
+        var args = Spelled(nested);
 
         return args.Count == 0 ? $"{outer}.{segment}" : $"{outer}.{segment}<{string.Join(", ", args)}>";
+    }
+
+    private static string SpellSpecialization(
+        ConstructedType instance, string name, IReadOnlyList<string> arguments, string? outer = null, string suffix = "")
+    {
+        var args = arguments.Count == 0 ? "" : $"<{string.Join(", ", arguments)}>";
+        if(NestedUnionPlacement.For(instance) is { } placement)
+        {
+            var container = placement.Construction is { } closing ? Emit(closing) : Qualified(placement.Owner);
+            return $"{container}.{placement.Name}{suffix}{args}";
+        }
+
+        return outer is null ? Qualify(instance.Definition, name + suffix, args) : $"{outer}.{IdentifierSpelling.Of(name + suffix)}{args}";
     }
 
     /// <summary>

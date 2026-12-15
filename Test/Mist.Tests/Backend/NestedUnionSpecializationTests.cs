@@ -164,6 +164,69 @@ public sealed class NestedUnionSpecializationTests
         Assert.Contains("\n    public class Inner__Standard_Int32", emitted, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void CopiesUsingAnAncestorsPrivateArgumentShareItsScopeAndKeepDistinctNames()
+    {
+        var outer = Declare("Outer");
+        var token = Declare("Token", outer);
+        token.Modifiers = Public with { Accessibility = Accessibility.Private };
+        var left = Declare("Left", outer);
+        var right = Declare("Right", outer);
+        var leftInner = Declare("Inner<>", left);
+        var rightInner = Declare("Inner<>", right);
+        var text = built.Type("String");
+        AddUnionField(leftInner, AddParameter(leftInner, "T"), text);
+        AddUnionField(rightInner, AddParameter(rightInner, "T"), text);
+        var leftCopy = built.Interner.GetOrCreateConstructedType(leftInner, [token]);
+        var rightCopy = built.Interner.GetOrCreateConstructedType(rightInner, [token]);
+        var publicCopy = built.Interner.GetOrCreateConstructedType(leftInner, [integer]);
+
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var unions = built.Interner.UnionTypes.Where(candidate => !CSharpEmitterV2.IsOpen(candidate)).ToList();
+        using var names = UnionCarrierNames.Disambiguating(unions);
+        using var carriers = UnionCarriers.Enter(unions);
+
+        var emitted = Emit(outer, diagnostics);
+        var leftName = TypeNameEmitter.Emit(leftCopy);
+        var rightName = TypeNameEmitter.Emit(rightCopy);
+        Assert.NotEqual(leftName, rightName);
+        Assert.StartsWith("Probe.Outer.", leftName, StringComparison.Ordinal);
+        Assert.StartsWith("Probe.Outer.", rightName, StringComparison.Ordinal);
+        Assert.Equal(3, leftName.Split('.').Length);
+        Assert.Equal(3, rightName.Split('.').Length);
+        Assert.Contains($"\n    private class {leftName.Split('.')[^1]}", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    private class {rightName.Split('.')[^1]}", emitted, StringComparison.Ordinal);
+        Assert.Contains("\n    private readonly struct Union_String_Token", emitted, StringComparison.Ordinal);
+        Assert.Equal(2, emitted.Split('\n').Count(line => line == "        public Outer.Union_String_Token Value;"));
+        Assert.Equal("Probe.Outer.Left.Inner__Standard_Int32", TypeNameEmitter.Emit(publicCopy));
+        Assert.Contains("\n        public class Inner__Standard_Int32", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACopyUsingAnAncestorsPrivateArgumentOnlyInPrivateStorageStaysInItsParent()
+    {
+        var outer = Declare("Outer");
+        var token = Declare("Token", outer);
+        token.Modifiers = Public with { Accessibility = Accessibility.Private };
+        var middle = Declare("Middle", outer);
+        var inner = Declare("Inner<>", middle);
+        var parameter = AddParameter(inner, "T");
+        var union = built.Interner.GetOrCreateUnionType([parameter, built.Type("String")]);
+        inner.FieldsList.Add(new Field("Value", union, OwnershipKind.Unrestricted, Public with { Accessibility = Accessibility.Private })
+        {
+            DeclaringType = inner,
+        });
+        var copy = built.Interner.GetOrCreateConstructedType(inner, [token]);
+
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var emitted = Emit(outer, diagnostics);
+
+        Assert.Equal("Probe.Outer.Middle.Inner__Probe_Outer_Token", TypeNameEmitter.Emit(copy));
+        Assert.Contains("\n        internal class Inner__Probe_Outer_Token", emitted, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -129,10 +130,19 @@ internal static partial class BodyEmitter
 
     internal static bool ReturnsLocation(Expression target)
     {
-        return target is InvocationExpression { Signature.Modifiers.IsRef: true }
-            or PropertyReferenceExpression { Property.Modifiers.IsRef: true }
-            or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } }
-            or IndexExpression { Indexer.Modifiers.IsRef: true };
+        return LocationResult(target) is not null;
+    }
+
+    internal static MemberModifiers? LocationResult(Expression target)
+    {
+        return target switch
+        {
+            InvocationExpression { Signature.Modifiers: { IsRef: true } modifiers } => modifiers,
+            PropertyReferenceExpression { Property.Modifiers: { IsRef: true } modifiers } => modifiers,
+            MemberAccessExpression { Member: PropertyResult { Property.Modifiers: { IsRef: true } modifiers } } => modifiers,
+            IndexExpression { Indexer.Modifiers: { IsRef: true } modifiers } => modifiers,
+            _ => null,
+        };
     }
 
     private static Expression? ReceiverOf(Expression target)

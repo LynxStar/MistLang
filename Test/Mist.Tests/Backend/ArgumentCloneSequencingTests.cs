@@ -98,6 +98,38 @@ public sealed class ArgumentCloneSequencingTests
             """, writer.ToString().ReplaceLineEndings("\n").TrimEnd());
     }
 
+    [Theory]
+    [InlineData(false, "ref")]
+    [InlineData(true, "ref readonly")]
+    public void ASequencedCloneKeepsTheReceiverLocationSelectedBeforeTheArguments(bool readOnly, string alias)
+    {
+        var counter = new StructType("Counter", "P", null, null, null);
+        var get = new Method("Get", counter, [], new MemberModifiers { IsStatic = true, IsRef = true, ReturnsReadonlyRef = readOnly })
+        {
+            DeclaringType = owner,
+        };
+        var receiver = new InvocationExpression(Node(), new MethodReferenceExpression(Node(), get), [], counter, get, []);
+        var keep = new Method("Keep", number, [new Parameter("copy", box), new Parameter("value", number)], default)
+        {
+            DeclaringType = counter,
+        };
+        var member = new MemberAccessExpression(Node(), receiver, keep.Name, number);
+        var call = new InvocationExpression(Node(), member, [new CloneExpression(Node(), LocalBox()), Call("Bump", number)],
+            number, keep, [box, number]);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitStatement(new ExpressionStatement(call), writer, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        Assert.Equal($"""
+            {alias} Counter __e1 = ref Get();
+            int __e2 = Bump();
+            __e1.Keep(source.Clone(), __e2);
+            """, writer.ToString().ReplaceLineEndings("\n").TrimEnd());
+    }
+
     [Fact]
     public void AnInitializerRunsTheWrittenCallsAfterConstruction()
     {

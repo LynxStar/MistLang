@@ -174,11 +174,6 @@ internal static partial class UnitHoisting
         return expression is MemberAccessExpression { Member: FieldResult } or IndexExpression;
     }
 
-    private static bool IsCopy(Expression expression)
-    {
-        return expression is not (FieldReferenceExpression or InvocationExpression { Signature.Modifiers.IsRef: true });
-    }
-
     private static bool IsLocationReading(Reading reading)
     {
         return reading is Reading.Location or Reading.ExplicitLocation or Reading.ReadonlyLocation;
@@ -522,12 +517,18 @@ internal static partial class UnitHoisting
                     ResumableLocation: operand.ResumableLocation, ScopedLocation: scopedLocation)];
             }
 
+            if(operand.Reading == Reading.Receiver && BodyEmitter.LocationResult(expression) is { } result)
+            {
+                _ = spilled.Add(expression);
+                return [new Step(expression, StepKind.SpillLocation, ReadOnly: result.ReturnsReadonlyRef, ScopedLocation: false)];
+            }
+
             if(operand.Reading is Reading.Receiver or Reading.Reference && IsLocation(expression))
             {
                 return [.. Operands(expression).SelectMany(operand => Spills(operand, captureLocal, scopedLocation: scopedLocation))];
             }
 
-            if(operand.Reading is Reading.Value || (operand.Reading is Reading.Receiver && IsCopy(expression)))
+            if(operand.Reading is Reading.Value || (operand.Reading is Reading.Receiver && expression is not FieldReferenceExpression))
             {
                 _ = spilled.Add(expression);
                 return [new Step(expression, StepKind.Spill)];

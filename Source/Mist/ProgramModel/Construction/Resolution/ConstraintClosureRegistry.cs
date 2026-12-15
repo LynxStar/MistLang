@@ -18,10 +18,11 @@ namespace Mist.ProgramModel.Construction.Resolution;
 /// expression that denotes the callee and are never interned.
 /// </para>
 /// <para>
-/// A closure reached through substitution is deliberately NOT recorded. An <c>Outer of T</c> that
+/// A closure reached through substitution is normally covered by its generic declaration. An <c>Outer of T</c> that
 /// constructs an inner generic must itself carry the constraint for the program to type-check, so
 /// the concrete type reaches the inner one only by closing the OUTER, and that closure is a source
-/// site already recorded here.
+/// site already recorded here. An erased alias needs witnesses for the constructed types in its
+/// resolved target because the alias itself has no emitted constraint clause.
 /// </para>
 /// </summary>
 internal sealed class ConstraintClosureRegistry
@@ -34,7 +35,7 @@ internal sealed class ConstraintClosureRegistry
     private readonly Dictionary<SyntaxNode, (ClosingSite Site, MistType Subject)> sites = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Scope, (SyntaxNode? Target, List<SubstitutionTypeApplication> Applications)> substitutionTargets = [];
 
-    public IEnumerable<ConstraintClosure> Closures => closures.Values;
+    public IEnumerable<ConstraintClosure> Closures => closures.Values.Concat(AliasTargetClosures()).DistinctBy(Key);
 
     public IReadOnlyList<TypeClosing> TypeClosings => typeClosings;
 
@@ -88,7 +89,7 @@ internal sealed class ConstraintClosureRegistry
         {
             var aliasClosing = TypeSubstitution.ForReceiver(enclosing)
                 .Extend(TypeSubstitution.ForParameters(alias.TypeParametersList, typeArguments));
-            Record(alias.TypeParametersList, typeArguments, aliasClosing, node, boundIn, location);
+            RecordArguments(alias.TypeParametersList, typeArguments, aliasClosing, node, boundIn, location);
             return;
         }
 
@@ -227,31 +228,79 @@ internal sealed class ConstraintClosureRegistry
         IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> typeArguments, TypeSubstitution closing, SyntaxNode node, Scope? boundIn,
         (ClosingSite Site, MistType? Subject) location)
     {
+        RecordArguments(parameters, typeArguments, closing, node, boundIn, location);
+
+        foreach(var witness in ConstructorClosures(parameters, typeArguments, closing, node))
+        {
+            _ = closures.TryAdd(Key(witness), witness);
+        }
+    }
+
+    private void RecordArguments(
+        IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> typeArguments, TypeSubstitution closing, SyntaxNode node, Scope? boundIn,
+        (ClosingSite Site, MistType? Subject) location)
+    {
         var (site, subject) = location;
 
         for(var i = 0; i < parameters.Count && i < typeArguments.Count; i++)
         {
             var recorded = new TypeArgumentClosing(parameters[i], typeArguments[i], node, closing, boundIn, site, subject);
             (typeArguments[i] is TypeParameter ? openClosings : closings).Add(recorded);
+        }
+    }
+
+    private IEnumerable<ConstraintClosure> AliasTargetClosures()
+    {
+        foreach(var closing in typeClosings)
+        {
+            if(closing.Definition is TypeAlias && (closing.Arguments.Count > 0 || closing.Enclosing is not null)
+                && closing.Resolve(interner: null) is { } target)
+            {
+                foreach(var witness in TargetClosures(target, closing.Node))
+                {
+                    yield return witness;
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<ConstraintClosure> TargetClosures(IMistType type, SyntaxNode node)
+    {
+        return type switch
+        {
+            ConstructedType { Definition: IHasTypeParameters definition } constructed =>
+                ConstructorClosures(definition.TypeParametersList, constructed.TypeArguments, TypeSubstitution.ForReceiver(constructed), node)
+                    .Concat(constructed.TypeArguments.SelectMany(argument => TargetClosures(argument, node)))
+                    .Concat(constructed.Enclosing is { } enclosing ? TargetClosures(enclosing, node) : []),
+            ITupleType tuple => tuple.ElementTypes.SelectMany(element => TargetClosures(element, node)),
+            UnionType union => union.Constituents.SelectMany(element => TargetClosures(element, node)),
+            IFunctionType function => function.ParameterTypes.Append(function.ReturnType).SelectMany(part => TargetClosures(part, node)),
+            RefinedType refined => TargetClosures(refined.BaseType, node),
+            _ => [],
+        };
+    }
+
+    private static IEnumerable<ConstraintClosure> ConstructorClosures(
+        IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> arguments, TypeSubstitution closing, SyntaxNode node)
+    {
+        for(var i = 0; i < parameters.Count && i < arguments.Count; i++)
+        {
+            if(arguments[i] is TypeParameter or ErrorType)
+            {
+                continue;
+            }
 
             foreach(var signature in Parameterized(parameters[i]))
             {
-                var argument = typeArguments[i];
-
-                // An argument that is still a type parameter closes nothing -- it is the enclosing
-                // declaration's own constraint being forwarded, and that declaration's closures are
-                // recorded where IT is closed.
-                if(argument is TypeParameter)
-                {
-                    continue;
-                }
-
                 var closed = signature.Select(type => closing.Apply(type, interner: null)).ToList();
-
-                _ = closures.TryAdd(
-                    (argument, $"{Key(signature)}|{Key(closed)}"), new ConstraintClosure(argument, signature, closed, node));
+                yield return new ConstraintClosure(arguments[i], signature, closed, node);
             }
         }
+    }
+
+    private static (IMistType, string) Key(ConstraintClosure closure)
+    {
+        return (closure.TypeArgument, $"{Key(closure.Signature)}|{Key(closure.Closed)}");
     }
 
     private static string Key(IReadOnlyList<IMistType> signature)

@@ -115,6 +115,31 @@ public sealed class ClosingSiteRecordingTests
     }
 
     [Fact]
+    public void AQualifiedGenericAliasExpandsWithItsEnclosingAndOwnArguments()
+    {
+        var outer = Assert.Single(box.TypeParametersList);
+        var nested = new TypeAlias("Pair<>", "Probe", box.Scope, box, BindingFragments.At<TypeAliasDeclarationNode>())
+        {
+            Modifiers = DeclarationFragments.Public,
+        };
+        var inner = DeclarationFragments.Parameter(nested, nested.Scope, "U");
+        nested.AliasedType = new TupleType([outer, inner]);
+        box.NestedTypes.Add(nested);
+        var second = HandBuiltModel.Class("Second");
+        _ = programModel.RegisterType(second);
+        var node = BindingFragments.At<BaseTypeRefNode>();
+
+        var tuple = Assert.IsType<TupleType>(resolver.ResolveNestedGeneric(
+            BindingFragments.Name("Box"), BindingFragments.TypeArguments("Widget"),
+            BindingFragments.Name("Pair"), BindingFragments.TypeArguments("Second"), scope, node));
+
+        Assert.Collection(tuple.ElementTypes, first => Assert.Same(widget, first), last => Assert.Same(second, last));
+        var closing = Assert.Single(programModel.ConstructorConstraintClosures.Closings, item => ReferenceEquals(inner, item.Parameter));
+        Assert.Same(widget, closing.Closing.Bindings[outer]);
+        Assert.Same(second, closing.Argument);
+    }
+
+    [Fact]
     public void AnAliasTargetRetainsTheQualifierThatItsResolvedTypeErases()
     {
         var marker = new AbstractType("Marker", "Probe", scope, null, null);

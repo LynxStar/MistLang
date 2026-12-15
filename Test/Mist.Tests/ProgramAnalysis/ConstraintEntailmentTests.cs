@@ -19,6 +19,33 @@ public sealed class ConstraintEntailmentTests
     private readonly HandBuiltModel built = new();
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ABaseClassBoundGuaranteesTheClassKeyword(bool generic)
+    {
+        var forwarded = Parameter("U");
+        var @base = HandBuiltModel.Class(generic ? "Base<>" : "Base");
+        if(generic)
+        {
+            _ = DeclarationFragments.Parameter(@base, @base.Scope, "Item");
+        }
+
+        IMistType bound = generic ? built.Interner.GetOrCreateConstructedType(@base, [built.Type("Int32")]) : @base;
+        forwarded.ConstraintsList.Add(new TypeConstraint(bound));
+
+        Assert.Null(Judge(Closing(Parameter("T"), forwarded), new KeywordConstraint(TypeParameterConstraintKind.Class)));
+    }
+
+    [Fact]
+    public void AnEnumBoundDoesNotGuaranteeTheClassKeyword()
+    {
+        var forwarded = Parameter("U");
+        forwarded.ConstraintsList.Add(new TypeConstraint(new ClassType("Enum", "System", new Scope(null), null, null)));
+
+        Assert.Equal(Refused, Judge(Closing(Parameter("T"), forwarded), new KeywordConstraint(TypeParameterConstraintKind.Class)));
+    }
+
+    [Theory]
     [InlineData(TypeParameterConstraintKind.Class, TypeParameterConstraintKind.Class, null)]
     [InlineData(TypeParameterConstraintKind.Class, TypeParameterConstraintKind.Struct, Refused)]
     [InlineData(TypeParameterConstraintKind.Class, null, Refused)]

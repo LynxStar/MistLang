@@ -168,7 +168,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
 
     internal static MistDiagnostic? Decide(TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner, CloneDerivation clones)
     {
-        if(closing.Argument is ErrorType || (closing.Argument is ITupleType tuple && Failed(tuple))
+        if(Failed(closing.Argument)
             || Closed(declared, closing.Closing, interner) is not { } constraint)
         {
             return null;
@@ -256,6 +256,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
             UnionType union => union.Constituents.Any(Failed),
             ITupleType tuple => tuple.ElementTypes.Any(Failed),
             FunctionType function => function.ParameterTypes.Any(Failed) || Failed(function.ReturnType),
+            RefinedType refined => Failed(refined.BaseType),
             _ => false,
         };
     }
@@ -264,8 +265,8 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
     {
         return kind switch
         {
-            TypeParameterConstraintKind.Class => definition is not (StructType or EnumType or ITupleType),
-            TypeParameterConstraintKind.Struct => definition is not (ClassType or AbstractType),
+            TypeParameterConstraintKind.Class => !IsValueShape(argument),
+            TypeParameterConstraintKind.Struct => IsValueShape(argument) && !OptionalUnion.IsOptional(WithoutRefinement(argument)),
             TypeParameterConstraintKind.Stampable => argument is TypeParameter { IsPack: true } pack
                 ? pack.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable)
                 : Stampability.IsStampable(argument),
@@ -280,6 +281,29 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         };
     }
 
+    private static bool IsValueShape(IMistType type)
+    {
+        return WithoutRefinement(type) switch
+        {
+            ConstructedType constructed => IsValueShape(constructed.Definition),
+            StructType or EnumType or ITupleType => true,
+            UnionType union => OptionalUnion.InnerType(union) is not { } inner || IsValueShape(inner),
+            TypeParameter parameter => parameter.ConstraintsList.Exists(constraint =>
+                constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Stampable }),
+            _ => false,
+        };
+    }
+
+    private static IMistType WithoutRefinement(IMistType type)
+    {
+        return type switch
+        {
+            RefinedType refined => WithoutRefinement(refined.BaseType),
+            TypeAlias { AliasedType: { } aliased } => WithoutRefinement(aliased),
+            _ => type,
+        };
+    }
+
     private static bool Owned(IMistType argument, CloneDerivation clones)
     {
         return OwnedTypes.IsOwnedType(argument, clones) && OwnedTypes.Holdable(argument, clones);
@@ -289,9 +313,15 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
     {
         var definition = argument is ConstructedType constructed ? constructed.Definition : argument;
 
+        if(definition is ITupleType tuple)
+        {
+            return signature.Count == 0 || (tuple.ElementTypes.Count == signature.Count
+                && tuple.ElementTypes.Zip(signature).All(pair => ConversionRelation.IsIdentity(pair.First, pair.Second)));
+        }
+
         if(definition is not ConcreteType concrete)
         {
-            return definition is not AbstractType;
+            return signature.Count == 0 && definition is not (AbstractType or IFunctionType);
         }
 
         var substitution = TypeSubstitution.ForReceiver(argument as ConstructedType);

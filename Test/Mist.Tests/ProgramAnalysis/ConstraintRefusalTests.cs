@@ -120,6 +120,61 @@ public sealed class ConstraintRefusalTests
     }
 
     [Fact]
+    public void AUnionWithAnUnresolvedConstituentDoesNotReportAConstraintFailure()
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var argument = new UnionType([ErrorType.Instance, HandBuiltModel.Struct("Count")]);
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        Assert.Null(ConstraintAnalyzer.Decide(closing, new KeywordConstraint(TypeParameterConstraintKind.Class), built.Interner, built.Model.Clones));
+    }
+
+    [Theory]
+    [InlineData("union", "MIST0178", null)]
+    [InlineData("refined value", "MIST0178", null)]
+    [InlineData("refined reference", null, "MIST0178")]
+    [InlineData("optional value", "MIST0178", "MIST0178")]
+    [InlineData("optional reference", null, "MIST0178")]
+    public void KeywordUsesTheShapeOfTheClosedArgument(string shape, string? expectedClass, string? expectedStruct)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var count = HandBuiltModel.Struct("Count");
+        var text = built.Type("String");
+        var absent = new StructType("Void", "Standard", new Scope(null), null, null);
+        IMistType argument = shape switch
+        {
+            "union" => new UnionType([count, text]),
+            "refined value" => HandBuiltModel.Refined(HandBuiltModel.Refined(count)),
+            "refined reference" => HandBuiltModel.Refined(text),
+            "optional value" => new UnionType([count, absent]),
+            "optional reference" => new UnionType([text, absent]),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        Assert.Equal(expectedClass, ConstraintAnalyzer.Decide(closing, new KeywordConstraint(TypeParameterConstraintKind.Class), built.Interner, built.Model.Clones)?.Number.Value);
+        Assert.Equal(expectedStruct, ConstraintAnalyzer.Decide(closing, new KeywordConstraint(TypeParameterConstraintKind.Struct), built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(1, "MIST0179")]
+    [InlineData(2, null)]
+    public void AConstructorConstraintOnATupleChecksTheWholeSignature(int arity, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var element = HandBuiltModel.Struct("Count");
+        var tuple = new TupleType([element, element]);
+        var closing = new TypeArgumentClosing(parameter, tuple, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, tuple));
+        var constraint = new ConstructorConstraint(Enumerable.Repeat<IMistType>(element, arity).ToList());
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, constraint, built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Fact]
     public void FailedSiblingConstraintIsSilent()
     {
         var built = new HandBuiltModel();

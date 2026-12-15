@@ -11,7 +11,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// Forwarding promises every closing satisfies the required constraints, so only declared bounds count.
-/// A type bound may hold through a conversion and promises no keyword shape; every constructor signature
+/// A base class bound guarantees reference shape, while an interface can also admit value types. Every constructor signature
 /// must hold because the body may call each one. Stampable and default use <see cref="ConstraintAnalyzer.Decide"/>;
 /// stampability cannot follow through a bound. Compare substituted types structurally, with parameter
 /// identity, because distinct declarations may share a name. Each search path visits a declaration
@@ -124,10 +124,17 @@ internal static class ConstraintEntailment
     {
         return Declares(offered, required) || required switch
         {
+            TypeParameterConstraintKind.Class => offered.ConstraintsList.Exists(IsBaseClassBound),
             TypeParameterConstraintKind.Struct => Declares(offered, TypeParameterConstraintKind.Stampable),
             TypeParameterConstraintKind.Affine or TypeParameterConstraintKind.Relevant => Declares(offered, TypeParameterConstraintKind.Linear),
             _ => false,
         };
+    }
+
+    private static bool IsBaseClassBound(TypeParameterConstraint constraint)
+    {
+        return constraint is TypeConstraint { ConstraintType: ClassType or ConstructedType { Definition: ClassType } } typed
+            && typed.ConstraintType.FullyQualifiedName is not ("System.Object" or "System.ValueType" or "System.Enum");
     }
 
     private static bool Declares(TypeParameter parameter, TypeParameterConstraintKind kind)

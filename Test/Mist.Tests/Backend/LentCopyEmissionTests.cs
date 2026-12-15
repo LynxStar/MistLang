@@ -234,7 +234,9 @@ public sealed class LentCopyEmissionTests
         BodyEmitter.EmitSequenced(call, null, writer, new DiagnosticBag());
 
         Assert.True(CloneDemand.Emits(structure));
-        Assert.Contains("Mixed __e1 = (maybe ?? fallback).Clone();\nint __e2 = await pending;\nChange(ref __e1, __e2);", writer.ToString());
+        Assert.Contains(
+            "Mixed __e1 = (maybe ?? fallback).Clone();\nint __e2 = await pending;\nChange(ref __e1, __e2);",
+            writer.ToString().ReplaceLineEndings("\n"));
     }
 
     [Fact]

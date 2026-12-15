@@ -408,12 +408,12 @@ internal sealed class LifetimeOwners
         }
 
         var holder = OwnerOf(site.Scrutinee);
-        if(site.ResumingSwitch && Operands.Unwrapped(site.Scrutinee) is SwitchExpression or CoalesceExpression)
+        if(site.SwitchCustody && Operands.Unwrapped(site.Scrutinee) is SwitchExpression or CoalesceExpression)
         {
             holder = homes.ContainsKey(site.Scrutinee) ? site.Scrutinee : null;
         }
 
-        var temporary = holder is null && (site.ResumingSwitch || (!IsView(site.Scrutinee)
+        var temporary = holder is null && (site.SwitchCustody || (!IsView(site.Scrutinee)
             && Operands.Selected(site.Scrutinee).All(leaf => EndedValues.IsTemporary(leaf) || OwnerOf(leaf) is not null)));
         if(holder is null && !temporary)
         {

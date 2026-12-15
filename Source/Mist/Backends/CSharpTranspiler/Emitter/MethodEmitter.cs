@@ -190,7 +190,7 @@ internal static class MethodEmitter
         }
 
         var spelled = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
-            .Concat(SlotLift.Synthesized(declared).Select(slot => slot.Name))
+            .Concat(SlotLift.Synthesized(declared).Select(DependentCarrierNames.Parameter))
             .ToList();
         if(leadingTypeParameter is not null)
         {
@@ -309,8 +309,11 @@ internal static class MethodEmitter
     internal static string ForwardingTypeArguments(Method slot, Method? answer = null)
     {
         var declared = Declared(slot);
+        var synthesized = SlotLift.Synthesized(declared);
+        var forwarded = answer is null ? synthesized : SlotLift.Synthesized(Declared(answer));
         var parameters = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
-            .Concat(SlotLift.Synthesized(answer is null ? declared : Declared(answer)).Select(slot => slot.Name)).ToList();
+            .Concat(forwarded.Select(required => synthesized.FirstOrDefault(candidate => candidate.Name == required.Name) ?? required)
+                .Select(DependentCarrierNames.Parameter)).ToList();
 
         return parameters.Count > 0 ? $"<{string.Join(", ", parameters)}>" : "";
     }

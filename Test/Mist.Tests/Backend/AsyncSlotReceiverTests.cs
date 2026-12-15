@@ -37,6 +37,55 @@ public sealed class AsyncSlotReceiverTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData(null, "IBump", null, "IBump")]
+    [InlineData("X", "X", null, "IBump<X>")]
+    [InlineData(null, "TArg", "IBump", "IBump")]
+    [InlineData("X", "TArg", "X", "IBump<X>")]
+    public void AReceiverConstraintUsesTheAbstractsOwnType(
+        string? ownerParameter, string methodParameter, string? associatedType, string expectedConstraint)
+    {
+        var f = new LifetimeFragments();
+        var task = new ConstructedType(f.Model.Type("Task<>"), [f.Int32]);
+        var contract = Contract(MistAssemblyKind.Self, ownerParameter is null ? "IBump" : "IBump<>");
+        if(ownerParameter is not null)
+        {
+            contract.TypeParametersList.Add(new TypeParameter(ownerParameter, 0, new Scope(contract.Scope), contract));
+        }
+
+        var parameter = new TypeParameter(methodParameter, 0, new Scope(contract.Scope), null);
+        var forwarded = "ǀMethodType0";
+        if(associatedType is not null)
+        {
+            var constraint = Contract(MistAssemblyKind.Self, "IArg");
+            constraint.TypeSlotsList.Add(new TypeSlot(associatedType, 0, new Scope(constraint.Scope), constraint));
+            parameter.ConstraintsList.Add(new TypeConstraint(constraint));
+            forwarded += ", ǀMethodType1";
+        }
+
+        var slot = new Method("Bump", task, [new Parameter("value", parameter)], new MemberModifiers { IsAsync = true })
+        {
+            DeclaringType = contract,
+            TypeParametersList = { parameter },
+        };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        AsyncSlotReceiver.EmitContract(slot, contract, writer, diagnostics);
+
+        var emitted = writer.ToString();
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains($"{AsyncSlotReceiver.Name(slot)}<ǀReceiver, {forwarded}>("
+            + "System.Runtime.CompilerServices.StrongBox<ǀReceiver> ǀcell, ǀMethodType0 value)", emitted);
+        Assert.Contains($"where ǀReceiver : {expectedConstraint}{Environment.NewLine}", emitted);
+        Assert.Contains($"=> ǀcell.Value!.Bump<{forwarded}>(value);", emitted);
+        if(associatedType is not null)
+        {
+            Assert.Contains("where ǀMethodType0 : Probe.IArg<ǀMethodType1>", emitted);
+        }
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData(false)]
     [InlineData(true)]
     public void AConstrainedCallPassesItsExistingCellToTheWritingAnswer(bool callerHasCell)
@@ -124,7 +173,7 @@ public sealed class AsyncSlotReceiverTests
         var emitted = writer.ToString();
         var receiver = genericOwner ? "Probe.Gauge<X>" : "Gauge";
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Contains("where X : class, new()", emitted);
+        Assert.Contains("where ǀMethodType0 : class, new()", emitted);
         Assert.Contains($"Probe.IBump.{name}<ǀReceiver, ǀMethodType0>(System.Runtime.CompilerServices.StrongBox<ǀReceiver> ǀcell,"
             + " System.Func<ǀMethodType0> __construct_ǀMethodType0_0, ǀMethodType0? value)"
             + Environment.NewLine + "    where ǀMethodType0 : class" + Environment.NewLine, emitted);
@@ -148,8 +197,8 @@ public sealed class AsyncSlotReceiverTests
         }
     }
 
-    private static AbstractType Contract(MistAssemblyKind kind)
+    private static AbstractType Contract(MistAssemblyKind kind, string name = "IBump")
     {
-        return new AbstractType("IBump", "Probe", new Scope(null), null, null) { Assembly = new MistAssembly("Probe", kind) };
+        return new AbstractType(name, "Probe", new Scope(null), null, null) { Assembly = new MistAssembly("Probe", kind) };
     }
 }

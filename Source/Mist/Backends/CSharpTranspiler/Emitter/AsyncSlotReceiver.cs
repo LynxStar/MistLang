@@ -35,9 +35,12 @@ internal static class AsyncSlotReceiver
 
     public static void EmitContract(Method slot, AbstractType owner, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        // A lifted type slot can be a parameter of both the abstract and the generated method.
+        var receiverConstraint = TypeEmitter.EmitTypeName(owner);
+        using var names = RenameMethodParameters(slot);
         var signature = Signature(slot, Name(slot), diagnostics);
         var constraints = MethodEmitter.ConstraintLines(slot);
-        constraints.Insert(0, $"where {Receiver} : {TypeEmitter.EmitTypeName(owner)}");
+        constraints.Insert(0, $"where {Receiver} : {receiverConstraint}");
         TypeEmitter.WriteHeader($"static virtual {signature}", constraints, writer);
         var member = OverloadNames.Spelled(slot) + MethodEmitter.ForwardingTypeArguments(slot);
         writer.WriteLine($"    => {Cell}.Value!.{member}({MethodEmitter.ForwardingArguments(slot)});");
@@ -66,10 +69,7 @@ internal static class AsyncSlotReceiver
                 }
 
                 using var closed = TypeNameEmitter.Substituting(substitution);
-                // The slot's method parameters must leave the receiver's enclosing type parameters in scope.
-                using var names = slot.TypeParametersList.Count > 0
-                    ? DependentCarrierNames.RenamingParameters(slot.TypeParametersList.ToDictionary(parameter => parameter, parameter => $"ǀMethodType{parameter.Ordinal}"))
-                    : null;
+                using var names = RenameMethodParameters(slot);
                 var signature = Signature(slot, $"{interfaceName}.{Name(slot)}", diagnostics);
                 if(!written.Add(signature))
                 {
@@ -87,6 +87,23 @@ internal static class AsyncSlotReceiver
                 writer.WriteLine($"    => {receiver}.{name}{types}(({AsyncLentLocations.CellType(receiver)})(object){Cell}{tail});");
             }
         }
+    }
+
+    private static IDisposable? RenameMethodParameters(Method slot)
+    {
+        var declared = slot.TypeParametersList;
+        if(declared.Count == 0)
+        {
+            return null;
+        }
+
+        var names = new Dictionary<TypeParameter, string>();
+        foreach(var parameter in declared.Concat(SlotLift.Synthesized(declared)))
+        {
+            names.Add(parameter, $"ǀMethodType{names.Count}");
+        }
+
+        return DependentCarrierNames.RenamingParameters(names);
     }
 
     private static string Signature(Method slot, string name, DiagnosticBag diagnostics)

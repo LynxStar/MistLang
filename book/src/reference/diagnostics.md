@@ -188,7 +188,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0642 | Duplicate refinement constraint | A declaration has more than one refinement where clause naming the same parameter or dependent type parameter, but a name takes its refinement from a single clause. Only the first clause is kept and each later one is refused; join the predicates with 'and' in one clause instead. | Error | Fixed | name: Name | None |
 | MIST0645 | Type spread requires a pack | A type spread supplies the elements of a type pack. Remove the spread suffix to use this type as a single type, or spread a type pack. | Error | Fixed | operand: Name | None |
 | MIST0646 | Ref struct in context | A with declaration installs a value in an ambient context stack. Keep the ref struct in an ordinary local or pass it directly as a parameter. | Error | Fixed | type: Type | None |
-| MIST0647 | Invalid refinement predicate over unknown | The predicate cannot be bound against 'unknown'. A positional tuple pattern, for example, needs a tuple type to test. Refine a base type that gives the pattern the information it needs. | Error | Fixed | refinement: Type | None |
+| MIST0648 | Invalid refinement predicate over unknown | The predicate cannot be bound against 'unknown'. A positional tuple pattern, for example, needs a tuple type to test. Refine a base type that gives the pattern the information it needs. | Error | Fixed | refinement: Type | None |
 
 ## DEC
 

@@ -28,19 +28,6 @@ internal static class CloneConversionEmitter
             BodyEmitter.EmitBlock(conversion.Body!, [ReceiverSpelling.Carrier], writer, diagnostics);
         }
 
-        foreach(var declaration in reach.Declarations)
-        {
-            writer.WriteBlankLine();
-
-            foreach(var line in declaration)
-            {
-                writer.WriteLine(line);
-            }
-        }
-
-        foreach(var holder in reach.Holders)
-        {
-            holder.Place(clone, writer);
-        }
+        reach.Emit(writer);
     }
 }

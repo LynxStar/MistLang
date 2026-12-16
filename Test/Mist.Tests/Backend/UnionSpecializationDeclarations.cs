@@ -167,6 +167,16 @@ internal sealed class UnionSpecializationDeclarations
             new LocalDeclarationStatement(chosen, new NewExpression(Node(), intLifted, [], null, [], [])), numberGroup,
             new ReturnStatement(Literal(integer, 0L), integer)));
 
+        AddConstrainedCall("Constrained", intLifted, numberOverload);
+        AddConstrainedCall("DerivedConstraint", Close(derived, integer), numberOverload);
+        AddConstrainedCall("NonCollidingConstraint", Close(lifted, Text), numberOverload);
+        AddConstrainedCall("TransitiveConstraint", intLifted, numberOverload, transitive: true);
+        var optionalReceiver = Declare("OptionalReceiver");
+        var optionalLifted = Optional(intLifted);
+        var optionalResult = Optional(integer);
+        var optionalCall = Call(Reference("item", optionalLifted), numberOverload, Literal(integer, 3L), optionalResult, conditional: true);
+        _ = AddMethod(optionalReceiver, "Use", optionalResult, [new Parameter("item", optionalLifted)], Returning(optionalCall), isStatic: true);
+
         var valued = Declare("Valued<>", "K");
         var ownKey = valued.TypeParametersList[0];
         var ownLifted = Close(lifted, ownKey);
@@ -174,6 +184,23 @@ internal sealed class UnionSpecializationDeclarations
         _ = AddMethod(valued, "Go", integer, [new Parameter("lifted", ownLifted), new Parameter("key", Optional(ownKey))],
             Block(keyGroup, new ReturnStatement(Literal(integer, 0L), integer)));
         SelectForEmission(Close(valued, integer));
+    }
+
+    private void AddConstrainedCall(
+        string name, ConstructedType constraint, Method selected, bool transitive = false)
+    {
+        var owner = Declare(name);
+        var receiver = new TypeParameter("X", 0, owner.Scope, null);
+        var bound = transitive ? new TypeParameter("Y", 1, owner.Scope, null) : receiver;
+        bound.ConstraintsList.Add(new TypeConstraint(constraint));
+        if(transitive)
+        {
+            receiver.ConstraintsList.Add(new TypeConstraint(bound));
+        }
+
+        var call = Call(Reference("item", receiver), selected, Literal(integer, 3L));
+        var method = AddMethod(owner, "Use", integer, [new Parameter("item", receiver)], Returning(call), isStatic: true);
+        AddParameters(method, transitive ? [receiver, bound] : [receiver]);
     }
 
     private void AddPacks(ClassType slot)
@@ -300,9 +327,12 @@ internal sealed class UnionSpecializationDeclarations
         return AddMethod(owner, "Take", integer, [new Parameter(parameter, type)], Returning(Literal(integer, 1L)));
     }
 
-    private InvocationExpression Call(Expression receiver, Method selected, Expression argument)
+    private InvocationExpression Call(
+        Expression receiver, Method selected, Expression argument, IMistType? result = null, bool conditional = false)
     {
-        return new InvocationExpression(Node(), new MemberAccessExpression(Node(), receiver, "Take", integer), [argument], integer, selected, [argument.Type]);
+        var type = result ?? integer;
+        var access = new MemberAccessExpression(Node(), receiver, "Take", type, isConditional: conditional);
+        return new InvocationExpression(Node(), access, [argument], type, selected, [argument.Type]);
     }
 
     private LocalDeclarationStatement MethodGroup(Expression receiver, Method selected, IMistType input)

@@ -168,6 +168,50 @@ public sealed class TypeSlotThroughTypeParameterTests
     }
 
     [Fact]
+    public void ReentrantLookupKeepsValidationWithinEachWrittenClause()
+    {
+        var holder = Abstract("IHolder<>");
+        holder.TypeParametersList.Add(new TypeParameter("V", 0, holder.Scope, holder));
+        f.Register(holder);
+        f.Register(producer);
+        var bound = Reference("IHolder");
+        bound.TypeArgs = new TypeArgumentListNode
+        {
+            TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode { Type = new TypeReferenceNode { First = Reference("T", "Output") } },
+        };
+        var first = Clause("T", new TypeReferenceNode { First = bound }, 12);
+        first.Constraints.Constraints = [new ClassConstraintConstraintNode(), new ClassConstraintConstraintNode()];
+        var repeated = Clause("T", BindingFragments.TypeName("IProducer"), 40);
+        repeated.Constraints.Constraints = [new ClassConstraintConstraintNode()];
+
+        new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([first, repeated], [parameter], member);
+
+        Assert.Collection(f.Diagnostics.Admitted,
+            finding =>
+            {
+                Assert.Equal("MIST0340", finding.Number.Value);
+                Assert.Equal(DiagnosticHelper.ResolveLocation(first).Location, finding.Location);
+            },
+            finding =>
+            {
+                Assert.Equal("MIST0673", finding.Number.Value);
+                Assert.Equal(DiagnosticHelper.ResolveLocation(repeated).Location, finding.Location);
+            });
+        Assert.True(parameter.HasInvalidConstraints);
+        Assert.Collection(parameter.ConstraintsList,
+            constraint =>
+            {
+                var closing = Assert.IsType<ConstructedType>(Assert.IsType<TypeConstraint>(constraint).ConstraintType);
+                var projection = Assert.IsType<AssociatedType>(Assert.Single(closing.TypeArguments));
+                Assert.Same(output, projection.Slot);
+                Assert.Same(parameter, projection.Receiver);
+            },
+            constraint => Assert.Equal(TypeParameterConstraintKind.Class, constraint.Kind),
+            constraint => Assert.Same(producer, Assert.IsType<TypeConstraint>(constraint).ConstraintType),
+            constraint => Assert.Equal(TypeParameterConstraintKind.Class, constraint.Kind));
+    }
+
+    [Fact]
     public void ASlotIsNotATypeParameterToNameItsBoundsSlotThrough()
     {
         output.ConstraintsList.Add(new TypeConstraint(other));
@@ -315,13 +359,12 @@ public sealed class TypeSlotThroughTypeParameterTests
         return reference;
     }
 
-    private static GenericConstraintClauseWhereClauseNode Clause(string name, TypeReferenceNode type)
+    private static GenericConstraintClauseWhereClauseNode Clause(string name, TypeReferenceNode type, int offset = 0)
     {
-        return new GenericConstraintClauseWhereClauseNode
-        {
-            Name = BindingFragments.Token(name),
-            Constraints = new ConstraintListNode { Constraint = new TypeConstraintConstraintNode { Type = type } },
-        };
+        var clause = BindingFragments.At<GenericConstraintClauseWhereClauseNode>(offset);
+        clause.Name = BindingFragments.Token(name);
+        clause.Constraints = new ConstraintListNode { Constraint = new TypeConstraintConstraintNode { Type = type } };
+        return clause;
     }
 
     private static AbstractType Abstract(string name)

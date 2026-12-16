@@ -105,6 +105,12 @@ internal static class TypeEmitter
         DiagnosticBag diagnostics,
         ILookup<MistType, IReadOnlyList<int>>? nestedWidths = null)
     {
+        if(type is TupleNewtype tupleNewtype)
+        {
+            TupleNewtypeEmitter.Emit(tupleNewtype, writer);
+            return;
+        }
+
         using var emission = EmissionDiagnostics.Enter(diagnostics, type.DeclarationNode);
         var closedConstraints = ClosingWitnesses.NeedsConstructionFactory(type) ? [] : closures.For(type);
 

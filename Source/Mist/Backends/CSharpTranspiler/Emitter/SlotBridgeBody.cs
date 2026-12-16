@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -21,6 +22,28 @@ internal static class SlotBridgeBody
             using var closed = TypeNameEmitter.Substituting(substitution);
             Emit(type, source, writer, signature, target, arguments, slot);
         }
+    }
+
+    public static void EmitMapped(ConcreteType owner, Method? source, Method contract, CSharpWriter writer,
+        string signature, string member, string arguments, MappedMethodDispatch? dispatch)
+    {
+        if(dispatch is null)
+        {
+            Emit(owner, source, writer, signature, member, arguments, contract);
+            return;
+        }
+
+        var resultCast = dispatch.CastResult ? $"({TypeNameEmitter.Emit(contract.ReturnType)})" : "";
+        var receiver = $"(({TypeNameEmitter.Emit(dispatch.Receiver)})this)";
+        if(dispatch is { OpenSlot: { } openSlot, Receiver: ConstructedType closing })
+        {
+            OpenClrSlotCall.Emit(writer, signature, contract, openSlot, closing, receiver, arguments, resultCast);
+            return;
+        }
+
+        var completion = AsyncPromotion.IsPromoted(source) ? ".GetAwaiter().GetResult()" : "";
+        var invocation = $"{resultCast}{receiver}.{member}({arguments}){completion}";
+        writer.WriteLine($"{signature} => {GenericReadonlyLoan.ForwardedResult(contract, source, invocation)};");
     }
 
     public static void Emit(ConcreteType owner, Method? source, CSharpWriter writer, string signature,

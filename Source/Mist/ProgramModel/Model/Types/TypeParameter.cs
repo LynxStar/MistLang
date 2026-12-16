@@ -28,6 +28,8 @@ internal class TypeParameter : MistType, ITypeParameter
 
     public Method? DeclaringMethod { get; internal set; }
 
+    public bool ClrDeclaresUnmanaged { get; internal set; }
+
     public MistType? Domain { get; internal set; }
 
     public bool DomainResolutionFailed { get; internal set; }

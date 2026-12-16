@@ -15,7 +15,6 @@ internal static class NewtypeConversions
     public static void Synthesize(ConcreteType clone, TypeInterner interner)
     {
         if(clone is not { CloneSource: { } root, CloneSourceType: { } sourceType }
-            || sourceType is ConstructedType { Enclosing: not null }
             || ((sourceType as ConstructedType)?.Definition ?? sourceType) is not ConcreteType source
             || (!source.IsIntrinsic && !IsWithinTheEmittersReach(clone, source)))
         {
@@ -202,7 +201,7 @@ internal static class NewtypeConversions
         return conversion;
     }
 
-    private static CastOperator Copy(IMistType from, IMistType to, ConcreteType clone, bool isImplicit, bool derived = false)
+    internal static CastOperator Copy(IMistType from, IMistType to, ConcreteType clone, bool isImplicit, bool derived = false)
     {
         var modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true };
 

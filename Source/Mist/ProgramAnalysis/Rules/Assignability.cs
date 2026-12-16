@@ -1,7 +1,9 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
@@ -77,6 +79,79 @@ internal static class Assignability
 
         return location is ErrorType or NotProjectedType || parameter is ErrorType or NotProjectedType || Identical(location, parameter)
             ? null : ProgramAnalysisDiagnostics.NoImplicitConversion;
+    }
+
+    public static MistDiagnostic? JudgeAbstractArgument(IMistType from, IMistType to, IMistType declared)
+    {
+        return RequiresErasedArgumentView(from, to, declared)
+            ? ProgramAnalysisDiagnostics.NoImplicitConversion
+            : null;
+    }
+
+    private static bool RequiresErasedArgumentView(IMistType from, IMistType to, IMistType declared)
+    {
+        var target = Ancestry.Unwrap(to);
+        if(OptionalUnion.InnerType(target) is { } inner)
+        {
+            return RequiresErasedArgumentView(OptionalUnion.InnerType(Ancestry.Unwrap(from)) ?? from, inner,
+                OptionalUnion.InnerType(Ancestry.Unwrap(declared)) ?? declared);
+        }
+
+        if(target is not ITupleType toTuple || Ancestry.Unwrap(from) is not ITupleType fromTuple
+            || fromTuple.ElementTypes.Count != toTuple.ElementTypes.Count)
+        {
+            return AbstractCallTypes.RequiresNominalConstruction(declared, to) && RequiresUnknownView(from, to);
+        }
+
+        var declaredElements = (Ancestry.Unwrap(declared) as ITupleType)?.ElementTypes;
+        for(var i = 0; i < toTuple.ElementTypes.Count; i++)
+        {
+            if(RequiresErasedArgumentView(fromTuple.ElementTypes[i], toTuple.ElementTypes[i], declaredElements?.ElementAtOrDefault(i) ?? declared))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool RequiresUnknownView(IMistType from, IMistType to)
+    {
+        if(Unrefined(to) is not ConstructedType { Definition: ClassType } target || !TypeParameterOccurrences.BearsUnknown(target))
+        {
+            return false;
+        }
+
+        var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        var pending = new Queue<IMistType>([from]);
+        while(pending.TryDequeue(out var current))
+        {
+            var type = Unrefined(current);
+            if(Identical(type, target))
+            {
+                return false;
+            }
+
+            if(ConversionRelation.WidensToUnknownArguments(type, target))
+            {
+                return true;
+            }
+
+            if(!seen.Add(type is ConstructedType construction ? construction.Definition : type))
+            {
+                continue;
+            }
+
+            var bases = type is TypeParameter parameter
+                ? parameter.ConstraintsList.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType)
+                : ConversionRelation.Bases(type);
+            foreach(var @base in bases)
+            {
+                pending.Enqueue(@base);
+            }
+        }
+
+        return false;
     }
 
     public static MistDiagnostic? JudgeSelection(int implicitOperatorCount)

@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -23,6 +24,12 @@ internal static class TypeMemberLookup
         if(((receiver as ConstructedType)?.Definition ?? receiver) is not MistType type)
         {
             return new NotFoundResult();
+        }
+
+        if(type is TupleNewtype { Shape: not null } tuple && request.Permits(isStatic: false)
+            && TupleNewtypes.FindField(tuple, receiver as ConstructedType, request.Name) is { } field)
+        {
+            return new FieldResult(field, type, []);
         }
 
         var candidates = new CandidateSet(type is TypeParameter);
@@ -56,7 +63,7 @@ internal static class TypeMemberLookup
             var methods = reach.FirstVisit || type is TypeParameter ? request : request with { Visibility = MemberVisibility.InstanceOnly };
             AddMethods(reach.Type, methods, reach.Depth, reach.Path, candidates);
 
-            EnqueueBases(reach, queue, seen, closings);
+            EnqueueBases(reach, queue, seen, closings, request.ResolveBase);
         }
     }
 
@@ -70,7 +77,8 @@ internal static class TypeMemberLookup
     /// </para>
     /// </summary>
     private static void EnqueueBases(
-        Reach reach, Queue<Reach> queue, HashSet<MistType> seen, List<IMistType>? closings)
+        Reach reach, Queue<Reach> queue, HashSet<MistType> seen, List<IMistType>? closings,
+        Func<MistType, MistType?>? resolveBase)
     {
         var type = reach.Type;
         if(type is AbstractType abstractType && closings is not null)
@@ -78,7 +86,8 @@ internal static class TypeMemberLookup
             reach = reach with { AbstractAncestors = [.. reach.AbstractAncestors, abstractType] };
         }
 
-        if(type is ConcreteType { BaseType: { } concreteBase })
+        if(type is ConcreteType or Newtype
+            && ((type as ConcreteType)?.BaseType ?? resolveBase?.Invoke(type)) is { } concreteBase)
         {
             Enqueue(concreteBase, reach, queue, seen, closings);
         }
@@ -365,6 +374,7 @@ internal static class TypeMemberLookup
     {
         return type switch
         {
+            TupleNewtype => [],
             ConcreteType concrete => concrete.FieldsList,
             TupleType tuple => tuple.PositionalFields,
             NamedTupleType named => named.Fields,

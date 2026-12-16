@@ -11,6 +11,8 @@ internal static partial class TypeNameEmitter
 {
     private static string EmitConstructed(ConstructedType constructed)
     {
+        using var nominal = new NominalArgumentsScope(constructed.Definition is AbstractType);
+
         if(SlotLift.Erased(constructed) is { } erased)
         {
             return Emit(erased);
@@ -36,21 +38,12 @@ internal static partial class TypeNameEmitter
             return task;
         }
 
-        // A construction reaching `unknown` anywhere in its arguments is spelled `dynamic`, NOT
-        // `Definition<object, ...>`. Mist admits `MyList<int>` where `MyList<unknown>` is expected
-        // because unknown is the top type, and C# class generics are invariant, so the `object`
-        // spelling is a type Roslyn refuses to convert into. `dynamic` erases to object with the
-        // conversion allowed and dispatches members against the runtime type instead -- which is why
-        // the member filtering that makes this sound is a COMPILE-TIME guarantee with nothing
-        // enforcing it downstream. A BARE unknown is unaffected and stays `object`.
-        // A closing whose dependent slot holds unknown is spelled as the nominal base when it has one, written so
-        // or as a member's type reached through such a closing carries it, whose slot has no carrier type to name.
         if(SlotBases.Answered(constructed) is { } based)
         {
             return SlotBases.Spelled(based);
         }
 
-        if(ContainsUnknown(constructed) || ReachesUnknownValue(constructed))
+        if(ContainsUnknown(constructed, includeUnknownType: !nominalArguments) || ReachesUnknownValue(constructed))
         {
             return "dynamic";
         }

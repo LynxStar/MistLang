@@ -66,7 +66,7 @@ internal static class ObjectInitializerBinder
             OwnedProvenance.OwnershipOf(found),
             ImplicitConversions.At(NewtypeLiterals.Admit(value, target, context.ProgramModel.TypeInterner)!, target, context.ProgramModel.TypeInterner, (ctx.Scope, context)));
 
-        bound.Add(new ObjectInitializerAssignment(named, memberName, value, target, member: found) { IsTargetFailed = lookup.Reported });
+        bound.Add(new ObjectInitializerAssignment(named, MemberResolution.StorageName(found, memberName), value, target, member: found) { IsTargetFailed = lookup.Reported });
     }
 
     /// <summary>

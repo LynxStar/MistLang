@@ -1,3 +1,5 @@
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
@@ -118,6 +120,23 @@ public sealed class ExtensionScopeLookupTests
         {
             Assert.Same(parameter, Assert.IsType<TypeResult>(found).Type);
         }
+    }
+
+    [Theory]
+    [InlineData(true, "receiver parameter", "<receiver>")]
+    [InlineData(false, "variable", "<local>")]
+    public void AmbiguousVariablesHaveNamedSymbolDescriptions(bool isReceiver, string kind, string identityOwner)
+    {
+        var method = new Method("self", ErrorType.Instance, [], default);
+        var variable = new LocalVariable("self", ErrorType.Instance) { IsReceiver = isReceiver };
+        var ambiguous = new AmbiguousResult([new MethodGroupResult([method]), new VariableResult(variable)]);
+
+        var descriptions = MemberResolution.Describe(ambiguous);
+
+        Assert.Equal(SlotKind.Symbol, descriptions.ElementKind);
+        Assert.Collection(descriptions.Items,
+            item => Assert.Equal(new SymbolValue("<local>.self`0()", "method 'self'"), item),
+            item => Assert.Equal(new SymbolValue($"{identityOwner}.self", $"{kind} 'self'"), item));
     }
 
     [Theory]

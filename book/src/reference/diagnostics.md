@@ -188,10 +188,10 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0642 | Duplicate refinement constraint | A declaration has more than one refinement where clause naming the same parameter or dependent type parameter, but a name takes its refinement from a single clause. Only the first clause is kept and each later one is refused; join the predicates with 'and' in one clause instead. | Error | Fixed | name: Name | None |
 | MIST0645 | Type spread requires a pack | A type spread supplies the elements of a type pack. Remove the spread suffix to use this type as a single type, or spread a type pack. | Error | Fixed | operand: Name | None |
 | MIST0646 | Ref struct in context | A with declaration installs a value in an ambient context stack. Keep the ref struct in an ordinary local or pass it directly as a parameter. | Error | Fixed | type: Type | None |
-| MIST0647 | Abstract return needs an exact construction | An unknown view can hold a different generic construction from the one fixed by the abstract's type argument. Return a value produced with the exact type arguments. | Error | Fixed | method: Name, type: Type | None |
 | MIST0648 | Signature type differs from abstract slot | The abstract slot and its implementation must agree on the runtime types used in their signatures. An unknown view in the implementation's signature cannot provide the exact construction required by the slot. | Error | Fixed | member: Name, type: Type | None |
 | MIST0649 | Abstract argument needs an exact construction | An abstract type argument fixes the runtime construction required by this parameter. A view containing unknown can hold a different construction even when the Mist types agree. Use a value produced with the exact type arguments, or a location declared with the exact type if the parameter is passed by reference. | Error | Fixed | type: Type | None |
 | MIST0650 | Reference type differs from abstract slot | The implementation declares an unknown view where the abstract slot requires an exact constructed type. Forwarding by reference must preserve the original storage location and its runtime type. Use an implementation generic in the abstract type argument so both signatures have the same construction. | Error | Fixed | method: Name, type: Type | None |
+| MIST0651 | Abstract return needs an exact construction | An unknown view can hold a different generic construction from the one fixed by the abstract's type argument. Return a value produced with the exact type arguments. | Error | Fixed | method: Name, type: Type | None |
 
 ## DEC
 
@@ -315,6 +315,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0636 | Modifier on a qualified member | A member whose name is qualified by a closing, such as 'int IA&lt;1&gt;.Size()', is reached only through that closing, so it takes no access modifier; it implements an instance slot, so it is not static; nothing reaches it by name, so 'sealed' closes nothing; and it has a Mist body, so it is not intrinsic. Remove the modifier. | Error | Fixed | modifier: Enum, member: Name | None |
 | MIST0637 | Slot filled twice at one closing | Two qualified members, or a qualified member and a 'with' block mapping, fill the same slot of the same closing, so the closing would have two answers for one call. Keep one of them. | Error | Fixed | slot: Name, closing: Type, type: Type, member: Name, other: Text | None |
 | MIST0644 | Read-only extension property | Extension properties expose only a getter. Remove the setter, init accessor, or assignment. Use an extension method for operations that change the receiver. | Error | Fixed | member: Name | None |
+| MIST0647 | Extension receiver name shadowed | An extension member and its receiver parameter share a name. Rename either declaration so the member and receiver have distinct names. | Warning | Promotable | name: Name | None |
 
 ## FLW
 

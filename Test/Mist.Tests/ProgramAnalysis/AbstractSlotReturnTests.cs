@@ -15,8 +15,8 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class AbstractSlotReturnTests
 {
     [Theory]
-    [InlineData(false, false, false, "MIST0647")]
-    [InlineData(false, true, false, "MIST0647")]
+    [InlineData(false, false, false, "MIST0651")]
+    [InlineData(false, true, false, "MIST0651")]
     [InlineData(true, false, false, null)]
     [InlineData(true, true, false, null)]
     [InlineData(true, true, true, null)]

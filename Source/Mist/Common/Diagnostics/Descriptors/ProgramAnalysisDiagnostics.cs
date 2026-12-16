@@ -25,7 +25,7 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("method", SlotKind.Name), new Slot("type", SlotKind.Type)]);
 
     public static readonly MistDiagnostic AbstractReturnNeedsExactType = new(
-        DiagnosticNumber.Mint("MIST0647"),
+        DiagnosticNumber.Mint("MIST0651"),
         Title: "Abstract return needs an exact construction",
         Template: "Method '{method}' must return the exact construction '{type}' required by the abstract slot.",
         Description: "An unknown view can hold a different generic construction from the one fixed by the abstract's type argument. Return a value produced with the exact type arguments.",

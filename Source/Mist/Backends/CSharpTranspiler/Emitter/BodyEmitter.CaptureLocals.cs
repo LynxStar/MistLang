@@ -248,9 +248,31 @@ internal static partial class BodyEmitter
     {
         foreach(var capture in captures.Where(Evaluates))
         {
-            writer.WriteLine($"{KeptLocal(capture) ?? "_"} = {Render(capture.Initializer, diagnostics)};");
-            _ = Settle(capture);
+            EvaluateCapture(capture, writer, diagnostics);
         }
+    }
+
+    private static void EvaluateCapture(SlotCapture capture, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        writer.WriteLine($"{KeptLocal(capture) ?? "_"} = {Render(capture.Initializer, diagnostics)};");
+        _ = Settle(capture);
+    }
+
+    private static Prelude SaveCapture(SlotCapture capture, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var name = KeptLocal(capture);
+        if(name is null)
+        {
+            name = TemporaryName();
+            writer.WriteLine($"var {name} = {Render(capture.Initializer, diagnostics)};");
+        }
+        else
+        {
+            EvaluateCapture(capture, writer, diagnostics);
+        }
+
+        (evaluated ??= new Dictionary<SlotCapture, string>(ReferenceEqualityComparer.Instance))[capture] = name;
+        return new Prelude([capture]);
     }
 
     private static string WrapDiscarded(IEnumerable<SlotCapture> captures, string inner, DiagnosticBag diagnostics)
@@ -422,8 +444,7 @@ internal static partial class BodyEmitter
         {
             if(step.Capture is { } capture)
             {
-                writer.WriteLine($"{KeptLocal(capture) ?? "_"} = {Render(capture.Initializer, diagnostics)};");
-                _ = Settle(capture);
+                EvaluateCapture(capture, writer, diagnostics);
             }
             else if(step.Part is { } part && Binds(part))
             {

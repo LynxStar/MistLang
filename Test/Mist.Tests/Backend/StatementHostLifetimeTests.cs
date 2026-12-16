@@ -33,7 +33,7 @@ public sealed class StatementHostLifetimeTests
             Arm(Test(fieldType, later), f.Count(later)));
         var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
         plan.HoldSwitchFieldOwner(choice, owner);
-        var method = new StatementHost.Hosted("Initialize", choice, f.Int32, [], plan);
+        var method = new StatementHost.Hosted("Initialize", choice, f.Int32, [], null, plan);
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
 

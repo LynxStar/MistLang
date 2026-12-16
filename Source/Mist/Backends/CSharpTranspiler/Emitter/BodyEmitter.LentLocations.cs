@@ -41,16 +41,28 @@ internal static partial class BodyEmitter
         }
         else
         {
-            EvaluateAhead(declaration.Captures, writer, diagnostics);
-            writer.WriteLine($"var {LocalNames.Identifier(local)} = new {AsyncLentLocations.CellType(TypeNameEmitter.EmitInferable(local.Type))}();");
-            if(declaration.Initializer is { } value)
-            {
-                EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration),
-                    () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type), writer);
-            }
+            EmitInitializerCell(declaration, writer, diagnostics);
         }
 
         EmitRefReplays(declaration, writer, after: true);
+    }
+
+    private static void EmitInitializerCell(LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var local = declaration.Local;
+        var receivers = LifetimeLowering.ScopedInitializerReceivers(declaration);
+        if(receivers.Count == 0)
+        {
+            EvaluateAhead(declaration.Captures, writer, diagnostics);
+        }
+
+        writer.WriteLine($"var {LocalNames.Identifier(local)} = new {AsyncLentLocations.CellType(TypeNameEmitter.EmitInferable(local.Type))}();");
+        if(declaration.Initializer is { } value)
+        {
+            EmitWithInitializerReceivers(declaration, receivers, () =>
+                EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration),
+                    () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type), writer), writer, diagnostics);
+        }
     }
 
     internal static void WithCleanupAwaits(bool asynchronous, Action emit)
@@ -151,7 +163,7 @@ internal static partial class BodyEmitter
     {
         var source = LocationOperand(argument);
         return !blockingAwaits && source is CoalesceExpression or SwitchExpression
-            && !LendingConvention.AllowsCopy(source.Type) && !SelectionOwnsScrutinee(source);
+            && !LendingConvention.AllowsPrivateCopy(source.Type) && !SelectionOwnsScrutinee(source);
     }
 
     private static bool SelectionOwnsScrutinee(Expression source)

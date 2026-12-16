@@ -284,14 +284,14 @@ internal static partial class BodyEmitter
                     EmitWrapped([(guard, ReleaseLocal(declaration.Local))], 0, () =>
                     {
                         EmitRefReplays(declaration, writer, after: true);
-                        EndReadonlyArguments(declaration.Initializer, writer);
+                        EndInitializerLoans(declaration.Initializer, writer);
                         EmitStatements(statements, i + 1, writer, diagnostics);
                     }, writer);
                     return;
                 }
 
                 EmitStoredLocal(declaration, writer, diagnostics, awaitFollows, statements.Skip(i + 1));
-                EndReadonlyArguments(declaration.Initializer, writer);
+                EndInitializerLoans(declaration.Initializer, writer);
                 continue;
             }
 
@@ -2617,11 +2617,19 @@ internal static partial class BodyEmitter
         var declaration = ProgramModel.Construction.Defaultability.DeclarationOf(product);
         var selected = newExpression.Constructor ?? ConstructorWitnesses.ClosedConstructor(newExpression, product, declaration);
         var constructionFactory = ConstructorWitnesses.ForCreation(newExpression);
+        var splitConstructor = initialize || constructionFactory is not null ? null
+            : constructionAccessor ?? InitializerConstructors.Accessor(newExpression, product, declaration, selected);
+        if(splitConstructor is not null && selected is null)
+        {
+            writer.Append(splitConstructor);
+            return;
+        }
+
         var target = constructionFactory is not null
             ? $"{ReadFactory(constructionFactory)}("
             : product is TypeParameter && newExpression.Arguments.Count > 0
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
-            : (constructionAccessor ?? UnsafeReach.Construction(newExpression)) is { } reachedConstructor
+            : (splitConstructor ?? UnsafeReach.Construction(newExpression)) is { } reachedConstructor
                 ? $"{reachedConstructor}("
                 : $"new {TypeNameEmitter.Emit(newExpression.Type)}("
             ;
@@ -2678,9 +2686,10 @@ internal static partial class BodyEmitter
             writer.Append("(");
         }
 
+        var emittedConstructor = splitConstructor is null ? newExpression.Constructor : selected;
         EmitArguments(
-            newExpression.Arguments, newExpression.Constructor?.ParametersList, newExpression.ParameterTypes,
-            writer, diagnostics, newExpression.Constructor);
+            newExpression.Arguments, emittedConstructor?.ParametersList, newExpression.ParameterTypes,
+            writer, diagnostics, emittedConstructor);
 
         if(tupleFactory)
         {

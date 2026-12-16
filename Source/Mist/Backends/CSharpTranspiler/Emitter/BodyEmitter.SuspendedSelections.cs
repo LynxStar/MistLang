@@ -63,7 +63,7 @@ internal static partial class BodyEmitter
             {
                 var choice = (SwitchExpression)source;
                 using var subject = EmitHoisted(choice.Scrutinee, writer, diagnostics);
-                ConditionalLowering.EmitArms(choice, arm => choose(Capture(arm.Result, choice.Type, writer)), writer, diagnostics);
+                ConditionalLowering.EmitArms(choice, (arm, _) => choose(Capture(arm.Result, choice.Type, writer)), writer, diagnostics);
             }
 
             return tag is null ? locations[0] : SelectedLocation(tag, locations);

@@ -13,36 +13,41 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    internal static bool CanScopeRefInitializer => awaitsCleanup && !blockingAwaits;
+
     private static void EmitFor(ForStatement loop, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(loop.Initializer is LocalDeclarationStatement declaration)
         {
-            var awaitFollows = AwaitFollows(loop, declaration, LifetimeLowering.Active.Tiers);
+            var tiers = LifetimeLowering.Active.Tiers;
+            var awaitFollows = AwaitFollows(loop, declaration, tiers);
             var lease = StructLeases.Of(declaration.Local, tiers, addressable: true, asynchronous: false);
             var release = DropInsertion.ReleaseOf(declaration, LifetimeLowering.Active, awaitFollows);
+            var receivers = declaration.Initializer is { } initializer ? LentValues.InitializerReceivers(initializer).ToList() : [];
             if(lease != StructLease.AsDeclared || release != LifetimeRelease.None || (declaration.Local.IsRef && awaitFollows)
                 || LocalNames.RefReplays(declaration, after: false).Any() || LocalNames.RefReplays(declaration, after: true).Any()
                 || LocalNames.HasCell(declaration.Local) || HasSuspendedStorage(declaration.Local)
                 || LocalReceiverLambdas.Of(declaration.Local) is not null
-                || CapturedReceivers.Box(declaration.Local) is not null || CapturedReceivers.TracksAlias(declaration.Local))
+                || CapturedReceivers.Box(declaration.Local) is not null || CapturedReceivers.TracksAlias(declaration.Local) || receivers.Count > 0)
             {
                 using(writer.Block())
                 {
                     if(release == LifetimeRelease.None)
                     {
                         EmitStoredLocal(declaration, writer, diagnostics, awaitFollows, [loop]);
+                        EndLentValues(receivers, writer);
                         EmitLoop(loop, initialized: true, writer, diagnostics);
                     }
                     else
                     {
                         EmitRefReplays(declaration, writer);
                         var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
-                        EmitWrapped([(guard, ReleaseLocal(declaration.Local))],
-                            0, () =>
-                            {
-                                EmitRefReplays(declaration, writer, after: true);
-                                EmitLoop(loop, initialized: true, writer, diagnostics);
-                            }, writer);
+                        EmitWrapped([(guard, ReleaseLocal(declaration.Local))], 0, () =>
+                        {
+                            EndLentValues(receivers, writer);
+                            EmitRefReplays(declaration, writer, after: true);
+                            EmitLoop(loop, initialized: true, writer, diagnostics);
+                        }, writer);
                     }
                 }
 
@@ -67,8 +72,8 @@ internal static partial class BodyEmitter
         LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows,
         IEnumerable<Statement>? following = null)
     {
-        EvaluateAhead(declaration.Captures, writer, diagnostics);
-        using var evaluating = AtStatement(declaration.Initializer, writer, diagnostics);
+        var receivers = LifetimeLowering.ScopedInitializerReceivers(declaration);
+        using var evaluating = receivers.Count == 0 ? PrepareLocalInitializer(declaration, writer, diagnostics) : null;
         var local = declaration.Local;
         var tiers = LifetimeLowering.Active.Tiers;
         var lease = StructLeases.Of(local, tiers, addressable: true, asynchronous: false);
@@ -168,11 +173,26 @@ internal static partial class BodyEmitter
                 writer.WriteLine($"{declared};");
             }
         }
-        else if(LifetimeLowering.Active.Bound(declaration) is { Count: > 0 } owners)
+        else if(receivers.Count > 0 || LifetimeLowering.Active.Bound(declaration).Count > 0)
         {
-            var reference = keyword.Length > 0;
-            writer.WriteLine(reference ? $"scoped {keyword}{type} {name} = ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.NullRef<{type}>();" : $"{declared};");
-            EmitWithPatternOwners(owners, () => emitInitializer(initializer, name), writer);
+            if(keyword.Length > 0)
+            {
+                writer.WriteLine($"scoped {keyword}{type} {name} = ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.NullRef<{type}>();");
+            }
+            else if(type == "var" && receivers.Count > 0)
+            {
+                writer.WriteLine($"{declared} = {AnonymousReach.DefaultWitness(local.Type)};");
+            }
+            else
+            {
+                writer.WriteLine($"{declared};");
+            }
+
+            EmitWithInitializerReceivers(declaration, receivers, () =>
+            {
+                using var captures = receivers.Count > 0 ? AtStatement(initializer, writer, diagnostics) : null;
+                EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration), () => emitInitializer(initializer, name), writer);
+            }, writer, diagnostics, location, readOnly);
         }
         else
         {
@@ -224,14 +244,68 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static void EndReadonlyArguments(Expression? initializer, CSharpWriter writer)
+    private static IDisposable? PrepareLocalInitializer(LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(initializer is null)
+        EvaluateAhead(declaration.Captures, writer, diagnostics);
+        return AtStatement(declaration.Initializer, writer, diagnostics);
+    }
+
+    private static void EmitWithInitializerReceivers(LocalDeclarationStatement declaration, IReadOnlyList<Expression> receivers,
+        Action initialize, CSharpWriter writer, DiagnosticBag diagnostics, bool location = false, bool readOnly = false)
+    {
+        if(receivers.Count == 0)
         {
+            initialize();
             return;
         }
 
-        foreach(var value in LentValues.ReadonlyArgumentTemporaries(initializer).Reverse())
+        var value = declaration.Initializer!;
+        if(!blockingAwaits && receivers.Any(receiver => RefStructs.Is(receiver.Type))
+            && ContainsAwait(value))
+        {
+            EvaluateAhead(declaration.Captures, writer, diagnostics);
+            new InitializerPaths(receivers, writer, diagnostics).Emit(value, location, readOnly, initialize);
+            return;
+        }
+
+        EmitInitializerCleanup(receivers, () =>
+        {
+            EvaluateAhead(declaration.Captures, writer, diagnostics);
+            initialize();
+        }, writer);
+    }
+
+    private static void EmitInitializerCleanup(IReadOnlyList<Expression> receivers, Action initialize, CSharpWriter writer)
+    {
+        using(writer.Block())
+        {
+            List<(string?, string)> held = [.. receivers.Select(value => LifetimeLowering.Hold(value, writer))
+                .Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
+            EmitWrapped(held, 0, initialize, writer);
+        }
+
+        LifetimeLowering.ForgetInitializerReceivers(receivers);
+    }
+
+    private static void EndInitializerLoans(Expression? initializer, CSharpWriter writer)
+    {
+        if(initializer is not null)
+        {
+            EndLentValues(LentValues.InitializerReceivers(initializer).Concat(LentValues.ReadonlyArgumentTemporaries(initializer)), writer);
+        }
+    }
+
+    private static void EndReadonlyArguments(Expression? initializer, CSharpWriter writer)
+    {
+        if(initializer is not null)
+        {
+            EndLentValues(LentValues.ReadonlyArgumentTemporaries(initializer), writer);
+        }
+    }
+
+    private static void EndLentValues(IEnumerable<Expression> values, CSharpWriter writer)
+    {
+        foreach(var value in values.Reverse())
         {
             if(LifetimeLowering.LentAt(value) is var (temp, flag))
             {

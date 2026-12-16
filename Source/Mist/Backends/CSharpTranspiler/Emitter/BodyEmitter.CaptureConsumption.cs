@@ -70,6 +70,22 @@ internal static partial class BodyEmitter
                 && ReferenceEquals(captured.Capture, capture));
     }
 
+    private static IEnumerable<CapturedValue> CallArgumentCaptures(InvocationExpression invocation)
+    {
+        if(CallTypeArguments(invocation) is not var (arguments, parameters, method))
+        {
+            return [];
+        }
+
+        var owner = method is { Modifiers.IsStatic: true, DeclaringType: MemberType }
+            && invocation.Receiver is MemberAccessExpression { Receiver: TypeReferenceExpression reference }
+            ? ProductCaptures(reference.ReferencedType)
+            : [];
+        return owner.Concat(RoutedCallSlots(arguments, parameters).Select(routed => routed.Argument).OfType<CapturedValue>())
+            .Concat(WitnessedCallSlots(arguments, parameters).SelectMany(witnessed => WitnessCaptures(witnessed.Argument)))
+            .Concat(FactoredCallCaptures(arguments, parameters));
+    }
+
     private static bool ConsumedByCall(InvocationExpression invocation, SlotCapture capture)
     {
         if(StaticDispatchCaptures(invocation).Contains(capture))

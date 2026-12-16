@@ -16,6 +16,8 @@ internal sealed class Constructor(
     MemberModifiers modifiers)
     : Method(name, returnType, parameters, modifiers), IConstructor
 {
+    public IReadOnlyList<object?> NativeParameterDefaults { get; init; } = [];
+
     public ConstructorChainKind ChainKind { get; init; }
 
     internal bool SetsRequiredMembers { get; init; }

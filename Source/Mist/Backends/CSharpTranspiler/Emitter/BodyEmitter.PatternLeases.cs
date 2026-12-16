@@ -338,14 +338,14 @@ internal static partial class BodyEmitter
 
         var name = LocalNames.Identifier(binding);
         writer.WriteLine($"ref {TypeNameEmitter.EmitInferable(binding.Type)} {name} = ref {location};");
-        LocalNames.BindPatternLocation(binding.Local, name);
+        LocalNames.BindPatternLocation(binding, name);
         try
         {
             EmitBlock(body, writer, diagnostics);
         }
         finally
         {
-            LocalNames.BindPatternLocation(binding.Local, location);
+            LocalNames.BindPatternLocation(binding, location);
         }
     }
 }

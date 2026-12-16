@@ -140,7 +140,8 @@ internal static class LifetimeLowering
         var once = declared is { Initializer: { } initializer }
             ? [.. LentValues.Initializing(initializer), .. StructLeases.Held(declared, Active.Tiers, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows)]
             : LentValues.Once(statement, Active.Tiers);
-        var held = once.Select(value => Hold(value, writer)).ToList();
+        var initializerReceivers = declared is null ? [] : ScopedInitializerReceivers(declared);
+        var held = once.Where(value => !initializerReceivers.Contains(value)).Select(value => Hold(value, writer)).ToList();
         var repeated = LentValues.Repeated(statement).Select(value => Hold(value, writer)).ToList();
 
         if(repeated.Count > 0)
@@ -154,6 +155,29 @@ internal static class LifetimeLowering
     public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer)
     {
         return lent is null ? [] : [.. LentValues.Within(root).Select(value => Hold(value, writer))];
+    }
+
+    internal static List<Expression> ScopedInitializerReceivers(LocalDeclarationStatement declaration)
+    {
+        if(lent is null || declaration.Initializer is not { } initializer)
+        {
+            return [];
+        }
+
+        var receivers = LentValues.InitializerReceivers(initializer).Distinct<Expression>(ReferenceEqualityComparer.Instance).ToList();
+        return (receivers.Count > 0 && !AnonymousReach.HasDefaultWitness(declaration.Local.Type))
+            || (declaration.Local.IsRef && (!BodyEmitter.CanScopeRefInitializer || !receivers.Exists(receiver => RefStructs.Is(receiver.Type))))
+            ? []
+            : receivers;
+    }
+
+    internal static void ForgetInitializerReceivers(IEnumerable<Expression> values)
+    {
+        foreach(var value in values)
+        {
+            _ = lent?.Remove(value);
+            _ = flags?.Remove(value);
+        }
     }
 
     internal static (string Temp, string Flag, IMistType Type) Hold(Expression value, CSharpWriter writer)

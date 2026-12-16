@@ -36,7 +36,7 @@ internal static partial class BodyEmitter
 
     internal sealed record PatternStorage(string Location, string? Selection = null, IMistType? Carrier = null, string? Loan = null);
 
-    private static PatternStorage? LocatePatternSource(Expression scrutinee, DiagnosticBag diagnostics, LocalVariable[] bindings)
+    private static PatternStorage? LocatePatternSource(Expression scrutinee, DiagnosticBag diagnostics, PatternLocationBinding[] bindings)
     {
         var source = LocationOperand(scrutinee);
         if(source is LocalReferenceExpression local && BorrowedCarrierName(local.Local) is { } loan)
@@ -51,15 +51,16 @@ internal static partial class BodyEmitter
 
         if(LenderStorage.Of(source, WritableField) is { } storage)
         {
+            using var located = bindings.Any(binding => binding.Project is not null) ? LocatingElement(source) : null;
             return PatternLocation(source, storage, diagnostics);
         }
 
-        if(source is not SwitchExpression choice || !bindings.All(binding => SameLocationType(scrutinee.Type, binding.Type)))
+        if(source is not SwitchExpression choice || !bindings.All(binding => SameLocationType(scrutinee.Type, binding.Local.Type)))
         {
             return null;
         }
 
-        return SelectedPatternStorage(choice, diagnostics, bindings.Any(LocalNames.RequiresPatternCell));
+        return SelectedPatternStorage(choice, diagnostics, bindings.Any(binding => LocalNames.RequiresPatternCell(binding.Local)));
     }
 
     private static PatternStorage PatternLocation(Expression source, LenderStorage storage, DiagnosticBag diagnostics)
@@ -92,41 +93,49 @@ internal static partial class BodyEmitter
         {
             foreach(var binding in LocationBindings(pattern, source, test, held))
             {
-                var carrier = storage.Carrier ?? source.Type;
-                if(storage.Loan is { } loan)
+                var slot = binding.Project?.Invoke(storage.Location) ?? storage.Location;
+                var carrier = binding.Project is null ? storage.Carrier ?? source.Type : binding.Type;
+                if(binding.Project is null && storage.Loan is { } loan)
                 {
-                    if(SameLocationType(carrier, binding.Type))
+                    if(SameLocationType(carrier, binding.Local.Type))
                     {
-                        borrowerAliases![binding] = loan;
-                        LocalNames.BindPatternLocation(binding, storage.Location);
+                        borrowerAliases![binding.Local] = loan;
+                        LocalNames.BindPatternLocation(binding.Local, storage.Location);
                     }
-                    else if(BorrowedCarrier.Member(carrier, binding.Type) is { } member)
+                    else if(BorrowedCarrier.Member(carrier, binding.Local.Type) is { } member)
                     {
-                        LocalNames.BindPatternLocation(binding, $"{loan}.{member}");
+                        LocalNames.BindPatternLocation(binding.Local, $"{loan}.{member}");
                     }
 
                     continue;
                 }
 
-                var stored = StoredLocations.Of(storage.Location, carrier, binding.Type, storage.Carrier is not null)!;
-                if(stored != storage.Location)
+                var stored = StoredLocations.Of(slot, carrier, binding.Local.Type, storage.Carrier is not null)!;
+                if(stored != slot)
                 {
                     LifetimeLowering.RequireRuntime();
                 }
 
-                LocalNames.BindPatternLocation(binding, stored);
+                LocalNames.BindPatternLocation(binding.Local, stored);
             }
         }
     }
 
-    private static IEnumerable<LocalVariable> LocationBindings(Pattern pattern, Expression source, object test, bool held)
+    private static IEnumerable<PatternLocationBinding> LocationBindings(Pattern pattern, Expression source, object test, bool held)
     {
         var plan = LifetimeLowering.Active;
-        var carrier = StoredLocations.Carrier(LocationOperand(source));
-        return WholeBindings(pattern).Where(binding => !ReferenceEquals(plan.Taken(test)?.Site.Binding, binding)
-            && StructLeases.PatternUsesLocation(binding, plan.Tiers, held)
-            && (SameLocationType(carrier, binding.Type)
-                || (StoredLocations.Of("", carrier, binding.Type) is not null && !LocalNames.HeldOverAwait(binding))));
+        var operand = LocationOperand(source);
+        var carrier = StoredLocations.Carrier(operand);
+        var bindings = WholeBindings(pattern).Select(local => new PatternLocationBinding(local, carrier));
+        if(HasBorrowedPatternRoot(operand, plan.Tiers))
+        {
+            bindings = bindings.Concat(PositionalLocationBindings(pattern, carrier));
+        }
+
+        return bindings.Where(binding => !ReferenceEquals(plan.Taken(test)?.Site.Binding, binding.Local)
+            && StructLeases.PatternUsesLocation(binding.Local, plan.Tiers, held)
+            && (SameLocationType(binding.Type, binding.Local.Type)
+                || (StoredLocations.Of("", binding.Type, binding.Local.Type) is not null && !LocalNames.HeldOverAwait(binding.Local))));
     }
 
     private static PatternStorage? SwitchPatternStorage(SwitchExpression choice, DiagnosticBag diagnostics)
@@ -281,14 +290,14 @@ internal static partial class BodyEmitter
 
         var name = LocalNames.Identifier(binding);
         writer.WriteLine($"ref {TypeNameEmitter.EmitInferable(binding.Type)} {name} = ref {location};");
-        LocalNames.BindPatternLocation(binding, name);
+        LocalNames.BindPatternLocation(binding.Local, name);
         try
         {
             EmitBlock(body, writer, diagnostics);
         }
         finally
         {
-            LocalNames.BindPatternLocation(binding, location);
+            LocalNames.BindPatternLocation(binding.Local, location);
         }
     }
 }

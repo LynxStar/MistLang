@@ -85,7 +85,7 @@ internal static partial class BodyEmitter
 
         if(RepeatableLocation(choice.Scrutinee))
         {
-            bound.ExceptWith(LocationBindings(arm.Pattern, choice.Scrutinee, arm, held: false));
+            bound.ExceptWith(LocationBindings(arm.Pattern, choice.Scrutinee, arm, held: false).Select(binding => binding.Local));
         }
 
         return !BodyWalker.DescendantsAndSelf(arm.Result).OfType<LocalReferenceExpression>().Any(reference => bound.Contains(reference.Local));

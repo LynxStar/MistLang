@@ -47,7 +47,7 @@ public sealed class ProgramModel : IProgramModel
     /// Interns synthetic types (unions, constructed types) so structurally identical references share
     /// one instance.
     /// </summary>
-    internal TypeInterner TypeInterner { get; } = new();
+    internal TypeInterner TypeInterner { get; private set; } = new();
 
     internal ConstraintClosureRegistry ConstructorConstraintClosures { get; private set; } = new();
 
@@ -71,8 +71,14 @@ public sealed class ProgramModel : IProgramModel
     /// records nothing a consumer reads. Nothing reads a registry during binding, which is what makes
     /// swapping them safe.
     /// </summary>
-    internal T Discarding<T>(Func<T> trial)
+    internal T Discarding<T>(Func<T> trial, bool isolateTypes = false)
     {
+        var interner = TypeInterner;
+        if(isolateTypes)
+        {
+            TypeInterner = new();
+        }
+
         var kept = (ConstructorConstraintClosures, VariadicUses, GenericCalls, TaskDrops, OptionalApplications, CompositeApplications, TypeNamings);
         (ConstructorConstraintClosures, VariadicUses, GenericCalls, TaskDrops, OptionalApplications, CompositeApplications, TypeNamings) =
             (new(), new(), new(), new(), new(), new(), new());
@@ -83,6 +89,7 @@ public sealed class ProgramModel : IProgramModel
         }
         finally
         {
+            TypeInterner = interner;
             (ConstructorConstraintClosures, VariadicUses, GenericCalls, TaskDrops, OptionalApplications, CompositeApplications, TypeNamings) = kept;
         }
     }

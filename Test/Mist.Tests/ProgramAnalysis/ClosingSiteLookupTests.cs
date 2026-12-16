@@ -18,7 +18,7 @@ namespace Mist.Tests.ProgramAnalysis;
 /// or group states), which call each of a call's own belongs to, and which closings a receiver yields once it is evaluated
 /// for a slot the binder captured from it that no node declares -- one per call, at the call.
 /// </summary>
-[Trait("Tier", "1")]
+[Trait("Tier", "2")]
 public sealed class ClosingSiteLookupTests
 {
     private const int At = 41;

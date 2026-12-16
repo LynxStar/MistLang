@@ -193,6 +193,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0650 | Reference type differs from abstract slot | The implementation declares an unknown view where the abstract slot requires an exact constructed type. Forwarding by reference must preserve the original storage location and its runtime type. Use an implementation generic in the abstract type argument so both signatures have the same construction. | Error | Fixed | method: Name, type: Type | None |
 | MIST0651 | Abstract return needs an exact construction | An unknown view can hold a different generic construction from the one fixed by the abstract's type argument. Return a value produced with the exact type arguments. | Error | Fixed | method: Name, type: Type | None |
 | MIST0652 | Signature type differs from abstract slot | The abstract slot and its implementation must agree on the runtime types used in their signatures. An unknown view in the implementation's signature cannot provide the exact construction required by the slot. | Error | Fixed | member: Name, type: Type | None |
+| MIST0653 | Invalid refinement predicate over unknown | The predicate cannot be bound against 'unknown'. A positional tuple pattern, for example, needs a tuple type to test. Refine a base type that gives the pattern the information it needs. | Error | Fixed | refinement: Type | None |
 
 ## DEC
 

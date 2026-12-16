@@ -1,7 +1,6 @@
 // Tier 1 decisions and Tier 2 walks distinguish impossible tests from indeterminate inputs.
 
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -220,7 +219,7 @@ public sealed class PatternRefusalTests
         var declared = HandBuiltRefinements.RefinePattern(h.Int, h.Compare(h.Int, ComparisonKind.Equal, bound), "Declared");
         var tested = shape == "mismatched-constant-beneath-a-refinement" ? h.Refine(declared, ComparisonKind.LessThan, 10L, "Beneath") : declared;
         var pattern = new TypeTestPattern(HandBuiltModel.Node(), tested, null,
-            refinement: PatternBinder.ComposeRefinement(tested, HandBuiltModel.Node(), refined => refined.Predicate));
+            refinement: RefinementPattern.Compose(tested, HandBuiltModel.Node(), refined => refined.Predicate));
 
         var findings = h.Built.Analyze(new PatternAnalyzer(), new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(h.Int), pattern, h.Bool));
 
@@ -490,7 +489,7 @@ public sealed class PatternRefusalTests
         TypeTestPattern refined(RefinedType type)
         {
             return new TypeTestPattern(HandBuiltModel.Node(), type, null,
-                refinement: PatternBinder.ComposeRefinement(type, HandBuiltModel.Node(), declared => declared.Predicate));
+                refinement: RefinementPattern.Compose(type, HandBuiltModel.Node(), declared => declared.Predicate));
         }
 
         var adult = h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 18, "AdultAge");

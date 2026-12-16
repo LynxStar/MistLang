@@ -67,7 +67,7 @@ internal static class CloneCopyEmitter
         {
             var members = Declarations(owner, "public", slot => $"__{Sanitized(slot.Storage)}");
 
-            new AccessorHolder(Holder(clone, owner.Key), owner.Key, [.. members]).Place(clone, writer);
+            new AccessorHolder(Holder(clone, owner.Key), [.. Parameters(owner.Key)], members).Place(clone, writer);
         }
     }
 
@@ -93,9 +93,9 @@ internal static class CloneCopyEmitter
 
     private static string Call(ConcreteType clone, Slot slot, string variable)
     {
-        var accessor = slot.Owner is ConstructedType { TypeArguments: var arguments } && !IsFlat(clone, slot.Definition)
-            ? $"{Holder(clone, slot.Definition)}<{string.Join(", ", arguments.Select((argument, ordinal) => TypeNameEmitter.EmitArgument(slot.Definition, ordinal, argument)))}>.__{Sanitized(slot.Storage)}"
-            : AccessorName(slot);
+        var accessor = IsFlat(clone, slot.Definition)
+            ? AccessorName(slot)
+            : $"{Holder(clone, slot.Definition)}<{string.Join(", ", Arguments(slot.Definition, slot.Owner as ConstructedType))}>.__{Sanitized(slot.Storage)}";
 
         return slot.Definition is StructType
             ? $"{accessor}(ref {variable})"
@@ -114,7 +114,20 @@ internal static class CloneCopyEmitter
 
     private static bool IsFlat(ConcreteType clone, ConcreteType definition)
     {
-        return definition.TypeParametersList.Count == 0 || UnionSpecialization.Specializes(definition) || ReferenceEquals(definition, clone);
+        return ReferenceEquals(definition, clone) || UnionSpecialization.Specializes(definition) || !Parameters(definition).Any();
+    }
+
+    private static IEnumerable<TypeParameter> Parameters(MemberType definition)
+    {
+        var enclosing = definition.DeclaringType is MemberType outer ? Parameters(outer) : [];
+        return enclosing.Concat(definition.TypeParametersList);
+    }
+
+    private static IEnumerable<string> Arguments(MemberType definition, ConstructedType? instance)
+    {
+        var enclosing = definition.DeclaringType is MemberType outer ? Arguments(outer, instance?.Enclosing) : [];
+        var arguments = instance?.TypeArguments ?? definition.TypeParametersList;
+        return enclosing.Concat(arguments.Select((argument, ordinal) => TypeNameEmitter.EmitArgument(definition, ordinal, argument)));
     }
 
     private static ConstructedType? Instance(Slot slot)

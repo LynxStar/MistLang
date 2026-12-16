@@ -23,7 +23,7 @@ using static Mist.Tests.Helpers.LifetimeFragments;
 namespace Mist.Tests.Backend;
 
 [Trait("Tier", "2")]
-public sealed class LocalLifetimeEmissionTests
+public sealed partial class LocalLifetimeEmissionTests
 {
     private readonly LifetimeFragments f = new();
 

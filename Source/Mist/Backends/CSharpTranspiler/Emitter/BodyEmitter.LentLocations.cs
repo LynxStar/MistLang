@@ -52,15 +52,8 @@ internal static partial class BodyEmitter
         if(declaration.Initializer is { } value)
         {
             EmitWithInitializerReceivers(declaration, receivers, () =>
-            {
-                if(receivers.Count > 0)
-                {
-                    EvaluateAhead(declaration.Captures, writer, diagnostics);
-                }
-
                 EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration),
-                    () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type), writer);
-            }, writer, diagnostics);
+                    () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type), writer), writer, diagnostics);
         }
     }
 

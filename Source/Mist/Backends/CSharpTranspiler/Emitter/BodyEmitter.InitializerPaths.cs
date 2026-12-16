@@ -7,6 +7,11 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    internal static bool HasInitializerCapturePrelude(Expression value)
+    {
+        return sequenced?.Contains(value) != true && !Leading(value, includeConsumed: true).IsEmpty;
+    }
+
     private sealed class InitializerPaths(IReadOnlyList<Expression> receivers, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         private readonly HashSet<Expression> pending = new(receivers, ReferenceEqualityComparer.Instance);
@@ -31,13 +36,61 @@ internal static partial class BodyEmitter
                 Emit(value, location, readOnly, finish);
             }
 
-            if(cut.Acquire)
+            switch(cut.Kind)
             {
-                Acquire(cut.Expression, resume);
+                case UnitHoisting.InitializerCutKind.Acquire:
+                    Acquire(cut.Expression, resume);
+                    break;
+                case UnitHoisting.InitializerCutKind.Branch:
+                    EmitBranch(cut, resume);
+                    break;
+                case UnitHoisting.InitializerCutKind.Captures:
+                    EmitCapturePrelude(cut.Expression, resume);
+                    break;
             }
-            else
+        }
+
+        private void EmitCapturePrelude(Expression owner, Action next)
+        {
+            var sequence = Leading(owner, includeConsumed: true);
+            emitStep(0);
+
+            void emitStep(int index)
             {
-                EmitBranch(cut, resume);
+                for(; index < sequence.Steps.Count; index++)
+                {
+                    var step = sequence.Steps[index];
+                    if(step.Capture is { } capture)
+                    {
+                        Emit(capture.Initializer, false, false, () =>
+                        {
+                            using var saved = step.SaveValue ? SaveCapture(capture, writer, diagnostics) : null;
+                            if(saved is null)
+                            {
+                                EvaluateCapture(capture, writer, diagnostics);
+                            }
+
+                            emitStep(index + 1);
+                        });
+                        return;
+                    }
+
+                    if(step.Part is { } part && Binds(part))
+                    {
+                        Emit(part, false, false, () =>
+                        {
+                            var name = TemporaryName();
+                            EmitSequenced(part, $"{TypeNameEmitter.EmitInferable(part.Type)} {name} = ", writer, diagnostics);
+                            using var replacement = new UnitHoisting.Hoisting([], []);
+                            replacement.Bind(part, name);
+                            emitStep(index + 1);
+                        });
+                        return;
+                    }
+                }
+
+                using var owners = new Sequenced(sequence);
+                next();
             }
         }
 

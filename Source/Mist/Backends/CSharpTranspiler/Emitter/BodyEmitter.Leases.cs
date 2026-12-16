@@ -181,7 +181,7 @@ internal static partial class BodyEmitter
 
             EmitWithInitializerReceivers(declaration, receivers, () =>
             {
-                using var preparing = receivers.Count > 0 ? PrepareLocalInitializer(declaration, writer, diagnostics) : null;
+                using var captures = receivers.Count > 0 ? AtStatement(initializer, writer, diagnostics) : null;
                 EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration), () => emitInitializer(initializer, name), writer);
             }, writer, diagnostics, location, readOnly);
         }
@@ -252,13 +252,18 @@ internal static partial class BodyEmitter
 
         var value = declaration.Initializer!;
         if(!blockingAwaits && receivers.Any(receiver => RefStructs.Is(receiver.Type))
-            && ContainsAwait(value) && declaration.Captures.Count == 0 && !EvaluatesCaptures(value))
+            && ContainsAwait(value))
         {
+            EvaluateAhead(declaration.Captures, writer, diagnostics);
             new InitializerPaths(receivers, writer, diagnostics).Emit(value, location, readOnly, initialize);
             return;
         }
 
-        EmitInitializerCleanup(receivers, initialize, writer);
+        EmitInitializerCleanup(receivers, () =>
+        {
+            EvaluateAhead(declaration.Captures, writer, diagnostics);
+            initialize();
+        }, writer);
     }
 
     private static void EmitInitializerCleanup(IReadOnlyList<Expression> receivers, Action initialize, CSharpWriter writer)

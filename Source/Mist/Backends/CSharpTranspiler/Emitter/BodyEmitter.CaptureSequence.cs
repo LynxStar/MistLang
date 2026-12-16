@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -15,7 +16,7 @@ internal static partial class BodyEmitter
         Target,
     }
 
-    private readonly record struct Ahead(Expression? Part, SlotCapture? Capture, bool InPlace = false);
+    private readonly record struct Ahead(Expression? Part, SlotCapture? Capture, bool InPlace = false, bool SaveValue = false);
 
     private sealed class Sequence
     {
@@ -28,11 +29,13 @@ internal static partial class BodyEmitter
         public bool IsEmpty => Steps.Count == 0 && Trailing.Count == 0;
 
         public bool Fresh { get; init; }
+
+        public bool IncludesConsumed { get; init; }
     }
 
-    private static Sequence Leading(Expression expression)
+    private static Sequence Leading(Expression expression, bool includeConsumed = false)
     {
-        var sequence = new Sequence();
+        var sequence = new Sequence { IncludesConsumed = includeConsumed };
         Lead(expression, sequence);
         var last = sequence.Steps.FindLastIndex(step => step.Capture is not null);
         sequence.Steps.RemoveRange(last + 1, sequence.Steps.Count - last - 1);
@@ -124,13 +127,45 @@ internal static partial class BodyEmitter
 
     private static void Own(Expression owner, Sequence sequence)
     {
-        var pending = sequenced?.Contains(owner) == true ? [] : Unconsumed(owner).Where(Evaluates).ToList();
+        if(sequenced?.Contains(owner) == true)
+        {
+            return;
+        }
 
+        var unconsumed = Unconsumed(owner).ToList();
+        var pending = sequence.IncludesConsumed && !sequence.Steps.Exists(step => step.InPlace)
+            ? InitializerCaptures(owner, unconsumed)
+            : unconsumed.Where(Evaluates).Select(capture => new Ahead(null, capture)).ToList();
         if(pending.Count > 0)
         {
-            sequence.Steps.AddRange(pending.Select(capture => new Ahead(null, capture)));
+            sequence.Steps.AddRange(pending);
             sequence.Owners.Add(owner);
         }
+    }
+
+    private static List<Ahead> InitializerCaptures(Expression owner, List<SlotCapture> unconsumed)
+    {
+        var arguments = owner switch
+        {
+            InvocationExpression invocation => invocation.Arguments,
+            NewExpression creation => creation.Arguments,
+            _ => null,
+        };
+        if(arguments is null)
+        {
+            return unconsumed.Where(Evaluates).Select(capture => new Ahead(null, capture)).ToList();
+        }
+
+        return [.. SlotCapture.Of(owner)
+            .Where(capture => evaluated?.ContainsKey(capture) != true)
+            .Where(capture => unconsumed.Contains(capture) ? Evaluates(capture) : !ReadsArgument(capture, arguments))
+            .Select(capture => new Ahead(null, capture, SaveValue: !unconsumed.Contains(capture)))];
+    }
+
+    private static bool ReadsArgument(SlotCapture capture, IReadOnlyList<Expression> arguments)
+    {
+        var parts = BodyWalker.DescendantsAndSelf(capture.Initializer).ToHashSet(ReferenceEqualityComparer.Instance);
+        return arguments.SelectMany(BodyWalker.DescendantsAndSelf).Any(parts.Contains);
     }
 
     private static void PlaceArguments(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Sequence sequence)

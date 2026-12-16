@@ -36,6 +36,11 @@ internal static partial class UnitHoisting
     private static InitializerCut? FindReceiverPrefix(
         Expression root, Reading reading, IReadOnlySet<Expression> receivers, List<Operand> prefix)
     {
+        if(BodyEmitter.HasInitializerCapturePrelude(root))
+        {
+            return new InitializerCut(root, IsLocationReading(reading), reading == Reading.ReadonlyLocation, InitializerCutKind.Captures);
+        }
+
         var operands = Operands(root, reading);
         var count = root is NewExpression creation ? creation.Arguments.Count : operands.Count;
         var start = prefix.Count;
@@ -49,7 +54,7 @@ internal static partial class UnitHoisting
                     && operands.Skip(index).Any(part => ReachesInitializerReceiver(part.Expression, receivers)))
                 {
                     prefix.RemoveRange(start, prefix.Count - start);
-                    return new InitializerCut(root, IsLocationReading(reading), reading == Reading.ReadonlyLocation, Acquire: false);
+                    return new InitializerCut(root, IsLocationReading(reading), reading == Reading.ReadonlyLocation, InitializerCutKind.Branch);
                 }
 
                 break;
@@ -66,7 +71,7 @@ internal static partial class UnitHoisting
         if(root is NewExpression && operands.Skip(count).Any(part => ReachesInitializerReceiver(part.Expression, receivers)))
         {
             prefix.RemoveRange(start, prefix.Count - start);
-            return new InitializerCut(root, Location: false, ReadOnly: false, Acquire: false);
+            return new InitializerCut(root, Location: false, ReadOnly: false, InitializerCutKind.Branch);
         }
 
         if(!receivers.Contains(root))
@@ -75,8 +80,15 @@ internal static partial class UnitHoisting
         }
 
         prefix.RemoveRange(start, prefix.Count - start);
-        return new InitializerCut(root, Location: false, ReadOnly: false, Acquire: true);
+        return new InitializerCut(root, Location: false, ReadOnly: false, InitializerCutKind.Acquire);
     }
 
-    internal sealed record InitializerCut(Expression Expression, bool Location, bool ReadOnly, bool Acquire);
+    internal enum InitializerCutKind
+    {
+        Acquire,
+        Branch,
+        Captures,
+    }
+
+    internal sealed record InitializerCut(Expression Expression, bool Location, bool ReadOnly, InitializerCutKind Kind);
 }

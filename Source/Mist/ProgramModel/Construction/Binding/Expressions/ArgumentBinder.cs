@@ -509,7 +509,7 @@ internal static class ArgumentBinder
             if(argument is TupleLiteralExpression tuple)
             {
                 var settled = TupleArgumentConversion.IsDeferred(tuple)
-                    ? LiteralBinder.SettleTupleValue(tuple, target, ctx, context) : tuple;
+                    ? LiteralBinder.SettleTupleValue(tuple, target, ctx, context, parameter.IsFailed) : tuple;
                 return parameter.Modifier.IsRef ? settled : TupleLiteralSlots.Entering(settled, target, interner, substitution);
             }
 
@@ -523,7 +523,7 @@ internal static class ArgumentBinder
                 return ContextualExpressionTrials.BindAgainst((UnboundContextualExpression)argument, target, ctx, context, parameter.IsFailed);
             }
 
-            var bound = LambdaTrials.BindAgainst(lambda, target, ctx, context);
+            var bound = LambdaTrials.BindAgainst(lambda, target, ctx, context, parameter.IsFailed);
 
             if(bound is LambdaExpression { IsAsync: true } built && parameters!.Count == effective.Count
                 && ContextualLambdaTarget.Of(parameters[slot].Type, interner)?.ReturnType is TypeParameter)

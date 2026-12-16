@@ -78,6 +78,97 @@ public sealed class ContextualFunctionFailureBindingTests
     }
 
     [Theory]
+    [InlineData("reported")]
+    [InlineData("unreported")]
+    [InlineData("valid")]
+    public void InferredGenericCallUsesTheSelectedCallbackSlotsFailure(string callbackState)
+    {
+        var fragments = new BindingFragments();
+        var integer = fragments.Built.Type("Int32");
+        var resultType = new TypeParameter("T", 0, fragments.Scope, null);
+        IMistType callback = callbackState == "valid"
+            ? fragments.Built.Interner.GetOrCreateFunctionType([resultType], resultType)
+            : ErrorType.Instance;
+        var method = new Method("Call", resultType,
+            [new("callback", callback) { IsFailed = callbackState == "reported" }, new("other", integer), new("value", resultType)],
+            DeclarationFragments.Public)
+        { Scope = fragments.Scope };
+        method.TypeParametersList.Add(resultType);
+        var node = BindingFragments.At<InvocationSuffixPostfixSuffixNode>();
+        var receiver = new MethodGroupExpression(node, null, method.Name, [method], null);
+        _ = fragments.Local("value", integer);
+        var arguments = BindingFragments.Arguments(IdentityLambda(), IdentityLambda("independent"),
+            BindingFragments.Expression(BindingFragments.Identifier("value")));
+
+        var invocation = Assert.IsType<InvocationExpression>(
+            PostfixBinder.BindInvocation(node, receiver, arguments, typeArguments: null, fragments.Binding, fragments.Builder));
+
+        Assert.Same(integer, invocation.Type);
+        _ = Assert.IsType<ErrorExpression>(invocation.Arguments[1]);
+        if(callbackState == "valid")
+        {
+            var lambda = Assert.IsType<LambdaExpression>(invocation.Arguments[0]);
+            Assert.Same(integer, Assert.Single(lambda.Parameters).Type);
+        }
+        else
+        {
+            _ = Assert.IsType<ErrorExpression>(invocation.Arguments[0]);
+        }
+
+        NameValue[] expected = callbackState == "unreported" ? [new("x"), new("independent")] : [new("independent")];
+        Assert.Equal(expected, InferenceDiagnosticNames(fragments));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SettlingDeferredTupleArgumentsSuppressesOnlyTheFailedCallbackSlot(bool reported)
+    {
+        var fragments = new BindingFragments();
+        var interner = fragments.Built.Interner;
+        var integer = fragments.Built.Type("Int32");
+        var target = interner.GetOrCreateTupleType([ErrorType.Instance, integer]);
+        var first = new UnboundLambdaExpression(IdentityLambda().Lambda);
+        var second = new UnboundLambdaExpression(IdentityLambda("independent").Lambda);
+        var tuple = new TupleLiteralExpression(BindingFragments.At<TupleLiteralExpressionPrimaryNode>(), [first, second], [null, null],
+            interner.GetOrCreateTupleType([first.Type, second.Type]));
+
+        var settled = ArgumentBinder.Settle([tuple], [new Parameter("pair", target) { IsFailed = reported }], TypeSubstitution.Empty,
+            fragments.Binding, fragments.Builder);
+
+        Assert.All(Assert.IsType<TupleLiteralExpression>(Assert.Single(settled)).Elements, element => Assert.IsType<ErrorExpression>(element));
+        NameValue[] expected = reported ? [new("independent")] : [new("x"), new("independent")];
+        Assert.Equal(expected, InferenceDiagnosticNames(fragments));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void FailedTupleCallbackDoesNotEliminateTheOnlyOverloadMatchingOtherArguments(bool reported)
+    {
+        var fragments = new BindingFragments();
+        var interner = fragments.Built.Interner;
+        var integer = fragments.Built.Type("Int32");
+        var text = fragments.Built.Type("String");
+        var node = BindingFragments.At<InvocationSuffixPostfixSuffixNode>();
+        var callback = new UnboundLambdaExpression(IdentityLambda().Lambda);
+        var value = new LiteralExpression(node, 7, integer);
+        var tuple = new TupleLiteralExpression(node, [callback, value], [null, null],
+            interner.GetOrCreateTupleType([callback.Type, integer]));
+        var method = new Method("Call", integer,
+            [new("pair", interner.GetOrCreateTupleType([ErrorType.Instance, integer])) { IsFailed = reported }, new("value", integer)],
+            DeclarationFragments.Public);
+        var other = new Method("Call", integer,
+            [new("pair", interner.GetOrCreateTupleType([integer, integer])), new("value", text)], DeclarationFragments.Public);
+
+        var choice = OverloadResolution.Select([method, other], [tuple, value], receiver: null, typeArguments: null, interner,
+            lambdas: new LambdaTrials(fragments.Binding, fragments.Builder));
+
+        Assert.Same(reported ? method : null, choice.Selected);
+        Assert.Empty(fragments.Diagnostics.Admitted);
+    }
+
+    [Theory]
     [InlineData("reported", false)]
     [InlineData("reported", true)]
     [InlineData("unreported", false)]

@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
@@ -16,9 +17,12 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         var pending = new Queue<Visit>();
         var identities = new ClosingIdentity();
         var visited = new Dictionary<int, bool>();
+        var arrayPaths = new Dictionary<ArrayPath, int>();
+        var mayExposeArrayElement = new Dictionary<IMistType, bool>(ReferenceEqualityComparer.Instance);
         var rootLabels = new ClosingRootLabels();
-        var expanded = new Dictionary<(object Definition, string Roots), bool>();
-        var grown = new Dictionary<(object Definition, int Position, string Root), bool>();
+        var expanded = new Dictionary<(object Definition, string Roots, bool ArrayElementOnly, string ArrayForms), bool>();
+        var grown = new Dictionary<(object Definition, int Position, string Root, bool ArrayElementOnly), bool>();
+        var expandedArrays = new HashSet<(object Definition, string Roots, string WrittenForms)>();
         IReadOnlySet<TypeParameter> seedParameters = new HashSet<TypeParameter>();
 
         // Exhaust each source seed before the next one so transitive uses inherit the earliest source site.
@@ -27,8 +31,10 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
             .ThenBy(use => use.Node!.Span.Start))
         {
             seedParameters = dependencies.ParametersInScope(seed.BoundIn);
+            arrayPaths.Clear();
             expanded.Clear();
             grown.Clear();
+            expandedArrays.Clear();
             add(seed, TypeSubstitution.Empty, seed, parent: null);
 
             while(pending.TryDequeue(out var current))
@@ -39,13 +45,30 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                     continue;
                 }
 
-                var key = current.Type is { } closed ? identities.Of(closed) : identities.Of(current.Scope!, current.Arguments);
-                if(visited.TryGetValue(key, out var judgedStorage) && (judgedStorage || !current.HoldsStorage))
+                var identity = current.Type is { } closed ? identities.Of(closed) : identities.Of(current.Scope!, current.Arguments);
+                if(!current.ArrayElementOnly && visited.TryGetValue(identity, out var judgedStorage) && (judgedStorage || !current.HoldsStorage))
                 {
+                    if(current.Parent is null)
+                    {
+                        continue;
+                    }
+
+                    // A shared dependency can expose an array independently for each originating closing.
+                    current = current with { ArrayElementOnly = true, HoldsStorage = false };
+                }
+
+                if(current.ArrayElementOnly && current.Type is ConstructedType array && OwnedTypeArguments.IsArray(array.Definition))
+                {
+                    if(current.Open is ConstructedType { TypeArguments: [var openElement, ..] }
+                        && array.TypeArguments is [var element, ..] && !ReferenceEquals(element, openElement) && Settled(element, seedParameters))
+                    {
+                        yield return reached(current, array);
+                    }
+
                     continue;
                 }
 
-                if(current.Type is { } type)
+                if(current is { Type: { } type, ArrayElementOnly: false })
                 {
                     yield return reached(current, type);
                 }
@@ -55,16 +78,47 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                     continue;
                 }
 
-                visited[key] = current.HoldsStorage;
+                // A written path matters when substitution can introduce a forbidden element discipline.
+                var trackPath = current.Substitution.Bindings.Values.Any(canExposeArrayElement);
+                var path = new ArrayPath(0, identity, null, null);
+                if(trackPath)
+                {
+                    var written = current switch
+                    {
+                        { Open: { } open } => (int?)identities.Of(open),
+                        { Scope: not null, Written: { } call } => identities.Of(call),
+                        _ => null,
+                    };
+                    path = new ArrayPath(current.Parent?.ArrayPathId ?? 0, identity, current.DeclarationScope, written);
+                }
+
+                if(!arrayPaths.TryAdd(path, arrayPaths.Count + 1) && current.ArrayElementOnly)
+                {
+                    continue;
+                }
+
+                current = current with { ArrayPathId = arrayPaths[path] };
+                if(!current.ArrayElementOnly)
+                {
+                    visited[identity] = current.HoldsStorage;
+                }
+
                 if(Recursive(current))
                 {
                     var positions = PositionsOf(current);
-                    var fresh = Growing(current, positions, identities)
-                        ? Claim(grown, positions.Select((argument, index) => (current.Definition, index, rootLabels.Root(argument))), current.HoldsStorage)
-                        : Claim(expanded, [(current.Definition, string.Join(";", positions.Select(rootLabels.Root)))], current.HoldsStorage);
+                    var growing = Growing(current, positions, identities);
+                    var fresh = growing
+                        ? Claim(grown, positions.Select((argument, index) => (current.Definition, index, rootLabels.Root(argument), current.ArrayElementOnly)), current.HoldsStorage)
+                        : Claim(expanded, [(current.Definition, rootsOf(positions), current.ArrayElementOnly,
+                            current.ArrayElementOnly && trackPath
+                                ? string.Join(";", writtenArgumentForms(current).Select(identities.OfArguments).Distinct().Order())
+                                : "")], current.HoldsStorage);
+                    // Written roots distinguish a new array exposure without retaining every depth of a growing type.
+                    var freshArray = trackPath && expandedArrays.Add((current.Definition, arrayRootsOf(positions),
+                        string.Join("|", writtenArgumentForms(current).Select(arrayRootsOf).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))));
                     if(!fresh)
                     {
-                        if(current.Scope is { } scope)
+                        if(current.Scope is { } scope && (!freshArray || !current.ArrayElementOnly))
                         {
                             foreach(var localType in dependencies.OfCallable(scope).OfType<TypeUse>())
                             {
@@ -72,7 +126,12 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                             }
                         }
 
-                        continue;
+                        if(!freshArray)
+                        {
+                            continue;
+                        }
+
+                        current = current with { ArrayElementOnly = true, HoldsStorage = false };
                     }
                 }
 
@@ -86,28 +145,88 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
             }
         }
 
-        ClosedTypeUse reached(Visit visit, IMistType type)
+        bool canExposeArrayElement(IMistType argument)
         {
-            List<IMistType> earlier = [];
-            var form = visit.Open;
-            for(var level = visit.Parent; form is not null && level?.Written is { } written; level = level.Parent)
+            if(!mayExposeArrayElement.TryGetValue(argument, out var possible))
             {
-                form = written.Apply(form, interner);
-                earlier.Add(form);
+                possible = OwnedTypes.DisciplineOf(argument) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine
+                    || Parts(argument).Any(canExposeArrayElement);
+                mayExposeArrayElement.Add(argument, possible);
             }
 
-            return new ClosedTypeUse(type, visit.Seed.Node!, visit.Seed.BoundIn, visit.Route, visit.Open, visit.HoldsStorage, earlier, visit.Parent is not null);
+            return possible;
+        }
+
+        string rootsOf(IEnumerable<IMistType> arguments)
+        {
+            return string.Join(";", arguments.Select(rootLabels.Root));
+        }
+
+        string arrayRootsOf(IEnumerable<IMistType> arguments)
+        {
+            return string.Join(";", arguments.Select(rootLabels.ArrayRoot));
+        }
+
+        IEnumerable<IMistType[]> writtenArgumentForms(Visit current)
+        {
+            var scope = current.Scope ?? (current.Definition as DeclaredType)?.Scope;
+            var parameters = dependencies.ParametersInScope(scope).OrderBy(identities.Of);
+            var arguments = parameters.SelectMany<TypeParameter, IMistType>(
+                parameter => parameter.IsPack ? [parameter, new SpreadType(parameter)] : [parameter]).ToArray();
+            foreach(var written in WrittenPath(current, includeProjectedReceivers: true))
+            {
+                arguments = [.. arguments.Select(argument => written.Apply(argument, interner))];
+                yield return arguments;
+            }
+        }
+
+        ClosedTypeUse reached(Visit visit, IMistType type)
+        {
+            var isArray = type is ConstructedType array && OwnedTypeArguments.IsArray(array.Definition);
+            List<IMistType> earlier = [];
+            if(visit.Open is { } form)
+            {
+                foreach(var written in WrittenPath(visit.Parent, includeProjectedReceivers: isArray))
+                {
+                    form = written.Apply(form, interner);
+                    earlier.Add(form);
+                }
+            }
+
+            var arrayClosing = isArray && visit.Parent is not null ? arrayClosingAt(visit) : null;
+            return new ClosedTypeUse(type, visit.Seed.Node!, visit.Seed.BoundIn, visit.Route, visit.Open, visit.HoldsStorage,
+                earlier, visit.Parent is not null, visit.DeclarationScope, arrayClosing);
+        }
+
+        ArrayClosing arrayClosingAt(Visit visit)
+        {
+            var bindings = new Dictionary<TypeParameter, IMistType>();
+            var unbound = new HashSet<TypeParameter>();
+            for(var level = visit; level.Parent is { } enclosing; level = enclosing)
+            {
+                unbound.UnionWith(dependencies.ParametersInScope(level.DeclarationScope));
+                foreach(var (parameter, argument) in enclosing.Substitution.Bindings)
+                {
+                    if(!Settled(argument, seedParameters))
+                    {
+                        _ = unbound.Add(parameter);
+                        continue;
+                    }
+
+                    _ = bindings.TryAdd(parameter, argument);
+                }
+            }
+
+            unbound.ExceptWith(bindings.Keys);
+            return new ArrayClosing(bindings, unbound);
         }
 
         void add(ClosingUse use, TypeSubstitution substitution, ClosingUse seed, Visit? parent, bool expandDependencies = true)
         {
             // A seed's open parameters can survive substitution, but cannot stand in for missing bindings in a different closing.
-            if(parent is not null && !dependencies.ParametersInScope(use.BoundIn).All(substitution.Bindings.ContainsKey))
-            {
-                return;
-            }
-
-            var holdsStorage = parent?.HoldsStorage ?? true;
+            var arrayElementOnly = parent is not null
+                && (parent.ArrayElementOnly || !dependencies.ParametersInScope(use.BoundIn).All(substitution.Bindings.ContainsKey));
+            var holdsStorage = !arrayElementOnly && (parent?.HoldsStorage ?? true);
             var route = parent?.Route ?? "";
             switch(use)
             {
@@ -117,56 +236,101 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
                         route += typeUse.RouteFrom(container);
                     }
 
-                    addType(substitution.Apply(typeUse.Type, interner), typeUse.Type, substitution, seed, parent, route, holdsStorage, expandDependencies);
+                    addType(substitution.Apply(typeUse.Type, interner), typeUse.Type, substitution, seed, parent, route, holdsStorage,
+                        expandDependencies, typeUse.BoundIn, arrayElementOnly);
                     break;
 
                 case CallableUse callable:
                     var closing = callable.Closing.Substitution.CloseArguments(substitution, interner);
+                    if(arrayElementOnly && ReferenceEquals(closing, callable.Closing.Substitution))
+                    {
+                        break;
+                    }
+
                     foreach(var (parameter, argument) in closing.Bindings)
                     {
-                        addType(argument, callable.Closing.Substitution.Bindings.GetValueOrDefault(parameter), substitution, seed, parent, route, holdsStorage);
+                        addType(argument, callable.Closing.Substitution.Bindings.GetValueOrDefault(parameter), substitution, seed, parent, route,
+                            holdsStorage, declarationScope: callable.BoundIn, arrayElementOnly: arrayElementOnly);
                     }
 
                     var receiver = ReceiverOf(callable.Closing.Target, closing);
                     if(receiver is not null)
                     {
-                        addType(receiver, ReceiverOf(callable.Closing.Target, callable.Closing.Substitution), substitution, seed, parent, route, holdsStorage);
+                        addType(receiver, ReceiverOf(callable.Closing.Target, callable.Closing.Substitution), substitution, seed, parent, route,
+                            holdsStorage, declarationScope: callable.BoundIn, arrayElementOnly: arrayElementOnly);
                     }
 
                     var target = callable.Closing.Target;
                     var parameters = dependencies.CallableParameters(target);
                     if(parameters.Count > 0
-                        && parameters.All(parameter => closing.Bindings.TryGetValue(parameter, out var argument) && Settled(argument, seedParameters)))
+                        && (arrayElementOnly || parameters.All(parameter => closing.Bindings.TryGetValue(parameter, out var argument) && Settled(argument, seedParameters))))
                     {
-                        pending.Enqueue(new Visit(target, null, null, callable.Closing.Substitution, target, parameters.Select(parameter => closing.Bindings[parameter]).ToArray(),
-                            closing, seed, parent, route, holdsStorage && !callable.Closing.HasAdaptedStorage));
+                        pending.Enqueue(new Visit(target, null, null, callable.Closing.Substitution, target,
+                            [.. parameters.Select(parameter => closing.Bindings.GetValueOrDefault(parameter) ?? parameter)],
+                            closing, seed, parent, route, holdsStorage && !callable.Closing.HasAdaptedStorage,
+                            DeclarationScope: callable.BoundIn, ArrayElementOnly: arrayElementOnly, WrittenParent: parent));
                     }
 
                     break;
             }
         }
 
-        void addType(IMistType type, IMistType? open, TypeSubstitution substitution, ClosingUse seed, Visit? parent, string route, bool holdsStorage, bool expandDependencies = true)
+        void addType(IMistType type, IMistType? open, TypeSubstitution substitution, ClosingUse seed, Visit? parent, string route,
+            bool holdsStorage, bool expandDependencies = true, Scope? declarationScope = null, bool arrayElementOnly = false)
         {
+            if(arrayElementOnly && ReferenceEquals(type, open))
+            {
+                return;
+            }
+
             switch(type)
             {
-                case ConstructedType construction when Settled(construction, seedParameters):
-                    var written = open is ConstructedType form && ReferenceEquals(form.Definition, construction.Definition) ? TypeSubstitution.ForReceiver(form) : null;
+                case ConstructedType construction:
+                    var settled = Settled(construction, seedParameters);
+                    if(!settled && (parent is null || ReferenceEquals(construction, open)))
+                    {
+                        break;
+                    }
+
+                    var arraysOnly = arrayElementOnly || !settled;
+                    var (written, writtenParent) = writtenReceiver(construction, open, parent);
                     pending.Enqueue(new Visit(construction.Definition, construction, open, written, null, [construction],
-                        TypeSubstitution.ForReceiver(construction), seed, parent, route, holdsStorage, expandDependencies));
+                        TypeSubstitution.ForReceiver(construction), seed, parent, route, holdsStorage && !arraysOnly, expandDependencies, declarationScope, arraysOnly,
+                        WrittenParent: writtenParent));
                     break;
 
-                case UnionType or ITupleType when IsClosed(type):
+                case UnionType or ITupleType when !arrayElementOnly && IsClosed(type):
                     var composite = OwnedTypes.Unwrapped(type);
                     pending.Enqueue(new Visit(composite.GetType(), composite, open is null ? null : OwnedTypes.Unwrapped(open), null, null, [composite],
-                        TypeSubstitution.Empty, seed, parent, route, holdsStorage, expandDependencies));
+                        TypeSubstitution.Empty, seed, parent, route, holdsStorage, expandDependencies, WrittenParent: parent));
                     break;
             }
 
             foreach(var (part, openPart) in Parts(type).Zip(openParts(type, open, substitution)))
             {
-                addType(part, openPart, substitution, seed, parent, route, holdsStorage, expandDependencies);
+                addType(part, openPart, substitution, seed, parent, route, holdsStorage, expandDependencies, declarationScope, arrayElementOnly);
             }
+        }
+
+        (TypeSubstitution? Written, Visit? Parent) writtenReceiver(ConstructedType closed, IMistType? open, Visit? parent)
+        {
+            while(open is not null)
+            {
+                if(open is ConstructedType form && ReferenceEquals(form.Definition, closed.Definition))
+                {
+                    return (TypeSubstitution.ForReceiver(form), parent);
+                }
+
+                if(parent is not { Parent: not null, Written: { } written })
+                {
+                    break;
+                }
+
+                open = written.Apply(open, interner);
+                parent = parent.WrittenParent;
+            }
+
+            return (null, null);
         }
 
         IEnumerable<IMistType?> openParts(IMistType type, IMistType? open, TypeSubstitution substitution)
@@ -299,15 +463,34 @@ internal sealed class DeclarationClosings(ClosingDependencies dependencies, Type
         return false;
     }
 
+    private static IEnumerable<TypeSubstitution> WrittenPath(Visit? start, bool includeProjectedReceivers)
+    {
+        for(var level = start; level is { Parent: not null, Written: { } written }; level = level.WrittenParent)
+        {
+            if(!includeProjectedReceivers && !ReferenceEquals(level.WrittenParent, level.Parent))
+            {
+                yield break;
+            }
+
+            yield return written;
+        }
+    }
+
     private sealed record Visit(object Definition, IMistType? Type, IMistType? Open, TypeSubstitution? Written, Scope? Scope, IReadOnlyList<IMistType> Arguments,
-        TypeSubstitution Substitution, ClosingUse Seed, Visit? Parent, string Route, bool HoldsStorage, bool ExpandDependencies = true);
+        TypeSubstitution Substitution, ClosingUse Seed, Visit? Parent, string Route, bool HoldsStorage, bool ExpandDependencies = true,
+        Scope? DeclarationScope = null, bool ArrayElementOnly = false, int ArrayPathId = 0, Visit? WrittenParent = null);
+
+    private readonly record struct ArrayPath(int Parent, int Specialization, Scope? DeclarationScope, int? Written);
 }
 
 internal sealed record ClosedTypeUse(
-    IMistType Type, SyntaxNode Node, Scope? BoundIn, string Route, IMistType? Open, bool HoldsStorage, IReadOnlyList<IMistType>? Earlier = null, bool Derived = false)
+    IMistType Type, SyntaxNode Node, Scope? BoundIn, string Route, IMistType? Open, bool HoldsStorage, IReadOnlyList<IMistType>? Earlier = null, bool Derived = false,
+    Scope? DeclarationScope = null, ArrayClosing? ArrayClosing = null)
 {
     public IEnumerable<IMistType> Forms => Open is null ? [] : [Open, .. Earlier ?? []];
 }
+
+internal sealed record ArrayClosing(IReadOnlyDictionary<TypeParameter, IMistType> Bindings, IReadOnlySet<TypeParameter> Unbound);
 
 internal abstract record ClosingUse(SyntaxNode? Node, Scope? BoundIn);
 

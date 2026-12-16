@@ -288,7 +288,7 @@ public sealed class ConstraintClauseTargetTests
             [target, other], f.Scope);
 
         var finding = Assert.Single(f.Diagnostics.Admitted);
-        Assert.Equal("MIST0646", finding.Number.Value);
+        Assert.Equal("MIST0673", finding.Number.Value);
         Assert.Equal(new SlotValue[] { new NameValue("T") }, finding.Arguments);
         Assert.Equal(DiagnosticHelper.ResolveLocation(second).Location, finding.Location);
         Assert.Collection(
@@ -332,7 +332,7 @@ public sealed class ConstraintClauseTargetTests
         resolver.Resolve([clause, Generic("T", 48, new ClassConstraintConstraintNode())], [target], f.Scope);
 
         var finding = Assert.Single(f.Diagnostics.Admitted);
-        Assert.Equal("MIST0647", finding.Number.Value);
+        Assert.Equal("MIST0674", finding.Number.Value);
         Assert.Equal(new SlotValue[] { new NameValue("T") }, finding.Arguments);
         Assert.Equal(DiagnosticHelper.ResolveLocation(clause).Location, finding.Location);
         Assert.Null(target.RefinementNode);

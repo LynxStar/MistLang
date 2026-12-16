@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -6,8 +6,8 @@ public class Outer
 {
     public static void Demo()
     {
-        global::System.Console.WriteLine(global::Snippet.Outer.Inner.Hello());
-        global::System.Console.WriteLine($"Status.Active = {(global::Snippet.Outer.Status.Active)}");
+        System.Console.WriteLine(Outer.Inner.Hello());
+        System.Console.WriteLine($"Status.Active = {Outer.Status.Active}");
     }
 
     public Outer()
@@ -45,15 +45,15 @@ public class Outer
 
         public static explicit operator Status?(string value)
         {
-            if(Equals(value, global::Snippet.Outer.Status.Active.Value)) return global::Snippet.Outer.Status.Active;
-            if(Equals(value, global::Snippet.Outer.Status.Inactive.Value)) return global::Snippet.Outer.Status.Inactive;
+            if(Equals(value, Outer.Status.Active.Value)) return Outer.Status.Active;
+            if(Equals(value, Outer.Status.Inactive.Value)) return Outer.Status.Inactive;
             return null;
         }
 
         public override string ToString()
         {
-            if(ReferenceEquals(this, global::Snippet.Outer.Status.Active)) return "Active";
-            if(ReferenceEquals(this, global::Snippet.Outer.Status.Inactive)) return "Inactive";
+            if(ReferenceEquals(this, Outer.Status.Active)) return "Active";
+            if(ReferenceEquals(this, Outer.Status.Inactive)) return "Inactive";
             return Value.ToString()!;
         }
     }
@@ -63,8 +63,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::System.Console.WriteLine(global::Snippet.Outer.Inner.Hello());
-        global::Snippet.Outer.Demo();
+        System.Console.WriteLine(Outer.Inner.Hello());
+        Outer.Demo();
     }
 
     public Program()

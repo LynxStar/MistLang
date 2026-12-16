@@ -30,6 +30,8 @@ public sealed record CompilerOptions(
 
     public ProjectConfiguration? Configuration { get; init; }
 
+    public bool WarnOnMissingTestFrameworkPackage { get; init; }
+
     public TargetPlatform EffectivePlatform => Platform ?? TargetPlatforms.Host;
 
     /// <summary>

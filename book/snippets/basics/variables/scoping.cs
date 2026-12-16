@@ -1,8 +1,8 @@
-using global::Standard;
+using Standard;
 
 bool condition = true;
 if (condition)
 {
     int x = 42;
-    global::System.Console.WriteLine(x.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+    System.Console.WriteLine(x.ToString(System.Globalization.CultureInfo.InvariantCulture));
 }

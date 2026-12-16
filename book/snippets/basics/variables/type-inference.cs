@@ -1,10 +1,10 @@
-using global::Standard;
+using Standard;
 
-using global::Snippet;
+using Snippet;
 
 string message = "Hello from Mist!";
 int total = 0;
-global::Snippet.Point origin = new global::Snippet.Point(0, 0);
+Point origin = new Point(0, 0);
 
 namespace Snippet
 {

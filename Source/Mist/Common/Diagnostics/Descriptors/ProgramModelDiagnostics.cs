@@ -29,7 +29,7 @@ public static partial class ProgramModelDiagnostics
         DiagnosticNumber.Mint("MIST0290"),
         Title: "Multiple file-scoped namespaces",
         Template: "Only one file-scoped namespace is permitted per file.",
-        Description: "A source file declares a second file-scoped namespace, but a file-scoped declaration already covers the whole file and so can appear only once. Remove the extra declaration, or switch to block namespaces if the file must span several.",
+        Description: "A source file declares more than one top-level file-scoped namespace. Remove the extra declaration, or switch to block namespaces if the file must span several.",
         Category: DiagnosticCategory.Syn,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error);
@@ -38,7 +38,7 @@ public static partial class ProgramModelDiagnostics
         DiagnosticNumber.Mint("MIST0291"),
         Title: "Mixed namespace styles",
         Template: "File-scoped and block namespaces cannot be mixed in the same file.",
-        Description: "A file uses both a file-scoped namespace and a block namespace, and the two forms cannot coexist because a file-scoped declaration already claims the whole file. Pick one style for the file.",
+        Description: "A file contains separate top-level namespace declarations in both file-scoped and block styles. A block in the body of the file-scoped namespace is allowed and inherits its namespace prefix.",
         Category: DiagnosticCategory.Syn,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error);
@@ -121,6 +121,16 @@ public static partial class ProgramModelDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("name", SlotKind.Name), new Slot("firstNamespace", SlotKind.Name), new Slot("secondNamespace", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic AmbiguousInheritedType = new(
+        DiagnosticNumber.Mint("MIST0648"),
+        Title: "Ambiguous inherited type name",
+        Template: "The type name '{name}' is ambiguous between inherited types {candidates}. Use a fully-qualified name to disambiguate.",
+        Description: "Two or more equally near bases contribute a nested type with the same name. Qualify the name with the declaring type and namespace to select the intended type.",
+        Category: DiagnosticCategory.Nam,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("name", SlotKind.Name), new Slot("candidates", SlotKind.Sequence, SlotKind.Type)]);
 
     public static readonly MistDiagnostic CyclicTypeAlias = new(
         DiagnosticNumber.Mint("MIST0300"),
@@ -529,7 +539,7 @@ public static partial class ProgramModelDiagnostics
         Slots: [new Slot("parameter", SlotKind.Name), new Slot("constraint", SlotKind.Enum)]);
 
     public static readonly MistDiagnostic RedundantStructConstructorConstraint = new(
-        DiagnosticNumber.Mint("MIST0643"),
+        DiagnosticNumber.Mint("MIST0670"),
         Title: "Redundant struct constructor constraint",
         Template: "The 'new()' constraint is redundant alongside 'struct' on type parameter '{parameter}'.",
         Description: "A struct constraint already expresses the parameterless constructor bound in generated C#.",
@@ -539,7 +549,7 @@ public static partial class ProgramModelDiagnostics
         Slots: [new Slot("parameter", SlotKind.Name)]);
 
     public static readonly MistDiagnostic MultipleBaseClassConstraints = new(
-        DiagnosticNumber.Mint("MIST0644"),
+        DiagnosticNumber.Mint("MIST0671"),
         Title: "Multiple base class constraints",
         Template: "Type parameter '{parameter}' can have at most one base class constraint.",
         Description: "Keep one base class constraint. Interface and trait constraints can accompany it.",
@@ -549,7 +559,7 @@ public static partial class ProgramModelDiagnostics
         Slots: [new Slot("parameter", SlotKind.Name)]);
 
     public static readonly MistDiagnostic BaseClassWithStructConstraint = new(
-        DiagnosticNumber.Mint("MIST0645"),
+        DiagnosticNumber.Mint("MIST0672"),
         Title: "Base class with struct constraint",
         Template: "A base class constraint is incompatible with the 'struct' constraint on type parameter '{parameter}'.",
         Description: "A struct cannot derive from a class. Keep the struct constraint or the base class constraint.",
@@ -559,7 +569,7 @@ public static partial class ProgramModelDiagnostics
         Slots: [new Slot("parameter", SlotKind.Name)]);
 
     public static readonly MistDiagnostic DuplicateGenericConstraintClause = new(
-        DiagnosticNumber.Mint("MIST0646"),
+        DiagnosticNumber.Mint("MIST0673"),
         Title: "Duplicate generic constraint clause",
         Template: "Type parameter '{name}' cannot have multiple generic where clauses. Combine its constraints in a single where clause.",
         Description: "A declaration can specify a generic constraint list for a given type parameter only once.",
@@ -569,7 +579,7 @@ public static partial class ProgramModelDiagnostics
         Slots: [new Slot("name", SlotKind.Name)]);
 
     public static readonly MistDiagnostic RefinementOnPlainTypeParameter = new(
-        DiagnosticNumber.Mint("MIST0647"),
+        DiagnosticNumber.Mint("MIST0674"),
         Title: "Refinement on a plain type parameter",
         Template: "Refinement constraints cannot be applied to type parameter '{name}'. Refinement constraints apply only to dependent type parameters and value parameters.",
         Description: "A plain type parameter has no value domain for a refinement predicate.",
@@ -579,7 +589,7 @@ public static partial class ProgramModelDiagnostics
         Slots: [new Slot("name", SlotKind.Name)]);
 
     public static readonly MistDiagnostic ValueTypeConstraint = new(
-        DiagnosticNumber.Mint("MIST0648"),
+        DiagnosticNumber.Mint("MIST0675"),
         Title: "Value type as base constraint",
         Template: "Value type '{type}' cannot be used as a base class constraint.",
         Description: "A base class constraint must name a class. Use the struct keyword for a value type requirement.",

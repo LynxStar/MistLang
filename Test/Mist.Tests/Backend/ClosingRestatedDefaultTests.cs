@@ -142,6 +142,58 @@ public sealed class ClosingRestatedDefaultTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ADefaultReturningAConstructionKeepsTheNominalSignatureAndTypeArgument(bool structure, bool valueRouted)
+    {
+        var contract = Bounded();
+        contract.MethodsList.Clear();
+        var box = HandBuiltModel.Class("Box<>");
+        var argument = contract.TypeParametersList[0];
+        var returns = new ConstructedType(box, [argument]);
+        var maker = HandBuiltModel.Class("Maker");
+        var parameter = new TypeParameter("T", 0, maker.Scope, null);
+        var make = new Method("Build", new ConstructedType(box, [parameter]), [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = maker,
+        };
+        make.TypeParametersList.Add(parameter);
+        parameter.DeclaringMethod = make;
+        var receiver = new TypeReferenceExpression(HandBuiltModel.Node(), maker);
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Build", returns, [argument]);
+        var call = new InvocationExpression(HandBuiltModel.Node(), callee, [], returns, make, []);
+        contract.MethodsList.Add(new Method("Make", returns, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = contract,
+            Scope = contract.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(call, returns)),
+        });
+        ConcreteType type = structure ? HandBuiltModel.Struct("S") : HandBuiltModel.Class("S");
+        var closing = new ConstructedType(box, [UnknownType.Instance]);
+        type.BaseAbstractTypes.Add(slots.Closed(contract, closing, slots.Literal(1)));
+        type.BaseAbstractTypes.Add(slots.Closed(contract, closing, slots.Literal(2)));
+
+        using var routes = SlotRoutes.Enter(valueRouted ? [contract.TypeParametersList[1]] : []);
+        var lines = TypeBody(type);
+
+        if(valueRouted)
+        {
+            Assert.Contains("Probe.Box<Probe.Box<object>> Probe.IB<Probe.Box<object>>.Make(int __N)", lines);
+        }
+        else
+        {
+            Assert.Contains(lines, line => line.StartsWith("Probe.Box<Probe.Box<object>> Probe.IB<Probe.Box<object>, Const_1>.Make()", StringComparison.Ordinal));
+            Assert.Contains(lines, line => line.StartsWith("Probe.Box<Probe.Box<object>> Probe.IB<Probe.Box<object>, Const_2>.Make()", StringComparison.Ordinal));
+        }
+
+        var calls = lines.FindAll(line => line.Contains("Build<", StringComparison.Ordinal));
+        Assert.Equal(valueRouted ? 1 : 2, calls.Count);
+        Assert.All(calls, line => Assert.Contains("Build<Probe.Box<object>>()", line, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData(false)]
     [InlineData(true)]
     public void ADefaultWithAnErasedCollisionImplementsEachClosingOnce(bool structure)

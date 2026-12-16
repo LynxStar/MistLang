@@ -5,7 +5,6 @@ using Mist.Driver.Contracts;
 
 namespace Mist.Tests.Backend;
 
-[Trait("Tier", "1")]
 public sealed class RuntimeAssetDeploymentTests
 {
     private const string Bin = "/repo/App/bin";
@@ -23,6 +22,7 @@ public sealed class RuntimeAssetDeploymentTests
     private readonly StubFiles files = new();
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AReferenceIsCopiedButNotCountedAsARuntimeAsset()
     {
         files.Times[LibClient] = Earlier;
@@ -34,6 +34,7 @@ public sealed class RuntimeAssetDeploymentTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void ARidSpecificManagedAssemblyReplacesTheCopyFromAPackageLibFolder()
     {
         files.Times[LibClient] = Earlier;
@@ -46,6 +47,7 @@ public sealed class RuntimeAssetDeploymentTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void TheReplacementIsCopiedEvenWhenTheCopyInBinIsNewer()
     {
         files.Times[LibClient] = Later;
@@ -58,6 +60,7 @@ public sealed class RuntimeAssetDeploymentTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void ASecondRidSpecificAssemblyOfTheSameNameDoesNotReplaceTheFirst()
     {
         files.Times[LibClient] = Earlier;
@@ -71,6 +74,7 @@ public sealed class RuntimeAssetDeploymentTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void ANativeAssetDoesNotReplaceAReferenceOfTheSameName()
     {
         const string nativeClient = "/nuget/client.native/1.0.0/runtimes/win-x64/native/Client.dll";
@@ -84,6 +88,7 @@ public sealed class RuntimeAssetDeploymentTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void TheFirstOfTwoAssetsSharingAFileNameWins()
     {
         files.Times[PackageSqlite] = Earlier;
@@ -96,6 +101,7 @@ public sealed class RuntimeAssetDeploymentTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AnUpToDateCopyIsNotCopiedAgainButStillCountsAsDeployed()
     {
         files.Times[PackageSqlite] = Earlier;
@@ -108,6 +114,7 @@ public sealed class RuntimeAssetDeploymentTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void ACopyOlderThanItsSourceIsRefreshed()
     {
         files.Times[PackageSqlite] = Later;
@@ -119,6 +126,7 @@ public sealed class RuntimeAssetDeploymentTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AnAssetWhoseSourceIsMissingIsNeitherCopiedNorCounted()
     {
         var plan = Plan([], [Native(PackageSqlite, "osx-arm64")]);
@@ -128,6 +136,7 @@ public sealed class RuntimeAssetDeploymentTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AReferencedCSharpProjectContributesOnlyItsSelectedClosureAssets()
     {
         var selected = InMigrations("runtimes/osx-arm64/native/libe_sqlite3.dylib");
@@ -142,6 +151,7 @@ public sealed class RuntimeAssetDeploymentTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void APackageAssetWinsOverAClosureAssetOfTheSameName()
     {
         files.Times[PackageSqlite] = Earlier;
@@ -155,6 +165,7 @@ public sealed class RuntimeAssetDeploymentTests
     }
 
     [Fact]
+    [Trait("Tier", "2")]
     public void AClosureManagedAssemblyReplacesTheProjectOutputCopy()
     {
         var outputCopy = InMigrations("Client.dll");
@@ -169,6 +180,7 @@ public sealed class RuntimeAssetDeploymentTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AnAssemblyReferencedByPathContributesNoClosureAssets()
     {
         files.Times[InMigrations("runtimes/osx-arm64/native/libe_sqlite3.dylib")] = Earlier;

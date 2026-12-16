@@ -7,12 +7,65 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
 [Trait("Tier", "2")]
 public sealed class NestedMonomorphEmissionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ConcreteWidthsAreDeclaredAndReferencedInsideTheirOwner(bool genericOwner)
+    {
+        var built = new HandBuiltModel();
+        var owner = HandBuiltModel.Class(genericOwner ? "Outer<>" : "Outer");
+        var integer = built.Type("Int32");
+        ConstructedType? enclosing = null;
+        if(genericOwner)
+        {
+            owner.TypeParametersList.Add(new TypeParameter("T1", 0, owner.Scope, owner));
+            enclosing = built.Interner.GetOrCreateConstructedType(owner, [integer]);
+        }
+
+        var nested = new ClassType("Inner<>", "Probe", owner.Scope, owner, null)
+        {
+            Modifiers = new MemberModifiers { Accessibility = Accessibility.Private },
+        };
+        owner.NestedTypes.Add(nested);
+        var pack = new TypeParameter("Ts", 0, nested.Scope, nested) { IsDependent = true, PackKind = TypePackKind.Unbracketed };
+        nested.TypeParametersList.Add(pack);
+        nested.FieldsList.Add(new Field("Item", new TupleType([new SpreadType(pack)]), OwnershipKind.Unrestricted, DeclarationFragments.Public)
+        {
+            DeclaringType = nested,
+        });
+        var domain = SizedSequenceTypes.ArrayOf(built.Type("Type"), null);
+        var text = built.Type("String");
+        var empty = built.Interner.GetOrCreateConstructedType(nested, [built.Interner.LiftPack(domain, new TypePackValue([]))], enclosing);
+        var pair = built.Interner.GetOrCreateConstructedType(nested, [built.Interner.LiftPack(domain, new TypePackValue([integer, text]))], enclosing);
+        _ = built.Interner.GetOrCreateConstructedType(nested, [built.Interner.LiftPack(domain, new TypePackValue([text, integer]))], enclosing);
+        var (types, methods) = MonomorphSet.Discover(built.Model);
+        var diagnostics = new DiagnosticBag();
+        var closures = ConstraintClosureMap.Build(built.Model, diagnostics);
+        var writer = new CSharpWriter();
+        var anyEmitted = false;
+
+        Assert.False(MonomorphEmitter.Emit(types, closures, methods, new CSharpWriter(), diagnostics));
+        TypeEmitter.Emit(owner, closures, methods, writer, diagnostics, ref anyEmitted, MonomorphEmitter.NestedWidths(types));
+
+        var emitted = writer.ToString().ReplaceLineEndings("\n");
+        var parameters = genericOwner ? "T2, T3" : "T1, T2";
+        var ownerName = genericOwner ? "Probe.Outer<int>" : "Probe.Outer";
+        Assert.Contains("\n    private class Inner_0\n", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    private class Inner_2<{parameters}>\n", emitted, StringComparison.Ordinal);
+        Assert.Equal(2, emitted.Split("private class Inner_", StringSplitOptions.None).Length - 1);
+        Assert.DoesNotContain("class Inner<Ts>", emitted, StringComparison.Ordinal);
+        Assert.Equal($"{ownerName}.Inner_0", TypeNameEmitter.Emit(empty));
+        Assert.Equal($"{ownerName}.Inner_2<int, string>", TypeNameEmitter.Emit(pair));
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
     [Theory]
     [InlineData(0, false)]
     [InlineData(2, false)]

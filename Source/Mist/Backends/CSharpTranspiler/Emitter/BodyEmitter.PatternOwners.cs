@@ -216,7 +216,8 @@ internal static partial class BodyEmitter
         EmitWithPatternOwners(LifetimeLowering.Active.Bound(iterator), () => EmitSequenced(iterator, null, writer, diagnostics), writer);
     }
 
-    private static string? EmitPatternValue(object scope, Expression value, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static string? EmitPatternValue(
+        object scope, Expression value, CSharpWriter writer, DiagnosticBag diagnostics, IMistType? slot = null)
     {
         if(LifetimeLowering.Active.Bound(scope) is not { Count: > 0 } owners)
         {
@@ -224,20 +225,21 @@ internal static partial class BodyEmitter
         }
 
         var result = TemporaryName();
-        writer.WriteLine($"{TypeNameEmitter.EmitInferable(value.Type)} {result};");
-        EmitWithPatternOwners(owners, () => EmitSequenced(value, $"{result} = ", writer, diagnostics), writer);
+        writer.WriteLine($"{TypeNameEmitter.EmitInferable(slot ?? value.Type)} {result};");
+        EmitWithPatternOwners(owners, () => EmitSequenced(value, $"{result} = ", writer, diagnostics, slot: slot), writer);
         return result;
     }
 
-    private static void EmitPatternSequenced(object scope, Expression value, string lead, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitPatternSequenced(
+        object scope, Expression value, string lead, CSharpWriter writer, DiagnosticBag diagnostics, IMistType? slot = null)
     {
-        if(EmitPatternValue(scope, value, writer, diagnostics) is { } prepared)
+        if(EmitPatternValue(scope, value, writer, diagnostics, slot) is { } prepared)
         {
             writer.WriteLine($"{lead}{prepared};");
         }
         else
         {
-            EmitSequenced(value, lead, writer, diagnostics);
+            EmitSequenced(value, lead, writer, diagnostics, slot: slot);
         }
     }
 

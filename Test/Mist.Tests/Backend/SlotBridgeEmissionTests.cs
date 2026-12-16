@@ -45,6 +45,31 @@ public sealed class SlotBridgeEmissionTests
     }
 
     [Fact]
+    public void AGenericSlotReturn_DeclaresAndForwardsTheSlotsMethodTypeParameters()
+    {
+        var (converter, slot) = Converter(declaration: null);
+        var tag = new TypeParameter("TTag", 0, converter.Scope, converter);
+        var output = new TypeParameter("TOut", 1, converter.Scope, converter);
+        var contract = Member(converter, "GetConverter", new ConstructedType(slot, [output]));
+        contract.TypeParametersList.AddRange([tag, output]);
+        tag.DeclaringMethod = contract;
+        output.DeclaringMethod = contract;
+
+        var (implementor, nested) = Implementor(converter);
+        var key = new TypeParameter("TKey", 0, implementor.Scope, implementor);
+        var result = new TypeParameter("TResult", 1, implementor.Scope, implementor);
+        var answer = Member(implementor, "GetConverter", new ConstructedType(nested, [result]));
+        answer.TypeParametersList.AddRange([key, result]);
+        key.DeclaringMethod = answer;
+        result.DeclaringMethod = answer;
+
+        var (bridge, diagnostics) = Bridge(implementor);
+
+        Assert.Equal("Probe.ITransform<int, TOut> Probe.IConverter<int>.GetConverter<TTag, TOut>() => this.GetConverter<TTag, TOut>();", bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Fact]
     public void ASlotTypedParameter_IsRefusedAtTheAbstract_AndLeavesNothingToBridge()
     {
         var declaration = new BodyTypeTypeDeclarationNode

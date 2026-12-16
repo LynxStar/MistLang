@@ -1,8 +1,8 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
-[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Coordinate
 {
     public int x;
@@ -16,14 +16,14 @@ public struct Coordinate
         this.y = y;
     }
 
-    private Coordinate(int p0, int p1, global::Mist.Emission.CSharp.__StructInit marker)
+    private Coordinate(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)
     {
         this.x = p0;
         this.y = p1;
     }
 
-    internal static Coordinate __FromParts(int p0, int p1, global::Mist.Emission.CSharp.__StructInit marker)
+    internal static Coordinate __FromParts(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Coordinate(p0, p1, default(global::Mist.Emission.CSharp.__StructInit));
+        return new Coordinate(p0, p1, default(Mist.Emission.CSharp.__StructInit));
     }
 }

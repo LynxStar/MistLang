@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 int i = 42;
 uint ui = 100U;

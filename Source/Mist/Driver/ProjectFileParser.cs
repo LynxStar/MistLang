@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text;
 using System.Text.RegularExpressions;
 using Mist.Common.Diagnostics;
 using Mist.Driver.Contracts;
@@ -409,26 +410,8 @@ public static partial class ProjectFileParser
 
                 foreach(var (rawKey, propValue) in csprojPropsTable)
                 {
-                    if(string.IsNullOrWhiteSpace(rawKey))
+                    if(!ValidateCsprojPropertyKey(rawKey, filePath, diagnostics))
                     {
-                        diagnostics.ReportTyped(DriverDiagnostics.CsprojPropertyEmptyKey, new FileOnly(filePath), new PathValue(filePath));
-                        continue;
-                    }
-
-                    if(!ValidNamePattern().IsMatch(rawKey))
-                    {
-                        var invalidChars = rawKey
-                            .Where(c => !char.IsLetterOrDigit(c) && c != '-' && c != '_' && c != '.')
-                            .Distinct()
-                            .OrderBy(c => c);
-
-                        diagnostics.ReportTyped(DriverDiagnostics.CsprojPropertyInvalidKey, new FileOnly(filePath), new NameValue(rawKey), new PathValue(filePath), new SequenceValue(SlotKind.Name, [.. invalidChars.Select(character => new NameValue(character.ToString()))], ItemPrefix: "'", ItemSuffix: "'"));
-                        continue;
-                    }
-
-                    if(rawKey.Length > MaxNameLength)
-                    {
-                        diagnostics.ReportTyped(DriverDiagnostics.CsprojPropertyKeyTooLong, new FileOnly(filePath), new NameValue(rawKey[..32] + "..."), new PathValue(filePath), new QuantityValue(MaxNameLength), new QuantityValue(rawKey.Length));
                         continue;
                     }
 
@@ -483,6 +466,42 @@ public static partial class ProjectFileParser
         return new ProjectConfiguration(name, namespaceRoot, references.ToImmutable(), entryPoint, globalUsings, packages, frameworkReferences, targetFramework, csprojProperties, outputType, policy);
     }
 
+    internal static bool ValidateCsprojPropertyKey(string key, string filePath, DiagnosticBag diagnostics)
+    {
+        if(string.IsNullOrWhiteSpace(key))
+        {
+            diagnostics.ReportTyped(DriverDiagnostics.CsprojPropertyEmptyKey, new FileOnly(filePath), new PathValue(filePath));
+            return false;
+        }
+
+        ImmutableArray<SlotValue> invalidCharacters =
+        [
+            .. key.EnumerateRunes()
+                .Where(character => !character.IsAscii || (!Rune.IsLetterOrDigit(character) && character.Value is not ('-' or '_' or '.')))
+                .Distinct()
+                .Order()
+                .Select(character => new NameValue(character.ToString()))
+        ];
+
+        if(!invalidCharacters.IsEmpty)
+        {
+            diagnostics.ReportTyped(DriverDiagnostics.CsprojPropertyInvalidKey, new FileOnly(filePath),
+                new NameValue(key), new PathValue(filePath),
+                new SequenceValue(SlotKind.Name, invalidCharacters, ItemPrefix: "'", ItemSuffix: "'"));
+            return false;
+        }
+
+        if(key.Length > MaxNameLength)
+        {
+            diagnostics.ReportTyped(DriverDiagnostics.CsprojPropertyKeyTooLong, new FileOnly(filePath),
+                new NameValue(key[..32] + "..."), new PathValue(filePath),
+                new QuantityValue(MaxNameLength), new QuantityValue(key.Length));
+            return false;
+        }
+
+        return true;
+    }
+
     internal static DiagnosticPolicy? ReadDiagnosticsPolicy(TomlTable model, string filePath, DiagnosticBag diagnostics)
     {
         if(!model.TryGetValue("diagnostics", out var value))
@@ -492,7 +511,7 @@ public static partial class ProjectFileParser
 
         if(value is not TomlTable table)
         {
-            diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsTableExpected, new FileOnly(filePath), new PathValue(filePath));
+            diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsTableExpected, new ProjectLocation(filePath, null), new PathValue(filePath));
             return null;
         }
 
@@ -529,7 +548,7 @@ public static partial class ProjectFileParser
                     break;
 
                 default:
-                    diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsKeyUnknown, new FileOnly(filePath), new NameValue(key), new PathValue(filePath));
+                    diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsKeyUnknown, new ProjectLocation(filePath, null), new NameValue(key), new PathValue(filePath));
                     faults++;
                     break;
             }
@@ -558,14 +577,14 @@ public static partial class ProjectFileParser
 
             if(DiagnosticRegistry.Index.Find(code) is not { } descriptor)
             {
-                diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsNumberUnknown, new FileOnly(filePath), new NameValue(code), new NameValue(key), new PathValue(filePath));
+                diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsNumberUnknown, new ProjectLocation(filePath, null), new NameValue(code), new NameValue(key), new PathValue(filePath));
                 faults++;
                 continue;
             }
 
             if(switchable && descriptor.Policy != PolicyClass.Optional)
             {
-                diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsNumberNotOptional, new FileOnly(filePath), new NameValue(code), new NameValue(key), new PathValue(filePath), new EnumValue(descriptor.Policy.ToString()));
+                diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsNumberNotOptional, new ProjectLocation(filePath, null), new NameValue(code), new NameValue(key), new PathValue(filePath), new EnumValue(descriptor.Policy.ToString()));
                 faults++;
                 continue;
             }
@@ -578,7 +597,7 @@ public static partial class ProjectFileParser
 
     private static void ReportInvalidDiagnosticsValue(DiagnosticBag diagnostics, string key, string filePath, string expected)
     {
-        diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsValueInvalid, new FileOnly(filePath), new NameValue(key), new PathValue(filePath), new TextValue(expected));
+        diagnostics.ReportTyped(DriverDiagnostics.DiagnosticsValueInvalid, new ProjectLocation(filePath, null), new NameValue(key), new PathValue(filePath), new TextValue(expected));
     }
 
     private static ProjectReference? ReferenceTo(string refName, string normalizedPath)

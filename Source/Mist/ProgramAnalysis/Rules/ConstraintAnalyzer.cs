@@ -281,6 +281,12 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
             return ConstraintEntailment.Decide(closing with { Argument = parameter }, constraint, interner, clones);
         }
 
+        if(constraint is TypeConstraint bound && AbstractCallTypes.DependsOnAbstractParameter(closing.Parameter)
+            && Assignability.RequiresUnknownView(closing.Argument, bound.ConstraintType))
+        {
+            return ProgramAnalysisDiagnostics.ConstraintNotSatisfied;
+        }
+
         if(Satisfies(closing.Argument, constraint, interner, clones))
         {
             return null;

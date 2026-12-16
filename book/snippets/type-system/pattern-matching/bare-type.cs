@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -13,7 +13,7 @@ public class Shape
     public string Kind { get; }
 }
 
-public class Circle : global::Snippet.Shape
+public class Circle : Shape
 {
     public Circle(int radius) : base("circle")
     {
@@ -28,10 +28,10 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.Shape shape = new global::Snippet.Circle(5);
-        if (shape is global::Snippet.Circle)
+        Shape shape = new Circle(5);
+        if (shape is Circle)
         {
-            global::System.Console.WriteLine("It's a circle");
+            System.Console.WriteLine("It's a circle");
         }
     }
 

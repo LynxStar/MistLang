@@ -137,6 +137,12 @@ public sealed class ClosingSiteRecordingTests
         var closing = Assert.Single(programModel.ConstructorConstraintClosures.Closings, item => ReferenceEquals(inner, item.Parameter));
         Assert.Same(widget, closing.Closing.Bindings[outer]);
         Assert.Same(second, closing.Argument);
+
+        var composite = Assert.Single(programModel.CompositeApplications.Applications);
+        Assert.True(composite.ThroughAlias);
+        Assert.Equal(CompositeKind.Tuple, composite.Kind);
+        Assert.Same(node, composite.Node);
+        Assert.Collection(composite.Parts, first => Assert.Same(widget, first), last => Assert.Same(second, last));
     }
 
     [Fact]
@@ -175,6 +181,34 @@ public sealed class ClosingSiteRecordingTests
             Assert.True(final.IsTarget);
             Assert.Same(nested, Assert.IsType<ConstructedType>(final.Type).Definition);
         });
+    }
+
+    [Theory]
+    [InlineData("constant", "Marker")]
+    [InlineData("enclosing", "Widget")]
+    [InlineData("own", "Marker")]
+    public void AQualifiedGenericAliasResolvesOnlyTheParametersItsTargetUses(string target, string expected)
+    {
+        var marker = new ClassType("Marker", "Probe", scope, null, null);
+        _ = programModel.RegisterType(marker);
+        var alias = new TypeAlias("Alias<>", "Probe", box.Scope, box, BindingFragments.At<TypeAliasDeclarationNode>())
+        {
+            Modifiers = DeclarationFragments.Public,
+        };
+        var own = DeclarationFragments.Parameter(alias, alias.Scope, "U");
+        alias.AliasedType = target switch
+        {
+            "enclosing" => box.TypeParametersList[0],
+            "own" => own,
+            _ => marker,
+        };
+        box.NestedTypes.Add(alias);
+
+        var resolved = resolver.ResolveNestedGeneric(
+            BindingFragments.Name("Box"), BindingFragments.TypeArguments("Widget"),
+            BindingFragments.Name("Alias"), BindingFragments.TypeArguments("Marker"), scope, BindingFragments.At<BaseTypeRefNode>());
+
+        Assert.Same(expected == "Widget" ? widget : marker, resolved);
     }
 
     [Fact]

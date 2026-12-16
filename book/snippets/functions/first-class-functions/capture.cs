@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -7,15 +7,15 @@ public class Program
     public static void Main(string[] args)
     {
         int counter = 0;
-        global::System.Func<int> increment = () =>
+        System.Func<int> increment = () =>
         {
             counter = counter + 1;
             return counter;
         }
 ;
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"increment()={increment()}"));
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"increment()={increment()}"));
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"counter={counter}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"increment()={increment()}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"increment()={increment()}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"counter={counter}"));
     }
 
     public Program()

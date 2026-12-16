@@ -18,9 +18,13 @@ namespace Mist.ProgramModel.Model.Types;
 internal sealed class AnonymousType : MistType
 {
     public AnonymousType(IReadOnlyList<string> memberNames, IReadOnlyList<IMistType> memberTypes)
-        : base(BuildName(memberNames, memberTypes), new Scope(null), declaringType: null)
+        : base(
+            BuildName(memberNames, memberTypes, qualify: false),
+            BuildName(memberNames, memberTypes, qualify: true),
+            new Scope(null),
+            declaringType: null)
     {
-        MemberNames = memberNames;
+        MemberNames = memberNames.ToArray();
         Fields = BuildFields(memberNames, memberTypes);
     }
 
@@ -46,13 +50,14 @@ internal sealed class AnonymousType : MistType
     }
 
     private static string BuildName(
-        IReadOnlyList<string> memberNames, IReadOnlyList<IMistType> memberTypes)
+        IReadOnlyList<string> memberNames, IReadOnlyList<IMistType> memberTypes, bool qualify)
     {
         var parts = new string[memberNames.Count];
 
         for(var i = 0; i < memberNames.Count; i++)
         {
-            parts[i] = $"{memberNames[i]}: {memberTypes[i].Name}";
+            var typeName = qualify ? memberTypes[i].FullyQualifiedName : memberTypes[i].Name;
+            parts[i] = $"{memberNames[i]}: {typeName}";
         }
 
         return $"{{ {string.Join(", ", parts)} }}";

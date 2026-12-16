@@ -26,7 +26,7 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
     public IReadOnlyList<IReadOnlyList<string>> Declarations => declarations;
 
     public IEnumerable<AccessorHolder> Holders => holders.Select(
-        holder => new AccessorHolder(HolderName(holder.Key), holder.Key, [.. holder.Value.SelectMany(member => member.Lines)]));
+        holder => new AccessorHolder(HolderName(holder.Key), holder.Key.TypeParametersList, [.. holder.Value.SelectMany(member => member.Lines)]));
 
     public string Field(Field field, IMistType owner)
     {

@@ -10,6 +10,12 @@ internal static class DotnetRestoreProcess
     public static (int ExitCode, string Stdout, string Stderr) Run(
         string csprojPath, string workingDirectory)
     {
+        var outcome = RunWithOutcome(csprojPath, workingDirectory);
+        return (outcome.ExitCode, outcome.Stdout, outcome.Stderr);
+    }
+
+    public static DotnetOutcome RunWithOutcome(string csprojPath, string workingDirectory)
+    {
         var psi = new ProcessStartInfo
         {
             FileName = "dotnet",
@@ -53,9 +59,9 @@ internal static class DotnetRestoreProcess
         {
             try { process.Kill(entireProcessTree: true); } catch { /* best effort */ }
 
-            return (-1, stdoutBuilder.ToString(), "Restore timed out after 120 seconds.");
+            return new DotnetOutcome(-1, stdoutBuilder.ToString(), "Restore timed out after 120 seconds.", TimedOut: true);
         }
 
-        return (process.ExitCode, stdoutBuilder.ToString(), stderrBuilder.ToString());
+        return new DotnetOutcome(process.ExitCode, stdoutBuilder.ToString(), stderrBuilder.ToString(), TimedOut: false);
     }
 }

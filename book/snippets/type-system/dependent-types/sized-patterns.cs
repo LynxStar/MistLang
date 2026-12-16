@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -6,7 +6,7 @@ public class Program
 {
     private static string Describe(object value)
     {
-        return value switch { int[] { Length: 3 } three => global::System.FormattableString.Invariant($"three elements, first {three[0]}"), int[] other => "an array of another length", var _ => "not an int array" };
+        return value switch { int[] { Length: 3 } three => System.FormattableString.Invariant($"three elements, first {three[0]}"), int[] other => "an array of another length", var _ => "not an int array" };
     }
 
     public static void Main(string[] args)
@@ -15,15 +15,15 @@ public class Program
         {
             if (five is int[] { Length: 3 } three)
             {
-                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"matched {three.Length}"));
+                System.Console.WriteLine(System.FormattableString.Invariant($"matched {three.Length}"));
             }
             else
             {
-                global::System.Console.WriteLine("five elements are not an int[3]");
+                System.Console.WriteLine("five elements are not an int[3]");
             }
         }
-        global::System.Console.WriteLine(Describe(new int[3]));
-        global::System.Console.WriteLine(Describe(five));
+        System.Console.WriteLine(Describe(new int[3]));
+        System.Console.WriteLine(Describe(five));
     }
 
     public Program()

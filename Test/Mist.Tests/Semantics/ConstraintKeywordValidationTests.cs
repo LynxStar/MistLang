@@ -192,10 +192,10 @@ public sealed class ConstraintKeywordValidationTests
     }
 
     [Theory]
-    [InlineData("Animal", "Plant", "MIST0644")]
-    [InlineData("Animal", "struct", "MIST0645")]
-    [InlineData("struct", "Animal", "MIST0645")]
-    [InlineData("struct", "Value", "MIST0648")]
+    [InlineData("Animal", "Plant", "MIST0671")]
+    [InlineData("Animal", "struct", "MIST0672")]
+    [InlineData("struct", "Animal", "MIST0672")]
+    [InlineData("struct", "Value", "MIST0675")]
     [InlineData("Animal", "IFoo", null)]
     public void ResolvedBaseClassAndInterfaceBoundsAreDistinguished(string first, string second, string? number)
     {
@@ -240,7 +240,7 @@ public sealed class ConstraintKeywordValidationTests
         new ConstraintResolver(f.Builder, f.Builder.Resolver).Resolve([clause], [parameter], f.Scope);
 
         var finding = Assert.Single(f.Diagnostics.Admitted);
-        Assert.Equal("MIST0643", finding.Number.Value);
+        Assert.Equal("MIST0670", finding.Number.Value);
         Assert.Equal(DiagnosticSeverity.Warning, finding.Severity);
         Assert.Equal(DiagnosticHelper.ResolveLocation(clause).Location, finding.Location);
         Assert.Equal(new[] { 0, 1 }, parameter.ConstraintsList.OfType<ConstructorConstraint>().Select(ctor => ctor.ParameterTypes.Count));

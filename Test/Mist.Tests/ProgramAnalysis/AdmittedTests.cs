@@ -84,11 +84,30 @@ public sealed class AdmittedTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
+    public void ADifferenceOverflowingPastTheOppositeInfinityWidensBothEndsToEverything()
+    {
+        Assert.Equal(Admitted.Everything, Admitted.Exactly(long.MaxValue - 1).Minus(Admitted.Exactly(-2)));
+        Assert.Equal(Admitted.Everything, Admitted.Exactly(long.MinValue + 1).Minus(Admitted.Exactly(2)));
+    }
+
+    [Fact]
     public void WideningOpensTheDirectionThatGrew()
     {
         Assert.Equal(Admitted.AtLeast(0), Admitted.Between(0, 5).WidenedAgainst(Admitted.Between(0, 4)));
         Assert.Equal(Admitted.AtMost(5), Admitted.Between(-1, 5).WidenedAgainst(Admitted.Between(0, 5)));
         Assert.Equal(Admitted.Between(0, 5), Admitted.Between(0, 5).WidenedAgainst(Admitted.Between(0, 5)));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void WideningRetainsBothPreviouslyAdmittedBounds()
+    {
+        var narrower = Admitted.Between(1, 4);
+        Assert.Equal(Admitted.Between(0, 5), narrower.WidenedAgainst(Admitted.Between(0, 5)));
+        Assert.Equal(Admitted.AtMost(5), narrower.WidenedAgainst(Admitted.AtMost(5)));
+        Assert.Equal(Admitted.AtLeast(0), narrower.WidenedAgainst(Admitted.AtLeast(0)));
+        Assert.Equal(narrower, Admitted.Nothing.WidenedAgainst(narrower));
     }
 
     [Fact]

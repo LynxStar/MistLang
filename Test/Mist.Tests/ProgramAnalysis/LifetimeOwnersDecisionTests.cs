@@ -48,7 +48,6 @@ public sealed class LifetimeOwnersDecisionTests
         var first = f.Local("first");
         var other = f.Local("other");
         var alias = new LocalVariable("alias", f.Token) { IsRef = true };
-        var aliasTarget = Ref(alias);
         var write = Assign(alias, f.New(3));
         var statements = new List<Statement> { Declare(first, f.New(1)), Declare(other, f.New(2)), Declare(alias, Ref(first)) };
         if(rebound)
@@ -62,7 +61,7 @@ public sealed class LifetimeOwnersDecisionTests
         var owners = LifetimeOwners.Of(body, null, null);
         var plan = LocalLifetimes.Plan(body);
 
-        Assert.Same(rebound ? null : first, owners.TargetOf(aliasTarget));
+        Assert.Equal(!rebound, ReferenceEquals(first, owners.TargetOf(write.Target)));
         LifetimeMark[] refilled = rebound ? [] : [new LifetimeMark(first, Owned: true)];
         Assert.Equal(refilled, plan.MarksAfter(write).Where(mark => ReferenceEquals(mark.Owner, first)));
     }

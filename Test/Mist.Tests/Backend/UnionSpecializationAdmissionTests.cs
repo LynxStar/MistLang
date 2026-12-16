@@ -1,7 +1,9 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -27,6 +29,144 @@ public sealed class UnionSpecializationAdmissionTests
     private static readonly MemberModifiers Public = new() { Accessibility = Accessibility.Public };
 
     private readonly HandBuiltModel built = new();
+
+    [Theory]
+    [InlineData(ByRefDirection.None, false, "scalar", null, false)]
+    [InlineData(ByRefDirection.Ref, false, "scalar", null, true)]
+    [InlineData(ByRefDirection.In, false, "scalar", null, true)]
+    [InlineData(ByRefDirection.None, true, "scalar", null, true)]
+    [InlineData(ByRefDirection.Ref, false, "tuple", null, true)]
+    [InlineData(ByRefDirection.None, false, "tuple", null, true)]
+    [InlineData(ByRefDirection.None, false, "callbackParameter", null, true)]
+    [InlineData(ByRefDirection.None, false, "callbackResult", null, true)]
+    [InlineData(ByRefDirection.Ref, false, "scalar", TypeParameterConstraintKind.Struct, false)]
+    [InlineData(ByRefDirection.Ref, false, "scalar", TypeParameterConstraintKind.Class, false)]
+    public void OptionalAssociatedStorageSpecializesWhenItsSignatureNeedsTheFillersKind(
+        ByRefDirection direction, bool refReturn, string position, TypeParameterConstraintKind? kind, bool expected)
+    {
+        var helpers = HandBuiltModel.Class("Helpers");
+        var application = AppliedSlot(helpers.Scope);
+        var slot = application.Slot;
+        slot.ConstraintsList.Add(new TypeConstraint(new AbstractType("IValue", "Probe", new Scope(null), null, null)));
+        if(kind is { } known)
+        {
+            slot.ConstraintsList.Add(new KeywordConstraint(known));
+        }
+
+        var receiver = application.Receiver;
+        var optional = built.Interner.GetOrCreateUnionType([application, built.Type("Void")]);
+        var integer = built.Type("Int32");
+        var shape = position switch
+        {
+            "tuple" => new TupleType([integer, optional]),
+            "callbackParameter" => new FunctionType([optional], integer),
+            "callbackResult" => new FunctionType([integer], optional),
+            _ => optional,
+        };
+        var modifier = new ParameterModifier(direction == ByRefDirection.In, direction != ByRefDirection.None, default, direction);
+        var method = new Method("Use", refReturn ? optional : built.Type("Void"), [new Parameter("held", shape, modifier)],
+            Public with { IsRef = refReturn })
+        { DeclaringType = helpers };
+        method.TypeParametersList.Add(receiver);
+        receiver.DeclaringMethod = method;
+        helpers.MethodsList.Add(method);
+        Register(helpers);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(expected, UnionSpecialization.Specializes(method));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheSpecializedExtensionKeepsItsBlockArgumentAndUsesTheClosedRefStorage(bool forwarded)
+    {
+        var unit = new CompilationUnit { SourcePath = "extensions.mist" };
+        var assembly = built.Model.AddSelfAssembly("Probe");
+        assembly.CompilationUnits.Add(unit);
+        var holder = Generic("Holder<>", "K");
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), new ExtensionBlockDeclarationNode())
+        {
+            CarrierName = "HolderExtensions",
+        };
+        var key = new TypeParameter("A", 0, block.Scope, null);
+        block.TypeParametersList.Add(key);
+        block.ResolvedReceiverType = built.Interner.GetOrCreateConstructedType(holder, [key]);
+        unit.Extensions.Add(block);
+
+        var application = AppliedSlot(block.Scope);
+        var optional = built.Interner.GetOrCreateUnionType([application, built.Type("Void")]);
+        var method = new Method("Use", built.Type("Void"), [new Parameter("held", optional, new ParameterModifier(false, true, default, ByRefDirection.Ref))], Public)
+        { DeclaringBlock = block };
+        method.TypeParametersList.Add(application.Receiver);
+        application.Receiver.DeclaringMethod = method;
+        block.MethodsList.Add(method);
+        var boxer = HandBuiltModel.Class("Boxer");
+        boxer.BaseAbstractTypes.Add(Assert.IsType<AbstractType>(application.Closing));
+        var alias = new TypeAlias("Held<>", "Probe", boxer.Scope, boxer, null!)
+        {
+            AliasedType = new StructType("Int32", "Standard", null, null, null),
+        };
+        alias.TypeParametersList.Add(new TypeParameter("Item", 0, alias.Scope, alias));
+        boxer.NestedTypes.Add(alias);
+        var blockArgument = built.Type("String");
+        var blockClosing = TypeSubstitution.ForParameters([key], [blockArgument]);
+
+        Method bindBlock(Method source)
+        {
+            var boundMethod = new Method(source.Name, source.ReturnType, source.ParametersList, source.Modifiers)
+            {
+                DeclaringBlock = block,
+                ClosedBlock = block,
+                BlockClosing = blockClosing,
+                SourceDeclaration = source,
+            };
+            boundMethod.TypeParametersList.AddRange(source.TypeParametersList);
+            return boundMethod;
+        }
+
+        var bound = bindBlock(method);
+        if(forwarded)
+        {
+            var forward = new Method("Forward", built.Type("Void"), [], Public) { DeclaringBlock = block };
+            var box = new TypeParameter("U", 0, block.Scope, null) { DeclaringMethod = forward };
+            forward.TypeParametersList.Add(box);
+            block.MethodsList.Add(forward);
+            built.Model.GenericCalls.Record(bindBlock(forward), [boxer]);
+            built.Model.GenericCalls.Record(bound, [box]);
+        }
+        else
+        {
+            built.Model.GenericCalls.Record(bound, [boxer]);
+        }
+
+        var diagnostics = new DiagnosticBag();
+
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var writer = new CSharpWriter();
+        var emitted = false;
+        ExtensionBlockEmitter.Emit(block, writer, diagnostics, ref emitted);
+        var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(bound, [boxer]);
+        var name = TypeNameEmitter.SpecializedCallName(arguments, parameters, out _);
+
+        Assert.Equal("Use__Probe_Boxer", name);
+        Assert.Contains($"{name}<A>(this Probe.Holder<A> self, ref int? held)", writer.ToString());
+        Assert.Equal("<string>", BodyEmitter.EmitTypeArguments(arguments, parameters));
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    private AssociatedType AppliedSlot(Scope scope)
+    {
+        var boxer = new AbstractType("IBoxer", "Probe", new Scope(null), null, null);
+        var slot = new TypeSlot("Held<>", 0, boxer.Scope, boxer);
+        slot.TypeParametersList.Add(new TypeParameter("Item", 0, slot.Scope, slot));
+        boxer.TypeSlotsList.Add(slot);
+        Register(boxer);
+        var receiver = new TypeParameter("T", 0, scope, null);
+        receiver.ConstraintsList.Add(new TypeConstraint(boxer));
+        return new AssociatedType(receiver, slot, boxer, [built.Type("Int32")]);
+    }
 
     [Fact]
     public void AMethodInstanceInASpecializedType_ClosesItsTypesAtEveryInstanceOfThatTypeAlreadyKnown()

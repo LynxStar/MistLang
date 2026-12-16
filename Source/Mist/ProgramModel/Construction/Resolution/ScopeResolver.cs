@@ -23,6 +23,8 @@ internal sealed partial class ScopeResolver
 
     internal Func<MistType, MistType?>? ResolveBase { get; set; }
 
+    internal Action<AbstractType>? AbstractCompleter { get; set; }
+
     public TypeInterner Interner => context.ProgramModel.TypeInterner;
 
     /// <summary>
@@ -295,10 +297,21 @@ internal sealed partial class ScopeResolver
 
         var arity = GetTypeArgumentArity(typeArguments);
 
-        if(arity == 0 && stem.Split('.') is [var parameterName, var slotName]
-            && SlotThrough(parameterName, slotName, scope) is { } slot)
+        (TypeParameter Receiver, string Slot)? missingSlot = null;
+        if(AssociatedReceiver(name, scope) is { } receiver)
         {
-            return slot;
+            var slotName = name.IDENTIFIERs[0].Lexeme;
+            var slot = ResolveAssociatedType(receiver, slotName, arity, typeArguments, scope, node, out var foundName);
+            if(slot is not null)
+            {
+                return slot;
+            }
+
+            if(!foundName && receiver.ConstraintsList.Count > 0
+                && !receiver.ConstraintsList.Exists(constraint => constraint is TypeConstraint { ConstraintType: ErrorType }))
+            {
+                missingSlot = (receiver, slotName);
+            }
         }
 
         if(name.IDENTIFIERs.Length > 0 && TryResolveDottedType(stem, typeArguments, arity, scope, node) is { } nested)
@@ -306,7 +319,7 @@ internal sealed partial class ScopeResolver
             return nested;
         }
 
-        var baseType = ResolveGenericDefinition(stem, typeArguments, scope, node);
+        var baseType = ResolveGenericDefinition(stem, typeArguments, scope, node, missingSlot);
 
         if(baseType is ErrorType)
         {
@@ -343,43 +356,6 @@ internal sealed partial class ScopeResolver
         return EnclosingConstruction(baseType, scope) is { } enclosingType
             ? Construct(baseType, [], scope, enclosingType)
             : baseType;
-    }
-
-    /// <summary>
-    /// <c>T.Output</c>: the associated type slot named on an abstract that constrains the type
-    /// parameter <c>T</c>. Resolved to the slot itself, which is what the abstract's own members are
-    /// typed with, so a value one of them returns and a local declared <c>T.Output</c> agree without a
-    /// substitution. Two parameters constrained by the same abstract therefore share the slot type,
-    /// which is the one distinction this reading cannot draw.
-    /// </summary>
-    private IMistType? SlotThrough(string parameterName, string slotName, Scope scope)
-    {
-        if(TryLookupType(parameterName, scope) is not TypeParameter parameter || parameter is TypeSlot)
-        {
-            return null;
-        }
-
-        foreach(var constraint in parameter.ConstraintsList.OfType<TypeConstraint>())
-        {
-            var definition = constraint.ConstraintType is ConstructedType constructed
-                ? constructed.Definition
-                : constraint.ConstraintType;
-
-            if(definition is not AbstractType abstractType)
-            {
-                continue;
-            }
-
-            foreach(var slot in abstractType.TypeSlotsList)
-            {
-                if(MistType.StripArity(slot.Name) == slotName && slot.TypeParametersList.Count == 0)
-                {
-                    return slot;
-                }
-            }
-        }
-
-        return null;
     }
 
     public IMistType Construct(IMistType definition, IReadOnlyList<IMistType> typeArguments, Scope scope)
@@ -439,7 +415,8 @@ internal sealed partial class ScopeResolver
     /// a type reference, an alias expansion and a `new` all reach a variadic family the same way.
     /// </summary>
     public IMistType ResolveGenericDefinition(
-        string stem, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode locationNode)
+        string stem, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode locationNode,
+        (TypeParameter Receiver, string Slot)? missingSlot = null)
     {
         var arity = GetTypeArgumentArity(typeArguments);
         var writtenStem = stem;
@@ -452,7 +429,7 @@ internal sealed partial class ScopeResolver
             return absorbing;
         }
 
-        return ResolveNamedType(lookupName, scope, locationNode, writtenStem, typeArguments);
+        return ResolveNamedType(lookupName, scope, locationNode, writtenStem, typeArguments, missingSlot);
     }
 
     /// <summary>

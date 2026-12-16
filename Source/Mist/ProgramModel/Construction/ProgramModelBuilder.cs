@@ -107,6 +107,8 @@ public sealed class ProgramModelBuilder
 
         context.Resolver.DomainCompleter = null;
 
+        context.Resolver.AbstractCompleter = abstractTypeBuilder.Prepare;
+
         var clones = sourceTypes.OfType<ConcreteType>().Where(concrete => concrete.CloneSource is not null).ToList();
         NewtypeCloner.BindSources(clones, context);
         TupleNewtypes.Bind(sourceTypes.OfType<TupleNewtype>(), context);
@@ -131,6 +133,8 @@ public sealed class ProgramModelBuilder
                     break;
             }
         }
+
+        context.Resolver.AbstractCompleter = null;
 
         newtypeBuilder.RejectCycles(sourceTypes.OfType<Newtype>());
         CloneDiagnostics.Run(clones, concreteTypeBuilder.Build, diagnostics);

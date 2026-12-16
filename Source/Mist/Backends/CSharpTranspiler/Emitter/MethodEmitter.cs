@@ -213,7 +213,7 @@ internal static class MethodEmitter
         }
 
         var spelled = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
-            .Concat(SlotLift.Synthesized(declared).Select(slot => slot.Name))
+            .Concat(SlotLift.Synthesized(declared).Select(SlotLift.Name))
             .ToList();
         var typeParams = spelled.Count > 0 ? $"<{string.Join(", ", spelled)}>" : "";
         var ownerSlots = absorbing is not null
@@ -330,8 +330,9 @@ internal static class MethodEmitter
     internal static string ForwardingTypeArguments(Method slot, Method? answer = null)
     {
         var declared = Declared(slot);
+        var associated = answer is null ? SlotLift.Synthesized(declared) : SlotLift.Forwarded(declared, Declared(answer));
         var parameters = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
-            .Concat(SlotLift.Synthesized(answer is null ? declared : Declared(answer)).Select(slot => slot.Name)).ToList();
+            .Concat(associated.Select(TypeNameEmitter.Emit)).ToList();
 
         return parameters.Count > 0 ? $"<{string.Join(", ", parameters)}>" : "";
     }

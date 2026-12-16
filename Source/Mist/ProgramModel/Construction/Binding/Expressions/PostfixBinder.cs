@@ -224,15 +224,16 @@ internal static partial class PostfixBinder
         }
 
         var statedFor = group.StatedPerCandidate is null ? null : (Func<IOverload, IReadOnlyList<IMistType>?>)(candidate => group.StatedArgumentsFor((Method)candidate));
+        var sourceReceiver = group.BoundReceiverType ?? group.Receiver?.Type;
         var (bound, writtenRef) = ArgumentBinder.Bind(
-            arguments, group.Candidates, ctx, context, group.ReceiverConstructed, group.Paths, typeArguments, statedFor);
+            arguments, group.Candidates, ctx, context, group.ReceiverConstructed, group.Paths, typeArguments, statedFor, sourceReceiver);
         var interner = context.ProgramModel.TypeInterner;
         var slots = new SlotInference(interner, arguments?.GetAllExpressions() ?? []);
 
         var choice = OverloadResolution.Select(
             group.Candidates, bound, group.ReceiverConstructed, typeArguments, interner,
             writtenRef, group.Paths, new LambdaTrials(ctx, context, group.Candidates.Any(ClrCatch.Is)), new ContextualExpressionTrials(ctx, context),
-            context.Resolver.ConstructTask, statedFor, slots);
+            context.Resolver.ConstructTask, statedFor, slots, sourceReceiver);
 
         group.SettleStated(choice.Selected);
 
@@ -456,7 +457,7 @@ internal static partial class PostfixBinder
             return new MemberAccessExpression(node, receiver, memberName, ErrorType.Instance, isConditional: true, member: found, isFailed: true);
         }
 
-        var substitution = TypeSubstitution.ForMember(constructed, found, interner);
+        var substitution = TypeSubstitution.ForMember(constructed, found, interner, projected);
         context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, substitution, node, ctx.Scope);
         var resolved = substitution.Apply(MemberTypeOf(found), interner);
 
@@ -516,7 +517,7 @@ internal static partial class PostfixBinder
         }
 
         var interner = context.ProgramModel.TypeInterner;
-        var substitution = TypeSubstitution.ForMember(constructed, found, interner);
+        var substitution = TypeSubstitution.ForMember(constructed, found, interner, receiver.Type);
         context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, substitution, node, ctx.Scope);
 
         if(receiver is not TypeReferenceExpression && InstanceSlotRead.Parameter(found) is { } slot)
@@ -582,7 +583,9 @@ internal static partial class PostfixBinder
         };
         var resolved = ClrInboundLifting.Close(
             found,
-            (reached.Count == 0 ? TypeSubstitution.ForMember(reaching, found, interner) : TypeSubstitution.ForPath(reaching, path, interner))
+            (reached.Count == 0
+                ? TypeSubstitution.ForMember(reaching, found, interner, receiver.Type)
+                : TypeSubstitution.ForPath(reaching, path, interner).WithAssociatedTypes(receiver.Type, interner))
                 .Apply(MemberTypeOf(found), interner),
             context.Resolver.LookupWellKnown(WellKnownTypes.Void),
             context.ProgramModel.TypeInterner);

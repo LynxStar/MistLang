@@ -196,6 +196,12 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0653 | Invalid refinement predicate over unknown | The predicate cannot be bound against 'unknown'. A positional tuple pattern, for example, needs a tuple type to test. Refine a base type that gives the pattern the information it needs. | Error | Fixed | refinement: Type | None |
 | MIST0654 | Dependent value in attribute metadata | An attribute is stored once on its declaration and needs the same metadata for every closing. Use a fixed argument, such as a literal or a type closed with literals. | Error | Fixed | parameter: Name | None |
 | MIST0655 | Dependent value used as a type | A dependent parameter such as 'N:int' names a value. Use a type in a declaration, a type pattern or an ordinary generic argument. To test for equality with the dependent value, use '==' or a switch guard. To forward the value, pass it to another dependent slot. | Error | Fixed | parameter: Name | None |
+| MIST0670 | Redundant struct constructor constraint | A struct constraint already expresses the parameterless constructor bound in generated C#. | Warning | Promotable | parameter: Name | None |
+| MIST0671 | Multiple base class constraints | Keep one base class constraint. Interface and trait constraints can accompany it. | Error | Fixed | parameter: Name | None |
+| MIST0672 | Base class with struct constraint | A struct cannot derive from a class. Keep the struct constraint or the base class constraint. | Error | Fixed | parameter: Name | None |
+| MIST0673 | Duplicate generic constraint clause | A declaration can specify a generic constraint list for a given type parameter only once. | Error | Fixed | name: Name | None |
+| MIST0674 | Refinement on a plain type parameter | A plain type parameter has no value domain for a refinement predicate. | Error | Fixed | name: Name | None |
+| MIST0675 | Value type as base constraint | A base class constraint must name a class. Use the struct keyword for a value type requirement. | Error | Fixed | type: Type | None |
 
 ## DEC
 

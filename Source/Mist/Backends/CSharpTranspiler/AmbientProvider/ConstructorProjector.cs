@@ -33,6 +33,8 @@ internal static class ConstructorProjector
             var projected = new Constructor(concreteType.Name, concreteType, parameters, modifiers)
             {
                 DeclaringType = concreteType,
+                SetsRequiredMembers = ctor.GetCustomAttributesData().Any(attribute =>
+                    attribute.AttributeType.FullName == "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute"),
             };
             AttributeProjector.Project(ctor, projected.AttributesList, concreteType.Scope, resolver);
             concreteType.ConstructorsList.Add(projected);

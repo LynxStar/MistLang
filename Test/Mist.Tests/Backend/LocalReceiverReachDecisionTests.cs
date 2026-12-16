@@ -39,17 +39,18 @@ public sealed class LocalReceiverReachDecisionTests
         var peek = Local("Peek", Integer, CloneFragments.Return(FieldOf(owner)));
 
         using var signatures = StructReceivers.Enter(Signatures.Empty);
-        var outer = LocalReceiverReach.Enter(Declaring(peek), owner);
-        var inner = LocalReceiverReach.Enter(peek.Body!, owner);
+        using(var outer = LocalReceiverReach.Enter(Declaring(peek), owner))
+        {
+            var inner = LocalReceiverReach.Enter(peek.Body!, owner);
 
-        Assert.Null(inner);
-        Assert.True(LocalReceiverReach.Contains(peek));
+            Assert.NotNull(outer);
+            Assert.Null(inner);
+            Assert.True(LocalReceiverReach.Contains(peek));
 
-        inner?.Dispose();
+            inner?.Dispose();
 
-        Assert.True(LocalReceiverReach.Contains(peek));
-
-        outer!.Dispose();
+            Assert.True(LocalReceiverReach.Contains(peek));
+        }
 
         Assert.False(LocalReceiverReach.HasReceivers);
         Assert.False(LocalReceiverReach.Contains(peek));
@@ -152,17 +153,19 @@ public sealed class LocalReceiverReachDecisionTests
     }
 
     [Fact]
-    public void AReferenceToACarrierMakesTheReferencingFunctionACarrier()
+    public void OnlyAReferenceToACarrierMakesTheReferencingFunctionACarrier()
     {
         var leaf = Local("Leaf", Integer, CloneFragments.Return(FieldOf(owner)));
-        var reference = new FunctionReferenceExpression(HandBuiltModel.Node(), null, leaf, new FunctionType([], Integer));
-        var hold = Local("Hold", model.Type("Void"),
-            new LocalDeclarationStatement(new LocalVariable("callback", reference.Type), reference));
+        var free = Local("Free", Integer, CloneFragments.Return(HandBuiltModel.Literal(Integer, 6)));
+        var hold = Holding(leaf);
+        var holdFree = Holding(free);
 
         using var signatures = StructReceivers.Enter(Signatures.Empty);
-        using var reach = LocalReceiverReach.Enter(Declaring(hold, leaf), owner);
+        using var reach = LocalReceiverReach.Enter(Declaring(hold, holdFree, leaf, free), owner);
 
         Assert.True(LocalReceiverReach.Contains(hold));
+        Assert.False(LocalReceiverReach.Contains(holdFree));
+        Assert.False(LocalReceiverReach.Contains(free));
     }
 
     [Theory]
@@ -224,6 +227,13 @@ public sealed class LocalReceiverReachDecisionTests
     private static Block Declaring(params Method[] functions)
     {
         return HandBuiltModel.Block([.. functions.Select(function => new LocalFunctionStatement(function, []))]);
+    }
+
+    private Method Holding(Method function)
+    {
+        var reference = new FunctionReferenceExpression(HandBuiltModel.Node(), null, function, new FunctionType([], Integer));
+        return Local("Hold" + function.Name, model.Type("Void"),
+            new LocalDeclarationStatement(new LocalVariable("callback", reference.Type), reference));
     }
 
     private static InvocationExpression Call(Method method)

@@ -68,7 +68,7 @@ internal sealed record ReceiverResult(IMistType Type) : LookupResult;
 internal sealed record StaticReceiverResult : LookupResult;
 
 /// <summary>Several declarations in one scope, or two imports, matched the same name.</summary>
-internal sealed record AmbiguousResult(IReadOnlyList<LookupResult> Candidates) : LookupResult;
+internal sealed record AmbiguousResult(IReadOnlyList<LookupResult> Candidates, int Depth) : LookupResult;
 
 internal sealed record NotFoundResult : LookupResult;
 /// <summary>

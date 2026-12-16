@@ -78,6 +78,14 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
             }
         }
 
+        foreach(var block in context.Extensions)
+        {
+            foreach(var declaration in ExtensionSignatureDecision.ReceiverNameConflicts(block))
+            {
+                context.Report(ProgramAnalysisDiagnostics.ExtensionReceiverShadowed, declaration, [], new NameValue(block.ReceiverParameterName));
+            }
+        }
+
         foreach(var repeat in ExtensionSignatureDecision.Repeats(context.Extensions))
         {
             var related = new RelatedLocation(RelatedRole.PreviousDeclaration, DiagnosticHelper.ResolveLocation(repeat.Earlier).Location);

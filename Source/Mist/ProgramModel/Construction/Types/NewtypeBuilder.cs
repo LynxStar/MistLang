@@ -45,6 +45,16 @@ internal sealed class NewtypeBuilder
         }
     }
 
+    public void RejectCycles(IEnumerable<Newtype> newtypes)
+    {
+        foreach(var cyclic in NewtypeSourceCycles.Find(newtypes))
+        {
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.NewtypeSourceNotSupported,
+                cyclic.DeclarationNode, null, DiagnosticSnapshot.Type(cyclic.SourceType!));
+            cyclic.SourceType = ErrorType.Instance;
+        }
+    }
+
     private static bool IsUnsupported(IMistType? source)
     {
         return source switch
@@ -52,7 +62,7 @@ internal sealed class NewtypeBuilder
             null or ErrorType or Newtype or ITupleType => false,
             TypeAlias { AliasedType: { } aliased } => IsUnsupported(aliased),
             ConcreteType { DeclarationNode: BodyTypeTypeDeclarationNode body } => !NewtypeCloner.Cloneable(body.TypeBody.Modifiers),
-            ConstructedType { Definition: ConcreteType definition } => IsUnsupported(definition),
+            ConstructedType constructed => IsUnsupported(constructed.Definition),
             _ => true,
         };
     }

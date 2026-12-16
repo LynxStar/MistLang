@@ -165,6 +165,11 @@ internal static class MemberResolution
         return new StorageLookup(result, found) { Reported = reported };
     }
 
+    internal static string StorageName(LookupResult found, string written)
+    {
+        return found is FieldResult { DeclaringType: TupleNewtype, Field: { } field } ? field.Name : written;
+    }
+
     internal static bool IsStaticStorage(LookupResult found)
     {
         return found is FieldResult { Field.Modifiers.IsStatic: true } or PropertyResult { Property.Modifiers.IsStatic: true };
@@ -179,6 +184,9 @@ internal static class MemberResolution
             MethodGroupResult group => group.Methods.Select(method => DiagnosticSnapshot.Symbol(method, $"method '{Qualified(method.DeclaringType, method.Name)}'")),
             TypeResult type => [new SymbolValue(DiagnosticSnapshot.Type(type.Type).Identity, $"type '{type.Type.FullyQualifiedName}'")],
             EnumMemberResult member => [Symbol(member.DeclaringType, member.Member.Name, $"variant '{Qualified(member.DeclaringType, member.Member.Name)}'")],
+            VariableResult { Variable: { IsReceiver: true } receiver } =>
+                [new SymbolValue($"<receiver>.{receiver.Name}", $"receiver parameter '{receiver.Name}'")],
+            VariableResult variable => [Symbol(null, variable.Variable.Name, $"variable '{variable.Variable.Name}'")],
             _ => [new SymbolValue(candidate.GetType().Name, candidate.ToString() ?? "")],
         })]);
     }

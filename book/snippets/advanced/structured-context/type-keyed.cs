@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -28,40 +28,40 @@ public class Program
 {
     public static string GetConfig()
     {
-        var config = (global::Snippet.Config)global::MistContext.Peek<global::Snippet.Config>();
+        var config = (Config)MistContext.Peek<Config>();
         return config.Connection;
     }
 
     public static string GetLocale()
     {
-        var locale = (global::Snippet.Locale)global::MistContext.Peek<global::Snippet.Locale>();
+        var locale = (Locale)MistContext.Peek<Locale>();
         return locale.Code;
     }
 
     public static void Main()
     {
         {
-            var config = new global::Snippet.Config("db-connection");
-            global::MistContext.Push<global::Snippet.Config>(config);
+            var config = new Config("db-connection");
+            MistContext.Push<Config>(config);
             try
             {
                 {
-                    var locale = new global::Snippet.Locale("fr-FR");
-                    global::MistContext.Push<global::Snippet.Locale>(locale);
+                    var locale = new Locale("fr-FR");
+                    MistContext.Push<Locale>(locale);
                     try
                     {
-                        global::System.Console.WriteLine(GetConfig());
-                        global::System.Console.WriteLine(GetLocale());
+                        System.Console.WriteLine(GetConfig());
+                        System.Console.WriteLine(GetLocale());
                     }
                     finally
                     {
-                        global::MistContext.Pop<global::Snippet.Locale>();
+                        MistContext.Pop<Locale>();
                     }
                 }
             }
             finally
             {
-                global::MistContext.Pop<global::Snippet.Config>();
+                MistContext.Pop<Config>();
             }
         }
     }

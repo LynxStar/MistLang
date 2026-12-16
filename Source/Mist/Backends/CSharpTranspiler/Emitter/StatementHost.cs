@@ -22,7 +22,8 @@ internal static class StatementHost
         IMistType type,
         IReadOnlyList<Parameter> parameters,
         CSharpWriter writer,
-        DiagnosticBag diagnostics)
+        DiagnosticBag diagnostics,
+        Constructor? constructor = null)
     {
         if(AsyncCallGraph.OwnNodes(value).OfType<Expression>().Any(AsyncPromotion.RequiresSpecialAwait))
         {
@@ -39,8 +40,8 @@ internal static class StatementHost
 
         var read = Read(value, parameters);
 
-        writer.Append($"{name}({string.Join(", ", read.Select(parameter => ArgumentKeywords.For(parameter) + IdentifierSpelling.Of(parameter.Name)))})");
-        return new Hosted(name, value, type, read);
+        writer.Append($"{name}({string.Join(", ", read.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name)))})");
+        return new Hosted(name, value, type, read, constructor);
     }
 
     public static void EmitMethods(IEnumerable<Hosted> hosted, CSharpWriter writer, DiagnosticBag diagnostics, bool instance = false)
@@ -49,7 +50,7 @@ internal static class StatementHost
         {
             writer.WriteBlankLine();
             writer.WriteLine(
-                $"private {(instance ? "" : "static ")}{TypeNameEmitter.Emit(method.Type)} {method.Name}({ParameterEmitter.Emit(method.Parameters, diagnostics)})");
+                $"private {(instance ? "" : "static ")}{TypeNameEmitter.Emit(method.Type)} {method.Name}({ParameterEmitter.Emit(method.Parameters, diagnostics, method: method.Constructor)})");
 
             using(writer.Block())
             {
@@ -68,5 +69,5 @@ internal static class StatementHost
         return [.. parameters.Where(parameter => names.Contains(parameter.Name))];
     }
 
-    internal sealed record Hosted(string Name, Expression Value, IMistType Type, IReadOnlyList<Parameter> Parameters);
+    internal sealed record Hosted(string Name, Expression Value, IMistType Type, IReadOnlyList<Parameter> Parameters, Constructor? Constructor);
 }

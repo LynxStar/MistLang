@@ -259,7 +259,7 @@ internal static class StaticHolderEmitter
         }
 
         var modifiers = MemberModifierEmitter.Emit(
-            new MemberModifiers { Accessibility = StaticHolders.Reach(field.Modifiers.Accessibility) }, emitReadonly: field.Modifiers.IsReadonly || inReadonlyType);
+            new MemberModifiers { Accessibility = StaticHolders.Reach(field.Modifiers.Accessibility) }, emitReadonly: FieldEmitter.IsReadonly(field, inReadonlyType));
 
         writer.WriteLine($"{modifiers}{TypeNameEmitter.Emit(field.Type)} {IdentifierSpelling.Of(field.Name)};");
     }

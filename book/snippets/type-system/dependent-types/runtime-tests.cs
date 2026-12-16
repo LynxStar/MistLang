@@ -26,22 +26,22 @@ public class Program
 {
     public static void Tests(int n, object thing)
     {
-        bool isRing = (thing is Snippet.Ring __e1309 && __e1309.__Capacity >= 11 && __e1309.__Capacity <= 29);
+        bool isRing = (thing is Ring __e1 && __e1.__Capacity >= 11 && __e1.__Capacity <= 29);
         System.Console.WriteLine($"is a Ring<n>: {isRing}");
         {
-            if (n == 15 && (thing is Snippet.Ring found && found.__Capacity == 15))
+            if (n == 15 && (thing is Ring found && found.__Capacity == 15))
             {
                 System.Console.WriteLine(System.FormattableString.Invariant($"found a Ring<15>: {found.__Capacity}"));
             }
         }
-        bool anyRing = thing is Snippet.Ring;
+        bool anyRing = thing is Ring;
         System.Console.WriteLine($"is any Ring: {anyRing}");
     }
 
     public static void Main()
     {
-        Tests(15, new Snippet.Ring(20));
-        Tests(15, new Snippet.Ring(15));
+        Tests(15, new Ring(20));
+        Tests(15, new Ring(15));
         Tests(15, "text");
     }
 

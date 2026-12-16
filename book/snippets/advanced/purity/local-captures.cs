@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace PurityCaptures;
 
@@ -6,8 +6,8 @@ public class Program
 {
     public static int Spread()
     {
-        global::System.Collections.Generic.List<int> readings = new global::System.Collections.Generic.List<int>();
-        global::System.Action<int> record = (int value) => readings.Add(value);
+        System.Collections.Generic.List<int> readings = new System.Collections.Generic.List<int>();
+        System.Action<int> record = (int value) => readings.Add(value);
         int Widest()
         {
             int lo = readings[0];
@@ -33,7 +33,7 @@ public class Program
 
     public static void Main(string[] args)
     {
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Spread()={Spread()}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Spread()={Spread()}"));
     }
 
     public Program()

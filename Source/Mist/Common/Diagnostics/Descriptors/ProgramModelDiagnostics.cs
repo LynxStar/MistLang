@@ -29,7 +29,7 @@ public static partial class ProgramModelDiagnostics
         DiagnosticNumber.Mint("MIST0290"),
         Title: "Multiple file-scoped namespaces",
         Template: "Only one file-scoped namespace is permitted per file.",
-        Description: "A source file declares a second file-scoped namespace, but a file-scoped declaration already covers the whole file and so can appear only once. Remove the extra declaration, or switch to block namespaces if the file must span several.",
+        Description: "A source file declares more than one top-level file-scoped namespace. Remove the extra declaration, or switch to block namespaces if the file must span several.",
         Category: DiagnosticCategory.Syn,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error);
@@ -38,7 +38,7 @@ public static partial class ProgramModelDiagnostics
         DiagnosticNumber.Mint("MIST0291"),
         Title: "Mixed namespace styles",
         Template: "File-scoped and block namespaces cannot be mixed in the same file.",
-        Description: "A file uses both a file-scoped namespace and a block namespace, and the two forms cannot coexist because a file-scoped declaration already claims the whole file. Pick one style for the file.",
+        Description: "A file contains separate top-level namespace declarations in both file-scoped and block styles. A block in the body of the file-scoped namespace is allowed and inherits its namespace prefix.",
         Category: DiagnosticCategory.Syn,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error);

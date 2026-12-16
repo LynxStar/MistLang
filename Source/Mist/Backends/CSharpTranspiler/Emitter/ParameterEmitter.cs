@@ -13,7 +13,7 @@ internal static class ParameterEmitter
     /// </param>
     public static string Emit(
         IReadOnlyList<Parameter> parameters, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null,
-        Method? method = null, bool isIndexer = false)
+        Method? method = null, bool isIndexer = false, bool acceptsNull = false)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
         if(parameters.Count == 0)
@@ -24,7 +24,7 @@ internal static class ParameterEmitter
         var parts = new List<string>(parameters.Count);
         foreach(var parameter in parameters)
         {
-            var type = SpelledType(parameter, NativeSlotNullability.Declares(parameter));
+            var type = SpelledType(parameter, acceptsNull || NativeSlotNullability.Declares(parameter));
             var passing = RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly);
             if(AsyncLentLocations.TakesCell(method, parameter))
             {
@@ -32,7 +32,7 @@ internal static class ParameterEmitter
                 type = AsyncLentLocations.CellType(type);
                 passing = "";
             }
-            else if(!isIndexer && ArgumentKeywords.BorrowsByRef(parameter, method))
+            else if(!isIndexer)
             {
                 if(BorrowMarker.Name(parameter, method) is { } marker)
                 {
@@ -40,7 +40,17 @@ internal static class ParameterEmitter
                     parts.Add($"{BorrowMarker.Type} {marker}");
                 }
 
-                passing = "scoped ref ";
+                if(BorrowedCarrier.PassesLoan(parameter, method))
+                {
+                    type = GenericReadonlyLoan.Applies(parameter, method)
+                        ? GenericReadonlyLoan.Type(parameter.Type)
+                        : BorrowedCarrier.Type(parameter.Type, BorrowedCarrier.IsReadonly(parameter));
+                    passing = GenericReadonlyLoan.CanReturn(parameter, method!) ? "" : "scoped ";
+                }
+                else if(ArgumentKeywords.BorrowsByRef(parameter, method))
+                {
+                    passing = "scoped ref ";
+                }
             }
 
             parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + passing + Collects(parameter)

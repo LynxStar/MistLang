@@ -6,12 +6,15 @@ The Mist CLI (`mist`) is the command-line interface for compiling, running and t
 
 ```
 mist <command> [project-folder] [flags]
+mist <project-folder> [flags]
 mist inspect <TypeName> [project-folder] [flags]
 ```
 
-If no project folder is specified, the current working directory is used. Individual file paths are not accepted — you must provide a directory containing a `mist.toml` project file.
+Commands that take a project folder use the current working directory when you omit the folder. Supply a directory containing a `mist.toml` project file when passing a path.
 
-Running `mist` with no arguments prints the usage help. A project folder with no command builds it: `mist ./my-project` is `mist build ./my-project`.
+Bare `mist` prints usage help to stdout and exits successfully. A project folder without a command implies `build`, so `mist ./my-project` is equivalent to `mist build ./my-project`.
+
+Build options require a command or project folder. For example, `mist --quiet` and `mist --backend js` report a usage error and exit nonzero without starting a build. Use `mist build --quiet` to build the current directory with progress suppressed.
 
 ## Commands
 
@@ -95,7 +98,7 @@ mist build path/to/my-project
 
 | Behavior | Description |
 |----------|-------------|
-| Omitted | Defaults to the current working directory. |
+| Omitted after a command | Defaults to the current working directory. |
 | Directory path | Uses the specified directory as the project root. |
 | File path | Rejected with an error — individual file paths are not accepted. |
 | Non-existent path | Rejected with an error indicating the directory does not exist. |

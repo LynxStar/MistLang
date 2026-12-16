@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 char ch = 'Z';
-global::System.Console.WriteLine($"char={ch}");
+System.Console.WriteLine($"char={ch}");

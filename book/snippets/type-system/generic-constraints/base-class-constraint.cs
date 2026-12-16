@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -19,14 +19,14 @@ internal class Animal
 }
 
 internal class AnimalHandler<T>
-    where T : global::Snippet.Animal
+    where T : Animal
 {
-    [global::System.Diagnostics.CodeAnalysis.AllowNull]
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     public T Animal;
 
     public AnimalHandler(T animal)
     {
-        this.Animal = animal;
+        MistǀReceiver<T>.Rebind(ref this.Animal, animal);
     }
 
     public string GetSpeciesName()

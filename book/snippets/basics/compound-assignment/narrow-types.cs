@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -9,10 +9,10 @@ public class Program
         byte level = 250;
         byte step = 10;
         level += step;
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"level is {level}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"level is {level}"));
         byte top = 255;
         top++;
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"top is {top}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"top is {top}"));
     }
 
     public Program()

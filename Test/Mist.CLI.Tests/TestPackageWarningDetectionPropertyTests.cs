@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using FsCheck;
 using FsCheck.Fluent;
+using Mist.Driver;
 using Mist.Driver.Contracts;
 
 namespace Mist.CLI.Tests;
@@ -26,14 +27,6 @@ public sealed class TestPackageWarningDetectionPropertyTests
             "HttpGet", "HttpPost", "Route", "ApiController",
             "DebuggerDisplay", "Conditional", "Flags", "DllImport",
             "MyCustom", "Facts", "Testing", "Theoretical");
-    }
-
-    private static Gen<string> GenSourceWithAttribute(Gen<string> attributeNameGen)
-    {
-        return from attrName in attributeNameGen
-               from hasArgs in Gen.Elements(true, false)
-               let attrSyntax = hasArgs ? $"[{attrName}(1, 2, 3)]" : $"[{attrName}]"
-               select $"class MyTests\n{{\n    {attrSyntax}\n    public void SomeMethod()\n    {{\n    }}\n}}";
     }
 
     private static Gen<string> GenTestFrameworkPackageName()
@@ -75,7 +68,7 @@ public sealed class TestPackageWarningDetectionPropertyTests
     }
 
     private record Scenario(
-        string SourceContent,
+        string AttributeName,
         ImmutableArray<NuGetPackageReference> Packages,
         bool ExpectTestAttributes,
         bool ExpectTestFrameworkPackage)
@@ -85,21 +78,21 @@ public sealed class TestPackageWarningDetectionPropertyTests
 
     private static Gen<Scenario> GenScenario()
     {
-        var q1 = from source in GenSourceWithAttribute(GenTestAttributeName())
+        var q1 = from attribute in GenTestAttributeName()
                  from packages in GenPackagesWithTestFramework()
-                 select new Scenario(source, packages, true, true);
+                 select new Scenario(attribute, packages, true, true);
 
-        var q2 = from source in GenSourceWithAttribute(GenTestAttributeName())
+        var q2 = from attribute in GenTestAttributeName()
                  from packages in GenPackagesWithoutTestFramework()
-                 select new Scenario(source, packages, true, false);
+                 select new Scenario(attribute, packages, true, false);
 
-        var q3 = from source in GenSourceWithAttribute(GenNonTestAttributeName())
+        var q3 = from attribute in GenNonTestAttributeName()
                  from packages in GenPackagesWithTestFramework()
-                 select new Scenario(source, packages, false, true);
+                 select new Scenario(attribute, packages, false, true);
 
-        var q4 = from source in GenSourceWithAttribute(GenNonTestAttributeName())
+        var q4 = from attribute in GenNonTestAttributeName()
                  from packages in GenPackagesWithoutTestFramework()
-                 select new Scenario(source, packages, false, false);
+                 select new Scenario(attribute, packages, false, false);
 
         return Gen.Frequency(
             (3, q1),
@@ -116,7 +109,8 @@ public sealed class TestPackageWarningDetectionPropertyTests
         for(var i = 0; i < samples.Count; i++)
         {
             var scenario = samples[i];
-            var actualWarning = TestFrameworkDetection.ShouldWarn([scenario.SourceContent], scenario.Packages);
+            var method = TestFrameworkDetectionTests.Method(scenario.AttributeName);
+            var actualWarning = TestFrameworkDetection.ShouldWarn([TestFrameworkDetectionTests.Unit(method)], scenario.Packages);
 
             if(actualWarning != scenario.ExpectWarning)
             {
@@ -126,7 +120,7 @@ public sealed class TestPackageWarningDetectionPropertyTests
 
                 throw new Exception(
                     $"Property failed on sample {i}/{samples.Count}.\n" +
-                    $"  Source snippet: {scenario.SourceContent.ReplaceLineEndings(" | ")}\n" +
+                    $"  Attribute name: {scenario.AttributeName}\n" +
                     $"  Packages: [{packageNames}]\n" +
                     $"  Expected test attributes: {scenario.ExpectTestAttributes}\n" +
                     $"  Expected test framework pkg: {scenario.ExpectTestFrameworkPackage}\n" +
@@ -137,45 +131,43 @@ public sealed class TestPackageWarningDetectionPropertyTests
     }
 
     [Fact]
-    public void TestAttributeNames_AlwaysMatchRegex()
+    public void TestAttributeNames_AlwaysDetected()
     {
         var samples = GenTestAttributeName().Sample(100).ToList();
 
         for(var i = 0; i < samples.Count; i++)
         {
             var attrName = samples[i];
-            var source = $"[{attrName}]";
-            var matches = TestFrameworkDetection.HasTestAttributes(source);
+            var method = TestFrameworkDetectionTests.Method(attrName);
+            var detected = TestFrameworkDetection.HasTestAttributes(method);
 
-            if(!matches)
+            if(!detected)
             {
                 throw new Exception(
                     $"Property failed on sample {i}/{samples.Count}.\n" +
                     $"  Attribute name: \"{attrName}\"\n" +
-                    $"  Source: \"{source}\"\n" +
-                    $"  Expected regex match but got no match.");
+                    $"  Expected a test attribute.");
             }
         }
     }
 
     [Fact]
-    public void NonTestAttributeNames_NeverMatchRegex()
+    public void NonTestAttributeNames_NeverDetected()
     {
         var samples = GenNonTestAttributeName().Sample(100).ToList();
 
         for(var i = 0; i < samples.Count; i++)
         {
             var attrName = samples[i];
-            var source = $"[{attrName}]";
-            var matches = TestFrameworkDetection.HasTestAttributes(source);
+            var method = TestFrameworkDetectionTests.Method(attrName);
+            var detected = TestFrameworkDetection.HasTestAttributes(method);
 
-            if(matches)
+            if(detected)
             {
                 throw new Exception(
                     $"Property failed on sample {i}/{samples.Count}.\n" +
                     $"  Attribute name: \"{attrName}\"\n" +
-                    $"  Source: \"{source}\"\n" +
-                    $"  Expected no regex match but got a match.");
+                    $"  Unexpected test attribute.");
             }
         }
     }

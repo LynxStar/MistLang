@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -6,12 +6,12 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.UserId first = ((global::Snippet.UserId)(41));
-        global::Snippet.UserId next = first + ((global::Snippet.UserId)(1));
+        UserId first = ((UserId)(41));
+        UserId next = first + ((UserId)(1));
         int raw = next;
         object boxed = next;
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"next={next} value={next.Value} even={next.IsEven()} raw={raw}"));
-        global::System.Console.WriteLine($"is UserId={(boxed is global::Snippet.UserId)} is int={boxed is int}");
+        System.Console.WriteLine(System.FormattableString.Invariant($"next={next} value={next.Value} even={next.IsEven()} raw={raw}"));
+        System.Console.WriteLine($"is UserId={boxed is UserId} is int={boxed is int}");
     }
 
     public Program()

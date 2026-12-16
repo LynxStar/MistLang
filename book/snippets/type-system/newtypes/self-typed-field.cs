@@ -1,13 +1,13 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
-public class Node : global::Standard.IClonable<global::Snippet.Node>
+public class Node : IClonable<Node>
 {
     public int Item;
-    public global::Snippet.Node? Next;
+    public Node? Next;
 
-    public Node(int item, global::Snippet.Node? next)
+    public Node(int item, Node? next)
     {
         this.Item = default(int);
         this.Next = null;
@@ -15,18 +15,18 @@ public class Node : global::Standard.IClonable<global::Snippet.Node>
         this.Next = next;
     }
 
-    public global::Snippet.Node Clone()
+    public Node Clone()
     {
-        return new global::Snippet.Node(this.Item, this.Next?.Clone());
+        return new Node(this.Item, this.Next?.Clone());
     }
 }
 
-public class Chain : global::Standard.IClonable<global::Snippet.Chain>
+public class Chain : IClonable<Chain>
 {
     public int Item;
-    public global::Snippet.Chain? Next;
+    public Chain? Next;
 
-    public Chain(int item, global::Snippet.Chain? next)
+    public Chain(int item, Chain? next)
     {
         this.Item = default(int);
         this.Next = null;
@@ -34,27 +34,27 @@ public class Chain : global::Standard.IClonable<global::Snippet.Chain>
         this.Next = next;
     }
 
-    public global::Snippet.Chain Clone()
+    public Chain Clone()
     {
-        return new global::Snippet.Chain(this.Item, this.Next?.Clone());
+        return new Chain(this.Item, this.Next?.Clone());
     }
 
-    public static explicit operator global::Snippet.Chain(global::Snippet.Node @this)
+    public static explicit operator Chain(Node @this)
     {
-        return new global::Snippet.Chain(@this.Item, (@this.Next is { } __converted277 ? (global::Snippet.Chain)(__converted277) : null));
+        return new Chain(@this.Item, (@this.Next is { } __converted277 ? (Chain)(__converted277) : null));
     }
 }
 
 public class Program
 {
-    public static string Spell(global::Snippet.Chain? head)
+    public static string Spell(Chain? head)
     {
         string text = "";
-        global::Snippet.Chain? cursor = head;
+        Chain? cursor = head;
         {
-            while (cursor is global::Snippet.Chain here)
+            while (cursor is Chain here)
             {
-                text = global::System.FormattableString.Invariant($"{text} {here.Item}");
+                text = System.FormattableString.Invariant($"{text} {here.Item}");
                 cursor = here.Next;
             }
         }
@@ -63,16 +63,16 @@ public class Program
 
     public static void Main(string[] args)
     {
-        global::Snippet.Node? end = null;
-        global::Snippet.Node nodes = new global::Snippet.Node(1, new global::Snippet.Node(2, end));
-        global::Snippet.Chain chain = ((global::Snippet.Chain)(nodes));
+        Node? end = null;
+        Node nodes = new Node(1, new Node(2, end));
+        Chain chain = ((Chain)(nodes));
         {
-            if (nodes.Next is global::Snippet.Node second)
+            if (nodes.Next is Node second)
             {
                 second.Item = 99;
             }
         }
-        global::System.Console.WriteLine($"chain{Spell(chain)}");
+        System.Console.WriteLine($"chain{Spell(chain)}");
     }
 
     public Program()

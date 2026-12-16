@@ -113,11 +113,8 @@ public sealed class CompilationUnitConstructionTests
                     Name = Name("Outer"),
                     Body =
                     [
+                        new MisplacedFileScopeNamespaceBodyItemNode { Header = new FileScopedNamespaceHeaderNode { Name = Name("Inner") } },
                         TypeIn("Kept"),
-                        new NamespaceNamespaceItemNamespaceBodyItemNode
-                        {
-                            NamespaceDeclaration = new FileScopedNamespaceNamespaceDeclarationNode { Name = Name("Inner"), Body = [] },
-                        },
                     ],
                 }),
             ],

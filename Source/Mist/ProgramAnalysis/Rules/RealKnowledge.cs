@@ -15,7 +15,7 @@ internal static class RealKnowledge
             return null;
         }
 
-        var declared = Trusts(value) ? RealRequirement.Literal(value.Type) : RealSet.Everything(kind);
+        var declared = Requirement.TrustsResultType(value) ? RealRequirement.Literal(value.Type) : RealSet.Everything(kind);
         var known = RealRequirement.OfValue(value, local => Held(state, local));
         return known is null ? declared : declared is null ? known : known.And(declared);
     }
@@ -63,16 +63,5 @@ internal static class RealKnowledge
         var declared = RealRequirement.Literal(local.Type);
         var known = state.TryGetValue(local, out var held) ? held.Real : null;
         return known is null ? declared : declared is null ? known : known.And(declared);
-    }
-
-    private static bool Trusts(Expression value)
-    {
-        return value switch
-        {
-            UnaryExpression { Operator.Modifiers.IsIntrinsic: false } => true,
-            UnaryExpression or BinaryExpression => false,
-            CloneExpression clone => Trusts(clone.Source),
-            _ => true,
-        };
     }
 }

@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Driver;
 using Tomlyn;
+using Tomlyn.Model;
 
 namespace Mist.Tests.Driver;
 
@@ -48,25 +49,27 @@ public sealed class DiagnosticsPolicyTableTests
     }
 
     [Theory]
-    [InlineData("diagnostics = 3", "DiagnosticsTableExpected")]
-    [InlineData("[diagnostics]\nwarnings_as_erors = true", "DiagnosticsKeyUnknown")]
-    [InlineData("[diagnostics]\nwarnings_as_errors = \"yes\"", "DiagnosticsValueInvalid")]
-    [InlineData("[diagnostics]\ndisable = \"MIST0148\"", "DiagnosticsValueInvalid")]
-    [InlineData("[diagnostics]\ndisable = [7]", "DiagnosticsValueInvalid")]
-    [InlineData("[diagnostics]\ndisable = [\"MIST9999\"]", "DiagnosticsNumberUnknown")]
-    [InlineData("[diagnostics]\nwarnings_as_errors = [\"MIST9997\"]", "DiagnosticsNumberUnknown")]
-    public void AnInvalidEntryProducesOneConfigurationOccurrenceAndFailsTheManifest(string toml, string field)
+    [InlineData(null, 3L, "MIST0103")]
+    [InlineData("warnings_as_erors", true, "MIST0104")]
+    [InlineData("warnings_as_errors", "yes", "MIST0105")]
+    [InlineData("disable", "MIST0148", "MIST0105")]
+    [InlineData("disable", new object[] { 7L }, "MIST0105")]
+    [InlineData("disable", new object[] { "MIST9999" }, "MIST0106")]
+    [InlineData("warnings_as_errors", new object[] { "MIST9997" }, "MIST0106")]
+    public void AnInvalidEntryProducesOneProjectConfigurationError(string? key, object value, string number)
     {
+        var entry = value is object[] items ? (TomlArray)([.. items]) : value;
+        var model = new TomlTable { ["diagnostics"] = key is null ? entry : new TomlTable { [key] = entry } };
         var bag = new DiagnosticBag();
 
-        var policy = ProjectFileParser.ReadDiagnosticsPolicy(Toml.ToModel(toml), Manifest, bag);
+        var policy = ProjectFileParser.ReadDiagnosticsPolicy(model, Manifest, bag);
 
         Assert.Null(policy);
         var occurrence = Assert.Single(bag.Admitted);
-        Assert.Equal(field, DiagnosticRegistry.Index.Entries.Single(entry => entry.Descriptor == occurrence.Descriptor).FieldName);
+        Assert.Equal(number, occurrence.Number.Value);
         Assert.Equal(DiagnosticCategory.Cfg, occurrence.Descriptor.Category);
         Assert.Equal(DiagnosticSeverity.Error, occurrence.Severity);
-        Assert.Equal(new FileOnly(Manifest), occurrence.Location);
+        Assert.Equal(new ProjectLocation(Manifest, null), occurrence.Location);
     }
 
     [Fact]

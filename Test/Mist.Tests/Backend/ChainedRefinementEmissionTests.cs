@@ -1,4 +1,3 @@
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -36,7 +35,7 @@ public sealed class ChainedRefinementEmissionTests
     private static TypeTestPattern Tested(RefinedType type, LocalVariable? binding = null)
     {
         return new TypeTestPattern(HandBuiltModel.Node(), type, binding,
-            refinement: PatternBinder.ComposeRefinement(type, HandBuiltModel.Node(), refined => refined.Predicate));
+            refinement: RefinementPattern.Compose(type, HandBuiltModel.Node(), refined => refined.Predicate));
     }
 
     private static string Emit(Expression expression)

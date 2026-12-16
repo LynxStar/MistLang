@@ -36,7 +36,7 @@ internal abstract class MemberTypeBuilder
     {
         Context = context;
         ScopeResolver = scopeResolver;
-        BaseTypeResolver = new BaseTypeResolver(context, scopeResolver);
+        BaseTypeResolver = context.Bases;
         ConstraintResolver = new ConstraintResolver(context, scopeResolver);
         var accessorBuilder = new AccessorBuilder(context);
         ParameterBuilder = new ParameterBuilder(scopeResolver, context.Attributes, context.Diagnostics);

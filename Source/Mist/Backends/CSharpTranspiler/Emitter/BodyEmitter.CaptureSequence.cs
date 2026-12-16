@@ -145,21 +145,22 @@ internal static partial class BodyEmitter
 
     private static List<Ahead> InitializerCaptures(Expression owner, List<SlotCapture> unconsumed)
     {
-        var arguments = owner switch
+        var (arguments, hidden) = owner switch
         {
-            InvocationExpression invocation => invocation.Arguments,
-            NewExpression creation => creation.Arguments,
-            _ => null,
+            InvocationExpression invocation => (invocation.Arguments, CallArgumentCaptures(invocation)),
+            NewExpression creation => (creation.Arguments, ProductCaptures(creation.Type)),
+            _ => (null, []),
         };
         if(arguments is null)
         {
             return unconsumed.Where(Evaluates).Select(capture => new Ahead(null, capture)).ToList();
         }
 
-        return [.. SlotCapture.Of(owner)
-            .Where(capture => evaluated?.ContainsKey(capture) != true)
-            .Where(capture => unconsumed.Contains(capture) ? Evaluates(capture) : !ReadsArgument(capture, arguments))
-            .Select(capture => new Ahead(null, capture, SaveValue: !unconsumed.Contains(capture)))];
+        // The regular emitter runs unconsumed captures before evaluating the call's hidden arguments.
+        var prelude = unconsumed.Where(capture => evaluated?.ContainsKey(capture) != true && Evaluates(capture));
+        var saved = hidden.Select(value => value.Capture).Intersect(SlotCapture.Of(owner)).Except(unconsumed)
+            .Where(capture => evaluated?.ContainsKey(capture) != true && !ReadsArgument(capture, arguments));
+        return [.. prelude.Select(capture => new Ahead(null, capture)), .. saved.Select(capture => new Ahead(null, capture, SaveValue: true))];
     }
 
     private static bool ReadsArgument(SlotCapture capture, IReadOnlyList<Expression> arguments)

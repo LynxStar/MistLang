@@ -48,6 +48,50 @@ public sealed partial class LocalLifetimeEmissionTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void InitializerCapturesFollowTheCallEvaluationOrder(bool otherFirst, bool witnessed)
+    {
+        var node = HandBuiltModel.Node();
+        var routedPosition = otherFirst ? 1 : 0;
+        var otherPosition = otherFirst ? 0 : 1;
+        var routed = Capture("Size", routedPosition);
+        var other = Capture("Other", otherPosition);
+        var method = new Method("Relay", f.Int32, [new Parameter("value", f.Int32)], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Sink,
+        };
+        var slot = new TypeParameter("N", routedPosition, new Scope(null), null)
+        {
+            DeclaringMethod = method,
+            IsDependent = true,
+            Domain = f.Int32,
+        };
+        var type = new TypeParameter("T", otherPosition, new Scope(null), null) { DeclaringMethod = method };
+        method.TypeParametersList.AddRange(otherFirst ? [type, slot] : [slot, type]);
+        var ring = CapturedType(other);
+        var ringSlot = ((MemberType)ring.Definition).TypeParametersList[0];
+        using var routes = SlotRoutes.Enter([slot, ringSlot]);
+        using var witnesses = ClosingWitnesses.Enter(witnessed ? [type] : []);
+        var callee = new MethodReferenceExpression(node, method, otherFirst ? [ring, routed.Value] : [routed.Value, ring]);
+        var call = new InvocationExpression(node, callee, [AwaitThenBump()], f.Int32, method, [f.Int32])
+        {
+            Captures = otherFirst ? [other, routed] : [routed, other],
+        };
+
+        var emitted = EmitCapturedInitializer(HandBuiltModel.Block(Declare(f.Local("result", f.Int32), call)));
+
+        AssertCaptureAndReleaseOrder(emitted, preceding: false);
+        var sizeRead = emitted.IndexOf("source.Size", StringComparison.Ordinal);
+        var otherRead = emitted.IndexOf("source.Other", StringComparison.Ordinal);
+        var awaitSite = emitted.IndexOf("await pending", StringComparison.Ordinal);
+        Assert.True(otherRead >= 0 && (witnessed ? sizeRead < otherRead && otherRead < awaitSite : otherRead < sizeRead), emitted);
+        Assert.Equal(otherRead, emitted.LastIndexOf("source.Other", StringComparison.Ordinal));
+        Assert.Matches(@"var (?<saved>__e\d+) = source\.Size;[\s\S]*Relay<Probe.Ring>\(\k<saved>,", emitted);
+    }
+
     [Fact]
     public void ADeclarationCaptureRunsBeforeTheInitializerOperands()
     {
@@ -69,11 +113,11 @@ public sealed partial class LocalLifetimeEmissionTests
         return Emitted(body);
     }
 
-    private SlotCapture Capture()
+    private SlotCapture Capture(string member = "Size", int ordinal = 0)
     {
         var source = Ref(f.Local("source", HandBuiltModel.Class("CaptureSource")));
-        var read = new MemberAccessExpression(HandBuiltModel.Node(), source, "Size", f.Int32);
-        return new SlotCapture("source.Size", f.Int32, f.Int32, read, 0);
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), source, member, f.Int32);
+        return new SlotCapture($"source.{member}", f.Int32, f.Int32, read, ordinal);
     }
 
     private ConstructedType CapturedType(SlotCapture capture)

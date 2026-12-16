@@ -28,7 +28,7 @@ internal sealed class AsyncLentLocations
 
     public bool HeldOverAwait(LocalVariable local)
     {
-        heldOverAwait ??= scope is null ? [] : [.. UnitHoisting.LocationsBeforeAwait(scope)
+        heldOverAwait ??= scope is null ? [] : [.. UnitHoisting.LocationsBeforeAwait(scope, includeResumableSelections: false)
             .SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalReferenceExpression>().Select(reference => reference.Local)];
         return heldOverAwait.Contains(local);
     }

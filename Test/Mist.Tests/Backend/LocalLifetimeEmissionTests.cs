@@ -10,6 +10,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
@@ -27,10 +28,7 @@ public sealed class LocalLifetimeEmissionTests
     [InlineData(false, true)]
     public void AnInitializerKeepsItsStackOnlyReceiverInTheSynchronousRegion(bool loop, bool awaitFirst)
     {
-        var make = new Method("MakeLease", f.Lease, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        var bump = new Method("Bump", f.Int32, [], default) { DeclaringType = f.Lease };
-        var receiver = new MemberAccessExpression(HandBuiltModel.Node(), f.Call(make), bump.Name, f.Int32);
-        var call = new InvocationExpression(HandBuiltModel.Node(), receiver, [], f.Int32, bump, []);
+        var call = BumpTemporary();
         var awaitPending = Drop(f.Local("pending", f.Task));
         var value = awaitFirst
             ? new BinaryExpression(HandBuiltModel.Node(), awaitPending, BinaryOperatorKind.Add, call, f.Int32)
@@ -63,6 +61,117 @@ public sealed class LocalLifetimeEmissionTests
         }
 
         Assert.Equal(drop, emitted.LastIndexOf(".Drop();", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASelectedReceiverIsReleasedAfterTheRemainingInitializer(bool awaitInSameArm)
+    {
+        var node = HandBuiltModel.Node();
+        var pending = Drop(f.Local("pending", f.Task));
+        var call = BumpTemporary();
+        var first = awaitInSameArm ? new BinaryExpression(node, pending, BinaryOperatorKind.Add, call, f.Int32) : (Expression)call;
+        var second = awaitInSameArm ? HandBuiltModel.Literal(f.Int32, 0) : (Expression)pending;
+        var choice = new SwitchExpression(node, f.Condition(),
+        [
+            new SwitchArm(node, new ComparisonPattern(node, f.Boolean, ComparisonKind.Equal, HandBuiltModel.Literal(f.Boolean, true)), null, first),
+            new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, second),
+        ], f.Int32);
+        var value = new BinaryExpression(node, choice, BinaryOperatorKind.Add, f.Call(f.Risky), f.Int32);
+        using var plan = LifetimeLowering.Enter(LifetimePlan.Empty);
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(f.Local("result", f.Int32), value)));
+
+        var storage = emitted.IndexOf("Lease __e", StringComparison.Ordinal);
+        var bump = emitted.IndexOf(".Bump()", StringComparison.Ordinal);
+        var tail = emitted.IndexOf("Risky()", StringComparison.Ordinal);
+        var drop = emitted.IndexOf(".Drop();", StringComparison.Ordinal);
+        var otherwise = emitted.IndexOf("case var _:", StringComparison.Ordinal);
+        var awaitSite = emitted.IndexOf("await pending", StringComparison.Ordinal);
+        Assert.True(storage >= 0 && storage < bump && bump < tail && tail < drop && drop < otherwise, emitted);
+        Assert.True(awaitInSameArm ? awaitSite >= 0 && awaitSite < storage : otherwise < awaitSite, emitted);
+        Assert.Equal(drop, emitted.LastIndexOf(".Drop();", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AShortCircuitReceiverIsAcquiredOnlyAfterTheAwaitedTestPasses()
+    {
+        var node = HandBuiltModel.Node();
+        var left = new BinaryExpression(node, Drop(f.Local("pending", f.Task)), BinaryOperatorKind.Equal,
+            HandBuiltModel.Literal(f.Int32, 400), f.Boolean);
+        var right = new BinaryExpression(node, BumpTemporary(), BinaryOperatorKind.Equal,
+            HandBuiltModel.Literal(f.Int32, 310), f.Boolean);
+        var value = new BinaryExpression(node, left, BinaryOperatorKind.LogicalAnd, right, f.Boolean);
+        using var plan = LifetimeLowering.Enter(LifetimePlan.Empty);
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(f.Local("result", f.Boolean), value)));
+
+        var test = emitted.IndexOf("if (await pending == 400)", StringComparison.Ordinal);
+        var storage = emitted.IndexOf("Lease __e", StringComparison.Ordinal);
+        var bump = emitted.IndexOf(".Bump()", StringComparison.Ordinal);
+        var drop = emitted.IndexOf(".Drop();", StringComparison.Ordinal);
+        var skipped = emitted.IndexOf("\nelse\n", StringComparison.Ordinal);
+        Assert.True(test >= 0 && test < storage && storage < bump && bump < drop && drop < skipped, emitted);
+        Assert.Equal(drop, emitted.LastIndexOf(".Drop();", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AFailedGuardKeepsTheReceiverThroughTheNextMatchingArm()
+    {
+        var node = HandBuiltModel.Node();
+        var guard = new BinaryExpression(node, BumpTemporary(), BinaryOperatorKind.Equal,
+            HandBuiltModel.Literal(f.Int32, 310), f.Boolean);
+        var yes = new ComparisonPattern(node, f.Boolean, ComparisonKind.Equal, HandBuiltModel.Literal(f.Boolean, true));
+        var no = new ComparisonPattern(node, f.Boolean, ComparisonKind.Equal, HandBuiltModel.Literal(f.Boolean, false));
+        var choice = new SwitchExpression(node, f.Condition(),
+        [
+            new SwitchArm(node, yes, guard, HandBuiltModel.Literal(f.Int32, 1)),
+            new SwitchArm(node, no, null, Drop(f.Local("pending", f.Task))),
+            new SwitchArm(node, yes, null, f.Call(f.Risky)),
+        ], f.Int32);
+        using var plan = LifetimeLowering.Enter(LifetimePlan.Empty);
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(f.Local("result", f.Int32), choice)));
+
+        var storage = emitted.IndexOf("Lease __e", StringComparison.Ordinal);
+        var fallback = emitted.IndexOf("Risky()", StringComparison.Ordinal);
+        var drop = emitted.IndexOf(".Drop();", StringComparison.Ordinal);
+        var awaitSite = emitted.IndexOf("await pending", StringComparison.Ordinal);
+        Assert.True(storage >= 0 && storage < fallback && fallback < drop && drop < awaitSite, emitted);
+        Assert.Equal(drop, emitted.LastIndexOf(".Drop();", StringComparison.Ordinal));
+        Assert.Equal(awaitSite, emitted.LastIndexOf("await pending", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ObjectInitializationKeepsConstructorAndSetterEffectsInOrderAroundAReceiver()
+    {
+        var node = HandBuiltModel.Node();
+        var creation = new NewExpression(node, f.Box, [], null,
+        [
+            new ObjectInitializerAssignment(node, "First", Drop(f.Local("pending", f.Task)), f.Int32),
+            new ObjectInitializerAssignment(node, "Second", BumpTemporary(), f.Int32),
+        ], []);
+        using var plan = LifetimeLowering.Enter(LifetimePlan.Empty);
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(f.Local("result", f.Box), creation)));
+
+        var construction = emitted.IndexOf("new Box()", StringComparison.Ordinal);
+        var awaitSite = emitted.IndexOf("await pending", StringComparison.Ordinal);
+        var first = emitted.IndexOf(".First =", StringComparison.Ordinal);
+        var storage = emitted.IndexOf("Lease __e", StringComparison.Ordinal);
+        var second = emitted.IndexOf(".Second =", StringComparison.Ordinal);
+        var drop = emitted.IndexOf(".Drop();", StringComparison.Ordinal);
+        Assert.True(construction >= 0 && construction < awaitSite && awaitSite < first && first < storage && storage < second && second < drop, emitted);
+        Assert.Equal(drop, emitted.LastIndexOf(".Drop();", StringComparison.Ordinal));
+    }
+
+    private InvocationExpression BumpTemporary()
+    {
+        var make = new Method("MakeLease", f.Lease, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var bump = new Method("Bump", f.Int32, [], default) { DeclaringType = f.Lease };
+        var receiver = new MemberAccessExpression(HandBuiltModel.Node(), f.Call(make), bump.Name, f.Int32);
+        return new InvocationExpression(HandBuiltModel.Node(), receiver, [], f.Int32, bump, []);
     }
 
     [Fact]

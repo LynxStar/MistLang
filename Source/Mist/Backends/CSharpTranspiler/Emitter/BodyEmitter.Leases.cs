@@ -167,7 +167,7 @@ internal static partial class BodyEmitter
             {
                 using var preparing = receivers.Count > 0 ? PrepareLocalInitializer(declaration, writer, diagnostics) : null;
                 EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration), () => emitInitializer(initializer, name), writer);
-            }, writer, diagnostics);
+            }, writer, diagnostics, location, readOnly);
         }
         else
         {
@@ -226,7 +226,7 @@ internal static partial class BodyEmitter
     }
 
     private static void EmitWithInitializerReceivers(LocalDeclarationStatement declaration, IReadOnlyList<Expression> receivers,
-        Action initialize, CSharpWriter writer, DiagnosticBag diagnostics)
+        Action initialize, CSharpWriter writer, DiagnosticBag diagnostics, bool location = false, bool readOnly = false)
     {
         if(receivers.Count == 0)
         {
@@ -235,10 +235,18 @@ internal static partial class BodyEmitter
         }
 
         var value = declaration.Initializer!;
-        using var prefix = !blockingAwaits && receivers.Any(receiver => RefStructs.Is(receiver.Type))
-            && ContainsAwait(value) && declaration.Captures.Count == 0 && !EvaluatesCaptures(value)
-            ? EmitHoisted(UnitHoisting.BeforeInitializerReceivers(value, receivers), writer, diagnostics)
-            : null;
+        if(!blockingAwaits && receivers.Any(receiver => RefStructs.Is(receiver.Type))
+            && ContainsAwait(value) && declaration.Captures.Count == 0 && !EvaluatesCaptures(value))
+        {
+            new InitializerPaths(receivers, writer, diagnostics).Emit(value, location, readOnly, initialize);
+            return;
+        }
+
+        EmitInitializerCleanup(receivers, initialize, writer);
+    }
+
+    private static void EmitInitializerCleanup(IReadOnlyList<Expression> receivers, Action initialize, CSharpWriter writer)
+    {
         using(writer.Block())
         {
             List<(string?, string)> held = [.. receivers.Select(value => LifetimeLowering.Hold(value, writer))

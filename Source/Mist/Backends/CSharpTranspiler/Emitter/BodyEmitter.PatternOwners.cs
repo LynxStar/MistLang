@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -183,6 +184,11 @@ internal static partial class BodyEmitter
             {
                 EmitGuarded(flag, release, writer);
             }
+        }
+
+        public void Complete()
+        {
+            CompleteArmReleases(held, writer);
         }
 
         public void Dispose()
@@ -368,7 +374,9 @@ internal static partial class BodyEmitter
         return LifetimeLowering.Active.HoldsScrutinee(choice) || choice.Arms.Any(arm => LifetimeLowering.Active.Bound(arm).Count > 0);
     }
 
-    internal static void EmitSequentialArms(SwitchExpression choice, Action<SwitchArm> result, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitSequentialArms(
+        SwitchExpression choice, Action<SwitchArm, Action?> result, CSharpWriter writer, DiagnosticBag diagnostics,
+        Func<Expression, bool>? splitGuard, Action<Expression, Action, Action>? emitGuard)
     {
         var plan = LifetimeLowering.Active;
         var held = new List<(string? Flag, string Release)>();
@@ -390,19 +398,41 @@ internal static partial class BodyEmitter
                 writer.WriteLine($"var {available} = true;");
             }
 
-            foreach(var arm in arms)
-            {
-                EmitSequentialArm(arm, choice, storage, scrutinee, available, done, result, writer, diagnostics);
-            }
+            var values = splitGuard is not null && storage is null && available is null ? MatchedValues.Scalar(choice.Scrutinee.Type) : null;
+            emitFrom(0, null);
 
-            writer.WriteLine($"throw new {TypeNames.Of("System.Runtime.CompilerServices.SwitchExpressionException")}();");
+            void emitFrom(int first, object? possible)
+            {
+                for(var index = first; index < arms.Count; index++)
+                {
+                    var arm = arms[index];
+                    var next = index + 1;
+                    var admitted = values?.Read(arm.Pattern);
+                    var matched = possible is not null && admitted is not null ? values!.And(possible, admitted) : admitted ?? possible;
+                    if(matched is not null && values!.IsEmpty(matched))
+                    {
+                        continue;
+                    }
+
+                    var branching = arm.Guard is { } guard && splitGuard?.Invoke(guard) == true ? emitGuard : null;
+                    EmitSequentialArm(arm, choice, storage, scrutinee, available, done, result,
+                        () => CompleteArmReleases(held, writer), branching, () => emitFrom(next, matched ?? possible), writer, diagnostics);
+                    if(possible is not null && arm.Guard is null && admitted is not null && values!.Not(admitted) is { } missed)
+                    {
+                        possible = values.And(possible, missed) ?? possible;
+                    }
+                }
+
+                writer.WriteLine($"throw new {TypeNames.Of("System.Runtime.CompilerServices.SwitchExpressionException")}();");
+            }
         }, writer);
         writer.WriteLine($"{done}:;");
     }
 
     private static void EmitSequentialArm(
         SwitchArm arm, SwitchExpression choice, PatternStorage? storage, string scrutinee, string? available, string done,
-        Action<SwitchArm> result, CSharpWriter writer, DiagnosticBag diagnostics)
+        Action<SwitchArm, Action?> result, Action completeSwitch, Action<Expression, Action, Action>? emitGuard, Action remaining,
+        CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var handoff = LifetimeLowering.Active.Taken(arm);
         var source = handoff is null ? null : LifetimeLowering.FlagOf(handoff.Holder);
@@ -440,24 +470,61 @@ internal static partial class BodyEmitter
                 }
 
                 EmitWrapped(held, 0, () =>
-                    EmitWithPatternOwners(LifetimeLowering.Active.Bound(arm), () =>
+                {
+                    using var owners = EnterPatternOwners(LifetimeLowering.Active.Bound(arm), writer);
+                    if(arm.Guard is { } guard)
                     {
-                        if(arm.Guard is { } guard)
+                        if(emitGuard is not null)
                         {
-                            GuardChain.EmitBreaks(GuardChain.Split(guard), writer, diagnostics, () =>
+                            emitGuard(guard, matched, () =>
                             {
-                                if(handoff is { Site.ResumesOnFailure: true } && bindingFlag is not null
-                                    && LifetimeLowering.LentAt(choice.Scrutinee) is { } stored)
-                                {
-                                    ReturnToSwitch(handoff, choice, stored, scrutinee, available, bindingFlag, writer);
-                                }
+                                restore();
+                                completeArm();
+                                remaining();
                             });
+                            return;
                         }
 
-                        result(arm);
+                        GuardChain.EmitBreaks(GuardChain.Split(guard), writer, diagnostics, restore);
+                    }
+
+                    matched();
+
+                    void matched()
+                    {
+                        result(arm, () =>
+                        {
+                            completeArm();
+                            completeSwitch();
+                        });
                         writer.WriteLine($"goto {done};");
-                    }, writer), writer);
+                    }
+
+                    void completeArm()
+                    {
+                        owners?.Complete();
+                        CompleteArmReleases(held, writer);
+                    }
+
+                    void restore()
+                    {
+                        if(handoff is { Site.ResumesOnFailure: true } && bindingFlag is not null
+                            && LifetimeLowering.LentAt(choice.Scrutinee) is { } stored)
+                        {
+                            ReturnToSwitch(handoff, choice, stored, scrutinee, available, bindingFlag, writer);
+                        }
+                    }
+                }, writer);
             }
+        }
+    }
+
+    private static void CompleteArmReleases(List<(string? Flag, string Release)> held, CSharpWriter writer)
+    {
+        for(var index = held.Count - 1; index >= 0; index--)
+        {
+            var (flag, release) = held[index];
+            EmitGuarded(flag, flag is null ? release : $"{flag} = false; {release}", writer);
         }
     }
 

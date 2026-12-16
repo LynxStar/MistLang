@@ -115,6 +115,37 @@ public sealed class ClosingSiteRecordingTests
     }
 
     [Fact]
+    public void AQualifiedGenericAliasExpandsWithItsEnclosingAndOwnArguments()
+    {
+        var outer = Assert.Single(box.TypeParametersList);
+        var nested = new TypeAlias("Pair<>", "Probe", box.Scope, box, BindingFragments.At<TypeAliasDeclarationNode>())
+        {
+            Modifiers = DeclarationFragments.Public,
+        };
+        var inner = DeclarationFragments.Parameter(nested, nested.Scope, "U");
+        nested.AliasedType = new TupleType([outer, inner]);
+        box.NestedTypes.Add(nested);
+        var second = HandBuiltModel.Class("Second");
+        _ = programModel.RegisterType(second);
+        var node = BindingFragments.At<BaseTypeRefNode>();
+
+        var tuple = Assert.IsType<TupleType>(resolver.ResolveNestedGeneric(
+            BindingFragments.Name("Box"), BindingFragments.TypeArguments("Widget"),
+            BindingFragments.Name("Pair"), BindingFragments.TypeArguments("Second"), scope, node));
+
+        Assert.Collection(tuple.ElementTypes, first => Assert.Same(widget, first), last => Assert.Same(second, last));
+        var closing = Assert.Single(programModel.ConstructorConstraintClosures.Closings, item => ReferenceEquals(inner, item.Parameter));
+        Assert.Same(widget, closing.Closing.Bindings[outer]);
+        Assert.Same(second, closing.Argument);
+
+        var composite = Assert.Single(programModel.CompositeApplications.Applications);
+        Assert.True(composite.ThroughAlias);
+        Assert.Equal(CompositeKind.Tuple, composite.Kind);
+        Assert.Same(node, composite.Node);
+        Assert.Collection(composite.Parts, first => Assert.Same(widget, first), last => Assert.Same(second, last));
+    }
+
+    [Fact]
     public void AnAliasTargetRetainsTheQualifierThatItsResolvedTypeErases()
     {
         var marker = new AbstractType("Marker", "Probe", scope, null, null);
@@ -150,6 +181,34 @@ public sealed class ClosingSiteRecordingTests
             Assert.True(final.IsTarget);
             Assert.Same(nested, Assert.IsType<ConstructedType>(final.Type).Definition);
         });
+    }
+
+    [Theory]
+    [InlineData("constant", "Marker")]
+    [InlineData("enclosing", "Widget")]
+    [InlineData("own", "Marker")]
+    public void AQualifiedGenericAliasResolvesOnlyTheParametersItsTargetUses(string target, string expected)
+    {
+        var marker = new ClassType("Marker", "Probe", scope, null, null);
+        _ = programModel.RegisterType(marker);
+        var alias = new TypeAlias("Alias<>", "Probe", box.Scope, box, BindingFragments.At<TypeAliasDeclarationNode>())
+        {
+            Modifiers = DeclarationFragments.Public,
+        };
+        var own = DeclarationFragments.Parameter(alias, alias.Scope, "U");
+        alias.AliasedType = target switch
+        {
+            "enclosing" => box.TypeParametersList[0],
+            "own" => own,
+            _ => marker,
+        };
+        box.NestedTypes.Add(alias);
+
+        var resolved = resolver.ResolveNestedGeneric(
+            BindingFragments.Name("Box"), BindingFragments.TypeArguments("Widget"),
+            BindingFragments.Name("Alias"), BindingFragments.TypeArguments("Marker"), scope, BindingFragments.At<BaseTypeRefNode>());
+
+        Assert.Same(expected == "Widget" ? widget : marker, resolved);
     }
 
     [Fact]

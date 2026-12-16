@@ -46,6 +46,8 @@ internal abstract class ConcreteType : MemberType, IConcreteType
 
     public bool IsIntrinsic => Modifiers.IsIntrinsic;
 
+    internal bool HasRequiredMembers { get; set; }
+
     /// <summary>
     /// An explicit or synthesized Drop(), or IDisposable.
     /// </summary>

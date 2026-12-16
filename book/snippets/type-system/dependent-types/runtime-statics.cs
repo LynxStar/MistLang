@@ -47,12 +47,12 @@ public class Program
 {
     public static void Statics(int n)
     {
-        Snippet.Counter.__StaticsOf(1).hits = 5;
-        System.Console.WriteLine(System.FormattableString.Invariant($"Counter<2>.hits = {Snippet.Counter.__StaticsOf(2).hits}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"Counter<n>.hits = {Snippet.Counter.__StaticsOf(n).hits}"));
-        int[] a = Snippet.Counter.__StaticsOf(n).slots;
+        Counter.__StaticsOf(1).hits = 5;
+        System.Console.WriteLine(System.FormattableString.Invariant($"Counter<2>.hits = {Counter.__StaticsOf(2).hits}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Counter<n>.hits = {Counter.__StaticsOf(n).hits}"));
+        int[] a = Counter.__StaticsOf(n).slots;
         System.Console.WriteLine(System.FormattableString.Invariant($"Counter<n>.slots: length {a.Length}"));
-        System.Console.WriteLine(System.FormattableString.Invariant($"Twice(3) = {Snippet.Counter.Twice(default, 3)}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Twice(3) = {Counter.Twice(default, 3)}"));
     }
 
     public static void Main()

@@ -23,7 +23,7 @@ public sealed class ManifestDiagnosticSlotTests
         Assert.Null(policy);
         var occurrence = Assert.Single(bag.Admitted);
         Assert.Same(DriverDiagnostics.DiagnosticsNumberNotOptional, occurrence.Descriptor);
-        Assert.Equal(new FileOnly(manifest), occurrence.Location);
+        Assert.Equal(new ProjectLocation(manifest, null), occurrence.Location);
         Assert.Equal<SlotValue>(
             [new NameValue(number), new NameValue("disable"), new PathValue(manifest), new EnumValue("Fixed")],
             occurrence.Arguments);

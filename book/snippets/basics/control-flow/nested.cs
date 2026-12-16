@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -20,7 +20,7 @@ public class Program
                 sum = sum + v;
             }
         }
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Sum of values > 5: {sum}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Sum of values > 5: {sum}"));
     }
 
     public Program()

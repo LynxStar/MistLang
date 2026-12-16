@@ -21,4 +21,14 @@ public static partial class ProgramModelDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("operand", SlotKind.Name), new Slot("type", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic SpreadOperandNotPack = new(
+        DiagnosticNumber.Mint("MIST0645"),
+        Title: "Type spread requires a pack",
+        Template: "'{operand}' is not a type pack and cannot be spread.",
+        Description: "A type spread supplies the elements of a type pack. Remove the spread suffix to use this type as a single type, or spread a type pack.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("operand", SlotKind.Name)]);
 }

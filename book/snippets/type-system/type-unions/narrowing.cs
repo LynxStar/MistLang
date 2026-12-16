@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -10,13 +10,13 @@ public class Program
         {
             if (value.AsInt32OrNull is int n)
             {
-                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"It's an int: {n}"));
+                System.Console.WriteLine(System.FormattableString.Invariant($"It's an int: {n}"));
             }
         }
         {
             if (value.AsStringOrNull is string s)
             {
-                global::System.Console.WriteLine($"It's a string: {s}");
+                System.Console.WriteLine($"It's a string: {s}");
             }
         }
     }

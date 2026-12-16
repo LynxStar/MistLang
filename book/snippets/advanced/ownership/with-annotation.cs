@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -35,10 +35,10 @@ public class WithAnnotationDemo
 {
     public static void Main()
     {
-        global::Snippet.Resource res = new global::Snippet.Resource(42, 1);
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"peek={res.PeekId()}"));
+        Resource res = new Resource(42, 1);
+        System.Console.WriteLine(System.FormattableString.Invariant($"peek={res.PeekId()}"));
         res.Upgrade();
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"retired at priority {res.Retire()}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"retired at priority {res.Retire()}"));
     }
 
     public WithAnnotationDemo()

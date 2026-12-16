@@ -103,6 +103,8 @@ else
     echo "Warning: Steering files not found at ${STEERING_SRC} — 'mist steering' will not be available." >&2
 fi
 
+"$BINARY_DST" --refresh-sdk-cache
+
 echo "Configuring PATH..."
 
 PROFILE_UPDATED=""

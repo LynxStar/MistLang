@@ -53,10 +53,11 @@ internal static class ObjectInitializerBinder
         var memberName = named.Name.Lexeme;
         var lookup = ResolveTarget(type, memberName, named, ctx.Scope, context);
         var (target, found) = lookup;
+        var typeIsFailed = target is not null && AssignmentTargets.HasFailedMemberType(found);
 
         Expression value;
 
-        using(ctx.PushTargetType(target))
+        using(ctx.PushTargetType(target, typeIsFailed))
         {
             value = ExpressionBinder.BindExpression(named.Value, ctx, context);
         }
@@ -66,7 +67,7 @@ internal static class ObjectInitializerBinder
             OwnedProvenance.OwnershipOf(found),
             ImplicitConversions.At(NewtypeLiterals.Admit(value, target, context.ProgramModel.TypeInterner)!, target, context.ProgramModel.TypeInterner, (ctx.Scope, context)));
 
-        bound.Add(new ObjectInitializerAssignment(named, memberName, value, target, member: found) { IsTargetFailed = lookup.Reported });
+        bound.Add(new ObjectInitializerAssignment(named, MemberResolution.StorageName(found, memberName), value, target, member: found) { IsTargetFailed = lookup.Reported });
     }
 
     /// <summary>

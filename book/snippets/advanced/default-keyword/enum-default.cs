@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -13,31 +13,31 @@ public sealed record class Direction(string Value)
 
     public static explicit operator Direction?(string value)
     {
-        if(Equals(value, global::Snippet.Direction.North.Value)) return global::Snippet.Direction.North;
-        if(Equals(value, global::Snippet.Direction.South.Value)) return global::Snippet.Direction.South;
-        if(Equals(value, global::Snippet.Direction.East.Value)) return global::Snippet.Direction.East;
-        if(Equals(value, global::Snippet.Direction.West.Value)) return global::Snippet.Direction.West;
+        if(Equals(value, Direction.North.Value)) return Direction.North;
+        if(Equals(value, Direction.South.Value)) return Direction.South;
+        if(Equals(value, Direction.East.Value)) return Direction.East;
+        if(Equals(value, Direction.West.Value)) return Direction.West;
         return null;
     }
 
     public override string ToString()
     {
-        if(ReferenceEquals(this, global::Snippet.Direction.North)) return "North";
-        if(ReferenceEquals(this, global::Snippet.Direction.South)) return "South";
-        if(ReferenceEquals(this, global::Snippet.Direction.East)) return "East";
-        if(ReferenceEquals(this, global::Snippet.Direction.West)) return "West";
+        if(ReferenceEquals(this, Direction.North)) return "North";
+        if(ReferenceEquals(this, Direction.South)) return "South";
+        if(ReferenceEquals(this, Direction.East)) return "East";
+        if(ReferenceEquals(this, Direction.West)) return "West";
         return Value.ToString()!;
     }
 
-    public static Direction __CreateDefault() => global::Snippet.Direction.North;
+    public static Direction __CreateDefault() => Direction.North;
 }
 
 public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.Direction dir = global::Snippet.Direction.__CreateDefault();
-        global::System.Console.WriteLine($"direction={dir}");
+        Direction dir = Direction.__CreateDefault();
+        System.Console.WriteLine($"direction={dir}");
     }
 
     public Program()

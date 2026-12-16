@@ -23,6 +23,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
     public void Analyze(AnalysisContext context)
     {
         var inference = new PurityInference(context);
+        var slotViews = new AbstractSlotViews(context);
 
         foreach(var type in context.Types)
         {
@@ -37,15 +38,15 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             foreach(var (closing, abstractType, substitution) in reached)
             {
-                CheckSlots(context, inference, concrete, node, (closing, abstractType, substitution), fillers, mappings: null, definitions);
+                CheckSlots(context, inference, slotViews, concrete, node, (closing, abstractType, substitution), fillers, mappings: null, definitions);
                 CheckTypeSlots(context, concrete, node, abstractType, substitution);
             }
 
-            CheckConformances(context, inference, concrete, fillers);
+            CheckConformances(context, inference, slotViews, concrete, fillers);
         }
     }
 
-    private static void CheckConformances(AnalysisContext context, PurityInference inference, ConcreteType concrete, List<Filler> fillers)
+    private static void CheckConformances(AnalysisContext context, PurityInference inference, AbstractSlotViews slotViews, ConcreteType concrete, List<Filler> fillers)
     {
         var reached = concrete.BaseAbstractTypes.Select(Name).ToHashSet(StringComparer.Ordinal);
 
@@ -64,14 +65,14 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             foreach(var (closing, abstractType, substitution) in conformed)
             {
-                CheckSlots(context, inference, concrete, conformance.DeclarationNode, (closing, abstractType, substitution), fillers, conformance, definitions);
+                CheckSlots(context, inference, slotViews, concrete, conformance.DeclarationNode, (closing, abstractType, substitution), fillers, conformance, definitions);
                 CheckTypeSlots(context, concrete, conformance.DeclarationNode, abstractType, substitution);
             }
         }
     }
 
     private static void CheckSlots(
-        AnalysisContext context, PurityInference inference, ConcreteType concrete, SyntaxNode at,
+        AnalysisContext context, PurityInference inference, AbstractSlotViews slotViews, ConcreteType concrete, SyntaxNode at,
         (IMistType Closing, AbstractType Abstract, TypeSubstitution Substitution) reaching,
         List<Filler> fillers, ConformanceDeclaration? mappings, IReadOnlyList<AbstractType> reached)
     {
@@ -85,6 +86,15 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             if(answering is not null)
             {
+                if(RefSignatureMismatch(slot, answering, answer!.Target, answer.Source, interner) is { } view)
+                {
+                    context.Report(
+                        ProgramAnalysisDiagnostics.AbstractRefViewMismatch, answering.DeclarationNode ?? at, [],
+                        new NameValue(answering.Name), DiagnosticSnapshot.Type(view));
+                    continue;
+                }
+
+                slotViews.Check(slot, answer!, answering.DeclarationNode ?? at);
                 _ = Strengthened(context, concrete, abstractType, slot, answer!, substitution, answering.DeclarationNode ?? at);
 
                 if(SlotSignatures.OwesOwnedReturn(slot, substitution, interner, context.Model.Clones) && !SlotSignatures.ReturnsOwned(answering))
@@ -154,6 +164,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
+            _ = slotViews.CheckSignature(slot.Type, answer.Type, substitution, answer.Name, answer.DeclarationNode ?? at);
             foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter))
             {
                 context.Report(
@@ -180,6 +191,13 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
+            var location = answer.DeclarationNode ?? at;
+            _ = slotViews.CheckSignature(slot.Type, answer.Type, substitution, "this[]", location);
+            foreach(var (declared, supplied) in slot.ParametersList.Zip(answer.ParametersList))
+            {
+                _ = slotViews.CheckSignature(declared.Type, supplied.Type, substitution, "this[]", location, includeDirectView: true);
+            }
+
             foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter))
             {
                 context.Report(
@@ -194,6 +212,31 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             }
 
             CheckAccessors(context, inference, concrete, abstractType, name, slot.Modifiers, slot.Getter, slot.Setter, name, answer.Getter, answer.Setter, answer.DeclarationNode ?? at);
+        }
+    }
+
+    internal static IMistType? RefSignatureMismatch(Method slot, Method answer, TypeSubstitution target, TypeSubstitution source, TypeInterner? interner)
+    {
+        if(slot.Modifiers.IsRef && answer.Modifiers.IsRef && mismatch(slot.ReturnType, answer.ReturnType) is { } result)
+        {
+            return result;
+        }
+
+        foreach(var (declared, supplied) in slot.ParametersList.Zip(answer.ParametersList))
+        {
+            if(declared.Modifier.IsRef && supplied.Modifier.IsRef && mismatch(declared.Type, supplied.Type) is { } parameter)
+            {
+                return parameter;
+            }
+        }
+
+        return null;
+
+        IMistType? mismatch(IMistType declared, IMistType supplied)
+        {
+            var closed = target.Apply(declared, interner);
+            return AbstractCallTypes.RequiresNominalConstruction(declared, closed) && AbstractCallTypes.IsConstructedView(supplied)
+                && AbstractCallTypes.IsConstructedView(source.Apply(supplied, interner)) ? closed : null;
         }
     }
 
@@ -337,6 +380,11 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 context.Report(
                     ProgramAnalysisDiagnostics.TypeSlotUnfilled, at, [],
                     DiagnosticSnapshot.Type(concrete), new NameValue(MistType.StripArity(slot.Name)), DiagnosticSnapshot.Type(abstractType));
+                continue;
+            }
+
+            if(slot.HasInvalidConstraints)
+            {
                 continue;
             }
 

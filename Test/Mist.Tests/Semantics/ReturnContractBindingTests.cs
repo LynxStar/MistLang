@@ -60,7 +60,7 @@ public sealed class ReturnContractBindingTests
         var integer = fragment.Built.Type("Int32");
         var setter = new PropertyAccessor { Body = Block(Returning(Seven())) };
 
-        BodyBinder.BindAccessors(null, setter, integer, [], false, new Property("Count", integer, DeclarationFragments.Public), fragment.Types, fragment.Builder);
+        BodyBinder.BindAccessors(null, setter, new(integer), [], false, new Property("Count", integer, DeclarationFragments.Public), fragment.Types, fragment.Builder);
 
         Assert.Same(fragment.Built.Type("Void"), Assert.IsType<ReturnStatement>(Assert.Single(setter.Body!.Statements)).TargetType);
     }

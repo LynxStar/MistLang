@@ -22,6 +22,7 @@ internal sealed partial class CSharpEmitterV2
     private readonly IProgramModel programModel;
 
     private IReadOnlyList<(MistType Definition, IReadOnlyList<int> Widths)> monomorphs = [];
+    private ILookup<MistType, IReadOnlyList<int>>? nestedWidths;
     private VariadicUseRegistry variadicUses = new();
     private readonly CompilerOptions options;
     private readonly ImmutableArray<string> referencePaths;
@@ -127,6 +128,8 @@ internal sealed partial class CSharpEmitterV2
         LifetimeLowering.Reset();
         IndexerLocations.Reset();
         BorrowMarker.Used = false;
+        BorrowedCarrier.UsesOptional = false;
+        GenericReadonlyLoan.Used = false;
         NullableLocations.Reset();
         ArrayLowering.Reset();
         ArrayEnumeration.Reset();
@@ -162,11 +165,14 @@ internal sealed partial class CSharpEmitterV2
         using var demand = CloneDemand.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var carriedOperators = CarriedOperatorUses.Enter();
         using var anchors = SlotAnchors.Enter([]);
-        using var unionNames = UnionCarrierNames.Disambiguating(ClosedUnions());
+        var unions = ClosedUnions().ToList();
+        using var unionNames = UnionCarrierNames.Disambiguating(unions);
+        using var unionCarriers = UnionCarriers.Enter(unions);
         using var overloads = OverloadNames.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var staticCopyReach = StaticCopyReach.Enter((ProgramModel.Model.ProgramModel)programModel);
 
         (monomorphs, variadicUses) = MonomorphSet.Discover((ProgramModel.Model.ProgramModel)programModel);
+        nestedWidths = MonomorphEmitter.NestedWidths(monomorphs);
 
         ReportForeignConformances();
 
@@ -236,6 +242,7 @@ internal sealed partial class CSharpEmitterV2
         string outputDir,
         GeneratedFiles files)
     {
+        MethodEmitter.ReportReadonlyRefReturns(unit.Types, diagnostics);
         var emittableTypes = WrittenDeclarations(unit);
         var emittableBlocks = unit.Extensions;
 
@@ -333,44 +340,14 @@ internal sealed partial class CSharpEmitterV2
         files.Add(Path.Combine(outputDir, "__StructInit.g.cs"), writer.ToString());
     }
 
-    /// <summary>
-    /// One tag-and-payload carrier struct per distinct non-optional union, top-level in a single
-    /// generated file so it is reachable from every emitted namespace. The interner is read
-    /// rather than the emitted surface walked, because every union a program mentions passes
-    /// through it exactly once -- locals, signatures and casts alike. Optionals never get a
-    /// carrier; <see cref="TypeNameEmitter"/> lowers them to Nullable or the bare type.
-    /// </summary>
-    private void EmitUnionCarriers(string outputDir, GeneratedFiles files)
+    private static void EmitUnionCarriers(string outputDir, GeneratedFiles files)
     {
-        var carriers = new SortedDictionary<string, UnionType>(StringComparer.Ordinal);
-
-        // A union over a type parameter is never a runtime type: only its closed substitutions are,
-        // and each of those is interned and carried on its own.
-        foreach(var union in ClosedUnions())
-        {
-            carriers[UnionCarrierNames.CarrierName(union)] = union;
-        }
-
-        if(carriers.Count == 0)
-        {
-            return;
-        }
-
         var writer = new CSharpWriter();
-        var first = true;
-
-        foreach(var (name, union) in carriers)
+        UnionCarriers.EmitGlobal(writer);
+        if(writer.Length > 0)
         {
-            if(!first)
-            {
-                writer.WriteBlankLine();
-            }
-
-            first = false;
-            UnionCarrierEmitter.Emit(name, union, carriers, writer);
+            files.Add(Path.Combine(outputDir, "__Unions.g.cs"), writer.ToString());
         }
-
-        files.Add(Path.Combine(outputDir, "__Unions.g.cs"), writer.ToString());
     }
 
     private IEnumerable<UnionType> ClosedUnions()
@@ -466,12 +443,13 @@ internal sealed partial class CSharpEmitterV2
     {
         var writer = new CSharpWriter();
 
-        if(!MonomorphEmitter.Emit(monomorphs, closures, variadicUses, writer, diagnostics))
+        if(!MonomorphEmitter.Emit(monomorphs, closures, variadicUses, writer, diagnostics, nestedWidths))
         {
             return;
         }
 
-        files.Add(Path.Combine(outputDir, "__Variadics.g.cs"), writer.ToString(), [.. monomorphs.Select(monomorph => monomorph.Definition)]);
+        files.Add(Path.Combine(outputDir, "__Variadics.g.cs"), writer.ToString(),
+            [.. monomorphs.Select(monomorph => monomorph.Definition).Where(definition => definition.DeclaringType is null)]);
     }
 
     private static void EmitVoidStandIn(string outputDir, GeneratedFiles files)
@@ -701,18 +679,7 @@ internal sealed partial class CSharpEmitterV2
         var anyEmitted = false;
         foreach(var type in types)
         {
-            if(type is MemberType member && UnionSpecialization.Specializes(member))
-            {
-                foreach(var instance in UnionSpecialization.InstancesOf(member))
-                {
-                    using var specializing = TypeEmitter.Specializing(instance);
-                    TypeEmitter.Emit(type, closures, variadicUses, writer, diagnostics, ref anyEmitted);
-                }
-
-                continue;
-            }
-
-            TypeEmitter.Emit(type, closures, variadicUses, writer, diagnostics, ref anyEmitted);
+            TypeEmitter.Emit(type, closures, variadicUses, writer, diagnostics, ref anyEmitted, nestedWidths);
         }
 
         foreach(var block in blocks)

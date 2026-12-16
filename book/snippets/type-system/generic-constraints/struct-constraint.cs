@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -9,11 +9,11 @@ internal class ValOnly<T>
 
     public ValOnly(T item)
     {
-        this.Item = item;
+        MistǀReceiver<T>.Rebind(ref this.Item, item);
     }
 
     public string Show()
     {
-        return $"ValOnly: {(global::MistInvariant.Text(this.Item))}";
+        return $"ValOnly: {MistInvariant.Text(this.Item)}";
     }
 }

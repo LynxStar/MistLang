@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -14,7 +14,7 @@ public class Ticket
 
     public void Drop()
     {
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"released seat {this.Seat}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"released seat {this.Seat}"));
     }
 }
 
@@ -26,7 +26,7 @@ public class Program
         {
             return "no such seat";
         }
-        return new global::Snippet.Ticket(seat);
+        return new Ticket(seat);
     }
 
     public static void Main()
@@ -37,13 +37,13 @@ public class Program
         {
             {
                 {
-                    global::Snippet.Ticket ticket = default!;
+                    Ticket ticket = default!;
                     var __e2 = false;
                     try
                     {
-                        if ((__e1 && reservation.AsTicketOrNull is global::Snippet.Ticket __e3 && global::MistOwnership.Bound(__e3, out ticket) && !(__e1 = false) && (__e2 = true)))
+                        if ((__e1 && reservation.AsTicketOrNull is Ticket __e3 && MistOwnership.Bound(__e3, out ticket) && !(__e1 = false) && (__e2 = true)))
                         {
-                            global::System.Console.WriteLine(global::System.FormattableString.Invariant($"reserved seat {ticket.Seat}"));
+                            System.Console.WriteLine(System.FormattableString.Invariant($"reserved seat {ticket.Seat}"));
                         }
                     }
                     finally

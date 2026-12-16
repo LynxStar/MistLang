@@ -157,17 +157,9 @@ internal static partial class BodyEmitter
         return values;
     }
 
-    private static IMistType WitnessArgument(ConstructedType closing, TypeParameter parameter)
+    internal static IMistType WitnessArgument(ConstructedType closing, TypeParameter parameter)
     {
-        for(var step = closing; step is not null; step = step.Enclosing)
-        {
-            if(ReferenceEquals(parameter.DeclaringType, step.Definition) && parameter.Ordinal < step.TypeArguments.Count)
-            {
-                return step.TypeArguments[parameter.Ordinal];
-            }
-        }
-
-        return parameter;
+        return SlotRoutes.Argument(closing, parameter) ?? parameter;
     }
 
     private static TypeParameter? RoutedTypeValue(IMistType type)
@@ -284,7 +276,8 @@ internal static partial class BodyEmitter
 
         return RoutedCallSlots(typeArguments, parameters).Any()
             || WitnessedCallSlots(typeArguments, parameters).Any()
-            || (AbstractDispatch.HiddenSlots(method).Count > 0 && AbstractDispatch.Answer(method, AbstractDispatch.Held(reference.Receiver, EnclosingType)) is null)
+            || (AbstractDispatch.HiddenSlots(method).Count > 0 && (AbstractDispatch.RouteName(method, reference.Receiver) is not null
+                || AbstractDispatch.Answer(method, AbstractDispatch.Held(reference.Receiver, EnclosingType)) is null))
             || AbsorbingStaticHolder(method, reference.Receiver) is not null
             || (method is { Modifiers.IsStatic: true, DeclaringType: MemberType owner } && SlotRoutes.Carried(owner).Count > 0);
     }

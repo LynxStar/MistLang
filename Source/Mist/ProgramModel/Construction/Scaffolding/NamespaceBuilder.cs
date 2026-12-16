@@ -1,7 +1,11 @@
+using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model.Scopes;
+using SourceSpan = Storm.Runtime.SourceSpan;
+using Token = Storm.Runtime.Token;
 
 namespace Mist.ProgramModel.Construction.Scaffolding;
 
@@ -41,7 +45,6 @@ internal sealed class NamespaceBuilder
     private bool ValidateNamespaceDeclarations(CompilationUnitNode ast)
     {
         var hasErrors = false;
-        var fileScopedCount = 0;
         var hasBlockNamespace = false;
         var hasFileScopedNamespace = false;
 
@@ -52,67 +55,64 @@ internal sealed class NamespaceBuilder
                 continue;
             }
 
-            var nsDecl = nsItem.NamespaceDeclaration;
-
-            if(nsDecl is FileScopedNamespaceNamespaceDeclarationNode)
+            if(nsItem.NamespaceDeclaration is FileScopedNamespaceNamespaceDeclarationNode fileScoped)
             {
-                fileScopedCount++;
-
-                if(fileScopedCount > 1)
+                if(hasFileScopedNamespace)
                 {
-                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DuplicateFileScopedNamespace, nsDecl, null);
+                    ReportAtHeader(ProgramModelDiagnostics.DuplicateFileScopedNamespace, fileScoped, fileScoped.SEMICOLON);
                     hasErrors = true;
                 }
                 else if(hasBlockNamespace)
                 {
-                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.MixedNamespaceStyles, nsDecl, null);
+                    ReportAtHeader(ProgramModelDiagnostics.MixedNamespaceStyles, fileScoped, fileScoped.SEMICOLON);
                     hasErrors = true;
                 }
 
                 hasFileScopedNamespace = true;
-                CheckForFileScopedInsideBlock(nsDecl);
+                CheckForFileScopedInsideBlock(fileScoped.Body);
             }
-            else if(nsDecl is BlockNamespaceNamespaceDeclarationNode)
+            else if(nsItem.NamespaceDeclaration is BlockNamespaceNamespaceDeclarationNode block)
             {
                 if(hasFileScopedNamespace)
                 {
-                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.MixedNamespaceStyles, nsDecl, null);
+                    ReportAtHeader(ProgramModelDiagnostics.MixedNamespaceStyles, block, block.LEFT_BRACE);
                     hasErrors = true;
                 }
 
                 hasBlockNamespace = true;
-                CheckForFileScopedInsideBlock(nsDecl);
+                CheckForFileScopedInsideBlock(block.Body);
             }
         }
 
         return hasErrors;
     }
 
-    private void CheckForFileScopedInsideBlock(NamespaceDeclarationNode nsDecl)
+    private void ReportAtHeader(MistDiagnostic diagnostic, NamespaceDeclarationNode declaration, Token delimiter)
     {
-        var bodyItems = GetNamespaceBody(nsDecl);
+        var span = delimiter.Span.Length > 0
+            ? new SourceSpan(declaration.Span.Start, delimiter.Span.End - declaration.Span.Start)
+            : declaration.Span;
+        context.Diagnostics.ReportAtNodeTyped(diagnostic, declaration, span, null);
+    }
 
+    private void CheckForFileScopedInsideBlock(ImmutableArray<NamespaceBodyItemNode> bodyItems)
+    {
         foreach(var bodyItem in bodyItems)
         {
-            if(bodyItem is not NamespaceNamespaceItemNamespaceBodyItemNode nestedNsItem)
+            switch(bodyItem)
             {
-                continue;
-            }
+                case MisplacedFileScopeNamespaceBodyItemNode misplaced:
+                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.FileScopedInsideBlock, misplaced, null);
+                    break;
 
-            var nestedNsDecl = nestedNsItem.NamespaceDeclaration;
-
-            if(nestedNsDecl is FileScopedNamespaceNamespaceDeclarationNode)
-            {
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.FileScopedInsideBlock, nestedNsDecl, null);
-            }
-            else if(nestedNsDecl is BlockNamespaceNamespaceDeclarationNode)
-            {
-                CheckForFileScopedInsideBlock(nestedNsDecl);
+                case NamespaceNamespaceItemNamespaceBodyItemNode { NamespaceDeclaration: BlockNamespaceNamespaceDeclarationNode nestedBlock }:
+                    CheckForFileScopedInsideBlock(nestedBlock.Body);
+                    break;
             }
         }
     }
 
-    private string DetermineFileNamespace(
+    private static string DetermineFileNamespace(
         CompilationUnitNode ast,
         SourceText sourceText,
         string namespaceRoot,
@@ -121,9 +121,9 @@ internal sealed class NamespaceBuilder
         foreach(var item in ast.Items)
         {
             if(item is NamespaceItemTopLevelItemNode nsItem
-                && nsItem.NamespaceDeclaration is FileScopedNamespaceNamespaceDeclarationNode)
+                && nsItem.NamespaceDeclaration is FileScopedNamespaceNamespaceDeclarationNode fileScoped)
             {
-                return ExtractNamespaceName(nsItem.NamespaceDeclaration, sourceText);
+                return QualifiedNameHelper.Build(fileScoped.Name);
             }
         }
 
@@ -144,7 +144,7 @@ internal sealed class NamespaceBuilder
             return namespaceRoot;
         }
 
-        var relativePath = Path.GetRelativePath(projectFolder, fileDir);
+        var relativePath = SourcePath.GetRelativePathWithin(projectFolder, fileDir);
         if(relativePath == "." || string.IsNullOrEmpty(relativePath))
         {
             return namespaceRoot;
@@ -186,7 +186,7 @@ internal sealed class NamespaceBuilder
         RegisterNestedBlocks(blockNs.Body, namespaceName);
     }
 
-    private void RegisterNestedBlocks(System.Collections.Immutable.ImmutableArray<NamespaceBodyItemNode> body, string parentNamespace)
+    private void RegisterNestedBlocks(ImmutableArray<NamespaceBodyItemNode> body, string parentNamespace)
     {
         foreach(var item in body)
         {
@@ -211,36 +211,6 @@ internal sealed class NamespaceBuilder
         }
     }
 
-    private string ExtractNamespaceName(NamespaceDeclarationNode namespaceNode, SourceText sourceText)
-    {
-        QualifiedIdentifierNode? qualifiedId;
-
-        switch(namespaceNode)
-        {
-            case FileScopedNamespaceNamespaceDeclarationNode fileScopedNs:
-                qualifiedId = fileScopedNs.Name;
-                break;
-            case BlockNamespaceNamespaceDeclarationNode blockNs:
-                qualifiedId = blockNs.Name;
-                break;
-            default:
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.UnexpectedNamespaceNode, namespaceNode, null, new NameValue(namespaceNode.GetType().Name));
-                return "<error>";
-        }
-
-        var span = qualifiedId.Span;
-        if(span.Length > 0 && span.Start + span.Length <= sourceText.Contents.Length)
-        {
-            var extracted = sourceText.Contents.Substring(span.Start, span.Length);
-            if(IsValidQualifiedIdentifier(extracted))
-            {
-                return extracted;
-            }
-        }
-
-        return qualifiedId.IDENTIFIER.Lexeme;
-    }
-
     private static string ExtractQualifiedName(QualifiedIdentifierNode qualifiedId, SourceText sourceText)
     {
         var span = qualifiedId.Span;
@@ -253,22 +223,7 @@ internal sealed class NamespaceBuilder
             }
         }
 
-        if(qualifiedId.IDENTIFIERs.IsDefaultOrEmpty)
-        {
-            return qualifiedId.IDENTIFIER.Lexeme;
-        }
-
-        var sb = new System.Text.StringBuilder(qualifiedId.IDENTIFIER.Lexeme);
-        foreach(var token in qualifiedId.IDENTIFIERs)
-        {
-            if(!string.IsNullOrEmpty(token.Lexeme))
-            {
-                _ = sb.Append('.');
-                _ = sb.Append(token.Lexeme);
-            }
-        }
-
-        return sb.ToString();
+        return QualifiedNameHelper.Build(qualifiedId);
     }
 
     private static bool IsValidQualifiedIdentifier(string text)
@@ -287,16 +242,5 @@ internal sealed class NamespaceBuilder
         }
 
         return true;
-    }
-
-    private static System.Collections.Immutable.ImmutableArray<NamespaceBodyItemNode> GetNamespaceBody(
-        NamespaceDeclarationNode nsDecl)
-    {
-        return nsDecl switch
-        {
-            FileScopedNamespaceNamespaceDeclarationNode fileScopedNs => fileScopedNs.Body,
-            BlockNamespaceNamespaceDeclarationNode blockNs => blockNs.Body,
-            _ => System.Collections.Immutable.ImmutableArray<NamespaceBodyItemNode>.Empty
-        };
     }
 }

@@ -22,6 +22,7 @@ internal sealed partial class ScopeResolver
             NestedGenericSingleTypeRefSingleTypeRefNode nested => nested.ArrayRank,
             ParenthesizedTypeRefSingleTypeRefNode pr => pr.ArrayRank,
             FuncSingleTypeRefSingleTypeRefNode func => func.ArrayRank,
+            ResultlessFuncSingleTypeRefSingleTypeRefNode func => func.ArrayRank,
             _ => null,
         };
     }
@@ -122,15 +123,21 @@ internal sealed partial class ScopeResolver
     /// </summary>
     private IMistType ResolveSpread(SpreadSingleTypeRefSingleTypeRefNode spread, Scope scope)
     {
-        var name = spread.Name.IDENTIFIER.Lexeme;
+        var name = QualifiedNameHelper.Build(spread.Name);
         var resolved = ResolveNamedType(name, scope, spread);
+
+        if(resolved is ErrorType)
+        {
+            MarkResolutionFailure();
+            return resolved;
+        }
 
         if(resolved is TypeParameter { IsPack: true } or LiftedType { Value: TypePackValue })
         {
             return new SpreadType(resolved);
         }
 
-        ReportResolutionFailure(ProgramModelDiagnostics.UnknownTypeRefNode, spread, null, new NameValue(name));
+        ReportResolutionFailure(ProgramModelDiagnostics.SpreadOperandNotPack, spread, null, new NameValue(name));
         return ErrorType.Instance;
     }
 

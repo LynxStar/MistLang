@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -8,7 +8,7 @@ internal interface IStringable
 }
 
 internal interface IProducer<Output>
-    where Output : global::Snippet.IStringable
+    where Output : IStringable
 {
     Output CreateOutput(string msg);
 }

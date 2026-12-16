@@ -31,7 +31,15 @@ internal static partial class BodyEmitter
         DeclareKeptLocals(declaration, writer);
         using var patterns = EnterStatementPatterns(declaration, writer);
         var local = declaration.Local;
-        if(LocalNames.HasCell(local))
+        if(LocalReceiverLambdas.Of(local) is { } receiver && declaration.Initializer is LambdaExpression lambda)
+        {
+            EmitLocalReceiverLambda(local, lambda, receiver, writer, diagnostics);
+        }
+        else if(!LocalNames.HasCell(local))
+        {
+            EmitLocalDeclaration(declaration, writer, diagnostics, awaitFollows, following);
+        }
+        else
         {
             EvaluateAhead(declaration.Captures, writer, diagnostics);
             writer.WriteLine($"var {LocalNames.Identifier(local)} = new {AsyncLentLocations.CellType(TypeNameEmitter.EmitInferable(local.Type))}();");
@@ -40,10 +48,6 @@ internal static partial class BodyEmitter
                 EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration),
                     () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type), writer);
             }
-        }
-        else
-        {
-            EmitLocalDeclaration(declaration, writer, diagnostics, awaitFollows, following);
         }
 
         EmitRefReplays(declaration, writer, after: true);
@@ -257,7 +261,7 @@ internal static partial class BodyEmitter
 
         if(UnitHoisting.ReplacementOf(argument) is { } replacement)
         {
-            writer.Append(replacement.IsLocation ? replacement.Text : RenderTemporaryLocation(argument, replacement.Text, diagnostics));
+            writer.Append(replacement.IsLocation ? replacement.Location : RenderTemporaryLocation(argument, replacement.Value, diagnostics));
             return;
         }
 
@@ -281,6 +285,9 @@ internal static partial class BodyEmitter
             case LocationKind.CompoundAssignment:
                 EmitCompoundLocation((CompoundAssignmentExpression)argument, writer, diagnostics);
                 break;
+            case LocationKind.Direct when argument is LocalReferenceExpression local && BorrowedCarrierLocation(local, readOnly) is { } borrowed:
+                writer.Append(borrowed);
+                break;
             case LocationKind.Direct when argument is LocalReferenceExpression { IsNarrowed: true } narrowed:
                 if(StoredLocations.Of(LocalNames.Of(narrowed.Local), narrowed.Local.Type, narrowed.Type, narrowed: true) is { } payload)
                 {
@@ -292,6 +299,10 @@ internal static partial class BodyEmitter
                     EmitTemporaryLocation(argument, writer, diagnostics);
                 }
 
+                break;
+            case LocationKind.Direct when ReturnedLoanCall(argument) is { } call:
+                EmitReturnedLoan(call, writer, diagnostics);
+                writer.Append(".ReadonlyNative");
                 break;
             case LocationKind.Direct when ConvertsAlongPath(Operands.Unwrapped(argument)):
                 writer.Append(RenderDirectLocation(argument, diagnostics));
@@ -356,7 +367,7 @@ internal static partial class BodyEmitter
             && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && ConvertsAlongPath(receiver))
         {
             var reached = UnsafeReach.Access(access, () => RenderDirectLocation(receiver, diagnostics));
-            return reached ?? $"{RenderDirectLocation(receiver, diagnostics)}.{IdentifierSpelling.Of(access.MemberName)}";
+            return reached ?? $"{RenderDirectLocation(receiver, diagnostics)}.{IdentifierSpelling.Of(TupleMemberNames.For(access))}";
         }
 
         return Render(location, diagnostics);

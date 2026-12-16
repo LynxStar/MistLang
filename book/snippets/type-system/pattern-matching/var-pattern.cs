@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -12,9 +12,9 @@ public class Program
     public static void Main(string[] args)
     {
         {
-            if (global::Snippet.Program.ComputeScore() is var score and > 0)
+            if (Program.ComputeScore() is var score and > 0)
             {
-                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Positive score: {score}"));
+                System.Console.WriteLine(System.FormattableString.Invariant($"Positive score: {score}"));
             }
         }
     }

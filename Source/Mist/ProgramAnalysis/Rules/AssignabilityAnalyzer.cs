@@ -1,6 +1,8 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -18,6 +20,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
     public void Analyze(AnalysisContext context)
     {
         var interner = context.Model.TypeInterner;
+        var abstractArguments = new Lazy<AbstractArgumentValues>(() => new AbstractArgumentValues(context.Nodes));
 
         foreach(var node in context.Nodes)
         {
@@ -56,7 +59,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
 
             foreach(var target in ValueTargets.Of(node, interner))
             {
-                Check(context, target);
+                Check(context, target, abstractArguments);
             }
 
             foreach(var site in SlotBorrowArguments.Of(node))
@@ -69,7 +72,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         {
             foreach(var target in ValueTargets.Declared(type, interner))
             {
-                Check(context, target);
+                Check(context, target, abstractArguments);
             }
         }
 
@@ -77,7 +80,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         {
             foreach(var target in ValueTargets.Getters(block))
             {
-                Check(context, target);
+                Check(context, target, abstractArguments);
             }
         }
 
@@ -115,7 +118,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static void Check(AnalysisContext context, ValueTarget target)
+    private static void Check(AnalysisContext context, ValueTarget target, Lazy<AbstractArgumentValues> abstractArguments)
     {
         var interner = context.Model.TypeInterner;
         var descriptor = target.RequiresIdentity ? Assignability.JudgeByReference(target.From, target.To)
@@ -123,10 +126,33 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
             ? Assignability.Judge(value, target.To, interner) ?? Assignability.Boxing(value.Type, target.To, interner)
             : Assignability.Judge(target.From, target.To, interner) ?? Assignability.Boxing(target.From, target.To, interner);
 
+        if(descriptor is null && target.AbstractParameter is { } declared)
+        {
+            descriptor = Assignability.JudgeAbstractArgument(target.From, target.To, declared.Type);
+            if(descriptor is null && target.At is { } argument
+                && NeedsExactAbstractArgument(target, declared, abstractArguments))
+            {
+                context.Report(ProgramAnalysisDiagnostics.AbstractArgumentNeedsExactType, argument, target.About, DiagnosticSnapshot.Type(target.To));
+                return;
+            }
+        }
+
         if(descriptor is not null && target.At is { } at
             && (target.RequiresIdentity || !UnheldCopies.Report(context, target.From, target.To, at, target.About)))
         {
             context.Report(descriptor, at, target.About, DiagnosticSnapshot.Type(target.From), DiagnosticSnapshot.Type(target.To));
         }
+    }
+
+    private static bool NeedsExactAbstractArgument(ValueTarget target, Parameter declared, Lazy<AbstractArgumentValues> values)
+    {
+        var passesLocation = LendingConvention.PassesLocation(declared);
+        if(AbstractCallTypes.RequiresNominalConstruction(declared.Type, target.To) && AbstractCallTypes.IsConstructedView(target.From))
+        {
+            return passesLocation || !values.Value.ProvesExact(target.Value, target.To);
+        }
+
+        return AbstractSlotViews.CompositeArgumentMismatch(declared.Type, target.From, target.To, passesLocation)
+            && (passesLocation || !values.Value.ProvesComposite(target.Value, declared.Type, target.To));
     }
 }

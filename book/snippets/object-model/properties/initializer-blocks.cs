@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -22,8 +22,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.Config cfg = new global::Snippet.Config() { Timeout = 60, Verbose = true, Name = "production" };
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Timeout={cfg.Timeout}, Name={cfg.Name}"));
+        Config cfg = new Config() { Timeout = 60, Verbose = true, Name = "production" };
+        System.Console.WriteLine(System.FormattableString.Invariant($"Timeout={cfg.Timeout}, Name={cfg.Name}"));
     }
 
     public Program()

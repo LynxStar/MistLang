@@ -82,6 +82,8 @@ public sealed class PackageDiagnosticFactsTests
                 cause == "assetsRead" ? new OptionalValue(SlotKind.Path, new PathValue("/r/obj/project.assets.json")) : NoPath,
                 cause == "network" ? Present : NoFlag,
                 cause == "upstream" ? Present : NoFlag,
+                new OptionalValue(SlotKind.Name, null),
+                new OptionalValue(SlotKind.Name, null),
                 new TextValue("tool said")],
             finding.Arguments);
         Assert.Equal(native, finding.Native);

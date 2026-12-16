@@ -158,11 +158,16 @@ internal static class MemberResolution
         }
 
         var interner = context.ProgramModel.TypeInterner;
-        var closing = TypeSubstitution.ForMember(constructed, found, interner);
+        var closing = TypeSubstitution.ForMember(constructed, found, interner, type);
         context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, closing, node, boundIn);
         var result = ClrInboundLifting.Close(found, closing.Apply(memberType, interner),
             context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
         return new StorageLookup(result, found) { Reported = reported };
+    }
+
+    internal static string StorageName(LookupResult found, string written)
+    {
+        return found is FieldResult { DeclaringType: TupleNewtype, Field: { } field } ? field.Name : written;
     }
 
     internal static bool IsStaticStorage(LookupResult found)
@@ -179,6 +184,9 @@ internal static class MemberResolution
             MethodGroupResult group => group.Methods.Select(method => DiagnosticSnapshot.Symbol(method, $"method '{Qualified(method.DeclaringType, method.Name)}'")),
             TypeResult type => [new SymbolValue(DiagnosticSnapshot.Type(type.Type).Identity, $"type '{type.Type.FullyQualifiedName}'")],
             EnumMemberResult member => [Symbol(member.DeclaringType, member.Member.Name, $"variant '{Qualified(member.DeclaringType, member.Member.Name)}'")],
+            VariableResult { Variable: { IsReceiver: true } receiver } =>
+                [new SymbolValue($"<receiver>.{receiver.Name}", $"receiver parameter '{receiver.Name}'")],
+            VariableResult variable => [Symbol(null, variable.Variable.Name, $"variable '{variable.Variable.Name}'")],
             _ => [new SymbolValue(candidate.GetType().Name, candidate.ToString() ?? "")],
         })]);
     }

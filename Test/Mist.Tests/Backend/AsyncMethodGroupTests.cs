@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -51,6 +52,35 @@ public sealed class AsyncMethodGroupTests
         using var promotion = AsyncPromotion.Enter(model.Model);
 
         Assert.Equal("((System.Action)(() => Reader.Log().GetAwaiter().GetResult()))", Emit(reference));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ShadowingLocalMethodGroup_UsesItsAllocatedLexicalName(bool isStatic, bool promoted)
+    {
+        var integer = model.Type("Int32");
+        var parameter = new LocalVariable("value", integer);
+        var method = new Method("Pick", integer, [new Parameter(parameter.Name, integer)], new MemberModifiers { IsStatic = isStatic })
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(new LocalReferenceExpression(HandBuiltModel.Node(), parameter), integer)),
+        };
+        var local = new LocalFunctionStatement(method, [parameter]);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("Pick", integer), HandBuiltModel.Literal(integer, 0)),
+            HandBuiltModel.Block(local));
+        var reference = Reference(method, null, new FunctionType([integer], integer));
+        if(promoted)
+        {
+            model.Model.TaskDrops.RecordDrop(method);
+        }
+
+        using var promotion = AsyncPromotion.Enter(model.Model);
+        using var names = LocalNames.Enter(body, []);
+
+        Assert.Equal(promoted
+            ? "((System.Func<int, int>)((__arg0) => Pick_1(__arg0).GetAwaiter().GetResult()))"
+            : "Pick_1", Emit(reference));
     }
 
     [Fact]

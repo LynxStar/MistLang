@@ -1,3 +1,4 @@
+using System.Text;
 using Mist.Common.Diagnostics;
 
 namespace Mist.CLI.Steering;
@@ -57,6 +58,18 @@ public static class SteeringInstaller
 
     public const string BlockTemplateFileName = "agents-block.md";
 
+    private static Encoding Utf8WithoutPreamble { get; } = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    // Match UTF-32 before UTF-16 because the little-endian preambles share a prefix.
+    private static Encoding[] InstructionEncodings { get; } =
+    [
+        new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true),
+        new UTF32Encoding(bigEndian: false, byteOrderMark: true, throwOnInvalidCharacters: true),
+        new UTF32Encoding(bigEndian: true, byteOrderMark: true, throwOnInvalidCharacters: true),
+        new UnicodeEncoding(bigEndian: false, byteOrderMark: true, throwOnInvalidBytes: true),
+        new UnicodeEncoding(bigEndian: true, byteOrderMark: true, throwOnInvalidBytes: true),
+    ];
+
     public static string ReferenceDirectory(string projectFolder)
     {
         return Path.Combine(projectFolder, ".mist", "agents");
@@ -101,28 +114,31 @@ public static class SteeringInstaller
 
         var agentsPath = Path.Combine(projectFolder, "AGENTS.md");
         var claudePath = Path.Combine(projectFolder, "CLAUDE.md");
-        var merges = new List<(string Path, ManagedBlockMerge Merge)>();
+        var merges = new List<(string Path, Encoding Encoding, ManagedBlockMerge Merge)>();
         bool claudeMdAbsent;
         try
         {
-            merges.Add((agentsPath, ManagedBlock.Merge(File.Exists(agentsPath) ? File.ReadAllText(agentsPath) : null, blockBody)));
+            var (agentsText, agentsEncoding) = File.Exists(agentsPath)
+                ? ReadInstructions(agentsPath)
+                : (null, Utf8WithoutPreamble);
+            merges.Add((agentsPath, agentsEncoding, ManagedBlock.Merge(agentsText, blockBody)));
 
             claudeMdAbsent = !File.Exists(claudePath);
             if(!claudeMdAbsent)
             {
-                var claudeText = File.ReadAllText(claudePath);
+                var (claudeText, claudeEncoding) = ReadInstructions(claudePath);
                 if(!ManagedBlock.ImportsAgentsMd(claudeText))
                 {
-                    merges.Add((claudePath, ManagedBlock.Merge(claudeText, blockBody)));
+                    merges.Add((claudePath, claudeEncoding, ManagedBlock.Merge(claudeText, blockBody)));
                 }
             }
         }
-        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
+        catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or DecoderFallbackException)
         {
             return SteeringInstallResult.Failure(MakeFailure(CommandDiagnostics.SteeringInstructionsReadFailed, new ProjectLocation(Path.Combine(projectFolder, "mist.toml"), null), new TextValue(ex.Message)));
         }
 
-        foreach(var (path, merge) in merges)
+        foreach(var (path, _, merge) in merges)
         {
             if(merge.Outcome == ManagedBlockOutcome.Malformed)
             {
@@ -183,13 +199,13 @@ public static class SteeringInstaller
         }
 
         var instructionFiles = new List<InstructionFileUpdate>();
-        foreach(var (path, merge) in merges)
+        foreach(var (path, encoding, merge) in merges)
         {
             if(merge.Outcome != ManagedBlockOutcome.Unchanged)
             {
                 try
                 {
-                    File.WriteAllText(path, merge.Text);
+                    File.WriteAllText(path, merge.Text, encoding);
                 }
                 catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
                 {
@@ -201,6 +217,13 @@ public static class SteeringInstaller
         }
 
         return new SteeringInstallResult(true, null, removed, installed, skippedUserFiles, instructionFiles, claudeMdAbsent);
+    }
+
+    private static (string Text, Encoding Encoding) ReadInstructions(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var encoding = InstructionEncodings.FirstOrDefault(candidate => bytes.AsSpan().StartsWith(candidate.Preamble)) ?? Utf8WithoutPreamble;
+        return (encoding.GetString(bytes.AsSpan(encoding.Preamble.Length)), encoding);
     }
 
     private static Admission MakeFailure(MistDiagnostic descriptor, Location location, params ReadOnlySpan<SlotValue> arguments)

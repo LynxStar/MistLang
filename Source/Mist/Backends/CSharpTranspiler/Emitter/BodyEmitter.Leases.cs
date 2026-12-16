@@ -25,6 +25,7 @@ internal static partial class BodyEmitter
             if(lease != StructLease.AsDeclared || release != LifetimeRelease.None || (declaration.Local.IsRef && awaitFollows)
                 || LocalNames.RefReplays(declaration, after: false).Any() || LocalNames.RefReplays(declaration, after: true).Any()
                 || LocalNames.HasCell(declaration.Local) || HasSuspendedStorage(declaration.Local)
+                || LocalReceiverLambdas.Of(declaration.Local) is not null
                 || CapturedReceivers.Box(declaration.Local) is not null || CapturedReceivers.TracksAlias(declaration.Local))
             {
                 using(writer.Block())
@@ -81,6 +82,22 @@ internal static partial class BodyEmitter
             }
 
             awaitFollows = false;
+        }
+
+        if((lease is StructLease.Location or StructLease.ReadonlyLocation || (local.IsRef && local.IsReadonly))
+            && declaration.Initializer is { } borrowed && SameLocationType(local.Type, borrowed.Type)
+            && ForwardedBorrow(borrowed) is { } loan)
+        {
+            borrowerAliases![local] = loan;
+            return;
+        }
+
+        if(!awaitFollows && (lease == StructLease.ReadonlyLocation || (local.IsRef && local.IsReadonly))
+            && declaration.Initializer is { } sourceLoan && SameLocationType(local.Type, sourceLoan.Type)
+            && ReturnedLoanCall(sourceLoan) is { } call)
+        {
+            EmitLoanAlias(local, call, writer, diagnostics);
+            return;
         }
 
         var locationPlan = default(LentLocation);

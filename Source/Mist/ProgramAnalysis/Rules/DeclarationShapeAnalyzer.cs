@@ -78,6 +78,14 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
             }
         }
 
+        foreach(var block in context.Extensions)
+        {
+            foreach(var declaration in ExtensionSignatureDecision.ReceiverNameConflicts(block))
+            {
+                context.Report(ProgramAnalysisDiagnostics.ExtensionReceiverShadowed, declaration, [], new NameValue(block.ReceiverParameterName));
+            }
+        }
+
         foreach(var repeat in ExtensionSignatureDecision.Repeats(context.Extensions))
         {
             var related = new RelatedLocation(RelatedRole.PreviousDeclaration, DiagnosticHelper.ResolveLocation(repeat.Earlier).Location);
@@ -90,6 +98,14 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
             {
                 context.ReportRelated(ProgramAnalysisDiagnostics.DuplicateExtensionMethod, repeat.Later, [], [related],
                     new NameValue(repeat.Name), DiagnosticSnapshot.Type(repeat.Receiver), new NameValue(repeat.Signature));
+            }
+        }
+
+        foreach(var property in context.Extensions.SelectMany(block => block.PropertiesList))
+        {
+            if(ExtensionPropertyDecision.Declaration(property) is { } refusal)
+            {
+                Report(context, property.DeclarationNode, refusal, new NameValue(property.Name));
             }
         }
 

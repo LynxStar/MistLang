@@ -4,6 +4,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -86,6 +87,41 @@ public sealed class InitializerTargetBindingTests
 
         Assert.Null(bound.TargetType);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AReportedMemberTypeFailureSuppliesTheInitializerValueContext(bool field)
+    {
+        var f = new BindingFragments();
+        var owner = HandBuiltModel.Class("Owner");
+        if(field)
+        {
+            owner.FieldsList.Add(new Field("Target", ErrorType.Instance, OwnershipKind.Unrestricted, DeclarationFragments.Public)
+            {
+                DeclaringType = owner,
+                TypeIsFailed = true,
+            });
+        }
+        else
+        {
+            owner.PropertiesList.Add(new Property("Target", ErrorType.Instance, DeclarationFragments.Public)
+            {
+                DeclaringType = owner,
+                TypeIsFailed = true,
+            });
+        }
+
+        var entry = Named("Target");
+        entry.Value = new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) };
+
+        var bound = Assert.Single(ObjectInitializerBinder.Bind(Block(entry), owner, f.Binding, f.Builder));
+
+        Assert.Same(ErrorType.Instance, bound.TargetType);
+        _ = Assert.IsType<ErrorExpression>(bound.Value);
+        Assert.False(bound.IsTargetFailed);
+        Assert.Empty(f.Diagnostics.Admitted);
     }
 
     [Theory]

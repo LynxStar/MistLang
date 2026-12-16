@@ -170,12 +170,17 @@ internal static class OperatorAdmissibility
         var leftDefinition = Definition(Underlying(left));
         var rightDefinition = Definition(Underlying(right));
 
+        if(leftDefinition is AnonymousType || rightDefinition is AnonymousType)
+        {
+            return ConversionRelation.IsIdentity(leftDefinition, rightDefinition);
+        }
+
         if(leftDefinition.FullyQualifiedName != rightDefinition.FullyQualifiedName)
         {
             return false;
         }
 
-        return leftDefinition is AnonymousType or ConcreteType { IsIntrinsic: true } or DeclaredType { Assembly.HasMistSource: false };
+        return leftDefinition is ConcreteType { IsIntrinsic: true } or DeclaredType { Assembly.HasMistSource: false };
     }
 
     private static IMistType Definition(IMistType type)

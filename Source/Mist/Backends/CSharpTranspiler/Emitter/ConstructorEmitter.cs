@@ -42,10 +42,12 @@ internal static class ConstructorEmitter
             return;
         }
 
+        using var borrowedCarriers = BodyEmitter.EnterBorrowedCarriers(constructor);
         using var constructionScope = constructor.Modifiers.IsStatic ? ConstructorWitnesses.NativeScope() : null;
         var modifiers = ResolveModifiers(constructor, declaringType);
         var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
         var concrete = declaringType as ConcreteType;
+        using var defaults = !constructor.Modifiers.IsStatic && concrete is not null ? DefaultWitnesses.UsingStored(concrete) : null;
         var witnesses = constructor.Modifiers.IsStatic || concrete is null ? [] : DefaultWitnesses.Stored(concrete);
         var constructionWitnesses = constructor.Modifiers.IsStatic || concrete is null ? [] : ConstructorWitnesses.Stored(concrete);
         var routed = constructor.Modifiers.IsStatic || concrete is null ? [] : SlotRoutes.Carried(concrete);
@@ -136,7 +138,7 @@ internal static class ConstructorEmitter
 
                 var call = new CSharpWriter();
                 if(StatementHost.Emit(argument, $"__ChainArgument{argument.Node.Span.Start}", argument.Type,
-                    constructor.ParametersList, call, diagnostics) is { } host)
+                    constructor.ParametersList, call, diagnostics, constructor) is { } host)
                 {
                     hosted.Add(host);
                 }

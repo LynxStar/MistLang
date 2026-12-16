@@ -45,33 +45,33 @@ internal static class ElementComparisons
         return comparison.Left.Type is AnonymousType anonymous ? Members(anonymous, []) : null;
     }
 
-    private static List<Method>? Members(AnonymousType anonymous, HashSet<IMistType> visiting)
+    private static List<Method>? Members(AnonymousType anonymous, HashSet<(IMistType Type, bool ViaObject)> visited)
     {
-        return Combined(anonymous.Fields.Select(field => Equality(field.Type, viaObject: false, visiting)));
+        return Combined(anonymous.Fields.Select(field => Equality(field.Type, viaObject: false, visited)));
     }
 
-    private static List<Method>? Equality(IMistType type, bool viaObject, HashSet<IMistType> visiting)
+    private static List<Method>? Equality(IMistType type, bool viaObject, HashSet<(IMistType Type, bool ViaObject)> visited)
     {
         switch(type)
         {
             case LiftedType lifted:
-                return Equality(lifted.Type, viaObject, visiting);
+                return Equality(lifted.Type, viaObject, visited);
             case UnionType union when OptionalUnion.InnerType(union) is { } present:
-                return Equality(present, viaObject, visiting);
+                return Equality(present, viaObject, visited);
             case UnionType union:
-                return Combined(union.Constituents.Select(constituent => Equality(constituent, viaObject: true, visiting)));
+                return Combined(union.Constituents.Select(constituent => Equality(constituent, viaObject: true, visited)));
             case INamedTupleType named:
-                return Equality(named.Underlying, viaObject, visiting);
+                return Equality(named.Underlying, viaObject, visited);
             case ITupleType tuple:
-                return Combined(tuple.ElementTypes.Select(held => Equality(held, viaObject: false, visiting)));
+                return Combined(tuple.ElementTypes.Select(held => Equality(held, viaObject: false, visited)));
             case AnonymousType anonymous:
-                return visiting.Add(anonymous) ? Members(anonymous, visiting) : [];
+                return visited.Add((anonymous, ViaObject: false)) ? Members(anonymous, visited) : [];
             case TypeAlias { AliasedType: { } aliased }:
-                return Equality(aliased, viaObject, visiting);
+                return Equality(aliased, viaObject, visited);
             case RefinedType refined:
-                return Equality(refined.BaseType, viaObject, visiting);
+                return Equality(refined.BaseType, viaObject, visited);
             case Newtype { SourceType: { } source }:
-                return Equality(source, viaObject, visiting);
+                return Equality(source, viaObject, visited);
             case EnumType or IFunctionType:
                 return [];
         }
@@ -91,7 +91,7 @@ internal static class ElementComparisons
             return [];
         }
 
-        if(concrete.DeclarationNode is null || !visiting.Add(concrete))
+        if(concrete.DeclarationNode is null || !visited.Add((concrete, viaObject)))
         {
             return concrete.DeclarationNode is null ? null : [];
         }
@@ -103,7 +103,7 @@ internal static class ElementComparisons
 
         return concrete is ClassType
             ? []
-            : Combined(concrete.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => Equality(field.Type, viaObject: true, visiting)));
+            : Combined(concrete.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => Equality(field.Type, viaObject: true, visited)));
     }
 
     private static List<Method>? Ordering(IMistType type, HashSet<IMistType> visiting)

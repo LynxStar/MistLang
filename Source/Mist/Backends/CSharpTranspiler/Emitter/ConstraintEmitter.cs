@@ -115,8 +115,8 @@ internal static class ConstraintEmitter
                     break;
 
                 case TypeConstraint typeConstraint:
-                    types.Add(TypeNameEmitter.Emit(
-                        liftSlots ? SlotLift.Constraint(typeConstraint.ConstraintType) : typeConstraint.ConstraintType));
+                    types.Add(TypeNameEmitter.EmitNominal(
+                        liftSlots ? SlotLift.Constraint(typeConstraint.ConstraintType, parameter) : typeConstraint.ConstraintType));
                     break;
 
                 case ConstructorConstraint when ClosingWitnesses.IsFactored(parameter):
@@ -136,7 +136,7 @@ internal static class ConstraintEmitter
         var parts = new List<string>(kinds);
         parts.AddRange(types.Distinct(StringComparer.Ordinal));
 
-        if(parameterless && !stampable)
+        if(parameterless && !stampable && !kinds.Contains("struct"))
         {
             parts.Add("new()");
         }
@@ -153,10 +153,10 @@ internal static class ConstraintEmitter
 
         foreach(var constraint in bound.ConstraintsList.OfType<TypeConstraint>())
         {
-            var type = liftSlots ? SlotLift.Constraint(constraint.ConstraintType) : constraint.ConstraintType;
+            var type = liftSlots ? SlotLift.Constraint(constraint.ConstraintType, bound) : constraint.ConstraintType;
             var bounding = Refused(constraint.ConstraintType, TypeNameEmitter.Closed(constraint.ConstraintType))
                 ? Bounding(constraint.ConstraintType, liftSlots, seen)
-                : [TypeNameEmitter.Emit(type)];
+                : [TypeNameEmitter.EmitNominal(type)];
 
             foreach(var each in bounding)
             {

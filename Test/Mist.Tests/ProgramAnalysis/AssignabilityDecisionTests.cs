@@ -1,4 +1,9 @@
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -6,6 +11,52 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "1")]
 public sealed class AssignabilityDecisionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAnonymousTypeRefusesANamesakeMemberType(bool tupleMember)
+    {
+        var interner = new TypeInterner();
+        var alpha = new ClassType("Point", "Alpha", new Scope(null), null, null);
+        var beta = new ClassType("Point", "Beta", new Scope(null), null, null);
+        var first = interner.GetOrCreateAnonymousType(["P"], [tupleMember ? interner.GetOrCreateTupleType([alpha, alpha]) : alpha]);
+        var second = interner.GetOrCreateAnonymousType(["P"], [tupleMember ? interner.GetOrCreateTupleType([beta, alpha]) : beta]);
+
+        var diagnostic = Assignability.Judge(first, second, interner);
+
+        Assert.Same(ProgramAnalysisDiagnostics.NoImplicitConversion, diagnostic);
+    }
+
+    [Fact]
+    public void AnAnonymousTypeAcceptsACopyOfItsShapeCreatedWithoutAnInterner()
+    {
+        var interner = new TypeInterner();
+        var point = new ClassType("Point", "Alpha", new Scope(null), null, null);
+        var original = interner.GetOrCreateAnonymousType(["P"], [interner.GetOrCreateTupleType([point, point])]);
+        var other = new AnonymousType(["P"], [new TupleType([point, point])]);
+
+        var diagnostic = Assignability.Judge(original, other, interner);
+
+        Assert.Null(diagnostic);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAssociatedTypeOnlyAgreesWithTheSameReceiver(bool sameReceiver)
+    {
+        var scope = new Scope(null);
+        var contract = new AbstractType("IProducer", "Probe", scope, null, null);
+        var declaration = new TypeSlot("Output", 0, contract.Scope, contract);
+        var first = new TypeParameter("T", 0, scope, null);
+        var second = sameReceiver ? first : new TypeParameter("T", 0, new Scope(null), null);
+        var from = new AssociatedType(first, declaration, contract, []);
+        var to = new AssociatedType(second, declaration, contract, []);
+
+        Assert.Equal(sameReceiver ? null : ProgramAnalysisDiagnostics.NoImplicitConversion,
+            Assignability.Judge(from, to, new HandBuiltModel().Interner));
+    }
+
     [Theory]
     [InlineData("byte b = 1;", "Int32", "Byte", 1L)]
     [InlineData("sbyte s = -1;", "Int32", "SByte", -1L)]

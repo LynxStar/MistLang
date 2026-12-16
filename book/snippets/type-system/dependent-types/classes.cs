@@ -1,21 +1,21 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
 public class TypedBuffer<T, TSize>
     where TSize : IConstIntegral
 {
-    [global::System.Diagnostics.CodeAnalysis.AllowNull]
+    [System.Diagnostics.CodeAnalysis.AllowNull]
     public T Value;
     public static int Size => ((int)TSize.Value);
 
     public TypedBuffer(T value)
     {
-        this.Value = value;
+        MistǀReceiver<T>.Rebind(ref this.Value, value);
     }
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"TypedBuffer<{((int)TSize.Value)}>(value={(global::MistInvariant.Text(this.Value))})");
+        return System.FormattableString.Invariant($"TypedBuffer<{((int)TSize.Value)}>(value={MistInvariant.Text(this.Value)})");
     }
 }

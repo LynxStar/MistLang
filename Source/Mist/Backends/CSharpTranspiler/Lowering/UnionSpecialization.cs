@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
@@ -5,10 +6,10 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -55,7 +56,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// by name alone; a call through a derived receiver is named at the base construction it reaches.
 /// </para>
 /// </summary>
-internal sealed class UnionSpecialization
+internal sealed partial class UnionSpecialization
 {
     [ThreadStatic]
     private static UnionSpecialization? active;
@@ -70,9 +71,11 @@ internal sealed class UnionSpecialization
 
     private readonly Dictionary<Method, List<IReadOnlyList<IMistType>>> methods;
 
-    private readonly Dictionary<TypeParameter, Method> methodsByFirstParameter;
+    private readonly Dictionary<TypeParameter, Method> methodsByLastParameter;
 
     private readonly TypeInterner interner;
+    private NestedUnionDependencies? dependencies;
+    private ILookup<MemberType, (NestedUnionPlacement Placement, ConstructedType Instance)>? relocated;
 
     private UnionSpecialization(
         Dictionary<MemberType, List<ConstructedType>> types,
@@ -82,13 +85,24 @@ internal sealed class UnionSpecialization
         this.types = types;
         this.methods = methods;
         this.interner = interner;
-        methodsByFirstParameter = methods.Keys.ToDictionary(method => method.TypeParametersList[0]);
+        methodsByLastParameter = methods.Keys.ToDictionary(method => method.TypeParametersList[^1]);
     }
 
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics)
     {
         var enclosing = active;
-        active = Discover(model, diagnostics);
+        var plan = Discover(model, diagnostics);
+        active = plan;
+        try
+        {
+            plan.dependencies = new NestedUnionDependencies(model, plan.types.Values.SelectMany(instances => instances));
+        }
+        catch
+        {
+            active = enclosing;
+            throw;
+        }
+
         return new Scope(() => active = enclosing);
     }
 
@@ -107,6 +121,64 @@ internal sealed class UnionSpecialization
         return active?.types.GetValueOrDefault(definition) ?? [];
     }
 
+    public static IEnumerable<ConstructedType> InstancesInScope(MemberType definition)
+    {
+        if(definition.DeclaringType is null)
+        {
+            return InstancesOf(definition);
+        }
+
+        var scope = SpecializationPath(current);
+        var enclosing = TypeSubstitution.ForReceiver(current).EnclosingInstantiation(definition.DeclaringType, interner: null);
+
+        return InstancesOf(definition)
+            .Where(instance => SpecializationPath(instance.Enclosing) == scope)
+            .Where(instance => DependencyPlacement(instance) is null)
+            .DistinctBy(Name, StringComparer.Ordinal)
+            .Select(instance => new ConstructedType(definition, instance.TypeArguments, enclosing))
+            .Where(instance => NestedUnionPlacement.For(instance) is null);
+    }
+
+    internal static NestedUnionPlacement? DependencyPlacement(ConstructedType instance)
+    {
+        return active?.dependencies?.Placement(instance);
+    }
+
+    internal static bool GrantsAssemblyAccess(ConstructedType instance)
+    {
+        return active?.dependencies?.GrantsAssemblyAccess(instance) == true;
+    }
+
+    public static IEnumerable<ConstructedType> RelocatedInScope(MemberType owner)
+    {
+        if(active is not { } plan)
+        {
+            return [];
+        }
+
+        plan.relocated ??= plan.types.Values.SelectMany(instances => instances)
+            .Select(instance => (Placement: NestedUnionPlacement.For(instance), Instance: instance))
+            .Where(entry => entry.Placement is not null)
+            .ToLookup(entry => entry.Placement!.Owner, entry => (entry.Placement!, entry.Instance));
+
+        var scope = SpecializationPath(current);
+        return plan.relocated[owner]
+            .Where(entry => SpecializationPath(entry.Placement.Construction) == scope)
+            .DistinctBy(entry => entry.Placement.Name, StringComparer.Ordinal)
+            .Select(entry => entry.Instance);
+    }
+
+    internal static string SpecializationPath(ConstructedType? instance)
+    {
+        if(instance is null)
+        {
+            return "";
+        }
+
+        var outer = SpecializationPath(instance.Enclosing);
+        return Specializes(instance.Definition) ? $"{outer}.{Name(instance)}" : outer;
+    }
+
     public static IReadOnlyList<IReadOnlyList<IMistType>> InstancesOf(Method method)
     {
         return active?.methods.GetValueOrDefault(method) ?? [];
@@ -114,7 +186,8 @@ internal sealed class UnionSpecialization
 
     public static Method? MethodDeclaring(IReadOnlyList<TypeParameter>? parameters)
     {
-        return parameters is [var first, ..] ? active?.methodsByFirstParameter.GetValueOrDefault(first) : null;
+        // Extension carriers prepend the block parameters, which several methods can share.
+        return parameters is [.., var last] ? active?.methodsByLastParameter.GetValueOrDefault(last) : null;
     }
 
     public static IDisposable For(ConstructedType instance)
@@ -143,7 +216,7 @@ internal sealed class UnionSpecialization
 
     public static string? NameOf(ConstructedType constructed)
     {
-        return Specializes(constructed.Definition) && TypeParameterReach.Carried(constructed).Count == 0
+        return Specializes(constructed.Definition) && IsClosedInstance(constructed)
             ? Name(constructed)
             : null
             ;
@@ -224,11 +297,38 @@ internal sealed class UnionSpecialization
 
     private static ConstructedType? DeclaringConstruction(IMistType receiver, MemberType declaring)
     {
-        for(var current = (IMistType?)receiver; current is not null; current = BaseOf(current))
+        receiver = BodyEmitter.Unaliased(receiver);
+        var pending = new Queue<IMistType>();
+        var seen = new HashSet<IMistType>();
+        pending.Enqueue(OptionalUnion.InnerType(receiver) ?? receiver);
+
+        while(pending.TryDequeue(out var next))
         {
+            var current = BodyEmitter.Unaliased(next);
+            if(!seen.Add(current))
+            {
+                continue;
+            }
+
             if(current is ConstructedType constructed && ReferenceEquals(constructed.Definition, declaring))
             {
                 return constructed;
+            }
+
+            if(current is TypeParameter parameter)
+            {
+                foreach(var constraint in parameter.ConstraintsList.OfType<TypeConstraint>())
+                {
+                    var bound = BodyEmitter.Unaliased(TypeNameEmitter.Closed(constraint.ConstraintType));
+                    if(bound is TypeParameter or ClassType or ConstructedType { Definition: ClassType })
+                    {
+                        pending.Enqueue(bound);
+                    }
+                }
+            }
+            else if(BaseOf(current) is { } baseType)
+            {
+                pending.Enqueue(baseType);
             }
         }
 
@@ -286,11 +386,18 @@ internal sealed class UnionSpecialization
         return arguments.All(argument => TypeParameterReach.Carried(argument).Count == 0);
     }
 
+    private static bool IsClosedInstance(ConstructedType instance)
+    {
+        // A construction of a nested generic can carry its enclosing arguments before it has any of its own.
+        return instance.TypeArguments.Count > 0 && TypeParameterReach.Carried(instance).Count == 0;
+    }
+
     private static UnionSpecialization Discover(ProgramModelClass model, DiagnosticBag diagnostics)
     {
         var interner = model.TypeInterner;
         var typeOwners = new Dictionary<TypeParameter, MemberType>();
         var methodOwners = new Dictionary<TypeParameter, Method>();
+        var requiredMethods = new HashSet<Method>();
 
         foreach(var type in model.TypesByFQN.Values.OfType<MemberType>())
         {
@@ -301,6 +408,11 @@ internal sealed class UnionSpecialization
 
             foreach(var method in type.MethodsList.Concat(type.OperatorsList))
             {
+                if(method.TypeParametersList.Count > 0 && NeedsAssociatedStorageSpecialization(method))
+                {
+                    _ = requiredMethods.Add(method);
+                }
+
                 foreach(var parameter in method.TypeParametersList)
                 {
                     _ = methodOwners.TryAdd(parameter, method);
@@ -308,9 +420,24 @@ internal sealed class UnionSpecialization
             }
         }
 
-        var calls = model.GenericCalls.All().ToList();
+        foreach(var block in SourceTypes.ExtensionsOf(model))
+        {
+            foreach(var method in block.MethodsList.Where(method => method.TypeParametersList.Count > 0))
+            {
+                if(NeedsAssociatedStorageSpecialization(method))
+                {
+                    _ = requiredMethods.Add(method);
+                }
+
+                foreach(var parameter in method.TypeParametersList)
+                {
+                    _ = methodOwners.TryAdd(parameter, method);
+                }
+            }
+        }
+
+        var calls = AssociatedStorageCalls(model, requiredMethods);
         var requiredTypes = new HashSet<MemberType>();
-        var requiredMethods = new HashSet<Method>();
         foreach(var op in model.TypesByFQN.Values.OfType<MemberType>().SelectMany(type => type.OperatorsList)
             .Where(op => op.TypeParametersList.Count > 0))
         {
@@ -321,15 +448,17 @@ internal sealed class UnionSpecialization
 
         var overPackElements = new SortedDictionary<string, (IMistType Type, PackElementType Element)>(StringComparer.Ordinal);
 
-        void require(IMistType type)
+        void require(IMistType type, bool fromCall = false)
         {
             foreach(var parameter in TypeParameterReach.Carried(type))
             {
-                if(typeOwners.TryGetValue(Declared(parameter), out var owner))
+                var declared = Declared(parameter);
+                if(typeOwners.TryGetValue(declared, out var owner))
                 {
                     _ = requiredTypes.Add(owner);
                 }
-                else if(methodOwners.TryGetValue(Declared(parameter), out var method))
+                else if(methodOwners.TryGetValue(declared, out var method)
+                    && (fromCall || method.DeclaringBlock is null || requiredMethods.Contains(method)))
                 {
                     _ = requiredMethods.Add(method);
                 }
@@ -366,7 +495,10 @@ internal sealed class UnionSpecialization
             {
                 if(requiredMethods.Contains(method))
                 {
-                    arguments.ToList().ForEach(require);
+                    foreach(var argument in arguments)
+                    {
+                        require(argument, fromCall: true);
+                    }
                 }
             }
         }
@@ -392,8 +524,8 @@ internal sealed class UnionSpecialization
         {
             if(closing.Definition is not MemberType definition
                 || !types.TryGetValue(definition, out var list)
-                || TypeParameterReach.Carried(closing).Count > 0
-                || !seen(definition).Add(Name(closing)))
+                || !IsClosedInstance(closing)
+                || !seen(definition).Add(InstanceKey(closing)))
             {
                 return;
             }
@@ -468,10 +600,15 @@ internal sealed class UnionSpecialization
 
             foreach(var constructed in interner.ConstructedTypes.ToList())
             {
-                if(Mentions(constructed, own) && substitution.Apply(constructed, interner) is ConstructedType closed)
+                var mentions = Mentions(constructed, own);
+                var gainsEnclosing = constructed.Enclosing is null
+                    && constructed.Definition is MemberType { DeclaringType: { } declaring } nested
+                    && types.ContainsKey(nested)
+                    && substitution.EnclosingInstantiation(declaring, interner: null) is not null;
+                if((mentions || gainsEnclosing) && substitution.Apply(constructed, interner) is ConstructedType closed)
                 {
-                    if(closed.Definition is MemberType definition && types.ContainsKey(definition)
-                        && IsClosed([closed]) && growth.Reaches(definition, constructed.TypeArguments, own))
+                    if(mentions && closed.Definition is MemberType definition && types.ContainsKey(definition)
+                        && IsClosedInstance(closed) && growth.Reaches(definition, constructed.TypeArguments, own))
                     {
                         break;
                     }
@@ -502,8 +639,9 @@ internal sealed class UnionSpecialization
         }
 
         var extensionNodes = SourceTypes.ExtensionsOf(model)
-            .SelectMany(block => block.MethodsList.SelectMany(method => method.TypeParametersList
-                .Select(parameter => (parameter, node: method.DeclarationNode ?? block.DeclarationNode))))
+            .SelectMany(block => block.TypeParametersList.Select(parameter => (parameter, node: (SyntaxNode?)block.DeclarationNode))
+                .Concat(block.MethodsList.SelectMany(method => method.TypeParametersList
+                    .Select(parameter => (parameter, node: method.DeclarationNode ?? block.DeclarationNode)))))
             .Where(entry => entry.node is not null)
             .ToDictionary(entry => entry.parameter, entry => entry.node!);
 
@@ -524,29 +662,14 @@ internal sealed class UnionSpecialization
         return new UnionSpecialization(types, methods, interner);
     }
 
-    private static bool NeedsSpecialization(UnionType union)
-    {
-        if(TypeParameterReach.Carried(union).Count == 0)
-        {
-            return false;
-        }
-
-        return OptionalUnion.InnerType(union) is not { } inner
-            || (inner is TypeParameter parameter && !HasKindConstraint(parameter))
-            ;
-    }
-
-    private static bool HasKindConstraint(TypeParameter parameter)
-    {
-        return parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
-        {
-            Kind: TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Class or TypeParameterConstraintKind.Stampable,
-        });
-    }
-
     private static bool Mentions(IMistType type, IReadOnlyList<TypeParameter> parameters)
     {
         return TypeParameterReach.Carried(type).Any(parameter => parameters.Contains(Declared(parameter)));
+    }
+
+    internal static string InstanceKey(ConstructedType instance)
+    {
+        return instance.Enclosing is { } enclosing ? $"{InstanceKey(enclosing)}.{Name(instance)}" : Name(instance);
     }
 
     private static TypeParameter Declared(TypeParameter parameter)

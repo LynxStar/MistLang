@@ -11,7 +11,7 @@ namespace Mist.Driver.Contracts;
 /// does not depend on how many hops away a project sits.
 /// </para>
 /// </summary>
-/// <param name="Name">The root namespace, the closest thing to a readable name. Not an identity: two projects may share one.</param>
+/// <param name="Name">The root namespace used in generated source paths.</param>
 /// <param name="CanonicalTomlPath">
 /// The project's identity; matches <see cref="CompilationUnit.OriginProjectPath"/> on every unit it contributed.
 /// </param>
@@ -20,6 +20,8 @@ public sealed record MistProject(
     string ProjectFolder,
     string CanonicalTomlPath)
 {
+    public string AssemblyName { get; init; } = Name;
+
     /// <summary>
     /// Applies to this project's files only: two projects in one compilation may declare different
     /// ones, and neither sees the other's.
@@ -29,4 +31,16 @@ public sealed record MistProject(
     public string? EntryPoint { get; init; }
 
     public ProjectOutputType OutputType { get; init; } = ProjectOutputType.Executable;
+
+    internal static MistProject FromReference(ResolvedProjectReference reference)
+    {
+        var config = reference.Configuration;
+        return new MistProject(config.NamespaceRoot, reference.ProjectFolder, reference.CanonicalTomlPath)
+        {
+            AssemblyName = config.Name,
+            GlobalUsings = config.GlobalUsings.IsDefault ? [] : config.GlobalUsings,
+            EntryPoint = config.EntryPoint,
+            OutputType = config.OutputType,
+        };
+    }
 }

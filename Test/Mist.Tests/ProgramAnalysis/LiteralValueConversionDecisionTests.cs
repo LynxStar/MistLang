@@ -57,6 +57,18 @@ public sealed class LiteralValueConversionDecisionTests
         Assert.Null(LiteralValue.Of(Negated(new LiteralExpression(null!, long.MinValue, Int64))));
     }
 
+    [Theory]
+    [InlineData(int.MinValue, null)]
+    [InlineData(int.MinValue + 1, (long)int.MaxValue)]
+    [InlineData(-7, 7L)]
+    public void NegatingAnInt32_KeepsOnlyResultsThatFit(int operand, long? expected)
+    {
+        var fact = LiteralValue.Of(Negated(new LiteralExpression(null!, operand, Int32)));
+        var expectedFact = expected is { } value ? new LiteralValue(value, Int32.FullyQualifiedName) : null;
+
+        Assert.Equal(expectedFact, fact);
+    }
+
     private static UnaryExpression Negated(Expression operand)
     {
         return new UnaryExpression(null!, UnaryOperatorKind.Negate, operand, operand.Type);

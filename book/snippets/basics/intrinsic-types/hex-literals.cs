@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 int hex = 255;
-global::System.Console.WriteLine(global::System.FormattableString.Invariant($"hex={hex}"));
+System.Console.WriteLine(System.FormattableString.Invariant($"hex={hex}"));

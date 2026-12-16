@@ -136,6 +136,9 @@ public sealed class ConstraintRefusalTests
     [InlineData("refined reference", null, "MIST0178")]
     [InlineData("optional value", "MIST0178", "MIST0178")]
     [InlineData("optional reference", null, "MIST0178")]
+    [InlineData("Mist enum", null, "MIST0178")]
+    [InlineData("optional Mist enum", null, "MIST0178")]
+    [InlineData("ambient enum", "MIST0178", null)]
     public void KeywordUsesTheShapeOfTheClosedArgument(string shape, string? expectedClass, string? expectedStruct)
     {
         var built = new HandBuiltModel();
@@ -143,6 +146,9 @@ public sealed class ConstraintRefusalTests
         var count = HandBuiltModel.Struct("Count");
         var text = built.Type("String");
         var absent = new StructType("Void", "Standard", new Scope(null), null, null);
+        var token = HandBuiltModel.Enum("Token", count);
+        var day = HandBuiltModel.Enum("Day", count);
+        day.Assembly = MistAssembly.Ambient;
         IMistType argument = shape switch
         {
             "union" => new UnionType([count, text]),
@@ -150,6 +156,9 @@ public sealed class ConstraintRefusalTests
             "refined reference" => HandBuiltModel.Refined(text),
             "optional value" => new UnionType([count, absent]),
             "optional reference" => new UnionType([text, absent]),
+            "Mist enum" => token,
+            "optional Mist enum" => new UnionType([token, absent]),
+            "ambient enum" => day,
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
         var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
@@ -227,6 +236,7 @@ public sealed class ConstraintRefusalTests
     [InlineData("Mist enum", "MIST0179")]
     [InlineData("optional Mist enum", "MIST0179")]
     [InlineData("ambient enum", null)]
+    [InlineData("optional ambient enum", null)]
     [InlineData("ambient class without a public constructor", "MIST0179")]
     [InlineData("ambient struct with a parameterized constructor", null)]
     [InlineData("Mist struct with a parameterized constructor", null)]
@@ -272,6 +282,7 @@ public sealed class ConstraintRefusalTests
             "Mist enum" => token,
             "optional Mist enum" => new UnionType([token, absent]),
             "ambient enum" => day,
+            "optional ambient enum" => new UnionType([day, absent]),
             "ambient class without a public constructor" => native,
             "ambient struct with a parameterized constructor" => date,
             "Mist struct with a parameterized constructor" => point,

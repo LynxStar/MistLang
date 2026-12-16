@@ -45,15 +45,8 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
 
             HashSet<IMistType>? refusedProducts = null;
 
-            foreach(var constraint in closing.Parameter.ConstraintsList)
+            foreach(var constraint in CheckedConstraints(closing.Parameter))
             {
-                // A value-type bound suffices at the closing, while the written new() still lets the body bind new T().
-                if(constraint is ConstructorConstraint { ParameterTypes.Count: 0 }
-                    && ConstraintEntailment.GuaranteesKeyword(closing.Parameter, TypeParameterConstraintKind.Struct))
-                {
-                    continue;
-                }
-
                 foreach(var argument in Arguments(closing, constraint))
                 {
                     if(constraint is ConstructorConstraint && RefinementClosings.NoCreationValue(argument) is { } slot)
@@ -70,6 +63,104 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                     var judged = closing with { Argument = argument, Closing = closing.Closing.With(closing.Parameter, argument) };
                     Judge(context, judged, constraint);
                 }
+            }
+        }
+
+        foreach(var use in context.Model.TypeClosings)
+        {
+            if(use.Definition is not TypeAlias || !context.IsInSource(use.Node))
+            {
+                continue;
+            }
+
+            foreach(var refusal in ForwardedConstructorRefusals(use, context.Model.TypeInterner, context.Model.Clones))
+            {
+                ReportConstructor(context, refusal, ProgramAnalysisDiagnostics.ConstructorConstraintNotSatisfied, []);
+            }
+        }
+    }
+
+    private static IEnumerable<TypeParameterConstraint> CheckedConstraints(TypeParameter parameter)
+    {
+        // The written new() lets the body bind new T() even when its own value-type bound makes the emitted constraint redundant.
+        var valueBound = ConstraintEntailment.GuaranteesKeyword(parameter, TypeParameterConstraintKind.Struct);
+        return parameter.ConstraintsList.Where(constraint => !valueBound || constraint is not ConstructorConstraint { ParameterTypes.Count: 0 });
+    }
+
+    internal static IEnumerable<TypeArgumentClosing> ForwardedConstructorRefusals(TypeClosing use, TypeInterner interner, CloneDerivation clones)
+    {
+        if(use.Definition is not TypeAlias { IsFailed: false, AliasedType: { } target } alias)
+        {
+            yield break;
+        }
+
+        var substitution = TypeSubstitution.ForReceiver(use.Enclosing)
+            .Extend(TypeSubstitution.ForParameters(alias.TypeParametersList, use.Arguments));
+        var admitted = new Dictionary<TypeParameter, IMistType>();
+        foreach(var (parameter, argument) in substitution.Bindings)
+        {
+            if(parameter.HasInvalidConstraints || argument is TypeParameter || Failed(argument)
+                || !ConstraintEntailment.GuaranteesKeyword(parameter, TypeParameterConstraintKind.Struct))
+            {
+                continue;
+            }
+
+            var closing = new TypeArgumentClosing(parameter, argument, use.Node, substitution);
+            if(CheckedConstraints(parameter).All(constraint => Decide(closing, constraint, interner, clones) is null))
+            {
+                admitted.Add(parameter, argument);
+            }
+        }
+
+        if(admitted.Count == 0)
+        {
+            yield break;
+        }
+
+        var reported = new HashSet<(TypeParameter Parameter, IMistType Argument)>();
+        var constraintToCheck = new ConstructorConstraint([]);
+        foreach(var construction in TargetConstructions(target, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)))
+        {
+            if(construction.Definition is not IHasTypeParameters definition)
+            {
+                continue;
+            }
+
+            foreach(var (parameter, openArgument) in definition.TypeParametersList.Zip(construction.TypeArguments))
+            {
+                if(openArgument is not TypeParameter forwarded || !admitted.TryGetValue(forwarded, out var argument)
+                    || parameter.HasInvalidConstraints
+                    || !CheckedConstraints(parameter).Any(constraint => constraint is ConstructorConstraint { ParameterTypes.Count: 0 }))
+                {
+                    continue;
+                }
+
+                if(!Satisfies(argument, constraintToCheck, interner, clones) && reported.Add((parameter, argument)))
+                {
+                    var closing = TypeSubstitution.ForReceiver(construction).CloseArguments(substitution, interner);
+                    yield return new TypeArgumentClosing(parameter, argument, use.Node, closing, use.BoundIn, use.Site, use.Subject);
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<ConstructedType> TargetConstructions(IMistType target, HashSet<IMistType> visited)
+    {
+        if(!visited.Add(target))
+        {
+            yield break;
+        }
+
+        if(target is ConstructedType construction)
+        {
+            yield return construction;
+        }
+
+        foreach(var part in ClosedContainment.Children(target))
+        {
+            foreach(var nested in TargetConstructions(part, visited))
+            {
+                yield return nested;
             }
         }
     }
@@ -158,9 +249,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         }
         else if(constraint is ConstructorConstraint required)
         {
-            context.Report(
-                descriptor, closing.Node, [],
-                DiagnosticSnapshot.Type(argument), new SequenceValue(SlotKind.Type, [.. required.ParameterTypes.Select(DiagnosticSnapshot.Type)]), new NameValue(closing.Parameter.Name));
+            ReportConstructor(context, closing, descriptor, required.ParameterTypes);
         }
         else
         {
@@ -171,6 +260,12 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
                 new OptionalValue(SlotKind.Name, constraint is TypeConstraint ? null : new NameValue(constraint.Kind.ToString().ToLowerInvariant())),
                 new NameValue(closing.Parameter.Name));
         }
+    }
+
+    private static void ReportConstructor(AnalysisContext context, TypeArgumentClosing closing, MistDiagnostic descriptor, IReadOnlyList<IMistType> signature)
+    {
+        context.Report(descriptor, closing.Node, [], DiagnosticSnapshot.Type(closing.Argument),
+            new SequenceValue(SlotKind.Type, [.. signature.Select(DiagnosticSnapshot.Type)]), new NameValue(closing.Parameter.Name));
     }
 
     internal static MistDiagnostic? Decide(TypeArgumentClosing closing, TypeParameterConstraint declared, TypeInterner interner, CloneDerivation clones)
@@ -300,7 +395,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         return WithoutRefinement(type) switch
         {
             ConstructedType constructed => IsValueShape(constructed.Definition),
-            StructType or EnumType or ITupleType => true,
+            StructType or EnumType { Assembly.Kind: MistAssemblyKind.Ambient } or ITupleType => true,
             UnionType union => OptionalUnion.InnerType(union) is not { } inner || IsValueShape(inner),
             TypeParameter parameter => parameter.ConstraintsList.Exists(constraint =>
                 constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Stampable }),
@@ -337,8 +432,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
             if(OptionalUnion.InnerType(argument) is { } inner)
             {
                 argument = WithoutRefinement(inner);
-                // A Mist enum is a record with named instances, so its optional has no value-type wrapper.
-                if(argument is not EnumType && IsValueShape(argument))
+                if(IsValueShape(argument))
                 {
                     return true;
                 }

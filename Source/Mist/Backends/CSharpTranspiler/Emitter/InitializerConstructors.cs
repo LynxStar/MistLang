@@ -88,7 +88,7 @@ internal static class InitializerConstructors
                 DateTime date => optional
                     + $"[{TypeNames.Attribute("System.Runtime.CompilerServices.DateTimeConstant")}({date.Ticks}L)] "
                     + callerInfo + declaration,
-                not null and not string when TypeNameEmitter.Closed(parameter.Type).FullyQualifiedName == "System.Object" =>
+                not null when TypeNameEmitter.Closed(parameter.Type).FullyQualifiedName == "System.Object" =>
                     optional + BoxedDefault(parameter, value) + callerInfo + declaration,
                 _ => $"{callerInfo}{declaration} = {DefaultValue(parameter, value)}",
             };
@@ -132,7 +132,7 @@ internal static class InitializerConstructors
         return value switch
         {
             null => "default",
-            string text => SymbolDisplay.FormatLiteral(text, quote: true),
+            string text => NativeLiteral(type, text),
             _ => $"({TypeNameEmitter.Emit(type)})({NativeLiteral(type, value)})",
         };
     }
@@ -141,6 +141,7 @@ internal static class InitializerConstructors
     {
         return value switch
         {
+            string text => SymbolDisplay.FormatLiteral(text, quote: true),
             float number when float.IsNaN(number) => "float.NaN",
             float number when float.IsPositiveInfinity(number) => "float.PositiveInfinity",
             float number when float.IsNegativeInfinity(number) => "float.NegativeInfinity",

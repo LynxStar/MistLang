@@ -272,7 +272,7 @@ internal static partial class BodyEmitter
 
         if(UnitHoisting.ReplacementOf(argument) is { } replacement)
         {
-            writer.Append(replacement.IsLocation ? replacement.Text : RenderTemporaryLocation(argument, replacement.Text, diagnostics));
+            writer.Append(replacement.IsLocation ? replacement.Location : RenderTemporaryLocation(argument, replacement.Value, diagnostics));
             return;
         }
 
@@ -296,6 +296,9 @@ internal static partial class BodyEmitter
             case LocationKind.CompoundAssignment:
                 EmitCompoundLocation((CompoundAssignmentExpression)argument, writer, diagnostics);
                 break;
+            case LocationKind.Direct when argument is LocalReferenceExpression local && BorrowedCarrierLocation(local, readOnly) is { } borrowed:
+                writer.Append(borrowed);
+                break;
             case LocationKind.Direct when argument is LocalReferenceExpression { IsNarrowed: true } narrowed:
                 if(StoredLocations.Of(LocalNames.Of(narrowed.Local), narrowed.Local.Type, narrowed.Type, narrowed: true) is { } payload)
                 {
@@ -307,6 +310,10 @@ internal static partial class BodyEmitter
                     EmitTemporaryLocation(argument, writer, diagnostics);
                 }
 
+                break;
+            case LocationKind.Direct when ReturnedLoanCall(argument) is { } call:
+                EmitReturnedLoan(call, writer, diagnostics);
+                writer.Append(".ReadonlyNative");
                 break;
             case LocationKind.Direct when ConvertsAlongPath(Operands.Unwrapped(argument)):
                 writer.Append(RenderDirectLocation(argument, diagnostics));

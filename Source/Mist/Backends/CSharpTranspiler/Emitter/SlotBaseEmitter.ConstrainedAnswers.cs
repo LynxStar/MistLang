@@ -103,7 +103,7 @@ internal static partial class SlotBaseEmitter
             var arguments = AbstractDispatch.DefaultArguments(method);
             var receiver = method.Modifiers.IsRef ? $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in this)" : "this";
             writer.WriteLine($"{AbstractDispatch.Returning(signature)}ǀforward(ref {receiver}{Tail(arguments)});");
-            writer.WriteLine($"static {local} where ǀSelf : {carrier} => {(method.Modifiers.IsRef ? "ref " : "")}{MethodCall(type, forward, method, "ǀreceiver")};");
+            writer.WriteLine($"static {local} where ǀSelf : {carrier} => {GenericReadonlyLoan.RefPrefix(method)}{MethodCall(type, forward, method, "ǀreceiver")};");
         }
     }
 

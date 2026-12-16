@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -9,6 +10,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using Mist.Tests.ProgramAnalysis;
 
 namespace Mist.Tests.Backend;
 
@@ -96,6 +98,46 @@ public sealed class CarriedOperatorUseEmissionTests
 
         Assert.True(
             carrier.IndexOf("Number_op_Addition(", StringComparison.Ordinal) < carrier.IndexOf("Number_op_Subtraction(", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("owned class", "ref (new Engine[] { operand })[0]")]
+    [InlineData("readonly owned struct", "ref (new Point[] { operand })[0]")]
+    [InlineData("primitive", "ref (new int[] { operand })[0]")]
+    [InlineData("owned struct", "ref operand")]
+    [InlineData("linear struct", "ref operand")]
+    public void AnOpenBorrowUsesTheSameArgumentInAnOperatorAndACall(string shape, string expected)
+    {
+        var operandType = shape == "primitive" ? model.Type("Int32") : LendingConventionTests.Type(shape);
+        var parameter = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
+        var operand = CloneFragments.Ref(new LocalVariable("operand", operandType));
+        var op = new Operator(OperatorKind.Minus, number, [parameter], new MemberModifiers { IsStatic = true }) { DeclaringType = HandBuiltModel.Class("Operations") };
+        var unary = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, operand, number)
+        {
+            Operator = op,
+            ParameterTypes = [operandType],
+        };
+        var cast = new CastOperator(number, parameter, false, op.Modifiers) { DeclaringType = op.DeclaringType };
+        var integer = model.Type("Int32");
+        var update = new Operator(OperatorKind.Plus, operandType, [parameter, new Parameter("step", integer)], op.Modifiers) { DeclaringType = op.DeclaringType };
+        var compound = new CompoundAssignmentExpression(HandBuiltModel.Node(), operand, BinaryOperatorKind.Add,
+            HandBuiltModel.Literal(integer, 1L), operandType, update, IncrementForm.None)
+        {
+            ParameterTypes = [operandType, integer],
+        };
+        var diagnostics = new DiagnosticBag();
+        var arguments = new CSharpWriter();
+
+        BodyEmitter.EmitArguments([operand], [parameter], [operandType], arguments, diagnostics);
+        var emittedOperator = CarriedOperator.Call(unary, diagnostics);
+        var emittedCast = CastLowering.LocationCall(cast, operand, operandType, number, TypeSubstitution.Empty, diagnostics);
+        var emittedCompound = CarriedOperator.Call(compound, "prepared", diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal(expected, arguments.ToString());
+        Assert.EndsWith($"({expected})", emittedOperator, StringComparison.Ordinal);
+        Assert.EndsWith($"({expected})", emittedCast, StringComparison.Ordinal);
+        Assert.EndsWith($"({expected.Replace("operand", "prepared", StringComparison.Ordinal)}, 1)", emittedCompound, StringComparison.Ordinal);
     }
 
     private string Carrier(params Expression[] calls)

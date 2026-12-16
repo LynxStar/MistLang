@@ -3,7 +3,9 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -151,7 +153,8 @@ internal static partial class BodyEmitter
         }
 
         var old = TemporaryName();
-        var operand = LendingConvention.ByLocation(compound.Operator!.ParametersList[0]) ? target : old;
+        var parameter = AsyncPromotion.Declaration(compound.Operator!).ParametersList[0];
+        var operand = ArgumentKeywords.BorrowsByRef(parameter, compound.Operator) && !SpillsAsTemporary(compound.Target) ? target : old;
         return $"({target} switch {{ var {old} => ({target} = {Operation(compound, operand, diagnostics)}, {old}).Item2 }})";
     }
 
@@ -247,6 +250,24 @@ internal static partial class BodyEmitter
                     || ReturnsLocation(compound.Target)
                     || BoundParts(compound).Any()))
             ? "_ = " : "";
+    }
+
+    internal static void EmitPreparedArgument(IReadOnlyList<Expression> arguments, Parameter parameter, IMistType? target,
+        string prepared, CSharpWriter writer, DiagnosticBag diagnostics, Method callee)
+    {
+        var enclosing = boundParts;
+        boundParts = new Dictionary<Expression, string>(enclosing ?? [], ReferenceEqualityComparer.Instance)
+        {
+            [arguments[0]] = prepared,
+        };
+        try
+        {
+            EmitFilledArgument(arguments, 0, parameter, target, writer, diagnostics, callee);
+        }
+        finally
+        {
+            boundParts = enclosing;
+        }
     }
 
     private static bool BoundPart(Expression expression, CSharpWriter writer)

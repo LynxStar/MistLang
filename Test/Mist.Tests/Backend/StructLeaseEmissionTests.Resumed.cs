@@ -7,13 +7,48 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using Mist.Tests.ProgramAnalysis;
 using static Mist.Tests.Helpers.CloneFragments;
 
 namespace Mist.Tests.Backend;
 
 public sealed partial class StructLeaseEmissionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CloneDemandAndEmissionAgreeWhenAnIndirectLeaseCrossesAnAwait(bool crossesAwait)
+    {
+        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
+        var structure = (StructType)type;
+        structure.Modifiers = structure.Modifiers with { IsOwned = true };
+        model.Model.Clones = clones;
+        var parameter = LendingConventionTests.Declared(type, "borrowed");
+        var source = new LocalVariable("lender", type) { Parameter = parameter };
+        var lease = Binding(type);
+        var field = IntegerField(structure);
+        var declaration = new LocalDeclarationStatement(lease, Ref(source));
+        var read = Return(Access(Ref(lease), field));
+        var body = crossesAwait ? HandBuiltModel.Block(declaration, EmitAwait(), read) : HandBuiltModel.Block(declaration, read);
+        var tiers = Tiers(lease, Holder.Borrowed);
+        var assembly = model.Model.AddSelfAssembly("Probe");
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        assembly.CompilationUnits.Add(unit);
+        unit.Types.Add(structure);
+        structure.Assembly = assembly;
+        structure.MethodsList.Add(new Method("Probe", field.Type, [parameter], Public with { IsStatic = true, IsAsync = true }) { Body = body, DeclaringType = structure });
+
+        using var demand = CloneDemand.Enter(model.Model, tiers: tiers);
+        using var lifetimes = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = tiers });
+        var (code, diagnostics) = Emit(body, tiers);
+
+        Assert.Empty(diagnostics);
+        Assert.Equal(crossesAwait, CloneDemand.Constructs(structure));
+        Assert.Contains(crossesAwait ? "lease = lender.__CopyOwned()" : "lease = ref lender", code, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(false, "new Chit()")]
     [InlineData(true, "Make()")]

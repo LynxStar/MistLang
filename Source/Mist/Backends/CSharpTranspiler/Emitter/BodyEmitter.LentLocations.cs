@@ -166,7 +166,7 @@ internal static partial class BodyEmitter
 
     private static bool NeedsPrivateStorage(Expression source, LentLocation location, bool acrossAwait)
     {
-        if(!LendingConvention.AllowsCopy(source.Type))
+        if(!LendingConvention.AllowsPrivateCopy(source.Type))
         {
             return false;
         }
@@ -272,7 +272,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(BoundPart(argument, writer))
+        if(location.Kind != LocationKind.Temporary && BoundPart(argument, writer))
         {
             return;
         }

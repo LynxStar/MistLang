@@ -1,8 +1,11 @@
+using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -84,17 +87,92 @@ public sealed class ContextualFunctionFailureBindingTests
         }
     }
 
+    [Theory]
+    [InlineData("field", true)]
+    [InlineData("property", true)]
+    [InlineData("method", true)]
+    [InlineData("method", false)]
+    public void MemberCallsPreserveTheIndependentArgumentDiagnostic(string memberKind, bool reported)
+    {
+        var fragments = new BindingFragments();
+        var integer = fragments.Built.Type("Int32");
+        var function = fragments.Built.Interner.GetOrCreateFunctionType([ErrorType.Instance, integer], integer);
+        var source = MemberValue(fragments, memberKind, function, reported);
+        var receiver = ExpressionBinder.BindExpression(source, fragments.Binding, fragments.Builder);
+        var arguments = BindingFragments.Arguments(IdentityLambda(), IdentityLambda("independent"));
+
+        var invocation = Assert.IsType<InvocationExpression>(PostfixBinder.BindInvocation(
+            BindingFragments.At<InvocationSuffixPostfixSuffixNode>(), receiver, arguments, typeArguments: null,
+            fragments.Binding, fragments.Builder));
+
+        Assert.All(invocation.Arguments, argument => Assert.IsType<ErrorExpression>(argument));
+        NameValue[] expected = reported ? [new("independent")] : [new("x"), new("independent")];
+        Assert.Equal(expected, InferenceDiagnosticNames(fragments));
+    }
+
+    [Theory]
+    [InlineData("field", true)]
+    [InlineData("method", true)]
+    [InlineData("method", false)]
+    public void CoalescingUsesTheRecordedMemberTypeFailure(string memberKind, bool reported)
+    {
+        var fragments = new BindingFragments();
+        var optional = OptionalLifting.Lift(ErrorType.Instance, fragments.Built.Type("Void"), fragments.Built.Interner);
+        var left = MemberValue(fragments, memberKind, optional, reported);
+        var syntax = Coalesce(left, BindingFragments.Expression(new ParenthesizedExpressionPrimaryNode { Inner = IdentityLambda() }));
+
+        var result = Assert.IsType<CoalesceExpression>(ExpressionBinder.BindExpression(syntax, fragments.Binding, fragments.Builder));
+
+        _ = Assert.IsType<ErrorExpression>(result.Right);
+        NameValue[] expected = reported ? [] : [new("x")];
+        Assert.Equal(expected, InferenceDiagnosticNames(fragments));
+    }
+
+    private static ExpressionNode MemberValue(BindingFragments fragments, string kind, IMistType type, bool reported)
+    {
+        var owner = HandBuiltModel.Class("Holder");
+        const string name = "Source";
+        var modifiers = DeclarationFragments.Public;
+        var token = BindingFragments.Token(name);
+        _ = fragments.Local("holder", owner);
+        switch(kind)
+        {
+            case "field":
+                owner.FieldsList.Add(new Field(name, type, OwnershipKind.Unrestricted, modifiers) { DeclaringType = owner, TypeIsFailed = reported });
+                break;
+            case "property":
+                owner.PropertiesList.Add(new Property(name, type, modifiers) { DeclaringType = owner, TypeIsFailed = reported, Getter = new() });
+                break;
+            case "method":
+                owner.MethodsList.Add(new Method(name, type, [], modifiers) { DeclaringType = owner, Scope = owner.Scope, ReturnTypeIsFailed = reported });
+                break;
+        }
+
+        PostfixSuffixNode access = kind == "method"
+            ? new MethodCallSuffixPostfixSuffixNode { Name = token }
+            : new MemberAccessSuffixPostfixSuffixNode { Name = token };
+        return BindingFragments.Expression(BindingFragments.Identifier("holder"), access);
+    }
+
+    private static IEnumerable<NameValue> InferenceDiagnosticNames(BindingFragments fragments)
+    {
+        return fragments.Diagnostics.Admitted.Select(diagnostic =>
+        {
+            Assert.Same(ProgramModelDiagnostics.LambdaParameterNeedsAType, diagnostic.Descriptor);
+            return Assert.IsType<NameValue>(Assert.Single(diagnostic.Arguments));
+        });
+    }
+
     private static ExpressionNode Coalesce(ExpressionNode left, ExpressionNode right)
     {
         left.AsAssignment().Target.LogicalOrs = [right.AsAssignment().Target.Left];
         return left;
     }
 
-    private static LambdaFormExpressionNode IdentityLambda()
+    private static LambdaFormExpressionNode IdentityLambda(string name = "x")
     {
-        return new LambdaFormExpressionNode
-        {
-            Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))),
-        };
+        var lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier(name)));
+        ((SingleImplicitParamLambdaParameterListNode)lambda.Params).Name = BindingFragments.Token(name);
+        return new LambdaFormExpressionNode { Lambda = lambda };
     }
 }

@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -49,13 +50,14 @@ internal static class PriorFailure
             ErrorExpression error => error.IsReported,
             LocalReferenceExpression reference => reference.Local.IsFailed,
             LambdaExpression lambda => lambda.Parameters.Any(parameter => parameter.TypeIsFailed),
-            InvocationExpression call => Of(call.Receiver) || call.Arguments.Any(Of),
+            InvocationExpression call => InTypeSlot(call.Type, (call.Signature?.SourceDeclaration ?? call.Signature)?.ReturnTypeIsFailed == true)
+                || Of(call.Receiver) || call.Arguments.Any(Of),
             MethodGroupExpression group => (group.Candidates.Count > 0 && group.Candidates.All(LocalFunctionBinder.IsRejected))
                 || (group.Receiver is { } receiver && Of(receiver)),
             MethodReferenceExpression reference => LocalFunctionBinder.IsRejected(reference.Method),
             FunctionReferenceExpression reference => LocalFunctionBinder.IsRejected(reference.Method) || (reference.Receiver is { } receiver && Of(receiver)),
-            MemberAccessExpression access => access.IsFailed || Of(access.Receiver),
-            IndexExpression index => Of(index.Receiver) || Of(index.Index),
+            MemberAccessExpression access => access.IsFailed || StorageTypeIsFailed(access) || Of(access.Receiver),
+            IndexExpression index => StorageTypeIsFailed(index) || Of(index.Receiver) || Of(index.Index),
             AssignmentExpression assignment => Of(assignment.Target) || Of(assignment.Value),
             CompoundAssignmentExpression compound => Of(compound.Target) || Of(compound.Value),
             NewExpression creation => creation.Arguments.Any(Of) || creation.Initializer.Any(entry => entry.IsTargetFailed || Of(entry.Value)),
@@ -66,7 +68,12 @@ internal static class PriorFailure
             CoalesceExpression coalesce => InTypeSlot(coalesce.Type, coalesce.Left),
             UnaryExpression unary => Of(unary.Operand),
             BinaryExpression binary => Of(binary.Left) || Of(binary.Right),
-            _ => false,
+            _ => StorageTypeIsFailed(value),
         };
+    }
+
+    private static bool StorageTypeIsFailed(Expression value)
+    {
+        return AssignmentTargets.HasFailedType(value) && ContainsErrorSlot(value.Type);
     }
 }

@@ -129,7 +129,7 @@ public sealed class ExtensionScopeLookupTests
     {
         var method = new Method("self", ErrorType.Instance, [], default);
         var variable = new LocalVariable("self", ErrorType.Instance) { IsReceiver = isReceiver };
-        var ambiguous = new AmbiguousResult([new MethodGroupResult([method]), new VariableResult(variable)]);
+        var ambiguous = new AmbiguousResult([new MethodGroupResult([method]), new VariableResult(variable)], Depth: 0);
 
         var descriptions = MemberResolution.Describe(ambiguous);
 

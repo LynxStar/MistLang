@@ -118,7 +118,7 @@ internal static partial class PostfixBinder
                 node.TypeArgs, name, node, ctx, context);
         }
 
-        var definition = context.Resolver.ResolveGenericDefinition(name, 1 + node.TypeArgs.TypeArguments.Length, ctx.Scope, node);
+        var definition = context.Resolver.ResolveGenericDefinition(name, node.TypeArgs, ctx.Scope, node);
 
         if(definition is ErrorType)
         {

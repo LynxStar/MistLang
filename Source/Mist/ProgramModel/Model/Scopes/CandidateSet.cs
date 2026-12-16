@@ -101,7 +101,7 @@ internal sealed class CandidateSet(bool closesSignatures = false)
             closest.Add(survivor.Result);
         }
 
-        return closest.Count == 1 ? closest[0] : new AmbiguousResult(closest);
+        return closest.Count == 1 ? closest[0] : new AmbiguousResult(closest, nearestDepth);
     }
 
     /// <summary>

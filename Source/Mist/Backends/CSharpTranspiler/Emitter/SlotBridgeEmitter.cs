@@ -60,7 +60,8 @@ internal static class SlotBridgeEmitter
                 var name = $"{interfaceName}.{OverloadNames.Spelled(method)}";
                 var (signature, arguments) = MethodEmitter.Forwarder(method, source, name, diagnostics, substitution);
                 var target = OverloadNames.Spelled(source ?? method) + MethodEmitter.ForwardingTypeArguments(method, source);
-                SlotBridgeBody.Emit(type, source, writer, signature, target, arguments, method.Modifiers.IsRef ? "ref " : "");
+                using var closed = TypeNameEmitter.Substituting(substitution);
+                SlotBridgeBody.Emit(type, source, writer, signature, target, arguments, method);
             }
         }
     }

@@ -353,6 +353,38 @@ public sealed class ContextAnalyzerNativeFillDecisionTests
     }
 
     [Theory]
+    [InlineData("System", "Int32", true, true)]
+    [InlineData("System", "Int32", false, false)]
+    [InlineData("System", "Int64", true, false)]
+    [InlineData("System", null, true, false)]
+    [InlineData("Probe", "Int32", true, false)]
+    public void StaticInterfaceMethodUsesClrNullableValueType(string nullableNamespace, string? argumentName, bool reads, bool refused)
+    {
+        var f = new NativeSlotFragments();
+        var interner = f.Built.Interner;
+        var contract = new AbstractType("IRead", "Probe", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        var concrete = f.Source("Hook", null);
+        concrete.BaseAbstractTypes.Add(contract);
+        var value = new StructType("Int32", "System", null, null, null);
+        var slotType = interner.GetOrCreateUnionType([value, f.Void]);
+        var nullable = new StructType("Nullable<>", nullableNamespace, null, null, null)
+        {
+            Assembly = MistAssembly.Ambient,
+            ClrMetadataName = $"{nullableNamespace}.Nullable`1",
+        };
+        nullable.TypeParametersList.Add(new TypeParameter("T", 0, nullable.Scope, nullable));
+        var fillerType = argumentName is null ? (IMistType)value : interner.GetOrCreateConstructedType(nullable,
+            [argumentName == value.Name ? value : new StructType(argumentName, "System", null, null, null)]);
+        contract.MethodsList.Add(new Method("Pick", f.Int, [new Parameter("value", slotType)], new MemberModifiers { IsStatic = true })
+        {
+            IsClrStaticInterfaceSlot = true,
+        });
+        var filler = f.Member(concrete, "Pick", f.Int, isStatic: true, parameters: fillerType);
+
+        AssertStaticMethodFill(f, concrete, filler, reads, refused);
+    }
+
+    [Theory]
     [InlineData(2, "System", true, true, true)]
     [InlineData(2, "System", true, false, false)]
     [InlineData(2, "Probe", true, true, false)]

@@ -197,7 +197,7 @@ internal static class SlotSignatures
         }
 
         if(comparison == TypeComparison.ClrDispatch
-            && OptionalUnion.InnerType(slot) is { } slotPayload && OptionalUnion.InnerType(filler) is { } fillerPayload)
+            && ClrOptionalPayload(slot) is { } slotPayload && ClrOptionalPayload(filler) is { } fillerPayload)
         {
             return Agree(slotPayload, fillerPayload, comparison);
         }
@@ -288,6 +288,15 @@ internal static class SlotSignatures
                 constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Stampable }),
             _ => false,
         };
+    }
+
+    private static IMistType? ClrOptionalPayload(IMistType type)
+    {
+        return type is ConstructedType
+        {
+            Definition: StructType { Assembly.Kind: MistAssemblyKind.Ambient, ClrMetadataName: "System.Nullable`1" },
+            TypeArguments: [var payload],
+        } ? payload : OptionalUnion.InnerType(type);
     }
 
     private static bool ParametersAgree(

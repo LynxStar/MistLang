@@ -63,7 +63,7 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.Same(ErrorType.Instance, resolution.Type);
         Assert.True(resolution.IsFailed);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
-        Assert.Equal("MIST0646", diagnostic.Number.Value);
+        Assert.Equal("MIST0647", diagnostic.Number.Value);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
         Assert.Equal(13, diagnostic.Position().Start.Column);
         Assert.Equal("The type name 'Part' is ambiguous between inherited types 'Amb.First.Part' and 'Amb.Second.Part'. Use a fully-qualified name to disambiguate.",
@@ -131,7 +131,7 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.Same(ErrorType.Instance, resolution.Type);
         Assert.True(resolution.IsFailed);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
-        Assert.Equal("MIST0646", diagnostic.Number.Value);
+        Assert.Equal("MIST0647", diagnostic.Number.Value);
         Assert.Equal(13, diagnostic.Position().Start.Column);
         var candidates = Assert.IsType<SequenceValue>(diagnostic.Arguments[1]);
         Assert.Equal(expected, candidates.Items);
@@ -282,6 +282,49 @@ public sealed class ScopeResolverNamedLookupFallbackTests
         Assert.Same(ErrorType.Instance, resolution.Type);
         Assert.True(resolution.IsFailed);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0645", diagnostic.Number.Value);
+        Assert.Equal("'Operand' is not a type pack and cannot be spread.", diagnostic.Message);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Equal(17, diagnostic.Position().Start.Column);
+    }
+
+    [Fact]
+    public void AnUnresolvedSpreadOperandReportsOnlyItsFailedLookup()
+    {
+        var f = new BindingFragments();
+        var spread = BindingFragments.At<SpreadSingleTypeRefSingleTypeRefNode>(16);
+        spread.Name = BindingFragments.Name("Missing");
+
+        var resolution = f.Builder.Resolver.ResolveWithFailure(spread, f.Types);
+
+        Assert.Same(ErrorType.Instance, resolution.Type);
+        Assert.True(resolution.IsFailed);
+        var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0298", diagnostic.Number.Value);
+        Assert.Equal(17, diagnostic.Position().Start.Column);
+    }
+
+    [Theory]
+    [InlineData("Probe", "Operand", "MIST0645", "'Probe.Operand' is not a type pack and cannot be spread.")]
+    [InlineData("Operand", "Missing", "MIST0298", "The type 'Operand.Missing' could not be found.")]
+    public void AQualifiedSpreadOperandIsResolvedAsAWhole(string first, string last, string code, string message)
+    {
+        var f = new BindingFragments();
+        f.Register(HandBuiltModel.Class("Operand"));
+        var spread = BindingFragments.At<SpreadSingleTypeRefSingleTypeRefNode>(16);
+        spread.Name = new QualifiedIdentifierNode
+        {
+            IDENTIFIER = BindingFragments.Token(first),
+            IDENTIFIERs = [BindingFragments.Token(last)],
+        };
+
+        var resolution = f.Builder.Resolver.ResolveWithFailure(spread, f.Types);
+
+        Assert.Same(ErrorType.Instance, resolution.Type);
+        Assert.True(resolution.IsFailed);
+        var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
+        Assert.Equal(code, diagnostic.Number.Value);
+        Assert.Equal(message, diagnostic.Message);
         Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
         Assert.Equal(17, diagnostic.Position().Start.Column);
     }

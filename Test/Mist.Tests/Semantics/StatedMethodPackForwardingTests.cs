@@ -82,8 +82,9 @@ public sealed class StatedMethodPackForwardingTests
         Assert.Equal(2, bound.Candidates.Count);
         Assert.Contains(first, bound.Candidates);
         Assert.Contains(second, bound.Candidates);
-        Assert.NotNull(bound.StatedTypeArguments);
-        Assert.Collection(bound.StatedTypeArguments,
+        var stated = bound.StatedArgumentsFor(first);
+        Assert.NotNull(stated);
+        Assert.Collection(stated,
             leading => Assert.Same(integer, leading),
             middle =>
             {
@@ -93,6 +94,7 @@ public sealed class StatedMethodPackForwardingTests
                 Assert.Same(callerPack, Assert.IsType<SpreadType>(Assert.Single(pack.Elements)).Operand);
             },
             trailing => Assert.Same(text, trailing));
+        Assert.Equal(stated, bound.StatedArgumentsFor(second));
         Assert.Same(receiver, bound.Receiver);
         Assert.NotNull(bound.Paths);
         Assert.Same(reachedThrough, Assert.Single(bound.Paths[first]));

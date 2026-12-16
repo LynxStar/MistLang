@@ -433,7 +433,7 @@ internal static class ArgumentBinder
     {
         var count = argumentList?.GetAllExpressions().Length ?? 0;
         var interner = context.ProgramModel.TypeInterner;
-        var sole = SoleByArity(candidates, count, typeArguments);
+        var sole = SoleByArity(candidates, count, typeArguments, statedFor);
         var substitution = TypeSubstitution.ForPath(
             receiverConstructed, sole is not null && paths is { } reached ? reached.GetValueOrDefault(sole) : null, interner);
 
@@ -544,7 +544,8 @@ internal static class ArgumentBinder
     /// sole GENERIC candidate leaves untyped too, its parameter types waiting on the type arguments.
     /// </summary>
     private static T? SoleByArity<T>(
-        IReadOnlyList<T> candidates, int argumentCount, IReadOnlyList<IMistType>? typeArguments)
+        IReadOnlyList<T> candidates, int argumentCount, IReadOnlyList<IMistType>? typeArguments,
+        Func<IOverload, IReadOnlyList<IMistType>?>? statedFor)
         where T : Method
     {
         T? sole = null;
@@ -552,7 +553,7 @@ internal static class ArgumentBinder
         foreach(var candidate in candidates)
         {
             if(!Fills(candidate.ParametersList, argumentCount)
-                || (typeArguments is not null && candidate.TypeParametersList.Count != typeArguments.Count))
+                || ((statedFor?.Invoke(candidate) ?? typeArguments) is { } stated && candidate.TypeParametersList.Count != stated.Count))
             {
                 continue;
             }

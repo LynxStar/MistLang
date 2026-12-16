@@ -223,18 +223,11 @@ internal sealed class AttributeBuilder(BuilderContext context)
     private Expression BindGenericTypeLiteral(
         GenericTypeLiteralExpressionAttributeExpressionNode node, Scope scope)
     {
-        var name = QualifiedNameHelper.Build(node.Name);
-        var definition = context.Resolver.ResolveNamedType(WithArity(name, node.TypeArgs), scope, node);
+        var referenced = context.Resolver.ResolveNamed(node.Name, node.TypeArgs, scope, node);
 
-        if(definition is ErrorType)
-        {
-            return new ErrorExpression(node);
-        }
-
-        var typeArguments = context.Resolver.ResolveTypeArguments(node.TypeArgs, scope, definition);
-        var referenced = context.ProgramModel.TypeInterner.GetOrCreateConstructedType(definition, typeArguments);
-
-        return TypeNameValues.Literal(node, referenced, scope, context);
+        return referenced is ErrorType
+            ? new ErrorExpression(node)
+            : TypeNameValues.Literal(node, referenced, scope, context);
     }
 
     private Expression BindOrdinary(ExpressionNode node, Scope scope)

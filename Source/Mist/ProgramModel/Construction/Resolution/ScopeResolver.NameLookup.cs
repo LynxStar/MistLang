@@ -101,4 +101,12 @@ internal sealed partial class ScopeResolver
         ReportResolutionFailure(ProgramModelDiagnostics.DependentValueInAttribute, node, null, new NameValue(slot.Name));
         return true;
     }
+
+    public bool RefuseOpenAttributeProjection(
+        LookupResult found, TypeSubstitution substitution, Scope scope, Storm.Runtime.SyntaxNode node)
+    {
+        return found is PropertyResult { Property.ProjectedParameter: { } parameter }
+            && AttributeScope.Contains(scope)
+            && RefuseOpenAttributeType(substitution.Apply(parameter, context.ProgramModel.TypeInterner), scope, node);
+    }
 }

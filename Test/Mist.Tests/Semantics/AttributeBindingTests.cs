@@ -3,7 +3,9 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -146,6 +148,96 @@ public sealed class AttributeBindingTests
 
         _ = Assert.IsType<ErrorExpression>(Assert.Single(applied.PositionalArguments));
         AssertOpenAttributeValueDiagnostic(f);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GenericAttributeArgumentChecksTheExpandedAlias(bool open)
+    {
+        var f = new BindingFragments();
+        var owner = DependentOwner(f);
+        var scope = new TypeScope(f.Types, owner);
+        var target = new ClassType("Fixed<,>", "Probe", f.Types, null, null);
+        var integer = f.Built.Type("Int32");
+        target.TypeParametersList.Add(new TypeParameter("R", 0, target.Scope, target) { IsDependent = true, Domain = integer });
+        target.TypeParametersList.Add(new TypeParameter("U", 1, target.Scope, target));
+        var alias = new TypeAlias("Alias<>", "Probe", scope, owner, new TypeAliasDeclarationNode());
+        var parameter = new TypeParameter("T", 0, alias.Scope, alias);
+        alias.TypeParametersList.Add(parameter);
+        IMistType closing = open ? owner.TypeParametersList[0] : f.Built.Interner.LiftLiteral(integer, 6L);
+        alias.AliasedType = new ConstructedType(target, [closing, parameter]);
+        f.Register(alias);
+        var value = BindingFragments.At<GenericTypeLiteralExpressionAttributeExpressionNode>();
+        value.Name = BindingFragments.Name("Alias");
+        value.TypeArgs = BindingFragments.TypeArguments("Int32");
+
+        var applied = BindMarker(f, scope, new PositionalAttributeArgumentAttributeArgumentNode { Value = value });
+        var bound = Assert.Single(applied.PositionalArguments);
+
+        if(open)
+        {
+            _ = Assert.IsType<ErrorExpression>(bound);
+            AssertOpenAttributeValueDiagnostic(f);
+        }
+        else
+        {
+            var type = Assert.IsType<ConstructedType>(Assert.IsType<TypeLiteralExpression>(bound).ReferencedType);
+            Assert.Same(target, type.Definition);
+            Assert.Equal([closing, integer], type.TypeArguments);
+            Assert.Empty(f.Diagnostics.Admitted);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void AttributeArgumentChecksTheValueSuppliedToAProjectedSlot(bool open, bool inherited)
+    {
+        var f = new BindingFragments();
+        var owner = DependentOwner(f);
+        var scope = new TypeScope(f.Types, owner);
+        var integer = f.Built.Type("Int32");
+        var target = new ClassType("Fixed<>", "Probe", f.Types, null, null);
+        var slot = new TypeParameter("R", 0, target.Scope, target) { IsDependent = true, Domain = integer };
+        slot.ValueProperty = new Property("R", integer, new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true })
+        {
+            DeclaringType = target,
+            ProjectedParameter = slot,
+            Getter = new PropertyAccessor(),
+        };
+        target.TypeParametersList.Add(slot);
+        IMistType closing = open ? owner.TypeParametersList[0] : f.Built.Interner.LiftLiteral(integer, 6L);
+        var closed = new ConstructedType(target, [closing]);
+        var read = BindingFragments.Expression(BindingFragments.Identifier("R"));
+        if(inherited)
+        {
+            owner.BaseType = closed;
+        }
+        else
+        {
+            f.Register(new TypeAlias("Alias", "Probe", scope, owner, new TypeAliasDeclarationNode()) { AliasedType = closed });
+            var member = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
+            member.Name = BindingFragments.Token("R");
+            read = BindingFragments.Expression(BindingFragments.Identifier("Alias"), member);
+        }
+
+        var value = new RegularExpressionAttributeExpressionNode { Expr = read };
+        var applied = BindMarker(f, scope, new PositionalAttributeArgumentAttributeArgumentNode { Value = value });
+        var bound = Assert.Single(applied.PositionalArguments);
+
+        if(open)
+        {
+            _ = Assert.IsType<ErrorExpression>(bound);
+            AssertOpenAttributeValueDiagnostic(f);
+        }
+        else
+        {
+            Assert.Same(integer, bound.Type);
+            Assert.Empty(f.Diagnostics.Admitted);
+        }
     }
 
     [Fact]

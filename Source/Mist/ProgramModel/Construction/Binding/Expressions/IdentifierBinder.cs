@@ -37,6 +37,11 @@ internal static class IdentifierBinder
         if(result is FieldResult or PropertyResult)
         {
             var closing = TypeSubstitution.ForMember(null, result, context.ProgramModel.TypeInterner);
+            if(context.Resolver.RefuseOpenAttributeProjection(result, closing, ctx.Scope, node))
+            {
+                return new ErrorExpression(node);
+            }
+
             context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(result, closing, node, ctx.Scope);
         }
 

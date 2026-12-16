@@ -132,7 +132,7 @@ internal static class ConstructorEmitter
             var chain = constructor.ChainedConstructor;
             var inline = UnitHoisting.PlanInlineArguments(constructor.ChainArgumentsList, chain?.ParametersList, chain);
             var hostedArguments = inline is null ? constructor.ChainArgumentsList
-                : constructor.ChainArgumentsList.Where(argument => !UnitHoisting.DelaysClone(argument))
+                : constructor.ChainArgumentsList.Where(argument => !inline.DelayedClones.Contains(argument))
                     .Concat(inline.Spills.Select(step => step.Expression));
             using var substitutions = new UnitHoisting.Hoisting([], []);
             foreach(var argument in hostedArguments.Distinct<Expression>(ReferenceEqualityComparer.Instance))

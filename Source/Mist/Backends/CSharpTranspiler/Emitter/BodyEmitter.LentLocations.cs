@@ -506,17 +506,42 @@ internal static partial class BodyEmitter
         }
     }
 
+    internal enum LentCopyKind
+    {
+        None,
+        Clone,
+        Runtime,
+    }
+
+    internal static LentCopyKind LentArgumentCopy(Expression argument, Parameter? parameter)
+    {
+        if(parameter is null)
+        {
+            return LentCopyKind.None;
+        }
+
+        var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
+        if(LentCopies.ClonesArgument(parameter, argument, clones))
+        {
+            return LentCopyKind.Clone;
+        }
+
+        return LendingConvention.LendsCopy(parameter, argument.Type) && !LentCopies.Fresh(argument, clones)
+            ? LentCopyKind.Runtime
+            : LentCopyKind.None;
+    }
+
     private static bool EmitLentCopy(Expression argument, Parameter? parameter, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
-        if(parameter is not null && LentCopies.ClonesArgument(parameter, argument, clones))
+        var copy = LentArgumentCopy(argument, parameter);
+        if(copy == LentCopyKind.Clone)
         {
             writer.Append(RenderAt(argument, PostfixPrecedence, diagnostics));
             writer.Append(".Clone()");
             return true;
         }
 
-        if(parameter is null || !LendingConvention.LendsCopy(parameter, argument.Type) || LentCopies.Fresh(argument, clones))
+        if(copy == LentCopyKind.None)
         {
             return false;
         }

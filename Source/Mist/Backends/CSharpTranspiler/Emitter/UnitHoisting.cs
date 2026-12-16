@@ -261,7 +261,9 @@ internal static partial class UnitHoisting
             if(slotCall is null && (expression is not InvocationExpression call || !YieldsNothing(call)
                 || (!isValue && !BodyEmitter.BranchesForUnitCall(call))))
             {
-                if(spillAwait && reading == Reading.Value && BodyEmitter.EvaluatedAwait(expression, awaitsConditionalTasks: false) is not null)
+                if(spillAwait && reading == Reading.Value
+                    && (BodyEmitter.EvaluatedAwait(expression, awaitsConditionalTasks: false) is not null
+                        || operands.Exists(operand => operand.Conditional && BodyEmitter.ContainsAwait(operand.Expression))))
                 {
                     Steps.AddRange(Spills(new Operand(expression)));
                     return true;
@@ -336,9 +338,9 @@ internal static partial class UnitHoisting
                     continue;
                 }
 
-                if(sequencesClones && ArgumentClone(operand.Expression) is { } clone)
+                if(sequencesClones && ArgumentCloneSource(operand) is { } source)
                 {
-                    Steps.InsertRange(spillAt, SpillCloneSource(clone.Source));
+                    Steps.InsertRange(spillAt, SpillCloneSource(source));
                 }
                 else if(i == 0 && copiesReceiver)
                 {
@@ -381,7 +383,7 @@ internal static partial class UnitHoisting
             }
 
             var hoisted = Visit(expression, isValue: true, operand.Reading, inlineClones, spillAwait);
-            if(index != suspension || (sequencingClones && ArgumentClone(expression) is not null)
+            if(index != suspension || (sequencingClones && ArgumentCloneSource(operand) is not null)
                 || (hoisted && ReferenceEquals(Steps[^1].Expression, expression)))
             {
                 return hoisted;
@@ -615,7 +617,8 @@ internal static partial class UnitHoisting
 
     private sealed record SlotCall(InvocationExpression Invocation, int Prefix);
 
-    private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value, Expression? ResumableLocation = null, bool CaptureValue = false, bool WrapsLoan = false);
+    private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value,
+        Expression? ResumableLocation = null, bool CaptureValue = false, bool WrapsLoan = false, bool CopiesOnEntry = false);
 
     internal sealed class Body : IDisposable
     {

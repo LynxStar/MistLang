@@ -133,10 +133,14 @@ internal static partial class UnitHoisting
         {
             var slot = parameters is null ? i : ValuePack.SlotOf(parameters, arguments.Count, i);
             var reading = ArgumentReading(parameters, slot, method, argument);
-            var wrapsLoan = parameters is not null && slot < parameters.Count && BorrowedCarrier.PassesLoan(parameters[slot], method);
+            var parameter = parameters is not null && slot < parameters.Count ? parameters[slot] : null;
+            var wrapsLoan = parameter is not null && BorrowedCarrier.PassesLoan(parameter, method);
+            var copiesOnEntry = reading == Reading.Value && !wrapsLoan && parameter is not null
+                && !AsyncLentLocations.TakesCell(method, parameter)
+                && BodyEmitter.LentArgumentCopy(argument, parameter) != BodyEmitter.LentCopyKind.None;
             return reading == Reading.Location && !LendingConvention.LendsStorage(argument.Type)
                 ? new Operand(argument, conditional, CaptureValue: true, WrapsLoan: wrapsLoan)
-                : new Operand(argument, conditional, reading, WrapsLoan: wrapsLoan);
+                : new Operand(argument, conditional, reading, WrapsLoan: wrapsLoan, CopiesOnEntry: copiesOnEntry);
         });
     }
 

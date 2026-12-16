@@ -69,6 +69,27 @@ public sealed class ArgumentCloneSequencingTests
             """, writer.ToString().ReplaceLineEndings("\n").TrimEnd());
     }
 
+    [Fact]
+    public void TheEmitterReadsACopyableFieldBeforeTheInsertedClone()
+    {
+        var first = Call("First", number);
+        var clone = new CloneExpression(Node(), LocalBox());
+        var field = new Field("State", number, default, new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        var state = new FieldReferenceExpression(Node(), field);
+        var keep = Call("Keep", number, first, clone, state);
+
+        using var plan = UnitHoisting.Plan(keep);
+
+        Assert.Collection(plan.Steps,
+            step => Assert.Same(first, step.Expression),
+            step => Assert.Same(state, step.Expression));
+        Assert.Equal("""
+            int __e1 = First();
+            int __e2 = Program.State;
+            Keep(__e1, source.Clone(), __e2);
+            """, EmitCall(keep));
+    }
+
     [Theory]
     [InlineData(ByRefDirection.Ref, "ref", "ref")]
     [InlineData(ByRefDirection.In, "ref readonly", "in")]
@@ -225,6 +246,29 @@ public sealed class ArgumentCloneSequencingTests
             After();
             int {later} = Later(__e1, {marker}, Standard.Void.Instance);
             {receiver}.Keep(source.Clone(), {later});
+            """, EmitCall(call));
+    }
+
+    [Fact]
+    public void AGuardedAwaitFinishesBeforeSelectingTheReceiverAndContinuingTheArgument()
+    {
+        var counter = new StructType("Counter", "P", null, null, null);
+        var boolean = new StructType("Boolean", "Standard", null, null, null);
+        var keep = new Method("Keep", number, [new Parameter("copy", box), new Parameter("later", number)], default)
+        {
+            DeclaringType = counter,
+        };
+        var member = new MemberAccessExpression(Node(), RefReceiver(counter, readonlyRef: false), keep.Name, number);
+        var guarded = new BinaryExpression(Node(), Call("Enabled", boolean), BinaryOperatorKind.LogicalAnd, Await("Mark", boolean), boolean);
+        var argument = Call("Later", number, guarded);
+        var call = new InvocationExpression(Node(), member, [new CloneExpression(Node(), LocalBox()), argument],
+            number, keep, [box, number]);
+
+        Assert.Equal("""
+            bool __e1 = Enabled() && await Mark();
+            ref Counter __e2 = ref Get();
+            int __e3 = Later(__e1);
+            __e2.Keep(source.Clone(), __e3);
             """, EmitCall(call));
     }
 

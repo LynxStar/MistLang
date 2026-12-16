@@ -1,4 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -10,12 +12,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class UnitHoisting
 {
-    internal sealed record InlineArguments(Expression Anchor, IReadOnlyList<Step> Spills);
-
-    internal static bool DelaysClone(Expression expression)
-    {
-        return ArgumentClone(expression) is not null;
-    }
+    internal sealed record InlineArguments(Expression Anchor, IReadOnlyList<Step> Spills, IReadOnlySet<Expression> DelayedClones);
 
     internal static InlineArguments? PlanInlineArguments(
         IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Method? callee)
@@ -27,9 +24,11 @@ internal static partial class UnitHoisting
             return null;
         }
 
-        var start = operands.FindIndex(operand => ArgumentClone(operand.Expression) is not null);
+        var delayed = operands.Where(operand => ArgumentCloneSource(operand) is not null).Select(operand => operand.Expression)
+            .ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
+        var start = operands.FindIndex(operand => delayed.Contains(operand.Expression));
         var planner = new Planner(null, branchTaken: false);
-        return new InlineArguments(operands[start].Expression, planner.InlineSpills(operands, start, end));
+        return new InlineArguments(operands[start].Expression, planner.InlineSpills(operands, start, end), delayed);
     }
 
     private sealed partial class Planner
@@ -66,9 +65,9 @@ internal static partial class UnitHoisting
             for(var i = start; i <= end; i++)
             {
                 var operand = operands[i];
-                if(ArgumentClone(operand.Expression) is { } clone)
+                if(ArgumentCloneSource(operand) is { } source)
                 {
-                    Steps.AddRange(SpillCloneSource(clone.Source));
+                    Steps.AddRange(SpillCloneSource(source));
                 }
                 else
                 {
@@ -97,24 +96,37 @@ internal static partial class UnitHoisting
         var hasClone = false;
         for(var i = first; i < end; i++)
         {
-            var expression = operands[i].Expression;
-            if(hasClone && HasOperandEffect(expression))
+            var operand = operands[i];
+            var source = ArgumentCloneSource(operand);
+            if(hasClone && (HasOperandEffect(operand.Expression) || (source is null && ReadsCopyableValue(operand))))
             {
                 return end - 1;
             }
 
-            hasClone |= ArgumentClone(expression) is not null;
+            hasClone |= source is not null;
         }
 
         return -1;
     }
 
-    private static CloneExpression? ArgumentClone(Expression expression)
+    private static Expression? ArgumentCloneSource(Operand operand)
     {
+        var expression = operand.Expression;
         return expression is CloneExpression clone && Substitution(clone) is null && !CloneDemand.IsSkipped(clone)
             && (clone.CopiesOwnedFields || clone.IsLifted || !IntrinsicCalls.ClonesAsItself(clone.Source.Type))
-            ? clone
-            : null;
+            ? clone.Source
+            : operand.CopiesOnEntry && EnteredArgument(expression) is null ? expression : null;
+    }
+
+    private static bool ReadsCopyableValue(Operand operand)
+    {
+        var expression = operand.Expression;
+        return Substitution(expression) is null
+            && ((operand.Reading == Reading.Value
+                    && expression is LocalReferenceExpression or FieldReferenceExpression or BackingFieldReferenceExpression
+                        or MemberAccessExpression { Member: FieldResult } or IndexExpression
+                    && OwnedTypes.IsCopyable(expression.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones))
+                || Operands(expression, operand.Reading).Exists(ReadsCopyableValue));
     }
 
     private static bool CopiesReadonlyRefReceiver(Expression? owner, Expression operand)

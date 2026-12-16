@@ -58,7 +58,7 @@ internal static partial class UnitHoisting
         };
     }
 
-    internal static IEnumerable<(Expression Location, bool CanReplay)> LocationsBeforeAwait(Block block)
+    internal static IEnumerable<(Expression Location, bool CanReplay)> LocationsBeforeAwait(Block block, bool includeResumableSelections = true)
     {
         foreach(var (node, statementValue) in BodyWalker.DescendantsAndSelf<Expression?>(block, null, SequencedPatternUse))
         {
@@ -87,7 +87,8 @@ internal static partial class UnitHoisting
             for(var i = operands.Count - 1; i >= 0; i--)
             {
                 var operand = operands[i];
-                if(awaits && (IsLocationReading(operand.Reading) || operand.Reading is Reading.Receiver or Reading.Reference))
+                if(awaits && (IsLocationReading(operand.Reading) || operand.Reading is Reading.Receiver or Reading.Reference)
+                    && (includeResumableSelections || operand.Reading != Reading.Location || !BodyEmitter.NeedsResumableSelection(operand.Expression)))
                 {
                     yield return (operand.Expression, i == 0 && expression is InvocationExpression call
                         && CanReplayAt(call, statementValue, ReplayableReceiver(call, operands)));

@@ -353,7 +353,10 @@ internal static partial class UnitHoisting
             if(index <= suspension && operand.ResumableLocation is null && NeedsPreparation(operand, index < suspension))
             {
                 _ = spilled.Add(expression);
-                Steps.Add(new Step(expression, StepKind.PrepareLocation));
+                var kind = index < suspension && BodyEmitter.NeedsResumableSelection(expression)
+                    ? StepKind.PrepareSelectedLocation
+                    : StepKind.PrepareLocation;
+                Steps.Add(new Step(expression, kind));
                 return true;
             }
 
@@ -554,6 +557,7 @@ internal static partial class UnitHoisting
         LowerLocation,
         SpillLocation,
         PrepareLocation,
+        PrepareSelectedLocation,
         Defer,
         HeldCompoundUpdate,
     }

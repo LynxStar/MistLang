@@ -46,7 +46,7 @@ internal sealed class AsyncLentLocations
         suspended = [];
         if(scope is not null)
         {
-            foreach(var (location, canReplay) in UnitHoisting.LocationsBeforeAwait(scope))
+            foreach(var (location, canReplay) in UnitHoisting.LocationsBeforeAwait(scope, includeResumableSelections: false))
             {
                 foreach(var reference in BodyWalker.DescendantsAndSelf(location).OfType<LocalReferenceExpression>())
                 {

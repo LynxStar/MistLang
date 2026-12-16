@@ -14,7 +14,8 @@ namespace Mist.Tests.Semantics;
 /// construction with one constructor binds without consulting applicability, so its arguments are judged
 /// here against the constructor's slots: element by element through a params list (variadics Requirement
 /// 13.2), against the type arguments the target closes, by the scalar conversions a call admits, and
-/// through a nested construction.
+/// through a nested construction. A trial that reports an error does not fit, even when every type in
+/// it lines up.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ContextualExpressionTrialsDecisionTests
@@ -82,6 +83,21 @@ public sealed class ContextualExpressionTrialsDecisionTests
             : New(Integer("1"), Integer("2"));
 
         Assert.Equal(fits, Trials(f).Fits(creation, thing));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("x", true)]
+    [InlineData("bogus", false)]
+    public void AConstructionWhoseLambdaBodyReportsAnErrorDoesNotFitEvenThoughItsTypesDo(string body, bool fits)
+    {
+        var f = new BindingFragments();
+        var thing = HandBuiltModel.Class("Thing");
+        var int32 = f.Built.Type("Int32");
+        thing.ConstructorsList.Add(Constructor(thing, new Parameter("f", f.Built.Interner.GetOrCreateFunctionType([int32], int32))));
+        var lambda = new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Expression(BindingFragments.Identifier(body))) };
+
+        Assert.Equal(fits, Trials(f).Fits(New(lambda), thing));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 

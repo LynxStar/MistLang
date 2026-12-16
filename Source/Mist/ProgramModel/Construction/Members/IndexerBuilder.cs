@@ -30,13 +30,13 @@ internal sealed class IndexerBuilder
     public void Resolve(IndexerDeclarationNode indexerDecl, MemberType memberType)
     {
         var scope = new MemberScope(memberType.Scope);
-        var type = scopeResolver.Resolve(indexerDecl.Type, scope);
+        var declared = scopeResolver.ResolveWithFailure(indexerDecl.Type, scope);
         var modifiers = ModifierBuilder.ForMember(indexerDecl, context.Diagnostics, memberType);
         var parameters = parameterBuilder.Resolve(indexerDecl.Parameters, scope);
         constraintResolver.Resolve(indexerDecl.Constraints, [], parameters, scope);
         var isAbstract = memberType is AbstractType;
 
-        StorageTypeValidation.Validate(type, $"Indexer '{memberType.Name}.this[]'", indexerDecl, context);
+        StorageTypeValidation.Validate(declared.Type, $"Indexer '{memberType.Name}.this[]'", indexerDecl, context);
 
         if(modifiers.IsAsync)
         {
@@ -86,8 +86,9 @@ internal sealed class IndexerBuilder
             }
         }
 
-        var indexer = new Indexer(type, parameters, modifiers)
+        var indexer = new Indexer(declared.Type, parameters, modifiers)
         {
+            TypeIsFailed = declared.IsFailed,
             Scope = scope,
             DeclaringType = memberType,
             DeclarationNode = indexerDecl,

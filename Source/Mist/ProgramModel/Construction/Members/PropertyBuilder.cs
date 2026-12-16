@@ -41,7 +41,8 @@ internal sealed class PropertyBuilder
     {
         var name = exprProp.Name.Lexeme;
         var scope = new MemberScope(host.Scope);
-        var type = scopeResolver.Resolve(exprProp.Type, scope);
+        var resolution = scopeResolver.ResolveWithFailure(exprProp.Type, scope);
+        var type = resolution.Type;
         var closing = QualifiedMembers.Closing(exprProp.Closing, host.Scope, scopeResolver);
         var modifiers = ModifierBuilder.ForMember(exprProp, context.Diagnostics, host as MistType);
         modifiers = closing is null ? modifiers : QualifiedMembers.Admit(exprProp.Modifiers, modifiers, name, exprProp, context.Diagnostics);
@@ -68,6 +69,7 @@ internal sealed class PropertyBuilder
             DeclaringType = host as MemberType,
             DeclaringBlock = host as ExtensionBlock,
             DeclarationNode = exprProp,
+            TypeIsFailed = resolution.IsFailed,
             ImplementedClosing = closing,
             Getter = getter,
         };
@@ -79,7 +81,8 @@ internal sealed class PropertyBuilder
     {
         var name = blockProp.Name.Lexeme;
         var scope = new MemberScope(host.Scope);
-        var type = scopeResolver.Resolve(blockProp.Type, scope);
+        var resolution = scopeResolver.ResolveWithFailure(blockProp.Type, scope);
+        var type = resolution.Type;
         var closing = QualifiedMembers.Closing(blockProp.Closing, host.Scope, scopeResolver);
         var modifiers = ModifierBuilder.ForMember(blockProp, context.Diagnostics, host as MistType);
         modifiers = closing is null ? modifiers : QualifiedMembers.Admit(blockProp.Modifiers, modifiers, name, blockProp, context.Diagnostics);
@@ -146,6 +149,7 @@ internal sealed class PropertyBuilder
             DeclaringType = host as MemberType,
             DeclaringBlock = host as ExtensionBlock,
             DeclarationNode = blockProp,
+            TypeIsFailed = resolution.IsFailed,
             ImplementedClosing = closing,
             Getter = getter,
             Setter = setter,

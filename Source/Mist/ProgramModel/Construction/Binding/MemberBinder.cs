@@ -71,7 +71,7 @@ internal static class MemberBinder
             foreach(var property in block.PropertiesList)
             {
                 BodyBinder.BindAccessors(
-                    property.Getter, property.Setter, property.Type, [],
+                    property.Getter, property.Setter, new(property.Type, property.TypeIsFailed), [],
                     property.Modifiers.IsStatic, property, property.Scope ?? block.Scope, context);
                 context.StorageWrites.MarkComplete(property);
             }
@@ -101,7 +101,7 @@ internal static class MemberBinder
             {
                 var scope = field.Modifiers.IsStatic ? concreteType.StaticInitializers : concreteType.InstanceInitializers;
                 field.Initializer = AtSlot(
-                    OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(field.Initializer, field.Type, scope, context), context);
+                    OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(field.Initializer, field.Type, scope, context, field.TypeIsFailed), context);
                 context.StorageWrites.MarkComplete(field);
             }
 
@@ -113,7 +113,7 @@ internal static class MemberBinder
             var initializers = property.Modifiers.IsStatic ? concreteType?.StaticInitializers : concreteType?.InstanceInitializers;
             var scope = initializers ?? property.Scope ?? memberType.Scope;
             property.Initializer = AtSlot(
-                OwnedProvenance.IsOwned(property), BodyBinder.BindInitializer(property.Initializer, property.Type, scope, context), context);
+                OwnedProvenance.IsOwned(property), BodyBinder.BindInitializer(property.Initializer, property.Type, scope, context, property.TypeIsFailed), context);
         }
     }
 
@@ -162,7 +162,7 @@ internal static class MemberBinder
     {
         if(declaring.FieldsList.Find(f => f.Name == entry.FieldName) is { } field)
         {
-            entry.Value = AtSlot(OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(entry.Value, field.Type, enclosing.DefaultInitializers, context), context)!;
+            entry.Value = AtSlot(OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(entry.Value, field.Type, enclosing.DefaultInitializers, context, field.TypeIsFailed), context)!;
         }
     }
 
@@ -171,7 +171,7 @@ internal static class MemberBinder
         foreach(var property in memberType.PropertiesList)
         {
             BodyBinder.BindAccessors(
-                property.Getter, property.Setter, property.Type, [],
+                property.Getter, property.Setter, new(property.Type, property.TypeIsFailed), [],
                 property.Modifiers.IsStatic, property, property.Scope ?? memberType.Scope, context);
             context.StorageWrites.MarkComplete(property);
         }
@@ -179,7 +179,7 @@ internal static class MemberBinder
         foreach(var indexer in memberType.IndexersList)
         {
             BodyBinder.BindAccessors(
-                indexer.Getter, indexer.Setter, indexer.Type, indexer.ParametersList,
+                indexer.Getter, indexer.Setter, new(indexer.Type, indexer.TypeIsFailed), indexer.ParametersList,
                 indexer.Modifiers.IsStatic, owningProperty: null, indexer.Scope ?? memberType.Scope, context);
             context.StorageWrites.MarkComplete(indexer);
         }

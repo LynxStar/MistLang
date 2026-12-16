@@ -41,6 +41,17 @@ internal static class ExtensionBlockEmitter
 
             foreach(var method in block.MethodsList.Where(method => !ClrCatch.Is(method)))
             {
+                if(UnionSpecialization.Specializes(method))
+                {
+                    foreach(var arguments in UnionSpecialization.InstancesOf(method))
+                    {
+                        using var specializing = TypeEmitter.Specializing(method, arguments);
+                        EmitMember(method, block, receiver, writer, diagnostics, ref first);
+                    }
+
+                    continue;
+                }
+
                 foreach(var monomorph in MonomorphSet.MethodSpecializations(method, uses ?? new VariadicUseRegistry()))
                 {
                     using(monomorph.Enter())
@@ -79,21 +90,31 @@ internal static class ExtensionBlockEmitter
             AsyncLentLocations.RefuseReceiver(method, diagnostics);
         }
 
-        var declared = Monomorph.InScope()?.Parameters(method.TypeParametersList) ?? method.TypeParametersList;
+        var specialized = UnionSpecialization.CurrentMethod();
+        var declared = specialized is not null
+            ? method.TypeParametersList.Where(SlotRoutes.IsValueRouted).ToList()
+            : Monomorph.InScope()?.Parameters(method.TypeParametersList) ?? method.TypeParametersList;
         var typeParameters = block.TypeParametersList.Concat(declared).ToList();
-        var name = Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList)
-            ? MonomorphSet.SpecializedName(method.Name, monomorph.Widths)
-            : OverloadNames.Spelled(method);
+        var name = OverloadNames.Spelled(method);
+        if(specialized is not null)
+        {
+            name = UnionSpecialization.Name(method, specialized.Arguments);
+        }
+        else if(Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList))
+        {
+            name = MonomorphSet.SpecializedName(method.Name, monomorph.Widths);
+        }
+
         var parameters = SlotRoutes.HiddenParameters(SlotRoutes.Carried(typeParameters)).ToList();
         parameters.AddRange(DefaultConstraintWitness.Parameters(declared));
         parameters.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
         parameters.AddRange(ContextKeyWitnesses.Parameters(method));
         var located = StructReceivers.ByLocation(method);
-        var target = name + TypeParameters(typeParameters);
+        var target = name + TypeParameters(typeParameters, liftSlots: true);
         var arguments = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
         var signature = Parameters([.. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located);
         writer.WriteLine($"public static {asyncModifier}{returnType} {target}({signature})");
-        ConstraintEmitter.Emit(typeParameters, writer);
+        ConstraintEmitter.Emit(typeParameters, writer, liftSlots: true);
 
         using(writer.Block())
         {
@@ -180,11 +201,12 @@ internal static class ExtensionBlockEmitter
         return [.. block.TypeParametersList, .. method?.TypeParametersList ?? []];
     }
 
-    private static string TypeParameters(IReadOnlyList<TypeParameter> parameters)
+    private static string TypeParameters(IReadOnlyList<TypeParameter> parameters, bool liftSlots = false)
     {
-        var carried = parameters.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).ToList();
+        var carried = parameters.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
+            .Concat(liftSlots ? SlotLift.Synthesized(parameters).Select(SlotLift.Name) : []).ToList();
 
-        return carried.Count == 0 ? "" : $"<{string.Join(", ", carried.Select(DependentCarrierNames.Parameter))}>";
+        return carried.Count == 0 ? "" : $"<{string.Join(", ", carried)}>";
     }
 
     /// <summary>

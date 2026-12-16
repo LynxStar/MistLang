@@ -62,8 +62,10 @@ internal static partial class TypeNameEmitter
     /// </summary>
     internal static string EmitOptional(IMistType type)
     {
-        var name = Emit(type);
-        type = Closed(type);
+        var closed = Closed(type);
+        var storage = OptionalStorage(closed);
+        var name = Emit(storage ?? type);
+        type = storage ?? closed;
         var valueKind = keying ? IsContextValueKind(type) : IsValueKind(type);
 
         if(keying && !valueKind)
@@ -80,10 +82,18 @@ internal static partial class TypeNameEmitter
     /// </summary>
     internal static string EmitUnannotated(IMistType type)
     {
-        return Unaliased(Closed(type)) is UnionType union && OptionalUnion.InnerType(union) is { } inner && !IsValueKind(inner)
-            ? Emit(inner)
-            : Emit(type)
-            ;
+        if(Unaliased(Closed(type)) is UnionType union && OptionalUnion.InnerType(union) is { } inner)
+        {
+            var storage = OptionalStorage(inner) ?? inner;
+            return IsValueKind(storage) ? Emit(type) : Emit(storage);
+        }
+
+        return Emit(type);
+    }
+
+    private static IMistType? OptionalStorage(IMistType type)
+    {
+        return AppliedSlotLifts.Erased(Unaliased(type), optional: true);
     }
 
     private static string EmitUnion(UnionType union)

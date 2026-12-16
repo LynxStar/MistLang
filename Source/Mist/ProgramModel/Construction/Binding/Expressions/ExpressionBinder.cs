@@ -188,8 +188,7 @@ internal static class ExpressionBinder
             }
         }
 
-        return new TypeLiteralExpression(
-            node, referenced, context.Resolver.LookupWellKnown(WellKnownTypes.Type));
+        return TypeNameValues.Literal(node, referenced, ctx.Scope, context);
     }
 
     private static Expression BindDefault(DefaultExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)

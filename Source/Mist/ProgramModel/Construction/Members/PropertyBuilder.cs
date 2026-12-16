@@ -41,13 +41,14 @@ internal sealed class PropertyBuilder
     {
         var name = exprProp.Name.Lexeme;
         var scope = new MemberScope(host.Scope);
-        var declared = scopeResolver.ResolveWithFailure(exprProp.Type, scope);
+        var resolution = scopeResolver.ResolveWithFailure(exprProp.Type, scope);
+        var type = resolution.Type;
         var closing = QualifiedMembers.Closing(exprProp.Closing, host.Scope, scopeResolver);
         var modifiers = ModifierBuilder.ForMember(exprProp, context.Diagnostics, host as MistType);
         modifiers = closing is null ? modifiers : QualifiedMembers.Admit(exprProp.Modifiers, modifiers, name, exprProp, context.Diagnostics);
 
         MemberNameValidation.Validate(name, host, exprProp, context.Diagnostics);
-        StorageTypeValidation.Validate(declared.Type, $"Property '{host.Name}.{name}'", exprProp, context);
+        StorageTypeValidation.Validate(type, $"Property '{host.Name}.{name}'", exprProp, context);
 
         if(modifiers.IsAsync)
         {
@@ -62,13 +63,13 @@ internal sealed class PropertyBuilder
         }
 
         var getter = new PropertyAccessor { ExpressionBody = new UnresolvedExpression(exprProp.Body) };
-        var property = new Property(name, SpreadMember.AggregateType(declared.Type, scopeResolver.Interner), modifiers)
+        var property = new Property(name, SpreadMember.AggregateType(type, scopeResolver.Interner), modifiers)
         {
-            TypeIsFailed = declared.IsFailed,
             Scope = scope,
             DeclaringType = host as MemberType,
             DeclaringBlock = host as ExtensionBlock,
             DeclarationNode = exprProp,
+            TypeIsFailed = resolution.IsFailed,
             ImplementedClosing = closing,
             Getter = getter,
         };
@@ -80,7 +81,8 @@ internal sealed class PropertyBuilder
     {
         var name = blockProp.Name.Lexeme;
         var scope = new MemberScope(host.Scope);
-        var declared = scopeResolver.ResolveWithFailure(blockProp.Type, scope);
+        var resolution = scopeResolver.ResolveWithFailure(blockProp.Type, scope);
+        var type = resolution.Type;
         var closing = QualifiedMembers.Closing(blockProp.Closing, host.Scope, scopeResolver);
         var modifiers = ModifierBuilder.ForMember(blockProp, context.Diagnostics, host as MistType);
         modifiers = closing is null ? modifiers : QualifiedMembers.Admit(blockProp.Modifiers, modifiers, name, blockProp, context.Diagnostics);
@@ -88,7 +90,7 @@ internal sealed class PropertyBuilder
         var isExtension = host is ExtensionBlock;
 
         MemberNameValidation.Validate(name, host, blockProp, context.Diagnostics);
-        StorageTypeValidation.Validate(declared.Type, $"Property '{host.Name}.{name}'", blockProp, context);
+        StorageTypeValidation.Validate(type, $"Property '{host.Name}.{name}'", blockProp, context);
 
         if(modifiers.IsAsync)
         {
@@ -141,13 +143,13 @@ internal sealed class PropertyBuilder
             };
         }
 
-        var property = new Property(name, SpreadMember.AggregateType(declared.Type, scopeResolver.Interner), modifiers)
+        var property = new Property(name, SpreadMember.AggregateType(type, scopeResolver.Interner), modifiers)
         {
-            TypeIsFailed = declared.IsFailed,
             Scope = scope,
             DeclaringType = host as MemberType,
             DeclaringBlock = host as ExtensionBlock,
             DeclarationNode = blockProp,
+            TypeIsFailed = resolution.IsFailed,
             ImplementedClosing = closing,
             Getter = getter,
             Setter = setter,

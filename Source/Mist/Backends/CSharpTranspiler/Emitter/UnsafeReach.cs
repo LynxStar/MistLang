@@ -29,19 +29,22 @@ internal sealed class UnsafeReach : IDisposable
     private readonly IMistType receiver;
     private readonly IMistType result;
     private readonly UnsafeAccessors accessors;
+    private readonly MemberType? relocatedTo;
+    private readonly UnsafeReach? previous;
     private int initializers;
 
-    private UnsafeReach(ConcreteType home, IMistType receiver, IMistType result, string prefix, DiagnosticBag diagnostics)
+    private UnsafeReach(
+        ConcreteType home, IMistType receiver, IMistType result, string prefix, DiagnosticBag diagnostics, MemberType? relocatedTo = null)
     {
         this.home = home;
         this.receiver = receiver;
         this.result = result;
+        this.relocatedTo = relocatedTo;
         accessors = new UnsafeAccessors(home, prefix, diagnostics);
+        previous = current;
     }
 
     public IReadOnlyList<IReadOnlyList<string>> Declarations => accessors.Declarations;
-
-    public IEnumerable<AccessorHolder> Holders => accessors.Holders;
 
     public static UnsafeReach Enter(ConcreteType home, CastOperator conversion, string prefix, DiagnosticBag diagnostics)
     {
@@ -49,9 +52,32 @@ internal sealed class UnsafeReach : IDisposable
         return current;
     }
 
+    public static UnsafeReach Enter(ConcreteType home, ConstructedType instance, MemberType relocatedTo, DiagnosticBag diagnostics)
+    {
+        current = new UnsafeReach(home, instance, instance, "NestedUnion", diagnostics, relocatedTo);
+        return current;
+    }
+
+    public void Emit(CSharpWriter writer)
+    {
+        foreach(var declaration in Declarations)
+        {
+            writer.WriteBlankLine();
+            foreach(var line in declaration)
+            {
+                writer.WriteLine(line);
+            }
+        }
+
+        foreach(var holder in accessors.Holders)
+        {
+            holder.Place(home, writer);
+        }
+    }
+
     public void Dispose()
     {
-        current = null;
+        current = previous;
     }
 
     public static IMistType Closed(MemberType declaring)
@@ -419,6 +445,24 @@ internal sealed class UnsafeReach : IDisposable
 
     private bool Reaches(Accessibility accessibility, bool isStatic, MemberType? declaring, IMistType? receiverType)
     {
+        if(relocatedTo is not null)
+        {
+            if(accessibility is not (Accessibility.Private or Accessibility.Protected))
+            {
+                return true;
+            }
+
+            for(var skipped = home.DeclaringType; skipped is not null && skipped != relocatedTo; skipped = skipped.DeclaringType)
+            {
+                if(ReferenceEquals(skipped, declaring))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         return declaring is null || accessibility switch
         {
             Accessibility.Public => true,

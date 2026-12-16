@@ -69,6 +69,28 @@ public sealed class UnionSpecializationTests
         Assert.Contains(expected, Declarations.EmitInstance(instance), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Constrained", "Lifted__Standard_Int32", "Take__o1")]
+    [InlineData("DerivedConstraint", "Derived__Standard_Int32", "Take__o1")]
+    [InlineData("NonCollidingConstraint", "Lifted__Standard_String", "Take")]
+    public void ACallThroughAClassConstraintNamesTheSelectedOverload(string owner, string constraint, string overload)
+    {
+        var emitted = Declarations.EmitType(owner);
+
+        Assert.Contains($"where X : Probe.{constraint}", emitted, StringComparison.Ordinal);
+        Assert.Contains($"return item.{overload}(", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("TransitiveConstraint", "item.Take__o1(3)")]
+    [InlineData("OptionalReceiver", "item?.Take__o1(3)")]
+    public void ACallKeepsTheOverloadNameThroughAnIndirectReceiver(string owner, string call)
+    {
+        Assert.Contains(call, Declarations.EmitType(owner), StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AMethodGroupOfACoincidingPairIsNamedForTheOverloadMistChose_WhereverItWasChosen()

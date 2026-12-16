@@ -24,6 +24,49 @@ public sealed class LocalBindingContractGrammarTests
         var name = discard ? "_" : "value";
         parts.AddRange([(TokenKind.INT, "int"), (nameKind, name), (TokenKind.EQUAL, "="),
             (TokenKind.INTEGER_LITERAL, "3"), (TokenKind.SEMICOLON, ";")]);
+        var declaration = Assert.IsType<TypedVariableDeclarationVariableDeclarationStatementNode>(ParseDeclaration(parts));
+
+        Assert.Equal((int)nameKind, declaration.Name.Kind);
+        Assert.Equal(name, declaration.Name.Lexeme);
+        Assert.Equal(isReadonly, declaration.ReadonlyModifier.HasValue);
+        Assert.NotNull(declaration.Initializer);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TypedReadonlyRefSpellingsProduceTheCompoundSpecifier(bool refFirst)
+    {
+        var declaration = Assert.IsType<TypedVariableDeclarationVariableDeclarationStatementNode>(
+            ParseReadonlyRefDeclaration(refFirst, (TokenKind.INT, "int")));
+
+        _ = Assert.IsType<ReadonlyRefSpecifierOwnershipSpecifierNode>(declaration.OwnershipSpecifier);
+        Assert.Null(declaration.ReadonlyModifier);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InferredReadonlyRefSpellingsProduceTheCompoundSpecifier(bool refFirst)
+    {
+        var declaration = Assert.IsType<InferredVariableDeclarationVariableDeclarationStatementNode>(
+            ParseReadonlyRefDeclaration(refFirst, (TokenKind.VAR, "var")));
+
+        _ = Assert.IsType<ReadonlyRefSpecifierOwnershipSpecifierNode>(declaration.OwnershipSpecifier);
+        Assert.Null(declaration.ReadonlyModifier);
+    }
+
+    private static VariableDeclarationStatementNode? ParseReadonlyRefDeclaration(bool refFirst, (TokenKind Kind, string Text) type)
+    {
+        var readonlyToken = (TokenKind.READONLY, "readonly");
+        var refToken = (TokenKind.REF, "ref");
+        return ParseDeclaration([
+            refFirst ? refToken : readonlyToken, refFirst ? readonlyToken : refToken, type,
+            (TokenKind.IDENTIFIER, "view"), (TokenKind.EQUAL, "="), (TokenKind.IDENTIFIER, "n"), (TokenKind.SEMICOLON, ";")]);
+    }
+
+    private static VariableDeclarationStatementNode? ParseDeclaration(IReadOnlyList<(TokenKind Kind, string Text)> parts)
+    {
         var tokens = ImmutableArray.CreateBuilder<Token>();
         var offset = 0;
         foreach(var (kind, text) in parts)
@@ -34,16 +77,12 @@ public sealed class LocalBindingContractGrammarTests
             offset += text.Length + 1;
         }
 
-        var source = new SourceText("typed-discard.mist", string.Join(" ", parts.Select(part => part.Text)));
+        var source = new SourceText("local.mist", string.Join(" ", parts.Select(part => part.Text)));
         var diagnostics = new DiagnosticBag();
         var parsed = MistParser.ParseVariableDeclarationStatement(new TokenStream(source, tokens.ToImmutable()), diagnostics);
-        var declaration = Assert.IsType<TypedVariableDeclarationVariableDeclarationStatementNode>(parsed);
 
         Assert.Empty(diagnostics.Entries);
         Assert.Equal(parts.Count, MistParser.LastPosition);
-        Assert.Equal((int)nameKind, declaration.Name.Kind);
-        Assert.Equal(name, declaration.Name.Lexeme);
-        Assert.Equal(isReadonly, declaration.ReadonlyModifier.HasValue);
-        Assert.NotNull(declaration.Initializer);
+        return parsed;
     }
 }

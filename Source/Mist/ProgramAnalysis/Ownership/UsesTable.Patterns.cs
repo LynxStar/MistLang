@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -88,18 +89,35 @@ internal static partial class UsesTable
             : stands.As == StandsAs.Temporary ? MoveTo(stands, matched.At, view, "store", $"in '{name.Name}'")
             : For(Takes.By(stands, LentAs(view.TierOf(name)), matched.At, view, until: name), name);
 
-        var handoff = !Moves(pattern) && stands.As == StandsAs.Temporary && ArmOf(pattern, view) is { Guard: not null } arm
-            && view.Taker(arm) is SwitchExpression choice
+        var arm = ArmOf(pattern, view);
+        var choice = arm is null ? null : view.Taker(arm) as SwitchExpression;
+        var handoff = !Moves(pattern) && stands.As == StandsAs.Temporary && arm?.Guard is not null && choice is not null
             ? new ArmHandoff(choice, named)
             : null;
 
-        return [new Call { Uses = uses, Starts = [named], Handoff = handoff }];
+        var limit = !Moves(pattern) && LendingConvention.LocatedStruct(name.Type) && choice is not null && ReadonlySwitchField(choice, view)
+            ? Holder.Frozen : (Holder?)null;
+
+        return [new Call { Uses = uses, Starts = [named], Handoff = handoff, BindingTierLimit = limit }];
     }
 
     private static bool LentInPlace(IMistType type, Stands stands, BodyView view)
     {
         return LendingConvention.LocatedStruct(type)
             || (LendingConvention.Located(type) && stands.Places.Any(place => HoldsLease(place.Root, view)));
+    }
+
+    internal static Expression? PatternLender(LocalVariable name, BodyView view)
+    {
+        if(view.DeclarationOf(name) is not Pattern pattern || Moves(pattern) || view.TierOf(name) != Holder.Borrowed)
+        {
+            return null;
+        }
+
+        var matched = Scrutinee(pattern, view);
+        return matched is { Member: null, At: Expression source } && !matched.Stands.Places.IsEmpty && LentInPlace(name.Type, matched.Stands, view)
+            ? source
+            : null;
     }
 
     private static UseAction LentAs(Holder tier)
@@ -179,7 +197,7 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> ReadingMember(PropertySubpattern node, BodyView view)
     {
-        if(!TestsOrBinds(node.Pattern) || view.Taker(node) is not PropertyPattern parent)
+        if(!PatternCalls.TestsOrBinds(node.Pattern) || view.Taker(node) is not PropertyPattern parent)
         {
             return [];
         }
@@ -198,6 +216,36 @@ internal static partial class UsesTable
         var holder = Reached(parent, view);
 
         return CallOf(property, view.Signatures.OfGetter(property), new CallReceiver(holder.Stands, holder.At, parent.NarrowedType), [], node, view, ResultAt(node));
+    }
+
+    internal static Expression? WritablePatternReceiver(object node, BodyView view)
+    {
+        var parent = node switch
+        {
+            PropertySubpattern { IsMemberFailed: false, Member: PropertyResult or ExtensionPropertyResult } => view.Taker(node) as PropertyPattern,
+            ListPattern list => (Pattern)list,
+            ListPatternElement => view.Taker(node) as ListPattern,
+            _ => null,
+        };
+        if(parent is null || !OwnedTypes.IsValue(Requirement.Unrefined(parent.NarrowedType)) || !view.IsOwnedValue(parent.NarrowedType))
+        {
+            return null;
+        }
+
+        var calls = Of(new FlowStep(FlowStepKind.Run, node), view);
+        return calls.IsEmpty ? null : PatternLocation(calls[^1].Uses.FirstOrDefault(use => use is { Role: UseRole.Receiver, Action: UseAction.Borrow }).At, view);
+    }
+
+    private static Expression? PatternLocation(object? reached, BodyView view)
+    {
+        return reached switch
+        {
+            Expression source => source,
+            PropertySubpattern { Member: FieldResult { Field.Modifiers.IsStatic: false } field, IsMemberFailed: false } part
+                when view.Taker(part) is PropertyPattern parent && PatternLocation(Reached(parent, view).At, view) is { } holder
+                => new MemberAccessExpression(part.Node, holder, part.MemberName, part.MemberType, member: field),
+            _ => null,
+        };
     }
 
     private static TupleElement? PositionOf(TuplePattern tuple, Pattern element)
@@ -227,14 +275,19 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> ReadingElement(TupleElement node, BodyView view)
     {
-        return TestsOrBinds(node.Tuple.Elements[node.Index]) ? Made(Takes.Location(Operand(node, view), UseAction.Read, node, view)) : [];
+        return PatternCalls.TestsOrBinds(node.Tuple.Elements[node.Index]) ? Made(Takes.Location(Operand(node, view), UseAction.Read, node, view)) : [];
     }
 
     private static ImmutableArray<Call> Counting(ListPattern node, BodyView view)
     {
+        if(node.Elements is [{ IsSlice: true, Subpattern: null }])
+        {
+            return [];
+        }
+
         var holder = Reached(node, view);
 
-        return (node.Reads?.Count ?? node.Count ?? node.Slice?.Count) is { } count
+        return PatternCalls.CountOf(node) is { } count
             ? Counted(new CallReceiver(holder.Stands, holder.At, node.NarrowedType), count, null, [], node, view)
             : node.Indexer is null ? Supplied(holder, node, view) : [];
     }
@@ -256,7 +309,7 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> ReadingItem(ListPatternElement node, BodyView view)
     {
-        if(node.Subpattern is not { } subpattern || !TestsOrBinds(subpattern) || view.Taker(node) is not ListPattern list)
+        if(node.Subpattern is not { } subpattern || !PatternCalls.TestsOrBinds(subpattern) || view.Taker(node) is not ListPattern list)
         {
             return [];
         }
@@ -292,17 +345,6 @@ internal static partial class UsesTable
         }
 
         return RunsInPlace(list.NarrowedType) ? Made(Takes.Location(stands, UseAction.Read, holder.At, view, role: UseRole.Receiver)) : [];
-    }
-
-    private static bool TestsOrBinds(Pattern pattern)
-    {
-        return pattern switch
-        {
-            CatchAllPattern { Binding: null } => false,
-            TuplePattern { TestedType: null, OpenPack: null, Binding: null, MovesScrutinee: false } tuple => tuple.Elements.Any(TestsOrBinds),
-            ConjunctionPattern conjunction => conjunction.Operands.Any(TestsOrBinds),
-            _ => true,
-        };
     }
 
     private static ImmutableArray<Call> Made(ImmutableArray<Use> uses)

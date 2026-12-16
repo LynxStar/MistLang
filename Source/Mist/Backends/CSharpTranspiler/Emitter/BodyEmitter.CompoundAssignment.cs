@@ -1,8 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
-using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -22,6 +24,12 @@ internal static partial class BodyEmitter
     /// </summary>
     private static string CompoundAssignment(CompoundAssignmentExpression compound, DiagnosticBag diagnostics)
     {
+        if(UnitHoisting.CompoundRead(compound.Target) is { } old)
+        {
+            // Updating the saved value preserves C#'s compound-assignment conversions when the original field is reacquired.
+            return $"{Target(compound, diagnostics)} = ({OperatorUpdate(compound, old, diagnostics)})";
+        }
+
         if(UnsafeReach.Compound(compound, operand => RenderAt(operand, PostfixPrecedence, diagnostics), old => Operation(compound, old, diagnostics)) is { } reached)
         {
             return reached;
@@ -33,6 +41,27 @@ internal static partial class BodyEmitter
         }
 
         return OperatorUpdate(compound, Target(compound, diagnostics), diagnostics);
+    }
+
+    internal static bool SavesHeldCompoundTarget(Expression expression)
+    {
+        return expression is CompoundAssignmentExpression compound && ReplaysHeldPatternLocation(compound.Target)
+            && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones)
+            && ContainsAwait(compound.Value);
+    }
+
+    internal static string EmitHeldCompoundUpdate(CompoundAssignmentExpression compound, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var target = Target(compound, diagnostics);
+        var value = TemporaryName();
+        writer.WriteLine($"{TypeNameEmitter.EmitInferable(compound.Target.Type)} {value} = {target};");
+        using var hoisted = EmitHoisted(compound.Value, writer, diagnostics);
+        var update = CarriedOperator.Applies(compound)
+            ? $"{value} = {Operation(compound, value, diagnostics)}"
+            : OperatorUpdate(compound, value, diagnostics);
+        writer.WriteLine($"{update};");
+        writer.WriteLine($"{target} = {value};");
+        return value;
     }
 
     private static string OperatorUpdate(CompoundAssignmentExpression compound, string target, DiagnosticBag diagnostics, bool updatedLocation = false)
@@ -123,16 +152,26 @@ internal static partial class BodyEmitter
         }
 
         var old = TemporaryName();
-        var operand = LendingConvention.ByLocation(compound.Operator!.ParametersList[0]) ? target : old;
+        var parameter = AsyncPromotion.Declaration(compound.Operator!).ParametersList[0];
+        var operand = ArgumentKeywords.BorrowsByRef(parameter, compound.Operator) && !SpillsAsTemporary(compound.Target) ? target : old;
         return $"({target} switch {{ var {old} => ({target} = {Operation(compound, operand, diagnostics)}, {old}).Item2 }})";
     }
 
     internal static bool ReturnsLocation(Expression target)
     {
-        return target is InvocationExpression { Signature.Modifiers.IsRef: true }
-            or PropertyReferenceExpression { Property.Modifiers.IsRef: true }
-            or MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } }
-            or IndexExpression { Indexer.Modifiers.IsRef: true };
+        return LocationResult(target) is not null;
+    }
+
+    internal static MemberModifiers? LocationResult(Expression target)
+    {
+        return target switch
+        {
+            InvocationExpression { Signature.Modifiers: { IsRef: true } modifiers } => modifiers,
+            PropertyReferenceExpression { Property.Modifiers: { IsRef: true } modifiers } => modifiers,
+            MemberAccessExpression { Member: PropertyResult { Property.Modifiers: { IsRef: true } modifiers } } => modifiers,
+            IndexExpression { Indexer.Modifiers: { IsRef: true } modifiers } => modifiers,
+            _ => null,
+        };
     }
 
     private static Expression? ReceiverOf(Expression target)
@@ -213,12 +252,31 @@ internal static partial class BodyEmitter
 
     private static string StatementLead(Expression expression)
     {
-        return expression is ResultIdentityExpression || RuntimeStaticOperation(expression) is not null
+        return expression is ResultIdentityExpression || RuntimeStaticOperation(expression) is not null || RestoresAssociatedResult(expression)
+            || (expression is NewExpression && UnitHoisting.Substitution(expression) is not null)
             || (expression is CompoundAssignmentExpression compound && CarriedOperator.Applies(compound)
                 && (compound.IncrementForm == IncrementForm.Postfix
                     || ReturnsLocation(compound.Target)
                     || BoundParts(compound).Any()))
             ? "_ = " : "";
+    }
+
+    internal static void EmitPreparedArgument(IReadOnlyList<Expression> arguments, Parameter parameter, IMistType? target,
+        string prepared, CSharpWriter writer, DiagnosticBag diagnostics, Method callee)
+    {
+        var enclosing = boundParts;
+        boundParts = new Dictionary<Expression, string>(enclosing ?? [], ReferenceEqualityComparer.Instance)
+        {
+            [arguments[0]] = prepared,
+        };
+        try
+        {
+            EmitFilledArgument(arguments, 0, parameter, target, writer, diagnostics, callee);
+        }
+        finally
+        {
+            boundParts = enclosing;
+        }
     }
 
     private static bool BoundPart(Expression expression, CSharpWriter writer)

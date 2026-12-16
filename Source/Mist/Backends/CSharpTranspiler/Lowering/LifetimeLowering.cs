@@ -1,9 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -41,6 +43,44 @@ internal static class LifetimeLowering
     private static Dictionary<Block, List<(string Temp, string Flag, IMistType Type)>>? renewed;
 
     public static LifetimePlan Active => active ?? LifetimePlan.Empty;
+
+    public static bool HoldsSwitchField(Expression root)
+    {
+        return SwitchFields([root]).Any();
+    }
+
+    public static LifetimePlan? SwitchFieldPlan(IReadOnlyList<Expression> roots)
+    {
+        LifetimePlan? plan = null;
+        foreach(var (choice, owner) in SwitchFields(roots))
+        {
+            plan ??= new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = LocalTiers.Current };
+            plan.HoldSwitchFieldOwner(choice, owner);
+        }
+
+        return plan;
+    }
+
+    public static Body? EnterSwitchFields(IReadOnlyList<Expression> roots)
+    {
+        return active is null && SwitchFieldPlan(roots) is { } plan ? Enter(plan) : null;
+    }
+
+    private static IEnumerable<(SwitchExpression Choice, Expression Owner)> SwitchFields(IReadOnlyList<Expression> roots)
+    {
+        if(FlowGraphs.Shared.Check() is not { } ownership)
+        {
+            yield break;
+        }
+
+        foreach(var choice in roots.SelectMany(BodyWalker.DescendantsAndSelf).OfType<SwitchExpression>())
+        {
+            if(ownership.SwitchFieldOwner(choice) is { } owner)
+            {
+                yield return (choice, owner);
+            }
+        }
+    }
 
     public static void Reset()
     {
@@ -100,7 +140,8 @@ internal static class LifetimeLowering
         var once = declared is { Initializer: { } initializer }
             ? [.. LentValues.Initializing(initializer), .. StructLeases.Held(declared, Active.Tiers, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows)]
             : LentValues.Once(statement, Active.Tiers);
-        var held = once.Select(value => Hold(value, writer)).ToList();
+        var initializerReceivers = declared is null ? [] : ScopedInitializerReceivers(declared);
+        var held = once.Where(value => !initializerReceivers.Contains(value)).Select(value => Hold(value, writer)).ToList();
         var repeated = LentValues.Repeated(statement).Select(value => Hold(value, writer)).ToList();
 
         if(repeated.Count > 0)
@@ -114,6 +155,29 @@ internal static class LifetimeLowering
     public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer)
     {
         return lent is null ? [] : [.. LentValues.Within(root).Select(value => Hold(value, writer))];
+    }
+
+    internal static List<Expression> ScopedInitializerReceivers(LocalDeclarationStatement declaration)
+    {
+        if(lent is null || declaration.Initializer is not { } initializer)
+        {
+            return [];
+        }
+
+        var receivers = LentValues.InitializerReceivers(initializer).Distinct<Expression>(ReferenceEqualityComparer.Instance).ToList();
+        return (receivers.Count > 0 && !AnonymousReach.HasDefaultWitness(declaration.Local.Type))
+            || (declaration.Local.IsRef && (!BodyEmitter.CanScopeRefInitializer || !receivers.Exists(receiver => RefStructs.Is(receiver.Type))))
+            ? []
+            : receivers;
+    }
+
+    internal static void ForgetInitializerReceivers(IEnumerable<Expression> values)
+    {
+        foreach(var value in values)
+        {
+            _ = lent?.Remove(value);
+            _ = flags?.Remove(value);
+        }
     }
 
     internal static (string Temp, string Flag, IMistType Type) Hold(Expression value, CSharpWriter writer)

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
@@ -7,10 +8,11 @@ namespace Mist.ProgramModel.Construction.Resolution;
 
 internal sealed class TypeInterner
 {
+    private readonly Dictionary<(TypeParameter Receiver, TypeSlot Slot, IMistType Closing, TypeListKey Arguments), AssociatedType> associatedTypes = [];
     private readonly Dictionary<ConstructedTypeKey, ConstructedType> constructedTypes = [];
     private readonly Dictionary<UnionTypeKey, UnionType> unionTypes = [];
     private readonly Dictionary<TypeListKey, TupleType> tupleTypes = [];
-    private readonly Dictionary<(TypeListKey Shape, bool IsPure), FunctionType> functionTypes = [];
+    private readonly Dictionary<(TypeListKey Shape, bool IsPure, IMistType? ClrDelegateType), FunctionType> functionTypes = [];
     private readonly Dictionary<AnonymousTypeKey, AnonymousType> anonymousTypes = [];
     private readonly Dictionary<LiftedTypeKey, LiftedType> liftedTypes = [];
     private readonly Dictionary<IMistType, UnknownValueType> unknownValueTypes = new(ReferenceEqualityComparer.Instance);
@@ -129,17 +131,30 @@ internal sealed class TypeInterner
     /// Structurally equivalent types that differ only by decoration (e.g., named vs unnamed
     /// tuples) will produce distinct interned instances. The type checker handles equivalence.
     /// </summary>
-    public ConstructedType GetOrCreateConstructedType(
-        IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing = null)
+    public AssociatedType GetOrCreateAssociatedType(
+        TypeParameter receiver, TypeSlot slot, IMistType closing, IReadOnlyList<IMistType> arguments)
     {
-        var key = new ConstructedTypeKey(definition, typeArguments, enclosing);
+        var key = (receiver, slot, closing, new TypeListKey(arguments));
+        if(!associatedTypes.TryGetValue(key, out var type))
+        {
+            type = new AssociatedType(receiver, slot, closing, arguments);
+            associatedTypes.Add(key, type);
+        }
+
+        return type;
+    }
+
+    public ConstructedType GetOrCreateConstructedType(
+        IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing = null, int? clrNonVectorArrayRank = null)
+    {
+        var key = new ConstructedTypeKey(definition, typeArguments, enclosing, clrNonVectorArrayRank);
 
         if(constructedTypes.TryGetValue(key, out var existing))
         {
             return existing;
         }
 
-        var constructed = new ConstructedType(definition, typeArguments, enclosing);
+        var constructed = new ConstructedType(definition, typeArguments, enclosing, clrNonVectorArrayRank);
         constructedTypes[key] = constructed;
         return constructed;
     }
@@ -201,10 +216,11 @@ internal sealed class TypeInterner
         return tuple;
     }
 
-    public FunctionType GetOrCreateFunctionType(IReadOnlyList<IMistType> parameterTypes, IMistType returnType, bool isPure = false)
+    public FunctionType GetOrCreateFunctionType(
+        IReadOnlyList<IMistType> parameterTypes, IMistType returnType, bool isPure = false, IMistType? clrDelegateType = null)
     {
-        var function = new FunctionType(parameterTypes, returnType, isPure);
-        var key = (new TypeListKey(function.TypeArgumentsInSourceOrder()), isPure);
+        var function = new FunctionType(parameterTypes, returnType, isPure, clrDelegateType);
+        var key = (new TypeListKey(function.TypeArgumentsInSourceOrder()), isPure, clrDelegateType);
 
         if(functionTypes.TryGetValue(key, out var existing))
         {
@@ -282,18 +298,21 @@ internal sealed class TypeInterner
         private readonly IMistType definition;
         private readonly IMistType[] typeArguments;
         private readonly ConstructedType? enclosing;
+        private readonly int? clrNonVectorArrayRank;
         private readonly int hashCode;
 
         public ConstructedTypeKey(
-            IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing)
+            IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing, int? clrNonVectorArrayRank)
         {
             this.definition = definition;
             this.typeArguments = typeArguments.ToArray();
             this.enclosing = enclosing;
+            this.clrNonVectorArrayRank = clrNonVectorArrayRank;
 
             var hash = new HashCode();
             hash.Add(RuntimeHelpers.GetHashCode(definition));
             hash.Add(enclosing is null ? 0 : RuntimeHelpers.GetHashCode(enclosing));
+            hash.Add(clrNonVectorArrayRank);
 
             foreach(var arg in this.typeArguments)
             {
@@ -305,7 +324,8 @@ internal sealed class TypeInterner
 
         public bool Equals(ConstructedTypeKey other)
         {
-            if(!ReferenceEquals(definition, other.definition) || !ReferenceEquals(enclosing, other.enclosing))
+            if(!ReferenceEquals(definition, other.definition) || !ReferenceEquals(enclosing, other.enclosing)
+                || clrNonVectorArrayRank != other.clrNonVectorArrayRank)
             {
                 return false;
             }

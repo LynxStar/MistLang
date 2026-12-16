@@ -10,6 +10,8 @@ internal sealed class PropertyAccessor
 
     public bool IsInit { get; init; }
 
+    public bool IsClrStaticInterfaceSlot { get; init; }
+
     /// <summary>
     /// The default, <see cref="Accessibility.Public"/>, inherits the property's accessibility.
     /// </summary>

@@ -3,6 +3,8 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis.Ownership;
@@ -20,6 +22,43 @@ public sealed class UsesTableNestedDecisionTests
         u = n.U;
         e = u.Local("e", u.F.Engine);
         t = u.Local("t", u.Pending);
+    }
+
+    [Theory]
+    [InlineData(true, SubstructuralDiscipline.None, false)]
+    [InlineData(true, SubstructuralDiscipline.None, true)]
+    [InlineData(true, SubstructuralDiscipline.Linear, false)]
+    [InlineData(true, SubstructuralDiscipline.Linear, true)]
+    [InlineData(false, SubstructuralDiscipline.None, false)]
+    [InlineData(false, SubstructuralDiscipline.None, true)]
+    public void AMethodNamedAsAValueRefusesCaptureOfAnOwnedStructLocal(bool owned, SubstructuralDiscipline discipline, bool group)
+    {
+        var type = UsesFragments.Struct("Counter", new MemberModifiers { IsOwned = owned, Discipline = discipline });
+        _ = OwnedSlotFragments.Hold(type, "Value", u.F.Int32);
+        var local = u.Local("m", type);
+        var receiver = UsesFragments.Ref(local);
+        var method = u.Method(type, "Read", u.F.Int32, ThisTier.ReadonlyRef);
+        Expression named = group
+            ? new MethodGroupExpression(HandBuiltModel.Node(), receiver, method.Name, [method], null)
+            : new FunctionReferenceExpression(HandBuiltModel.Node(), receiver, method, new FunctionType([], u.F.Int32));
+        var step = new FlowStep(FlowStepKind.Evaluate, named);
+        var view = u.View(named);
+        var refused = UsesTable.Of(step, view).SelectMany(call => call.Refused);
+
+        if(!owned)
+        {
+            Assert.Empty(refused);
+            return;
+        }
+
+        var row = Assert.Single(refused);
+        var found = Assert.Single(OwnershipReports.Of(step, new StepRefusals([], [row]), view));
+
+        Assert.Equal(new RowRefusal(RowReason.Captured, receiver, local), row);
+        Assert.Equal("MIST0269", found.Descriptor.Number.Value);
+        Assert.Same(receiver.Node, found.At);
+        Assert.Equal(["owned", "m", "function value",
+            "a function value can be called after the value it captured has been moved or has ended"], ReportFragments.Args(found));
     }
 
     [Theory]

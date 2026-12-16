@@ -49,16 +49,18 @@ internal static partial class OverloadResolution
         IContextualExpressionTrials? contextual = null,
         Func<IMistType, IMistType>? constructTask = null,
         Func<IOverload, IReadOnlyList<IMistType>?>? statedFor = null,
-        ISlotInference? slots = null)
+        ISlotInference? slots = null,
+        IMistType? sourceReceiver = null)
         where T : class, IOverload
     {
         var receiverSubstitution = TypeSubstitution.ForReceiver(receiver);
 
         TypeSubstitution substitutionFor(T candidate)
         {
-            return paths is { } reached && reached.TryGetValue(candidate, out var path)
+            var substitution = paths is { } reached && reached.TryGetValue(candidate, out var path)
                 ? TypeSubstitution.ForPath(receiver, path, interner)
                 : receiverSubstitution;
+            return substitution.WithAssociatedTypes(sourceReceiver, interner);
         }
 
         var byArity = new List<T>();
@@ -399,9 +401,11 @@ internal static partial class OverloadResolution
     {
         for(var i = 0; i < arguments.Count; i++)
         {
+            var parameters = candidate.Method.ParametersList;
+            var declared = parameters[ValuePack.SlotOf(parameters, arguments.Count, i)];
             if(argumentIsRef is not null
                 && i < argumentIsRef.Count
-                && argumentIsRef[i] != candidate.Method.ParametersList[ValuePack.SlotOf(candidate.Method.ParametersList, arguments.Count, i)].Modifier.IsRef)
+                && argumentIsRef[i] != declared.Modifier.IsRef)
             {
                 return false;
             }
@@ -444,7 +448,8 @@ internal static partial class OverloadResolution
 
             if(arguments[i] is TupleLiteralExpression tuple && TupleArgumentConversion.HasDeferredType(tuple.Type))
             {
-                if(!TupleArgumentConversion.Accepts(tuple, parameter, interner, new(lambdas, contextual, constructTask)))
+                if(!TupleArgumentConversion.Accepts(tuple, parameter, interner, new(lambdas, contextual, constructTask),
+                    targetIsFailed: lambdas is null && declared.IsFailed))
                 {
                     return false;
                 }

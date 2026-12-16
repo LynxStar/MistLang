@@ -28,6 +28,8 @@ internal class TypeParameter : MistType, ITypeParameter
 
     public Method? DeclaringMethod { get; internal set; }
 
+    public bool ClrDeclaresUnmanaged { get; internal set; }
+
     public MistType? Domain { get; internal set; }
 
     public bool DomainResolutionFailed { get; internal set; }
@@ -76,6 +78,9 @@ internal class TypeParameter : MistType, ITypeParameter
     /// domain is <see cref="Domain"/>'s.
     /// </summary>
     public bool IsDependent { get; internal set; }
+
+    // Invalid generic clauses remain visible to binding while closing checks avoid reporting their consequences.
+    public bool HasInvalidConstraints { get; internal set; }
 
     public virtual List<TypeParameterConstraint> ConstraintsList { get; } = [];
 

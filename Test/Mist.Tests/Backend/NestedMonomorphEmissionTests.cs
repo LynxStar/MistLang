@@ -45,7 +45,7 @@ public sealed class NestedMonomorphEmissionTests
         var empty = built.Interner.GetOrCreateConstructedType(nested, [built.Interner.LiftPack(domain, new TypePackValue([]))], enclosing);
         var pair = built.Interner.GetOrCreateConstructedType(nested, [built.Interner.LiftPack(domain, new TypePackValue([integer, text]))], enclosing);
         _ = built.Interner.GetOrCreateConstructedType(nested, [built.Interner.LiftPack(domain, new TypePackValue([text, integer]))], enclosing);
-        var (types, methods) = MonomorphSet.Discover(built.Model);
+        var (types, methods, _) = MonomorphSet.Discover(built.Model);
         var diagnostics = new DiagnosticBag();
         var closures = ConstraintClosureMap.Build(built.Model, diagnostics);
         var writer = new CSharpWriter();

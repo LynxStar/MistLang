@@ -1,5 +1,4 @@
 using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.Tests.Helpers;
@@ -88,6 +87,6 @@ public sealed class RefinementCompositionTests
 
     private static Pattern? Compose(IMistType tested)
     {
-        return PatternBinder.ComposeRefinement(tested, HandBuiltModel.Node(), refined => refined.Predicate);
+        return RefinementPattern.Compose(tested, HandBuiltModel.Node(), refined => refined.Predicate);
     }
 }

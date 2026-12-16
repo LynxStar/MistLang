@@ -26,6 +26,7 @@ internal static partial class BodyEmitter
     private static void EmitStoredLocal(LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows,
         IEnumerable<Statement>? following = null)
     {
+        EmitRefReplays(declaration, writer);
         using var emitting = Emitting(declaration);
         DeclareKeptLocals(declaration, writer);
         using var patterns = EnterStatementPatterns(declaration, writer);
@@ -33,21 +34,34 @@ internal static partial class BodyEmitter
         if(LocalReceiverLambdas.Of(local) is { } receiver && declaration.Initializer is LambdaExpression lambda)
         {
             EmitLocalReceiverLambda(local, lambda, receiver, writer, diagnostics);
-            return;
         }
-
-        if(!LocalNames.HasCell(local))
+        else if(!LocalNames.HasCell(local))
         {
             EmitLocalDeclaration(declaration, writer, diagnostics, awaitFollows, following);
-            return;
+        }
+        else
+        {
+            EmitInitializerCell(declaration, writer, diagnostics);
         }
 
-        EvaluateAhead(declaration.Captures, writer, diagnostics);
+        EmitRefReplays(declaration, writer, after: true);
+    }
+
+    private static void EmitInitializerCell(LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var local = declaration.Local;
+        var receivers = LifetimeLowering.ScopedInitializerReceivers(declaration);
+        if(receivers.Count == 0)
+        {
+            EvaluateAhead(declaration.Captures, writer, diagnostics);
+        }
+
         writer.WriteLine($"var {LocalNames.Identifier(local)} = new {AsyncLentLocations.CellType(TypeNameEmitter.EmitInferable(local.Type))}();");
         if(declaration.Initializer is { } value)
         {
-            EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration),
-                () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type), writer);
+            EmitWithInitializerReceivers(declaration, receivers, () =>
+                EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration),
+                    () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type), writer), writer, diagnostics);
         }
     }
 
@@ -141,12 +155,30 @@ internal static partial class BodyEmitter
     internal static bool NeedsLocationPreparation(Expression argument, bool acrossAwait)
     {
         var source = LocationOperand(argument);
-        return (acrossAwait && NeedsHeldLocation(source)) || NeedsPrivateStorage(source, PlanLocation(source), acrossAwait);
+        return (acrossAwait && (NeedsHeldLocation(source) || NeedsResumableSelection(source)))
+            || NeedsPrivateStorage(source, PlanLocation(source), acrossAwait);
+    }
+
+    internal static bool NeedsResumableSelection(Expression argument)
+    {
+        var source = LocationOperand(argument);
+        return !blockingAwaits && source is CoalesceExpression or SwitchExpression
+            && !LendingConvention.AllowsPrivateCopy(source.Type) && !SelectionOwnsScrutinee(source);
+    }
+
+    private static bool SelectionOwnsScrutinee(Expression source)
+    {
+        return LocationOperand(source) switch
+        {
+            SwitchExpression choice => SwitchOwns(choice) || PackTuplePatterns.Reached(choice.Arms).Any(arm => SelectionOwnsScrutinee(arm.Result)),
+            CoalesceExpression coalesce => SelectionOwnsScrutinee(coalesce.Left) || SelectionOwnsScrutinee(coalesce.Right),
+            _ => false,
+        };
     }
 
     private static bool NeedsPrivateStorage(Expression source, LentLocation location, bool acrossAwait)
     {
-        if(!LendingConvention.AllowsCopy(source.Type))
+        if(!LendingConvention.AllowsPrivateCopy(source.Type))
         {
             return false;
         }
@@ -252,7 +284,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(BoundPart(argument, writer))
+        if(location.Kind != LocationKind.Temporary && BoundPart(argument, writer))
         {
             return;
         }
@@ -506,17 +538,42 @@ internal static partial class BodyEmitter
         }
     }
 
+    internal enum LentCopyKind
+    {
+        None,
+        Clone,
+        Runtime,
+    }
+
+    internal static LentCopyKind LentArgumentCopy(Expression argument, Parameter? parameter)
+    {
+        if(parameter is null)
+        {
+            return LentCopyKind.None;
+        }
+
+        var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
+        if(LentCopies.ClonesArgument(parameter, argument, clones))
+        {
+            return LentCopyKind.Clone;
+        }
+
+        return LendingConvention.LendsCopy(parameter, argument.Type) && !LentCopies.Fresh(argument, clones)
+            ? LentCopyKind.Runtime
+            : LentCopyKind.None;
+    }
+
     private static bool EmitLentCopy(Expression argument, Parameter? parameter, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
-        if(parameter is not null && LentCopies.ClonesArgument(parameter, argument, clones))
+        var copy = LentArgumentCopy(argument, parameter);
+        if(copy == LentCopyKind.Clone)
         {
             writer.Append(RenderAt(argument, PostfixPrecedence, diagnostics));
             writer.Append(".Clone()");
             return true;
         }
 
-        if(parameter is null || !LendingConvention.LendsCopy(parameter, argument.Type) || LentCopies.Fresh(argument, clones))
+        if(copy == LentCopyKind.None)
         {
             return false;
         }

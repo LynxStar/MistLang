@@ -15,6 +15,16 @@ internal sealed class ClosingRootLabels
             : label;
     }
 
+    public string ArrayRoot(IMistType type)
+    {
+        return type switch
+        {
+            SpreadType spread => ArrayRoot(spread.Operand),
+            TypeParameter or DeclaredType => $"{Root(type)}:{Head(type)}",
+            _ => Root(type),
+        };
+    }
+
     private string Label(IMistType type)
     {
         object head = type switch

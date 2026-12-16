@@ -5,6 +5,8 @@ using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -39,6 +41,131 @@ public sealed class SlotLiftErasureTests
         Assert.Equal(
             "Probe.IPair<string, int>",
             TypeNameEmitter.Emit(new ConstructedType(swapped, [built.Type("Int32"), built.Type("String")])));
+    }
+
+    [Fact]
+    public void AnErasedReturnNeedsRestorationWhenTheCallHasAConcreteFiller()
+    {
+        var projected = ParameterizedSlot();
+        var filler = HandBuiltModel.Class("Item");
+
+        Assert.Equal(new AssociatedResult(filler), AssociatedResult.For(projected, filler));
+        Assert.Null(AssociatedResult.For(projected, projected));
+        Assert.Null(AssociatedResult.For(filler, filler));
+    }
+
+    [Fact]
+    public void OptionalResultRestoresTheFillerAndPreservesItsAbsence()
+    {
+        var projected = new UnionType([ParameterizedSlot(), built.Type("Void")]);
+        var concrete = new UnionType([HandBuiltModel.Struct("Item"), built.Type("Void")]);
+
+        Assert.Equal(new AssociatedResult(concrete), AssociatedResult.For(projected, concrete));
+        Assert.Null(AssociatedResult.For(projected, projected));
+    }
+
+    [Fact]
+    public void ArrayResultRestoresItsElementsAndPreservesTheOuterType()
+    {
+        var definition = built.Type("Array<,>");
+        var projected = new ConstructedType(definition, [ParameterizedSlot(), UnknownType.Instance]);
+        var filler = HandBuiltModel.Class("Item");
+        var concrete = new ConstructedType(definition, [filler, UnknownType.Instance]);
+        var optionalProjected = new UnionType([projected, built.Type("Void")]);
+        var optionalConcrete = new UnionType([concrete, built.Type("Void")]);
+
+        Assert.Equal(new AssociatedResult(concrete, new AssociatedResult(filler)), AssociatedResult.For(projected, concrete));
+        Assert.Equal(new AssociatedResult(optionalConcrete, new AssociatedResult(filler)),
+            AssociatedResult.For(optionalProjected, optionalConcrete));
+        Assert.Null(AssociatedResult.For(projected, projected));
+    }
+
+    [Fact]
+    public void ACompoundSignatureLiftsEachApplicationOnceForItsOwnReceiver()
+    {
+        var application = ParameterizedSlot();
+        var first = application.Receiver;
+        var second = new TypeParameter("U", 1, first.Scope, null);
+        var anotherArgument = new AssociatedType(first, application.Slot, application.Closing, [built.Type("String")]);
+        var anotherReceiver = new AssociatedType(second, application.Slot, application.Closing, application.Arguments);
+        var repeat = new AssociatedType(first, application.Slot, application.Closing, application.Arguments);
+        var signature = new TupleType([application, anotherArgument, repeat, anotherReceiver]);
+        _ = MethodWithReturn(signature, first, second);
+
+        Assert.Equal(new[] { application, anotherArgument }, AppliedSlotLifts.Through(first));
+        Assert.Same(anotherReceiver, Assert.Single(AppliedSlotLifts.Through(second)));
+    }
+
+    [Theory]
+    [InlineData(ByRefDirection.None, false)]
+    [InlineData(ByRefDirection.Ref, true)]
+    [InlineData(ByRefDirection.In, true)]
+    public void AScalarAppliedParameterLiftsWhenPassedByReference(ByRefDirection direction, bool expected)
+    {
+        var application = ParameterizedSlot();
+        var method = MethodWithReturn(built.Type("Void"), application.Receiver);
+        var modifier = new ParameterModifier(direction == ByRefDirection.In, direction != ByRefDirection.None, default, direction);
+        method.ParametersList.Add(new Parameter("item", application, modifier));
+
+        Assert.Equal(expected ? [application] : Array.Empty<AssociatedType>(), AppliedSlotLifts.Through(application.Receiver));
+    }
+
+    [Fact]
+    public void AScalarRefReturnLiftsItsAppliedSlot()
+    {
+        var application = ParameterizedSlot();
+        var method = new Method("ReferTo", application, [], new MemberModifiers { IsRef = true });
+        method.TypeParametersList.Add(application.Receiver);
+        application.Receiver.DeclaringMethod = method;
+
+        Assert.Same(application, Assert.Single(AppliedSlotLifts.Through(application.Receiver)));
+    }
+
+    [Fact]
+    public void ACallSuppliesTheFillerAtTheCallsSlotArgument()
+    {
+        var template = ParameterizedSlot();
+        var receiver = template.Receiver;
+        var item = new TypeParameter("V", 1, receiver.Scope, null);
+        var application = new AssociatedType(receiver, template.Slot, template.Closing, [item]);
+        var method = MethodWithReturn(new ConstructedType(built.Type("Array<,>"), [application, UnknownType.Instance]), receiver, item);
+        var filler = Generic("Crate<>", "V");
+        var concrete = HandBuiltModel.Class("Boxer");
+        var alias = new TypeAlias("Held<>", "Probe", concrete.Scope, concrete, null!);
+        alias.TypeParametersList.Add(new TypeParameter("V", 0, alias.Scope, alias));
+        alias.AliasedType = new ConstructedType(filler, [alias.TypeParametersList[0]]);
+        concrete.NestedTypes.Add(alias);
+
+        var argument = built.Type("String");
+        var supplied = Assert.IsType<ConstructedType>(Assert.Single(SlotLift.Fillers([concrete, argument], method.TypeParametersList)));
+        Assert.Same(filler, supplied.Definition);
+        Assert.Same(argument, Assert.Single(supplied.TypeArguments));
+    }
+
+    [Fact]
+    public void AResultAlreadyCarriedByTheMethodNeedsNoContainerConversion()
+    {
+        var application = ParameterizedSlot();
+        var definition = built.Type("Array<,>");
+        var declared = new ConstructedType(definition, [application, UnknownType.Instance]);
+        _ = MethodWithReturn(declared, application.Receiver);
+        var concrete = new ConstructedType(definition, [HandBuiltModel.Struct("Item"), UnknownType.Instance]);
+
+        Assert.Null(AssociatedResult.For(declared, concrete));
+        Assert.Equal(new AssociatedResult(application), AssociatedResult.For(ParameterizedSlot(), application));
+    }
+
+    [Fact]
+    public void AnOptionalOfALiftedSlotWithUnknownKindKeepsItsErasedStorage()
+    {
+        var application = ParameterizedSlot();
+        var optional = new UnionType([application, built.Type("Void")]);
+        var array = new ConstructedType(built.Type("Array<,>"), [application, UnknownType.Instance]);
+        var method = MethodWithReturn(optional, application.Receiver);
+        method.ParametersList.Add(new Parameter("items", array));
+
+        Assert.Null(AppliedSlotLifts.Erased(application));
+        Assert.Same(SlotLift.Erased(application), AppliedSlotLifts.Erased(application, optional: true));
     }
 
     [Fact]
@@ -124,11 +251,32 @@ public sealed class SlotLiftErasureTests
             TypeNameEmitter.Emit(SlotLift.Base(new ConstructedType(keyed, [built.Type("Int32")]), strings)!));
     }
 
+    private static Method MethodWithReturn(IMistType type, params TypeParameter[] parameters)
+    {
+        var method = new Method("Read", type, [], default);
+        method.TypeParametersList.AddRange(parameters);
+        foreach(var parameter in parameters)
+        {
+            parameter.DeclaringMethod = method;
+        }
+
+        return method;
+    }
+
     private static AbstractType KeyedBag()
     {
         var keyed = Generic("IKeyedBag<>", "K");
         _ = Slot(keyed, "Element");
         return keyed;
+    }
+
+    private AssociatedType ParameterizedSlot()
+    {
+        var owner = Abstract("IHolder");
+        var held = Slot(owner, "Held<>", "T");
+        held.ConstraintsList.Add(new TypeConstraint(Abstract("IShow")));
+        var receiver = new TypeParameter("T", 0, owner.Scope, null);
+        return new AssociatedType(receiver, held, owner, [built.Type("Int32")]);
     }
 
     private static AbstractType Abstract(string name)

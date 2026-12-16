@@ -29,20 +29,22 @@ internal static class TupleArgumentConversion
         };
     }
 
-    public static bool Accepts(TupleLiteralExpression tuple, IMistType target, TypeInterner interner, Trials trials = default)
+    public static bool Accepts(
+        TupleLiteralExpression tuple, IMistType target, TypeInterner interner, Trials trials = default, bool targetIsFailed = false)
     {
-        return Target(tuple, target, interner, trials) is not null
+        return Target(tuple, target, interner, trials, targetIsFailed: targetIsFailed) is not null
             || ResultTypes.Of(target)?.Select(tuple, interner, trials) is not null
             || CastOperatorSelection.Implicit(tuple, target, interner, trials: trials).Count > 0;
     }
 
     public static IMistType? Target(
         TupleLiteralExpression tuple, IMistType parameter, TypeInterner interner, Trials trials,
-        Func<Expression, IMistType, bool>? fitsValue = null)
+        Func<Expression, IMistType, bool>? fitsValue = null, bool targetIsFailed = false)
     {
         var (lambdas, contextual, constructTask) = trials;
         return TupleLiteralConversion.Target(tuple, parameter, interner, (element, slot) => element switch
         {
+            UnboundLambdaExpression when targetIsFailed && slot is ErrorType => true,
             UnboundLambdaExpression lambda when lambda.Type is UnboundLambdaType
                 || (lambdas is not null && NeedsLambdaTarget(lambda, slot, interner))
                 => lambdas?.Fits(lambda, slot) ?? (ContextualLambdaTarget.Of(slot, interner) is not null),
@@ -50,7 +52,7 @@ internal static class TupleArgumentConversion
             MethodGroupExpression group => MethodGroupConversion.Accepts(group, slot, interner, constructTask),
             TupleLiteralExpression nested when fitsValue is not null
                 => fitsValue?.Invoke(nested, slot) == true || Target(nested, slot, interner, trials, fitsValue) is not null,
-            TupleLiteralExpression nested when Accepts(nested, slot, interner, trials) => true,
+            TupleLiteralExpression nested when Accepts(nested, slot, interner, trials, targetIsFailed) => true,
             TupleLiteralExpression nested when HasDeferredType(nested.Type) => false,
             _ => fitsValue?.Invoke(element, slot),
         }, lambdas);

@@ -24,6 +24,7 @@ internal static partial class UsesTable
         [
             Row.For<LocalDeclarationStatement>((_, _) => Stands.Nothing, (node, _, view) => Declaring(node, view)),
             Row.For<TupleDeconstructionStatement>((_, _) => Stands.Nothing, Deconstructing),
+            Row.For<RefRebindStatement>((_, _) => Stands.Nothing, (node, _, view) => Rebinding(node, view)),
             Row.Inert<ExpressionStatement>(Stands.Nothing),
             Row.For<ReturnStatement>((_, _) => Stands.Nothing, (node, _, view) => Returning(node, view)),
             Row.Inert<Block>(Stands.Nothing),
@@ -121,6 +122,22 @@ internal static partial class UsesTable
         ImmutableArray<Call> held = BindsPendingTask(local, view) ? [new Call { Uses = [new Use(place, view.HolderOf(place), UseAction.LiveView, node, local)] }] : [];
 
         return [.. bound, .. held, .. Finished(initializer, view)];
+    }
+
+    private static ImmutableArray<Call> Rebinding(RefRebindStatement node, BodyView view)
+    {
+        if(node.Local is not { } local)
+        {
+            return [];
+        }
+
+        var value = Operand(node.Source, view);
+        var call = LenderOf(node.Source, view) is { } lender
+            ? RefusedAt(EscapingTask(node.Source, lender, "alias"))
+            : !local.IsReadonly && NamesOwnedLocation(value, node.Source, view)
+                ? RefusedAt(RowReason.OwnedLocationAliasedByRef, node.Source, local, Named(node, new Place(local), view))
+                : new Call { Uses = value.As == StandsAs.Copy ? Takes.Location(value, UseAction.LiveView, node.Source, view, local) : [] };
+        return Takes.After([value], call);
     }
 
     private static Call? Aliasing(LocalVariable local, Place place, Stands value, Expression initializer, BodyView view)

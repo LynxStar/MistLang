@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -139,7 +140,8 @@ internal static partial class UsesTable
         var refused = new List<RowRefusal>();
 
         if(receiver is not null && ((view.IsOwnedValue(receiver.Type) && written.As is StandsAs.Places or StandsAs.Temporary)
-            || written.Places.Any(place => !place.IsField && IsEnclosing(place, view))))
+            || written.Places.Any(place => !place.IsField && (IsEnclosing(place, view)
+                || (place.Root is LocalVariable && LendingConvention.LocatedStruct(receiver.Type))))))
         {
             var place = written.Places[0];
             var hasAlternatives = written.Places.Length > 1;

@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -111,6 +112,104 @@ public sealed class DeclaredTypeFailureBindingTests
         var function = Assert.IsType<FunctionType>(resolution.Type);
         Assert.Same(ErrorType.Instance, Assert.Single(function.ParameterTypes));
         Assert.Equal("MIST0298", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Theory]
+    [InlineData("Missing", true)]
+    [InlineData("Unfinished", false)]
+    [InlineData("String", false)]
+    public void AReportedParameterTypeFailureBelongsToTheLambdaWhileItsBodyStaysBound(string parameterType, bool failed)
+    {
+        var f = new BindingFragments();
+        f.Types.DeclareTopLevelType("Unfinished", ErrorType.Instance);
+        var integer = f.Built.Type("Int32");
+        _ = f.Local("result", integer);
+        f.Binding.TargetType = f.Built.Interner.GetOrCreateFunctionType([integer], integer);
+        var syntax = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("result")), parameterType);
+
+        var lambda = Assert.IsType<LambdaExpression>(LambdaBinder.Bind(syntax, f.Binding, f.Builder));
+
+        Assert.Equal(failed, PriorFailure.Of(lambda));
+        Assert.Equal(failed, Assert.Single(lambda.Parameters).TypeIsFailed);
+        _ = Assert.IsType<LocalReferenceExpression>(lambda.Result);
+        string[] expected = failed ? ["MIST0298"] : [];
+        Assert.Equal(expected, f.Diagnostics.Admitted.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    public void NestedLambdaUsesTheReportedFailureOfTheResultSlot(bool blockBodied, bool reported, bool hasSignature)
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        IMistType target = hasSignature ? f.Built.Interner.GetOrCreateFunctionType([integer], ErrorType.Instance) : ErrorType.Instance;
+        var nested = new LambdaFormExpressionNode
+        {
+            Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))),
+        };
+        var lambda = BindingFragments.Lambda(nested, hasSignature ? null : "Int32");
+        LambdaExpressionNode syntax = blockBodied ? new BlockLambdaLambdaExpressionNode
+        {
+            Params = lambda.Params,
+            Body = new BlockNode
+            {
+                Statements = [new ReturnStatementStatementNode { ReturnStatement = new ReturnStatementNode { Value = nested } }],
+            },
+        } : lambda;
+        f.Binding.ReturnType = integer;
+        f.Binding.ReturnTypeIsFailed = !reported;
+
+        using(f.Binding.PushTargetType(target, isFailed: reported))
+        {
+            _ = Assert.IsType<LambdaExpression>(LambdaBinder.Bind(syntax, f.Binding, f.Builder));
+            Assert.Equal(reported, f.Binding.TargetTypeIsFailed);
+        }
+
+        Assert.Same(integer, f.Binding.ReturnType);
+        Assert.Equal(!reported, f.Binding.ReturnTypeIsFailed);
+        string[] expected = reported ? [] : ["MIST0360"];
+        Assert.Equal(expected, f.Diagnostics.Admitted.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
+    [InlineData(false, "MIST0360")]
+    [InlineData(true, "MIST0296")]
+    public void AFailedCompositeTargetStillReportsTheIndependentLiteralElement(bool array, string expectedDiagnostic)
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Array<,>"));
+        var error = ErrorType.Instance;
+        var integer = f.Built.Type("Int32");
+        var lambda = new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) };
+        var missing = BindingFragments.Expression(BindingFragments.Identifier("missing"));
+        if(array)
+        {
+            var literal = new ArrayLiteralExpressionPrimaryNode { Elements = new ArrayElementListNode { First = lambda, Expressions = [missing] } };
+            using(f.Binding.PushTargetType(f.Builder.Resolver.ConstructArray(error, length: 2), isFailed: true))
+            {
+                _ = f.Bind(literal);
+            }
+        }
+        else
+        {
+            var sibling = new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) };
+            var literal = new TupleLiteralExpressionPrimaryNode
+            {
+                First = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = lambda },
+                Rest = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = sibling },
+            };
+            using(f.Binding.PushTargetType(f.Built.Interner.GetOrCreateTupleType([error, integer]), isFailed: true))
+            {
+                _ = f.Bind(literal);
+            }
+        }
+
+        Assert.Equal(expectedDiagnostic, Assert.Single(f.Diagnostics.Admitted).Number.Value);
     }
 
     [Fact]

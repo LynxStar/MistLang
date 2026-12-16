@@ -21,9 +21,6 @@ internal sealed partial class CSharpEmitterV2
 {
     private readonly IProgramModel programModel;
 
-    private IReadOnlyList<(MistType Definition, IReadOnlyList<int> Widths)> monomorphs = [];
-    private ILookup<MistType, IReadOnlyList<int>>? nestedWidths;
-    private VariadicUseRegistry variadicUses = new();
     private readonly CompilerOptions options;
     private readonly ImmutableArray<string> referencePaths;
     private readonly DiagnosticBag diagnostics;
@@ -119,6 +116,7 @@ internal sealed partial class CSharpEmitterV2
             return null;
         }
 
+        FlowGraphs.Shared.PublishConstructors((ProgramModel.Model.ProgramModel)programModel);
         var carriesEntryPoint = programModel.Assemblies.Any(assembly => assembly.EntryPoints.Count > 0);
 
         var outputDir = options.OutputDirectory;
@@ -127,6 +125,8 @@ internal sealed partial class CSharpEmitterV2
         ContextLowering.Reset();
         LifetimeLowering.Reset();
         IndexerLocations.Reset();
+        using var initializerConstructors = InitializerConstructors.Enter(diagnostics);
+        InitializerWrites.Reset();
         BorrowMarker.Used = false;
         BorrowedCarrier.UsesOptional = false;
         GenericReadonlyLoan.Used = false;
@@ -145,6 +145,15 @@ internal sealed partial class CSharpEmitterV2
         using var supply = IntrinsicSupply.Enter((ProgramModel.Model.ProgramModel)programModel, clrType);
         using var routes = SlotRoutes.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var predicates = SlotPredicates.Enter(refinements);
+        var model = (ProgramModel.Model.ProgramModel)programModel;
+        var constructionCount = model.TypeInterner.ConstructedTypes.Count;
+
+        // A growing width can keep union specialization from finishing its own instance discovery.
+        if(!DiscoverMonomorphs(model))
+        {
+            return null;
+        }
+
         using var specialization = UnionSpecialization.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         if(diagnostics.Admitted.Any(diagnostic => diagnostic.Number == BackendDiagnostics.UnboundedSpecialization.Number))
         {
@@ -153,6 +162,7 @@ internal sealed partial class CSharpEmitterV2
 
         using var witnesses = ClosingWitnesses.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var bases = SlotBases.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var receiverSignatures = AsyncReceiverSignatures.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var ceiling = DelegateCeiling.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var fills = NativeSlotFills.Enter((ProgramModel.Model.ProgramModel)programModel);
         if(AsyncMemberUses.Refused((ProgramModel.Model.ProgramModel)programModel, diagnostics))
@@ -164,13 +174,18 @@ internal sealed partial class CSharpEmitterV2
         using var stamping = StorageStamping.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var demand = CloneDemand.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var carriedOperators = CarriedOperatorUses.Enter();
+        using var initializerAccessors = new InitializerAccessors(diagnostics);
         using var anchors = SlotAnchors.Enter([]);
-        using var unionNames = UnionCarrierNames.Disambiguating(ClosedUnions());
+        var unions = ClosedUnions().ToList();
+        using var unionNames = UnionCarrierNames.Disambiguating(unions);
+        using var unionCarriers = UnionCarriers.Enter(unions);
         using var overloads = OverloadNames.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var staticCopyReach = StaticCopyReach.Enter((ProgramModel.Model.ProgramModel)programModel);
 
-        (monomorphs, variadicUses) = MonomorphSet.Discover((ProgramModel.Model.ProgramModel)programModel);
-        nestedWidths = MonomorphEmitter.NestedWidths(monomorphs);
+        if(model.TypeInterner.ConstructedTypes.Count != constructionCount && !DiscoverMonomorphs(model))
+        {
+            return null;
+        }
 
         ReportForeignConformances();
 
@@ -217,6 +232,7 @@ internal sealed partial class CSharpEmitterV2
 
         IntrinsicMemberEmitter.EmitFile((ProgramModel.Model.ProgramModel)programModel, outputDir, files, diagnostics);
         OverloadNames.Emit(outputDir, files);
+        initializerAccessors.Emit(outputDir, files);
         RuntimeFiles.Emit(outputDir, files);
         LocaleStartup.EmitFile(options, outputDir, files);
         files.Write(NamesInScope(), clrType, emittedFiles);
@@ -338,146 +354,20 @@ internal sealed partial class CSharpEmitterV2
         files.Add(Path.Combine(outputDir, "__StructInit.g.cs"), writer.ToString());
     }
 
-    /// <summary>
-    /// One tag-and-payload carrier struct per distinct non-optional union, top-level in a single
-    /// generated file so it is reachable from every emitted namespace. The interner is read
-    /// rather than the emitted surface walked, because every union a program mentions passes
-    /// through it exactly once -- locals, signatures and casts alike. Optionals never get a
-    /// carrier; <see cref="TypeNameEmitter"/> lowers them to Nullable or the bare type.
-    /// </summary>
-    private void EmitUnionCarriers(string outputDir, GeneratedFiles files)
+    private static void EmitUnionCarriers(string outputDir, GeneratedFiles files)
     {
-        var carriers = new SortedDictionary<string, UnionType>(StringComparer.Ordinal);
-
-        // A union over a type parameter is never a runtime type: only its closed substitutions are,
-        // and each of those is interned and carried on its own.
-        foreach(var union in ClosedUnions())
-        {
-            carriers[UnionCarrierNames.CarrierName(union)] = union;
-        }
-
-        if(carriers.Count == 0)
-        {
-            return;
-        }
-
         var writer = new CSharpWriter();
-        var first = true;
-
-        foreach(var (name, union) in carriers)
+        UnionCarriers.EmitGlobal(writer);
+        if(writer.Length > 0)
         {
-            if(!first)
-            {
-                writer.WriteBlankLine();
-            }
-
-            first = false;
-            UnionCarrierEmitter.Emit(name, union, carriers, writer);
+            files.Add(Path.Combine(outputDir, "__Unions.g.cs"), writer.ToString());
         }
-
-        files.Add(Path.Combine(outputDir, "__Unions.g.cs"), writer.ToString());
     }
 
     private IEnumerable<UnionType> ClosedUnions()
     {
         var interner = ((ProgramModel.Model.ProgramModel)programModel).TypeInterner;
         return interner.UnionTypes.Where(union => !OptionalUnion.IsOptional(union) && !IsOpen(union));
-    }
-
-    /// <summary>
-    /// Every interned value of a declared kind gets a carrier, more than are reachable: a spare one
-    /// is an unreferenced struct while a missing one fails the build of generated code, and the uses
-    /// are split between constructed types and method call sites.
-    /// </summary>
-    private void EmitDependentCarriers(string outputDir, GeneratedFiles files)
-    {
-        var interner = ((ProgramModel.Model.ProgramModel)programModel).TypeInterner;
-        var kinds = new SortedSet<DependentKind>();
-
-        foreach(var parameter in DependentParameters())
-        {
-            if(parameter is { IsDependent: true, IsPack: false, Domain: { } declared }
-                && DependentDomains.Primitive(declared) is { } primitive
-                && DependentDomains.KindOf(primitive) is { } kind
-                && DependentCarrierNames.Witness(kind) is not null)
-            {
-                _ = kinds.Add(kind);
-            }
-        }
-
-        if(kinds.Count == 0)
-        {
-            return;
-        }
-
-        var carriers = new SortedDictionary<string, (DependentKind Kind, object Value)>(StringComparer.Ordinal);
-
-        foreach(var lifted in interner.LiftedTypes)
-        {
-            if(DependentDomains.KindOfValue(lifted.Value) is { } kind
-                && kinds.Contains(kind)
-                && DependentCarrierNames.Carrier(lifted.Value) is { } name)
-            {
-                carriers[name] = (kind, lifted.Value);
-                SlotAnchors.Declare(name);
-            }
-        }
-
-        var writer = new CSharpWriter();
-
-        foreach(var kind in kinds)
-        {
-            writer.WriteLine(
-                $"public interface {DependentCarrierNames.Witness(kind)} {{ static abstract {DependentCarrierNames.WitnessType(kind)} Value {{ get; }} }}");
-        }
-
-        foreach(var (name, carrier) in carriers)
-        {
-            writer.WriteBlankLine();
-            writer.WriteLine(
-                $"public readonly struct {name} : {DependentCarrierNames.Witness(carrier.Kind)} "
-                + $"{{ public static {DependentCarrierNames.WitnessType(carrier.Kind)} Value => {DependentCarrierNames.Literal(carrier.Value)}; }}");
-        }
-
-        files.Add(Path.Combine(outputDir, "__DependentValues.g.cs"), writer.ToString());
-    }
-
-    private IEnumerable<TypeParameter> DependentParameters()
-    {
-        foreach(var type in ((ProgramModel.Model.ProgramModel)programModel).TypesByFQN.Values)
-        {
-            if(type is IHasTypeParameters generic)
-            {
-                foreach(var parameter in generic.TypeParametersList)
-                {
-                    yield return parameter;
-                }
-            }
-
-            if(type is MemberType memberType)
-            {
-                foreach(var method in memberType.MethodsList)
-                {
-                    foreach(var parameter in method.TypeParametersList)
-                    {
-                        yield return parameter;
-                    }
-                }
-            }
-        }
-    }
-
-    private void EmitMonomorphs(string outputDir, GeneratedFiles files, ConstraintClosureMap closures)
-    {
-        var writer = new CSharpWriter();
-
-        if(!MonomorphEmitter.Emit(monomorphs, closures, variadicUses, writer, diagnostics, nestedWidths))
-        {
-            return;
-        }
-
-        files.Add(Path.Combine(outputDir, "__Variadics.g.cs"), writer.ToString(),
-            [.. monomorphs.Select(monomorph => monomorph.Definition).Where(definition => definition.DeclaringType is null)]);
     }
 
     private static void EmitVoidStandIn(string outputDir, GeneratedFiles files)
@@ -612,123 +502,5 @@ internal sealed partial class CSharpEmitterV2
         }
 
         return index;
-    }
-
-    /// <summary>
-    /// The directives the Mist source wrote, the manifest's global usings included, because they are
-    /// what an extension method or a bare ambient name in the body still binds through -- less those
-    /// <see cref="UsingSelection"/> finds C# has no namespace for. Nothing is added: a directive the
-    /// source did not write could make one of the program's own names ambiguous, so a name the emitter
-    /// supplies is shortened only as far as these directives allow (<see cref="TypeNames"/>).
-    /// </summary>
-    private static void EmitUsings(CompilationUnit unit, IAssembly assembly, UsingSelection usings, CSharpWriter writer)
-    {
-        foreach(var ns in usings.Directives(unit, assembly))
-        {
-            writer.WriteLine($"using {IdentifierSpelling.Qualified(ns)};");
-        }
-
-        writer.WriteBlankLine();
-    }
-
-    private void EmitTopLevelStatements(CompilationUnit unit, UsingSelection usings, CSharpWriter writer)
-    {
-        var declared = usings.StatementImports(unit);
-
-        foreach(var name in declared)
-        {
-            writer.WriteLine($"using {IdentifierSpelling.Qualified(name)};");
-        }
-
-        if(declared.Count > 0)
-        {
-            writer.WriteBlankLine();
-        }
-
-        if(unit.TopLevelMethod?.Body is not null)
-        {
-            BodyEmitter.WithCleanupAwaits(true, () => BodyEmitter.EmitBlock(unit.TopLevelMethod.Body, writer, diagnostics));
-        }
-    }
-
-    /// <summary>
-    /// The file-scoped namespace form can be written ONCE and must precede every other member, so it
-    /// serves exactly the file that declares one namespace and no top-level statements. Anything else
-    /// needs blocks: a second namespace has nowhere to go, and statements already emitted are members
-    /// the file-scoped form may not follow.
-    /// </summary>
-    private void EmitFileTypes(
-        List<DeclaredType> types,
-        List<ExtensionBlock> blocks,
-        bool hasTopLevelStatements,
-        ConstraintClosureMap closures,
-        CSharpWriter writer)
-    {
-        var namespaces = types.Select(type => type.NamespaceName)
-            .Concat(blocks.Select(block => block.NamespaceName))
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
-
-        if(namespaces.Count == 1 && !hasTopLevelStatements)
-        {
-            writer.WriteLine($"namespace {IdentifierSpelling.Qualified(namespaces[0])};");
-            writer.WriteBlankLine();
-            EmitDeclarations(types, blocks, closures, writer);
-            return;
-        }
-
-        var first = true;
-        foreach(var namespaceName in namespaces)
-        {
-            if(!first)
-            {
-                writer.WriteBlankLine();
-            }
-
-            first = false;
-            writer.WriteLine($"namespace {IdentifierSpelling.Qualified(namespaceName)}");
-            using(writer.Block())
-            {
-                EmitDeclarations(
-                    types.Where(type => type.NamespaceName == namespaceName).ToList(),
-                    blocks.Where(block => block.NamespaceName == namespaceName).ToList(),
-                    closures,
-                    writer);
-            }
-        }
-    }
-
-    private void EmitDeclarations(
-        IEnumerable<DeclaredType> types,
-        IEnumerable<ExtensionBlock> blocks,
-        ConstraintClosureMap closures,
-        CSharpWriter writer)
-    {
-        var anyEmitted = false;
-        foreach(var type in types)
-        {
-            if(type is MemberType member && UnionSpecialization.Specializes(member))
-            {
-                foreach(var instance in UnionSpecialization.InstancesOf(member))
-                {
-                    using var specializing = TypeEmitter.Specializing(instance);
-                    TypeEmitter.Emit(type, closures, variadicUses, writer, diagnostics, ref anyEmitted, nestedWidths);
-                }
-
-                continue;
-            }
-
-            TypeEmitter.Emit(type, closures, variadicUses, writer, diagnostics, ref anyEmitted, nestedWidths);
-        }
-
-        foreach(var block in blocks)
-        {
-            ExtensionBlockEmitter.Emit(block, writer, diagnostics, ref anyEmitted, variadicUses);
-        }
-    }
-
-    private static string DeriveOutputFileName(CompilationUnit unit)
-    {
-        return $"{Path.GetFileNameWithoutExtension(unit.SourcePath)}.cs";
     }
 }

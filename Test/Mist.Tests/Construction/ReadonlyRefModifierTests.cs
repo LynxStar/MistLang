@@ -1,27 +1,48 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Members;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Construction;
 
 [Trait("Tier", "1")]
-public sealed class ClassReadonlyRefModifierTests
+public sealed class ReadonlyRefModifierTests
 {
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void EitherSpellingDeclaresAReadonlyRefReturnNotAReceiverPromise(bool readonlyFirst)
+    [InlineData("class", true)]
+    [InlineData("class", false)]
+    [InlineData("static struct method", true)]
+    [InlineData("static struct method", false)]
+    [InlineData("extension", true)]
+    [InlineData("extension", false)]
+    public void EitherSpellingDeclaresAReadonlyRefReturn(string site, bool readonlyFirst)
     {
+        var receiver = HandBuiltModel.Class("Box");
+        IMethodHost host = site switch
+        {
+            "class" => receiver,
+            "static struct method" => HandBuiltModel.Struct("Store"),
+            "extension" => new ExtensionBlock("self", receiver.NamespaceName, receiver.Scope, null) { ResolvedReceiverType = receiver },
+            _ => throw new ArgumentOutOfRangeException(nameof(site)),
+        };
+
         var node = BindingFragments.At<MethodDeclarationNode>();
         var read = new ReadonlyModifierModifierNode();
         var reference = new RefModifierModifierNode();
+        var isStatic = site == "static struct method";
         node.Modifiers = readonlyFirst ? [read, reference] : [reference, read];
+        if(isStatic)
+        {
+            node.Modifiers = [new StaticModifierModifierNode(), .. node.Modifiers];
+        }
+
         var diagnostics = new DiagnosticBag();
 
-        var modifiers = ModifierBuilder.ForMember(node, diagnostics, HandBuiltModel.Class("Program"));
+        var modifiers = ModifierBuilder.ForMember(node, diagnostics, host);
 
+        Assert.Equal(isStatic, modifiers.IsStatic);
         Assert.True(modifiers.IsRef);
         Assert.True(modifiers.ReturnsReadonlyRef);
         Assert.False(modifiers.IsReadonly);
@@ -59,7 +80,7 @@ public sealed class ClassReadonlyRefModifierTests
     }
 
     [Fact]
-    public void TheStructSpellingRemainsAmbiguous()
+    public void TheStructInstanceSpellingRemainsAmbiguous()
     {
         var node = BindingFragments.At<MethodDeclarationNode>();
         node.Modifiers = [new ReadonlyModifierModifierNode(), new RefModifierModifierNode()];

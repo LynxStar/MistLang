@@ -25,8 +25,9 @@ internal sealed record AsyncAccessorReceiver(StructType Owner, bool HasCell)
         }
 
         type = self ?? type;
-        var body = accessor.Body ?? (object?)accessor.ExpressionBody;
-        return new(type, AsyncStructReceiver.RequiresLocation(type, accessor.OwnModifiers ?? modifiers, body, mayAlias: hasArguments));
+        var hasBody = accessor.Body is not null || accessor.ExpressionBody is not null;
+        return new(type, hasBody && !(accessor.OwnModifiers ?? modifiers).IsStatic
+            && (hasArguments || AsyncReceiverSignatures.Writes(accessor, type)));
     }
 
     public static AsyncAccessorReceiver? At(Expression target, PropertyAccessor? accessor)

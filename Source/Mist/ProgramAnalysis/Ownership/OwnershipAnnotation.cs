@@ -9,4 +9,7 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// inferred for each local that writes none, and for each position the binder marked whether a
 /// <c>Clone()</c> is called there.
 /// </summary>
-internal sealed record OwnershipAnnotation(ImmutableDictionary<LocalVariable, Holder> Tiers, ImmutableDictionary<CloneExpression, bool> Clones);
+internal sealed record OwnershipAnnotation(ImmutableDictionary<LocalVariable, Holder> Tiers, ImmutableDictionary<CloneExpression, bool> Clones)
+{
+    public ImmutableDictionary<SwitchExpression, Expression> SwitchFieldOwners { get; init; } = ImmutableDictionary<SwitchExpression, Expression>.Empty;
+}

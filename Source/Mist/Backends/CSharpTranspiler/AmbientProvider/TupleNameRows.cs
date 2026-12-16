@@ -1,8 +1,5 @@
-using System.Collections.Immutable;
-using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
-using System.Reflection.PortableExecutable;
 
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
@@ -12,18 +9,18 @@ namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 /// an interface or constraint back to its row, so a row is matched by its signature; an unreadable file, a
 /// signature two rows share, or a name count that disagrees leaves the tuple structural.
 /// </summary>
-internal sealed class TupleNameRows
+internal sealed class TupleNameRows(ClrMetadataRows metadata)
 {
     private const string AttributeNamespace = "System.Runtime.CompilerServices";
     private const string AttributeName = "TupleElementNamesAttribute";
 
-    private readonly Dictionary<string, MetadataReader?> readers = new(StringComparer.OrdinalIgnoreCase);
-    private readonly List<PEReader> images = [];
-    private readonly Lock gate = new();
+    public TupleNameRows() : this(new ClrMetadataRows())
+    {
+    }
 
     public TupleElementNames? OfInterface(Type implementer, Type iface)
     {
-        return Match(implementer, iface, reader => Definition(reader, implementer) is { } definition
+        return Match(implementer, iface, reader => ClrMetadataRows.Definition(reader, implementer) is { } definition
             ? reader.GetTypeDefinition(definition).GetInterfaceImplementations()
                 .Select(reader.GetInterfaceImplementation)
                 .Select(row => (row.Interface, row.GetCustomAttributes()))
@@ -49,26 +46,7 @@ internal sealed class TupleNameRows
 
     internal static string Key(Type type)
     {
-        if(type.IsGenericParameter)
-        {
-            return (type.DeclaringMethod is null ? "!" : "!!") + type.GenericParameterPosition;
-        }
-
-        if(type.HasElementType)
-        {
-            var element = Key(type.GetElementType()!);
-            return type.IsSZArray ? element + "[]"
-                : type.IsArray ? element + "[" + new string(',', type.GetArrayRank() - 1) + "]"
-                : type.IsByRef ? element + "&"
-                : element + "*";
-        }
-
-        if(type.IsGenericType && !type.IsGenericTypeDefinition)
-        {
-            return Key(type.GetGenericTypeDefinition()) + "<" + string.Join(",", type.GetGenericArguments().Select(Key)) + ">";
-        }
-
-        return type.DeclaringType is { } declaring ? Key(declaring) + "+" + type.Name : Qualified(type.Namespace, type.Name);
+        return ClrSignatureKey.Of(type);
     }
 
     internal static string?[]? Names(BlobReader value)
@@ -105,12 +83,12 @@ internal sealed class TupleNameRows
     {
         try
         {
-            if(ClrValueTuple.NameSlots(target) == 0 || Reader(owner.Module) is not { } reader)
+            if(ClrValueTuple.NameSlots(target) == 0 || metadata.Reader(owner.Module) is not { } reader)
             {
                 return null;
             }
 
-            var found = Matching(Key(target), rows(reader).Select(row => (SignatureKey.Of(reader, row.Type), Names(reader, row.Attributes))));
+            var found = Matching(Key(target), rows(reader).Select(row => (ClrSignatureKey.Of(reader, row.Type), Names(reader, row.Attributes))));
             return TupleElementNames.OfNames(found, target);
         }
         catch(Exception exception) when(GenericConstraintProjector.IsMetadataFailure(exception)
@@ -120,60 +98,11 @@ internal sealed class TupleNameRows
         }
     }
 
-    private MetadataReader? Reader(Module module)
-    {
-        var path = module.FullyQualifiedName;
-        lock(gate)
-        {
-            if(!readers.TryGetValue(path, out var reader))
-            {
-                reader = Open(path);
-                readers[path] = reader;
-            }
-
-            return reader;
-        }
-    }
-
-    private MetadataReader? Open(string path)
-    {
-        try
-        {
-            using var stream = File.OpenRead(path);
-            var image = new PEReader(stream, PEStreamOptions.PrefetchMetadata | PEStreamOptions.LeaveOpen);
-            if(!image.HasMetadata)
-            {
-                image.Dispose();
-                return null;
-            }
-
-            images.Add(image);
-            return image.GetMetadataReader();
-        }
-        catch(Exception exception) when(exception is IOException or UnauthorizedAccessException
-            or BadImageFormatException or ArgumentException or NotSupportedException)
-        {
-            return null;
-        }
-    }
-
-    private static TypeDefinitionHandle? Definition(MetadataReader reader, Type type)
-    {
-        var handle = MetadataTokens.EntityHandle(type.MetadataToken);
-        if(handle.Kind != HandleKind.TypeDefinition || MetadataTokens.GetRowNumber(handle) > reader.TypeDefinitions.Count)
-        {
-            return null;
-        }
-
-        var definition = (TypeDefinitionHandle)handle;
-        return reader.StringComparer.Equals(reader.GetTypeDefinition(definition).Name, type.Name) ? definition : null;
-    }
-
     private static GenericParameterHandleCollection? Parameters(MetadataReader reader, Type parameter)
     {
         if(parameter.DeclaringMethod is not { } method)
         {
-            return parameter.DeclaringType is { } type && Definition(reader, type) is { } definition
+            return parameter.DeclaringType is { } type && ClrMetadataRows.Definition(reader, type) is { } definition
                 ? reader.GetTypeDefinition(definition).GetGenericParameters()
                 : null;
         }
@@ -221,105 +150,4 @@ internal sealed class TupleNameRows
         };
     }
 
-    private static string Qualified(string? namespaceName, string name)
-    {
-        return string.IsNullOrEmpty(namespaceName) ? name : namespaceName + "." + name;
-    }
-
-    private sealed class SignatureKey : ISignatureTypeProvider<string, object?>
-    {
-        private static readonly SignatureKey Instance = new();
-
-        public static string Of(MetadataReader reader, EntityHandle handle)
-        {
-            return handle.Kind switch
-            {
-                HandleKind.TypeDefinition => Instance.GetTypeFromDefinition(reader, (TypeDefinitionHandle)handle, 0),
-                HandleKind.TypeReference => Instance.GetTypeFromReference(reader, (TypeReferenceHandle)handle, 0),
-                HandleKind.TypeSpecification => Instance.GetTypeFromSpecification(reader, null, (TypeSpecificationHandle)handle, 0),
-                _ => string.Empty,
-            };
-        }
-
-        public string GetArrayType(string elementType, ArrayShape shape)
-        {
-            return elementType + "[" + new string(',', shape.Rank - 1) + "]";
-        }
-
-        public string GetByReferenceType(string elementType)
-        {
-            return elementType + "&";
-        }
-
-        public string GetFunctionPointerType(MethodSignature<string> signature)
-        {
-            return string.Empty;
-        }
-
-        public string GetGenericInstantiation(string genericType, ImmutableArray<string> typeArguments)
-        {
-            return genericType + "<" + string.Join(",", typeArguments) + ">";
-        }
-
-        public string GetGenericMethodParameter(object? genericContext, int index)
-        {
-            return "!!" + index;
-        }
-
-        public string GetGenericTypeParameter(object? genericContext, int index)
-        {
-            return "!" + index;
-        }
-
-        public string GetModifiedType(string modifier, string unmodifiedType, bool isRequired)
-        {
-            return unmodifiedType;
-        }
-
-        public string GetPinnedType(string elementType)
-        {
-            return elementType;
-        }
-
-        public string GetPointerType(string elementType)
-        {
-            return elementType + "*";
-        }
-
-        public string GetPrimitiveType(PrimitiveTypeCode typeCode)
-        {
-            return "System." + typeCode;
-        }
-
-        public string GetSZArrayType(string elementType)
-        {
-            return elementType + "[]";
-        }
-
-        public string GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind)
-        {
-            var definition = reader.GetTypeDefinition(handle);
-            var name = reader.GetString(definition.Name);
-            var declaring = definition.GetDeclaringType();
-
-            return declaring.IsNil
-                ? Qualified(reader.GetString(definition.Namespace), name)
-                : GetTypeFromDefinition(reader, declaring, rawTypeKind) + "+" + name;
-        }
-
-        public string GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
-        {
-            var reference = reader.GetTypeReference(handle);
-            var name = reader.GetString(reference.Name);
-
-            return reference.ResolutionScope.Kind == HandleKind.TypeReference
-                ? GetTypeFromReference(reader, (TypeReferenceHandle)reference.ResolutionScope, rawTypeKind) + "+" + name
-                : Qualified(reader.GetString(reference.Namespace), name);
-        }
-
-        public string GetTypeFromSpecification(MetadataReader reader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind)
-        {
-            return reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
-        }
-    }
 }

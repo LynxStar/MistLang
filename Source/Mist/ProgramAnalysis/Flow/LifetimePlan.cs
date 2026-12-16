@@ -99,6 +99,8 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         _ = discarded.Add(expression);
     }
 
+    public RefLocalScopes RefScopes { get; init; } = RefLocalScopes.Empty;
+
     public LocalTiers Tiers { get; init; } = LocalTiers.Declared;
 
     public bool Covers(LocalDeclarationStatement declaration)

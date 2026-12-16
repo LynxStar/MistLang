@@ -48,6 +48,13 @@ internal static class UnseenWrites
                     AddByRef(unseen, creation.Arguments, creation.Constructor?.ParametersList);
                     break;
 
+                case RefRebindStatement { Local: { } local } rebind:
+                    _ = unseen.Add(local);
+                    var locations = BodyHolders.ReturnsRef(rebind.Source) ? BodyHolders.Places(rebind.Source) : [rebind.Source];
+                    unseen.UnionWith(locations.Select(Referenced).OfType<object>());
+
+                    break;
+
                 case LocalDeclarationStatement { Local: { IsRef: true } alias, Initializer: var aliased } when BodyHolders.Named(aliased) is null:
                     if(aliased is not null && BodyHolders.ReturnsRef(aliased))
                     {
@@ -91,6 +98,7 @@ internal static class UnseenWrites
             CompoundAssignmentExpression compound => [(compound.Target, CompoundAssignments.LongForm(compound).Value)],
             SwapExpression or ReplaceExpression => Exchanges.Stores(node).Select(store => (store.Target, (Expression?)store.Value)),
             LocalDeclarationStatement { Local.IsRef: true, Initializer: { } initializer } => [(initializer, null)],
+            RefRebindStatement { Local: not null } rebind => [(rebind.Source, null)],
             Expression expression => ByRef(expression).Select(target => (target, (Expression?)null)),
             _ => [],
         };

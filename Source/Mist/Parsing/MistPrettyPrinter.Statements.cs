@@ -79,6 +79,9 @@ public sealed partial class MistPrettyPrinter
             case UninitializedVariableStatementStatementNode uninitializedStmt:
                 EmitUninitializedVariableDeclaration(uninitializedStmt.UninitializedVariable);
                 break;
+            case RefRebindStatementStatementNode rebind:
+                AppendLine($"ref {rebind.RefRebind.Name.Identifier.Lexeme} = ref {EmitExpression(rebind.RefRebind.Source)};");
+                break;
             case ExpressionStatementStatementNode exprStmt:
                 AppendLine($"{EmitExpression(exprStmt.ExpressionStatement.Expression)};");
                 break;

@@ -62,16 +62,18 @@ internal static class ExpressionBinder
 
                 // A coalescing assignment's value fills the target's ABSENCE, so it binds
                 // against the non-void portion rather than the optional itself.
-                var valueTarget = isCoalescing
-                    ? OptionalLifting.NonVoidPortion(target.Type, context.ProgramModel.TypeInterner)
-                    : target.Type;
+                var contextualType = AssignmentTargets.ContextualTypeOf(target);
+                var contextualTarget = isCoalescing
+                    ? OptionalLifting.NonVoidPortion(contextualType, context.ProgramModel.TypeInterner)
+                    : contextualType;
 
                 Expression value;
-                using(ctx.PushTargetType(valueTarget))
+                using(ctx.PushTargetType(contextualTarget, AssignmentTargets.HasFailedType(target)))
                 {
                     value = BindExpression(assignmentOp.Value, ctx, context);
                 }
 
+                var valueTarget = target is ErrorExpression ? target.Type : contextualTarget;
                 if(!isCoalescing)
                 {
                     value = NewtypeLiterals.Admit(value, valueTarget, context.ProgramModel.TypeInterner)!;
@@ -186,8 +188,7 @@ internal static class ExpressionBinder
             }
         }
 
-        return new TypeLiteralExpression(
-            node, referenced, context.Resolver.LookupWellKnown(WellKnownTypes.Type));
+        return TypeNameValues.Literal(node, referenced, ctx.Scope, context);
     }
 
     private static Expression BindDefault(DefaultExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
@@ -524,11 +525,15 @@ internal static class ExpressionBinder
     private static Expression BindArrayCreation(ArrayCreationExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
         var values = new SlotValueBinder(ctx, context);
-        var elementType = context.Resolver.WithValues(values, () => ResolveElementType(node.Type, ctx, context));
+        var element = context.Resolver.ResolveWithFailure(values, () => ResolveElementType(node.Type, ctx, context));
         var size = SizeOf(node.Size, ctx, context);
         var (length, captures) = LengthOf(size, node.Size, WellKnownTypes.Array, context);
-        var arrayType = context.Resolver.ConstructLengthIndexed(WellKnownTypes.Array, elementType, length);
-        return new ArrayCreationExpression(node, elementType, size, arrayType) { Captures = [.. values.Captures, .. captures] };
+        var arrayType = context.Resolver.ConstructLengthIndexed(WellKnownTypes.Array, element.Type, length);
+        return new ArrayCreationExpression(node, element.Type, size, arrayType)
+        {
+            ElementTypeIsFailed = element.IsFailed,
+            Captures = [.. values.Captures, .. captures],
+        };
     }
 
     private static (IMistType? Length, IReadOnlyList<SlotCapture> Captures) LengthOf(Expression size, ExpressionNode written, WellKnownType definition, BuilderContext context)
@@ -591,6 +596,8 @@ internal static class ExpressionBinder
                 context.Resolver.ResolveNamed(namedRef.Name, namedRef.TypeArgs, ctx.Scope, namedRef), ctx.Scope, namedRef, context.Diagnostics),
             FuncElementTypeRefElementTypeRefNode funcRef => context.Resolver.ResolveFunction(
                 funcRef.TypeArgs, ctx.Scope, funcRef),
+            ResultlessFuncElementTypeRefElementTypeRefNode resultless => context.Resolver.ResolveResultlessFunction(
+                resultless.ResultlessFunctionType, ctx.Scope),
             _ => ErrorType.Instance,
         };
 

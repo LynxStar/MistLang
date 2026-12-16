@@ -2,7 +2,6 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -17,13 +16,8 @@ internal static class StructReceivers
 
     public static bool ByLocation(Method method)
     {
-        var declaration = method.SourceDeclaration ?? method;
-        return !declaration.Modifiers.IsStatic
-            && declaration.DeclaringBlock?.Receiver is { Type: var type }
-            && OwnedTypes.IsValue(Requirement.Unrefined(type))
-            && SlotBases.Answered(type) is null
-            && OwnedTypes.IsOwnedType(type, FlowGraphs.Shared.Clones)
-            && Level(declaration) == ThisTier.Borrowed;
+        return ExtensionReceivers.BorrowedLocation(method, FlowGraphs.Shared.Clones, Level) is { } type
+            && SlotBases.Answered(type) is null;
     }
 
     public static ThisTier Level(Method method)

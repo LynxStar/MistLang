@@ -26,12 +26,22 @@ internal static class IdentifierBinder
 
         if(result is TypeResult named)
         {
+            if(context.Resolver.RefuseOpenAttributeSlot(named, ctx.Scope, node, name))
+            {
+                return new ErrorExpression(node);
+            }
+
             context.ProgramModel.TypeNamings.Record(named.Type, ctx.Scope, node);
         }
 
         if(result is FieldResult or PropertyResult)
         {
             var closing = TypeSubstitution.ForMember(null, result, context.ProgramModel.TypeInterner);
+            if(context.Resolver.RefuseOpenAttributeProjection(result, closing, ctx.Scope, node))
+            {
+                return new ErrorExpression(node);
+            }
+
             context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(result, closing, node, ctx.Scope);
         }
 

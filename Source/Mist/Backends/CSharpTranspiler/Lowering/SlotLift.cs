@@ -10,9 +10,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// How an associated type slot is spelled in C#, which has no abstract nested type. A slot with no
 /// type parameters of its own LIFTS to a type parameter on the emitted interface, and the
-/// implementor's base list passes the nested type filling it. A PARAMETERIZED slot cannot: it would
-/// need a higher-kinded parameter, so it ERASES to its bound instead, closed by whatever the use
-/// site applied it to.
+/// implementor's base list passes the nested type filling it. A PARAMETERIZED slot on the interface
+/// would need a higher-kinded parameter, so it erases to its bound. A generic method can lift a
+/// particular application from its signature because that application stands for one type.
 /// <para>
 /// A lifted parameter is named for its slot rather than being prefixed, which is what lets a member
 /// signature go on emitting a slot-typed member through <see cref="Emitter.TypeNameEmitter"/>'s
@@ -71,77 +71,157 @@ internal static class SlotLift
         return TypeSlots.Reached(type);
     }
 
-    /// <summary>
-    /// The slots a method's type parameters reach through their constraints, each once, in the
-    /// order the parameters and their constraints declare them. A method generic over a lifting
-    /// abstract declares one extra type parameter per slot, named for the slot as the interface's
-    /// is, so a member typed with the slot inside the body spells the parameter untouched; the
-    /// constraint names it and a call supplies the filler.
-    /// </summary>
-    public static IReadOnlyList<TypeSlot> Synthesized(IReadOnlyList<TypeParameter> typeParameters)
+    public static IReadOnlyList<AssociatedType> Synthesized(IReadOnlyList<TypeParameter> typeParameters)
     {
-        return Through(typeParameters).Select(pair => pair.Slot).ToList();
+        return [.. typeParameters.SelectMany(Through)];
     }
 
-    public static IMistType Constraint(IMistType constraintType)
+    public static IEnumerable<AssociatedType> Forwarded(IReadOnlyList<TypeParameter> promised, IReadOnlyList<TypeParameter> required)
+    {
+        var substitution = TypeSubstitution.ForParameters(required, promised);
+        foreach(var (contract, answer) in promised.Zip(required))
+        {
+            var available = Through(contract).ToList();
+            foreach(var slot in Through(answer))
+            {
+                if(slot.Arguments.Count > 0)
+                {
+                    yield return (AssociatedType)substitution.Apply(slot, interner: null);
+                    continue;
+                }
+
+                var index = SuppliedIndex(contract, slot.Slot, available);
+                yield return index >= 0 ? available[index] : slot;
+            }
+        }
+    }
+
+    private static int SuppliedIndex(TypeParameter receiver, TypeSlot slot, List<AssociatedType> available)
+    {
+        var index = available.FindIndex(type => ReferenceEquals(type.Slot, slot));
+        if(index < 0 && InheritedArgument(receiver, slot) is { } lifted)
+        {
+            return available.FindIndex(type => ReferenceEquals(type.Slot, lifted));
+        }
+
+        return index;
+    }
+
+    private static TypeSlot? InheritedArgument(TypeParameter contract, TypeSlot slot)
+    {
+        foreach(var constraint in contract.ConstraintsList.OfType<TypeConstraint>())
+        {
+            if(Definition(constraint.ConstraintType) is AbstractType root
+                && AbstractInheritance.Reached([constraint.ConstraintType], interner: null)
+                    .Any(reached => ReferenceEquals(reached.Definition, slot.DeclaringType))
+                && Argument(slot, root) is TypeSlot lifted)
+            {
+                return lifted;
+            }
+        }
+
+        return null;
+    }
+
+    public static string Name(AssociatedType type)
+    {
+        var available = Through(type.Receiver).ToList();
+        var index = type.Arguments.Count == 0 ? SuppliedIndex(type.Receiver, type.Slot, available)
+            : available.FindIndex(slot => ConversionRelation.IsIdentity(slot, type));
+        var name = $"__associated_{type.Receiver.Ordinal}_{(index >= 0 ? index : available.Count)}";
+        var methodParameters = type.Receiver.DeclaringMethod?.TypeParametersList ?? [];
+        var outerParameters = (type.Receiver.DeclaringType as IHasTypeParameters)?.TypeParametersList ?? [];
+        while(methodParameters.Concat(outerParameters).Any(parameter => DependentCarrierNames.Parameter(parameter) == name))
+        {
+            name += "_";
+        }
+
+        return name;
+    }
+
+    public static IMistType Constraint(IMistType constraintType, TypeParameter? receiver = null)
     {
         var lifted = Lifted(constraintType);
-
         if(lifted.Count == 0)
         {
             return constraintType;
         }
 
         var arguments = new List<IMistType>();
-
         if(constraintType is ConstructedType constructed)
         {
             arguments.AddRange(constructed.TypeArguments);
         }
 
-        arguments.AddRange(lifted);
+        foreach(var slot in lifted)
+        {
+            arguments.Add(receiver is null ? slot : TypeSlots.Reference(receiver, slot, constraintType, [], interner: null));
+        }
+
         return new ConstructedType(Definition(constraintType), arguments);
     }
 
-    /// <summary>
-    /// The type arguments a call adds for the slots its callee synthesized: the filler declared on
-    /// the concrete argument, or the slot itself when the argument is a type parameter, since the
-    /// caller then synthesized the same parameter under the same name.
-    /// </summary>
     public static IReadOnlyList<IMistType> Fillers(
         IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter> typeParameters)
     {
         var fillers = new List<IMistType>();
+        TypeSubstitution? substitution = null;
 
-        foreach(var (ordinal, slot) in Through(typeParameters))
+        for(var index = 0; index < typeParameters.Count; index++)
         {
-            var argument = ordinal < typeArguments.Count ? typeArguments[ordinal] : null;
-            var conformer = argument is ConstructedType constructed ? constructed.Definition : argument;
+            if(typeParameters[index].IsPack)
+            {
+                continue;
+            }
 
-            fillers.Add(conformer is MemberType member && argument is not TypeParameter
-                ? Filler(slot, member) ?? slot
-                : slot);
+            foreach(var type in Through(typeParameters[index]))
+            {
+                if(type.Arguments.Count > 0)
+                {
+                    substitution ??= TypeSubstitution.ForParameters(typeParameters, typeArguments);
+                    fillers.Add(substitution.Apply(type, interner: null));
+                }
+                else
+                {
+                    fillers.Add(index < typeArguments.Count ? CloseArgument(type, typeArguments[index]) ?? type.Slot : type.Slot);
+                }
+            }
         }
 
         return fillers;
     }
 
-    private static IEnumerable<(int Ordinal, TypeSlot Slot)> Through(IReadOnlyList<TypeParameter> typeParameters)
+    private static IMistType? CloseArgument(AssociatedType type, IMistType receiver)
+    {
+        if(receiver is not TypeParameter parameter)
+        {
+            return TypeSlots.Close(type, receiver, [], interner: null);
+        }
+
+        var available = Through(parameter).ToList();
+        var index = SuppliedIndex(parameter, type.Slot, available);
+        return index >= 0 ? available[index] : null;
+    }
+
+    private static IEnumerable<AssociatedType> Through(TypeParameter receiver)
     {
         var seen = new HashSet<TypeSlot>(ReferenceEqualityComparer.Instance);
-
-        for(var ordinal = 0; ordinal < typeParameters.Count; ordinal++)
+        foreach(var constraint in receiver.ConstraintsList.OfType<TypeConstraint>())
         {
-            foreach(var constraint in typeParameters[ordinal].ConstraintsList.OfType<TypeConstraint>())
+            foreach(var slot in Lifted(constraint.ConstraintType))
             {
-                foreach(var slot in Lifted(constraint.ConstraintType))
+                if(seen.Add(slot))
                 {
-                    if(seen.Add(slot))
-                    {
-                        yield return (ordinal, slot);
-                    }
+                    var closing = AbstractInheritance.Reached([constraint.ConstraintType], interner: null)
+                        .First(reached => ReferenceEquals(reached.Definition, slot.DeclaringType)).Type;
+                    yield return TypeSlots.Reference(receiver, slot, closing, [], interner: null);
                 }
             }
+        }
+
+        foreach(var applied in AppliedSlotLifts.Through(receiver))
+        {
+            yield return applied;
         }
     }
 
@@ -193,6 +273,12 @@ internal static class SlotLift
 
     public static IMistType? Erased(IMistType type)
     {
+        if(type is AssociatedType { Arguments.Count: > 0 } associated)
+        {
+            return associated.ConstraintsList.OfType<TypeConstraint>()
+                .FirstOrDefault(constraint => Definition(constraint.ConstraintType) is AbstractType)?.ConstraintType;
+        }
+
         if(type is not ConstructedType { Definition: TypeSlot slot } constructed
             || slot.TypeParametersList.Count == 0)
         {

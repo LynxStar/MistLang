@@ -318,19 +318,24 @@ public sealed class OwnedTypeArgumentSiteTests
         }
     }
 
-    [Fact]
-    public void AnArrayAliasIsJudgedOnceAtItsClosing()
+    [Theory]
+    [InlineData(SubstructuralDiscipline.None, "MIST0538")]
+    [InlineData(SubstructuralDiscipline.Linear, "MIST0458")]
+    public void AnArrayAliasIsJudgedOnceAtItsClosing(SubstructuralDiscipline discipline, string expected)
     {
+        engine.Modifiers = engine.Modifiers with { Discipline = discipline };
         var array = f.Built.Type("Array<,>");
+        _ = DeclarationFragments.Parameter(array, array.Scope, "Element");
+        _ = DeclarationFragments.Parameter(array, array.Scope, "Length");
         var alias = f.Alias("Buffer", engine);
         var parameter = new TypeParameter("T", 0, alias.Scope, alias);
         alias.TypeParametersList.Add(parameter);
-        alias.AliasedType = new ConstructedType(array, [parameter]);
+        alias.AliasedType = new ConstructedType(array, [parameter, f.Built.Interner.GetOrCreateUnknownValue(f.Built.Type("Int32"))]);
         var at = HandBuiltModel.Node(37);
         f.Built.Model.ConstructorConstraintClosures.RecordType(alias, [engine], at);
         f.Built.Model.CompositeApplications.RecordClosing(alias.AliasedType, [parameter], [engine], at, boundIn: null);
 
-        Assert.Equal("MIST0538", Assert.Single(Run()).Number.Value);
+        Assert.Equal(expected, Assert.Single(Run()).Number.Value);
     }
 
     private void AssertOnly(string? expected)

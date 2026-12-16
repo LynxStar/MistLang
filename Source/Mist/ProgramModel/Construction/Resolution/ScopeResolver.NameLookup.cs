@@ -44,7 +44,8 @@ internal sealed partial class ScopeResolver
     }
 
     private IMistType ResolveNamedType(
-        string name, Scope scope, Storm.Runtime.SyntaxNode locationNode, string stem, TypeArgumentListNode? typeArguments)
+        string name, Scope scope, Storm.Runtime.SyntaxNode locationNode, string stem, TypeArgumentListNode? typeArguments,
+        (TypeParameter Receiver, string Slot)? missingSlot = null)
     {
         // `object` is a SPELLING of unknown rather than a type of its own. Mist's top type is
         // unknown, which the backend lowers to object, and a program naming the C# spelling means the
@@ -58,6 +59,10 @@ internal sealed partial class ScopeResolver
 
         switch(result)
         {
+            case TypeResult typeResult when IsDependentValue(typeResult):
+                ReportResolutionFailure(ProgramModelDiagnostics.DependentValueUsedAsType, locationNode, null, new NameValue(name));
+                return ErrorType.Instance;
+
             case TypeResult typeResult:
                 if(typeResult.IsFailed)
                 {
@@ -80,14 +85,52 @@ internal sealed partial class ScopeResolver
 
                 return ErrorType.Instance;
 
-            case VariableResult:
-                ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, locationNode, null, new NameValue(name));
+            case NotFoundResult when missingSlot is { } slot:
+                ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedAssociatedType, locationNode, null,
+                    new NameValue(slot.Receiver.Name), new NameValue(slot.Slot));
                 return ErrorType.Instance;
 
             default:
                 ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, locationNode, null, new NameValue(name));
                 return ErrorType.Instance;
         }
+    }
+
+    public static bool IsDependentValue(TypeResult? found)
+    {
+        return found is { Slot: { IsDependent: true, IsPack: false } }
+            or { Type: TypeParameter { IsDependent: true, IsPack: false } };
+    }
+
+    public bool RefuseOpenAttributeSlot(TypeResult found, Scope scope, Storm.Runtime.SyntaxNode node, string name)
+    {
+        if(!IsDependentValue(found) || found.Type is LiftedType or ErrorType || found.IsFailed || !AttributeScope.Contains(scope))
+        {
+            return false;
+        }
+
+        ReportResolutionFailure(ProgramModelDiagnostics.DependentValueInAttribute, node, null, new NameValue(name));
+        return true;
+    }
+
+    public bool RefuseOpenAttributeType(IMistType type, Scope scope, Storm.Runtime.SyntaxNode node)
+    {
+        if(!AttributeScope.Contains(scope)
+            || TypeParameterOccurrences.In(type).FirstOrDefault(parameter => parameter is { IsDependent: true, IsPack: false }) is not { } slot)
+        {
+            return false;
+        }
+
+        ReportResolutionFailure(ProgramModelDiagnostics.DependentValueInAttribute, node, null, new NameValue(slot.Name));
+        return true;
+    }
+
+    public bool RefuseOpenAttributeProjection(
+        LookupResult found, TypeSubstitution substitution, Scope scope, Storm.Runtime.SyntaxNode node)
+    {
+        return found is PropertyResult { Property.ProjectedParameter: { } parameter }
+            && AttributeScope.Contains(scope)
+            && RefuseOpenAttributeType(substitution.Apply(parameter, context.ProgramModel.TypeInterner), scope, node);
     }
 
     private void ReportInheritedTypeAmbiguity(

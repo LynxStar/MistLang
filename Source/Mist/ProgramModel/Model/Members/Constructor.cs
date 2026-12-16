@@ -16,7 +16,11 @@ internal sealed class Constructor(
     MemberModifiers modifiers)
     : Method(name, returnType, parameters, modifiers), IConstructor
 {
+    public IReadOnlyList<object?> NativeParameterDefaults { get; init; } = [];
+
     public ConstructorChainKind ChainKind { get; init; }
+
+    internal bool SetsRequiredMembers { get; init; }
 
     /// <summary>
     /// Kept so the chain's arguments bind in Phase 3 with the body: they reference the constructor's

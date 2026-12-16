@@ -49,7 +49,7 @@ public sealed class SlotLiftFillerTests
     }
 
     [Fact]
-    public void ASlotReachedFromSeveralParametersAndConstraints_IsSynthesizedOnce_AndFilledByTheFirstParameterReachingIt()
+    public void EachReceiverSynthesizesItsOwnSlotAndSuppliesItsOwnFiller()
     {
         var shown = Abstract("IShow");
         var bag = Abstract("IBag", "Element");
@@ -58,10 +58,66 @@ public sealed class SlotLiftFillerTests
         var second = Constrained("T1", 1, bag, named);
         var third = Constrained("T2", 2, named);
 
-        Assert.Same(bag.TypeSlotsList[0], Assert.Single(SlotLift.Synthesized([first, second, third])));
-        Assert.Same(built.Type("String"), Assert.Single(SlotLift.Fillers(
+        var synthesized = SlotLift.Synthesized([first, second, third]);
+
+        Assert.Equal(2, synthesized.Count);
+        Assert.Same(second, synthesized[0].Receiver);
+        Assert.Same(third, synthesized[1].Receiver);
+        Assert.All(synthesized, type => Assert.Same(bag.TypeSlotsList[0], type.Slot));
+        Assert.NotEqual(SlotLift.Name(synthesized[0]), SlotLift.Name(synthesized[1]));
+        Assert.Equal(new IMistType[] { built.Type("String"), built.Type("Int32") }, SlotLift.Fillers(
             [Filling("Shows", built.Type("Char")), Filling("Strings", built.Type("String")), Filling("Ints", built.Type("Int32"))],
-            [first, second, third])));
+            [first, second, third]));
+        Assert.Same(third, Assert.IsType<AssociatedType>(Assert.Single(SlotLift.Fillers([third], [second]))).Receiver);
+    }
+
+    [Fact]
+    public void ForwardedSlotsFollowTheAnswersDeclarationOrderAndUseTheContractsReceiverPosition()
+    {
+        var left = Abstract("ILeft", "Output");
+        var right = Abstract("IRight", "Output");
+        var inherited = Abstract("INamedRight", inherited: right);
+        var first = Constrained("T", 0, left, inherited);
+        var second = Constrained("U", 1, right);
+        var answerFirst = Constrained("A", 0, right, left);
+        var answerSecond = Constrained("B", 1, right);
+
+        var forwarded = SlotLift.Forwarded([first, second], [answerFirst, answerSecond]).ToList();
+
+        Assert.Equal(new[] { first, first, second }, forwarded.Select(type => type.Receiver));
+        Assert.Equal(new[] { right.TypeSlotsList[0], left.TypeSlotsList[0], right.TypeSlotsList[0] }, forwarded.Select(type => type.Slot));
+    }
+
+    [Fact]
+    public void AnInheritedBridgeSlotUsesTheArgumentLiftedByTheAbstractThatSuppliesIt()
+    {
+        var left = Abstract("ILeft", "Output");
+        var right = Abstract("IRight", "Output");
+        var derived = Abstract("IDerived", "Output", right);
+        var contract = Constrained("T", 0, left, derived);
+        var answer = Constrained("A", 0, right);
+
+        var forwarded = Assert.Single(SlotLift.Forwarded([contract], [answer]));
+
+        Assert.Same(contract, forwarded.Receiver);
+        Assert.Same(derived.TypeSlotsList[0], forwarded.Slot);
+    }
+
+    [Fact]
+    public void AGenericCallUsesTheSuppliedArgumentForEachReceiversShadowedSlot()
+    {
+        var unrelated = Abstract("IUnrelated", "Output");
+        var parent = Abstract("IParent", "Output");
+        var derived = Abstract("IDerived", "Output", parent);
+        var first = Constrained("T", 0, unrelated, derived);
+        var second = Constrained("U", 1, parent);
+        var requiredFirst = Constrained("A", 0, parent);
+        var requiredSecond = Constrained("B", 1, parent);
+
+        var fillers = SlotLift.Fillers([first, second], [requiredFirst, requiredSecond]).Cast<AssociatedType>().ToList();
+
+        Assert.Equal(new[] { first, second }, fillers.Select(type => type.Receiver));
+        Assert.Equal(new[] { derived.TypeSlotsList[0], parent.TypeSlotsList[0] }, fillers.Select(type => type.Slot));
     }
 
     [Fact]

@@ -103,7 +103,7 @@ public sealed class SlotLiftInheritanceTests
         var strings = Conformer(named);
 
         Assert.Equal("Probe.INamedBag<Element>", TypeNameEmitter.Emit(SlotLift.Constraint(named)));
-        Assert.Same(bag.TypeSlotsList[0], Assert.Single(SlotLift.Synthesized([parameter])));
+        Assert.Same(bag.TypeSlotsList[0], Assert.Single(SlotLift.Synthesized([parameter])).Slot);
         Assert.Same(built.Type("String"), Assert.Single(SlotLift.Fillers([strings], [parameter])));
     }
 

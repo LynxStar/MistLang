@@ -176,7 +176,20 @@ internal sealed partial class AmbientTypeResolver
             return ErrorType.Instance;
         }
 
-        return typeInterner.GetOrCreateFunctionType(parameterTypes, returnType);
+        return typeInterner.GetOrCreateFunctionType(parameterTypes, returnType, clrDelegateType: NominalDelegate(clrType, definition, scope, substitutions));
+    }
+
+    private MistType? NominalDelegate(Type clrType, Type definition, Scope scope, IReadOnlyDictionary<Type, MistType>? substitutions)
+    {
+        if(WellKnownTypeMap.Entries.GetValueOrDefault((definition.Namespace ?? "", definition.Name)) is ("Standard", "Func<,>" or "Action<>"))
+        {
+            return null;
+        }
+
+        var nominal = ResolveByFQN(BuildFQN(definition));
+        return clrType == definition || nominal is ErrorType or NotProjectedType
+            ? nominal
+            : ResolveClosedGeneric(clrType, scope, names: null, substitutions, nominal);
     }
 
     private static bool IsDelegate(Type clrType)
@@ -282,12 +295,12 @@ internal sealed partial class AmbientTypeResolver
     /// </summary>
     [UnconditionalSuppressMessage("Trimming", "IL2055", Justification = MetadataOnlyReflection.Justification)]
     private MistType ResolveClosedGeneric(
-        Type clrType, Scope scope, TupleElementNames? names, IReadOnlyDictionary<Type, MistType>? substitutions)
+        Type clrType, Scope scope, TupleElementNames? names, IReadOnlyDictionary<Type, MistType>? substitutions, MistType? nominal = null)
     {
         names?.Skip(ClrValueTuple.Cardinality(clrType) ?? 0);
 
         var definitionClrType = clrType.GetGenericTypeDefinition();
-        var definition = Resolve(definitionClrType, scope);
+        var definition = nominal ?? Resolve(definitionClrType, scope);
 
         if(definition is ErrorType or NotProjectedType)
         {
@@ -406,7 +419,7 @@ internal sealed partial class AmbientTypeResolver
         var length = typeInterner.GetOrCreateUnknownValue(int32Def);
 
         return typeInterner.GetOrCreateConstructedType(
-            arrayDef, new IMistType[] { elementType, length });
+            arrayDef, [elementType, length], clrNonVectorArrayRank: clrType.IsSZArray ? null : clrType.GetArrayRank());
     }
 
     /// <summary>

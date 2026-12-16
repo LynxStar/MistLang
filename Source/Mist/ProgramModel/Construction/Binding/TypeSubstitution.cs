@@ -358,7 +358,7 @@ internal sealed partial class TypeSubstitution
             return type;
         }
 
-        return Construct(constructed.Definition, substituted, enclosing, interner);
+        return Construct(constructed.Definition, substituted, enclosing, interner, constructed.ClrNonVectorArrayRank);
     }
 
     /// <summary>
@@ -470,11 +470,11 @@ internal sealed partial class TypeSubstitution
     }
 
     internal static ConstructedType Construct(
-        IMistType definition, IReadOnlyList<IMistType> arguments, ConstructedType? enclosing, TypeInterner? interner)
+        IMistType definition, IReadOnlyList<IMistType> arguments, ConstructedType? enclosing, TypeInterner? interner, int? clrNonVectorArrayRank = null)
     {
         return interner is null
-            ? new ConstructedType(definition, arguments, enclosing)
-            : interner.GetOrCreateConstructedType(definition, arguments, enclosing)
+            ? new ConstructedType(definition, arguments, enclosing, clrNonVectorArrayRank)
+            : interner.GetOrCreateConstructedType(definition, arguments, enclosing, clrNonVectorArrayRank)
             ;
     }
 
@@ -542,7 +542,8 @@ internal sealed partial class TypeSubstitution
         }
 
         var returnType = Apply(function.ReturnType, interner);
-        changed |= !ReferenceEquals(returnType, function.ReturnType);
+        var clrDelegate = function.ClrDelegateType is { } nominal ? Apply(nominal, interner) : null;
+        changed |= !ReferenceEquals(returnType, function.ReturnType) || !ReferenceEquals(clrDelegate, function.ClrDelegateType);
 
         if(!changed)
         {
@@ -550,8 +551,8 @@ internal sealed partial class TypeSubstitution
         }
 
         return interner is null
-            ? new FunctionType(parameters, returnType, function.IsPure)
-            : interner.GetOrCreateFunctionType(parameters, returnType, function.IsPure)
+            ? new FunctionType(parameters, returnType, function.IsPure, clrDelegate)
+            : interner.GetOrCreateFunctionType(parameters, returnType, function.IsPure, clrDelegate)
             ;
     }
 

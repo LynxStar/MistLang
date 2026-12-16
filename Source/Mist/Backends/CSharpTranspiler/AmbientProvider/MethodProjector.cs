@@ -99,6 +99,7 @@ internal static class MethodProjector
             IsNativeNewSlot = newSlot && nativeOverride is null,
             NativeMetadataToken = method.MetadataToken,
             NativeOverride = nativeOverride,
+            IsClrStaticInterfaceSlot = IsStaticInterfaceSlot(method),
             HasNativeBody = method.DeclaringType is { IsInterface: true } && method.IsPublic && !method.IsStatic && !method.IsAbstract,
             SlotKind = SlotKindOf(method, nativeOverride is not null),
         };
@@ -121,6 +122,11 @@ internal static class MethodProjector
             && resolver.Resolve(owner, memberType.Scope) is ConcreteType baseType
             ? (baseType, token)
             : null;
+    }
+
+    internal static bool IsStaticInterfaceSlot(MethodInfo method)
+    {
+        return method is { IsStatic: true, IsVirtual: true, DeclaringType.IsInterface: true };
     }
 
     internal static bool IsRangeSlice(MethodInfo method)

@@ -34,6 +34,8 @@ internal class Method(
 
     public (ConcreteType Owner, int Token)? NativeOverride { get; init; }
 
+    public bool IsClrStaticInterfaceSlot { get; init; }
+
     public bool IsTopLevelProgram { get; init; }
 
     /// <summary>

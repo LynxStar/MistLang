@@ -338,7 +338,7 @@ public sealed class AsyncConstructorEmissionDecisionTests
         AsyncConstructorEmitter.Emit(constructor, owner, writer, diagnostics);
 
         Assert.Empty(diagnostics.ToImmutableArray());
-        return writer.ToString();
+        return writer.ToString().ReplaceLineEndings("\n");
     }
 
     private Constructor Constructor(

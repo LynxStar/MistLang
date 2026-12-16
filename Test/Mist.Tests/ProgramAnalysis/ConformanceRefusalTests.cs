@@ -45,6 +45,57 @@ public sealed class ConformanceRefusalTests
     }
 
     [Theory]
+    [InlineData("property", true)]
+    [InlineData("indexer-result", true)]
+    [InlineData("indexer-parameter", true)]
+    [InlineData("indexer-direct-parameter", true)]
+    [InlineData("property", false)]
+    [InlineData("indexer-result", false)]
+    [InlineData("indexer-parameter", false)]
+    [InlineData("indexer-direct-parameter", false)]
+    public void AccessorSlotsRequireTheNominalSignature(string member, bool closesParameter)
+    {
+        var fragment = new DeclarationFragments();
+        var integer = fragment.Built.Type("Int32");
+        var contract = fragment.Abstract("IContract<>");
+        var parameter = DeclarationFragments.Parameter(contract, contract.Scope, "A");
+        var owner = fragment.Class("Answer");
+        owner.BaseAbstractTypes.Add(new ConstructedType(contract, [UnknownType.Instance]));
+        var box = HandBuiltModel.Class("Box<>");
+        addMember(contract, closesParameter ? parameter : UnknownType.Instance);
+        addMember(owner, UnknownType.Instance);
+
+        var findings = fragment.Run(new ConformanceAnalyzer());
+        if(closesParameter)
+        {
+            Assert.Equal("MIST0652", Assert.Single(findings).Number.Value);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+
+        void addMember(MemberType type, IMistType argument)
+        {
+            var boxType = new ConstructedType(box, [argument]);
+            IMistType signature = member == "indexer-direct-parameter" ? boxType : new FunctionType([boxType], integer);
+            var getter = new PropertyAccessor();
+            if(member == "property")
+            {
+                type.PropertiesList.Add(new Property("Item", signature, DeclarationFragments.Public) { DeclaringType = type, Getter = getter });
+                return;
+            }
+
+            var inResult = member == "indexer-result";
+            type.IndexersList.Add(new Indexer(inResult ? signature : integer, [new Parameter("key", inResult ? integer : signature)], DeclarationFragments.Public)
+            {
+                DeclaringType = type,
+                Getter = getter,
+            });
+        }
+    }
+
+    [Theory]
     [InlineData("indexer-not-filled", "MIST0183", "slot 'int this[int]' of 'IContract': it declares no public member named 'this[]'")]
     [InlineData("indexer-not-public", "MIST0183", "slot 'int this[int]'")]
     [InlineData("indexer-other-type", "MIST0184", "slot 'int this[int]' of 'IContract': its 'this[]' has a different signature")]

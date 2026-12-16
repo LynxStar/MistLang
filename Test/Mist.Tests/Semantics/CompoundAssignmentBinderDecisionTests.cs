@@ -51,6 +51,27 @@ public sealed class CompoundAssignmentBinderDecisionTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
+    // `count += default` is `count = count + default`, and `=` gives its value the declared slot's type
+    // whatever a `??=` narrowed the reads to; so the target-typed `default` is the optional, not the narrowed
+    // read, and the operator then finds no `Int32 + (Int32 | Void)`.
+    [Fact]
+    public void ANarrowedLocalsValueTakesTheDeclaredSlotAsItsContext()
+    {
+        var optional = f.Built.Interner.GetOrCreateUnionType([Integer, f.Built.Type("Void")]);
+        var local = Assert.IsType<LocalReferenceExpression>(f.Local("count", optional)).Local;
+        f.Scope.Narrow(local, Integer);
+        var bare = BindingFragments.Expression(new DefaultLiteralExpressionPrimaryNode { DEFAULT = BindingFragments.Token("default") });
+
+        var compound = Assert.IsType<CompoundAssignmentExpression>(
+            Bind(Assign(BindingFragments.Expression(BindingFragments.Identifier("count")), bare, "+=")));
+
+        var value = Assert.IsType<DefaultExpression>(compound.Value);
+        Assert.True(value.IsTargetTyped);
+        Assert.Same(optional, value.Type);
+        Assert.Same(Integer, compound.TargetRead.Type);
+        Assert.Same(ErrorType.Instance, compound.ResultType);
+    }
+
     [Theory]
     [InlineData("UInt32", "UInt32")]
     [InlineData("Double", "Int32")]

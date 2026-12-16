@@ -229,7 +229,7 @@ rule Modifier
 rule OwnershipSpecifier
     = OWNED                as OwnedSpecifier
     | FROZEN               as FrozenSpecifier
-    | READONLY REF         as ReadonlyRefSpecifier
+    | &(READONLY REF | REF READONLY) first:(READONLY | REF) second:(READONLY | REF) as ReadonlyRefSpecifier
     | BORROWED             as BorrowedSpecifier
     | REF                  as RefSpecifier
     ;
@@ -400,7 +400,7 @@ rule Parameter
 // A rule of the parameter's own, so that `borrowed ref` lends a slot only where a caller has one to lend.
 rule ParameterOwnershipSpecifier
     = BORROWED REF                  as SlotBorrowSpecifier
-    | specifier:OwnershipSpecifier  as WrittenOwnershipSpecifier
+    | !(REF READONLY) specifier:OwnershipSpecifier as WrittenOwnershipSpecifier
     ;
 
 rule ArgumentList = Argument (COMMA Argument)*;
@@ -437,11 +437,19 @@ rule IndexReadArguments
 
 rule NamedArrayLength = LEFT_BRACKET QualifiedIdentifier RIGHT_BRACKET;
 
+rule ResultlessFunctionType
+    = PURE? FUNC !LESS_THAN                            as BareKeywordFunctionType
+    | PURE? FUNC LESS_THAN GREATER_THAN                as EmptyKeywordFunctionType
+    | PURE? "Func" LESS_THAN close:GREATER_THAN              as EmptyNamedFunctionType
+    | PURE? "Standard" DOT "Func" LESS_THAN close:GREATER_THAN as EmptyQualifiedFunctionType
+    ;
+
 // TypeReference without ArrayRankSuffix, so the brackets in `new int[3]` are always the size, never a
 // sized element type.
 rule ElementTypeRef
     = pure:PURE? primitiveType:PrimitiveType as PrimitiveElementTypeRef
     | UNKNOWN as UnknownElementTypeRef
+    | ResultlessFunctionType as ResultlessFuncElementTypeRef
     | pure:PURE? name:QualifiedIdentifier typeArgs:TypeArgumentList? as NamedElementTypeRef
     | pure:PURE? FUNC typeArgs:TypeArgumentList as FuncElementTypeRef
     ;
@@ -458,6 +466,7 @@ rule SingleTypeRef
     // that one takes the arguments and stops, leaving `.Wrapper` unread; this one commits only when
     // `>` is followed by `.`, which no named reference can be, so it takes nothing from it.
     | outer:QualifiedIdentifier outerArgs:TypeArgumentList DOT nested:QualifiedIdentifier typeArgs:TypeArgumentList? arrayRank:ArrayRankSuffix? optional:QUESTION? as NestedGenericSingleTypeRef
+    | ResultlessFunctionType arrayRank:ArrayRankSuffix? QUESTION? as ResultlessFuncSingleTypeRef
     | pure:PURE? name:QualifiedIdentifier typeArgs:TypeArgumentList? arrayRank:ArrayRankSuffix? optional:QUESTION? as NamedSingleTypeRef
     | LEFT_PARENTHESIS inner:TypeReference RIGHT_PARENTHESIS arrayRank:ArrayRankSuffix? optional:QUESTION? as ParenthesizedTypeRef
     | LEFT_PARENTHESIS first:TupleTypeElement COMMA rest:TupleTypeElement (COMMA additional:TupleTypeElement)* RIGHT_PARENTHESIS as TupleSingleTypeRef
@@ -497,6 +506,7 @@ rule Statement
     | withBlockStatement:WithBlockStatement                  as WithBlockStatement
     | blockStatement:Block                                   as BlockStatement
     | uninitializedVariable:UninitializedVariableDeclaration as UninitializedVariableStatement
+    | refRebind:RefRebindStatement                          as RefRebindStatement
     | expressionStatement:ExpressionStatement             as ExpressionStatement
     | takeDeclaration:TakeDeclarationStatement            as TakeDeclarationStatement
     | exchange:ExchangeStatement                          as ExchangeStatement
@@ -524,9 +534,9 @@ rule CastStatementPrefix = LEFT_PARENTHESIS type:TypeReference RIGHT_PARENTHESIS
 rule ReadonlyBlockStatement = READONLY body:Block;
 
 rule VariableDeclarationStatement
-    = readonlyModifier:READONLY? ownershipSpecifier:OwnershipSpecifier? type:TypeReference name:(IDENTIFIER | DISCARD) EQUAL initializer:Expression SEMICOLON  as TypedVariableDeclaration
+    = (readonlyModifier:READONLY !REF)? ownershipSpecifier:OwnershipSpecifier? type:TypeReference name:(IDENTIFIER | DISCARD) EQUAL initializer:Expression SEMICOLON  as TypedVariableDeclaration
     | readonlyModifier:READONLY? VAR LEFT_PARENTHESIS firstName:IDENTIFIER (COMMA restNames:IDENTIFIER)* RIGHT_PARENTHESIS EQUAL initializer:Expression SEMICOLON  as VarTupleDeconstruction
-    | readonlyModifier:READONLY? ownershipSpecifier:OwnershipSpecifier? VAR name:(IDENTIFIER | DISCARD) EQUAL initializer:Expression SEMICOLON     as InferredVariableDeclaration
+    | (readonlyModifier:READONLY !REF)? ownershipSpecifier:OwnershipSpecifier? VAR name:(IDENTIFIER | DISCARD) EQUAL initializer:Expression SEMICOLON     as InferredVariableDeclaration
     | readonlyModifier:READONLY? LEFT_PARENTHESIS first:TupleDeconstructionElement COMMA rest:TupleDeconstructionElement (COMMA additional:TupleDeconstructionElement)* RIGHT_PARENTHESIS EQUAL initializer:Expression SEMICOLON  as TypedTupleDeconstruction
     ;
 
@@ -565,13 +575,17 @@ rule ForeachStatement
 
 rule BreakStatement = BREAK SEMICOLON;
 
+rule RefRebindStatement = REF name:RefRebindName EQUAL REF source:Expression SEMICOLON;
+
+rule RefRebindName = identifier:IDENTIFIER;
+
 rule ExpressionStatement = expression:Expression SEMICOLON;
 
 // Both are tried after ExpressionStatement, which no exchange satisfies, so an ordinary statement
 // never pays for parsing its operands a second time.
 rule TakeDeclarationStatement
-    = readonlyModifier:READONLY? ownershipSpecifier:OwnershipSpecifier? type:TypeReference name:(IDENTIFIER | DISCARD) COLON_EQUAL source:VoidCoalescing SEMICOLON  as TypedTakeDeclaration
-    | readonlyModifier:READONLY? ownershipSpecifier:OwnershipSpecifier? VAR name:(IDENTIFIER | DISCARD) COLON_EQUAL source:VoidCoalescing SEMICOLON             as InferredTakeDeclaration
+    = readonlyModifier:READONLY? !(REF READONLY) ownershipSpecifier:OwnershipSpecifier? type:TypeReference name:(IDENTIFIER | DISCARD) COLON_EQUAL source:VoidCoalescing SEMICOLON  as TypedTakeDeclaration
+    | readonlyModifier:READONLY? !(REF READONLY) ownershipSpecifier:OwnershipSpecifier? VAR name:(IDENTIFIER | DISCARD) COLON_EQUAL source:VoidCoalescing SEMICOLON             as InferredTakeDeclaration
     ;
 
 rule ExchangeStatement = left:VoidCoalescing operator:(COLON_EQUAL_COLON | COLON_EQUAL) right:VoidCoalescing SEMICOLON;
@@ -588,7 +602,7 @@ rule WithVarBlockStatement = WITH LEFT_PARENTHESIS VAR name:IDENTIFIER EQUAL ini
 // ─── Parser Rules — With Clause (Method Signature Context Bindings + This-Tier) ─
 
 rule WithClause
-    = WITH tier:OwnershipSpecifier  as ThisTierWithClause
+    = WITH !(REF READONLY) tier:OwnershipSpecifier  as ThisTierWithClause
     | WITH type:TypeReference name:IDENTIFIER as ContextWithClause
     ;
 

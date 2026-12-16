@@ -12,6 +12,8 @@ internal sealed class ArrayCreationExpression(
 {
     public IMistType ElementType { get; } = elementType;
 
+    public bool ElementTypeIsFailed { get; init; }
+
     public Expression Size { get; } = size;
 
     public IReadOnlyList<SlotCapture> Captures { get; init; } = [];

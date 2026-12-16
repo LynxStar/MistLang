@@ -113,6 +113,7 @@ internal static class MonomorphReference
             }
         }
 
+        written.AddRange(SlotLift.Fillers(typeArguments, parameters).Select(emitType));
         return written.Count == 0 ? "" : $"<{string.Join(", ", written)}>";
     }
 

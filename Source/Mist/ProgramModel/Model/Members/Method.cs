@@ -18,6 +18,8 @@ internal class Method(
 
     public IMistType ReturnType { get; } = returnType;
 
+    internal bool ReturnTypeIsFailed { get; init; }
+
     public List<Parameter> ParametersList { get; } = parameters;
 
     public MemberModifiers Modifiers { get; } = modifiers;
@@ -27,6 +29,12 @@ internal class Method(
     public bool IsProjectedRangeSlice { get; init; }
 
     public bool IsNativeNewSlot { get; init; }
+
+    public int NativeMetadataToken { get; init; }
+
+    public (ConcreteType Owner, int Token)? NativeOverride { get; init; }
+
+    public bool IsClrStaticInterfaceSlot { get; init; }
 
     public bool IsTopLevelProgram { get; init; }
 

@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -50,6 +51,100 @@ internal static class NativeSlotFills
     public static IEnumerable<Collision> Collisions(ConcreteType type, TypeInterner interner)
     {
         return Judge(type, interner).OfType<Collision>();
+    }
+
+    public static Method? OverriddenMethod(Method method, TypeInterner interner)
+    {
+        if(method.NativeOverride is var (baseType, token))
+        {
+            return baseType.MethodsList.Find(candidate => candidate.NativeMetadataToken == token);
+        }
+
+        if(method is not { SlotKind: not NativeSlotKind.None, IsNativeNewSlot: false, DeclaringType: ConcreteType owner }
+            || OverloadSignature.Of(method, TypeSubstitution.Empty, interner, exactPassing: true) is not { } signature
+            || Chain(owner, interner) is not { } chain)
+        {
+            return null;
+        }
+
+        // Compare in the override's declaring type, before a receiver can close distinct overloads to the same signature.
+        foreach(var (ancestor, inheritance) in chain.Where(link => IsProjected(link.Type)))
+        {
+            var matches = ancestor.MethodsList.Where(candidate =>
+                candidate.SlotKind != NativeSlotKind.None && candidate.Name == method.Name
+                && signature == OverloadSignature.Of(candidate, inheritance, interner, exactPassing: true))
+                .Take(2).ToList();
+            if(matches.Count > 0)
+            {
+                return matches is [var slot] ? slot : null;
+            }
+        }
+
+        return null;
+    }
+
+    public static IEnumerable<Method> HiddenProjectedMethods(Method method, TypeInterner interner)
+    {
+        if(method is not { DeclaringType: ConcreteType owner, Modifiers.IsStatic: false } || !IsProjected(owner)
+            || OverloadSignature.Of(method, TypeSubstitution.Empty, interner, exactPassing: true) is not { } signature
+            || Chain(owner, interner) is not { } chain)
+        {
+            yield break;
+        }
+
+        foreach(var (ancestor, inheritance) in chain.Where(link => IsProjected(link.Type)))
+        {
+            foreach(var candidate in ancestor.MethodsList.Where(candidate => !candidate.Modifiers.IsStatic
+                && candidate.Name == method.Name
+                && signature == OverloadSignature.Of(candidate, inheritance, interner, exactPassing: true)))
+            {
+                yield return candidate;
+            }
+        }
+    }
+
+    public static MappedMethodDispatch? DispatchForMapping(ConcreteType conformer, Method method, TypeInterner interner)
+    {
+        if(method.Modifiers is not { Accessibility: Accessibility.Public, IsStatic: false }
+            || method.DeclaringType is not ConcreteType declaring)
+        {
+            return null;
+        }
+
+        var slot = IsProjected(declaring) ? method
+            : Of(declaring, interner).FirstOrDefault(fill => ReferenceEquals(fill.Filler.Member, method))?.Slot.Member as Method;
+        if(slot is null)
+        {
+            return null;
+        }
+
+        while(OverriddenMethod(slot, interner) is { } overridden)
+        {
+            slot = overridden;
+        }
+
+        var chain = ConformanceAnalyzer.ReceiverChain(conformer).ToList();
+        var dispatch = chain.Find(link => ReferenceEquals(link.Type, slot.DeclaringType));
+        var source = chain.Find(link => ReferenceEquals(link.Type, declaring));
+        if(dispatch.Reached is null || source.Reached is null)
+        {
+            return null;
+        }
+
+        var result = source.Substitution.Apply(method.ReturnType, interner);
+        var dispatchResult = dispatch.Substitution.Apply(slot.ReturnType, interner);
+        var castResult = !method.Modifiers.IsRef && OverloadSignature.TypeOf(result, method.TypeParametersList)
+            != OverloadSignature.TypeOf(dispatchResult, slot.TypeParametersList);
+        var openSlot = dispatch.Reached is ConstructedType && NeedsOpenSlot(slot, dispatch.Type, dispatch.Substitution, interner)
+            ? slot : null;
+        return new MappedMethodDispatch(dispatch.Reached, castResult, openSlot);
+    }
+
+    private static bool NeedsOpenSlot(Method slot, ConcreteType owner, TypeSubstitution closing, TypeInterner interner)
+    {
+        return OverloadSignature.Of(slot, closing, interner, exactPassing: true) is { } signature
+            && owner.MethodsList.Exists(candidate => !ReferenceEquals(candidate, slot) && candidate.Name == slot.Name
+                && signature == OverloadSignature.Of(candidate, closing, interner, exactPassing: true));
     }
 
     public static IEnumerable<(SlotMember Slot, ConcreteType Ancestor, TypeSubstitution Inheritance)> Unfilled(
@@ -142,8 +237,8 @@ internal static class NativeSlotFills
         }
 
         return earlier.Overload is not { } slot || later.Overload is not { } member
-            || (OverloadSignature.Of(member, laterInheritance, interner) is { } signature
-                && signature == OverloadSignature.Of(slot, earlierInheritance, interner));
+            || (OverloadSignature.Of(member, laterInheritance, interner, exactPassing: true) is { } signature
+                && signature == OverloadSignature.Of(slot, earlierInheritance, interner, exactPassing: true));
     }
 
     private static (string Mismatch, string Declared)? Mismatch(

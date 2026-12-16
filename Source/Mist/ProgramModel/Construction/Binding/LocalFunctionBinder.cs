@@ -58,11 +58,6 @@ internal static class LocalFunctionBinder
         var parameters = new ParameterBuilder(context.Resolver, context.Attributes, context.Diagnostics)
             .Resolve(node.Parameters, scope);
         var declaredReturn = context.Resolver.ResolveWithFailure(node.ReturnType, scope);
-        if(scope is RejectedLocalFunctionScope rejected)
-        {
-            rejected.ReturnTypeIsFailed = declaredReturn.IsFailed;
-        }
-
         var returnType = modifiers.IsAsync ? context.Resolver.ConstructTask(declaredReturn.Type) : declaredReturn.Type;
 
         var function = new Method(name, returnType, parameters, modifiers)
@@ -70,6 +65,7 @@ internal static class LocalFunctionBinder
             DeclarationNode = node,
             Body = new Block(node.Body),
             Scope = scope,
+            ReturnTypeIsFailed = declaredReturn.IsFailed,
         };
 
         if(node.TypeParams is null)
@@ -137,7 +133,7 @@ internal static class LocalFunctionBinder
         {
             IsAsyncContext = isAsync,
             EnclosingMethod = function,
-            ReturnTypeIsFailed = function.Scope is RejectedLocalFunctionScope { ReturnTypeIsFailed: true },
+            ReturnTypeIsFailed = function.ReturnTypeIsFailed,
             ExitCodeType = null,
         };
 

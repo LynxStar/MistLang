@@ -52,12 +52,16 @@ internal class LocalVariable(string name, IMistType type)
     public bool IsReadonly { get; init; }
 
     /// <summary>
-    /// The binding took its type from a value that already failed and was reported, so a complaint about
-    /// a use of it would repeat that mistake. POSITIVE rather than marking the unfinished case: a site
-    /// that never sets it leaves a second complaint, where one that forgot to mark an unfinished value
-    /// would silence a construct nothing has reported.
+    /// The declaration or incoming value already has a diagnostic. This evidence follows a read.
+    /// Contextual typing for a later assignment uses <see cref="TypeIsFailed"/> from the declaration.
     /// </summary>
-    public bool IsFailed { get; init; }
+    public bool IsFailed
+    {
+        get => field || TypeIsFailed;
+        init;
+    }
+
+    public bool TypeIsFailed { get; init; }
 
     public Expression? FailureSource { get; init; }
 

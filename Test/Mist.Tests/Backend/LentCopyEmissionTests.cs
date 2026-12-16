@@ -127,6 +127,44 @@ public sealed class LentCopyEmissionTests
     }
 
     [Theory]
+    [InlineData(false, false, "Read(value.Clone(), 1);")]
+    [InlineData(true, false, "int __e1 = Tick();\nRead(value.Clone(), __e1);")]
+    [InlineData(true, true, "Read(new Mixed(), Tick());")]
+    public void AReadonlyBorrowCopiesAfterTheWrittenArgumentCall(bool writtenCall, bool fresh, string expected)
+    {
+        var model = new HandBuiltModel();
+        var type = MixedStruct(model);
+        type.Modifiers = type.Modifiers with { IsReadonly = true };
+        var number = model.Type("Int32");
+        var read = new Method("Read", number, [LendingConventionTests.Declared(type, "borrowed"), new Parameter("n", number)], default);
+        Expression argument = fresh ? new NewExpression(HandBuiltModel.Node(), type, [], null, [], [])
+            : CloneFragments.Ref(new LocalVariable("value", type));
+        Expression other = writtenCall ? CloneFragments.Call(new Method("Tick", number, [], default), null, 0)
+            : HandBuiltModel.Literal(number, 1L);
+        var call = CloneFragments.Call(read, null, 0, argument, other);
+        Root(model, call);
+
+        using var demand = CloneDemand.Enter(model.Model);
+        using var plan = UnitHoisting.Plan(call);
+        if(writtenCall && !fresh)
+        {
+            Assert.Same(other, Assert.Single(plan.Steps).Expression);
+        }
+        else
+        {
+            Assert.True(plan.IsEmpty);
+        }
+
+        BodyEmitter.ResetTemporaries();
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.EmitStatement(new ExpressionStatement(call), writer, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        Assert.Equal(expected, writer.ToString().ReplaceLineEndings("\n").TrimEnd());
+    }
+
+    [Theory]
     [InlineData(false, "Change(ref holder.Held)")]
     [InlineData(true, "Change(ref (new Mixed[] { holder.Held.Clone() })[0])")]
     public void AFieldBorrowClonesOwnedFieldsOnlyForPrivateStorage(bool readOnly, string expected)

@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -32,6 +33,28 @@ public sealed class ConformanceSlotDecisionTests
             "'Thing' does not fill slot 'string Describe()' of 'IContract': it declares no public member named 'Describe'.",
             "'Thing' does not fill slot 'string Label' of 'IContract': it declares no public member named 'Label'.",
         ], findings.Select(finding => finding.Message).Order(StringComparer.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true, "MIST0184", "its 'Label' has a different signature.")]
+    [InlineData(false, "MIST0183", "it declares no public member named 'Label'.")]
+    public void APropertyOfAnotherTypeIsReportedAsASignatureMismatchWhenPublic(bool isPublic, string code, string reason)
+    {
+        var contract = Contract();
+        contract.PropertiesList.Add(new Property("Label", Text, DeclarationFragments.Public) { DeclaringType = contract, Getter = new PropertyAccessor() });
+        var concrete = Conformer();
+        concrete.BaseAbstractTypes.Add(contract);
+        var modifiers = DeclarationFragments.Public with { Accessibility = isPublic ? Accessibility.Public : Accessibility.Private };
+        concrete.PropertiesList.Add(new Property("Label", Integer, modifiers)
+        {
+            DeclaringType = concrete,
+            Getter = new PropertyAccessor { IsAuto = true },
+        });
+
+        var finding = Assert.Single(fragment.Run(new ConformanceAnalyzer()));
+
+        Assert.Equal(code, finding.Number.Value);
+        Assert.Equal($"'Thing' does not fill slot 'string Label' of 'IContract': {reason}", finding.Message);
     }
 
     [Fact]
@@ -123,30 +146,41 @@ public sealed class ConformanceSlotDecisionTests
     }
 
     [Theory]
-    [InlineData("get")]
-    [InlineData("set")]
-    public void APropertyMissingAnAccessorNamesTheAccessorTheSlotDeclares(string missing)
+    [InlineData("get", false)]
+    [InlineData("set", false)]
+    [InlineData("get", true)]
+    [InlineData("set", true)]
+    public void APropertyMissingAnAccessorNamesTheAnsweringMemberAndRequiredAccessor(string missing, bool mapped)
     {
         var contract = Contract();
-        contract.PropertiesList.Add(new Property("Label", Text, DeclarationFragments.Public)
+        var slot = new Property("Label", Text, DeclarationFragments.Public)
         {
             DeclaringType = contract,
             Getter = new PropertyAccessor(),
             Setter = new PropertyAccessor(),
-        });
+        };
+        contract.PropertiesList.Add(slot);
         var concrete = Conformer();
-        concrete.BaseAbstractTypes.Add(contract);
-        concrete.PropertiesList.Add(new Property("Label", Text, DeclarationFragments.Public)
+        var answer = new Property(mapped ? "Caption" : "Label", Text, DeclarationFragments.Public)
         {
             DeclaringType = concrete,
             Getter = missing == "get" ? null : new PropertyAccessor { IsAuto = true },
             Setter = missing == "set" ? null : new PropertyAccessor { IsAuto = true },
-        });
+        };
+        concrete.PropertiesList.Add(answer);
+        if(mapped)
+        {
+            concrete.ConformancesList.Add(new ConformanceDeclaration(concrete, contract, "Refusal", [new PropertyMapping(answer, slot, contract)], [], HandBuiltModel.Node(40)));
+        }
+        else
+        {
+            concrete.BaseAbstractTypes.Add(contract);
+        }
 
         var finding = Assert.Single(fragment.Run(new ConformanceAnalyzer()));
 
         Assert.Equal("MIST0188", finding.Number.Value);
-        Assert.Equal($"'Thing.Label' does not implement the '{missing}' accessor required by abstract type 'IContract'.", finding.Message);
+        Assert.Equal($"'Thing.{answer.Name}' does not implement the '{missing}' accessor required by abstract type 'IContract'.", finding.Message);
     }
 
     [Fact]

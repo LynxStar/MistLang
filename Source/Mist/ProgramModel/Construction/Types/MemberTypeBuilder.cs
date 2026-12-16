@@ -107,9 +107,7 @@ internal abstract class MemberTypeBuilder
     /// ONLY A LOCAL DECLARATION REACHES HERE WITH A REF. Every other rule carrying an ownership
     /// specifier -- a method's return, a field -- puts <c>Modifier*</c> ahead of it, and
     /// <c>Modifier</c> admits <c>ref</c> and matches greedily, so the token is taken as a modifier
-    /// and surfaces on <see cref="MemberModifiers.IsRef"/> instead. Both ref spellings
-    /// answer true regardless, since a local's greedy <c>readonly</c> token splits
-    /// <c>readonly ref</c> into a modifier plus a bare specifier rather than the combined node.
+    /// and surfaces on <see cref="MemberModifiers.IsRef"/> instead.
     /// </para>
     /// </summary>
     internal static bool IsRefSpecifier(OwnershipSpecifierNode? specifier)

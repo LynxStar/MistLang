@@ -149,18 +149,20 @@ internal static class InheritedDefaultBridges
     {
         var (slot, substitution) = MethodEmitter.Contract(mapping.Target, mapping.Declarer);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
-        EmitMethod(type, slot, isRelay ? mapping.Source : null, name, target, writer, diagnostics, isRelay);
+        EmitMethod(type, slot, isRelay ? mapping.Source : null, name, target, writer, diagnostics, isRelay,
+            isRelay ? mapping.Dispatch : null);
     }
 
     private static void EmitMethod(ConcreteType type, Method slot, Method? source, string name, string target,
-        CSharpWriter writer, DiagnosticBag diagnostics, bool isRelay = false)
+        CSharpWriter writer, DiagnosticBag diagnostics, bool isRelay = false, MappedMethodDispatch? dispatch = null)
     {
         var typeArguments = MethodEmitter.ForwardingTypeArguments(slot, source);
         var visibility = isRelay ? RelayVisibility(MethodEmitter.SignatureTypes(slot)) : "";
         var constraints = isRelay ? MethodEmitter.ConstraintLines(slot) : [];
         var suffix = constraints.Count == 0 ? "" : " " + string.Join(" ", constraints);
         var (signature, arguments) = MethodEmitter.Forwarder(slot, source, name, diagnostics);
-        SlotBridgeBody.Emit(type, source, writer, visibility + signature + suffix, target + typeArguments, arguments, slot);
+        SlotBridgeBody.EmitMapped(type, source, slot, writer, visibility + signature + suffix, target + typeArguments,
+            arguments, dispatch);
     }
 
     private static void EmitProperty(Property slot, string modifiers, string name, string target, CSharpWriter writer)

@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -15,7 +16,7 @@ internal static partial class BodyEmitter
         Target,
     }
 
-    private readonly record struct Ahead(Expression? Part, SlotCapture? Capture, bool InPlace = false);
+    private readonly record struct Ahead(Expression? Part, SlotCapture? Capture, bool InPlace = false, bool SaveValue = false, bool ReadsValue = false);
 
     private sealed class Sequence
     {
@@ -28,11 +29,13 @@ internal static partial class BodyEmitter
         public bool IsEmpty => Steps.Count == 0 && Trailing.Count == 0;
 
         public bool Fresh { get; init; }
+
+        public bool IncludesConsumed { get; init; }
     }
 
-    private static Sequence Leading(Expression expression)
+    private static Sequence Leading(Expression expression, bool includeConsumed = false)
     {
-        var sequence = new Sequence();
+        var sequence = new Sequence { IncludesConsumed = includeConsumed };
         Lead(expression, sequence);
         var last = sequence.Steps.FindLastIndex(step => step.Capture is not null);
         sequence.Steps.RemoveRange(last + 1, sequence.Steps.Count - last - 1);
@@ -75,12 +78,13 @@ internal static partial class BodyEmitter
                 break;
 
             case InvocationExpression invocation:
+                var receiverStart = sequence.Steps.Count;
                 if(invocation.Receiver is MemberAccessExpression { Receiver: var receiver and not TypeReferenceExpression })
                 {
                     Place(receiver, CallReceiverReading(invocation, receiver), sequence);
                 }
 
-                Own(invocation, sequence);
+                Own(invocation, sequence, receiverStart);
                 PlaceArguments(invocation.Arguments, invocation.Parameters, sequence);
                 break;
 
@@ -122,15 +126,68 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static void Own(Expression owner, Sequence sequence)
+    private static void Own(Expression owner, Sequence sequence, int receiverStart = -1)
     {
-        var pending = sequenced?.Contains(owner) == true ? [] : Unconsumed(owner).Where(Evaluates).ToList();
+        if(sequenced?.Contains(owner) == true)
+        {
+            return;
+        }
+
+        var unconsumed = Unconsumed(owner).ToList();
+        var pending = sequence.IncludesConsumed && !sequence.Steps.Exists(step => step.InPlace)
+            ? InitializerCaptures(owner, unconsumed)
+            : unconsumed.Where(Evaluates).Select(capture => new Ahead(null, capture)).ToList();
+        var firstSaved = pending.FindIndex(step => step.SaveValue);
+        if(receiverStart >= 0 && firstSaved >= 0)
+        {
+            SaveReceiverReads(sequence.Steps, receiverStart, pending, firstSaved);
+        }
 
         if(pending.Count > 0)
         {
-            sequence.Steps.AddRange(pending.Select(capture => new Ahead(null, capture)));
+            sequence.Steps.AddRange(pending);
             sequence.Owners.Add(owner);
         }
+    }
+
+    private static void SaveReceiverReads(List<Ahead> prefix, int start, List<Ahead> captures, int firstSaved)
+    {
+        // Plain receiver reads stay after the unconsumed prelude and before the first hidden argument.
+        for(var index = prefix.Count - 1; index >= start; index--)
+        {
+            var step = prefix[index];
+            if(step is { ReadsValue: true, SaveValue: false, Part: { } part } && IsPlainRead(part))
+            {
+                prefix.RemoveAt(index);
+                captures.Insert(firstSaved, step with { SaveValue = true });
+            }
+        }
+    }
+
+    private static List<Ahead> InitializerCaptures(Expression owner, List<SlotCapture> unconsumed)
+    {
+        var (arguments, hidden) = owner switch
+        {
+            InvocationExpression invocation => (invocation.Arguments, CallArgumentCaptures(invocation)),
+            NewExpression creation => (creation.Arguments, ProductCaptures(creation.Type)),
+            _ => (null, []),
+        };
+        if(arguments is null)
+        {
+            return unconsumed.Where(Evaluates).Select(capture => new Ahead(null, capture)).ToList();
+        }
+
+        // The regular emitter runs unconsumed captures before evaluating the call's hidden arguments.
+        var prelude = unconsumed.Where(capture => evaluated?.ContainsKey(capture) != true && Evaluates(capture));
+        var saved = hidden.Select(value => value.Capture).Intersect(SlotCapture.Of(owner)).Except(unconsumed)
+            .Where(capture => evaluated?.ContainsKey(capture) != true && !ReadsArgument(capture, arguments));
+        return [.. prelude.Select(capture => new Ahead(null, capture)), .. saved.Select(capture => new Ahead(null, capture, SaveValue: true))];
+    }
+
+    private static bool ReadsArgument(SlotCapture capture, IReadOnlyList<Expression> arguments)
+    {
+        var parts = BodyWalker.DescendantsAndSelf(capture.Initializer).ToHashSet(ReferenceEqualityComparer.Instance);
+        return arguments.SelectMany(BodyWalker.DescendantsAndSelf).Any(parts.Contains);
     }
 
     private static void PlaceArguments(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, Sequence sequence)
@@ -154,7 +211,7 @@ internal static partial class BodyEmitter
         switch(operand)
         {
             case var _ when reading is Reading.Value:
-                sequence.Steps.Add(new Ahead(operand, null));
+                sequence.Steps.Add(new Ahead(operand, null, ReadsValue: true));
                 break;
 
             case InvocationExpression { Signature.Modifiers: { IsRef: true } returned }:
@@ -189,10 +246,9 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static bool Binds(Expression part)
+    private static bool Binds(Expression part, bool saveValue = false)
     {
-        return !IsPlainRead(part)
-            && !UnitHoisting.IsStable(part)
+        return (saveValue || (!IsPlainRead(part) && !UnitHoisting.IsStable(part)))
             && UnitHoisting.Substitution(part) is null
             && part is not (ArrayLiteralExpression or FunctionReferenceExpression)
             && boundParts?.ContainsKey(part) != true;

@@ -124,12 +124,16 @@ internal sealed class LifetimeOwners
                     owners.Scope(scope);
                     break;
 
+                case RefRebindStatement { Local: { } rebound }:
+                    _ = owners.references.Remove(rebound);
+                    break;
+
                 case IsPatternExpression test when owners.OwnerOf(test.Scrutinee) is { } tested:
                     owners.Alias(test.Pattern, tested);
                     break;
 
                 case SwitchExpression choice:
-                    if(owners.Bindings.ResumesTemporary(choice))
+                    if(owners.Bindings.HoldsSelectedScrutinee(choice) || owners.Bindings.ResumesTemporary(choice))
                     {
                         owners.TransferSelection(choice.Scrutinee);
                     }
@@ -413,12 +417,12 @@ internal sealed class LifetimeOwners
         }
 
         var holder = OwnerOf(site.Scrutinee);
-        if(site.ResumingSwitch && Operands.Unwrapped(site.Scrutinee) is SwitchExpression or CoalesceExpression)
+        if(site.SwitchCustody && Operands.Unwrapped(site.Scrutinee) is SwitchExpression or CoalesceExpression)
         {
             holder = homes.ContainsKey(site.Scrutinee) ? site.Scrutinee : null;
         }
 
-        var temporary = holder is null && (site.ResumingSwitch || (!IsView(site.Scrutinee)
+        var temporary = holder is null && (site.SwitchCustody || (!IsView(site.Scrutinee)
             && Operands.Selected(site.Scrutinee).All(leaf => EndedValues.IsTemporary(leaf) || OwnerOf(leaf) is not null)));
         if(holder is null && !temporary)
         {

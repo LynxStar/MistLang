@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
@@ -12,6 +11,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal sealed class AsyncCallGraph
 {
     private readonly Dictionary<object, HashSet<object>> callers = [];
+    // The drop effect here is evaluated before backend async promotion settles.
+    private readonly Dictionary<Method, bool> receiverWritesOnDrop = [];
 
     public HashSet<object> Promoted { get; } = [];
     public HashSet<object> ThroughSpecial { get; } = [];
@@ -110,6 +111,17 @@ internal sealed class AsyncCallGraph
         return DropInsertion.ReleasedBindings(body).Any(binding => DropInsertion.IsAwaitable(binding.Local.Type));
     }
 
+    private bool DropWritesReceiver(Method drop)
+    {
+        if(!receiverWritesOnDrop.TryGetValue(drop, out var writes))
+        {
+            writes = drop.DeclaringType is StructType receiver && AsyncReceiverWrites.Of(receiver, drop.Modifiers, drop.Body);
+            receiverWritesOnDrop.Add(drop, writes);
+        }
+
+        return writes;
+    }
+
     private void Scan(object root, object caller)
     {
         if(caller is Constructor constructor)
@@ -126,7 +138,7 @@ internal sealed class AsyncCallGraph
         {
             foreach(var binding in DropInsertion.ReleasedBindings(scope))
             {
-                if(DropInsertion.StructDrop(binding.Local.Type) is { } drop && AsyncStructReceiver.RequiresLocation(drop))
+                if(DropInsertion.StructDrop(binding.Local.Type) is { } drop && DropWritesReceiver(drop))
                 {
                     Register(drop, caller);
                     if(drop.Modifiers.IsAsync)

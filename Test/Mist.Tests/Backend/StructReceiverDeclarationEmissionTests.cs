@@ -158,6 +158,7 @@ public sealed class StructReceiverDeclarationEmissionTests
     [Theory]
     [InlineData("readonly owned struct", "ref (new Point[] { value })[0]")]
     [InlineData("owned struct", "ref value")]
+    [InlineData("linear struct", "ref value")]
     public void AClosedCarrierCallUsesTheOpenDeclarationCallingConvention(string shape, string argument)
     {
         var holder = HandBuiltModel.Class("Holder");

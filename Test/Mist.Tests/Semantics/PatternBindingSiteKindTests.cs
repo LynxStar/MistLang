@@ -51,13 +51,13 @@ public sealed class PatternBindingSiteKindTests
             site =>
             {
                 Assert.Same(first, site.Test);
-                Assert.Equal(guardCanFail, site.ResumingSwitch);
+                Assert.Equal(guardCanFail, site.SwitchCustody);
                 Assert.Equal(guardCanFail, site.ResumesOnFailure);
             },
             site =>
             {
                 Assert.Same(last, site.Test);
-                Assert.Equal(guardCanFail, site.ResumingSwitch);
+                Assert.Equal(guardCanFail, site.SwitchCustody);
                 Assert.False(site.ResumesOnFailure);
             });
     }
@@ -76,13 +76,13 @@ public sealed class PatternBindingSiteKindTests
             site =>
             {
                 Assert.Same(plain, site.Test);
-                Assert.True(site.ResumingSwitch);
+                Assert.True(site.SwitchCustody);
                 Assert.True(site.ResumesOnFailure);
             },
             site =>
             {
                 Assert.Same(moving, site.Test);
-                Assert.True(site.ResumingSwitch);
+                Assert.True(site.SwitchCustody);
                 Assert.False(site.ResumesOnFailure);
             });
     }

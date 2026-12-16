@@ -12,6 +12,11 @@ internal static class ContextualLambdaTarget
         return UniqueArmOf(target, interner) is { } arm ? DelegateShape.Of(arm) : null;
     }
 
+    public static bool HasUnresolvedArm(IMistType? target)
+    {
+        return target is ErrorType || (target is IUnionType union && union.Constituents.Any(HasUnresolvedArm));
+    }
+
     public static IMistType? GeneralUnionArmOf(IMistType? target, TypeInterner interner)
     {
         var expanded = AliasTransparency.Expand(target ?? ErrorType.Instance, interner);

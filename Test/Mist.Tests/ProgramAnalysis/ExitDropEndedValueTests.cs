@@ -68,14 +68,14 @@ public sealed class ExitDropEndedValueTests
     }
 
     [Theory]
-    [InlineData("declaration")]
-    [InlineData("if")]
-    public void AFreshReceiverTheBackendDoesNotHoldIsNoExitDrop(string root)
+    [InlineData("declaration", 1)]
+    [InlineData("if", 0)]
+    public void AFreshReceiverIsAnExitDropWhereTheBackendHoldsIt(string root, int drops)
     {
         var call = f.CallOn(f.New(1), conditional: false);
         Statement statement = root == "declaration" ? Declare(f.Local("kept", f.Int32), call) : new IfStatement(call, HandBuiltModel.Block(), null);
 
-        Assert.DoesNotContain(PurityJudge.ExitDrops(HandBuiltModel.Block(statement), member: null), exit => exit.Name == "lent receiver");
+        Assert.Equal(drops, PurityJudge.ExitDrops(HandBuiltModel.Block(statement), member: null).Count(exit => exit.Name == "lent receiver"));
     }
 
     [Fact]

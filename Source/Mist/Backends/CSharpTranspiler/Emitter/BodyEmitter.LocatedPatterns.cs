@@ -1,0 +1,150 @@
+using System.Globalization;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+internal static partial class BodyEmitter
+{
+    private static bool BorrowsPatternReceiver(Pattern pattern)
+    {
+        return FlowGraphs.Shared.Check() is { } ownership
+            && BodyWalker.DescendantsAndSelf(pattern).Any(node => ownership.WritablePatternReceiverOf(node) is not null);
+    }
+
+    // C# structural patterns can copy a struct scrutinee before calling an accessor.
+    private static string RenderLocatedPattern(Pattern pattern, string location, IMistType type, DiagnosticBag diagnostics)
+    {
+        if(BorrowsPatternReceiver(pattern))
+        {
+            switch(pattern)
+            {
+                case PropertyPattern property when SameLocationType(type, property.NarrowedType):
+                    return RenderLocatedProperties(property, location, type, diagnostics);
+                case ListPattern list when SameLocationType(type, list.NarrowedType) && PatternCalls.CountOf(list) is { } count:
+                    return RenderLocatedList(list, count, location, diagnostics);
+                case ConjunctionPattern conjunction:
+                    return "(" + string.Join(" && ", conjunction.Operands.Select(part => RenderLocatedPattern(part, location, type, diagnostics))) + ")";
+                case DisjunctionPattern disjunction:
+                    return "(" + string.Join(" || ", disjunction.Operands.Select(part => RenderLocatedPattern(part, location, type, diagnostics))) + ")";
+                case NegatedPattern negated:
+                    return $"!({RenderLocatedPattern(negated.Operand, location, type, diagnostics)})";
+            }
+        }
+
+        using var subject = Subject(type);
+        return EnumVariantTested(pattern) is { } variant
+            ? $"({location} == {Render(variant, diagnostics)})"
+            : RenderPatternCondition(pattern, location, diagnostics);
+    }
+
+    private static string RenderLocatedProperties(PropertyPattern property, string location, IMistType type, DiagnosticBag diagnostics)
+    {
+        var tests = new List<string>();
+        if(!TypeNameEmitter.IsValueKind(type) && location != ReceiverSpelling.This)
+        {
+            var present = TemporaryName();
+            tests.Add($"{location} is {{ }} {present}");
+            location = present;
+        }
+
+        if(property.TypeTest is { Refinement: { } } test)
+        {
+            tests.Add(RenderLocatedPattern(test, location, type, diagnostics));
+        }
+
+        foreach(var part in property.Subpatterns)
+        {
+            if(!PatternCalls.TestsOrBinds(part.Pattern))
+            {
+                continue;
+            }
+
+            var name = BaseMembers.PatternForwarder(property, part) ?? IdentifierSpelling.Of(part.MemberName);
+            tests.Add(RenderLocatedPattern(part.Pattern, $"{location}.{name}", part.MemberType, diagnostics));
+        }
+
+        if(property.Binding is { } binding && LocalNames.PatternLocation(binding) is null)
+        {
+            tests.Add($"{location} is var {LocalNames.Of(binding)}");
+        }
+
+        return tests.Count == 0 ? "true" : "(" + string.Join(" && ", tests) + ")";
+    }
+
+    private static string RenderLocatedList(ListPattern list, Property count, string location, DiagnosticBag diagnostics)
+    {
+        CheckListSlice(list, diagnostics);
+        var size = TemporaryName();
+        var slice = SlicePosition(list);
+        var fixedSize = list.Elements.Count - (slice < 0 ? 0 : 1);
+        var tests = new List<string>
+        {
+            $"{location}.{IdentifierSpelling.Of(count.Name)} is var {size}",
+            $"{size} {(slice < 0 ? "==" : ">=")} {fixedSize}",
+        };
+        for(var i = 0; i < list.Elements.Count; i++)
+        {
+            if(list.Elements[i] is not { Subpattern: { } part, ScrutineeType: { } type } || !PatternCalls.TestsOrBinds(part))
+            {
+                continue;
+            }
+
+            var suffix = list.Elements.Count - i - 1;
+            var value = i == slice ? RenderLocatedSlice(list, location, size, i, suffix)
+                : $"{location}[{LocatedIndex(list, size, i, slice >= 0 && i > slice, suffix + 1)}]";
+            tests.Add(RenderLocatedPattern(part, value, type, diagnostics));
+        }
+
+        return "(" + string.Join(" && ", tests) + ")";
+    }
+
+    private static void CheckListSlice(ListPattern list, DiagnosticBag diagnostics)
+    {
+        if(list.Slice is { Method: { } promoted } && AsyncPromotion.IsPromoted(promoted))
+        {
+            diagnostics.ReportAtNodeTyped(
+                BackendDiagnostics.UnsupportedImplicitSlice, list.Node, null,
+                DiagnosticSnapshot.Type(list.NarrowedType), DiagnosticSnapshot.Symbol(promoted, promoted.Name), new EnumValue("it waits on a task a list pattern has no place to wait for"));
+        }
+
+        ReportUnreachedSlice(list.Slice, list.NarrowedType, list.Node, diagnostics);
+    }
+
+    private static int SlicePosition(ListPattern list)
+    {
+        for(var i = 0; i < list.Elements.Count; i++)
+        {
+            if(list.Elements[i].IsSlice)
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static string LocatedIndex(ListPattern list, string size, int index, bool fromEnd, int offset)
+    {
+        if(list.Reads is null && list.Indexer is not null)
+        {
+            return fromEnd ? $"^{offset}" : $"({TypeNames.Of("System.Index")}){index}";
+        }
+
+        return fromEnd ? $"{size} - {offset}" : index.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static string RenderLocatedSlice(ListPattern list, string location, string size, int start, int suffix)
+    {
+        return list.Slice?.Method is { } method
+            ? $"{location}.{IdentifierSpelling.Of(method.Name)}({start}, {size} - {start + suffix})"
+            : $"{location}[{start}..^{suffix}]";
+    }
+}

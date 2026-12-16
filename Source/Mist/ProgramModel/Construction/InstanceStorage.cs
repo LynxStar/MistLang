@@ -30,6 +30,8 @@ internal sealed record InstanceStorage
 
     public IMistType Type => Field?.Type ?? Property!.Type;
 
+    public bool TypeIsFailed => Field?.TypeIsFailed ?? Property!.TypeIsFailed;
+
     public Expression? Initializer => Field is not null ? Field.Initializer : Property!.Initializer;
 
     public SyntaxNode? DeclarationNode => Field is not null ? Field.DeclarationNode : Property!.DeclarationNode;

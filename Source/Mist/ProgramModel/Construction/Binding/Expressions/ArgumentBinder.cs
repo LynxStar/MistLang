@@ -70,7 +70,8 @@ internal static class ArgumentBinder
         bool defersContextual = false,
         PackSlot? absorbing = null,
         IReadOnlyList<bool>? targetFailures = null,
-        IReadOnlyList<TypeParameter>? inferredParameters = null)
+        IReadOnlyList<TypeParameter>? inferredParameters = null,
+        TypeResolution? fallbackTarget = null)
     {
         if(argumentList is null)
         {
@@ -91,7 +92,9 @@ internal static class ArgumentBinder
                 continue;
             }
 
-            var targetFailed = targetFailures is not null && i < targetFailures.Count && targetFailures[i];
+            var targetFailed = targetFailures is not null && i < targetFailures.Count
+                ? targetFailures[i]
+                : fallbackTarget?.IsFailed == true;
             if(defersContextual && !targetFailed && NeedsTarget(expressions[i]))
             {
                 bound.Add(new UnboundContextualExpression(expressions[i]));
@@ -99,7 +102,7 @@ internal static class ArgumentBinder
                 continue;
             }
 
-            var target = targets is not null && i < targets.Count ? targets[i] : null;
+            var target = targets is not null && i < targets.Count ? targets[i] : fallbackTarget?.Type;
             // A switch must contribute the type of its arms before inference can close the slot.
             var expressionTarget = target is not null
                 && inferredParameters is { Count: > 0 }
@@ -428,14 +431,16 @@ internal static class ArgumentBinder
         ConstructedType? receiverConstructed = null,
         IReadOnlyDictionary<Method, IReadOnlyList<ConstructedType>>? paths = null,
         IReadOnlyList<IMistType>? typeArguments = null,
-        Func<IOverload, IReadOnlyList<IMistType>?>? statedFor = null)
+        Func<IOverload, IReadOnlyList<IMistType>?>? statedFor = null,
+        IMistType? sourceReceiver = null)
         where T : Method
     {
         var count = argumentList?.GetAllExpressions().Length ?? 0;
         var interner = context.ProgramModel.TypeInterner;
         var sole = SoleByArity(candidates, count, typeArguments, statedFor);
         var substitution = TypeSubstitution.ForPath(
-            receiverConstructed, sole is not null && paths is { } reached ? reached.GetValueOrDefault(sole) : null, interner);
+            receiverConstructed, sole is not null && paths is { } reached ? reached.GetValueOrDefault(sole) : null, interner)
+            .WithAssociatedTypes(sourceReceiver, interner);
 
         if(sole is not null && (statedFor?.Invoke(sole) ?? typeArguments) is { } stated)
         {
@@ -506,7 +511,7 @@ internal static class ArgumentBinder
             if(argument is TupleLiteralExpression tuple)
             {
                 var settled = TupleArgumentConversion.IsDeferred(tuple)
-                    ? LiteralBinder.SettleTupleValue(tuple, target, ctx, context) : tuple;
+                    ? LiteralBinder.SettleTupleValue(tuple, target, ctx, context, parameter.IsFailed) : tuple;
                 return parameter.Modifier.IsRef ? settled : TupleLiteralSlots.Entering(settled, target, interner, substitution);
             }
 
@@ -520,7 +525,7 @@ internal static class ArgumentBinder
                 return ContextualExpressionTrials.BindAgainst((UnboundContextualExpression)argument, target, ctx, context, parameter.IsFailed);
             }
 
-            var bound = LambdaTrials.BindAgainst(lambda, target, ctx, context);
+            var bound = LambdaTrials.BindAgainst(lambda, target, ctx, context, parameter.IsFailed);
 
             if(bound is LambdaExpression { IsAsync: true } built && parameters!.Count == effective.Count
                 && ContextualLambdaTarget.Of(parameters[slot].Type, interner)?.ReturnType is TypeParameter)

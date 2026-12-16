@@ -29,7 +29,7 @@ internal static partial class UsesTable
         return Marked(step.Kind switch
         {
             FlowStepKind.Assume or FlowStepKind.AssumePresence => [],
-            FlowStepKind.End or FlowStepKind.Leave => Ends(step, view),
+            FlowStepKind.End or FlowStepKind.EndSelection or FlowStepKind.Leave => Ends(step, view),
             _ => RowOf(step.Node).Uses(step, view),
         }, view);
     }

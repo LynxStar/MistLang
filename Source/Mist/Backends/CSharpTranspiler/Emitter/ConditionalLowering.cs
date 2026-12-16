@@ -294,7 +294,7 @@ internal static class ConditionalLowering
         EmitArms(switchExpression, emitResult, writer, diagnostics);
         return result;
 
-        void emitResult(SwitchArm arm)
+        void emitResult(SwitchArm arm, Action? complete)
         {
             if(location)
             {
@@ -308,12 +308,15 @@ internal static class ConditionalLowering
         }
     }
 
-    private static void EmitArms(SwitchExpression switchExpression, Action<SwitchArm> emitResult, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitArms(
+        SwitchExpression switchExpression, Action<SwitchArm, Action?> emitResult, CSharpWriter writer, DiagnosticBag diagnostics,
+        Func<Expression, bool>? splitGuard = null, Action<Expression, Action, Action>? emitGuard = null)
     {
         using var patterns = LocalNames.EnterPatterns();
-        if(BodyEmitter.SwitchOwns(switchExpression) || UnitHoisting.NeedsGuardStatements(switchExpression))
+        if(BodyEmitter.SwitchOwns(switchExpression) || UnitHoisting.NeedsGuardStatements(switchExpression)
+            || (splitGuard is not null && switchExpression.Arms.Any(arm => arm.Guard is { } guard && splitGuard(guard))))
         {
-            BodyEmitter.EmitSequentialArms(switchExpression, emitResult, writer, diagnostics);
+            BodyEmitter.EmitSequentialArms(switchExpression, emitResult, writer, diagnostics, splitGuard, emitGuard);
             return;
         }
 
@@ -333,7 +336,7 @@ internal static class ConditionalLowering
 
                 using(writer.Block())
                 {
-                    emitResult(arm);
+                    emitResult(arm, null);
                     writer.WriteLine("break;");
                 }
             }

@@ -32,7 +32,12 @@ internal static class LocalNames
     private static AsyncLentLocations? locations;
 
     [ThreadStatic]
-    private static Dictionary<LocalVariable, string>? patternLocations;
+    private static Dictionary<(Statement Statement, bool After), HashSet<(LocalVariable Alias, LocalVariable Lender)>>? refReplays;
+
+    [ThreadStatic]
+    private static Dictionary<LocalVariable, (string Text, bool HeldField, bool ReplayNarrowing)>? patternLocations;
+
+    public static bool HasPatternLocations => patternLocations is { Count: > 0 };
 
     public static IDisposable? EnterPatterns()
     {
@@ -41,7 +46,7 @@ internal static class LocalNames
             return null;
         }
 
-        patternLocations = new Dictionary<LocalVariable, string>(ReferenceEqualityComparer.Instance);
+        patternLocations = new(ReferenceEqualityComparer.Instance);
         return new PatternScope();
     }
 
@@ -55,12 +60,17 @@ internal static class LocalNames
 
     public static string? PatternLocation(LocalVariable binding)
     {
-        return patternLocations?.GetValueOrDefault(binding);
+        return patternLocations?.GetValueOrDefault(binding).Text;
     }
 
-    public static void BindPatternLocation(LocalVariable binding, string location)
+    public static bool ReplaysHeldField(LocalVariable binding)
     {
-        patternLocations![binding] = location;
+        return patternLocations?.GetValueOrDefault(binding).HeldField == true;
+    }
+
+    public static void BindPatternLocation(LocalVariable binding, string location, bool? heldField = null, bool? replayNarrowing = null)
+    {
+        patternLocations![binding] = (location, heldField ?? ReplaysHeldField(binding), replayNarrowing ?? ReplaysPattern(binding));
     }
 
     public static string Designation(LocalVariable binding)
@@ -86,6 +96,16 @@ internal static class LocalNames
     public static bool HeldOverAwait(LocalVariable binding)
     {
         return locations?.HeldOverAwait(binding) == true;
+    }
+
+    public static bool CanReplayPattern(LocalVariable binding)
+    {
+        return locations?.CanReplayPattern(binding) == true;
+    }
+
+    public static bool ReplaysPattern(LocalVariable binding)
+    {
+        return patternLocations?.GetValueOrDefault(binding).ReplayNarrowing == true;
     }
 
     public static bool HasCell(LocalVariable local)
@@ -138,6 +158,24 @@ internal static class LocalNames
         active![lease] = Of(lender);
     }
 
+    public static void ReplayRef(Statement statement, LocalVariable alias, LocalVariable lender, bool after)
+    {
+        refReplays ??= new();
+        var key = (statement, after);
+        if(!refReplays.TryGetValue(key, out var bindings))
+        {
+            bindings = [];
+            refReplays.Add(key, bindings);
+        }
+
+        _ = bindings.Add((alias, lender));
+    }
+
+    public static IEnumerable<(LocalVariable Alias, LocalVariable Lender)> RefReplays(Statement statement, bool after)
+    {
+        return refReplays?.GetValueOrDefault((statement, after)) is { } bindings ? bindings : [];
+    }
+
     public static IDisposable RenamePattern(Pattern pattern)
     {
         var enclosing = active;
@@ -180,6 +218,7 @@ internal static class LocalNames
             active = null;
             activeFunctions = null;
             locations = null;
+            refReplays = null;
         }
     }
 

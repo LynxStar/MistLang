@@ -22,13 +22,10 @@ internal sealed class UnionCarriers
             var name = UnionCarrierNames.CarrierName(union);
             var restrictions = CarrierVisibility.Restrictions(union, emitted: true).OrderByDescending(site => Depth(site.Owner))
                 .ThenByDescending(site => site.Access == Accessibility.Private).ToList();
-            var site = restrictions.FirstOrDefault(candidate =>
-                restrictions.All(restriction => candidate.CanName(restriction, restriction.Access))) ?? restrictions.FirstOrDefault();
-            if(site is { AssemblyAccess: true } && restrictions.Exists(restriction => !restriction.AssemblyAccess))
-            {
-                site = site with { AssemblyAccess = false };
-            }
-
+            var scopeRestrictions = restrictions.Where(restriction => !restriction.AssemblyAccess).ToList();
+            var candidates = scopeRestrictions.Count == 0 ? restrictions : scopeRestrictions;
+            var site = candidates.FirstOrDefault(candidate =>
+                scopeRestrictions.All(restriction => candidate.CanName(restriction, restriction.Access))) ?? candidates.FirstOrDefault();
             carriers[name] = new Carrier(name, union, site);
         }
 

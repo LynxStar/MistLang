@@ -230,6 +230,7 @@ public sealed class NestedUnionSpecializationTests
         var used = built.Interner.GetOrCreateConstructedType(leaf, [integer]);
         var unused = built.Interner.GetOrCreateConstructedType(leaf, [boolean]);
         var union = Assert.IsType<UnionType>(built.Interner.GetOrCreateUnionType([used, text]));
+        var mixed = Assert.IsType<UnionType>(built.Interner.GetOrCreateUnionType([used, token]));
         var creation = new NewExpression(HandBuiltModel.Node(), used, [], null, [], []);
         inner.MethodsList.Add(new Method("Go", integer, [], Public)
         {
@@ -252,6 +253,7 @@ public sealed class NestedUnionSpecializationTests
         Assert.Contains($"\n        {unusedModifier} class Leaf__Standard_Boolean", emitted, StringComparison.Ordinal);
         Assert.Contains($"new {usedName}()", emitted, StringComparison.Ordinal);
         Assert.Contains($"\n{indent}{usedModifier} readonly struct {UnionCarrierNames.CarrierName(union)}", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n    private readonly struct {UnionCarrierNames.CarrierName(mixed)}", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -19,7 +19,8 @@ internal static class ConstructorProjector
                 continue;
             }
 
-            var parameters = ParameterProjector.Project(ctor.GetParameters(), concreteType.Scope, resolver);
+            var nativeParameters = ctor.GetParameters();
+            var parameters = ParameterProjector.Project(nativeParameters, concreteType.Scope, resolver);
             if(parameters is null)
             {
                 continue;
@@ -33,6 +34,7 @@ internal static class ConstructorProjector
             var projected = new Constructor(concreteType.Name, concreteType, parameters, modifiers)
             {
                 DeclaringType = concreteType,
+                NativeParameterDefaults = [.. nativeParameters.Select(parameter => parameter.IsOptional ? parameter.RawDefaultValue : null)],
             };
             AttributeProjector.Project(ctor, projected.AttributesList, concreteType.Scope, resolver);
             concreteType.ConstructorsList.Add(projected);

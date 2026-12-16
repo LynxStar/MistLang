@@ -7,14 +7,12 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class InitializerWrites
 {
-    [ThreadStatic]
-    private static bool used;
-
-    public static bool Used => used;
+    [field: ThreadStatic]
+    public static bool Used { get; private set; }
 
     public static void Reset()
     {
-        used = false;
+        Used = false;
     }
 
     public static string Entry(NewExpression creation, ObjectInitializerAssignment entry, string target, string value)
@@ -27,7 +25,7 @@ internal static class InitializerWrites
         var created = BodyEmitter.Unaliased(TypeNameEmitter.Closed(creation.Type));
         var definition = created is ConstructedType construction ? construction.Definition : created;
         var runtime = TypeNames.Of("MistInitializerWrites");
-        used = true;
+        Used = true;
 
         if(definition is StructType)
         {

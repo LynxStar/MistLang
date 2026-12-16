@@ -4,7 +4,9 @@
 // have seen -- and only the full text shows which. No stdout: none of the exceptional paths here is
 // observable in a Mist program, which has no way to catch.
 
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -14,6 +16,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -185,6 +188,54 @@ public sealed class LocalLifetimeEmissionTests
                 Setter = new PropertyAccessor { IsInit = init },
             };
             return new ObjectInitializerAssignment(node, name, value, f.Int32, member: new PropertyResult(property, f.Box, []));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SplitConstructionUsesNativeDefaultsOnlyWhenEveryRequiredMemberIsAssigned(bool complete)
+    {
+        var node = HandBuiltModel.Node();
+        var required = new AttributeData(
+            new ClassType("RequiredMemberAttribute", "System.Runtime.CompilerServices", new Scope(null), null, null), [], []);
+        var property = new Property("First", f.Int32, default)
+        {
+            DeclaringType = f.Box,
+            Setter = new PropertyAccessor { IsInit = true },
+        };
+        property.AttributesList.Add(required);
+        f.Box.PropertiesList.Add(property);
+
+        var argument = new Parameter("marker", f.Int32) { HasNativeDefault = true };
+        var constructor = new Constructor("Box", f.Box, [argument], default)
+        {
+            DeclaringType = f.Box,
+            NativeParameterDefaults = [90],
+        };
+        var name = complete ? "First" : "Second";
+        var member = complete ? new PropertyResult(property, f.Box, []) : null;
+        var creation = new NewExpression(node, f.Box, [], constructor,
+        [
+            new ObjectInitializerAssignment(node, "Before", Drop(f.Local("pending", f.Task)), f.Int32),
+            new ObjectInitializerAssignment(node, name, BumpTemporary(), f.Int32, member: member),
+        ], []);
+        using var plan = LifetimeLowering.Enter(LifetimePlan.Empty);
+        using var constructors = InitializerConstructors.Enter(new DiagnosticBag());
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(f.Local("result", f.Box), creation)));
+
+        Assert.Equal(complete, InitializerConstructors.Used);
+        if(complete)
+        {
+            var allocation = emitted.IndexOf("MistInitializerConstructors.", StringComparison.Ordinal);
+            var argumentValue = emitted.IndexOf("(int)(90)", StringComparison.Ordinal);
+            var acquired = emitted.IndexOf("Lease __e", StringComparison.Ordinal);
+            Assert.True(allocation >= 0 && allocation < argumentValue && argumentValue < acquired, emitted);
+        }
+        else
+        {
+            Assert.Contains("new Box()", emitted, StringComparison.Ordinal);
         }
     }
 

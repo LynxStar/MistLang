@@ -2580,11 +2580,19 @@ internal static partial class BodyEmitter
         var declaration = ProgramModel.Construction.Defaultability.DeclarationOf(product);
         var selected = newExpression.Constructor ?? ConstructorWitnesses.ClosedConstructor(newExpression, product, declaration);
         var constructionFactory = ConstructorWitnesses.ForCreation(newExpression);
+        var splitConstructor = includeInitializer || constructionFactory is not null ? null
+            : InitializerConstructors.Accessor(newExpression, product, declaration, selected);
+        if(splitConstructor is not null && selected is null)
+        {
+            writer.Append(splitConstructor);
+            return;
+        }
+
         var target = constructionFactory is not null
             ? $"{ReadFactory(constructionFactory)}("
             : product is TypeParameter && newExpression.Arguments.Count > 0
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
-            : UnsafeReach.Construction(newExpression) is { } reachedConstructor
+            : (splitConstructor ?? UnsafeReach.Construction(newExpression)) is { } reachedConstructor
                 ? $"{reachedConstructor}("
                 : $"new {TypeNameEmitter.Emit(newExpression.Type)}("
             ;
@@ -2641,9 +2649,15 @@ internal static partial class BodyEmitter
             writer.Append("(");
         }
 
+        var emittedConstructor = splitConstructor is null ? newExpression.Constructor : selected;
         EmitArguments(
-            newExpression.Arguments, newExpression.Constructor?.ParametersList, newExpression.ParameterTypes,
-            writer, diagnostics, newExpression.Constructor);
+            newExpression.Arguments, emittedConstructor?.ParametersList, newExpression.ParameterTypes,
+            writer, diagnostics, emittedConstructor);
+
+        if(splitConstructor is not null)
+        {
+            InitializerConstructors.EmitDefaults(selected!, newExpression.Arguments.Count, writer);
+        }
 
         if(tupleFactory)
         {

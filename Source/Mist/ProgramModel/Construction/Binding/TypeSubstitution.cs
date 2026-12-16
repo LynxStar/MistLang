@@ -310,16 +310,12 @@ internal sealed class TypeSubstitution
 
         if(type is TupleType tuple)
         {
-            return ApplyToTuple(tuple, interner);
+            return ApplyToTuple(tuple, named: null, interner);
         }
 
         if(type is NamedTupleType namedTuple)
         {
-            return ApplyToTuple(namedTuple.Underlying, interner) is TupleType closed
-                && !ReferenceEquals(closed, namedTuple.Underlying)
-                    ? new NamedTupleType(closed, namedTuple.ElementNames)
-                    : type
-                    ;
+            return ApplyToTuple(namedTuple.Underlying, namedTuple, interner);
         }
 
         if(type is MemberType or EnumType && EnclosingInstantiation(((MistType)type).DeclaringType, interner) is { } carried)
@@ -477,36 +473,6 @@ internal sealed class TypeSubstitution
             ;
     }
 
-    private IMistType SpliceTuple(TupleType tuple, TypeInterner? interner)
-    {
-        var elements = new List<IMistType>(tuple.ElementTypes.Count);
-        var changed = false;
-
-        foreach(var element in tuple.ElementTypes)
-        {
-            if(element is SpreadType spread
-                && spread.Operand is TypeParameter parameter
-                && TryGetPack(parameter, out var bound)
-                && bound is LiftedType { Value: TypePackValue spliced })
-            {
-                elements.AddRange(spliced.Elements);
-                changed = true;
-                continue;
-            }
-
-            var substituted = Apply(element, interner);
-            changed |= !ReferenceEquals(substituted, element);
-            elements.Add(substituted);
-        }
-
-        if(!changed)
-        {
-            return tuple;
-        }
-
-        return interner is null ? new TupleType(elements) : interner.GetOrCreateTupleType(elements);
-    }
-
     /// <summary>
     /// A pack's elements substituted, with a spread among them replaced by the elements of the pack
     /// it names rather than by that pack. That splice is the whole of what a spread means, and it is
@@ -588,31 +554,38 @@ internal sealed class TypeSubstitution
     /// Splices a spread as <see cref="ApplyToPack"/> does: `(TArgs...)` is one element standing for
     /// however many the pack holds.
     /// </summary>
-    private IMistType ApplyToTuple(TupleType tuple, TypeInterner? interner)
+    private IMistType ApplyToTuple(TupleType tuple, NamedTupleType? named, TypeInterner? interner)
     {
-        if(tuple.ElementTypes.Any(e => e is SpreadType))
-        {
-            return SpliceTuple(tuple, interner);
-        }
-
-        var elements = new IMistType[tuple.ElementTypes.Count];
+        var elements = new List<IMistType>(tuple.ElementTypes.Count);
+        var names = named is null ? null : new List<string?>(tuple.ElementTypes.Count);
         var changed = false;
 
-        for(var i = 0; i < elements.Length; i++)
+        for(var index = 0; index < tuple.ElementTypes.Count; index++)
         {
-            elements[i] = Apply(tuple.ElementTypes[i], interner);
-            changed |= !ReferenceEquals(elements[i], tuple.ElementTypes[i]);
+            var element = tuple.ElementTypes[index];
+            if(element is SpreadType { Operand: TypeParameter parameter }
+                && TryGetPack(parameter, out var bound)
+                && bound is LiftedType { Value: TypePackValue spliced })
+            {
+                elements.AddRange(spliced.Elements);
+                names?.AddRange(Enumerable.Repeat<string?>(null, spliced.Elements.Length));
+                changed = true;
+                continue;
+            }
+
+            var substituted = Apply(element, interner);
+            changed |= !ReferenceEquals(substituted, element);
+            elements.Add(substituted);
+            names?.Add(index < named!.ElementNames.Count ? named.ElementNames[index] : null);
         }
 
         if(!changed)
         {
-            return tuple;
+            return (ITupleType?)named ?? tuple;
         }
 
-        return interner is null
-            ? new TupleType(elements)
-            : interner.GetOrCreateTupleType(elements)
-            ;
+        var structural = interner?.GetOrCreateTupleType(elements) ?? new TupleType(elements);
+        return names is null ? structural : new NamedTupleType(structural, names);
     }
 
     private IMistType ApplyToUnion(UnionType union, TypeInterner? interner)

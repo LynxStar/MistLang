@@ -58,7 +58,11 @@ public sealed class ProgramModelBuilder
         // Aliases resolve ahead of every other kind because alias expansion happens at
         // resolution (ScopeResolver.ExpandAlias): a member signature naming Optional<int>
         // needs the alias's target already in place when the signature is resolved.
-        context.Resolver.AliasCompleter = typeAliasBuilder.Build;
+        context.Resolver.AliasTarget = alias =>
+        {
+            typeAliasBuilder.Build(alias);
+            return alias.AliasedType;
+        };
 
         var parameterizedTypes = sourceTypes.OfType<IHasTypeParameters>().ToList();
         var pendingDomains = parameterizedTypes.SelectMany(type => type.TypeParametersList).ToHashSet();
@@ -72,6 +76,7 @@ public sealed class ProgramModelBuilder
         }
 
         context.Resolver.DomainCompleter = completeDomain;
+        context.Resolver.ResolveBase = new NewtypeSourceDeclarations(context).ResolveBase;
 
         foreach(var typeDef in sourceTypes)
         {
@@ -104,6 +109,7 @@ public sealed class ProgramModelBuilder
 
         var clones = sourceTypes.OfType<ConcreteType>().Where(concrete => concrete.CloneSource is not null).ToList();
         NewtypeCloner.BindSources(clones, context);
+        TupleNewtypes.Bind(sourceTypes.OfType<TupleNewtype>(), context);
 
         foreach(var typeDef in sourceTypes)
         {
@@ -126,7 +132,9 @@ public sealed class ProgramModelBuilder
             }
         }
 
+        newtypeBuilder.RejectCycles(sourceTypes.OfType<Newtype>());
         CloneDiagnostics.Run(clones, concreteTypeBuilder.Build, diagnostics);
+        context.Resolver.ResolveBase = null;
         context.Domains.Settle();
 
         foreach(var clone in clones)

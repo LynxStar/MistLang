@@ -92,6 +92,31 @@ public sealed class ValueRouteNestedEmissionTests
         Assert.Contains("public Node(int __Capacity, System.Func<T> __default_T) : this(__Capacity, default(Mist.Emission.CSharp.__DefaultInit), __default_T)", TypeBody(node));
     }
 
+    [Fact]
+    public void ACreationPassesTheSemanticDefaultRequiredByTheNestedTypesBase()
+    {
+        var parent = HandBuiltModel.Class("Parent");
+        var leaf = Nested(parent, "Leaf");
+        _ = GenericDefaultShapes.Slot(leaf, "Held", GenericDefaultShapes.Parameter(parent, "U"));
+
+        var pair = HandBuiltModel.Class("Pair");
+        var item = GenericDefaultShapes.Parameter(pair);
+        var nested = Nested(pair, "Node");
+        nested.BaseType = new ConstructedType(parent, [item]);
+        var nestedType = new ConstructedType(nested, []);
+        pair.MethodsList.Add(new Method("Make", nestedType, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = pair,
+            Body = HandBuiltModel.Block(new ReturnStatement(Create(nestedType), nestedType)),
+        });
+
+        var lines = TypeBody(pair);
+
+        Assert.Contains("private readonly System.Func<T> __default_T;", lines);
+        Assert.Contains("this.__default_T = __default_T;", lines);
+        Assert.Contains("return new Probe.Pair<T>.Node(__default_T);", lines);
+    }
+
     [Theory]
     [InlineData(false, true, false)]
     [InlineData(true, true, false)]

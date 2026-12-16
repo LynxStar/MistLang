@@ -51,20 +51,6 @@ internal static partial class DefaultWitnesses
                 : new[] { parameter }));
     }
 
-    private static IEnumerable<TypeParameter> NestedZeroes(MemberType declaration)
-    {
-        foreach(var nested in declaration.NestedTypes.OfType<MemberType>())
-        {
-            var needed = nested is ConcreteType concrete && !DefaultSynthesis.NeedsSentinel(concrete) && DefaultSynthesis.IsDefaultable(concrete)
-                ? Defaultability.ZeroNeeded(concrete)
-                : [];
-            foreach(var parameter in needed.Concat(NestedZeroes(nested)))
-            {
-                yield return parameter;
-            }
-        }
-    }
-
     private static bool Encloses(MistType? owner, MemberType declaration)
     {
         return ReferenceEquals(owner, declaration)

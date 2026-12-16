@@ -23,7 +23,9 @@ internal static partial class DefaultWitnesses
                 var count = demands.Count;
                 foreach(var (declaration, entry) in demands.ToArray())
                 {
-                    foreach(var parameter in entry.Sources.SelectMany(source => Inputs(source.Product, source.ForBase)))
+                    var inputs = entry.NestedTypes.SelectMany(StoredInputs)
+                        .Concat(entry.Sources.SelectMany(source => Inputs(source.Product, source.ForBase)));
+                    foreach(var parameter in inputs)
                     {
                         if(Encloses(parameter.DeclaringType, declaration) && entry.Parameters.Add(parameter))
                         {
@@ -42,13 +44,24 @@ internal static partial class DefaultWitnesses
         {
             if(!demands.TryGetValue(declaration, out var demand))
             {
-                var parameters = ConstrainedInScope(declaration).Concat(NestedZeroes(declaration))
+                var nestedTypes = NestedDeclarations(declaration).ToList();
+                var nestedZeroes = nestedTypes
+                    .Where(type => !DefaultSynthesis.NeedsSentinel(type) && DefaultSynthesis.IsDefaultable(type))
+                    .SelectMany(Defaultability.ZeroNeeded);
+                var parameters = ConstrainedInScope(declaration).Concat(nestedZeroes)
                     .Where(parameter => Encloses(parameter.DeclaringType, declaration));
-                demand = new Demand(new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance), Sources(declaration).ToList());
+                demand = new Demand(new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance),
+                    nestedTypes, Sources(declaration).ToList());
                 demands.Add(declaration, demand);
             }
 
             return demand;
+        }
+
+        private static IEnumerable<ConcreteType> NestedDeclarations(MemberType declaration)
+        {
+            return declaration.NestedTypes.OfType<MemberType>().SelectMany(nested =>
+                nested is ConcreteType concrete ? new[] { concrete } : NestedDeclarations(nested));
         }
 
         private static IEnumerable<(IMistType Product, bool ForBase)> Sources(ConcreteType declaration)
@@ -115,6 +128,7 @@ internal static partial class DefaultWitnesses
             return HasParametersInScope(declaration) ? Get(declaration).Parameters.ToArray() : [];
         }
 
-        private sealed record Demand(HashSet<TypeParameter> Parameters, List<(IMistType Product, bool ForBase)> Sources);
+        private sealed record Demand(HashSet<TypeParameter> Parameters, List<ConcreteType> NestedTypes,
+            List<(IMistType Product, bool ForBase)> Sources);
     }
 }

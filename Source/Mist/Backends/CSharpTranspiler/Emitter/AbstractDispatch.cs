@@ -408,13 +408,13 @@ internal static partial class AbstractDispatch
         List<string> keptAt;
         List<string> constraints;
 
-        using(TypeNameEmitter.Substituting(Keeping(TypeSubstitution.ForReceiver(answers[0].Closing), [.. AbstractClosingEmitter.Slots(member.DeclaringType)])))
+        using(TypeNameEmitter.Substituting(Keeping(TypeSubstitution.ForReceiver(answers[0].Closing), [.. AbstractClosingEmitter.Slots(member.DeclaringType)]), abstractSignature: true))
         {
             signature = MethodEmitter.EmitSignature(member, diagnostics, $"{spelled}.{OverloadNames.Spelled(member)}");
             keptAt = kept.ConvertAll(TypeNameEmitter.Emit);
         }
 
-        using(TypeNameEmitter.Substituting(Keeping(TypeSubstitution.ForReceiver(answers[0].Closing), kept)))
+        using(TypeNameEmitter.Substituting(Keeping(TypeSubstitution.ForReceiver(answers[0].Closing), kept), abstractSignature: true))
         {
             route = WithKept(MethodEmitter.EmitSignature(member, diagnostics, RouteName(member, spelled)), RouteName(member, spelled), kept, factories);
             constraints = [.. MethodEmitter.ConstraintLines(member), .. ConstraintEmitter.Lines(kept, liftSlots: true)];
@@ -505,19 +505,21 @@ internal static partial class AbstractDispatch
         var types = TypeSubstitution.ForParameters(parameters, [.. parameters.Select(parameter =>
             slots.Contains(parameter) || kept.Contains(parameter) || parameter.Ordinal >= closing.TypeArguments.Count ? null : closing.TypeArguments[parameter.Ordinal])]);
 
-        using(TypeNameEmitter.Substituting(Keeping(types, kept)))
+        var substitution = Keeping(types, kept);
+        using(TypeNameEmitter.Substituting(substitution, abstractSignature: true))
         {
             var name = CopyName(member, routes.Spelled);
             var signature = WithKept(MethodEmitter.EmitSignature(member, diagnostics, name), name, kept, factories);
             TypeEmitter.WriteHeader($"private {(member.Modifiers.IsAsync ? "async " : "")}{signature}",
                 [.. MethodEmitter.ConstraintLines(member), .. ConstraintEmitter.Lines(kept, liftSlots: true)], writer);
+        }
 
-            using(writer.Block())
-            using(Routing(routes))
-            using(ConstructorWitnesses.SupplyingAbstractFactories(factories))
-            {
-                TypeEmitter.EmitDefaultBody(member, writer, diagnostics, owner);
-            }
+        using(TypeNameEmitter.Substituting(substitution))
+        using(writer.Block())
+        using(Routing(routes))
+        using(ConstructorWitnesses.SupplyingAbstractFactories(factories))
+        {
+            TypeEmitter.EmitDefaultBody(member, writer, diagnostics, owner);
         }
     }
 

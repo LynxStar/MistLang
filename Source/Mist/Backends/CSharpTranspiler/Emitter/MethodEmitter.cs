@@ -299,9 +299,11 @@ internal static class MethodEmitter
         {
             var substitution = TypeSubstitution.ForReceiver(closing);
             var slot = contract.MethodsList.Find(candidate => candidate.Name == member.Name
-                && candidate.ParametersList.Exists(parameter => LendingConvention.BorrowsTypeParameter(parameter)
+                && SlotSignatures.Answers(candidate, member, substitution, TypeSubstitution.Empty, interner: null)
+                && (candidate.ParametersList.Exists(parameter => LendingConvention.BorrowsTypeParameter(parameter)
                     || GenericReadonlyLoan.Applies(parameter, candidate))
-                && SlotSignatures.Answers(candidate, member, substitution, TypeSubstitution.Empty, interner: null));
+                    || ConstraintSlotBridgeEmitter.NeedsNominalBridge(candidate, member,
+                        SlotSignatures.Closing(candidate, member, substitution), TypeSubstitution.Empty)));
             if(slot is not null)
             {
                 return (slot, substitution);
@@ -321,7 +323,7 @@ internal static class MethodEmitter
         Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null)
     {
         var closing = substitution is null || answer is null ? null : SlotSignatures.Closing(slot, answer, substitution);
-        using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
+        using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution, abstractSignature: slot.DeclaringType is AbstractType);
         return (EmitSignature(slot, diagnostics, name), ForwardingArguments(slot, answer, closing));
     }
 

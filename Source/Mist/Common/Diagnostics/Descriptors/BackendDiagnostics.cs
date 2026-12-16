@@ -85,7 +85,7 @@ public static class BackendDiagnostics
         DiagnosticNumber.Mint("MIST0009"),
         Title: "Ambiguous readonly ref return",
         Template: "Method '{method}' is declared both readonly and ref. On a struct 'readonly' already means the method does not mutate the receiver, so it is unclear whether the returned reference is itself readonly. Drop one of the two.",
-        Description: "A struct method carries both 'readonly' and 'ref', and Mist spells two different things that way: a non-mutating method that returns a writable reference, or a method that returns a read-only reference. The compiler refuses to guess because one reading silently widens a read-only alias into a writable one and the other discards a modifier the author wrote; keep whichever modifier states the intent and remove the other. Parameters and locals are unaffected, since 'readonly' means only one thing there.",
+        Description: "On a struct instance method, 'readonly' can describe the receiver or the returned reference. Mist refuses the ambiguous combination there. Remove one of the two modifiers. On class methods, static struct methods and extension methods, the combination declares a read-only return reference.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

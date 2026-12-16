@@ -44,7 +44,7 @@ internal sealed class PropertyBuilder
         var resolution = scopeResolver.ResolveWithFailure(exprProp.Type, scope);
         var type = resolution.Type;
         var closing = QualifiedMembers.Closing(exprProp.Closing, host.Scope, scopeResolver);
-        var modifiers = ModifierBuilder.ForMember(exprProp, context.Diagnostics, host as MistType);
+        var modifiers = ModifierBuilder.ForMember(exprProp, context.Diagnostics, host);
         modifiers = closing is null ? modifiers : QualifiedMembers.Admit(exprProp.Modifiers, modifiers, name, exprProp, context.Diagnostics);
 
         MemberNameValidation.Validate(name, host, exprProp, context.Diagnostics);
@@ -84,7 +84,7 @@ internal sealed class PropertyBuilder
         var resolution = scopeResolver.ResolveWithFailure(blockProp.Type, scope);
         var type = resolution.Type;
         var closing = QualifiedMembers.Closing(blockProp.Closing, host.Scope, scopeResolver);
-        var modifiers = ModifierBuilder.ForMember(blockProp, context.Diagnostics, host as MistType);
+        var modifiers = ModifierBuilder.ForMember(blockProp, context.Diagnostics, host);
         modifiers = closing is null ? modifiers : QualifiedMembers.Admit(blockProp.Modifiers, modifiers, name, blockProp, context.Diagnostics);
         var isAbstract = host.IsAbstract;
         var isExtension = host is ExtensionBlock;

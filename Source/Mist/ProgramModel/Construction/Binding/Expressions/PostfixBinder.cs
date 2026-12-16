@@ -373,57 +373,6 @@ internal static partial class PostfixBinder
     }
 
     /// <summary>
-    /// Invoking a VALUE rather than a method group, which resolves no member and chooses no overload:
-    /// the receiver's function shape states what the call takes and produces, including the closed
-    /// Invoke signature of a nominal CLR delegate. The receiver retains its declared type for emission.
-    /// </summary>
-    private static Expression BindFunctionInvocation(
-        Storm.Runtime.SyntaxNode node,
-        Expression receiver,
-        ArgumentListNode? arguments,
-        BindingContext ctx,
-        BuilderContext context,
-        IReadOnlyList<SlotCapture> captures)
-    {
-        if(DelegateShape.Of(receiver.Type) is not { } function)
-        {
-            var untargeted = ArgumentBinder.Bind(arguments, ctx, context);
-
-            return RetainReceiverFailure(receiver, context.Diagnostics, () => Callability.Refuses(receiver, node, context)
-                ? new ErrorExpression(node, [receiver, .. untargeted])
-                : new InvocationExpression(node, receiver, untargeted, receiver.Type, null, parameterTypes: null) { Captures = captures }, untargeted);
-        }
-
-        var (bound, writtenRef) = ArgumentBinder.BindTargeted(arguments, function.ParameterTypes, ctx, context);
-
-        if(bound.Count != function.ParameterTypes.Count)
-        {
-            return RetainReceiverFailure(receiver, context.Diagnostics, () =>
-            {
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.FunctionCallArityMismatch, node, null, DiagnosticSnapshot.Type(function, function.Name), new QuantityValue(function.ParameterTypes.Count), new QuantityValue(bound.Count));
-                return new ErrorExpression(node, [receiver, .. bound]);
-            }, bound);
-        }
-
-        // Invoking a func VALUE takes the same auto-drop as invoking a method: the rule is about what
-        // the call produces and where it sits, and a delegate returning a task is a task-returning
-        // call however it was reached.
-        var invoke = DelegateShape.InvokeOf(receiver.Type);
-        var converted = ImplicitConversions.AtParameters(bound, invoke, function.ParameterTypes, context.ProgramModel.TypeInterner, (ctx.Scope, context));
-        var returnType = ClrInboundLifting.Close(
-            invoke?.Modifiers ?? default, function.ReturnType,
-            context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);
-
-        return AutoDrop(
-            new InvocationExpression(node, receiver, converted, returnType, null, function.ParameterTypes)
-            {
-                InvokeMethod = invoke,
-                Captures = captures,
-                WrittenRef = writtenRef,
-            }, ctx, context);
-    }
-
-    /// <summary>
     /// Binds <c>receiver?.member</c>: the member is looked up on the receiver's non-void
     /// PORTION rather than its type, and the result is lifted back to optional, since the
     /// receiver's absence short-circuits into the result. A non-optional receiver projects to

@@ -1,0 +1,63 @@
+using Mist.Common.Diagnostics;
+using Mist.Generated;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
+using Storm.Runtime;
+
+namespace Mist.ProgramModel.Construction.Binding.Expressions;
+
+internal static partial class PostfixBinder
+{
+    /// <summary>
+    /// Invoking a VALUE rather than a method group, which resolves no member and chooses no overload:
+    /// the receiver's function shape states what the call takes and produces, including the closed
+    /// Invoke signature of a nominal CLR delegate. The receiver retains its declared type for emission.
+    /// </summary>
+    private static Expression BindFunctionInvocation(
+        SyntaxNode node,
+        Expression receiver,
+        ArgumentListNode? arguments,
+        BindingContext ctx,
+        BuilderContext context,
+        IReadOnlyList<SlotCapture> captures)
+    {
+        if(DelegateShape.Of(receiver.Type) is not { } function)
+        {
+            var untargeted = ArgumentBinder.Bind(arguments, ctx, context);
+
+            return RetainReceiverFailure(receiver, context.Diagnostics, () => Callability.Refuses(receiver, node, context)
+                ? new ErrorExpression(node, [receiver, .. untargeted])
+                : new InvocationExpression(node, receiver, untargeted, receiver.Type, null, parameterTypes: null) { Captures = captures }, untargeted);
+        }
+
+        var targetFailures = PriorFailure.Of(receiver)
+            ? function.ParameterTypes.Select(type => PriorFailure.InTypeSlot(type, enclosingTypeFailed: true)).ToArray()
+            : null;
+        var (bound, writtenRef) = ArgumentBinder.BindTargeted(
+            arguments, function.ParameterTypes, ctx, context, targetFailures: targetFailures);
+
+        if(bound.Count != function.ParameterTypes.Count)
+        {
+            return RetainReceiverFailure(receiver, context.Diagnostics, () =>
+            {
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.FunctionCallArityMismatch, node, null, DiagnosticSnapshot.Type(function, function.Name), new QuantityValue(function.ParameterTypes.Count), new QuantityValue(bound.Count));
+                return new ErrorExpression(node, [receiver, .. bound]);
+            }, bound);
+        }
+
+        var invoke = DelegateShape.InvokeOf(receiver.Type);
+        var converted = ImplicitConversions.AtParameters(bound, invoke, function.ParameterTypes, context.ProgramModel.TypeInterner, (ctx.Scope, context));
+        var returnType = ClrInboundLifting.Close(
+            invoke?.Modifiers ?? default, function.ReturnType,
+            context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);
+
+        return AutoDrop(
+            new InvocationExpression(node, receiver, converted, returnType, null, function.ParameterTypes)
+            {
+                InvokeMethod = invoke,
+                Captures = captures,
+                WrittenRef = writtenRef,
+            }, ctx, context);
+    }
+}

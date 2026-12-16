@@ -24,6 +24,11 @@ internal static class PriorFailure
         return enclosingTypeFailed && ContainsErrorSlot(slot);
     }
 
+    public static bool InTypeSlot(IMistType? slot, Expression source)
+    {
+        return ContainsErrorSlot(slot) && Of(source);
+    }
+
     private static bool ContainsErrorSlot(IMistType? type)
     {
         return type switch
@@ -58,6 +63,7 @@ internal static class PriorFailure
             ArrayLiteralExpression array => array.Elements.Any(Of),
             SwitchExpression selection => Of(selection.Scrutinee)
                 || selection.Arms.Any(arm => Of(arm.Result) || (arm.Guard is { } guard && Of(guard))),
+            CoalesceExpression coalesce => InTypeSlot(coalesce.Type, coalesce.Left),
             UnaryExpression unary => Of(unary.Operand),
             BinaryExpression binary => Of(binary.Left) || Of(binary.Right),
             _ => false,

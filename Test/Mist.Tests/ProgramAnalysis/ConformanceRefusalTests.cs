@@ -68,7 +68,7 @@ public sealed class ConformanceRefusalTests
         var findings = fragment.Run(new ConformanceAnalyzer());
         if(closesParameter)
         {
-            Assert.Equal("MIST0648", Assert.Single(findings).Number.Value);
+            Assert.Equal("MIST0652", Assert.Single(findings).Number.Value);
         }
         else
         {

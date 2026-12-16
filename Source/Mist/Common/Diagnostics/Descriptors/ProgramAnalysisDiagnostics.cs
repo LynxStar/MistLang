@@ -35,7 +35,7 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("method", SlotKind.Name), new Slot("type", SlotKind.Type)]);
 
     public static readonly MistDiagnostic AbstractSignatureViewMismatch = new(
-        DiagnosticNumber.Mint("MIST0648"),
+        DiagnosticNumber.Mint("MIST0652"),
         Title: "Signature type differs from abstract slot",
         Template: "Member '{member}' uses an unknown view where the abstract slot requires the exact type '{type}'.",
         Description: "The abstract slot and its implementation must agree on the runtime types used in their signatures. An unknown view in the implementation's signature cannot provide the exact construction required by the slot.",

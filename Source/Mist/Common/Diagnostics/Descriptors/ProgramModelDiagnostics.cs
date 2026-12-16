@@ -103,7 +103,7 @@ public static partial class ProgramModelDiagnostics
         Slots: [new Slot("type", SlotKind.Type)]);
 
     public static readonly MistDiagnostic UnresolvedAssociatedType = new(
-        DiagnosticNumber.Mint("MIST0654"),
+        DiagnosticNumber.Mint("MIST0676"),
         Title: "Unresolved associated type",
         Template: "Type parameter '{parameter}' does not have an associated type '{name}'; '{parameter}' is not constrained by an interface or trait declaring '{name}'.",
         Description: "A two-part type reference through a constrained type parameter must name an associated type declared by one of its constraining interfaces or traits.",

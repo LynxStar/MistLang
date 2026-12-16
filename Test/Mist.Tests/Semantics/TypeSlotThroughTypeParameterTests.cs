@@ -94,8 +94,8 @@ public sealed class TypeSlotThroughTypeParameterTests
 
     [Theory]
     [InlineData("none", "T.Output", "MIST0298")]
-    [InlineData("class", "T.Output", "MIST0654")]
-    [InlineData("abstract", "T.Absent", "MIST0654")]
+    [InlineData("class", "T.Output", "MIST0676")]
+    [InlineData("abstract", "T.Absent", "MIST0676")]
     [InlineData("abstract", "T.Output.Inner", "MIST0298")]
     public void ADottedNameThatIsNoSlotOfAConstrainingAbstractIsRefusedAtTheReference(
         string constraints, string written, string number)
@@ -119,7 +119,7 @@ public sealed class TypeSlotThroughTypeParameterTests
         AssertRefusedOnce(resolution);
         var finding = Assert.Single(f.Diagnostics.Admitted);
         Assert.Equal(number, finding.Number.Value);
-        Assert.Equal(number == "MIST0654" ? [new NameValue(parts[0]), new NameValue(parts[1])] : new SlotValue[] { new NameValue(written) },
+        Assert.Equal(number == "MIST0676" ? [new NameValue(parts[0]), new NameValue(parts[1])] : new SlotValue[] { new NameValue(written) },
             finding.Arguments);
     }
 

@@ -79,7 +79,8 @@ internal sealed class PropertyBuilder
     {
         var name = blockProp.Name.Lexeme;
         var scope = new MemberScope(host.Scope);
-        var type = scopeResolver.Resolve(blockProp.Type, scope);
+        var resolution = scopeResolver.ResolveWithFailure(blockProp.Type, scope);
+        var type = resolution.Type;
         var closing = QualifiedMembers.Closing(blockProp.Closing, host.Scope, scopeResolver);
         var modifiers = ModifierBuilder.ForMember(blockProp, context.Diagnostics, host as MistType);
         modifiers = closing is null ? modifiers : QualifiedMembers.Admit(blockProp.Modifiers, modifiers, name, blockProp, context.Diagnostics);
@@ -146,6 +147,7 @@ internal sealed class PropertyBuilder
             DeclaringType = host as MemberType,
             DeclaringBlock = host as ExtensionBlock,
             DeclarationNode = blockProp,
+            TypeIsFailed = resolution.IsFailed,
             ImplementedClosing = closing,
             Getter = getter,
             Setter = setter,

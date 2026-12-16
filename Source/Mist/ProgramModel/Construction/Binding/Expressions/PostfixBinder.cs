@@ -73,7 +73,7 @@ internal static partial class PostfixBinder
             return new ErrorExpression(group.Node);
         }
 
-        return TypeNameValues.AsValue(result, context);
+        return TypeNameValues.AsValue(result, ctx.Scope, context);
     }
 
     /// <summary>
@@ -136,7 +136,7 @@ internal static partial class PostfixBinder
             ? context.Resolver.ExpandAlias(alias, typeArgs, node, ctx.Scope)
             : context.Resolver.Construct(definition, typeArgs, ctx.Scope, enclosing);
 
-        return new TypeLiteralExpression(node, type, context.Resolver.LookupWellKnown(WellKnownTypes.Type));
+        return TypeNameValues.Literal(node, type, ctx.Scope, context);
     }
 
     private static Expression BindPostfixSuffix(
@@ -469,25 +469,6 @@ internal static partial class PostfixBinder
         { BoundReceiverType = projected };
     }
 
-    /// <summary>
-    /// Whether a receiver closed with <c>unknown</c> hides the field or property found on it in the
-    /// direction this site uses it, reporting so where it does.
-    /// </summary>
-    private static bool HiddenOn(
-        ConstructedType? constructed, LookupResult found, StorageAccess access, Storm.Runtime.SyntaxNode node, BuilderContext context)
-    {
-        if(constructed is null
-            || found is not (FieldResult or PropertyResult)
-            || !UnknownViews.IsClosedWithUnknown(constructed)
-            || UnknownViews.Hidden(found, access, constructed, context) is not { } hidden)
-        {
-            return false;
-        }
-
-        UnknownViews.Report(hidden, constructed, node, context);
-        return true;
-    }
-
     private static Expression BindMemberAccessCore(Storm.Runtime.SyntaxNode node, Expression receiver, string memberName, BindingContext ctx, BuilderContext context)
     {
         // A namespace is not a value, so `Simpliest.Program` is one qualified name
@@ -518,6 +499,11 @@ internal static partial class PostfixBinder
 
         var interner = context.ProgramModel.TypeInterner;
         var substitution = TypeSubstitution.ForMember(constructed, found, interner, receiver.Type);
+        if(context.Resolver.RefuseOpenAttributeProjection(found, substitution, ctx.Scope, node))
+        {
+            return new ErrorExpression(node);
+        }
+
         context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, substitution, node, ctx.Scope);
 
         if(receiver is not TypeReferenceExpression && InstanceSlotRead.Parameter(found) is { } slot)

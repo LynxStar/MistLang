@@ -18,6 +18,34 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class DefaultabilityRefusalTests
 {
     [Fact]
+    public void StorageWithAReportedTypeFailure_DoesNotAddADefaultabilityError()
+    {
+        var fragment = new DeclarationFragments();
+        var holder = Counter(fragment, "constructorless", name: "Holder");
+        var connection = Counter(fragment, "argument-taking-constructor", name: "Connection");
+        holder.FieldsList.Add(new Field("badField", ErrorType.Instance, OwnershipKind.Unrestricted, DeclarationFragments.Public)
+        {
+            TypeIsFailed = true,
+            DeclarationNode = HandBuiltModel.Node(30),
+        });
+        holder.PropertiesList.Add(new Property("BadProperty", ErrorType.Instance, DeclarationFragments.Public)
+        {
+            TypeIsFailed = true,
+            Getter = new PropertyAccessor { IsAuto = true },
+            DeclarationNode = HandBuiltModel.Node(40),
+        });
+        holder.FieldsList.Add(new Field("link", connection, OwnershipKind.Unrestricted, DeclarationFragments.Public)
+        {
+            DeclarationNode = HandBuiltModel.Node(50),
+        });
+
+        var finding = Assert.Single(fragment.Run(new DefaultabilityAnalyzer()));
+
+        Assert.Equal("MIST0181", finding.Number.Value);
+        Assert.Equal(51, finding.Position().Start.Column);
+    }
+
+    [Fact]
     public void DefaultWhoseTypeAlreadyFailed_DoesNotCascade()
     {
         var fragment = new DeclarationFragments

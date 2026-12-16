@@ -11,9 +11,15 @@ namespace Mist.ProgramAnalysis.Ownership;
 
 internal sealed record LenderStorage(Place Place, Expression? Receiver = null, IndexExpression? Element = null)
 {
-    public static LenderStorage? Of(Expression source, Func<Field, Expression, Expression?, bool>? writable = null)
+    public static LenderStorage? Of(Expression source, Func<Field, Expression, Expression?, bool>? writable = null, Expression? held = null)
     {
-        switch(Operands.Unwrapped(source))
+        var operand = Operands.Unwrapped(source);
+        if(ReferenceEquals(operand, held))
+        {
+            return new LenderStorage(new Place(operand));
+        }
+
+        switch(operand)
         {
             case LocalReferenceExpression local:
                 return new LenderStorage(new Place(local.Local));
@@ -31,7 +37,7 @@ internal sealed record LenderStorage(Place Place, Expression? Receiver = null, I
                 }
 
                 var value = OwnedTypes.IsValueHolder(receiver.Type);
-                var prefix = Of(receiver, value ? writable : null);
+                var prefix = Of(receiver, value ? writable : null, held);
                 var place = LocalStoragePath.Keys(receiver.Type, field).Aggregate(prefix?.Place ?? new Place(receiver), (at, key) => at.Field(key));
                 if(!value && receiver is not ThisExpression)
                 {

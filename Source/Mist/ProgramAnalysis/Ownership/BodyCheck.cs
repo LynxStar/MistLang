@@ -103,7 +103,12 @@ internal static class BodyCheck
 
             var annotation = new OwnershipAnnotation(
                 tiers.Inferred,
-                body.Roots.SelectMany(Within).OfType<CloneExpression>().ToImmutableDictionary(clone => clone, clone => UsesTable.IsCloneCall(clone, view)));
+                body.Roots.SelectMany(Within).OfType<CloneExpression>().ToImmutableDictionary(clone => clone, clone => UsesTable.IsCloneCall(clone, view)))
+            {
+                SwitchFieldOwners = steps.Where(step => step.Kind == FlowStepKind.EndSelection).Select(step => (SwitchExpression)step.Node)
+                    .Select(choice => (Choice: choice, Owner: UsesTable.SwitchFieldOwner(choice, view))).Where(held => held.Owner is not null)
+                    .ToImmutableDictionary(held => held.Choice, held => held.Owner!),
+            };
 
             var (allFresh, unfresh) = UsesTable.ReturnFreshness(view);
             var unconditional = raw.Values.SelectMany(calls => calls).SelectMany(used => used.Uses).Where(use => use.DropTargets.IsEmpty);

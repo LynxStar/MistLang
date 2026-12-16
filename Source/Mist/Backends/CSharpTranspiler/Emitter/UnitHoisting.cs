@@ -108,12 +108,13 @@ internal static partial class UnitHoisting
         var operands = Operands(expression);
         return expression is ResultPropagationExpression || (expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
             || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression).Any()
+            || BodyEmitter.SavesHeldCompoundTarget(expression)
             || SuspensionIndex(operands) >= 0 || operands.Exists(operand => NeedsSequencing(operand.Expression));
     }
 
     private static int SuspensionIndex(List<Operand> operands)
     {
-        if(!operands.Exists(operand => operand.Reading == Reading.Location || operand.WrapsLoan))
+        if(!operands.Exists(operand => operand.Reading == Reading.Location || operand.WrapsLoan || ReplaysPatternLocation(operand)))
         {
             return -1;
         }
@@ -121,7 +122,8 @@ internal static partial class UnitHoisting
         var lastAwait = operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression));
         for(var i = 0; i <= lastAwait; i++)
         {
-            if((i < lastAwait && operands[i].WrapsLoan) || NeedsPreparation(operands[i], i < lastAwait))
+            var acrossAwait = i < lastAwait;
+            if(NeedsPreparation(operands[i], acrossAwait) || (acrossAwait && (operands[i].WrapsLoan || ReplaysPatternLocation(operands[i]))))
             {
                 return lastAwait;
             }
@@ -133,7 +135,14 @@ internal static partial class UnitHoisting
     private static bool NeedsPreparation(Operand operand, bool acrossAwait)
     {
         return operand.Reading == Reading.Location && Substitution(operand.Expression) is null
+            && !(acrossAwait && ReplaysPatternLocation(operand))
             && BodyEmitter.NeedsLocationPreparation(operand.Expression, acrossAwait);
+    }
+
+    private static bool ReplaysPatternLocation(Operand operand)
+    {
+        return (IsLocationReading(operand.Reading) || operand.Reading is Reading.Receiver or Reading.Reference)
+            && BodyEmitter.ReplaysHeldPatternLocation(operand.Expression);
     }
 
     private static IEnumerable<InvocationExpression> UnitCalls(Expression expression)
@@ -210,6 +219,12 @@ internal static partial class UnitHoisting
             if(IsLocationReading(reading) && BodyEmitter.SameValueConversion(expression) is { } converted)
             {
                 return Visit(converted, isValue, reading);
+            }
+
+            if(BodyEmitter.SavesHeldCompoundTarget(expression))
+            {
+                Steps.Add(new Step(expression, StepKind.HeldCompoundUpdate, isValue));
+                return true;
             }
 
             var operands = Operands(expression, reading);
@@ -293,7 +308,8 @@ internal static partial class UnitHoisting
             {
                 var operand = operands[i];
                 var following = operands.Skip(i + 1);
-                var acrossAwait = operand.Reading == Reading.Location && following.Any(next => BodyEmitter.ContainsAwait(next.Expression));
+                var acrossAwait = (operand.Reading == Reading.Location || ReplaysPatternLocation(operand))
+                    && following.Any(next => BodyEmitter.ContainsAwait(next.Expression));
                 var captureLocal = preservesValues || i < suspension || acrossAwait || following.Any(next => ContainsPropagation(next.Expression));
                 if(slotCall is null || (acrossAwait && operand.ResumableLocation is null))
                 {
@@ -460,7 +476,8 @@ internal static partial class UnitHoisting
             };
             var stable = expression is ResultPropagationExpression || (IsStable(expression) && !captureLocalRead);
 
-            if(operand.Conditional || Substitution(expression) is not null || spilled.Contains(expression))
+            if(operand.Conditional || Substitution(expression) is not null || spilled.Contains(expression)
+                || (acrossAwait && ReplaysPatternLocation(operand)))
             {
                 return [];
             }
@@ -515,6 +532,7 @@ internal static partial class UnitHoisting
         SpillLocation,
         PrepareLocation,
         Defer,
+        HeldCompoundUpdate,
     }
 
     private enum Reading
@@ -560,7 +578,8 @@ internal static partial class UnitHoisting
 
         public bool Consumes(Expression root)
         {
-            return Steps is [.., { Kind: StepKind.Lower or StepKind.Propagate or StepKind.Hoist, Valued: false } last] && ReferenceEquals(last.Expression, root);
+            return Steps is [.., { Kind: StepKind.Lower or StepKind.Propagate or StepKind.Hoist or StepKind.HeldCompoundUpdate, Valued: false } last]
+                && ReferenceEquals(last.Expression, root);
         }
 
         public void Bind(Expression expression, string text, bool isLocation = false, bool entered = false, bool isLoan = false,

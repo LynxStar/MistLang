@@ -155,6 +155,7 @@ internal static class StructInitEmitter
             return;
         }
 
+        using var lifetimes = LifetimeLowering.EnterSwitchFields(constructor.ChainArgumentsList);
         using(BodyEmitter.EmitHoisted(
             UnitHoisting.Plan(constructor.ChainArgumentsList, constructor.ChainedConstructor?.ParametersList), writer, diagnostics))
         {

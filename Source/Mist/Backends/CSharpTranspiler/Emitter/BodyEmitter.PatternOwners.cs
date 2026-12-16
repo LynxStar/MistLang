@@ -277,7 +277,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var bindings = LocationBindings(test.Pattern, test.Scrutinee, test, held: false).ToArray();
+        var bindings = LocationBindings(test.Pattern, test.Scrutinee, test, held: false,
+            heldField: ReplaysHeldPatternLocation(test.Scrutinee)).ToArray();
         var located = BorrowsPatternReceiver(test.Pattern);
         var storage = bindings.Length == 0 && !located ? null : LocatePatternSource(test.Scrutinee, diagnostics, bindings);
         BindPatternLocations(test.Pattern, test.Scrutinee, test, storage);
@@ -372,14 +373,25 @@ internal static partial class BodyEmitter
 
     internal static bool SwitchOwns(SwitchExpression choice)
     {
-        return LifetimeLowering.Active.HoldsScrutinee(choice) || choice.Arms.Any(arm => LifetimeLowering.Active.Bound(arm).Count > 0);
+        var plan = LifetimeLowering.Active;
+        return plan.HoldsScrutinee(choice) || plan.SwitchFieldOwner(choice) is not null || choice.Arms.Any(arm => plan.Bound(arm).Count > 0);
     }
 
     internal static void EmitSequentialArms(SwitchExpression choice, Action<SwitchArm> result, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var plan = LifetimeLowering.Active;
         var held = new List<(string? Flag, string Release)>();
-        if(plan.HoldsScrutinee(choice) || choice.Arms.SelectMany(plan.Bound).Any(handoff => handoff.Temporary && ReferenceEquals(handoff.Site.Scrutinee, choice.Scrutinee)))
+        var owner = plan.SwitchFieldOwner(choice);
+        var holder = owner is null ? null : TemporaryName();
+        if(owner is not null)
+        {
+            EmitSequenced(owner, $"{TypeNameEmitter.EmitInferable(owner.Type)} {holder} = ", writer, diagnostics, slot: owner.Type);
+            if(DropInsertion.Releases(owner.Type))
+            {
+                held.Add((null, Released(holder!, owner.Type)));
+            }
+        }
+        else if(plan.HoldsScrutinee(choice) || choice.Arms.SelectMany(plan.Bound).Any(handoff => handoff.Temporary && ReferenceEquals(handoff.Site.Scrutinee, choice.Scrutinee)))
         {
             HoldScrutinee(choice.Scrutinee, held, writer);
         }
@@ -387,6 +399,12 @@ internal static partial class BodyEmitter
         var done = TemporaryName();
         EmitWrapped(held, 0, () =>
         {
+            using var storageOwner = new UnitHoisting.Hoisting([], []);
+            if(owner is not null)
+            {
+                storageOwner.Bind(owner, holder!, isLocation: true);
+            }
+
             var storage = SwitchPatternStorage(choice, diagnostics);
             var scrutinee = EmitSwitchStorage(choice, storage, writer, diagnostics);
             var arms = PackTuplePatterns.Reached(choice.Arms).ToList();
@@ -449,6 +467,11 @@ internal static partial class BodyEmitter
                 EmitWrapped(held, 0, () =>
                     EmitWithPatternOwners(LifetimeLowering.Active.Bound(arm), () =>
                     {
+                        if(storage is { HeldField: true })
+                        {
+                            BindHeldPatternReborrows(arm, diagnostics);
+                        }
+
                         if(arm.Guard is { } guard)
                         {
                             GuardChain.EmitBreaks(GuardChain.Split(guard), writer, diagnostics, () =>

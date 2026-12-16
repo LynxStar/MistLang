@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -47,6 +48,28 @@ internal static partial class UsesTable
         var reads = Takes.By(tested.Stands, UseAction.Read, tested.At, view);
 
         return reads.IsEmpty ? first : [.. first, new Call { Uses = reads, Continues = !initial && tested.Stands.As == StandsAs.Temporary ? switched : null }];
+    }
+
+    internal static Expression? SwitchFieldOwner(SwitchExpression choice, BodyView view)
+    {
+        if(Operand(choice.Scrutinee, view) is not { As: StandsAs.Places, Places: [{ IsField: true, Root: Expression owner }] })
+        {
+            return null;
+        }
+
+        var source = Operands.Unwrapped(choice.Scrutinee);
+        while(source is MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver })
+        {
+            source = Operands.Unwrapped(receiver);
+        }
+
+        return ReferenceEquals(source, owner) && Operand(owner, view).As == StandsAs.Temporary ? owner : null;
+    }
+
+    private static bool ReadonlySwitchField(SwitchExpression choice, BodyView view)
+    {
+        return SwitchFieldOwner(choice, view) is { } owner
+            && LenderStorage.Of(choice.Scrutinee, (field, _, _) => !field.Modifiers.IsReadonly && field.DeclaringType?.Modifiers.IsReadonly != true, held: owner) is null;
     }
 
     private static Stands Chosen(SwitchArm arm, BodyView view)

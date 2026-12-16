@@ -34,7 +34,7 @@ internal static partial class BodyEmitter
         }
     }
 
-    internal sealed record PatternStorage(string Location, string? Selection = null, IMistType? Carrier = null, string? Loan = null);
+    internal sealed record PatternStorage(string Location, string? Selection = null, IMistType? Carrier = null, string? Loan = null, bool HeldField = false);
 
     private static PatternStorage? LocatePatternSource(Expression scrutinee, DiagnosticBag diagnostics, PatternLocationBinding[] bindings)
     {
@@ -46,7 +46,7 @@ internal static partial class BodyEmitter
 
         if(source is LocalReferenceExpression { IsNarrowed: true } narrowed)
         {
-            return new PatternStorage(LocalNames.Of(narrowed.Local), Carrier: narrowed.Local.Type);
+            return new PatternStorage(LocalNames.Of(narrowed.Local), Carrier: narrowed.Local.Type, HeldField: ReplaysHeldPatternLocation(source));
         }
 
         if(LenderStorage.Of(source, WritableField) is { } storage)
@@ -67,7 +67,7 @@ internal static partial class BodyEmitter
     {
         if(!storage.RequiresSelection)
         {
-            return new PatternStorage(RenderDirectLocation(source, diagnostics));
+            return new PatternStorage(RenderDirectLocation(source, diagnostics), HeldField: ReplaysHeldPatternLocation(source));
         }
 
         var selected = TemporaryName();
@@ -91,7 +91,7 @@ internal static partial class BodyEmitter
     {
         if(storage is not null)
         {
-            foreach(var binding in LocationBindings(pattern, source, test, held))
+            foreach(var binding in LocationBindings(pattern, source, test, held, storage.HeldField))
             {
                 var slot = binding.Project?.Invoke(storage.Location) ?? storage.Location;
                 var carrier = binding.Project is null ? storage.Carrier ?? source.Type : binding.Type;
@@ -111,17 +111,45 @@ internal static partial class BodyEmitter
                 }
 
                 var stored = StoredLocations.Of(slot, carrier, binding.Local.Type, storage.Carrier is not null)!;
-                if(stored != slot)
+                var narrowed = stored != slot;
+                if(narrowed)
                 {
                     LifetimeLowering.RequireRuntime();
                 }
 
-                LocalNames.BindPatternLocation(binding.Local, stored);
+                LocalNames.BindPatternLocation(binding.Local, stored, replayAfterAwait: storage.HeldField && (narrowed || ReplaysHeldPatternLocation(source)));
             }
         }
     }
 
-    private static IEnumerable<PatternLocationBinding> LocationBindings(Pattern pattern, Expression source, object test, bool held)
+    private static void BindHeldPatternReborrows(SwitchArm arm, DiagnosticBag diagnostics)
+    {
+        // Guard planning needs the reborrow's location before the matching test is emitted.
+        foreach(var (node, withinArm) in BodyWalker.DescendantsAndSelf(arm, true, (node, withinArm) => withinArm && !NestedCallable(node)))
+        {
+            if(!withinArm)
+            {
+                continue;
+            }
+
+            switch(node)
+            {
+                case IsPatternExpression test when ReplaysHeldPatternLocation(test.Scrutinee):
+                    BindPatternLocations(test.Pattern, test.Scrutinee, test, LocatePatternSource(test.Scrutinee, diagnostics, []));
+                    break;
+                case SwitchExpression choice when ReplaysHeldPatternLocation(choice.Scrutinee):
+                    var storage = LocatePatternSource(choice.Scrutinee, diagnostics, []);
+                    foreach(var nested in choice.Arms)
+                    {
+                        BindPatternLocations(nested.Pattern, choice.Scrutinee, nested, storage);
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    private static IEnumerable<PatternLocationBinding> LocationBindings(Pattern pattern, Expression source, object test, bool held, bool heldField = false)
     {
         var plan = LifetimeLowering.Active;
         var operand = LocationOperand(source);
@@ -135,16 +163,26 @@ internal static partial class BodyEmitter
         return bindings.Where(binding => !ReferenceEquals(plan.Taken(test)?.Site.Binding, binding.Local)
             && StructLeases.PatternUsesLocation(binding.Local, plan.Tiers, held)
             && (SameLocationType(binding.Type, binding.Local.Type)
-                || (StoredLocations.Of("", binding.Type, binding.Local.Type) is not null && !LocalNames.HeldOverAwait(binding.Local))));
+                || (StoredLocations.Of("", binding.Type, binding.Local.Type) is not null && (heldField || !LocalNames.HeldOverAwait(binding.Local)))));
     }
 
     private static PatternStorage? SwitchPatternStorage(SwitchExpression choice, DiagnosticBag diagnostics)
     {
         var held = LifetimeLowering.Active.HoldsScrutinee(choice);
-        var bindings = choice.Arms.SelectMany(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held)).ToArray();
+        var owner = LifetimeLowering.Active.SwitchFieldOwner(choice);
+        var heldField = owner is not null || ReplaysHeldPatternLocation(choice.Scrutinee);
+        var bindings = choice.Arms.SelectMany(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held, heldField)).ToArray();
         if(bindings.Length == 0 && !choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern)))
         {
             return null;
+        }
+
+        if(owner is not null)
+        {
+            var source = LocationOperand(choice.Scrutinee);
+            return LenderStorage.Of(source, WritableField, held: owner) is null
+                ? null
+                : new PatternStorage(RenderDirectLocation(source, diagnostics), HeldField: true);
         }
 
         return held && LifetimeLowering.LentAt(choice.Scrutinee) is { } holder
@@ -153,7 +191,7 @@ internal static partial class BodyEmitter
 
     private static string EmitSwitchStorage(SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(storage is not null && LifetimeLowering.LentAt(choice.Scrutinee) is null)
+        if(storage is not null && LifetimeLowering.Active.SwitchFieldOwner(choice) is null && LifetimeLowering.LentAt(choice.Scrutinee) is null)
         {
             if(storage.Selection is { } selection)
             {

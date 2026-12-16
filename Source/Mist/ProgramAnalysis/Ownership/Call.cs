@@ -14,6 +14,8 @@ internal sealed record Call
 
     public object? Continues { get; init; }
 
+    public Holder? BindingTierLimit { get; init; }
+
     public ImmutableArray<object> Releases { get; init; } = [];
 
     public ImmutableArray<Use> Uses { get; init; } = [];

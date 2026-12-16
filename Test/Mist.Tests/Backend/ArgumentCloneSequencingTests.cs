@@ -130,26 +130,89 @@ public sealed class ArgumentCloneSequencingTests
     }
 
     [Theory]
-    [InlineData(true, "await Mark();", "Standard.Void.Instance")]
-    [InlineData(false, "int __e1 = await Mark();", "__e1")]
-    public void ASequencedCloneKeepsARefReceiverOnTheResumedSideOfAnAwait(bool unitResult, string suspension, string argument)
+    [InlineData(false, """
+        Counter __e1 = view;
+        int __e2 = Bump();
+        __e1.Keep(source.Clone(), __e2);
+        """)]
+    [InlineData(true, """
+        int __e1 = Bump();
+        view.Keep(source.Clone(), __e1);
+        """)]
+    public void ASequencedCloneCopiesAReadonlyRefParameterOnlyForAMutableCall(bool readonlyMethod, string expected)
+    {
+        var counter = new StructType("Counter", "P", null, null, null);
+        var parameter = new Parameter("view", counter, new ParameterModifier(false, true, default, ByRefDirection.In));
+        var receiver = new LocalReferenceExpression(Node(), new LocalVariable(parameter.Name, counter) { IsRef = true, Parameter = parameter });
+        var keep = new Method("Keep", number, [new Parameter("copy", box), new Parameter("value", number)],
+            new MemberModifiers { IsReadonly = readonlyMethod })
+        {
+            DeclaringType = counter,
+        };
+        var member = new MemberAccessExpression(Node(), receiver, keep.Name, number);
+        var call = new InvocationExpression(Node(), member, [new CloneExpression(Node(), LocalBox()), Call("Bump", number)],
+            number, keep, [box, number]);
+
+        Assert.Equal(expected, EmitCall(call));
+    }
+
+    [Theory]
+    [InlineData(true, "await Mark();", "__e1", "Standard.Void.Instance")]
+    [InlineData(false, "int __e1 = await Mark();", "__e2", "__e1")]
+    public void ASequencedCloneKeepsARefReceiverOnTheResumedSideOfAnAwait(bool unitResult, string suspension, string alias, string argument)
     {
         var counter = new StructType("Counter", "P", null, null, null);
         IMistType result = unitResult ? new HandBuiltModel().Type("Void") : number;
-        var task = new ClassType("Task<>", "Standard", new Scope(null), null, null);
-        var parameter = new TypeParameter("T", 0, task.Scope, task);
-        task.TypeParametersList.Add(parameter);
-        var started = Call("Mark", new ConstructedType(task, [result]));
-        var drop = new Method("Drop", parameter, [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = task };
-        var access = new MemberAccessExpression(Node(), started, drop.Name, result);
-        var awaited = new InvocationExpression(Node(), access, [], result, drop, []);
         var keep = new Method("Keep", number, [new Parameter("copy", box), new Parameter("value", result)], default)
         {
             DeclaringType = counter,
         };
         var member = new MemberAccessExpression(Node(), RefReceiver(counter, readonlyRef: false), keep.Name, number);
-        var call = new InvocationExpression(Node(), member, [new CloneExpression(Node(), LocalBox()), awaited],
+        var call = new InvocationExpression(Node(), member, [new CloneExpression(Node(), LocalBox()), Await("Mark", result)],
             number, keep, [box, result]);
+
+        Assert.Equal($"""
+            {suspension}
+            ref Counter {alias} = ref Get();
+            {alias}.Keep(source.Clone(), {argument});
+            """, EmitCall(call));
+    }
+
+    [Fact]
+    public void ASequencedCloneSelectsTheRefReceiverAfterSuspensionAndBeforeLaterArguments()
+    {
+        var counter = new StructType("Counter", "P", null, null, null);
+        var unit = new HandBuiltModel().Type("Void");
+        var keep = new Method("Keep", number,
+            [new Parameter("copy", box), new Parameter("marker", unit), new Parameter("later", number)], default)
+        {
+            DeclaringType = counter,
+        };
+        var member = new MemberAccessExpression(Node(), RefReceiver(counter, readonlyRef: false), keep.Name, number);
+        var call = new InvocationExpression(Node(), member,
+            [new CloneExpression(Node(), LocalBox()), Await("Mark", unit), Call("Later", number)], number, keep, [box, unit, number]);
+
+        Assert.Equal("""
+            await Mark();
+            ref Counter __e1 = ref Get();
+            int __e2 = Later();
+            __e1.Keep(source.Clone(), Standard.Void.Instance, __e2);
+            """, EmitCall(call));
+    }
+
+    private InvocationExpression Await(string name, IMistType result)
+    {
+        var task = new ClassType("Task<>", "Standard", new Scope(null), null, null);
+        var parameter = new TypeParameter("T", 0, task.Scope, task);
+        task.TypeParametersList.Add(parameter);
+        var started = Call(name, new ConstructedType(task, [result]));
+        var drop = new Method("Drop", parameter, [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = task };
+        var access = new MemberAccessExpression(Node(), started, drop.Name, result);
+        return new InvocationExpression(Node(), access, [], result, drop, []);
+    }
+
+    private static string EmitCall(InvocationExpression call)
+    {
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
 
@@ -157,10 +220,7 @@ public sealed class ArgumentCloneSequencingTests
         BodyEmitter.EmitStatement(new ExpressionStatement(call), writer, diagnostics);
 
         Assert.Empty(diagnostics.Admitted);
-        Assert.Equal($"""
-            {suspension}
-            Get().Keep(source.Clone(), {argument});
-            """, writer.ToString().ReplaceLineEndings("\n").TrimEnd());
+        return writer.ToString().ReplaceLineEndings("\n").TrimEnd();
     }
 
     private InvocationExpression RefReceiver(StructType counter, bool readonlyRef)

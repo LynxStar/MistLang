@@ -289,8 +289,24 @@ internal static partial class UnitHoisting
             var bindThrough = slotCall is null ? -1 : firstArgument + slotCall.Prefix;
             var preservesValues = owner is TupleLiteralExpression
                 || (last > 0 && owner is InvocationExpression call && BodyEmitter.HasDependentCallSlot(call));
+            var copiesReceiver = cloneBoundary >= 0 && CopiesReadonlyRefReceiver(owner, operands[0].Expression);
+            var resumeAfter = cloneBoundary >= 0 && HasRefReturningReceiver(operands[0])
+                ? operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression))
+                : -1;
             for(var i = Math.Max(cloneBoundary, Math.Max(last - 1, bindThrough)); i >= 0; i--)
             {
+                if(i > 0 && i == resumeAfter)
+                {
+                    // The pending spill for this operand goes ahead of the receiver, including a valued await.
+                    var receiver = copiesReceiver ? operands[0] with { Reading = Reading.Value } : operands[0];
+                    Steps.InsertRange(starts[i + 1], Spills(receiver));
+                }
+
+                if(i == 0 && resumeAfter > 0)
+                {
+                    continue;
+                }
+
                 var operand = operands[i];
                 var sequencesClones = i <= cloneBoundary;
                 var following = operands.Skip(i + 1);
@@ -307,7 +323,7 @@ internal static partial class UnitHoisting
                 {
                     Steps.InsertRange(starts[i + 1], SpillCloneSource(clone.Source));
                 }
-                else if(sequencesClones && i == 0 && CopiesReadonlyRefReceiver(owner, operand.Expression))
+                else if(i == 0 && copiesReceiver)
                 {
                     Steps.InsertRange(starts[i + 1], Spills(new Operand(operand.Expression), captureLocal: true));
                 }

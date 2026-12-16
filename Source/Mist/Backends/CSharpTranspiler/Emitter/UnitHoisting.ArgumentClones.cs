@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -112,10 +113,19 @@ internal static partial class UnitHoisting
         return receiver switch
         {
             LocalReferenceExpression { Local: { IsRef: true, IsReadonly: true } } => true,
+            LocalReferenceExpression { Local.Parameter.Modifier.Direction: ByRefDirection.In } => true,
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var owner }
                 when Receiver(owner).Reading == Reading.Receiver => ReadsReadonlyRef(owner),
             _ => BodyEmitter.LocationResult(receiver)?.ReturnsReadonlyRef == true,
         };
+    }
+
+    private static bool HasRefReturningReceiver(Operand operand)
+    {
+        return operand.Reading == Reading.Receiver
+            && (BodyEmitter.ReturnsLocation(operand.Expression)
+                || (operand.Expression is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var owner }
+                    && HasRefReturningReceiver(Receiver(owner))));
     }
 
     private static bool HasOperandEffect(Expression expression)

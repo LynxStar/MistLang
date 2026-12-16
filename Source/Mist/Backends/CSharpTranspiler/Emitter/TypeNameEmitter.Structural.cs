@@ -93,7 +93,7 @@ internal static partial class TypeNameEmitter
             return EmitOptional(inner);
         }
 
-        return TypeNames.Of("", UnionCarrierNames.CarrierName(union));
+        return UnionCarriers.Reference(union);
     }
 
     private static IMistType Unaliased(IMistType type)

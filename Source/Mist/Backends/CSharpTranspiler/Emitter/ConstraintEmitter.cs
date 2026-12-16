@@ -136,7 +136,7 @@ internal static class ConstraintEmitter
         var parts = new List<string>(kinds);
         parts.AddRange(types.Distinct(StringComparer.Ordinal));
 
-        if(parameterless && !stampable)
+        if(parameterless && !stampable && !kinds.Contains("struct"))
         {
             parts.Add("new()");
         }

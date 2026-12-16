@@ -20,6 +20,8 @@ internal sealed class Constructor(
 
     public ConstructorChainKind ChainKind { get; init; }
 
+    internal bool SetsRequiredMembers { get; init; }
+
     /// <summary>
     /// Kept so the chain's arguments bind in Phase 3 with the body: they reference the constructor's
     /// parameters. Null when <see cref="ChainKind"/> is <see cref="ConstructorChainKind.None"/>.

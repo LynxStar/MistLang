@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -128,10 +129,15 @@ internal static class ConstructorEmitter
                 }
             }
 
+            var chain = constructor.ChainedConstructor;
+            var inline = UnitHoisting.PlanInlineArguments(constructor.ChainArgumentsList, chain?.ParametersList, chain);
+            var hostedArguments = inline is null ? constructor.ChainArgumentsList
+                : constructor.ChainArgumentsList.Where(argument => !inline.DelayedClones.Contains(argument))
+                    .Concat(inline.Spills.Select(step => step.Expression));
             using var substitutions = new UnitHoisting.Hoisting([], []);
-            foreach(var argument in constructor.ChainArgumentsList)
+            foreach(var argument in hostedArguments.Distinct<Expression>(ReferenceEqualityComparer.Instance))
             {
-                if(!StatementHost.NeedsStatements(argument))
+                if(!StatementHost.NeedsStatements(argument, inlineClones: true))
                 {
                     continue;
                 }
@@ -146,8 +152,8 @@ internal static class ConstructorEmitter
                 substitutions.Bind(argument, call.ToString());
             }
 
-            BodyEmitter.EmitArguments(constructor.ChainArgumentsList, constructor.ChainedConstructor?.ParametersList,
-                constructor.ChainParameterTypes, writer, diagnostics, constructor.ChainedConstructor);
+            BodyEmitter.WithInlineArgumentClones(() => BodyEmitter.EmitArguments(constructor.ChainArgumentsList,
+                chain?.ParametersList, constructor.ChainParameterTypes, writer, diagnostics, chain, inline));
             writer.Append(")");
         }
 

@@ -11,6 +11,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    [ThreadStatic]
+    private static bool inlineArgumentClones;
+
     private static void EmitImmediateConditionalTask(Expression call, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var name = TemporaryName();
@@ -120,9 +123,9 @@ internal static partial class BodyEmitter
         writer.AppendLine();
     }
 
-    internal static bool NeedsStatements(Expression value, bool discarded)
+    internal static bool NeedsStatements(Expression value, bool discarded, bool inlineClones = false)
     {
-        return !UnitHoisting.Plan(value, discarded).IsEmpty
+        return !UnitHoisting.Plan(value, discarded, inlineClones: inlineClones).IsEmpty
             || (discarded && (EvaluatesCaptures(value)
                 || (value is InvocationExpression call && (NeedsConditionalBranch(call) || BindsCallOperands(call)))));
     }
@@ -201,7 +204,9 @@ internal static partial class BodyEmitter
                 }
 
                 var location = TemporaryName();
-                writer.Write($"scoped {RefKeywords.For(true, step.ReadOnly)}{TypeNameEmitter.EmitInferable(step.Expression.Type)} {location} = ref ");
+                // C# infers the alias's escape scope from its initializer when the call can return the reference.
+                var scope = step.ScopedLocation ? "scoped " : "";
+                writer.Write($"{scope}{RefKeywords.For(true, step.ReadOnly)}{TypeNameEmitter.EmitInferable(step.Expression.Type)} {location} = ref ");
                 EmitLocation(step.Expression, writer, diagnostics, step.ReadOnly);
                 writer.Append(";");
                 writer.AppendLine();
@@ -259,16 +264,102 @@ internal static partial class BodyEmitter
             else
             {
                 var type = step.InferType ? "var" : TypeNameEmitter.EmitInferable(step.Expression.Type);
-                var text = CloneDemand.PrivateCopy(step.Expression) is { } copy
-                    ? RenderPrivateCopy(step.Expression, copy, diagnostics)
-                    : Render(step.Expression, diagnostics);
-                writer.WriteLine($"{type} {temporary} = {text};");
+                writer.WriteLine($"{type} {temporary} = {RenderSpill(step.Expression, diagnostics)};");
             }
 
             hoisting.Bind(step.Expression, temporary, isLocation: true, entered: step.Argument is not null);
         }
 
         return hoisting;
+    }
+
+    internal static UnitHoisting.Hoisting? BindInlineArguments(UnitHoisting.InlineArguments? sequence, DiagnosticBag diagnostics)
+    {
+        if(sequence is null || sequence.Spills.Count == 0)
+        {
+            return null;
+        }
+
+        var arguments = new UnitHoisting.Hoisting([], []);
+        try
+        {
+            var writer = new CSharpWriter();
+            writer.Append("((");
+            for(var i = 0; i < sequence.Spills.Count; i++)
+            {
+                if(i != 0)
+                {
+                    writer.Append(" && ");
+                }
+
+                EmitInlineSpill(sequence.Spills[i], arguments, writer, diagnostics);
+            }
+
+            // Pattern variables declared in the first clone argument remain in scope for the later arguments.
+            writer.Append(") ? ");
+            EmitExpression(sequence.Anchor, writer, diagnostics);
+            writer.Append(" : default!)");
+            arguments.Bind(sequence.Anchor, writer.ToString());
+            return arguments;
+        }
+        catch
+        {
+            arguments.Dispose();
+            throw;
+        }
+    }
+
+    private static void EmitInlineSpill(UnitHoisting.Step step, UnitHoisting.Hoisting bindings, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var expression = step.Expression;
+        var local = TemporaryName();
+        if(step.Kind == UnitHoisting.StepKind.SpillLocation)
+        {
+            var carrier = IndexerLocations.Carrier(TypeNameEmitter.EmitInferable(expression.Type));
+            writer.Append($"new {carrier}(ref ");
+            if(step.ReadOnly)
+            {
+                writer.Append($"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in ");
+            }
+
+            EmitLocation(expression, writer, diagnostics, step.ReadOnly);
+            writer.Append(step.ReadOnly ? $")) is var {local}" : $") is var {local}");
+            var read = step.ReadOnly ? "ReadonlyReference" : "Reference";
+            bindings.Bind(expression, $"{carrier}.{read}({local})", isLocation: true);
+            return;
+        }
+
+        var type = TypeNameEmitter.EmitInferable(expression.Type);
+        var value = RenderSpill(expression, diagnostics);
+        var input = type == "var" ? $"({value})" : $"(({type})({value}))";
+        writer.Append($"{input} is var {local}");
+        bindings.Bind(expression, local, isLocation: true);
+    }
+
+    private static void EmitInitializerValue(ObjectInitializerAssignment entry, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        WithInlineArgumentClones(() => EmitEntering(entry.Value, InitializedSlot(entry), writer, diagnostics));
+    }
+
+    internal static void WithInlineArgumentClones(Action emit)
+    {
+        var previous = inlineArgumentClones;
+        inlineArgumentClones = true;
+        try
+        {
+            emit();
+        }
+        finally
+        {
+            inlineArgumentClones = previous;
+        }
+    }
+
+    private static string RenderSpill(Expression expression, DiagnosticBag diagnostics)
+    {
+        return CloneDemand.PrivateCopy(expression) is { } copy
+            ? RenderPrivateCopy(expression, copy, diagnostics)
+            : Render(expression, diagnostics);
     }
 
     private static string PrepareLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics)

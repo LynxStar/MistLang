@@ -17,9 +17,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class StatementHost
 {
-    public static bool NeedsStatements(Expression value)
+    public static bool NeedsStatements(Expression value, bool inlineClones = false)
     {
-        return LifetimeLowering.HoldsSwitchField(value) || BodyEmitter.NeedsStatements(value, discarded: false);
+        return LifetimeLowering.HoldsSwitchField(value) || BodyEmitter.NeedsStatements(value, discarded: false, inlineClones: inlineClones);
     }
 
     public static Hosted? Emit(

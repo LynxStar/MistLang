@@ -2724,7 +2724,7 @@ internal static partial class BodyEmitter
                 writer.Append($"{IdentifierSpelling.Of(member)} = ");
             }
 
-            EmitEntering(assignment.Value, InitializedSlot(assignment), writer, diagnostics);
+            EmitInitializerValue(assignment, writer, diagnostics);
         });
 
         writer.Append(" }");
@@ -2747,7 +2747,7 @@ internal static partial class BodyEmitter
     internal static string RenderInitialized(ObjectInitializerAssignment entry, DiagnosticBag diagnostics)
     {
         var scratch = new CSharpWriter();
-        EmitEntering(entry.Value, InitializedSlot(entry), scratch, diagnostics);
+        EmitInitializerValue(entry, scratch, diagnostics);
         return scratch.ToString();
     }
 

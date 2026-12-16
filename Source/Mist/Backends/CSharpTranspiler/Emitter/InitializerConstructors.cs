@@ -67,9 +67,10 @@ internal static class InitializerConstructors
             : null;
     }
 
-    public static void EmitDefaults(Constructor constructor, int supplied, CSharpWriter writer)
+    public static void EmitDefaults(Constructor constructor, NewExpression creation, CSharpWriter writer)
     {
-        for(var index = supplied; index < constructor.NativeParameterDefaults.Count; index++)
+        var parameterTypes = creation.ParameterTypes;
+        for(var index = creation.Arguments.Count; index < constructor.NativeParameterDefaults.Count; index++)
         {
             var parameter = constructor.ParametersList[index];
             if(!parameter.HasNativeDefault)
@@ -82,7 +83,8 @@ internal static class InitializerConstructors
                 writer.Append(", ");
             }
 
-            var type = TypeNameEmitter.Closed(parameter.Type);
+            var boundType = parameterTypes is not null && index < parameterTypes.Count ? parameterTypes[index] : parameter.Type;
+            var type = TypeNameEmitter.Closed(boundType);
             var value = constructor.NativeParameterDefaults[index] switch
             {
                 null => "default",

@@ -2656,7 +2656,7 @@ internal static partial class BodyEmitter
 
         if(splitConstructor is not null)
         {
-            InitializerConstructors.EmitDefaults(selected!, newExpression.Arguments.Count, writer);
+            InitializerConstructors.EmitDefaults(selected!, newExpression, writer);
         }
 
         if(tupleFactory)

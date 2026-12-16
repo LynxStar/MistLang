@@ -192,9 +192,10 @@ public sealed class LocalLifetimeEmissionTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SplitConstructionUsesNativeDefaultsOnlyWhenEveryRequiredMemberIsAssigned(bool complete)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void SplitConstructionUsesBoundNativeDefaultsWhenEveryRequiredMemberIsAssigned(bool complete, bool generic)
     {
         var node = HandBuiltModel.Node();
         var required = new AttributeData(
@@ -207,29 +208,39 @@ public sealed class LocalLifetimeEmissionTests
         property.AttributesList.Add(required);
         f.Box.PropertiesList.Add(property);
 
-        var argument = new Parameter("marker", f.Int32) { HasNativeDefault = true };
+        IMistType product = f.Box;
+        IMistType declaredParameterType = f.Int32;
+        if(generic)
+        {
+            var parameter = new TypeParameter("T", 0, f.Box.Scope, f.Box);
+            f.Box.TypeParametersList.Add(parameter);
+            declaredParameterType = parameter;
+            product = new ConstructedType(f.Box, [f.Int32]);
+        }
+
+        var argument = new Parameter("marker", declaredParameterType) { HasNativeDefault = true };
         var constructor = new Constructor("Box", f.Box, [argument], default)
         {
             DeclaringType = f.Box,
-            NativeParameterDefaults = [90],
+            NativeParameterDefaults = [generic ? null : 90],
         };
         var name = complete ? "First" : "Second";
-        var member = complete ? new PropertyResult(property, f.Box, []) : null;
-        var creation = new NewExpression(node, f.Box, [], constructor,
+        var member = complete ? new PropertyResult(property, product, []) : null;
+        var creation = new NewExpression(node, product, [], constructor,
         [
             new ObjectInitializerAssignment(node, "Before", Drop(f.Local("pending", f.Task)), f.Int32),
             new ObjectInitializerAssignment(node, name, BumpTemporary(), f.Int32, member: member),
-        ], []);
+        ], [f.Int32]);
         using var plan = LifetimeLowering.Enter(LifetimePlan.Empty);
         using var constructors = InitializerConstructors.Enter(new DiagnosticBag());
 
-        var emitted = Emitted(HandBuiltModel.Block(Declare(f.Local("result", f.Box), creation)));
+        var emitted = Emitted(HandBuiltModel.Block(Declare(f.Local("result", product), creation)));
 
         Assert.Equal(complete, InitializerConstructors.Used);
         if(complete)
         {
             var allocation = emitted.IndexOf("MistInitializerConstructors.", StringComparison.Ordinal);
-            var argumentValue = emitted.IndexOf("(int)(90)", StringComparison.Ordinal);
+            var argumentValue = emitted.IndexOf(generic ? "(int)(default)" : "(int)(90)", StringComparison.Ordinal);
             var acquired = emitted.IndexOf("Lease __e", StringComparison.Ordinal);
             Assert.True(allocation >= 0 && allocation < argumentValue && argumentValue < acquired, emitted);
         }

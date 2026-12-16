@@ -140,7 +140,7 @@ public sealed class ExtensionContractInferenceTests
         var input = new LocalVariable("external", fixture.Cell) { Parameter = new Parameter("external", fixture.Cell) };
         var call = ExtensionContractFragments.Call(view, new LocalReferenceExpression(HandBuiltModel.Node(), input));
         var root = ExtensionContractFragments.Returning(call);
-        var origins = new Origins(root, null, ScopeKind.Pure);
+        var origins = new Origins(root, null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, fixture.Cell));
 
         Assert.Equal(Origin.External, origins.Of(call));
         Assert.Equal(Origin.Own, origins.Of(ExtensionContractFragments.Call(view,

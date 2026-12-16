@@ -1,4 +1,6 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -42,6 +44,14 @@ public sealed class ClosingWitnessDecisionTests
         var found = Decide([TestOf(t)], [(tester, [slots.Closed(ring, slots.Literal(5))])]);
 
         Assert.Equal([t], found);
+    }
+
+    [Fact]
+    public void AUnionOfPlainTypesCarriesAWitness()
+    {
+        var union = new UnionType([slots.Int, slots.Refinements.Built.Type("String")]);
+
+        Assert.True(ClosingWitnesses.Carries(union, new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance)));
     }
 
     [Fact]
@@ -112,6 +122,20 @@ public sealed class ClosingWitnessDecisionTests
         Assert.Equal("__closing_T", SlotRoutes.Hidden(t));
         Assert.Equal("MistClosing<T>", SlotRoutes.Keyword(t));
         Assert.Empty(ClosingWitnesses.Stored(HandBuiltModel.Class("Plain<>")));
+    }
+
+    [Fact]
+    public void ACloneWitnessUsesTheArgumentBoundToItsNewtypeParameter()
+    {
+        var newtype = new Newtype("Repeated<>", "Probe", new Scope(null), null, new NewtypeDeclarationNode());
+        var parameter = new TypeParameter("T", 0, newtype.Scope, newtype);
+        newtype.TypeParametersList.Add(parameter);
+        var clone = HandBuiltModel.Class("Repeated<>");
+        clone.TypeParametersList.AddRange(newtype.TypeParametersList);
+        var tuple = new TupleType([slots.Int, slots.Refinements.Built.Type("String")]);
+        var closing = new ConstructedType(clone, [tuple]);
+
+        Assert.Same(tuple, BodyEmitter.WitnessArgument(closing, parameter));
     }
 
     [Fact]

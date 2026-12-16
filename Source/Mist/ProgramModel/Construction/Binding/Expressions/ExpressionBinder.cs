@@ -214,7 +214,9 @@ internal static class ExpressionBinder
             return new ErrorExpression(node);
         }
 
-        return RefinementClosings.Refuse(target, null, node, context.Diagnostics) ? new ErrorExpression(node) : new DefaultExpression(node, target);
+        return RefinementClosings.Refuse(target, null, node, context.Diagnostics)
+            ? new ErrorExpression(node)
+            : new DefaultExpression(node, target) { IsTargetTyped = true };
     }
 
     private static Expression BindFieldKeyword(FieldKeywordExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
@@ -290,8 +292,8 @@ internal static class ExpressionBinder
         var values = new SlotValueBinder(ctx, context);
         if(typeArgList is not null)
         {
-            var arity = 1 + typeArgList.TypeArguments.Length;
-            var definition = context.Resolver.ResolveGenericDefinition(typeName, arity, ctx.Scope, node);
+            var definition = context.Resolver.WithValues(values,
+                () => context.Resolver.ResolveGenericDefinition(typeName, typeArgList, ctx.Scope, node));
             if(definition is ErrorType)
             {
                 return new ErrorExpression(node);
@@ -316,7 +318,7 @@ internal static class ExpressionBinder
             // Through the shared entry point, so a bare name reaches a variadic family the way a
             // written argument list does: `new Box()` is the arity-zero construction, not a
             // reference to an unconstructed definition.
-            var definition = context.Resolver.ResolveGenericDefinition(typeName, arity: 0, ctx.Scope, node);
+            var definition = context.Resolver.ResolveGenericDefinition(typeName, typeArguments: null, ctx.Scope, node);
 
             if(definition is TypeAlias alias)
             {
@@ -605,7 +607,7 @@ internal static class ExpressionBinder
     {
         var resolved = elementTypeRef switch
         {
-            PrimitiveElementTypeRefElementTypeRefNode primitiveRef => ResolvePrimitiveElementType(primitiveRef, context),
+            PrimitiveElementTypeRefElementTypeRefNode primitiveRef => context.Resolver.ResolveReservedAlias(primitiveRef.PrimitiveType),
             UnknownElementTypeRefElementTypeRefNode => UnknownType.Instance,
             NamedElementTypeRefElementTypeRefNode namedRef => PackPosition.AsSingleType(
                 context.Resolver.ResolveNamed(namedRef.Name, namedRef.TypeArgs, ctx.Scope, namedRef), ctx.Scope, namedRef, context.Diagnostics),
@@ -618,35 +620,6 @@ internal static class ExpressionBinder
             or PrimitiveElementTypeRefElementTypeRefNode { Pure: not null }
             ? PureFunctionReference.Apply(resolved, elementTypeRef, context)
             : resolved;
-    }
-
-    private static IMistType ResolvePrimitiveElementType(PrimitiveElementTypeRefElementTypeRefNode node, BuilderContext context)
-    {
-        var wellKnown = node.PrimitiveType switch
-        {
-            IntTypePrimitiveTypeNode => WellKnownTypes.Int32,
-            UintTypePrimitiveTypeNode => WellKnownTypes.UInt32,
-            LongTypePrimitiveTypeNode => WellKnownTypes.Int64,
-            UlongTypePrimitiveTypeNode => WellKnownTypes.UInt64,
-            ShortTypePrimitiveTypeNode => WellKnownTypes.Int16,
-            UshortTypePrimitiveTypeNode => WellKnownTypes.UInt16,
-            ByteTypePrimitiveTypeNode => WellKnownTypes.Byte,
-            SbyteTypePrimitiveTypeNode => WellKnownTypes.SByte,
-            FloatTypePrimitiveTypeNode => WellKnownTypes.Single,
-            DoubleTypePrimitiveTypeNode => WellKnownTypes.Double,
-            DecimalTypePrimitiveTypeNode => WellKnownTypes.Decimal,
-            BoolTypePrimitiveTypeNode => WellKnownTypes.Boolean,
-            CharTypePrimitiveTypeNode => WellKnownTypes.Char,
-            StringTypePrimitiveTypeNode => WellKnownTypes.String,
-            _ => null,
-        };
-
-        if(wellKnown is null)
-        {
-            return ErrorType.Instance;
-        }
-
-        return context.Resolver.LookupWellKnown(wellKnown);
     }
 
     private static Expression BindInterpolatedString(InterpolatedStringExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)

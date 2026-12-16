@@ -39,6 +39,15 @@ internal static partial class BodyEmitter
             EmitSequenced(exitCode, $"{TypeNames.Of("System.Environment")}.ExitCode = ", writer, diagnostics, slot: returnStmt.TargetType);
             writer.WriteLine("return;");
         }
+        else if(returnStmt is { IsRef: true, Value: { } source, TargetType: { } target } && carrierScope?.ReturnsLoan == true)
+        {
+            using var evaluating = AtStatement(source, writer, diagnostics);
+            using var hoisted = EmitHoisted(source, writer, diagnostics);
+            writer.Write("return ");
+            EmitGenericReadonlyLoan(source, target, writer, diagnostics);
+            writer.Append(";");
+            writer.AppendLine();
+        }
         else if(returnStmt.Value is not null)
         {
             EmitSequenced(returnStmt.Value, returnStmt.IsRef ? "return ref " : "return ", writer, diagnostics,
@@ -57,7 +66,8 @@ internal static partial class BodyEmitter
         DiagnosticBag diagnostics,
         bool branchTaken = false,
         IMistType? slot = null,
-        bool lendsResult = false)
+        bool lendsResult = false,
+        string? selectedRelease = null)
     {
         if(lead is null && value is InvocationExpression conditional && NeedsConditionalBranch(conditional))
         {
@@ -77,7 +87,15 @@ internal static partial class BodyEmitter
         EmitStatementCall(value, () =>
         {
             writer.Write(lead ?? StatementLead(value));
-            if(!lendsResult || !CapturedReceivers.CarriesReceiverStorage(value.Type, throughReturn: true)
+            if(lead is null && ReturnedLoanCall(value) is { } call)
+            {
+                EmitDirectCore(call, writer, diagnostics);
+            }
+            else if(lendsResult && (ReturnedLoanCall(value) is not null || ForwardedBorrow(value) is not null))
+            {
+                EmitLocation(value, writer, diagnostics, readOnly: true);
+            }
+            else if(!lendsResult || !CapturedReceivers.CarriesReceiverStorage(value.Type, throughReturn: true)
                 || !EmitTrackedReceiverLocation(value, writer, diagnostics, readOnly: false))
             {
                 EmitEntering(value, slot, writer, diagnostics);
@@ -86,6 +104,11 @@ internal static partial class BodyEmitter
             writer.Append(";");
             writer.AppendLine();
         }, writer);
+
+        if(selectedRelease is not null)
+        {
+            ConditionalLowering.AssignSelectedRelease(value, selectedRelease, writer);
+        }
     }
 
     internal static void EmitSequencedLocation(Expression value, string lead, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)
@@ -158,6 +181,12 @@ internal static partial class BodyEmitter
                     continue;
                 }
 
+                if(step.ReadOnly && ReturnedLoanCall(step.Expression) is { } returned)
+                {
+                    hoisting.Bind(step.Expression, SpillReturnedLoan(returned, step.Expression, writer, diagnostics), isLoan: true);
+                    continue;
+                }
+
                 var location = TemporaryName();
                 writer.Write($"scoped {RefKeywords.For(true, step.ReadOnly)}{TypeNameEmitter.EmitInferable(step.Expression.Type)} {location} = ref ");
                 EmitLocation(step.Expression, writer, diagnostics, step.ReadOnly);
@@ -170,9 +199,9 @@ internal static partial class BodyEmitter
             if(step.Kind is UnitHoisting.StepKind.Lower or UnitHoisting.StepKind.LowerLocation)
             {
                 var location = step.Kind == UnitHoisting.StepKind.LowerLocation;
-                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics, location, step.ReadOnly) is { } result)
+                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics, location, step.ReadOnly, out var selectedRelease) is { } result)
                 {
-                    hoisting.Bind(step.Expression, result, isLocation: location);
+                    hoisting.Bind(step.Expression, result, isLocation: location, selectedRelease: selectedRelease);
                 }
 
                 continue;

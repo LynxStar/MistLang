@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -17,7 +17,7 @@ public class Consumers
 {
     public static string GetConfig()
     {
-        var cfg = (global::Snippet.Config)global::MistContext.Peek<global::Snippet.Config>();
+        var cfg = (Config)MistContext.Peek<Config>();
         return cfg.Value;
     }
 
@@ -36,17 +36,17 @@ public class Program
     public static void Main(string[] args)
     {
         {
-            var cfg = new global::Snippet.Config("production");
-            global::MistContext.Push<global::Snippet.Config>(cfg);
+            var cfg = new Config("production");
+            MistContext.Push<Config>(cfg);
             try
             {
-                global::System.Console.WriteLine(cfg.Value);
-                string result = global::Snippet.Consumers.GetConfig();
-                global::System.Console.WriteLine(result);
+                System.Console.WriteLine(cfg.Value);
+                string result = Consumers.GetConfig();
+                System.Console.WriteLine(result);
             }
             finally
             {
-                global::MistContext.Pop<global::Snippet.Config>();
+                MistContext.Pop<Config>();
             }
         }
     }

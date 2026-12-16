@@ -174,8 +174,8 @@ internal sealed partial class ScopeResolver
             VoidSingleTypeRefSingleTypeRefNode => LookupWellKnown(WellKnownTypes.Void),
             UnknownSingleTypeRefSingleTypeRefNode => UnknownType.Instance,
             PrimitiveSingleTypeRefSingleTypeRefNode { Pure: not null } primitiveRef => PureFunctionReference.Apply(
-                ResolveReservedAlias(primitiveRef), primitiveRef, context, MarkResolutionFailure),
-            PrimitiveSingleTypeRefSingleTypeRefNode primitiveRef => ResolveReservedAlias(primitiveRef),
+                ResolveReservedAlias(primitiveRef.PrimitiveType), primitiveRef, context, MarkResolutionFailure),
+            PrimitiveSingleTypeRefSingleTypeRefNode primitiveRef => ResolveReservedAlias(primitiveRef.PrimitiveType),
             NamedSingleTypeRefSingleTypeRefNode { Pure: not null } namedRef => PureFunctionReference.Apply(
                 ResolveNamed(namedRef.Name, namedRef.TypeArgs, scope, namedRef), namedRef, context, MarkResolutionFailure),
             NamedSingleTypeRefSingleTypeRefNode namedRef => ResolveNamed(namedRef.Name, namedRef.TypeArgs, scope, namedRef),
@@ -248,9 +248,9 @@ internal sealed partial class ScopeResolver
             [inner, LookupWellKnown(WellKnownTypes.Void)]);
     }
 
-    private IMistType ResolveReservedAlias(PrimitiveSingleTypeRefSingleTypeRefNode primitiveRef)
+    internal IMistType ResolveReservedAlias(PrimitiveTypeNode primitiveType)
     {
-        var wellKnown = primitiveRef.PrimitiveType switch
+        var wellKnown = primitiveType switch
         {
             IntTypePrimitiveTypeNode => WellKnownTypes.Int32,
             UintTypePrimitiveTypeNode => WellKnownTypes.UInt32,
@@ -299,7 +299,7 @@ internal sealed partial class ScopeResolver
             return slot;
         }
 
-        var baseType = ResolveGenericDefinition(stem, arity, scope, node);
+        var baseType = ResolveGenericDefinition(stem, typeArguments, scope, node);
 
         if(baseType is ErrorType)
         {
@@ -390,7 +390,7 @@ internal sealed partial class ScopeResolver
         Storm.Runtime.SyntaxNode node)
     {
         var stem = outer.IDENTIFIERs.Length > 0 ? QualifiedNameHelper.Build(outer) : outer.IDENTIFIER.Lexeme;
-        var definition = ResolveGenericDefinition(stem, GetTypeArgumentArity(outerArgs), scope, node);
+        var definition = ResolveGenericDefinition(stem, outerArgs, scope, node);
 
         if(definition is ErrorType)
         {
@@ -434,15 +434,22 @@ internal sealed partial class ScopeResolver
 
             var own = generic ? BindPack(member, ResolveTypeArguments(typeArgs!, scope, member), node) : [];
             var enclosing = substitution.EnclosingInstantiation(member.DeclaringType, interner);
+            var isQualifier = i < segments.Count - 1;
 
-            if(generic || enclosing is not null || member is TypeAlias)
+            if(member is TypeAlias nestedAlias)
             {
-                context.ProgramModel.ConstructorConstraintClosures.RecordType(member, own, node, enclosing, scope, isQualifier: i < segments.Count - 1);
+                current = ExpandAlias(nestedAlias, own, node, scope, isQualifier, enclosing);
+                continue;
+            }
+
+            if(generic || enclosing is not null)
+            {
+                context.ProgramModel.ConstructorConstraintClosures.RecordType(member, own, node, enclosing, scope, isQualifier);
             }
 
             current = generic
                 ? interner.GetOrCreateConstructedType(member, own, enclosing)
-                : substitution.Apply(member is TypeAlias { AliasedType: { } aliased } ? aliased : member, interner);
+                : substitution.Apply(member, interner);
         }
 
         return current;
@@ -497,8 +504,10 @@ internal sealed partial class ScopeResolver
     /// a type reference, an alias expansion and a `new` all reach a variadic family the same way.
     /// </summary>
     public IMistType ResolveGenericDefinition(
-        string stem, int arity, Scope scope, Storm.Runtime.SyntaxNode locationNode)
+        string stem, TypeArgumentListNode? typeArguments, Scope scope, Storm.Runtime.SyntaxNode locationNode)
     {
+        var arity = GetTypeArgumentArity(typeArguments);
+        var writtenStem = stem;
         stem = ClrCallableNames.StandardFamily(stem, arity) ?? stem;
         var lookupName = arity > 0 ? BuildArityName(stem, arity) : stem;
 
@@ -508,7 +517,7 @@ internal sealed partial class ScopeResolver
             return absorbing;
         }
 
-        return ResolveNamedType(lookupName, scope, locationNode);
+        return ResolveNamedType(lookupName, scope, locationNode, writtenStem, typeArguments);
     }
 
     /// <summary>
@@ -620,7 +629,8 @@ internal sealed partial class ScopeResolver
     }
 
     internal IMistType ExpandAlias(
-        TypeAlias alias, IReadOnlyList<IMistType>? typeArgs, Storm.Runtime.SyntaxNode? node, Scope? boundIn, bool isQualifier = false)
+        TypeAlias alias, IReadOnlyList<IMistType>? typeArgs, Storm.Runtime.SyntaxNode? node, Scope? boundIn,
+        bool isQualifier = false, ConstructedType? enclosing = null)
     {
         if(alias.AliasedType is null)
         {
@@ -641,17 +651,18 @@ internal sealed partial class ScopeResolver
             return alias;
         }
 
+        var substitution = TypeSubstitution.ForReceiver(enclosing).Extend(TypeSubstitution.ForParameters(alias.TypeParametersList, typeArgs ?? []));
+
         if(node is not null)
         {
-            context.ProgramModel.ConstructorConstraintClosures.RecordType(alias, typeArgs ?? [], node, boundIn: boundIn, isQualifier: isQualifier);
+            context.ProgramModel.ConstructorConstraintClosures.RecordType(alias, typeArgs ?? [], node, enclosing, boundIn, isQualifier);
 
-            if(typeArgs is not null)
+            if(substitution.Bindings.Count > 0)
             {
-                context.ProgramModel.CompositeApplications.RecordClosing(aliased, alias.TypeParametersList, typeArgs, node, boundIn);
+                context.ProgramModel.CompositeApplications.RecordClosing(aliased, substitution.Bindings, node, boundIn);
             }
         }
 
-        return typeArgs is null ? aliased : TypeSubstitution
-            .ForParameters(alias.TypeParametersList, typeArgs).Apply(aliased, context.ProgramModel.TypeInterner);
+        return substitution.Apply(aliased, context.ProgramModel.TypeInterner);
     }
 }

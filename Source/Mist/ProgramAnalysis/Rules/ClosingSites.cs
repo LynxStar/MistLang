@@ -30,9 +30,11 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal sealed class ClosingSites
 {
+    public readonly record struct Target(IMistType Type, SlotMeeting? Meeting, bool IsPropertyGetter = false);
+
     public static readonly ClosingSites None = new();
 
-    private readonly Dictionary<Expression, (IMistType Type, SlotMeeting? Meeting)> targets = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Expression, Target> targets = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<ReplaceExpression, List<(Expression Value, IMistType Type, SlotMeeting Meeting)>> replacements = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SlotCapture, IReadOnlyDictionary<TypeParameter, IMistType>> closings = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<ObjectInitializerAssignment, NewExpression> creators = new(ReferenceEqualityComparer.Instance);
@@ -56,19 +58,19 @@ internal sealed class ClosingSites
                 case SwitchExpression switched:
                     foreach(var arm in switched.Arms)
                     {
-                        sites.targets[arm.Result] = (switched.Type, null);
+                        sites.targets[arm.Result] = new Target(switched.Type, null);
                     }
 
                     break;
 
                 case CoalesceExpression coalesce:
-                    sites.targets[coalesce.Right] = (coalesce.Type, null);
+                    sites.targets[coalesce.Right] = new Target(coalesce.Type, null);
                     break;
 
                 case ArrayLiteralExpression literal:
                     foreach(var element in literal.Elements)
                     {
-                        sites.targets[element] = (literal.ElementType, null);
+                        sites.targets[element] = new Target(literal.ElementType, null);
                     }
 
                     break;
@@ -78,14 +80,14 @@ internal sealed class ClosingSites
                     {
                         if(!ReferenceEquals(element.Type, expected))
                         {
-                            sites.targets[element] = (expected, null);
+                            sites.targets[element] = new Target(expected, null);
                         }
                     }
 
                     break;
 
                 case LambdaExpression { Result: { } result } lambda when ResultTarget(lambda) is { } target:
-                    sites.targets[result] = (target, null);
+                    sites.targets[result] = new Target(target, null);
                     break;
 
                 case NewExpression { Captures.Count: > 0 } creation:
@@ -97,7 +99,7 @@ internal sealed class ClosingSites
                     break;
 
                 case WithBlockStatement ambient when !ReferenceEquals(ambient.KeyType, ambient.Value.Type):
-                    sites.targets[ambient.Value] = (ambient.KeyType, SlotMeeting.Fit with { Declared = ambient.KeyType, TargetSite = ambient.DeclarationNode });
+                    sites.targets[ambient.Value] = new Target(ambient.KeyType, SlotMeeting.Fit with { Declared = ambient.KeyType, TargetSite = ambient.DeclarationNode });
                     break;
 
                 case InvocationExpression or FunctionReferenceExpression or MemberAccessExpression or IndexExpression:
@@ -176,7 +178,8 @@ internal sealed class ClosingSites
             if(root.Root is Expression expression && Declaration(root) is { Type: { } type, Site: var site })
             {
                 var meeting = SlotMeeting.Fit with { Declared = type, TargetSite = site };
-                sites.targets[expression] = (type, meeting);
+                var getter = root.Member is Property property && ReferenceEquals(expression, property.Getter?.ExpressionBody);
+                sites.targets[expression] = new Target(type, meeting, IsPropertyGetter: getter);
                 if(HasTuple(expression))
                 {
                     sites.MeetTuple(expression, type, meeting, context.Model.TypeInterner);
@@ -189,7 +192,7 @@ internal sealed class ClosingSites
         return sites;
     }
 
-    public (IMistType Type, SlotMeeting? Meeting)? TargetOf(Expression value)
+    public Target? TargetOf(Expression value)
     {
         return targets.TryGetValue(value, out var target) ? target : null;
     }
@@ -318,7 +321,7 @@ internal sealed class ClosingSites
                 {
                     if(deferred is null)
                     {
-                        targets[element] = (expected[i], met);
+                        targets[element] = new Target(expected[i], met);
                     }
                     else
                     {

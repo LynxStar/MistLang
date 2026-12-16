@@ -62,7 +62,8 @@ public sealed class TextFreezeTests
             yield return (entry.Field,
             [new OptionalValue(SlotKind.Path, null), new OptionalValue(SlotKind.Path, null),
              new OptionalValue(SlotKind.Path, null), new OptionalValue(SlotKind.Boolean, null),
-             new OptionalValue(SlotKind.Boolean, new BooleanValue(true)), new TextValue("arg0")]);
+             new OptionalValue(SlotKind.Boolean, new BooleanValue(true)),
+             new OptionalValue(SlotKind.Name, null), new OptionalValue(SlotKind.Name, null), new TextValue("arg0")]);
             yield break;
         }
 

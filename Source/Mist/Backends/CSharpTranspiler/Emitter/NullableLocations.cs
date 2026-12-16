@@ -20,10 +20,11 @@ internal static class NullableLocations
         SharedStorageUsed = false;
     }
 
-    public static string Value(string local)
+    public static string Value(string local, bool readOnly = false)
     {
         Used = true;
-        return $"({TypeNames.Of("MistNullable")}.Value(ref {local}))";
+        var access = readOnly ? $"ReadonlyValue(in {local})" : $"Value(ref {local})";
+        return $"({TypeNames.Of("MistNullable")}.{access})";
     }
 
     public static string StoredValue(string storage, bool canSuspend, bool hasLoans, bool usesNativeStorage, bool sharesNativeStorage)
@@ -64,9 +65,16 @@ internal static class NullableLocations
 
             using(writer.Block())
             {
+                writer.WriteLine($"return ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in ReadonlyValue(in optional));");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static ref readonly T ReadonlyValue<T>(in T? optional) where T : struct");
+            using(writer.Block())
+            {
                 // The location must fail on an empty optional just as a read through Nullable.Value does.
                 writer.WriteLine("_ = optional.Value;");
-                writer.WriteLine($"return ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {TypeNames.Of("System.Nullable")}.GetValueRefOrDefaultRef(ref optional));");
+                writer.WriteLine($"return ref {TypeNames.Of("System.Nullable")}.GetValueRefOrDefaultRef(in optional);");
             }
         }
     }

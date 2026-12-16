@@ -1,8 +1,8 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
-[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Point
 {
     public int X;
@@ -16,19 +16,19 @@ public struct Point
         this.Y = y;
     }
 
-    private Point(int p0, int p1, global::Mist.Emission.CSharp.__StructInit marker)
+    private Point(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)
     {
         this.X = p0;
         this.Y = p1;
     }
 
-    internal static Point __FromParts(int p0, int p1, global::Mist.Emission.CSharp.__StructInit marker)
+    internal static Point __FromParts(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Point(p0, p1, default(global::Mist.Emission.CSharp.__StructInit));
+        return new Point(p0, p1, default(Mist.Emission.CSharp.__StructInit));
     }
 }
 
-[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Point3D
 {
     public int X;
@@ -50,20 +50,20 @@ public struct Point3D
         this.Y = y;
     }
 
-    private Point3D(int p0, int p1, int p2, global::Mist.Emission.CSharp.__StructInit marker)
+    private Point3D(int p0, int p1, int p2, Mist.Emission.CSharp.__StructInit marker)
     {
         this.X = p0;
         this.Y = p1;
         this.Z = p2;
     }
 
-    internal static Point3D __FromParts(int p0, int p1, int p2, global::Mist.Emission.CSharp.__StructInit marker)
+    internal static Point3D __FromParts(int p0, int p1, int p2, Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Point3D(p0, p1, p2, default(global::Mist.Emission.CSharp.__StructInit));
+        return new Point3D(p0, p1, p2, default(Mist.Emission.CSharp.__StructInit));
     }
 
-    public static implicit operator global::Snippet.Point(Point3D value)
+    public static implicit operator Snippet.Point(Point3D value)
     {
-        return global::Snippet.Point.__FromParts(value.X, value.Y, default);
+        return Snippet.Point.__FromParts(value.X, value.Y, default);
     }
 }

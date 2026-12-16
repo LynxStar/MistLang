@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -15,35 +15,35 @@ public interface ISized<TN>
     int Size();
 }
 
-public class Both : global::Snippet.INamed<int>, global::Snippet.INamed<string>, global::Snippet.ISized<Const_1>, global::Snippet.ISized<Const_2>
+public class Both : INamed<int>, INamed<string>, ISized<Const_1>, ISized<Const_2>
 {
     public string __Name_Both0()
     {
         return "for int";
     }
 
-    string global::Snippet.INamed<int>.Name() => this.__Name_Both0();
+    string INamed<int>.Name() => this.__Name_Both0();
 
     public string __Name_Both1()
     {
         return "for string";
     }
 
-    string global::Snippet.INamed<string>.Name() => this.__Name_Both1();
+    string INamed<string>.Name() => this.__Name_Both1();
 
     public int __Size_Both2()
     {
         return 17;
     }
 
-    int global::Snippet.ISized<Const_1>.Size() => this.__Size_Both2();
+    int ISized<Const_1>.Size() => this.__Size_Both2();
 
     public int __Size_Both3()
     {
         return 5000;
     }
 
-    int global::Snippet.ISized<Const_2>.Size() => this.__Size_Both3();
+    int ISized<Const_2>.Size() => this.__Size_Both3();
 
     public Both()
     {
@@ -59,13 +59,13 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.Both both = new global::Snippet.Both();
-        global::Snippet.INamed<int> ints = both;
-        global::Snippet.INamed<string> strings = both;
-        global::Snippet.ISized<Const_1> one = both;
-        global::Snippet.ISized<Const_2> two = both;
-        global::System.Console.WriteLine($"{ints.Name()}, {strings.Name()}");
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"{one.Size()}, {two.Size()}"));
+        Both both = new Both();
+        INamed<int> ints = both;
+        INamed<string> strings = both;
+        ISized<Const_1> one = both;
+        ISized<Const_2> two = both;
+        System.Console.WriteLine($"{ints.Name()}, {strings.Name()}");
+        System.Console.WriteLine(System.FormattableString.Invariant($"{one.Size()}, {two.Size()}"));
     }
 
     public Program()

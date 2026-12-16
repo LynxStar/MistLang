@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -6,7 +6,7 @@ public class Consumer
 {
     public static string GetMessage()
     {
-        var msg = (string)global::MistContext.Peek<string>();
+        var msg = (string)MistContext.Peek<string>();
         return msg;
     }
 
@@ -24,7 +24,7 @@ public class Intermediary
 {
     public static string Forward()
     {
-        return global::Snippet.Consumer.GetMessage();
+        return Consumer.GetMessage();
     }
 
     public Intermediary()
@@ -43,15 +43,15 @@ public class Program
     {
         {
             var message = "propagated";
-            global::MistContext.Push<string>(message);
+            MistContext.Push<string>(message);
             try
             {
-                string result = global::Snippet.Intermediary.Forward();
-                global::System.Console.WriteLine(result);
+                string result = Intermediary.Forward();
+                System.Console.WriteLine(result);
             }
             finally
             {
-                global::MistContext.Pop<string>();
+                MistContext.Pop<string>();
             }
         }
     }

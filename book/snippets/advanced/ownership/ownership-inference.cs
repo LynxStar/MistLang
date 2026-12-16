@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -19,7 +19,7 @@ public class Counter
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"Counter({this.Value})");
+        return System.FormattableString.Invariant($"Counter({this.Value})");
     }
 }
 
@@ -38,24 +38,24 @@ public class OwnershipInferenceDemo
 {
     public static void Main()
     {
-        global::Snippet.Counter counter = new global::Snippet.Counter(0);
+        Counter counter = new Counter(0);
         counter.Increment();
         {
-            global::Snippet.Counter view = counter;
-            global::System.Console.WriteLine($"view={view.Describe()}");
+            Counter view = counter;
+            System.Console.WriteLine($"view={view.Describe()}");
         }
         {
-            global::Snippet.Counter editor = counter;
+            Counter editor = counter;
             editor.Increment();
         }
-        global::System.Console.WriteLine($"after editor={counter.Describe()}");
-        global::Snippet.Counter last = counter;
+        System.Console.WriteLine($"after editor={counter.Describe()}");
+        Counter last = counter;
         last.Increment();
-        global::System.Console.WriteLine($"last={last.Describe()}");
-        global::Snippet.Label first = new global::Snippet.Label("draft");
-        global::Snippet.Label second = first;
+        System.Console.WriteLine($"last={last.Describe()}");
+        Label first = new Label("draft");
+        Label second = first;
         second.Text = "final";
-        global::System.Console.WriteLine($"first={first.Text}, second={second.Text}");
+        System.Console.WriteLine($"first={first.Text}, second={second.Text}");
     }
 
     public OwnershipInferenceDemo()

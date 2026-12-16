@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -7,7 +7,7 @@ public class Program
     public static void Main(string[] args)
     {
         int? maybeInt = null;
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"maybeInt={(object?)maybeInt ?? "Void"}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"maybeInt={(object?)maybeInt ?? "Void"}"));
     }
 
     public Program()

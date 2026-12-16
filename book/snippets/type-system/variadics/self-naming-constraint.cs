@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -7,7 +7,7 @@ public interface IRank<T>
     int Rank();
 }
 
-public class Knight : global::Snippet.IRank<global::Snippet.Knight>
+public class Knight : IRank<Knight>
 {
     public int Rank()
     {
@@ -24,7 +24,7 @@ public class Knight : global::Snippet.IRank<global::Snippet.Knight>
     }
 }
 
-public class Rook : global::Snippet.IRank<global::Snippet.Rook>
+public class Rook : IRank<Rook>
 {
     public int Rank()
     {
@@ -45,8 +45,8 @@ public class Program
 {
     public static void Main(string[] cmdArgs)
     {
-        global::Snippet.Ladder_2<global::Snippet.Knight, global::Snippet.Rook> ladder = new global::Snippet.Ladder_2<global::Snippet.Knight, global::Snippet.Rook>();
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"width={ladder.Width()}"));
+        Ladder_2<Knight, Rook> ladder = new Ladder_2<Knight, Rook>();
+        System.Console.WriteLine(System.FormattableString.Invariant($"width={ladder.Width()}"));
     }
 
     public Program()

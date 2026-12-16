@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -8,8 +8,8 @@ public class Program
     {
         Union_Int32_String x = 42;
         Union_Int32_String y = "hello";
-        global::System.Console.WriteLine($"x holds an int");
-        global::System.Console.WriteLine($"y holds a string");
+        System.Console.WriteLine($"x holds an int");
+        System.Console.WriteLine($"y holds a string");
     }
 
     public Program()

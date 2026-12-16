@@ -57,11 +57,10 @@ public sealed class NuGetRestoreFailureTests
     }
 
     [Theory]
-    [InlineData("error NU1301: opaque", true, "NU1301")]
-    [InlineData("error NU9999: network timeout connection", false, "NU9999")]
-    [InlineData("network timeout connection", false, null)]
+    [InlineData("error NU9999: network timeout connection", "error NU9999: network timeout connection", "NU9999")]
+    [InlineData("network timeout connection", "network timeout connection", null)]
     [Trait("Tier", "2")]
-    public void ASourceFailureIsClassifiedByItsCodeAndOtherwiseKeepsTheRawExcerpt(string raw, bool network, string? code)
+    public void ASourceFailureIsClassifiedByItsCodeAndOtherwiseKeepsTheRawExcerpt(string raw, string message, string? code)
     {
         var diagnostics = new DiagnosticBag();
 
@@ -69,9 +68,82 @@ public sealed class NuGetRestoreFailureTests
 
         Assert.Equal(1, result.FailureCount);
         var finding = Assert.Single(diagnostics.Admitted);
-        Assert.Equal(network ? $"Connection or network failure while restoring packages: {raw}" : raw, finding.Message);
+        Assert.Equal(message, finding.Message);
         Assert.Equal(raw, Assert.IsType<TextValue>(finding.Arguments[^1]).Text);
         Assert.Equal(code is null ? null : new ProviderCode("nuget", code, DiagnosticSeverity.Error), finding.Native);
+    }
+
+    [Theory]
+    [InlineData("", "error NU1301: opaque", false, "error NU1301: opaque", "NU1301")]
+    [InlineData("error NU1301: opaque", "error NU1301: second feed", false, "error NU1301: opaque", "NU1301")]
+    [InlineData("", "Restore timed out after 120 seconds.", true, "Restore timed out after 120 seconds.", null)]
+    [InlineData("error NU1301: opaque", "Restore timed out after 120 seconds.", true, "Restore timed out after 120 seconds.", null)]
+    [InlineData("error NU1301: opaque", "", true, "Restore timed out.", null)]
+    [Trait("Tier", "2")]
+    public void AFeedErrorOrTimeoutNamesEachAffectedRequest(
+        string stdout, string stderr, bool timedOut, string raw, string? nativeCode)
+    {
+        var diagnostics = new DiagnosticBag();
+        var packages = new[] { new NuGetPackageReference("A", "1.0.0"), new NuGetPackageReference("B", "2.0.0") };
+
+        var result = NuGetRestoreFailure.Report([.. packages], stdout, stderr, diagnostics, timedOut);
+
+        Assert.Equal(2, result.FailureCount);
+        Assert.Empty(result.Resolved);
+        Assert.Empty(result.AssemblyPaths);
+        Assert.Equal(2, diagnostics.Admitted.Count);
+        var reason = nativeCode is null ? raw : $"Connection or network failure while restoring packages: {raw}";
+        for(var i = 0; i < packages.Length; i++)
+        {
+            var package = packages[i];
+            var finding = diagnostics.Admitted[i];
+            Assert.Equal("MIST0037", finding.Number.Value);
+            Assert.Equal(DiagnosticSeverity.Error, finding.Severity);
+            Assert.Equal(nativeCode is null ? null : new ProviderCode("nuget", nativeCode, DiagnosticSeverity.Error), finding.Native);
+            Assert.Equal(new OptionalValue(SlotKind.Name, new NameValue(package.Name)), finding.Arguments[^3]);
+            Assert.Equal(new OptionalValue(SlotKind.Name, new NameValue(package.Version)), finding.Arguments[^2]);
+            Assert.Equal(new TextValue(raw), finding.Arguments[^1]);
+            Assert.Equal($"Package '{package.Name}' version '{package.Version}': {reason}", finding.Message);
+        }
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void FeedErrorsAreCoalescedWithoutDroppingOtherNuGetErrors()
+    {
+        const string missing = "error NU1101: Unable to find package A.";
+        const string network = "error NU1301: opaque";
+        const string incompatible = "error NU1202: Package B is not compatible.";
+        var diagnostics = new DiagnosticBag();
+
+        var result = NuGetRestoreFailure.Report(
+            [new("A", "1.0.0"), new("B", "2.0.0")], missing,
+            $"{network}\n{incompatible}\nerror NU1301: second feed", diagnostics);
+
+        Assert.Equal(2, result.FailureCount);
+        Assert.Equal(
+            [("MIST0036", "NU1101", missing), ("MIST0036", "NU1101", missing),
+                ("MIST0037", "NU1301", network), ("MIST0037", "NU1301", network),
+                ("MIST0037", "NU1202", incompatible)],
+            diagnostics.Admitted.Select(finding => (
+                finding.Number.Value, finding.Native?.Code, Assert.IsType<TextValue>(finding.Arguments[^1]).Text)));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnUnclassifiedToolFailureIsReportedOnceForTheBatch()
+    {
+        const string error = "error MSB1009: Project file does not exist.";
+        var diagnostics = new DiagnosticBag();
+
+        var result = NuGetRestoreFailure.Report([new("A", "1.0.0"), new("B", "2.0.0")], "", error, diagnostics);
+
+        Assert.Equal(2, result.FailureCount);
+        var finding = Assert.Single(diagnostics.Admitted);
+        Assert.Equal("MIST0037", finding.Number.Value);
+        Assert.Equal(DiagnosticSeverity.Error, finding.Severity);
+        Assert.Null(finding.Native);
+        Assert.Equal(error, finding.Message);
     }
 
     [Fact]

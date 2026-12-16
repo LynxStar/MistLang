@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -14,15 +14,15 @@ public class Outer
 
     public int ExposeViaInner()
     {
-        global::Snippet.Outer.Inner inner = new global::Snippet.Outer.Inner(this);
+        Outer.Inner inner = new Outer.Inner(this);
         return inner.ReadSecret();
     }
 
     private class Inner
     {
-        private global::Snippet.Outer owner;
+        private Outer owner;
 
-        public Inner(global::Snippet.Outer owner)
+        public Inner(Outer owner)
         {
             this.owner = owner;
         }

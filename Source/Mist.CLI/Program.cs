@@ -16,6 +16,12 @@ internal partial class Program
 {
     private static int Main(string[] args)
     {
+        if(args is ["--refresh-sdk-cache"])
+        {
+            SdkDiscovery.RegenerateDiskCache();
+            return 0;
+        }
+
         return CliHost.Run(args, Dispatch, Console.Error,
             initialize: () => Console.OutputEncoding = System.Text.Encoding.UTF8);
     }

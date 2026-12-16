@@ -183,14 +183,16 @@ public sealed class ValueRouteNestedEmissionTests
         {
             Body = HandBuiltModel.Block(new ReturnStatement(creation, nestedType)),
         };
-        pair.MethodsList.Add(new Method("Make", nestedType, [], new MemberModifiers { IsAsync = true, Accessibility = Accessibility.Public })
+        var method = new Method("Make", nestedType, [], new MemberModifiers { IsAsync = true, Accessibility = Accessibility.Public })
         {
             DeclaringType = pair,
             Body = withLocalFunction
                 ? HandBuiltModel.Block(mutation, new LocalFunctionStatement(local, []), new ReturnStatement(Call(local, [], [], []), nestedType))
                 : HandBuiltModel.Block(mutation, new ReturnStatement(creation, nestedType)),
-        });
+        };
+        pair.MethodsList.Add(method);
 
+        using var signatures = AsyncReceiverSignatures.Enter(new Dictionary<(object, StructType), bool> { [(method, pair)] = true });
         var lines = TypeBody(pair);
 
         Assert.Contains(lines, line => line.Contains("StrongBox<Probe.Pair<T>> @this", StringComparison.Ordinal));

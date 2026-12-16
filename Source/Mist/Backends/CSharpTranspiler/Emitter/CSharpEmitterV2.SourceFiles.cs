@@ -107,13 +107,13 @@ internal sealed partial class CSharpEmitterV2
                 foreach(var instance in UnionSpecialization.InstancesOf(member))
                 {
                     using var specializing = TypeEmitter.Specializing(instance);
-                    TypeEmitter.Emit(type, closures, variadicUses, writer, diagnostics, ref anyEmitted);
+                    TypeEmitter.Emit(type, closures, variadicUses, writer, diagnostics, ref anyEmitted, nestedWidths);
                 }
 
                 continue;
             }
 
-            TypeEmitter.Emit(type, closures, variadicUses, writer, diagnostics, ref anyEmitted);
+            TypeEmitter.Emit(type, closures, variadicUses, writer, diagnostics, ref anyEmitted, nestedWidths);
         }
 
         foreach(var block in blocks)

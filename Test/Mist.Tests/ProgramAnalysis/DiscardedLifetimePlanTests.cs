@@ -110,6 +110,30 @@ public sealed class DiscardedLifetimePlanTests
         Assert.False(plan.EndsAtStatement(coalesce));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADiscardedCoalesceEndsTheFreshLeftOnlyOnSelection(bool chained)
+    {
+        var optional = f.Optional(f.Token);
+        var fresh = f.Call(new Method("Maybe", optional, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink });
+        var named = Ref(f.Local("maybe", optional, OwnershipKind.Owned));
+        var left = chained ? new CoalesceExpression(HandBuiltModel.Node(), named, fresh, optional) : (Expression)fresh;
+        var right = chained ? f.New(2) : (Expression)Ref(f.Local("fallback", f.Token, OwnershipKind.Owned));
+        var coalesce = new CoalesceExpression(HandBuiltModel.Node(), left, right, f.Token);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+
+        plan.DiscardAt(Run(coalesce));
+
+        Assert.Equal(chained ? SelectedRelease.Conditional : SelectedRelease.Always, plan.ReleaseOfSelection(left));
+        Assert.Equal(SelectedRelease.Always, plan.ReleaseOfSelection(fresh));
+        Assert.Equal(SelectedRelease.None, plan.ReleaseOfSelection(named));
+        Assert.Equal(chained, plan.EndsAtStatement(right));
+        Assert.False(plan.EndsAtStatement(fresh));
+        Assert.False(plan.EndsAtStatement(coalesce));
+        Assert.Contains(fresh, plan.Discarded);
+    }
+
     [Fact]
     public void ADiscardedSwitchOfTasksIsBoundAndAwaitedWhole()
     {
@@ -122,7 +146,7 @@ public sealed class DiscardedLifetimePlanTests
 
         Assert.Equal(DiscardedLifetime.Scope, EndedValues.Discard(choice));
         Assert.False(plan.EndsAtStatement(first));
-        Assert.Same(choice, Assert.Single(EndedValues.Ending(choice, scopeless: true)));
+        Assert.Same(choice, Assert.Single(EndedValues.Ending(choice, scopeless: true)).Value);
     }
 
     [Fact]

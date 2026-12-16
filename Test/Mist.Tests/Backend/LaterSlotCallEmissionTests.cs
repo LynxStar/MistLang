@@ -18,7 +18,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 [Trait("Tier", "2")]
-public sealed class LaterSlotCallEmissionTests
+public sealed partial class LaterSlotCallEmissionTests
 {
     private readonly HandBuiltSlots slots = new();
 

@@ -124,7 +124,7 @@ internal static class MonomorphReference
     /// refusal, which a construction answered elsewhere would then report twice. A value-routed
     /// slot is left out, as the specialization leaves it out of its parameter list.
     /// </summary>
-    public static string? Emit(ConstructedType constructed, Func<IMistType, string> emitType)
+    public static string? Emit(ConstructedType constructed, Func<IMistType, string> emitType, string? enclosing = null)
     {
         if(constructed.Definition is not MistType definition
             || definition is not IHasTypeParameters generic)
@@ -181,7 +181,7 @@ internal static class MonomorphReference
         }
 
         var name = MonomorphSet.SpecializedName(definition.Name, widths);
-        var qualified = TypeNames.Of(NamespaceOf(definition), name);
+        var qualified = enclosing is null ? TypeNames.Of(NamespaceOf(definition), name) : $"{enclosing}.{name}";
         return arguments.Count == 0 ? qualified : $"{qualified}<{string.Join(", ", arguments)}>";
     }
 

@@ -217,25 +217,29 @@ public sealed class WithBlockResolutionTests
             mapping => Assert.Same(input, Assert.IsType<MethodMapping>(mapping).Source));
     }
 
-    [Fact]
-    public void DifferentReturnsCanSelectOneOfTwoClrOverloadsWithTheSameClosedParameters()
+    [Theory]
+    [InlineData("String", ByRefDirection.None, ByRefDirection.None)]
+    [InlineData("Int32", ByRefDirection.Ref, ByRefDirection.None)]
+    [InlineData("Int32", ByRefDirection.Ref, ByRefDirection.In)]
+    public void DifferentReturnsCanSelectOneOfTwoClrOverloadsWithTheSameClosedParameters(
+        string otherReturnType, ByRefDirection returnPassing, ByRefDirection otherReturnPassing)
     {
         var integer = fragment.Built.Type("Int32");
-        var text = fragment.Built.Type("String");
+        var otherReturn = fragment.Built.Type(otherReturnType);
         var interner = fragment.Built.Interner;
         var root = NativeSlotFragments.Projected("Root<>");
         var element = DeclarationFragments.Parameter(root, root.Scope, "T");
-        var rootSlot = MethodWithPassing(root, "Compare", integer, element, ByRefDirection.Ref, isNewSlot: true);
-        var fixedSlot = MethodWithPassing(root, "Compare", text, integer, ByRefDirection.Ref, isNewSlot: true);
+        var rootSlot = MethodWithPassing(root, "Compare", integer, element, ByRefDirection.Ref, isNewSlot: true, returnPassing: returnPassing);
+        var fixedSlot = MethodWithPassing(root, "Compare", otherReturn, integer, ByRefDirection.Ref, isNewSlot: true, returnPassing: otherReturnPassing);
         var leaf = NativeSlotFragments.Projected("Leaf<>");
         var leafElement = DeclarationFragments.Parameter(leaf, leaf.Scope, "U");
         leaf.BaseType = interner.GetOrCreateConstructedType(root, [leafElement]);
-        var selected = MethodWithPassing(leaf, "Compare", integer, leafElement, ByRefDirection.Ref);
+        var selected = MethodWithPassing(leaf, "Compare", integer, leafElement, ByRefDirection.Ref, returnPassing: returnPassing);
         var conformer = HandBuiltModel.Class("Ints", interner.GetOrCreateConstructedType(leaf, [integer]));
         fragment.Register(conformer);
         var contract = new AbstractType("IOrder", "Probe", fragment.Types, null, null);
-        _ = MethodWithPassing(contract, "Check", integer, integer, ByRefDirection.Ref);
-        _ = MethodWithPassing(contract, "Other", text, integer, ByRefDirection.Ref);
+        _ = MethodWithPassing(contract, "Check", integer, integer, ByRefDirection.Ref, returnPassing: returnPassing);
+        _ = MethodWithPassing(contract, "Other", otherReturn, integer, ByRefDirection.Ref, returnPassing: otherReturnPassing);
         fragment.Register(contract);
         var declaration = Block(conformer.Name, contract.Name, "Compare", "Check");
         declaration.Mappings = [.. declaration.Mappings, new MemberMappingNode
@@ -348,12 +352,19 @@ public sealed class WithBlockResolutionTests
 
     private static Method MethodWithPassing(
         MemberType owner, string name, IMistType returns, IMistType type, ByRefDirection direction,
-        bool isNewSlot = false, int token = 0, (ConcreteType Owner, int Token)? nativeOverride = null)
+        bool isNewSlot = false, int token = 0, (ConcreteType Owner, int Token)? nativeOverride = null,
+        ByRefDirection returnPassing = ByRefDirection.None)
     {
         var projected = owner.Assembly.Kind == MistAssemblyKind.Ambient;
         var modifier = new ParameterModifier(direction == ByRefDirection.In, direction != ByRefDirection.None, OwnershipKind.Unrestricted, direction);
         var method = new Method(name, returns, [new Parameter("value", type, modifier)],
-            DeclarationFragments.Public with { IsClrProjected = projected, ClrResultIsNonNull = true })
+            DeclarationFragments.Public with
+            {
+                IsClrProjected = projected,
+                ClrResultIsNonNull = true,
+                IsRef = returnPassing != ByRefDirection.None,
+                ReturnsReadonlyRef = returnPassing == ByRefDirection.In,
+            })
         {
             DeclaringType = owner,
             Scope = owner.Scope,

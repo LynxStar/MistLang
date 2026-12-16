@@ -1,8 +1,10 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
@@ -24,7 +26,10 @@ internal static partial class PostfixBinder
     {
         if(DelegateShape.Of(receiver.Type) is not { } function)
         {
-            var untargeted = ArgumentBinder.Bind(arguments, ctx, context);
+            TypeResolution? failedTarget = receiver.Type is ErrorType && PriorFailure.Of(receiver)
+                ? new TypeResolution(receiver.Type, IsFailed: true)
+                : null;
+            var (untargeted, _) = ArgumentBinder.BindTargeted(arguments, targets: null, ctx, context, fallbackTarget: failedTarget);
 
             return RetainReceiverFailure(receiver, context.Diagnostics, () => Callability.Refuses(receiver, node, context)
                 ? new ErrorExpression(node, [receiver, .. untargeted])

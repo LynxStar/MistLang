@@ -70,7 +70,8 @@ internal static class ArgumentBinder
         bool defersContextual = false,
         PackSlot? absorbing = null,
         IReadOnlyList<bool>? targetFailures = null,
-        IReadOnlyList<TypeParameter>? inferredParameters = null)
+        IReadOnlyList<TypeParameter>? inferredParameters = null,
+        TypeResolution? fallbackTarget = null)
     {
         if(argumentList is null)
         {
@@ -91,7 +92,9 @@ internal static class ArgumentBinder
                 continue;
             }
 
-            var targetFailed = targetFailures is not null && i < targetFailures.Count && targetFailures[i];
+            var targetFailed = targetFailures is not null && i < targetFailures.Count
+                ? targetFailures[i]
+                : fallbackTarget?.IsFailed == true;
             if(defersContextual && !targetFailed && NeedsTarget(expressions[i]))
             {
                 bound.Add(new UnboundContextualExpression(expressions[i]));
@@ -99,7 +102,7 @@ internal static class ArgumentBinder
                 continue;
             }
 
-            var target = targets is not null && i < targets.Count ? targets[i] : null;
+            var target = targets is not null && i < targets.Count ? targets[i] : fallbackTarget?.Type;
             // A switch must contribute the type of its arms before inference can close the slot.
             var expressionTarget = target is not null
                 && inferredParameters is { Count: > 0 }

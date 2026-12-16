@@ -15,6 +15,36 @@ namespace Mist.Tests.Semantics;
 public sealed class ContextualFunctionFailureBindingTests
 {
     [Theory]
+    [InlineData("local", true)]
+    [InlineData("local", false)]
+    [InlineData("field", true)]
+    [InlineData("property", true)]
+    [InlineData("method", true)]
+    public void InvocationWithoutAResolvedSignatureUsesTheReportedReceiverFailure(string receiverKind, bool reported)
+    {
+        var fragments = new BindingFragments();
+        var receiver = receiverKind == "local"
+            ? fragments.Local("callable", ErrorType.Instance, failed: reported)
+            : ExpressionBinder.BindExpression(MemberValue(fragments, receiverKind, ErrorType.Instance, reported), fragments.Binding, fragments.Builder);
+        var typed = new LambdaFormExpressionNode
+        {
+            Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("missing")), statedType: "Int32"),
+        };
+        var arguments = BindingFragments.Arguments(IdentityLambda(), typed, IdentityLambda("last"));
+
+        var result = Assert.IsType<InvocationExpression>(PostfixBinder.BindInvocation(
+            BindingFragments.At<InvocationSuffixPostfixSuffixNode>(), receiver, arguments, typeArguments: null,
+            fragments.Binding, fragments.Builder));
+
+        _ = Assert.IsType<ErrorExpression>(result.Arguments[0]);
+        _ = Assert.IsType<ErrorExpression>(result.Arguments[2]);
+        MistDiagnostic[] expected = reported
+            ? [ProgramModelDiagnostics.UnresolvedIdentifier]
+            : [ProgramModelDiagnostics.LambdaParameterNeedsAType, ProgramModelDiagnostics.UnresolvedIdentifier, ProgramModelDiagnostics.LambdaParameterNeedsAType];
+        Assert.Equal(expected, fragments.Diagnostics.Admitted.Select(diagnostic => diagnostic.Descriptor));
+    }
+
+    [Theory]
     [InlineData("reported", 1)]
     [InlineData("unreported", 2)]
     [InlineData("valid", 1)]

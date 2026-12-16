@@ -80,16 +80,22 @@ internal static class TypeNameEmitter
     }
 
     internal static string? SpecializedCallName(
-        IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter>? parameters)
+        IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter>? parameters, out int specializedCount)
     {
+        specializedCount = 0;
         if(UnionSpecialization.MethodDeclaring(parameters) is not { } method)
         {
             return null;
         }
 
-        var closed = typeArguments.Select(Closed).ToList();
+        var closed = typeArguments.TakeLast(method.TypeParametersList.Count).Select(Closed).ToList();
+        if(closed.Count != method.TypeParametersList.Count || !UnionSpecialization.IsClosed(closed))
+        {
+            return null;
+        }
 
-        return UnionSpecialization.IsClosed(closed) ? UnionSpecialization.Name(method, closed) : null;
+        specializedCount = closed.Count;
+        return UnionSpecialization.Name(method, closed);
     }
 
     public static string Emit(IMistType type, DiagnosticBag diagnostics)

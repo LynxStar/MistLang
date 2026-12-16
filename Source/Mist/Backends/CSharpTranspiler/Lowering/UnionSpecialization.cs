@@ -70,7 +70,7 @@ internal sealed class UnionSpecialization
 
     private readonly Dictionary<Method, List<IReadOnlyList<IMistType>>> methods;
 
-    private readonly Dictionary<TypeParameter, Method> methodsByFirstParameter;
+    private readonly Dictionary<TypeParameter, Method> methodsByLastParameter;
 
     private readonly TypeInterner interner;
 
@@ -82,7 +82,7 @@ internal sealed class UnionSpecialization
         this.types = types;
         this.methods = methods;
         this.interner = interner;
-        methodsByFirstParameter = methods.Keys.ToDictionary(method => method.TypeParametersList[0]);
+        methodsByLastParameter = methods.Keys.ToDictionary(method => method.TypeParametersList[^1]);
     }
 
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics)
@@ -114,7 +114,8 @@ internal sealed class UnionSpecialization
 
     public static Method? MethodDeclaring(IReadOnlyList<TypeParameter>? parameters)
     {
-        return parameters is [var first, ..] ? active?.methodsByFirstParameter.GetValueOrDefault(first) : null;
+        // Extension carriers prepend the block parameters, which several methods can share.
+        return parameters is [.., var last] ? active?.methodsByLastParameter.GetValueOrDefault(last) : null;
     }
 
     public static IDisposable For(ConstructedType instance)
@@ -314,11 +315,15 @@ internal sealed class UnionSpecialization
             }
         }
 
-        foreach(var block in SourceTypes.ExtensionsOf(model).Where(block => block.TypeParametersList.Count == 0))
+        foreach(var block in SourceTypes.ExtensionsOf(model))
         {
-            foreach(var method in block.MethodsList.Where(method => method.TypeParametersList.Count > 0 && NeedsAssociatedStorageSpecialization(method)))
+            foreach(var method in block.MethodsList.Where(method => method.TypeParametersList.Count > 0))
             {
-                _ = requiredMethods.Add(method);
+                if(NeedsAssociatedStorageSpecialization(method))
+                {
+                    _ = requiredMethods.Add(method);
+                }
+
                 foreach(var parameter in method.TypeParametersList)
                 {
                     _ = methodOwners.TryAdd(parameter, method);
@@ -338,15 +343,17 @@ internal sealed class UnionSpecialization
 
         var overPackElements = new SortedDictionary<string, (IMistType Type, PackElementType Element)>(StringComparer.Ordinal);
 
-        void require(IMistType type)
+        void require(IMistType type, bool fromCall = false)
         {
             foreach(var parameter in TypeParameterReach.Carried(type))
             {
-                if(typeOwners.TryGetValue(Declared(parameter), out var owner))
+                var declared = Declared(parameter);
+                if(typeOwners.TryGetValue(declared, out var owner))
                 {
                     _ = requiredTypes.Add(owner);
                 }
-                else if(methodOwners.TryGetValue(Declared(parameter), out var method))
+                else if(methodOwners.TryGetValue(declared, out var method)
+                    && (fromCall || method.DeclaringBlock is null || requiredMethods.Contains(method)))
                 {
                     _ = requiredMethods.Add(method);
                 }
@@ -383,7 +390,10 @@ internal sealed class UnionSpecialization
             {
                 if(requiredMethods.Contains(method))
                 {
-                    arguments.ToList().ForEach(require);
+                    foreach(var argument in arguments)
+                    {
+                        require(argument, fromCall: true);
+                    }
                 }
             }
         }
@@ -563,7 +573,9 @@ internal sealed class UnionSpecialization
         requiredMethods.UnionWith(answers.Select(pair => pair.Filler));
 
         var calls = model.GenericCalls.All().Select(call => (
-            Method: call.Method.SourceDeclaration is { } source && requiredMethods.Contains(source) ? source : call.Method,
+            Method: call.Method.SourceDeclaration is { } source
+                && (source.DeclaringBlock?.DeclarationNode is not null || requiredMethods.Contains(source))
+                ? source : call.Method,
             Arguments: call.TypeArguments));
         var related = answers.SelectMany(pair => new[] { (Method: pair.Slot, Other: pair.Filler), (Method: pair.Filler, Other: pair.Slot) })
             .ToLookup(pair => pair.Method, pair => pair.Other);
@@ -613,6 +625,7 @@ internal sealed class UnionSpecialization
             ConstructedType constructed => constructed.TypeArguments.Any(HasOpenSlotOptional)
                 || (constructed.Enclosing is { } enclosing && HasOpenSlotOptional(enclosing)),
             ITupleType tuple => tuple.ElementTypes.Any(HasOpenSlotOptional),
+            FunctionType function => function.ParameterTypes.Any(HasOpenSlotOptional) || HasOpenSlotOptional(function.ReturnType),
             RefinedType refined => HasOpenSlotOptional(refined.BaseType),
             TypeAlias { AliasedType: { } aliased } => HasOpenSlotOptional(aliased),
             _ => false,

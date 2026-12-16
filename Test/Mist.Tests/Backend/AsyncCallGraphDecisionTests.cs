@@ -1,0 +1,199 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+/// <summary>
+/// The promotion graph's own decisions: which nodes a body evaluates as itself, which members its
+/// suspension reaches, and which of those reached it through a member the frontend cannot see.
+/// </summary>
+public sealed class AsyncCallGraphDecisionTests
+{
+    /// <summary>
+    /// A lambda, a lifted functor, an async block and a local function run later, in a context of
+    /// their own, so their contents are not the enclosing body's. A suppressing <c>async f(x)</c>
+    /// still evaluates its call, and its arguments, where it stands.
+    /// </summary>
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("lambda", false)]
+    [InlineData("lift", false)]
+    [InlineData("block", false)]
+    [InlineData("function", false)]
+    [InlineData("suppression", true)]
+    public void OnlyImmediatelyEvaluatedContentsAreTheBodysOwnNodes(string kind, bool evaluatedHere)
+    {
+        var built = new HandBuiltModel();
+        var type = built.Type("Int32");
+        var marker = HandBuiltModel.Literal(type, 7);
+        object wrapper = kind switch
+        {
+            "lambda" => new LambdaExpression(HandBuiltModel.Node(), [], marker, null, false, new FunctionType([], type)),
+            "lift" => new AsyncExpression(HandBuiltModel.Node(), marker, type, isLift: true),
+            "block" => new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(LifetimeFragments.Return(marker)), type, isValueTask: false),
+            "function" => new LocalFunctionStatement(
+                new Method("Local", type, [], new MemberModifiers()) { Body = HandBuiltModel.Block(LifetimeFragments.Return(marker)) }, []),
+            _ => new AsyncExpression(HandBuiltModel.Node(), marker, type, isLift: false),
+        };
+        var root = HandBuiltModel.Block(wrapper as Statement ?? LifetimeFragments.Run((Expression)wrapper));
+
+        var nodes = AsyncCallGraph.OwnNodes(root).ToList();
+
+        Assert.Contains(nodes, node => ReferenceEquals(node, wrapper));
+        Assert.Equal(evaluatedHere, nodes.Exists(node => ReferenceEquals(node, marker)));
+    }
+
+    /// <summary>
+    /// <c>holder.Size = 1</c> calls only the setter: the receiver is read, the target itself is not.
+    /// <c>holder.Size ??= 1</c> reads the target before it may write it.
+    /// </summary>
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASimpleAssignmentEvaluatesItsTargetsReceiverButNotItsTarget(bool coalescing)
+    {
+        var built = new HandBuiltModel();
+        var type = built.Type("Int32");
+        var receiver = LifetimeFragments.Ref(new LocalVariable("holder", HandBuiltModel.Class("Holder")));
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Size", type);
+        var value = HandBuiltModel.Literal(type, 1);
+        var assignment = new AssignmentExpression(HandBuiltModel.Node(), target, value, type, coalescing);
+
+        var children = AsyncCallGraph.EvaluatedChildren(assignment).ToList();
+
+        Assert.Collection(
+            children,
+            first => Assert.Same(coalescing ? target : receiver, first),
+            second => Assert.Same(value, second));
+    }
+
+    /// <summary>
+    /// A declared-async member already returns its task to every caller, which holds it as a value.
+    /// Suspension below it stops there: neither it nor a sync caller of it is promoted.
+    /// </summary>
+    [Fact]
+    [Trait("Tier", "1")]
+    public void ADeclaredAsyncCallerAbsorbsTheSuspensionOfItsCallee()
+    {
+        var built = new HandBuiltModel();
+        var result = built.Type("Int32");
+        var dropping = new Method("Settle", result, [], new MemberModifiers());
+        var declaredAsync = new Method("Fetch", result, [], new MemberModifiers { IsAsync = true });
+        var syncCaller = new Method("Use", result, [], new MemberModifiers());
+        built.Model.TaskDrops.RecordDrop(dropping);
+        built.Model.TaskDrops.RecordCall(declaredAsync, dropping);
+        built.Model.TaskDrops.RecordCall(syncCaller, declaredAsync);
+
+        using var scope = AsyncPromotion.Enter(built.Model);
+
+        Assert.True(AsyncPromotion.IsPromoted(dropping));
+        Assert.True(AsyncPromotion.EmitsAsync(declaredAsync));
+        Assert.False(AsyncPromotion.IsPromoted(declaredAsync));
+        Assert.False(AsyncPromotion.IsPromoted(syncCaller));
+    }
+
+    /// <summary>
+    /// A constructor whose own body drops a task suspends, though the frontend's drop record leaves
+    /// constructors out. Every member whose suspension passes through it is marked as reached
+    /// through a special member. A member promoted only by an ordinary drop the frontend recorded is
+    /// promoted but not marked.
+    /// </summary>
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AConstructorsOwnTaskDropMarksOnlyTheMembersReachingItThroughSpecial()
+    {
+        var f = new LifetimeFragments();
+        var widget = HandBuiltModel.Class("Widget");
+        var constructor = new Constructor(widget.Name, widget, [], default)
+        {
+            DeclaringType = widget,
+            Body = HandBuiltModel.Block(LifetimeFragments.Run(LifetimeFragments.Drop(new LocalVariable("pending", f.Task)))),
+        };
+        widget.ConstructorsList.Add(constructor);
+        var factory = HandBuiltModel.Class("Factory");
+        var make = new Method("Make", widget, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = factory,
+            Body = HandBuiltModel.Block(LifetimeFragments.Return(new NewExpression(HandBuiltModel.Node(), widget, [], constructor, [], []))),
+        };
+        var outer = new Method("Outer", f.Void, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = factory,
+            Body = HandBuiltModel.Block(LifetimeFragments.Run(f.Call(make))),
+        };
+        var plain = new Method("Plain", f.Void, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = factory,
+            Body = HandBuiltModel.Block(LifetimeFragments.Run(f.Call(f.Risky))),
+        };
+        factory.MethodsList.AddRange([make, outer, plain]);
+        f.AddSourceTypes(widget, factory);
+        f.Model.Model.TaskDrops.RecordDrop(f.Risky);
+        f.Model.Model.TaskDrops.RecordCall(outer, make);
+        f.Model.Model.TaskDrops.RecordCall(plain, f.Risky);
+
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+
+        Assert.True(AsyncPromotion.HasSpecialMembers);
+        Assert.True(AsyncPromotion.ThroughSpecial(constructor));
+        Assert.True(AsyncPromotion.IsPromoted(make));
+        Assert.True(AsyncPromotion.ThroughSpecial(make));
+        Assert.True(AsyncPromotion.IsPromoted(outer));
+        Assert.True(AsyncPromotion.ThroughSpecial(outer));
+        Assert.True(AsyncPromotion.IsPromoted(plain));
+        Assert.False(AsyncPromotion.ThroughSpecial(plain));
+        Assert.False(AsyncPromotion.ThroughSpecial(f.Risky));
+    }
+
+    /// <summary>
+    /// <c>remote?.Run();</c> as a statement in a sync body discards an optional task, which is
+    /// completed where it stands. That await makes the body async, and so its callers. The same
+    /// call without <c>?.</c> leaves the body as it is.
+    /// </summary>
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADiscardedConditionalTaskCallPromotesItsSyncBodyAndItsCallers(bool conditional)
+    {
+        var built = new HandBuiltModel();
+        var node = HandBuiltModel.Node();
+        var unit = built.Type("Void");
+        var remote = HandBuiltModel.Class("Remote");
+        var task = new ConstructedType(new ClassType("Task<>", "Standard", new Scope(null), null, null), [built.Type("Int32")]);
+        var run = new Method("Run", task, [], new MemberModifiers { IsAsync = true }) { DeclaringType = remote };
+        var callType = conditional ? (MistType)new UnionType([unit, task]) : task;
+        var receiver = HandBuiltModel.Literal(conditional ? new UnionType([unit, remote]) : remote);
+        var access = new MemberAccessExpression(node, receiver, run.Name, callType, isConditional: conditional);
+        var discarded = new InvocationExpression(node, access, [], callType, run, []) { InAsyncContext = false };
+        var host = HandBuiltModel.Class("Host");
+        var use = new Method("Use", unit, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = host,
+            Body = HandBuiltModel.Block(LifetimeFragments.Run(discarded)),
+        };
+        var useCall = new InvocationExpression(node, new MethodReferenceExpression(node, use), [], unit, use, []);
+        var outer = new Method("Outer", unit, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = host,
+            Body = HandBuiltModel.Block(LifetimeFragments.Run(useCall)),
+        };
+        host.MethodsList.AddRange([use, outer]);
+        var source = new CompilationUnit { SourcePath = "host.mist" };
+        source.Types.AddRange([remote, host]);
+        built.Model.AddSelfAssembly("probe").CompilationUnits.Add(source);
+
+        using var promotion = AsyncPromotion.Enter(built.Model);
+
+        Assert.Equal(conditional, AsyncPromotion.IsPromoted(use));
+        Assert.Equal(conditional, AsyncPromotion.IsPromoted(outer));
+        Assert.False(AsyncPromotion.HasSpecialMembers);
+    }
+}

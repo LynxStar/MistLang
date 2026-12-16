@@ -54,7 +54,7 @@ internal static partial class BodyEmitter
             return PatternLocation(source, storage, diagnostics);
         }
 
-        if(source is not SwitchExpression choice || !bindings.All(binding => SameLocationType(scrutinee.Type, binding.Type)))
+        if(source is not SwitchExpression choice)
         {
             return null;
         }
@@ -114,7 +114,7 @@ internal static partial class BodyEmitter
                     LifetimeLowering.RequireRuntime();
                 }
 
-                LocalNames.BindPatternLocation(binding, stored);
+                LocalNames.BindPatternLocation(binding, stored, stored != storage.Location && LocalNames.HeldOverAwait(binding));
             }
         }
     }
@@ -126,7 +126,14 @@ internal static partial class BodyEmitter
         return WholeBindings(pattern).Where(binding => !ReferenceEquals(plan.Taken(test)?.Site.Binding, binding)
             && StructLeases.PatternUsesLocation(binding, plan.Tiers, held)
             && (SameLocationType(carrier, binding.Type)
-                || (StoredLocations.Of("", carrier, binding.Type) is not null && !LocalNames.HeldOverAwait(binding))));
+                || (StoredLocations.Of("", carrier, binding.Type) is not null
+                    && (!LocalNames.HeldOverAwait(binding) || (test is IsPatternExpression && CanReplayPatternSource(source, binding))))));
+    }
+
+    private static bool CanReplayPatternSource(Expression source, LocalVariable binding)
+    {
+        return LocalNames.CanReplayPattern(binding)
+            && StructLeases.ResumableLender(LocationOperand(source), LifetimeLowering.Active.Tiers) is not null;
     }
 
     private static PatternStorage? SwitchPatternStorage(SwitchExpression choice, DiagnosticBag diagnostics)

@@ -24,13 +24,38 @@ internal sealed class AsyncLentLocations
     public HashSet<LocalVariable> RefusedAliases { get; } = [];
 
     private Block? scope;
-    private HashSet<LocalVariable>? heldOverAwait;
+    private Dictionary<LocalVariable, bool>? suspended;
 
     public bool HeldOverAwait(LocalVariable local)
     {
-        heldOverAwait ??= scope is null ? [] : [.. UnitHoisting.LocationsBeforeAwait(scope)
-            .SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalReferenceExpression>().Select(reference => reference.Local)];
-        return heldOverAwait.Contains(local);
+        return Suspensions().ContainsKey(local);
+    }
+
+    public bool CanReplayPattern(LocalVariable local)
+    {
+        return Suspensions().GetValueOrDefault(local);
+    }
+
+    private Dictionary<LocalVariable, bool> Suspensions()
+    {
+        if(suspended is not null)
+        {
+            return suspended;
+        }
+
+        suspended = [];
+        if(scope is not null)
+        {
+            foreach(var (location, canReplay) in UnitHoisting.LocationsBeforeAwait(scope))
+            {
+                foreach(var reference in BodyWalker.DescendantsAndSelf(location).OfType<LocalReferenceExpression>())
+                {
+                    suspended[reference.Local] = canReplay && suspended.GetValueOrDefault(reference.Local, true);
+                }
+            }
+        }
+
+        return suspended;
     }
 
     public static Method? AsyncBody(Method? method)
@@ -132,9 +157,7 @@ internal sealed class AsyncLentLocations
 
         if(selected.Count > 0)
         {
-            locations.SuspendedPatterns.UnionWith(UnitHoisting.LocationsBeforeAwait(body)
-                .SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalReferenceExpression>()
-                .Select(reference => reference.Local).Where(selected.ContainsKey));
+            locations.SuspendedPatterns.UnionWith(locations.Suspensions().Keys.Where(selected.ContainsKey));
             var candidates = locations.SuspendedPatterns.Select(binding => Operands.Selected(selected[binding]).Select(Lender).ToArray())
                 .Where(leaves => leaves.All(local => local is not null)).SelectMany(leaves => leaves).OfType<LocalVariable>().ToHashSet();
             locations.lenders.UnionWith(BodyWalker.DescendantsAndSelf(body).OfType<Block>()

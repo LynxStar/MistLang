@@ -22,6 +22,12 @@ internal static partial class BodyEmitter
     /// </summary>
     private static string CompoundAssignment(CompoundAssignmentExpression compound, DiagnosticBag diagnostics)
     {
+        if(UnitHoisting.CompoundRead(compound.Target) is { } old)
+        {
+            // Updating the saved value preserves C#'s compound-assignment conversions when the original field is reacquired.
+            return $"{Target(compound, diagnostics)} = ({OperatorUpdate(compound, old, diagnostics)})";
+        }
+
         if(UnsafeReach.Compound(compound, operand => RenderAt(operand, PostfixPrecedence, diagnostics), old => Operation(compound, old, diagnostics)) is { } reached)
         {
             return reached;

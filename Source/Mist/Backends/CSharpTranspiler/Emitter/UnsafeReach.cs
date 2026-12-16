@@ -197,14 +197,17 @@ internal sealed class UnsafeReach : IDisposable
         return (helper, $"__initialized{reach.initializers++}");
     }
 
-    public static string Entry(NewExpression creation, ObjectInitializerAssignment entry, string target, string value)
+    public static string InitializerEntry(NewExpression creation, ObjectInitializerAssignment entry, string target, string value)
     {
-        var reach = current!;
-        var created = (MemberType)Definition(creation.Type);
-
         if(entry.MemberName is not { } name)
         {
             return $"{target}.Add({value});";
+        }
+
+        var assignment = $"{target}.{IdentifierSpelling.Of(name)} = {value};";
+        if(current is not { } reach || Definition(creation.Type) is not MemberType created)
+        {
+            return assignment;
         }
 
         return entry.Member switch
@@ -213,7 +216,7 @@ internal sealed class UnsafeReach : IDisposable
                 => $"{reach.accessors.Field(field, ClosedOwner(field.DeclaringType!, creation.Type))}({target}) = {value};",
             PropertyResult { Property: var property } when !reach.Reaches(Narrowest(property), false, property.DeclaringType, created)
                 => reach.Write(property, ClosedOwner(property.DeclaringType!, creation.Type), target, value) + ";",
-            _ => $"{target}.{name} = {value};",
+            _ => assignment,
         };
     }
 

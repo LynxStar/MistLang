@@ -99,6 +99,15 @@ internal static partial class UnitHoisting
         return new Hoisting(planner.Steps, planner.Unplaced);
     }
 
+    public static Hoisting PlanConditionalArguments(InvocationExpression present)
+    {
+        var planner = new Planner(null, branchTaken: false);
+        var operands = CallArguments(present).ToList();
+        _ = planner.VisitAll(operands, owner: present, suspensionIndex: operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression)),
+            captureAll: true);
+        return new Hoisting(planner.Steps, planner.Unplaced);
+    }
+
     private static bool YieldsNothing(InvocationExpression call)
     {
         return TaskResult.Dropped(call) is { } task
@@ -115,10 +124,18 @@ internal static partial class UnitHoisting
     {
         var operands = Operands(expression);
         return expression is ResultPropagationExpression || (expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
+            || (expression is InvocationExpression call && BodyEmitter.SequencesConditionalArguments(call))
             || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression).Any()
             || BodyEmitter.SavesHeldCompoundTarget(expression)
             || SuspensionIndex(operands, expression) >= 0 || (!inlineClones && ArgumentCloneBoundary(expression, operands) >= 0)
             || operands.Where((operand, index) => NeedsSequencing(operand.Expression, inlineClones || IsInitializer(expression, index))).Any();
+    }
+
+    private static bool HasSuspendingConditionalCall(Expression expression)
+    {
+        return Substitution(expression) is null
+            && ((expression is InvocationExpression call && BodyEmitter.SequencesConditionalArguments(call))
+                || Operands(expression).Any(operand => HasSuspendingConditionalCall(operand.Expression)));
     }
 
     private static int SuspensionIndex(List<Operand> operands, Expression? operation = null)
@@ -245,6 +262,14 @@ internal static partial class UnitHoisting
                 return true;
             }
 
+            if(expression is NewExpression creation && creation.Initializer.Any(entry => HasSuspendingConditionalCall(entry.Value))
+                && BodyEmitter.CanSequenceInitializer(creation))
+            {
+                _ = VisitAll([.. Arguments(creation.Arguments, creation.Constructor?.ParametersList, conditional: false, creation.Constructor)]);
+                Steps.Add(new Step(creation, StepKind.Initialize));
+                return true;
+            }
+
             var operands = Operands(expression, reading);
             var taken = branchTaken && ReferenceEquals(expression, root);
             if(taken)
@@ -252,9 +277,10 @@ internal static partial class UnitHoisting
                 operands = [.. operands.Select(operand => operand with { Conditional = false })];
             }
 
+            var sequencesConditionalArguments = !taken && expression is InvocationExpression conditional && BodyEmitter.SequencesConditionalArguments(conditional);
             var suspension = SuspensionIndex(operands, expression);
             var replaysPattern = suspension >= 0 && ReplaysPattern(expression, operands);
-            if(suspension >= 0 && reading == Reading.Value && !ReferenceEquals(expression, root) && !ContainsPropagation(expression)
+            if(!sequencesConditionalArguments && suspension >= 0 && reading == Reading.Value && !ReferenceEquals(expression, root) && !ContainsPropagation(expression)
                 && !(replaysPattern && CanInlinePatternReplay(expression, root))
                 && (expression is InvocationExpression callValue ? !YieldsNothing(callValue) : replaysPattern))
             {
@@ -275,16 +301,23 @@ internal static partial class UnitHoisting
 
             var cloneBoundary = inlineClones ? -1 : ArgumentCloneBoundary(expression, operands);
             var conditionalClones = cloneBoundary >= 0 && operands[cloneBoundary].Conditional;
-            var hoisted = VisitAll(operands, expression, conditionalSlotCall ? null : slotCall, suspension,
-                conditionalClones ? -1 : cloneBoundary, inlineClones, spillAwait);
-
-            if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
+            var lower = (expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
                 || (expression is AssignmentExpression { IsCoalescing: true } assignment && TaggedOptional.VoidArm(assignment.Target.Type) is not null)
                 || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
                 || (expression is SwitchExpression or CoalesceExpression
                     && LifetimeLowering.Active.ReleaseOfSelection(expression) == SelectedRelease.Conditional)
                 || conditionalSlotCall || conditionalClones
-                || operands.Exists(operand => operand.Conditional && (NeedsSequencing(operand.Expression, inlineClones) || (suspension >= 0 && operand.Reading == Reading.Location))))
+                || sequencesConditionalArguments
+                || operands.Exists(operand => operand.Conditional && (NeedsSequencing(operand.Expression, inlineClones) || (suspension >= 0 && operand.Reading == Reading.Location)));
+            if(lower && !taken && expression is InvocationExpression lending && BodyEmitter.LendsConditionalReceiver(lending))
+            {
+                // The conditional branch owns evaluation and capture of the receiver location.
+                return Lower(expression, operands.FindAll(operand => operand.Conditional), isValue, reading, conditionalSlotCall: null, conditionalClones);
+            }
+
+            var hoisted = VisitAll(operands, expression, conditionalSlotCall ? null : slotCall, suspension,
+                conditionalClones ? -1 : cloneBoundary, inlineClones, spillAwait);
+            if(lower)
             {
                 return Lower(expression, operands, isValue, reading, conditionalSlotCall ? slotCall : null, conditionalClones) || hoisted;
             }
@@ -314,7 +347,7 @@ internal static partial class UnitHoisting
         }
 
         public bool VisitAll(List<Operand> operands, Expression? owner = null, SlotCall? slotCall = null,
-            int? suspensionIndex = null, int cloneBoundary = -1, bool inlineClones = false, bool spillAwait = false)
+            int? suspensionIndex = null, int cloneBoundary = -1, bool inlineClones = false, bool spillAwait = false, bool captureAll = false)
         {
             var suspension = suspensionIndex ?? SuspensionIndex(operands);
             var resumeAfter = cloneBoundary >= 0 && HasRefReturningReceiver(operands[0])
@@ -335,7 +368,7 @@ internal static partial class UnitHoisting
                 }
             }
 
-            if(last < 0 && cloneBoundary < 0)
+            if(last < 0 && cloneBoundary < 0 && !captureAll)
             {
                 return false;
             }
@@ -347,7 +380,9 @@ internal static partial class UnitHoisting
             var preservesValues = owner is TupleLiteralExpression
                 || (last > 0 && owner is InvocationExpression call && BodyEmitter.HasDependentCallSlot(call));
             var copiesReceiver = cloneBoundary >= 0 && CopiesReadonlyRefReceiver(owner, operands[0].Expression);
-            for(var i = Math.Max(cloneBoundary, Math.Max(last - 1, bindThrough)); i >= 0; i--)
+            var lastInitializer = Steps.FindLastIndex(step => step.Kind == StepKind.Initialize);
+            var spillThrough = captureAll ? operands.Count - 1 : Math.Max(cloneBoundary, Math.Max(last - 1, bindThrough));
+            for(var i = spillThrough; i >= 0; i--)
             {
                 if(i == 0 && resumeAfter > 0)
                 {
@@ -359,7 +394,7 @@ internal static partial class UnitHoisting
                 var following = operands.Skip(i + 1);
                 var acrossAwait = (operand.Reading is Reading.Location or Reading.Receiver || ReplaysPatternLocation(operand))
                     && following.Any(next => BodyEmitter.ContainsAwait(next.Expression));
-                var captureLocal = preservesValues || i < suspension || (spillAwait && i < last)
+                var captureLocal = captureAll || starts[i + 1] <= lastInitializer || preservesValues || i < suspension || (spillAwait && i < last)
                     || acrossAwait || following.Any(next => ContainsPropagation(next.Expression));
                 var sequenced = starts[i] != starts[i + 1] && ReferenceEquals(Steps[starts[i + 1] - 1].Expression, operand.Expression);
                 var alreadyEvaluated = sequenced && Steps[starts[i + 1] - 1].Kind != StepKind.Defer;
@@ -412,6 +447,12 @@ internal static partial class UnitHoisting
         private bool VisitOperand(Operand operand, int index, int suspension, bool sequencingClones, bool inlineClones, bool spillAwait)
         {
             var expression = operand.Expression;
+            if(operand.Initializer && HasSuspendingConditionalCall(expression) && !ContainsPropagation(expression))
+            {
+                Steps.Add(new Step(expression, StepKind.Defer));
+                return false;
+            }
+
             if(index <= suspension && operand.ResumableLocation is null && NeedsPreparation(operand, index < suspension))
             {
                 _ = spilled.Add(expression);
@@ -638,6 +679,7 @@ internal static partial class UnitHoisting
         PrepareSelectedLocation,
         Defer,
         HeldCompoundUpdate,
+        Initialize,
     }
 
     private enum Reading
@@ -662,7 +704,7 @@ internal static partial class UnitHoisting
     private sealed record SlotCall(InvocationExpression Invocation, int Prefix);
 
     private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value,
-        Expression? ResumableLocation = null, bool CaptureValue = false, bool WrapsLoan = false, bool CopiesOnEntry = false);
+        Expression? ResumableLocation = null, bool CaptureValue = false, bool WrapsLoan = false, bool CopiesOnEntry = false, bool Initializer = false);
 
     internal sealed class Body : IDisposable
     {

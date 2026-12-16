@@ -96,6 +96,7 @@ internal static partial class BodyEmitter
         activeConstructorExit = constructorExit;
         try
         {
+            using var defaults = capturesContext ? null : DefaultWitnesses.UsingStored(method, EnclosingType);
             using var borrowedCarriers = EnterBorrowedCarriers(method);
             using var keys = capturesContext ? null : ContextKeyWitnesses.Entering(method);
             using var extension = method.DeclaringBlock is { } block ? ReceiverSpelling.EnterExtension(block) : null;
@@ -110,9 +111,9 @@ internal static partial class BodyEmitter
             using var reach = UnitHoisting.Enter(body);
             var slotOwner = method is Constructor or { Modifiers.IsStatic: true } ? null : method.DeclaringType;
             using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(slotOwner, body, EnclosingType as StructType), writer);
-            using var factories = !capturesContext && !method.Modifiers.IsStatic && method is not Constructor
-                ? EnterFactoryCaptures(StructFactoryCaptures(body, EnclosingType as StructType), writer)
-                : null;
+            var structReceiver = !capturesContext && !method.Modifiers.IsStatic && method is not Constructor ? EnclosingType as StructType : null;
+            using var factories = EnterFactoryCaptures(StructFactoryCaptures(body, structReceiver), writer);
+            using var defaultCaptures = CaptureDefaults(StructDefaultCaptures(body, structReceiver), writer);
             EmitContextBindings(method, writer);
             if(method is Constructor constructor)
             {
@@ -2575,10 +2576,13 @@ internal static partial class BodyEmitter
             return;
         }
 
+        var product = newExpression.Type is TypeParameter ? Unaliased(TypeNameEmitter.Closed(newExpression.Type)) : newExpression.Type;
+        var declaration = ProgramModel.Construction.Defaultability.DeclarationOf(product);
+        var selected = newExpression.Constructor ?? ConstructorWitnesses.ClosedConstructor(newExpression, product, declaration);
         var constructionFactory = ConstructorWitnesses.ForCreation(newExpression);
         var target = constructionFactory is not null
             ? $"{ReadFactory(constructionFactory)}("
-            : newExpression.Type is TypeParameter && newExpression.Arguments.Count > 0
+            : product is TypeParameter && newExpression.Arguments.Count > 0
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
             : UnsafeReach.Construction(newExpression) is { } reachedConstructor
                 ? $"{reachedConstructor}("
@@ -2599,18 +2603,23 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(target);
-        var declaration = ProgramModel.Construction.Defaultability.DeclarationOf(newExpression.Type);
-        var witnesses = declaration is null ? [] : DefaultWitnesses.ConstructionArguments(declaration, newExpression.Type);
-        witnesses?.AddRange(newExpression.Constructor is { } entered ? ContextKeyWitnesses.Arguments(entered, newExpression.ContextTypes) : []);
+        var witnesses = declaration is null ? [] : DefaultWitnesses.ConstructionArguments(declaration, product);
+        if(selected is not null && witnesses is not null)
+        {
+            var closing = TypeSubstitution.ForReceiver(product as ConstructedType);
+            var keys = newExpression.Constructor is not null
+                ? newExpression.ContextTypes : ContextBinding.TypesOf(selected, key => closing.Apply(key, interner: null));
+            witnesses.AddRange(ContextKeyWitnesses.Arguments(selected, keys));
+        }
 
         // A creation with no semantic default witness calls the compatibility constructor, which still takes the
         // hidden slot values first.
         witnesses ??= [];
-        witnesses.InsertRange(0, constructionFactory is null && newExpression.Type is not TypeParameter
-            ? SlotValues(Unaliased(TypeNameEmitter.Closed(newExpression.Type)), diagnostics)
+        witnesses.InsertRange(0, constructionFactory is null && product is not TypeParameter
+            ? SlotValues(Unaliased(TypeNameEmitter.Closed(product)), diagnostics)
             : []);
 
-        if(constructionFactory is null && OverloadNames.Marker(newExpression.Constructor) is { } marker)
+        if(constructionFactory is null && OverloadNames.Marker(selected) is { } marker)
         {
             witnesses.Insert(0, OverloadNames.MarkerArgument(marker));
         }
@@ -2709,14 +2718,14 @@ internal static partial class BodyEmitter
     {
         var held = receiverExpression is null or ThisExpression ? EnclosingType : receiverType;
 
-        if((AbstractDispatch.AnswerName(method, held) ?? AbstractDispatch.RenamedAnswerName(method, held)) is { } answered)
-        {
-            return answered;
-        }
-
         if(AbstractDispatch.RouteName(method, receiverExpression) is { } route)
         {
             return route;
+        }
+
+        if((AbstractDispatch.AnswerName(method, held) ?? AbstractDispatch.RenamedAnswerName(method, held)) is { } answered)
+        {
+            return answered;
         }
 
         if(AbstractDispatch.RestatedCallName(method, receiverExpression is ThisExpression ? EnclosingType ?? receiverType : receiverType ?? (receiverExpression is null ? EnclosingType : null)) is { } restated)

@@ -123,10 +123,11 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
         if(node is SwitchExpression choice)
         {
-            var (lastTest, resumes) = TemporaryCustody(choice);
-            var implicitOwners = resumes || (Temporary(choice.Scrutinee) && !choice.Arms.Any(arm => Moving(arm.Pattern) is not null));
+            var (lastTest, resumes) = GuardedTemporaryCustody(choice);
+            var switchCustody = resumes || HoldsFreshSwitchResult(choice);
+            var implicitOwners = switchCustody || (Temporary(choice.Scrutinee) && !choice.Arms.Any(arm => Moving(arm.Pattern) is not null));
             foreach(var site in choice.Arms.SelectMany((arm, index) => OfArm(
-                arm, choice.Scrutinee, scope, implicitOwners, resumes || index == lastTest, resumes && index < lastTest)))
+                arm, choice.Scrutinee, scope, implicitOwners, switchCustody || index == lastTest, resumes && index < lastTest)))
             {
                 yield return site;
             }
@@ -146,15 +147,22 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
     internal bool HoldsScrutinee(SwitchExpression choice)
     {
-        return Temporary(choice.Scrutinee) || TemporaryCustody(choice).LastTest >= 0;
+        return Temporary(choice.Scrutinee) || HoldsFreshSwitchResult(choice) || GuardedTemporaryCustody(choice).LastTest >= 0;
     }
 
     internal bool ResumesTemporary(SwitchExpression choice)
     {
-        return TemporaryCustody(choice).Resumes;
+        return GuardedTemporaryCustody(choice).Resumes;
     }
 
-    private (int LastTest, bool Resumes) TemporaryCustody(SwitchExpression choice)
+    private bool HoldsFreshSwitchResult(SwitchExpression choice)
+    {
+        return Operands.Unwrapped(choice.Scrutinee) is SwitchExpression
+            && LocalLifetimes.IsTracked(choice.Scrutinee.Type)
+            && Operands.Selected(choice.Scrutinee).All(FreshOrUnowned);
+    }
+
+    private (int LastTest, bool Resumes) GuardedTemporaryCustody(SwitchExpression choice)
     {
         if(!LocalLifetimes.IsTracked(choice.Scrutinee.Type))
         {
@@ -190,8 +198,13 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
     private bool SelectsTemporary(Expression scrutinee)
     {
-        return Operands.Selected(scrutinee).All(leaf => EndedValues.IsTemporary(leaf) || !ownedValue(leaf.Type)
+        return Operands.Selected(scrutinee).All(leaf => FreshOrUnowned(leaf)
             || (bindingHome(leaf) is { } home && BodyWalker.DescendantsAndSelf(scrutinee).Any(node => ReferenceEquals(node, home))));
+    }
+
+    private bool FreshOrUnowned(Expression value)
+    {
+        return EndedValues.IsTemporary(value) || !ownedValue(value.Type);
     }
 
     internal static bool HasOwner(Pattern pattern, Expression scrutinee)

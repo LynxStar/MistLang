@@ -122,6 +122,58 @@ public sealed class PatternHandoffScopeTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnInfallibleTypedGuardReceivesASelectedTemporaryRegardlessOfALaterGuard(bool laterGuard)
+    {
+        var union = new UnionType([f.Token, f.Int32]);
+        var make = new Method("MakeUnion", union, [], new MemberModifiers { IsStatic = true, IsOwned = true });
+        var scrutinee = f.Selected("switch", f.Call(make), f.Call(make));
+        var binding = f.Local("matched");
+        var result = HandBuiltModel.Literal(f.Int32, 0);
+        var matched = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, binding),
+            HandBuiltModel.Literal(f.Boolean, true), result);
+        var arms = new List<SwitchArm> { matched };
+        if(laterGuard)
+        {
+            arms.Add(new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), union, f.Local("later", union)), f.Condition(), result));
+        }
+
+        arms.Add(new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), union, null), null, result));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee, arms, f.Int32);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
+
+        Assert.True(plan.HoldsScrutinee(choice));
+        var handoff = Assert.Single(plan.Bound(matched));
+        Assert.Same(scrutinee, handoff.Holder);
+        Assert.True(handoff.Temporary);
+        Assert.False(handoff.Site.ResumesOnFailure);
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(binding));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DiscardArmsHoldASelectedTemporaryThroughTheResult(bool selectsExistingLocal)
+    {
+        var local = f.Local("source", f.Token, OwnershipKind.Owned);
+        var scrutinee = selectsExistingLocal ? f.Selected("switch", Ref(local), Ref(local)) : f.Selected("switch", f.New(1), f.New(2));
+        var result = HandBuiltModel.Literal(f.Int32, 0);
+        var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee,
+        [
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, null), f.Condition(), result),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, null), null, result),
+        ], f.Int32);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(local, f.New(3)), Return(choice)));
+
+        Assert.Equal(!selectsExistingLocal, plan.HoldsScrutinee(choice));
+        Assert.Empty(plan.Handoffs);
+        Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(local));
+    }
+
+    [Theory]
     [InlineData("call", false)]
     [InlineData("call", true)]
     [InlineData("switch", false)]

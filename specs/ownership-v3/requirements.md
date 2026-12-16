@@ -684,6 +684,8 @@ it, so that testing never consumes by accident.
      any discard guard or result.
    - A temporary scrutinee still held by the switch when an arm runs without binding it SHALL end
      at switch exit, after evaluation of that arm's result.
+   - When all possible results of an inner switch are fresh temporaries or values with no ownership
+     obligation, an outer switch SHALL hold any selected temporary and apply the same release points.
 
 ### Requirement 11: The .NET Boundary
 

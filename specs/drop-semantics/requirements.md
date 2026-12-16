@@ -267,6 +267,10 @@ The design unifies cleanup into a single mechanism: the `Drop()` method. The typ
 4. `samples/AllFeatures/Program.mist` SHALL call `DropSemantics.Program.RunDemo()`.
 5. The sample SHALL compile and run without errors.
 
+The `AuthToken` example shows automatic cleanup when a `with` installation ends and
+forgetting a local at ordinary scope exit. Cleanup of droppable affine fields follows
+[Requirement 10](#requirement-10-synthetic-drop-and-field-containment).
+
 #### Proof Code
 
 ```mist
@@ -351,13 +355,10 @@ public relevant class SharedResource
         return Id;
     }
 }
-```
 
-An owned affine local drops automatically at exit from its `with` installation.
+// ─── Affine: at most once ───────────────────────────────────────────────────
 
-#### Proof Code (continued)
-
-```mist
+// PROOF: an owned affine local drops automatically at exit from its with installation
 public affine class AuthToken
 {
     string Token;

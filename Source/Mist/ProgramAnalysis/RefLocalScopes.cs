@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -15,7 +16,7 @@ internal sealed class RefLocalScopes
 
     private readonly Dictionary<LocalVariable, int> declarations = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> initializers = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<StackallocExpression, int> allocations = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Expression, int> expressionScopes = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> scoped = new(ReferenceEqualityComparer.Instance);
 
     public static RefLocalScopes Of(object root)
@@ -44,8 +45,8 @@ internal sealed class RefLocalScopes
 
                     break;
 
-                case StackallocExpression allocation:
-                    scopes.allocations[allocation] = depth;
+                case Expression expression when expression is StackallocExpression or InvocationExpression:
+                    scopes.expressionScopes[expression] = depth;
                     break;
 
                 case TupleDeconstructionStatement deconstruction:
@@ -109,36 +110,64 @@ internal sealed class RefLocalScopes
             LocalReferenceExpression { Local: var local } => declarations.GetValueOrDefault(local, 1),
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } or PropertyResult { Property.Modifiers.IsStatic: false } } access
                 when OwnedTypes.IsValueHolder(access.Receiver.Type) => Depth(access.Receiver),
-            IndexExpression index when FrameScopes.IsSpan(index.Receiver.Type) => SpanDepth(index.Receiver, Depth(index.Receiver)),
+            IndexExpression index when FrameScopes.IsSpan(index.Receiver.Type) => ValueDepth(index.Receiver, Depth(index.Receiver)),
             IndexExpression { Indexer.Modifiers.IsRef: true } index when OwnedTypes.IsValueHolder(index.Receiver.Type) => Depth(index.Receiver),
             IndexExpression index when RefStructs.Is(index.Receiver.Type) => Depth(index.Receiver),
-            InvocationExpression { Signature.Modifiers.IsRef: true } call
-                => BodyHolders.Places(call).Select(Depth).DefaultIfEmpty().Max(),
+            InvocationExpression { Signature.Modifiers.IsRef: true } call => CallDepth(call),
             ImplicitConversionExpression { Operator: null } converted => Depth(converted.Operand),
             _ => 0,
         };
     }
 
-    private int SpanDepth(Expression span, int fallback)
+    private int ValueDepth(Expression expression, int fallback)
     {
-        return span switch
+        return expression switch
         {
-            StackallocExpression allocation => allocations.GetValueOrDefault(allocation, fallback),
+            StackallocExpression allocation => expressionScopes.GetValueOrDefault(allocation, fallback),
             LocalReferenceExpression { Local: { IsRef: false } local } when initializers.TryGetValue(local, out var initializer)
-                => SpanDepth(initializer, Depth(span)),
+                => ValueDepth(initializer, Depth(expression)),
             LocalReferenceExpression { Local: { IsRef: false, Parameter: not null } } => 0,
+            LocalReferenceExpression => Depth(expression),
             NewExpression { Arguments: [var array, ..], Constructor.ParametersList: [var parameter, ..] }
-                when !parameter.Modifier.IsRef && IsArray(array) => 0,
+                when FrameScopes.IsSpan(expression.Type) && !parameter.Modifier.IsRef && IsArray(array) => 0,
             ImplicitConversionExpression { Operand: var operand } when IsArray(operand) => 0,
-            ImplicitConversionExpression conversion when FrameScopes.IsSpan(conversion.Operand.Type)
-                => SpanDepth(conversion.Operand, fallback),
+            ImplicitConversionExpression conversion when RefStructs.Is(conversion.Operand.Type)
+                => ValueDepth(conversion.Operand, fallback),
             IndexExpression { Slice: not null, Receiver: var receiver } when FrameScopes.IsSpan(receiver.Type)
-                => SpanDepth(receiver, fallback),
-            InvocationExpression { Signature: { Name: "Slice", Modifiers.IsIntrinsic: true } } call
-                when Operands.ReceiverOf(call) is { } receiver && FrameScopes.IsSpan(receiver.Type)
-                => SpanDepth(receiver, fallback),
+                => ValueDepth(receiver, fallback),
+            InvocationExpression { Signature: not null } call => CallDepth(call),
             _ => fallback,
         };
+    }
+
+    private int CallDepth(InvocationExpression call)
+    {
+        var fallback = expressionScopes.GetValueOrDefault(call, 1);
+        var receiver = call.Signature?.Modifiers.IsStatic == true ? null : Operands.ReceiverOf(call);
+        var depth = receiver switch
+        {
+            { Type: StructType } when call.Signature?.Modifiers.IsRef == true => Depth(receiver),
+            not null when RefStructs.Is(receiver.Type) => ValueDepth(receiver, fallback),
+            _ => 0,
+        };
+
+        // Ref-like arguments can lend their backing storage even when the parameter takes a copy.
+        var parameters = call.Parameters;
+        for(var i = 0; parameters is not null && i < call.Arguments.Count && i < parameters.Count; i++)
+        {
+            var argument = call.Arguments[i];
+            if(parameters[i].Modifier.Direction != ByRefDirection.None)
+            {
+                depth = Math.Max(depth, Depth(argument));
+            }
+
+            if(RefStructs.Is(argument.Type))
+            {
+                depth = Math.Max(depth, ValueDepth(argument, fallback));
+            }
+        }
+
+        return depth;
     }
 
     private static bool IsArray(Expression expression)

@@ -126,6 +126,63 @@ public sealed class RefRebindAnalysisTests
         }
     }
 
+    [Fact]
+    public void ArrayBackedSpanReturnedByAHelperCanLendAnElementPastTheView()
+    {
+        var frames = new FrameFragments();
+        var alias = new LocalVariable("alias", frames.Integer) { IsRef = true };
+        var original = new LocalVariable("original", frames.Integer);
+        var data = new LocalVariable("data", frames.Array);
+        var span = new LocalVariable("span", frames.Span);
+        var view = new Method("View", frames.Span, [new Parameter("data", frames.Array)], new MemberModifiers { IsStatic = true });
+        var call = FrameFragments.Call(view, null, 15, Ref(data, 17));
+        var body = HandBuiltModel.Block(
+            new LocalDeclarationStatement(alias, Ref(original, 12)),
+            HandBuiltModel.Block(new LocalDeclarationStatement(span, call), Rebind(alias, frames.Element(Ref(span, 23), 25))));
+
+        Assert.Empty(frames.Model.Analyze(new EscapeAnalyzer(), body));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void RefReturningHelperInheritsTheBackingLifetimeOfItsSpanArgument(bool stack, bool forwarded)
+    {
+        var frames = new FrameFragments();
+        var alias = new LocalVariable("alias", frames.Integer) { IsRef = true };
+        var original = new LocalVariable("original", frames.Integer);
+        var span = new LocalVariable("span", frames.Span);
+        var data = new LocalVariable("data", frames.Array);
+        var constructor = new Constructor("Span", frames.SpanDefinition, [new Parameter("array", frames.Array)], default)
+        {
+            DeclaringType = frames.SpanDefinition,
+        };
+        Expression initializer = stack ? frames.Stackalloc() : new NewExpression(
+            HandBuiltModel.Node(), frames.Span, [Ref(data, 10)], constructor, [], [frames.Array]);
+        var parameter = new Parameter("input", frames.Span);
+        var view = new Method("View", frames.Span, [parameter], new MemberModifiers { IsStatic = true });
+        var pick = frames.RefReturning("Pick", parameter);
+        var argument = forwarded ? FrameFragments.Call(view, null, 27, Ref(span, 30)) : (Expression)Ref(span, 27);
+        var body = HandBuiltModel.Block(
+            new LocalDeclarationStatement(alias, Ref(original, 12)),
+            HandBuiltModel.Block(new LocalDeclarationStatement(span, initializer), Rebind(alias, FrameFragments.Call(pick, null, 25, argument))));
+
+        var diagnostics = frames.Model.Analyze(new EscapeAnalyzer(), body);
+
+        if(stack)
+        {
+            var refusal = Assert.Single(diagnostics);
+            Assert.Equal("MIST0645", refusal.Number.Value);
+            Assert.Equal(26, refusal.Position().Start.Column);
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+        }
+    }
+
     private static RefRebindStatement Rebind(LocalVariable alias, Expression source)
     {
         return new RefRebindStatement(HandBuiltModel.Node(16), Ref(alias, 20), source);

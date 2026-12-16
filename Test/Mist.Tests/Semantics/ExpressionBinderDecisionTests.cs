@@ -101,6 +101,41 @@ public sealed class ExpressionBinderDecisionTests
         }
     }
 
+    [Theory]
+    [InlineData("new Counter<unknown>()")]
+    [InlineData("new()")]
+    public void ACreationThatLeavesASlotUnknownNamesNoValueToCreateWith(string form)
+    {
+        var counter = HandBuiltSlots.Generic(HandBuiltModel.Class("Counter<>"), "N", f.Built.Type("Int32"));
+        f.Register(counter);
+        var closing = f.Built.Interner.GetOrCreateConstructedType(counter, [UnknownType.Instance]);
+        PrimaryNode syntax = form == "new()"
+            ? BindingFragments.At<TargetTypedNewExpressionPrimaryNode>()
+            : BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
+        if(syntax is ObjectCreationExpressionPrimaryNode creation)
+        {
+            creation.Type = BindingFragments.Name("Counter");
+            creation.TypeArgs = new TypeArgumentListNode
+            {
+                TypeArgument = new TypeReferenceTypeArgumentTypeArgumentNode
+                {
+                    Type = new TypeReferenceNode { First = new UnknownSingleTypeRefSingleTypeRefNode() },
+                },
+            };
+        }
+
+        Expression bound;
+        using(f.Binding.PushTargetType(closing))
+        {
+            bound = ExpressionBinder.BindPrimary(syntax, f.Binding, f.Builder);
+        }
+
+        Assert.Empty(Assert.IsType<ErrorExpression>(bound).Children);
+        var refusal = Assert.Single(f.Diagnostics.Admitted);
+        Assert.Same(ProgramModelDiagnostics.ClosingHasNoValue, refusal.Descriptor);
+        Assert.Equal(31, refusal.Position().Start.Column);
+    }
+
     [Fact]
     public void AnArrayOfAFuncWithNoResultIsRefusedAndKeepsItsElementFailure()
     {

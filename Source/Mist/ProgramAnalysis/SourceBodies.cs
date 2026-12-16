@@ -30,9 +30,9 @@ internal static class SourceBodies
                     yield return new SourceRoot(root, type, assembly, member);
                 }
 
-                foreach(var (value, stored) in OfDefaults((type as ConcreteType)?.DefaultBlock?.Entries ?? [], type as ConcreteType))
+                foreach(var (value, stored, path) in OfDefaults((type as ConcreteType)?.DefaultBlock?.Entries ?? [], type as ConcreteType, []))
                 {
-                    yield return new SourceRoot(value, type, assembly, Member: null) { Initializes = stored };
+                    yield return new SourceRoot(value, type, assembly, Member: null) { Initializes = stored, DefaultOverridePath = path };
                 }
             }
 
@@ -165,18 +165,20 @@ internal static class SourceBodies
         }
     }
 
-    private static IEnumerable<(Expression Value, Field? Stored)> OfDefaults(IReadOnlyList<DefaultEntry> entries, ConcreteType? declaring)
+    private static IEnumerable<(Expression Value, Field? Stored, string[] Path)> OfDefaults(
+        IReadOnlyList<DefaultEntry> entries, ConcreteType? declaring, IReadOnlyList<string> path)
     {
         foreach(var entry in entries)
         {
             switch(entry)
             {
                 case DefaultValueEntry valued:
-                    yield return (valued.Value, declaring?.FieldsList.Find(field => field.Name == valued.FieldName));
+                    var field = declaring?.FieldsList.Find(field => field.Name == valued.FieldName);
+                    yield return (valued.Value, field, [.. path, valued.FieldName]);
                     break;
 
                 case DefaultBindingEntry binding:
-                    foreach(var root in OfDefaults(binding.NestedEntries, binding.BoundType as ConcreteType))
+                    foreach(var root in OfDefaults(binding.NestedEntries, binding.BoundType as ConcreteType, [.. path, binding.FieldName]))
                     {
                         yield return root;
                     }
@@ -190,4 +192,5 @@ internal static class SourceBodies
 internal sealed record SourceRoot(object Root, MistType? Owner, MistAssembly Assembly, object? Member)
 {
     public Field? Initializes { get; init; }
+    public IReadOnlyList<string>? DefaultOverridePath { get; init; }
 }

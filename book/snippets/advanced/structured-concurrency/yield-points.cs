@@ -1,8 +1,8 @@
-using global::Standard;
+using Standard;
 
-async global::System.Threading.Tasks.Task<int> SlowCompute()
+async System.Threading.Tasks.Task<int> SlowCompute()
 {
-    var __e1 = global::System.Threading.Tasks.Task.Yield();
+    var __e1 = System.Threading.Tasks.Task.Yield();
     try
     {
         return 42;
@@ -12,16 +12,16 @@ async global::System.Threading.Tasks.Task<int> SlowCompute()
         await __e1;
     }
 }
-async global::System.Threading.Tasks.Task Main()
+async System.Threading.Tasks.Task Main()
 {
-    global::System.Threading.Tasks.Task<int> task = SlowCompute();
+    System.Threading.Tasks.Task<int> task = SlowCompute();
     try
     {
-        var __e2 = global::System.Threading.Tasks.Task.Yield();
+        var __e2 = System.Threading.Tasks.Task.Yield();
         try
         {
             int result = await task;
-            global::System.Console.WriteLine(result.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+            System.Console.WriteLine(result.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         finally
         {

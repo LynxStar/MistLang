@@ -20,6 +20,7 @@ public class PartialMoveDemo
     {
         owned var pair = new TwoFields(new Engine(100, 10), new Engine(200, 20));
 
+        // WOULD FAIL with `=` here because moving out of an owned field requires an exchange.
         owned var extracted := pair.Left;
         Console.WriteLine($"[partial-move] taken={extracted.Describe()}");
         Console.WriteLine($"[partial-move] left holds its default={pair.Left.Describe()}");

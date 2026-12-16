@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -6,8 +6,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::System.Action<string> printer = (string msg) => global::System.Console.WriteLine($"[LOG] {msg}");
-        global::System.Action doNothing = () =>
+        System.Action<string> printer = (string msg) => System.Console.WriteLine($"[LOG] {msg}");
+        System.Action doNothing = () =>
         {
         }
 ;

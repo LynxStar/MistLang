@@ -1,8 +1,8 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
-[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Locale
 {
     public string Language;
@@ -13,14 +13,14 @@ public struct Locale
         this.Language = language;
     }
 
-    private Locale(string p0, global::Mist.Emission.CSharp.__StructInit marker)
+    private Locale(string p0, Mist.Emission.CSharp.__StructInit marker)
     {
         this.Language = p0;
     }
 
-    internal static Locale __FromParts(string p0, global::Mist.Emission.CSharp.__StructInit marker)
+    internal static Locale __FromParts(string p0, Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Locale(p0, default(global::Mist.Emission.CSharp.__StructInit));
+        return new Locale(p0, default(Mist.Emission.CSharp.__StructInit));
     }
 }
 
@@ -28,7 +28,7 @@ public class Consumers
 {
     public static string GetLocale()
     {
-        var loc = (global::Snippet.Locale)global::MistContext.Peek<global::Snippet.Locale>();
+        var loc = (Locale)MistContext.Peek<Locale>();
         return loc.Language;
     }
 
@@ -47,16 +47,16 @@ public class Program
     public static void Main(string[] args)
     {
         {
-            var __e1 = new global::Snippet.Locale("en-US");
-            global::MistContext.Push<global::Snippet.Locale>(__e1);
+            var __e1 = new Locale("en-US");
+            MistContext.Push<Locale>(__e1);
             try
             {
-                string result = global::Snippet.Consumers.GetLocale();
-                global::System.Console.WriteLine(result);
+                string result = Consumers.GetLocale();
+                System.Console.WriteLine(result);
             }
             finally
             {
-                global::MistContext.Pop<global::Snippet.Locale>();
+                MistContext.Pop<Locale>();
             }
         }
     }

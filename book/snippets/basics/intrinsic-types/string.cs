@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 string greeting = "Hello, Mist!";
-global::System.Console.WriteLine(greeting);
+System.Console.WriteLine(greeting);

@@ -68,9 +68,7 @@ internal static class CastLowering
             return UnknownUnions.Widening(cast.Operand.Type, cast.Type, operand) ?? operand;
         }
 
-        return cast.Operator is { Modifiers.IsIntrinsic: false } && OverloadPinning.CastFor(cast.Operand, parameter, overloaded: true) is { } pinned
-            ? $"({pinned})({operand})"
-            : Step(cast.Operand.Type, parameter, operand);
+        return Argument(cast.Operand, parameter, cast.Operator, operand);
     }
 
     public static string Implicit(ImplicitConversionExpression conversion, string operand, DiagnosticBag? diagnostics = null)
@@ -80,9 +78,7 @@ internal static class CastLowering
             return UnknownUnions.Widening(conversion.Operand.Type, conversion.TargetType, operand) ?? operand;
         }
 
-        var argument = !called.Modifiers.IsIntrinsic && OverloadPinning.CastFor(conversion.Operand, parameter, overloaded: true) is { } pinned
-            ? $"({pinned})({operand})"
-            : Step(conversion.Operand.Type, parameter, operand);
+        var argument = Argument(conversion.Operand, parameter, called, operand);
         var result = ReadsPattern(called, parameter) ? Pattern(argument)
             : OperatorMethods.Applies(called) ? OperatorMethods.Call(called, OperatorMethods.Owner(called, conversion.Type, conversion.OperatorClosing), [argument], diagnostics)
             : $"(({TypeNameEmitter.Emit(conversion.Type)})({argument}))";
@@ -115,6 +111,18 @@ internal static class CastLowering
     public static string Pattern(string regex)
     {
         return RegexLowering.PatternOf($"({regex})");
+    }
+
+    private static string Argument(Expression value, IMistType parameter, CastOperator? called, string operand)
+    {
+        if(called is not null && OperatorMethods.HasUnknownSource(called) && OperatorMethods.Applies(called))
+        {
+            return UnknownUnions.Widening(value.Type, parameter, operand) ?? $"({TypeNameEmitter.EmitOptional(parameter)})({operand})";
+        }
+
+        return called is { Modifiers.IsIntrinsic: false } && OverloadPinning.CastFor(value, parameter, overloaded: true) is { } pinned
+            ? $"({pinned})({operand})"
+            : Step(value.Type, parameter, operand);
     }
 
     private static string Step(IMistType from, IMistType parameter, string operand)

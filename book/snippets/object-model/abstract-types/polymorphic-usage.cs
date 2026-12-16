@@ -1,8 +1,8 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
-public class Person : global::Snippet.IDescribable
+public class Person : IDescribable
 {
     private string name;
     private int age;
@@ -17,22 +17,22 @@ public class Person : global::Snippet.IDescribable
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"Person: {this.name}, age {this.age}");
+        return System.FormattableString.Invariant($"Person: {this.name}, age {this.age}");
     }
 }
 
 public class Program
 {
-    private static void PrintDescription(global::Snippet.IDescribable item)
+    private static void PrintDescription(IDescribable item)
     {
-        global::System.Console.WriteLine(item.Describe());
+        System.Console.WriteLine(item.Describe());
     }
 
     public static void Main(string[] args)
     {
-        global::Snippet.Person person = new global::Snippet.Person("Alice", 30);
-        global::Snippet.Robot robot = new global::Snippet.Robot("T-800", 2);
-        global::Snippet.IDescribable describable = person;
+        Person person = new Person("Alice", 30);
+        Robot robot = new Robot("T-800", 2);
+        IDescribable describable = person;
         PrintDescription(person);
         PrintDescription(robot);
     }

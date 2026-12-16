@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -11,7 +11,7 @@ public class Pick__P2__Standard_String__Standard_Int32
         {
             if (this.Second is int kept)
             {
-                return global::System.FormattableString.Invariant($"kept {kept}");
+                return System.FormattableString.Invariant($"kept {kept}");
             }
         }
         return "none";
@@ -58,10 +58,10 @@ public class Program
 {
     public static void Main(string[] cmdArgs)
     {
-        global::Snippet.Pick__P2__Standard_String__Standard_Int32 numbers = new global::Snippet.Pick__P2__Standard_String__Standard_Int32();
-        global::Snippet.Pick__P2__Standard_Int32__Standard_String words = new global::Snippet.Pick__P2__Standard_Int32__Standard_String();
+        Pick__P2__Standard_String__Standard_Int32 numbers = new Pick__P2__Standard_String__Standard_Int32();
+        Pick__P2__Standard_Int32__Standard_String words = new Pick__P2__Standard_Int32__Standard_String();
         words.Second = "b";
-        global::System.Console.WriteLine($"{numbers.Show()} {words.Show()}");
+        System.Console.WriteLine($"{numbers.Show()} {words.Show()}");
     }
 
     public Program()

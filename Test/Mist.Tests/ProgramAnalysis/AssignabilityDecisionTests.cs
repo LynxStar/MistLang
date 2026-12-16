@@ -1,4 +1,8 @@
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -6,6 +10,35 @@ namespace Mist.Tests.ProgramAnalysis;
 [Trait("Tier", "1")]
 public sealed class AssignabilityDecisionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAnonymousTypeRefusesANamesakeMemberType(bool tupleMember)
+    {
+        var interner = new TypeInterner();
+        var alpha = new ClassType("Point", "Alpha", new Scope(null), null, null);
+        var beta = new ClassType("Point", "Beta", new Scope(null), null, null);
+        var first = interner.GetOrCreateAnonymousType(["P"], [tupleMember ? interner.GetOrCreateTupleType([alpha, alpha]) : alpha]);
+        var second = interner.GetOrCreateAnonymousType(["P"], [tupleMember ? interner.GetOrCreateTupleType([beta, alpha]) : beta]);
+
+        var diagnostic = Assignability.Judge(first, second, interner);
+
+        Assert.Same(ProgramAnalysisDiagnostics.NoImplicitConversion, diagnostic);
+    }
+
+    [Fact]
+    public void AnAnonymousTypeAcceptsACopyOfItsShapeCreatedWithoutAnInterner()
+    {
+        var interner = new TypeInterner();
+        var point = new ClassType("Point", "Alpha", new Scope(null), null, null);
+        var original = interner.GetOrCreateAnonymousType(["P"], [interner.GetOrCreateTupleType([point, point])]);
+        var other = new AnonymousType(["P"], [new TupleType([point, point])]);
+
+        var diagnostic = Assignability.Judge(original, other, interner);
+
+        Assert.Null(diagnostic);
+    }
+
     [Theory]
     [InlineData("byte b = 1;", "Int32", "Byte", 1L)]
     [InlineData("sbyte s = -1;", "Int32", "SByte", -1L)]

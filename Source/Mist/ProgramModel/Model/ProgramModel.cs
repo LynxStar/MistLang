@@ -131,7 +131,8 @@ public sealed class ProgramModel : IProgramModel
         string projectPath,
         ImmutableArray<string> globalUsings = default,
         string? entryPointSetting = null,
-        bool isLibrary = false)
+        bool isLibrary = false,
+        string? assemblyName = null)
     {
         if(referencesByProjectPath.TryGetValue(projectPath, out var existing))
         {
@@ -140,6 +141,7 @@ public sealed class ProgramModel : IProgramModel
 
         var assembly = new MistAssembly(name, MistAssemblyKind.Reference, projectPath, globalUsings)
         {
+            AssemblyName = assemblyName ?? name,
             EntryPointSetting = entryPointSetting,
             IsLibrary = isLibrary,
         };

@@ -39,6 +39,7 @@ internal static class IndexBinder
         var choice = indexers.Count == 0 ? null : Indexability.Select(indexers, receiver.Type, index, context, ctx, paths);
         var indexerTakesRange = choice is { Ambiguous.Count: > 0 } || Indexability.Takes(choice, index.Type, context);
         var access = ctx.AccessAt(node);
+        var arrayElement = Indexability.ArrayElement(Indexability.Unwrapped(receiver.Type));
 
         if(isRange && !indexerTakesRange)
         {
@@ -47,7 +48,7 @@ internal static class IndexBinder
 
         if(choice is null)
         {
-            if(Indexability.ArrayElement(receiver.Type) is { } element)
+            if(arrayElement is { } element)
             {
                 if(access.HasFlag(StorageAccess.Write) && UnknownViews.HiddenElement(receiver.Type) is { } hiddenElement)
                 {
@@ -90,7 +91,7 @@ internal static class IndexBinder
         }
 
         var interner = context.ProgramModel.TypeInterner;
-        var (owned, slots) = selected.Modifiers.IsIntrinsic ? (null, []) : ReceiverSlots.Own(receiver, ConversionRelation.Unrefined(receiver.Type) as ConstructedType, interner);
+        var (owned, slots) = selected.Modifiers.IsIntrinsic ? (null, []) : ReceiverSlots.Own(receiver, Indexability.Unwrapped(receiver.Type) as ConstructedType, interner);
 
         if(slots.Count == 0 && !selected.Modifiers.IsIntrinsic)
         {
@@ -107,7 +108,7 @@ internal static class IndexBinder
         }
 
         Indexability.RecordIndexer(selected, choice.Substitution, node, ctx.Scope, context, recordCount: true);
-        var type = Indexability.ArrayElement(receiver.Type) ?? Indexability.IndexerType(selected, choice.Substitution, context);
+        var type = arrayElement ?? Indexability.IndexerType(selected, choice.Substitution, context);
         if(selected.ProjectedSlice is { Method: { } method } projected)
         {
             context.ProgramModel.TaskDrops.RecordCall(ctx.EnclosingMethod, method);

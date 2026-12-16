@@ -33,18 +33,7 @@ internal static class LiteralPredicates
     internal static bool Satisfied(IMistType target, IMistType source, LiteralValue? value, Expression? expression, TimeSpan matchLimit)
     {
         return IsRefused(target) || (Decide(target, value, matchLimit)
-            ?? (TrustsType(expression) && ReferenceEquals(Requirement.Refined(source), Requirement.Refined(target))));
-    }
-
-    private static bool TrustsType(Expression? expression)
-    {
-        return expression switch
-        {
-            UnaryExpression { Operator.Modifiers.IsIntrinsic: false } => true,
-            UnaryExpression or BinaryExpression => false,
-            CloneExpression clone => TrustsType(clone.Source),
-            _ => true,
-        };
+            ?? (Requirement.TrustsResultType(expression) && ReferenceEquals(Requirement.Refined(source), Requirement.Refined(target))));
     }
 
     public static bool? Decide(IMistType target, LiteralValue? value)
@@ -64,7 +53,7 @@ internal static class LiteralPredicates
         {
             TypeAlias { AliasedType: { } aliased } => Decide(aliased, value, matchLimit),
             RefinedType refined when value.ConvertedTo(refined.BaseType) is { } converted =>
-                And(DecideBase(refined.BaseType, converted, matchLimit), Decide(refined.Predicate, converted, matchLimit)),
+                DecideBase(refined.BaseType, converted, matchLimit) & Decide(refined.Predicate, converted, matchLimit),
             _ => null,
         };
     }
@@ -162,34 +151,33 @@ internal static class LiteralPredicates
         }
     }
 
-    private static bool? And(bool? left, bool? right)
-    {
-        return left == false || right == false ? false : left == true && right == true ? true : null;
-    }
-
     private static bool? All(IEnumerable<bool?> operands)
     {
+        bool? result = true;
         foreach(var operand in operands)
         {
-            if(operand != true)
+            result &= operand;
+            if(result == false)
             {
-                return operand;
+                break;
             }
         }
 
-        return true;
+        return result;
     }
 
     private static bool? Any(IEnumerable<bool?> operands)
     {
+        bool? result = false;
         foreach(var operand in operands)
         {
-            if(operand != false)
+            result |= operand;
+            if(result == true)
             {
-                return operand;
+                break;
             }
         }
 
-        return false;
+        return result;
     }
 }

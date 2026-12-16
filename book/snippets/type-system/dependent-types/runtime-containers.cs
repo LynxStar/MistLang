@@ -85,19 +85,19 @@ public class Program
     {
         int __c1;
         __c1 = x;
-        System.Collections.Generic.List<Snippet.Cell<Anchor_Integral_11_29>> cells = new System.Collections.Generic.List<Snippet.Cell<Anchor_Integral_11_29>>();
-        cells.Add(new Snippet.Cell<Anchor_Integral_11_29>(x));
-        Snippet.Cell<Anchor_Integral_11_29> first = cells[0];
+        List<Cell<Anchor_Integral_11_29>> cells = new List<Cell<Anchor_Integral_11_29>>();
+        cells.Add(new Cell<Anchor_Integral_11_29>(x));
+        Cell<Anchor_Integral_11_29> first = cells[0];
         System.Console.WriteLine(System.FormattableString.Invariant($"cell from a List: {first.Size()}"));
-        System.Collections.Generic.List<Snippet.Ring> rings = new System.Collections.Generic.List<Snippet.Ring>();
-        rings.Add(new Snippet.Ring(x));
+        List<Ring> rings = new List<Ring>();
+        rings.Add(new Ring(x));
         {
-            if ((rings[0] is Snippet.Ring r && r.__Capacity >= 11 && r.__Capacity <= 29))
+            if ((rings[0] is Ring r && r.__Capacity >= 11 && r.__Capacity <= 29))
             {
                 System.Console.WriteLine(System.FormattableString.Invariant($"ring from a List: {r.__Capacity}"));
             }
         }
-        Snippet.Cell<Anchor_Integral_11_29>[] stamped = MistArray.Stamp(new Snippet.Cell<Anchor_Integral_11_29>[2], Snippet.Cell<Anchor_Integral_11_29>.__CreateDefault(x));
+        Cell<Anchor_Integral_11_29>[] stamped = MistArray.Stamp(new Cell<Anchor_Integral_11_29>[2], Cell<Anchor_Integral_11_29>.__CreateDefault(x));
         System.Console.WriteLine(System.FormattableString.Invariant($"stamped: {stamped[1].Size()}"));
     }
 

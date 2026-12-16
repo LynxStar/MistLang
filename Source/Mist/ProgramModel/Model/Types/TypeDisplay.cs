@@ -117,6 +117,7 @@ internal static class TypeDisplay
             TupleType tuple => $"({string.Join(", ", tuple.ElementTypes.Select(mist))})",
             NamedTupleType named => $"({string.Join(", ", named.ElementTypes.Select(mist))})",
             FunctionType function => $"{(function.IsPure ? "pure " : string.Empty)}func<{string.Join(", ", function.TypeArgumentsInSourceOrder().Select(mist))}>",
+            AnonymousType anonymous => anonymous.FullyQualifiedName,
             RefinedType refined when refined.IsAnonymous || refined.IsSubstituted => mist(refined.BaseType),
             TypeParameter parameter when spell?.Invoke(parameter, null, parameter.Ordinal) is { } spelled => spelled,
             _ => MistType.StripArity(Keyword(type)),

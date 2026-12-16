@@ -484,7 +484,8 @@ internal static class TypeNameEmitter
         // spliced into the argument list: C# has no pack, so `Box<[int, string]>` is
         // `Box_2<int, string>` and the declaration it names was emitted for that width alone --
         // unless the family is emitted per instantiation, asked first, which has no per-arity one.
-        if(MonomorphReference.Emit(constructed, Emit) is { } specialized)
+        if(MonomorphReference.Emit(constructed, Emit,
+            constructed.Definition is DeclaredType { DeclaringType: DeclaredType owner } ? Qualified(owner) : null) is { } specialized)
         {
             return specialized;
         }
@@ -665,6 +666,11 @@ internal static class TypeNameEmitter
         if(outer == "dynamic")
         {
             return outer;
+        }
+
+        if(MonomorphReference.Emit(nested, Emit, outer) is { } specialized)
+        {
+            return specialized;
         }
 
         var segment = IdentifierSpelling.Of(MistType.StripArity(nested.Definition.Name));

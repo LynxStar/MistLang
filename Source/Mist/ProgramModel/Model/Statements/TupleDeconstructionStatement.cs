@@ -16,6 +16,8 @@ internal sealed class TupleDeconstructionStatement(
 
     public Expression Initializer { get; } = initializer;
 
+    public bool HasExplicitTypes { get; init; }
+
     public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
 
     public IReadOnlyList<ImplicitConversionExpression?> ElementConversions { get; } = elementConversions ?? [.. targets.Select(_ => (ImplicitConversionExpression?)null)];

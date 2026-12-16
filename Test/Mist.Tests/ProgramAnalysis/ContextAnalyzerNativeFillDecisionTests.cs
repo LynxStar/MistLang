@@ -352,6 +352,43 @@ public sealed class ContextAnalyzerNativeFillDecisionTests
         AssertStaticMethodFill(f, concrete, filler, reads: true, refused);
     }
 
+    [Theory]
+    [InlineData(2, "System", true, true, true)]
+    [InlineData(2, "System", true, false, false)]
+    [InlineData(2, "Probe", true, true, false)]
+    [InlineData(8, "System", true, true, true)]
+    [InlineData(8, "System", false, true, false)]
+    public void StaticInterfaceMethodUsesClrTupleType(int width, string tupleNamespace, bool sameElement, bool reads, bool refused)
+    {
+        var f = new NativeSlotFragments();
+        var interner = f.Built.Interner;
+        var contract = new AbstractType("IRead", "Probe", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        var concrete = f.Source("Hook", null);
+        concrete.BaseAbstractTypes.Add(contract);
+        var slotType = interner.GetOrCreateTupleType([.. Enumerable.Repeat<IMistType>(f.Int, width)]);
+        var lastElement = sameElement ? f.Int : f.Text;
+        var fillerType = width == 2
+            ? valueTuple(f.Int, lastElement)
+            : valueTuple(f.Int, f.Int, f.Int, f.Int, f.Int, f.Int, f.Int, valueTuple(lastElement));
+        contract.MethodsList.Add(new Method("Inspect", f.Int, [new Parameter("value", slotType)], new MemberModifiers { IsStatic = true })
+        {
+            IsClrStaticInterfaceSlot = true,
+        });
+        var filler = f.Member(concrete, "Inspect", f.Int, isStatic: true, parameters: fillerType);
+
+        AssertStaticMethodFill(f, concrete, filler, reads, refused);
+
+        ConstructedType valueTuple(params IMistType[] elements)
+        {
+            var definition = new StructType($"ValueTuple<{new string(',', elements.Length - 1)}>", tupleNamespace, null, null, null)
+            {
+                Assembly = MistAssembly.Ambient,
+                ClrMetadataName = $"{tupleNamespace}.ValueTuple`{elements.Length}",
+            };
+            return interner.GetOrCreateConstructedType(definition, elements);
+        }
+    }
+
     private void AssertStaticMethodFill(NativeSlotFragments f, ConcreteType concrete, Method filler, bool reads, bool refused)
     {
         var members = reads ? new Dictionary<object, MemberSignature> { [filler] = ReadingSignature() } : [];

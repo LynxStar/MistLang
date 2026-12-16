@@ -209,6 +209,8 @@ internal static class SlotSignatures
             (TypeParameter, _) or (_, TypeParameter) => false,
             (ConstructedType left, ConstructedType right) => AgreeConstructed(left, right, comparison),
             (TupleType left, TupleType right) => AgreeEach(left.ElementTypes, right.ElementTypes, componentComparison),
+            (TupleType left, _) when comparison == TypeComparison.ClrDispatch => AgreeClrTuple(left.ElementTypes, filler),
+            (_, TupleType right) when comparison == TypeComparison.ClrDispatch => AgreeClrTuple(right.ElementTypes, slot),
             // Wider unions use distinct CLR carriers even when their constituents have equivalent CLR signatures.
             (UnionType left, UnionType right) => left.Constituents.Count == right.Constituents.Count
                 && left.Constituents.All(constituent => right.Constituents.Any(other => Agree(constituent, other, TypeComparison.Nominal))),
@@ -221,6 +223,34 @@ internal static class SlotSignatures
             (_, ConstructedType or TupleType or UnionType or FunctionType or SpreadType) => false,
             _ => slot.FullyQualifiedName == filler.FullyQualifiedName,
         };
+    }
+
+    private static bool AgreeClrTuple(IReadOnlyList<IMistType> elements, IMistType type, int offset = 0)
+    {
+        const int restPosition = 7;
+        var remaining = elements.Count - offset;
+        type = Structural(type);
+        if(type is TupleType tuple)
+        {
+            return remaining == tuple.ElementTypes.Count
+                && elements.Skip(offset).Zip(tuple.ElementTypes).All(pair => AgreeForClrDispatch(pair.First, pair.Second));
+        }
+
+        if(remaining == 0)
+        {
+            return type is StructType { Assembly.Kind: MistAssemblyKind.Ambient, ClrMetadataName: "System.ValueTuple" };
+        }
+
+        var arity = Math.Min(remaining, restPosition + 1);
+        if(type is not ConstructedType { Definition: StructType { Assembly.Kind: MistAssemblyKind.Ambient } definition } constructed
+            || definition.ClrMetadataName != $"System.ValueTuple`{arity}" || constructed.TypeArguments.Count != arity)
+        {
+            return false;
+        }
+
+        var arguments = constructed.TypeArguments;
+        return elements.Skip(offset).Take(restPosition).Zip(arguments).All(pair => AgreeForClrDispatch(pair.First, pair.Second))
+            && (remaining <= restPosition || AgreeClrTuple(elements, arguments[restPosition], offset + restPosition));
     }
 
     private static bool AgreeConstructed(ConstructedType slot, ConstructedType filler, TypeComparison comparison)

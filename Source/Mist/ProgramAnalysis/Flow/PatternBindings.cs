@@ -69,12 +69,10 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
     }
 
     private IEnumerable<MovingPatternSite> OfArm(
-        SwitchArm arm, Expression scrutinee, object holderScope, bool implicitOwners, bool switchCustody, bool hasLaterTest)
+        SwitchArm arm, Expression scrutinee, object holderScope, bool directTemporary, bool switchCustody, bool hasLaterTest)
     {
         var moving = Moving(arm.Pattern);
-        var namedTemporary = arm.Pattern is CatchAllPattern { Binding: not null } && Temporary(scrutinee) ? arm.Pattern : null;
-        var pattern = moving ?? namedTemporary
-            ?? (implicitOwners || switchCustody ? Binding(arm.Pattern, includeCatchAll: switchCustody) : null)
+        var pattern = moving ?? (directTemporary || switchCustody ? Binding(arm.Pattern, includeCatchAll: true) : null)
             ?? UntrackedOwner(arm.Pattern, scrutinee);
         if(pattern is { Binding: { } binding })
         {
@@ -127,9 +125,9 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         {
             var (lastTest, resumes) = GuardedTemporaryCustody(choice);
             var switchCustody = resumes || HoldsSelectedScrutinee(choice);
-            var implicitOwners = switchCustody || (Temporary(choice.Scrutinee) && !choice.Arms.Any(arm => Moving(arm.Pattern) is not null));
+            var directTemporary = Temporary(choice.Scrutinee);
             foreach(var site in choice.Arms.SelectMany((arm, index) => OfArm(
-                arm, choice.Scrutinee, scope, implicitOwners, switchCustody || index == lastTest, resumes && index < lastTest)))
+                arm, choice.Scrutinee, scope, directTemporary, switchCustody || index == lastTest, resumes && index < lastTest)))
             {
                 yield return site;
             }

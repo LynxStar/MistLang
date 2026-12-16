@@ -201,24 +201,39 @@ public sealed class PatternHandoffScopeTests
     }
 
     [Theory]
-    [InlineData(false, 0, false)]
-    [InlineData(true, 0, false)]
-    [InlineData(true, 2, false)]
-    [InlineData(false, 0, true)]
-    public void ADiscardArmKeepsTheTemporaryYieldedByANamedCatchAll(bool alwaysTrueGuard, int laterGuards, bool earlierMovingArm)
+    [InlineData("catch-all", false, 0)]
+    [InlineData("catch-all", true, 0)]
+    [InlineData("catch-all", true, 2)]
+    [InlineData("catch-all-after-move", false, 0)]
+    [InlineData("conjunction", false, 0)]
+    [InlineData("conjunction", true, 0)]
+    [InlineData("conjunction", true, 2)]
+    [InlineData("typed-after-move", false, 0)]
+    [InlineData("typed-after-move", true, 0)]
+    [InlineData("typed-after-move", true, 2)]
+    public void ADiscardArmKeepsTheTemporaryYieldedByAWholeValueBinding(string pattern, bool alwaysTrueGuard, int laterGuards)
     {
+        var earlierMovingArm = pattern is "catch-all-after-move" or "typed-after-move";
         var make = earlierMovingArm
             ? new Method("MakeUnion", new UnionType([f.Token, f.Holder]), [], new MemberModifiers { IsStatic = true, IsOwned = true })
             : f.Make;
         var source = f.Call(make);
-        var binding = f.Local("inner", source.Type);
+        var binding = f.Local("inner", pattern == "typed-after-move" ? f.Token : source.Type);
         var guard = alwaysTrueGuard ? HandBuiltModel.Literal(f.Boolean, true) : null;
-        var matched = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), source.Type, binding), guard, Ref(binding));
+        var catchAll = new CatchAllPattern(HandBuiltModel.Node(), binding.Type, binding);
+        Pattern matchedPattern = pattern switch
+        {
+            "conjunction" => new ConjunctionPattern(HandBuiltModel.Node(), f.Token, [new TypeTestPattern(HandBuiltModel.Node(), f.Token, null), catchAll]),
+            "typed-after-move" => new TypeTestPattern(HandBuiltModel.Node(), f.Token, binding),
+            _ => catchAll,
+        };
+        var matched = new SwitchArm(HandBuiltModel.Node(), matchedPattern, guard, Ref(binding));
         var arms = new List<SwitchArm>();
         if(earlierMovingArm)
         {
-            var moved = f.Local("moved", f.Token, OwnershipKind.Owned);
-            var moving = new TypeTestPattern(HandBuiltModel.Node(), f.Token, moved) { MovesScrutinee = true };
+            f.Holder.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = f.Holder });
+            var moved = f.Local("moved", f.Holder, OwnershipKind.Owned);
+            var moving = new TypeTestPattern(HandBuiltModel.Node(), f.Holder, moved) { MovesScrutinee = true };
             arms.Add(new SwitchArm(HandBuiltModel.Node(), moving, null, f.Call(make)));
         }
 

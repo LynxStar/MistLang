@@ -24,6 +24,11 @@ internal sealed class UnionCarriers
                 .ThenByDescending(site => site.Access == Accessibility.Private).ToList();
             var site = restrictions.FirstOrDefault(candidate =>
                 restrictions.All(restriction => candidate.CanName(restriction, restriction.Access))) ?? restrictions.FirstOrDefault();
+            if(site is { AssemblyAccess: true } && restrictions.Exists(restriction => !restriction.AssemblyAccess))
+            {
+                site = site with { AssemblyAccess = false };
+            }
+
             carriers[name] = new Carrier(name, union, site);
         }
 

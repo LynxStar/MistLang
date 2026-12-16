@@ -10,6 +10,12 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 // Generated carriers cannot expose a payload more widely than its declaration permits.
 internal static class CarrierVisibility
 {
+    public static string Spell(Accessibility access, bool assemblyAccess)
+    {
+        // Relocated code and derived types must both reach the same generated declaration.
+        return access == Accessibility.Protected && assemblyAccess ? "protected internal " : MemberModifierEmitter.Spell(access);
+    }
+
     public static Accessibility Restrict(Accessibility declared, IMistType? instance)
     {
         if(instance is ConstructedType { Definition: MemberType { DeclaringType: MemberType owner } } closing)
@@ -58,7 +64,8 @@ internal static class CarrierVisibility
 
         if(emitted && construction is not null && NestedUnionPlacement.For(construction) is { } placement)
         {
-            yield return new Site(placement.Owner, placement.Construction, placement.Access);
+            yield return new Site(placement.Owner, placement.Construction, placement.Access,
+                placement.Access == Accessibility.Protected && UnionSpecialization.GrantsAssemblyAccess(construction));
             foreach(var restriction in Restrictions((IMistType?)placement.Construction ?? placement.Owner, emitted))
             {
                 yield return restriction;
@@ -70,7 +77,9 @@ internal static class CarrierVisibility
         if(definition is DeclaredType { DeclaringType: MemberType owner }
             && Declarations.ModifiersOf(definition)?.Accessibility is (Accessibility.Private or Accessibility.Protected) and var access)
         {
-            yield return new Site(owner, construction?.Enclosing, access);
+            yield return new Site(owner, construction?.Enclosing, access,
+                emitted && access == Accessibility.Protected && construction is not null
+                    && UnionSpecialization.GrantsAssemblyAccess(construction));
         }
 
         if(definition is DeclaredType { DeclaringType: MemberType declaring })
@@ -97,7 +106,7 @@ internal static class CarrierVisibility
         }
     }
 
-    internal sealed record Site(MemberType Owner, ConstructedType? Construction, Accessibility Access)
+    internal sealed record Site(MemberType Owner, ConstructedType? Construction, Accessibility Access, bool AssemblyAccess = false)
     {
         public string Specialization => UnionSpecialization.SpecializationPath(Construction);
 
@@ -114,6 +123,11 @@ internal static class CarrierVisibility
 
         public bool CanName(Site other, Accessibility accessibility)
         {
+            if(accessibility == Accessibility.Protected && other.AssemblyAccess)
+            {
+                return true;
+            }
+
             for(var current = (IMistType?)Construction ?? Owner; current is not null;)
             {
                 var enclosing = current as ConstructedType;

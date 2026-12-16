@@ -207,8 +207,11 @@ public sealed class NestedUnionSpecializationTests
         Assert.Contains("\n        public class Inner__Standard_Int32", emitted, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void ARelocatedBodyAndCarrierCanNameThePrivateSpecializationTheyUse()
+    [Theory]
+    [InlineData(Accessibility.Private, "Probe.Outer.__MistUnion", "private", "private")]
+    [InlineData(Accessibility.Protected, "Probe.Outer.Middle.Leaf", "protected internal", "protected")]
+    public void ARelocatedBodyAndCarrierCanNameTheRestrictedSpecializationTheyUse(
+        Accessibility access, string prefix, string usedModifier, string unusedModifier)
     {
         var outer = Declare("Outer");
         var unit = new CompilationUnit { SourcePath = "outer.mist" };
@@ -219,7 +222,7 @@ public sealed class NestedUnionSpecializationTests
         var middle = Declare("Middle", outer);
         var inner = Declare("Inner<>", middle);
         var leaf = Declare("Leaf<>", middle);
-        leaf.Modifiers = Public with { Accessibility = Accessibility.Private };
+        leaf.Modifiers = Public with { Accessibility = access };
         var text = built.Type("String");
         AddUnionField(inner, AddParameter(inner, "T"), text);
         AddUnionField(leaf, AddParameter(leaf, "P"), text);
@@ -242,12 +245,13 @@ public sealed class NestedUnionSpecializationTests
         var emitted = Emit(outer, diagnostics);
         var usedName = TypeNameEmitter.Emit(used);
 
-        Assert.StartsWith("Probe.Outer.__MistUnion", usedName, StringComparison.Ordinal);
+        var indent = access == Accessibility.Private ? "    " : "        ";
+        Assert.StartsWith(prefix, usedName, StringComparison.Ordinal);
         Assert.Equal("Probe.Outer.Middle.Leaf__Standard_Boolean", TypeNameEmitter.Emit(unused));
-        Assert.Contains($"\n    private class {usedName.Split('.')[^1]}", emitted, StringComparison.Ordinal);
-        Assert.Contains("\n        private class Leaf__Standard_Boolean", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n{indent}{usedModifier} class {usedName.Split('.')[^1]}", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n        {unusedModifier} class Leaf__Standard_Boolean", emitted, StringComparison.Ordinal);
         Assert.Contains($"new {usedName}()", emitted, StringComparison.Ordinal);
-        Assert.Contains($"\n    private readonly struct {UnionCarrierNames.CarrierName(union)}", emitted, StringComparison.Ordinal);
+        Assert.Contains($"\n{indent}{usedModifier} readonly struct {UnionCarrierNames.CarrierName(union)}", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

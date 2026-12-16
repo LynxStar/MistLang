@@ -145,6 +145,11 @@ internal sealed class UnionSpecialization
         return active?.dependencies?.Placement(instance);
     }
 
+    internal static bool GrantsAssemblyAccess(ConstructedType instance)
+    {
+        return active?.dependencies?.GrantsAssemblyAccess(instance) == true;
+    }
+
     public static IEnumerable<ConstructedType> RelocatedInScope(MemberType owner)
     {
         if(active is not { } plan)

@@ -25,7 +25,8 @@ internal static class UnionCarrierEmitter
         var modifier = inline ? "" : "readonly ";
         var entries = UnionStorage.Members(union);
         writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
-        writer.WriteLine($"{MemberModifierEmitter.Spell(carrier.Access())}{modifier}struct {name}");
+        var access = CarrierVisibility.Spell(carrier.Access(), site?.AssemblyAccess == true);
+        writer.WriteLine($"{access}{modifier}struct {name}");
 
         using(writer.Block())
         {

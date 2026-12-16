@@ -15,6 +15,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal sealed class NestedUnionDependencies
 {
     private readonly Dictionary<(IMistType Definition, string Name), NestedUnionPlacement> placements = [];
+    private readonly HashSet<(IMistType Definition, string Name)> protectedDependencies = [];
 
     public NestedUnionDependencies(ProgramModelClass model, IEnumerable<ConstructedType> instances)
     {
@@ -33,7 +34,8 @@ internal sealed class NestedUnionDependencies
             return;
         }
 
-        var known = nested.Where(instance => ((MemberType)instance.Definition).Modifiers.Accessibility == Accessibility.Private).ToDictionary(Key);
+        var known = nested.Where(instance => ((MemberType)instance.Definition).Modifiers.Accessibility
+            is Accessibility.Private or Accessibility.Protected).ToDictionary(Key);
         var bodies = SourceBodies.Of(model).ToLookup(root => root.Owner);
         // A private copy can be shared by several relocated bodies, so its scope can only move outward.
         while(pending.TryDequeue(out var work))
@@ -47,8 +49,23 @@ internal sealed class NestedUnionDependencies
             var written = signatures.Concat(bodyTypes);
             foreach(var use in written.SelectMany(SlotSensitivity.Constructed).Select(Key).Distinct())
             {
-                if(known.TryGetValue(use, out var dependency) && LostScope(dependency, definition, placement)
-                    && NestedUnionPlacement.ForDependency(dependency, placement) is { } destination
+                if(!known.TryGetValue(use, out var dependency) || !LostScope(dependency, definition, placement))
+                {
+                    continue;
+                }
+
+                var member = (MemberType)dependency.Definition;
+                if(member.Modifiers.Accessibility == Accessibility.Protected)
+                {
+                    var original = new CarrierVisibility.Site((MemberType)member.DeclaringType!, dependency.Enclosing, Accessibility.Protected);
+                    var destinationSite = new CarrierVisibility.Site(placement.Owner, placement.Construction, placement.Access);
+                    if(!original.IsInheritedBy(work.Instance) && !destinationSite.CanName(original, Accessibility.Protected)
+                        && CarrierVisibility.Restrict(Accessibility.Protected, dependency) == Accessibility.Protected)
+                    {
+                        _ = protectedDependencies.Add(use);
+                    }
+                }
+                else if(NestedUnionPlacement.ForDependency(dependency, placement) is { } destination
                     && (Placement(dependency) is not { } previous || !Reaches(destination, previous)))
                 {
                     placements[use] = destination;
@@ -61,6 +78,11 @@ internal sealed class NestedUnionDependencies
     public NestedUnionPlacement? Placement(ConstructedType instance)
     {
         return placements.Count == 0 ? null : placements.GetValueOrDefault(Key(instance));
+    }
+
+    public bool GrantsAssemblyAccess(ConstructedType instance)
+    {
+        return protectedDependencies.Count != 0 && protectedDependencies.Contains(Key(instance));
     }
 
     private static IEnumerable<MemberType> InPlaceDefinitions(MemberType definition)

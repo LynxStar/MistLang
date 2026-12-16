@@ -412,7 +412,7 @@ public sealed class PatternHandoffScopeTests
     [InlineData("literal")]
     [InlineData("compound")]
     [InlineData("catch-all")]
-    public void AnInfallibleGuardDoesNotChangeTheMixedArmsLifetimePlan(string shape)
+    public void AnInfallibleGuardDoesNotResumeTheTemporaryInAMixedSwitch(string shape)
     {
         var scrutinee = f.Call(f.Make);
         var first = f.Local("first");
@@ -430,7 +430,10 @@ public sealed class PatternHandoffScopeTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
 
-        Assert.Null(plan.Taken(firstArm));
+        var handoff = Assert.Single(plan.Bound(firstArm));
+        Assert.Same(scrutinee, handoff.Holder);
+        Assert.True(handoff.Temporary);
+        Assert.False(handoff.Site.ResumesOnFailure);
         Assert.False(Assert.Single(plan.Bound(lastArm)).Site.ResumesOnFailure);
     }
 

@@ -50,7 +50,12 @@ internal sealed partial class ScopeResolver
 
     public TypeResolution ResolveWithFailure(TypeReferenceNode node, Scope scope, ISlotValueBinder values)
     {
-        return ResolveWithFailure(() => WithSlotValues(values, () => Resolve(node, scope)));
+        return ResolveWithFailure(values, () => Resolve(node, scope));
+    }
+
+    public TypeResolution ResolveWithFailure(ISlotValueBinder values, Func<IMistType> resolve)
+    {
+        return ResolveWithFailure(() => WithSlotValues(values, resolve));
     }
 
     public IMistType Resolve(TypeReferenceNode node, Scope scope, ISlotValueBinder values)

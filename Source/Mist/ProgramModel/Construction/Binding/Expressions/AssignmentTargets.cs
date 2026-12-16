@@ -25,6 +25,7 @@ internal static class AssignmentTargets
             BackingFieldReferenceExpression { Property.TypeIsFailed: true } => true,
             ExtensionPropertyAccessExpression { Property.TypeIsFailed: true } => true,
             IndexExpression { Indexer.TypeIsFailed: true } => true,
+            ArrayCreationExpression { ElementTypeIsFailed: true } => true,
             ErrorExpression { FailedStorageType: not null } => true,
             MemberAccessExpression access => HasFailedMemberType(access.Member),
             _ => false,

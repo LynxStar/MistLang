@@ -327,7 +327,7 @@ internal static class StatementBinder
             WrittenOwnership = written,
             DeclarationNode = node,
             InfersOwnership = declared is null && specifier is null,
-            TypeIsFailed = declared?.IsFailed == true,
+            TypeIsFailed = declared?.IsFailed ?? (initializer is not null && AssignmentTargets.HasFailedType(initializer)),
             IsFailed = initializer is not null && PriorFailure.Of(initializer),
             FailureSource = initializer,
             Referent = MemberTypeBuilder.IsRefSpecifier(specifier) ? initializer : null,

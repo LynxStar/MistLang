@@ -546,11 +546,15 @@ internal static class ExpressionBinder
     private static Expression BindArrayCreation(ArrayCreationExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
         var values = new SlotValueBinder(ctx, context);
-        var elementType = context.Resolver.WithValues(values, () => ResolveElementType(node.Type, ctx, context));
+        var element = context.Resolver.ResolveWithFailure(values, () => ResolveElementType(node.Type, ctx, context));
         var size = SizeOf(node.Size, ctx, context);
         var (length, captures) = LengthOf(size, node.Size, WellKnownTypes.Array, context);
-        var arrayType = context.Resolver.ConstructLengthIndexed(WellKnownTypes.Array, elementType, length);
-        return new ArrayCreationExpression(node, elementType, size, arrayType) { Captures = [.. values.Captures, .. captures] };
+        var arrayType = context.Resolver.ConstructLengthIndexed(WellKnownTypes.Array, element.Type, length);
+        return new ArrayCreationExpression(node, element.Type, size, arrayType)
+        {
+            ElementTypeIsFailed = element.IsFailed,
+            Captures = [.. values.Captures, .. captures],
+        };
     }
 
     private static (IMistType? Length, IReadOnlyList<SlotCapture> Captures) LengthOf(Expression size, ExpressionNode written, WellKnownType definition, BuilderContext context)

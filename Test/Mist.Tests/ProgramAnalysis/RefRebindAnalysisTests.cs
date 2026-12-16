@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
@@ -13,7 +14,7 @@ public sealed class RefRebindAnalysisTests
     private readonly HandBuiltModel model = new();
 
     [Theory]
-    [InlineData(false, false, false, "MIST0644")]
+    [InlineData(false, false, false, "MIST0656")]
     [InlineData(true, false, true, "MIST0207")]
     [InlineData(true, true, true, null)]
     [InlineData(true, false, false, null)]
@@ -79,7 +80,7 @@ public sealed class RefRebindAnalysisTests
         if(inner)
         {
             var refusal = Assert.Single(diagnostics);
-            Assert.Equal("MIST0645", refusal.Number.Value);
+            Assert.Equal("MIST0657", refusal.Number.Value);
             Assert.Equal(26, refusal.Position().Start.Column);
         }
         else
@@ -117,7 +118,7 @@ public sealed class RefRebindAnalysisTests
         if(stack)
         {
             var refusal = Assert.Single(diagnostics);
-            Assert.Equal("MIST0645", refusal.Number.Value);
+            Assert.Equal("MIST0657", refusal.Number.Value);
             Assert.Equal(26, refusal.Position().Start.Column);
         }
         else
@@ -141,6 +142,56 @@ public sealed class RefRebindAnalysisTests
             HandBuiltModel.Block(new LocalDeclarationStatement(span, call), Rebind(alias, frames.Element(Ref(span, 23), 25))));
 
         Assert.Empty(frames.Model.Analyze(new EscapeAnalyzer(), body));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void SwitchSelectedSpanInheritsItsNarrowestBackingLifetime(bool? stackArm, bool aliasInViewScope)
+    {
+        var frames = new FrameFragments();
+        var alias = new LocalVariable("alias", frames.Integer) { IsRef = true };
+        var original = new LocalVariable("original", frames.Integer);
+        var data = FrameFragments.Parameter("data", frames.Array);
+        var span = new LocalVariable("span", frames.Span);
+        var boolean = frames.Model.Type("Boolean");
+        var condition = FrameFragments.Parameter("condition", boolean);
+        var constructor = new Constructor("Span", frames.SpanDefinition, [new Parameter("array", frames.Array)], default)
+        {
+            DeclaringType = frames.SpanDefinition,
+        };
+        var choice = new SwitchExpression(HandBuiltModel.Node(), Ref(condition, 18),
+            [arm(true), arm(false)], frames.Span);
+        var originalDeclaration = new LocalDeclarationStatement(original, HandBuiltModel.Literal(frames.Integer, 3L));
+        var aliasDeclaration = new LocalDeclarationStatement(alias, Ref(original, 12));
+        var view = new LocalDeclarationStatement(span, choice);
+        var rebind = Rebind(alias, frames.Element(Ref(span, 23), 25));
+        var body = aliasInViewScope
+            ? HandBuiltModel.Block(originalDeclaration, HandBuiltModel.Block(aliasDeclaration, view, rebind))
+            : HandBuiltModel.Block(originalDeclaration, aliasDeclaration, HandBuiltModel.Block(view, rebind));
+
+        var diagnostics = frames.Model.Analyze(new EscapeAnalyzer(), body);
+
+        if(stackArm is null || aliasInViewScope)
+        {
+            Assert.Empty(diagnostics);
+        }
+        else
+        {
+            var refusal = Assert.Single(diagnostics);
+            Assert.Equal("MIST0657", refusal.Number.Value);
+            Assert.Equal(26, refusal.Position().Start.Column);
+        }
+
+        SwitchArm arm(bool matches)
+        {
+            var pattern = new ComparisonPattern(HandBuiltModel.Node(), boolean, ComparisonKind.Equal, HandBuiltModel.Literal(boolean, matches));
+            Expression result = stackArm == matches ? frames.Stackalloc()
+                : new NewExpression(HandBuiltModel.Node(), frames.Span, [Ref(data, 20)], constructor, [], [frames.Array]);
+            return new SwitchArm(HandBuiltModel.Node(), pattern, null, result);
+        }
     }
 
     [Theory]
@@ -174,7 +225,7 @@ public sealed class RefRebindAnalysisTests
         if(stack)
         {
             var refusal = Assert.Single(diagnostics);
-            Assert.Equal("MIST0645", refusal.Number.Value);
+            Assert.Equal("MIST0657", refusal.Number.Value);
             Assert.Equal(26, refusal.Position().Start.Column);
         }
         else

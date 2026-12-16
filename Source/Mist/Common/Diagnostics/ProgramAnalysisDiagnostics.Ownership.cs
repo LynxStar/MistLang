@@ -453,7 +453,7 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("value", SlotKind.Name), new Slot("origin", SlotKind.Name)]);
 
     public static readonly MistDiagnostic RefRebindEscapes = new(
-        DiagnosticNumber.Mint("MIST0645"),
+        DiagnosticNumber.Mint("MIST0657"),
         Title: "Ref reassignment outlives storage",
         Template: "Cannot rebind ref local '{name}': the referenced storage ends before the local goes out of scope.",
         Description: "Assigning a reference to storage in a narrower scope would let the ref local refer to that storage after its lifetime ends. Rebind to storage that outlives the ref local, or declare the alias in the narrower scope.",

@@ -28,10 +28,11 @@ internal sealed class RefLocalScopes
         }
 
         var scopes = new RefLocalScopes();
-        foreach(var (node, depth) in BodyWalker.DescendantsAndSelf(root, 0, static (node, depth) => node switch
+        foreach(var (node, (depth, stackallocDepth)) in BodyWalker.DescendantsAndSelf(root, (Depth: 0, StackallocDepth: 0), static (node, scope) => node switch
         {
-            Block or ForStatement or ForEachStatement or WithBlockStatement or IfStatement or WhileStatement or SwitchArm => depth + 1,
-            _ => depth,
+            Block or ForStatement or ForEachStatement or WithBlockStatement or IfStatement or WhileStatement => (scope.Depth + 1, scope.Depth + 1),
+            SwitchArm => (scope.Depth + 1, scope.StackallocDepth),
+            _ => scope,
         }))
         {
             switch(node)
@@ -45,8 +46,12 @@ internal sealed class RefLocalScopes
 
                     break;
 
-                case Expression expression when expression is StackallocExpression or InvocationExpression:
-                    scopes.expressionScopes[expression] = depth;
+                case StackallocExpression allocation:
+                    scopes.expressionScopes[allocation] = stackallocDepth;
+                    break;
+
+                case InvocationExpression call:
+                    scopes.expressionScopes[call] = depth;
                     break;
 
                 case TupleDeconstructionStatement deconstruction:
@@ -136,6 +141,7 @@ internal sealed class RefLocalScopes
             IndexExpression { Slice: not null, Receiver: var receiver } when FrameScopes.IsSpan(receiver.Type)
                 => ValueDepth(receiver, fallback),
             InvocationExpression { Signature: not null } call => CallDepth(call),
+            SwitchExpression switched => switched.Arms.Select(arm => ValueDepth(arm.Result, fallback)).DefaultIfEmpty(fallback).Max(),
             _ => fallback,
         };
     }
@@ -151,7 +157,6 @@ internal sealed class RefLocalScopes
             _ => 0,
         };
 
-        // Ref-like arguments can lend their backing storage even when the parameter takes a copy.
         var parameters = call.Parameters;
         for(var i = 0; parameters is not null && i < call.Arguments.Count && i < parameters.Count; i++)
         {

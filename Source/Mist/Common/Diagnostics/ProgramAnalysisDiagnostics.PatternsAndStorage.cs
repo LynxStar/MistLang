@@ -168,7 +168,7 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("target", SlotKind.Name), new Slot("action", SlotKind.Enum)]);
 
     public static readonly MistDiagnostic RefRebindRequiresLocal = new(
-        DiagnosticNumber.Mint("MIST0644"),
+        DiagnosticNumber.Mint("MIST0656"),
         Title: "Ref reassignment requires a ref local",
         Template: "Only a ref local can be rebound. The name on the left of a ref reassignment must identify a local declared with 'ref' or 'readonly ref'.",
         Description: "A ref reassignment changes the storage a ref local refers to. Assign without 'ref' to write a value to an ordinary variable or through a writable ref local.",

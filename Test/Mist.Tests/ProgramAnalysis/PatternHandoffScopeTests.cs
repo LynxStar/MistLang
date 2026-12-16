@@ -153,12 +153,19 @@ public sealed class PatternHandoffScopeTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DiscardArmsHoldASelectedTemporaryThroughTheResult(bool selectsExistingLocal)
+    [InlineData("fresh")]
+    [InlineData("local")]
+    [InlineData("coalesce")]
+    public void DiscardArmsHoldASelectedTemporaryThroughTheResult(string source)
     {
         var local = f.Local("source", f.Token, OwnershipKind.Owned);
-        var scrutinee = selectsExistingLocal ? f.Selected("switch", Ref(local), Ref(local)) : f.Selected("switch", f.New(1), f.New(2));
+        var maybe = new Method("Maybe", f.Optional(f.Token), [], new MemberModifiers { IsStatic = true, IsOwned = true });
+        var scrutinee = source switch
+        {
+            "local" => f.Selected("switch", Ref(local), Ref(local)),
+            "coalesce" => new CoalesceExpression(HandBuiltModel.Node(), f.Call(maybe), f.New(2), f.Token),
+            _ => f.Selected("switch", f.New(1), f.New(2)),
+        };
         var result = HandBuiltModel.Literal(f.Int32, 0);
         var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee,
         [
@@ -168,9 +175,29 @@ public sealed class PatternHandoffScopeTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(local, f.New(3)), Return(choice)));
 
-        Assert.Equal(!selectsExistingLocal, plan.HoldsScrutinee(choice));
+        Assert.Equal(source != "local", plan.HoldsScrutinee(choice));
         Assert.Empty(plan.Handoffs);
         Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(local));
+    }
+
+    [Fact]
+    public void ADiscardArmKeepsAnOwningBindingYieldedByTheInnerSwitch()
+    {
+        var binding = f.Local("inner");
+        var inner = new SwitchExpression(HandBuiltModel.Node(), f.Call(f.Make),
+        [
+            new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, binding), null, Ref(binding)),
+        ], f.Token);
+        var outer = new SwitchExpression(HandBuiltModel.Node(), inner,
+        [
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, null), null, HandBuiltModel.Literal(f.Int32, 0)),
+        ], f.Int32);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(outer)));
+
+        Assert.True(plan.HoldsScrutinee(outer));
+        Assert.Null(plan.Taken(outer.Arms[0]));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(binding));
     }
 
     [Theory]

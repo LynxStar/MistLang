@@ -129,7 +129,7 @@ internal sealed class LifetimeOwners
                     break;
 
                 case SwitchExpression choice:
-                    if(owners.Bindings.ResumesTemporary(choice))
+                    if(owners.Bindings.HoldsSelectedScrutinee(choice) || owners.Bindings.ResumesTemporary(choice))
                     {
                         owners.TransferSelection(choice.Scrutinee);
                     }

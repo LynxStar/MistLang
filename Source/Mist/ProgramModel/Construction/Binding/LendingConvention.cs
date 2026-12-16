@@ -18,20 +18,13 @@ internal enum LendForm
 
 /// <summary>
 /// A borrowed owned struct denotes the lender's storage (Requirement 7.1). A readonly struct can keep
-/// its value representation. A synchronous borrowed type parameter always takes a reference.
+/// its value representation. A borrowed type parameter takes a reference in the declared calling convention.
 /// </summary>
 internal static class LendingConvention
 {
     public static bool ByLocation(Parameter parameter)
     {
-        return ByLocation(parameter, asynchronous: false);
-    }
-
-    public static bool ByLocation(Parameter parameter, bool asynchronous)
-    {
-        return BorrowsTypeParameter(parameter)
-            ? !asynchronous || !AllowsCopy(parameter.Type)
-            : Borrows(parameter) && Located(parameter.Type);
+        return Borrows(parameter) && (Requirement.Unrefined(parameter.Type) is TypeParameter || Located(parameter.Type));
     }
 
     private static bool Borrows(Parameter parameter)
@@ -54,15 +47,9 @@ internal static class LendingConvention
         return Requirement.Unrefined(argument) is TypeParameter || Located(argument);
     }
 
-    public static bool PassesLocation(Parameter parameter, Method? asyncMember = null)
+    public static bool PassesLocation(Parameter parameter)
     {
-        if(asyncMember is Operator or CastOperator or Constructor { ChainKind: not ConstructorChainKind.None }
-            && AllowsPrivateCopy(parameter))
-        {
-            return false;
-        }
-
-        return parameter.Modifier.IsRef || parameter.Modifier.Direction is not ByRefDirection.None || ByLocation(parameter, asyncMember is not null);
+        return parameter.Modifier.IsRef || parameter.Modifier.Direction is not ByRefDirection.None || ByLocation(parameter);
     }
 
     public static bool Located(IMistType type)
@@ -93,22 +80,27 @@ internal static class LendingConvention
 
     private static bool MutableOwner(StructType structure)
     {
-        return OwnedDeclarations.IsOwned(structure) && (!structure.IsReadonly || !AllowsCopy(structure));
+        return OwnedDeclarations.IsOwned(structure) && (!structure.IsReadonly || !AllowsPrivateCopy(structure));
     }
 
-    public static bool AllowsCopy(IMistType type)
+    public static bool AllowsPrivateCopy(IMistType type)
     {
         return OwnedTypes.DisciplineOf(type) is not (SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
     }
 
     public static bool AllowsPrivateCopy(Parameter parameter)
     {
-        return ByLocation(parameter) && AllowsCopy(parameter.Type);
+        return ByLocation(parameter) && AllowsPrivateCopy(parameter.Type);
     }
 
     public static bool AllowsPrivateCopy(Parameter parameter, IMistType argument)
     {
-        return AllowsPrivateCopy(parameter) && AllowsCopy(argument);
+        return AllowsPrivateCopy(parameter) && AllowsPrivateCopy(argument);
+    }
+
+    public static bool LendsOriginalStorage(Parameter parameter, IMistType argument)
+    {
+        return LendsStorage(parameter, argument) && !AllowsPrivateCopy(parameter, argument);
     }
 
     public static bool RequiresOriginal(Parameter parameter)
@@ -116,9 +108,14 @@ internal static class LendingConvention
         return PassesLocation(parameter) && !AllowsPrivateCopy(parameter);
     }
 
+    public static bool BorrowsByValue(Parameter parameter)
+    {
+        return Borrows(parameter) && !ByLocation(parameter);
+    }
+
     public static bool LendsCopy(Parameter parameter, IMistType argument)
     {
-        return Borrows(parameter) && !ByLocation(parameter)
+        return BorrowsByValue(parameter)
             && Requirement.Unrefined(argument) is TypeParameter open && open.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Owned);
     }
 

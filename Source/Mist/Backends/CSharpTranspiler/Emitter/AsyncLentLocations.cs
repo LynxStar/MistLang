@@ -7,6 +7,7 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -47,8 +48,20 @@ internal sealed class AsyncLentLocations
         }
 
         var declaration = AsyncPromotion.Declaration(method);
-        return LendingConvention.PassesLocation(parameter, declaration)
+        return PassesLocation(declaration, parameter)
             && (declaration.Body is not null || LendingConvention.AllowsPrivateCopy(parameter));
+    }
+
+    public static bool PassesLocation(Method method, Parameter parameter)
+    {
+        if(AsyncPromotion.EmitsAsync(method) && LendingConvention.AllowsPrivateCopy(parameter)
+            && (LendingConvention.BorrowsTypeParameter(parameter)
+                || method is Operator or CastOperator or Constructor { ChainKind: not ConstructorChainKind.None }))
+        {
+            return false;
+        }
+
+        return LendingConvention.PassesLocation(parameter);
     }
 
     public static bool NeedsLocationArgument(Method method)

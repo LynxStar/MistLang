@@ -134,7 +134,7 @@ internal static partial class BodyEmitter
             var target = targets is not null && slot < targets.Count ? targets[slot] : null;
             if(ArgumentKeywords.BorrowsByRef(parameter, method)
                 ? PlanArgument(arguments, index, target).KindFor(source, readOnly: false) != LocationKind.Temporary
-                : LendingConvention.PassesLocation(parameter, AsyncPromotion.EmitsAsync(declaration) ? declaration : null))
+                : AsyncLentLocations.PassesLocation(declaration, parameter))
             {
                 return true;
             }

@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -13,7 +13,7 @@ public class Vehicle
     }
 }
 
-public class Car : global::Snippet.Vehicle
+public class Car : Vehicle
 {
     private string model;
 
@@ -25,6 +25,6 @@ public class Car : global::Snippet.Vehicle
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"{this.model} going {this.speed} mph");
+        return System.FormattableString.Invariant($"{this.model} going {this.speed} mph");
     }
 }

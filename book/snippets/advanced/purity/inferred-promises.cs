@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace PurityInference;
 
@@ -15,7 +15,7 @@ public class Vec
 
 public class Holder
 {
-    public global::PurityInference.Vec Origin = new global::PurityInference.Vec(7);
+    public Vec Origin = new Vec(7);
 
     public Holder()
     {
@@ -63,16 +63,16 @@ public class Program
 
     public static void Main(string[] args)
     {
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"SumOfSquares(3, 4)={SumOfSquares(3, 4)}"));
-        global::PurityInference.Holder first = global::PurityInference.Holder.__CreateDefault();
-        global::PurityInference.Holder second = global::PurityInference.Holder.__CreateDefault();
+        System.Console.WriteLine(System.FormattableString.Invariant($"SumOfSquares(3, 4)={SumOfSquares(3, 4)}"));
+        Holder first = Holder.__CreateDefault();
+        Holder second = Holder.__CreateDefault();
         first.Origin.X = 70;
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"first.Origin.X={first.Origin.X} second.Origin.X={second.Origin.X}"));
-        global::PurityInference.Interval span = new global::PurityInference.Interval(3, 8);
+        System.Console.WriteLine(System.FormattableString.Invariant($"first.Origin.X={first.Origin.X} second.Origin.X={second.Origin.X}"));
+        Interval span = new Interval(3, 8);
         {
-            if (span is global::PurityInference.Interval and { Length: > 0 } and var proven)
+            if (span is Interval and { Length: > 0 } and var proven)
             {
-                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"proven.Length={proven.Length}"));
+                System.Console.WriteLine(System.FormattableString.Invariant($"proven.Length={proven.Length}"));
             }
         }
     }

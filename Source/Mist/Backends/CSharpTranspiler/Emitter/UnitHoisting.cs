@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -32,7 +33,12 @@ internal static partial class UnitHoisting
     [ThreadStatic]
     private static Block? body;
 
-    internal readonly record struct Replacement(string Text, bool IsLocation, bool Entered);
+    internal readonly record struct Replacement(string Text, bool IsLocation, bool Entered, bool IsLoan, string? SelectedRelease)
+    {
+        public string Value => IsLoan ? $"{Text}.Value" : Text;
+
+        public string Location => IsLoan ? $"{Text}.ReadonlyNative" : Text;
+    }
 
     public static Replacement? ReplacementOf(Expression expression)
     {
@@ -41,7 +47,7 @@ internal static partial class UnitHoisting
 
     public static string? Substitution(Expression expression)
     {
-        return ReplacementOf(expression)?.Text;
+        return ReplacementOf(expression)?.Value;
     }
 
     internal static string? EnteredArgument(Expression expression)
@@ -107,7 +113,7 @@ internal static partial class UnitHoisting
 
     private static int SuspensionIndex(List<Operand> operands)
     {
-        if(!operands.Exists(operand => operand.Reading == Reading.Location))
+        if(!operands.Exists(operand => operand.Reading == Reading.Location || operand.WrapsLoan))
         {
             return -1;
         }
@@ -115,7 +121,7 @@ internal static partial class UnitHoisting
         var lastAwait = operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression));
         for(var i = 0; i <= lastAwait; i++)
         {
-            if(NeedsPreparation(operands[i], i < lastAwait))
+            if((i < lastAwait && operands[i].WrapsLoan) || NeedsPreparation(operands[i], i < lastAwait))
             {
                 return lastAwait;
             }
@@ -232,6 +238,8 @@ internal static partial class UnitHoisting
             if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
                 || (expression is AssignmentExpression { IsCoalescing: true } assignment && TaggedOptional.VoidArm(assignment.Target.Type) is not null)
                 || (!isValue && ReferenceEquals(expression, root) && expression is SwitchExpression or CoalesceExpression)
+                || (expression is SwitchExpression or CoalesceExpression
+                    && LifetimeLowering.Active.ReleaseOfSelection(expression) == SelectedRelease.Conditional)
                 || conditionalSlotCall
                 || operands.Exists(operand => operand.Conditional && (NeedsSequencing(operand.Expression) || (suspension >= 0 && operand.Reading == Reading.Location))))
             {
@@ -530,7 +538,7 @@ internal static partial class UnitHoisting
 
     private sealed record SlotCall(InvocationExpression Invocation, int Prefix);
 
-    private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value, Expression? ResumableLocation = null, bool CaptureValue = false);
+    private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value, Expression? ResumableLocation = null, bool CaptureValue = false, bool WrapsLoan = false);
 
     internal sealed class Body : IDisposable
     {
@@ -555,10 +563,11 @@ internal static partial class UnitHoisting
             return Steps is [.., { Kind: StepKind.Lower or StepKind.Propagate or StepKind.Hoist, Valued: false } last] && ReferenceEquals(last.Expression, root);
         }
 
-        public void Bind(Expression expression, string text, bool isLocation = false, bool entered = false)
+        public void Bind(Expression expression, string text, bool isLocation = false, bool entered = false, bool isLoan = false,
+            string? selectedRelease = null)
         {
             substitutions ??= [];
-            substitutions[expression] = new Replacement(text, isLocation, entered);
+            substitutions[expression] = new Replacement(text, isLocation || isLoan, entered, isLoan, selectedRelease);
             bound.Add(expression);
         }
 

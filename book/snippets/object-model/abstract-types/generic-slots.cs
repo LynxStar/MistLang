@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -7,7 +7,7 @@ public interface IShow
     string Show();
 }
 
-public class Card : global::Snippet.IShow
+public class Card : IShow
 {
     public string Show()
     {
@@ -27,16 +27,16 @@ public class Card : global::Snippet.IShow
 public interface IPicker
 {
     string Pick<T>(T value)
-        where T : global::Snippet.IShow;
+        where T : IShow;
 
     string Name<T>(T value)
-        where T : global::Snippet.IShow;
+        where T : IShow;
 }
 
-public class Picker : global::Snippet.IPicker
+public class Picker : IPicker
 {
     public string Pick<U>(U value)
-        where U : global::Snippet.IShow
+        where U : IShow
     {
         return value.Show();
     }
@@ -55,17 +55,17 @@ public class Picker : global::Snippet.IPicker
         return new Picker();
     }
 
-    string global::Snippet.IPicker.Name<T>(T value) => this.Name<T>(value);
+    string IPicker.Name<T>(T value) => this.Name<T>(value);
 }
 
 public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.IPicker picker = new global::Snippet.Picker();
-        global::System.Console.WriteLine(picker.Pick<global::Snippet.Card>(new global::Snippet.Card()));
-        global::System.Console.WriteLine(picker.Name<global::Snippet.Card>(new global::Snippet.Card()));
-        global::System.Console.WriteLine(new global::Snippet.Picker().Name<int>(5));
+        IPicker picker = new Picker();
+        System.Console.WriteLine(picker.Pick<Card>(new Card()));
+        System.Console.WriteLine(picker.Name<Card>(new Card()));
+        System.Console.WriteLine(new Picker().Name<int>(5));
     }
 
     public Program()

@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -11,7 +11,7 @@ public class Utilities
 
     public static void PrintItem<T>(T item)
     {
-        global::System.Console.WriteLine($"Item: {(global::MistInvariant.Text(item))}");
+        System.Console.WriteLine($"Item: {MistInvariant.Text(item)}");
     }
 
     public Utilities()

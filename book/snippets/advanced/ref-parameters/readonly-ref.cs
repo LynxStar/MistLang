@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -14,23 +14,23 @@ public class Sensor
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"Sensor({this.Reading})");
+        return System.FormattableString.Invariant($"Sensor({this.Reading})");
     }
 }
 
 public class Program
 {
-    public static void ReadSensor(ref readonly global::Snippet.Sensor s)
+    public static void ReadSensor(ref readonly Sensor s)
     {
-        global::System.Console.WriteLine($"reading={s.Describe()}");
+        System.Console.WriteLine($"reading={s.Describe()}");
     }
 
     public static void Main()
     {
-        global::Snippet.Sensor s = new global::Snippet.Sensor(42);
+        Sensor s = new Sensor(42);
         ReadSensor(in s);
         s.Reading = 100;
-        global::System.Console.WriteLine($"after={s.Describe()}");
+        System.Console.WriteLine($"after={s.Describe()}");
     }
 
     public Program()

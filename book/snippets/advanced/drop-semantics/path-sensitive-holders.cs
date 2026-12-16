@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippets;
 
@@ -14,21 +14,21 @@ public class Lease
 
     public void Drop()
     {
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Lease({this.Id}) released"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"Lease({this.Id}) released"));
     }
 }
 
 public class Pair
 {
-    private global::Snippets.Lease First;
-    private global::Snippets.Lease Second;
+    private Lease First;
+    private Lease Second;
     private bool Early;
 
     public Pair(bool early)
     {
         this.Early = default(bool);
-        this.First = new global::Snippets.Lease(1);
-        this.Second = new global::Snippets.Lease(2);
+        this.First = new Lease(1);
+        this.Second = new Lease(2);
         this.Early = early;
     }
 
@@ -41,7 +41,7 @@ public class Pair
             {
                 if (this.Early)
                 {
-                    global::MistOwnership.Handed(this.First, ref __e1).Drop();
+                    MistOwnership.Handed(this.First, ref __e1).Drop();
                 }
             }
             finally
@@ -61,14 +61,14 @@ public class Pair
 
 public class Program
 {
-    public static void Settle(global::Snippets.Lease lease, bool early)
+    public static void Settle(Lease lease, bool early)
     {
         var __e2 = true;
         try
         {
             if (early)
             {
-                global::MistOwnership.Handed(lease, ref __e2).Drop();
+                MistOwnership.Handed(lease, ref __e2).Drop();
             }
         }
         finally
@@ -82,32 +82,32 @@ public class Program
 
     public static void Main()
     {
-        Settle(new global::Snippets.Lease(3), false);
-        Settle(new global::Snippets.Lease(4), true);
-        global::Snippets.Pair pair = new global::Snippets.Pair(true);
+        Settle(new Lease(3), false);
+        Settle(new Lease(4), true);
+        Pair pair = new Pair(true);
         try
         {
-            global::Snippets.Lease scoped = new global::Snippets.Lease(5);
+            Lease scoped = new Lease(5);
             {
                 var __e3 = scoped;
-                global::MistContext.Push<global::Snippets.Lease>(__e3);
+                MistContext.Push<Lease>(__e3);
                 try
                 {
-                    global::System.Console.WriteLine("inside the with");
+                    System.Console.WriteLine("inside the with");
                 }
                 finally
                 {
-                    global::MistContext.Pop<global::Snippets.Lease>();
+                    MistContext.Pop<Lease>();
                     __e3.Drop();
                 }
             }
             {
-                global::Snippets.Lease counter = new global::Snippets.Lease(6);
+                Lease counter = new Lease(6);
                 try
                 {
                     for (; true; )
                     {
-                        global::System.Console.WriteLine("loop body");
+                        System.Console.WriteLine("loop body");
                         break;
                     }
                 }

@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippets;
 
@@ -14,7 +14,7 @@ public class AffineToken
 
     public void Drop()
     {
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"AffineToken({this.Id}).Drop()"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"AffineToken({this.Id}).Drop()"));
     }
 }
 
@@ -31,15 +31,15 @@ public class Counter
 
 public class AffineContainer
 {
-    private global::Snippets.AffineToken Inner;
-    private global::Snippets.Counter Uses;
+    private AffineToken Inner;
+    private Counter Uses;
     private int Id;
 
     public AffineContainer(int id)
     {
         this.Id = default(int);
-        this.Inner = new global::Snippets.AffineToken(id);
-        this.Uses = new global::Snippets.Counter(0);
+        this.Inner = new AffineToken(id);
+        this.Uses = new Counter(0);
         this.Id = id;
     }
 
@@ -47,7 +47,7 @@ public class AffineContainer
     {
         try
         {
-            global::System.Console.WriteLine("AffineContainer.Drop()");
+            System.Console.WriteLine("AffineContainer.Drop()");
         }
         finally
         {
@@ -61,19 +61,19 @@ public class Program
     public static void Main()
     {
         {
-            var __e1 = new global::Snippets.AffineContainer(1);
-            global::MistContext.Push<global::Snippets.AffineContainer>(__e1);
+            var __e1 = new AffineContainer(1);
+            MistContext.Push<AffineContainer>(__e1);
             try
             {
-                global::System.Console.WriteLine("Inside with block — container will be dropped");
+                System.Console.WriteLine("Inside with block — container will be dropped");
             }
             finally
             {
-                global::MistContext.Pop<global::Snippets.AffineContainer>();
+                MistContext.Pop<AffineContainer>();
                 __e1.Drop();
             }
         }
-        global::System.Console.WriteLine("Done");
+        System.Console.WriteLine("Done");
     }
 
     public Program()

@@ -340,12 +340,7 @@ internal sealed class FactReading(LiftedReturns lifted)
 
     private static bool Declares(Expression expression)
     {
-        return RealRequirement.KindOf(expression.Type) is null || expression switch
-        {
-            UnaryExpression { Operator.Modifiers.IsIntrinsic: false } => true,
-            UnaryExpression or BinaryExpression => false,
-            _ => true,
-        };
+        return RealRequirement.KindOf(expression.Type) is null || Requirement.TrustsResultType(expression);
     }
 
     public object? Holder(ref FactState state, Expression expression)

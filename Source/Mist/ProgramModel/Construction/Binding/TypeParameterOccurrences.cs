@@ -70,6 +70,12 @@ internal static class TypeParameterOccurrences
 
             case LiftedType lifted:
                 Collect(lifted.Type, into);
+
+                if(lifted.Value is TypePackValue pack)
+                {
+                    CollectAll(pack.Elements, into);
+                }
+
                 break;
 
             case SpreadType spread:

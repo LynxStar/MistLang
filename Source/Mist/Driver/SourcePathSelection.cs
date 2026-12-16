@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mist.Common.Source;
 
 namespace Mist.Driver;
 
@@ -51,10 +52,7 @@ public static class SourcePathSelection
 
     public static bool IsWithin(string fullPath, string directory)
     {
-        var relativePath = Path.GetRelativePath(directory, fullPath);
-        return !(Path.IsPathRooted(relativePath)
-            || relativePath == ".."
-            || relativePath.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+        return SourcePath.GetRelativePathWithin(directory, fullPath) is not null;
     }
 
     private static bool IsMarker(string path)

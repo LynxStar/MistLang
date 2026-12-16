@@ -73,7 +73,8 @@ internal static class IntrinsicCalls
             Respelling.CloneAsSelf => Receiver(callee, receiver),
             Respelling.ArrayEnumerator => ArrayEnumeration.Rewrite(
                 Receiver(callee, receiver),
-                receiverType ?? throw new InvalidOperationException($"ICE: '{callee.Name}' was invoked on an untyped receiver.")),
+                receiverType ?? throw new InvalidOperationException($"ICE: '{callee.Name}' was invoked on an untyped receiver."),
+                conditional),
             Respelling.TaskCombinator => TaskCombinators.Rewrite(callee, arguments),
             Respelling.RegexFullMatch => RegexLowering.IsFullMatch(
                 arguments[0], RegexLowering.PatternOf(Receiver(callee, receiver))),

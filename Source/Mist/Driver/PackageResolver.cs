@@ -47,7 +47,7 @@ public static class PackageResolver
         string? runtimeIdentifier = null)
     {
         return ResolvePackages(
-            packages, frameworkReferences, targetFramework, diagnostics, beforeRestore, DotnetRestoreProcess.Run, runtimeIdentifier);
+            packages, frameworkReferences, targetFramework, diagnostics, beforeRestore, DotnetRestoreProcess.RunWithOutcome, runtimeIdentifier);
     }
 
     internal static PackageResolutionResult ResolvePackages(
@@ -56,7 +56,7 @@ public static class PackageResolver
         string targetFramework,
         DiagnosticBag diagnostics,
         Action? beforeRestore,
-        Func<string, string, (int ExitCode, string Stdout, string Stderr)> restore,
+        Func<string, string, DotnetOutcome> restore,
         string? runtimeIdentifier = null)
     {
         return ResolveValidated(packages, diagnostics, beforeRestore,
@@ -97,7 +97,7 @@ public static class PackageResolver
         ImmutableArray<FrameworkReference> frameworkReferences,
         string targetFramework,
         DiagnosticBag diagnostics,
-        Func<string, string, (int ExitCode, string Stdout, string Stderr)> restore,
+        Func<string, string, DotnetOutcome> restore,
         string? runtimeIdentifier)
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"mist-restore-{Guid.NewGuid():N}");
@@ -112,11 +112,9 @@ public static class PackageResolver
                 return new PackageResolutionResult([], [], packages.Length);
             }
 
-            var (restoreExitCode, restoreStdout, restoreStderr) = outcome;
-
-            if(restoreExitCode != 0)
+            if(outcome.TimedOut || outcome.ExitCode != 0)
             {
-                return NuGetRestoreFailure.Report(packages, restoreStdout, restoreStderr, diagnostics);
+                return NuGetRestoreFailure.Report(packages, outcome.Stdout, outcome.Stderr, diagnostics, outcome.TimedOut);
             }
 
             var assetsPath = Path.Combine(tempDir, "obj", "project.assets.json");

@@ -57,7 +57,8 @@ internal static class TypeEmitter
         VariadicUseRegistry uses,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        ref bool anyEmitted)
+        ref bool anyEmitted,
+        ILookup<MistType, IReadOnlyList<int>>? nestedWidths = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, Declarations.NodeOf(type));
         using var emitting = DelegateCeiling.Emitting(Declarations.NodeOf(type), MistType.StripArity(type.Name), DiagnosticSnapshot.Type(type).Identity);
@@ -83,7 +84,7 @@ internal static class TypeEmitter
             case MemberType memberType:
                 SeparateMember(writer, ref anyEmitted);
                 UnspellableTypeGuard.Report(memberType, diagnostics);
-                EmitTypeBody(memberType, closures, uses, writer, diagnostics);
+                EmitTypeBody(memberType, closures, uses, writer, diagnostics, nestedWidths);
                 break;
 
             default:
@@ -101,8 +102,15 @@ internal static class TypeEmitter
         ConstraintClosureMap closures,
         VariadicUseRegistry uses,
         CSharpWriter writer,
-        DiagnosticBag diagnostics)
+        DiagnosticBag diagnostics,
+        ILookup<MistType, IReadOnlyList<int>>? nestedWidths = null)
     {
+        if(type is TupleNewtype tupleNewtype)
+        {
+            TupleNewtypeEmitter.Emit(tupleNewtype, writer);
+            return;
+        }
+
         using var emission = EmissionDiagnostics.Enter(diagnostics, type.DeclarationNode);
         var closedConstraints = ClosingWitnesses.NeedsConstructionFactory(type) ? [] : closures.For(type);
 
@@ -430,7 +438,7 @@ internal static class TypeEmitter
                 }
 
                 AsyncSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
-                ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers);
                 SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
@@ -452,7 +460,7 @@ internal static class TypeEmitter
 
             foreach(var nested in type.NestedTypes.OfType<DeclaredType>())
             {
-                Emit(nested, closures, uses, writer, diagnostics, ref anyEmitted);
+                MonomorphEmitter.EmitNested(nested, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
             }
 
             AccessorHolder.WritePending(type, writer);
@@ -555,7 +563,8 @@ internal static class TypeEmitter
             ? generatedName ?? routedName ?? (owner is ConcreteType ? AbstractDispatch.RestatedName(method) : null)
             : $"{interfaceName}.{OverloadNames.Spelled(method)}";
         using var receiver = interfaceName is null ? null : ReceiverSpelling.EnterAbstractDefault(interfaceName);
-        EmitSlot(method, writer, diagnostics, accessibility, name, owner, constraints: explicitClosing is null);
+        EmitSlot(method, writer, diagnostics, accessibility, name, owner, constraints: explicitClosing is null,
+            abstractSignature: explicitClosing is not null || routedName is not null);
     }
 
     /// <summary>
@@ -568,11 +577,15 @@ internal static class TypeEmitter
     {
         var name = AbstractDispatch.ClosingRestatedName(method, closing);
         var spelled = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
-        var signature = MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{OverloadNames.Spelled(method)}");
+        string signature;
+        using(TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true))
+        {
+            signature = MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{OverloadNames.Spelled(method)}");
+        }
 
         if(!explicitDispatchers.Contains((method, signature)))
         {
-            writer.WriteLine($"{signature} => {(method.Modifiers.IsRef ? "ref " : "")}this.{name}{MethodEmitter.ForwardingTypeArguments(method)}({MethodEmitter.ForwardingArguments(method)});");
+            writer.WriteLine($"{signature} => {GenericReadonlyLoan.RefPrefix(method)}this.{name}{MethodEmitter.ForwardingTypeArguments(method)}({MethodEmitter.ForwardingArguments(method)});");
             writer.WriteBlankLine();
         }
 
@@ -597,7 +610,6 @@ internal static class TypeEmitter
         Method method, MemberType type, bool emitReadonly, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         using var emitting = DelegateCeiling.Emitting(method.DeclarationNode, $"{MistType.StripArity(type.Name)}.{method.Name}", DiagnosticSnapshot.Symbol(method, method.Name).Identity);
-        MethodEmitter.ReportReadonlyRefReturn(method, type.DeclarationNode, diagnostics);
         var holder = StaticHolders.AbsorbingHolder(method, type);
         using var holderSlots = holder is null ? null : SlotReach.OfAbsorbingHolder(holder);
         using var absorbed = holder is null ? SlotReach.OfAbsorbedStatic(method, type) : SlotReach.OfInheritedStatics(InheritedSlots.Of(holder, diagnostics));
@@ -641,11 +653,17 @@ internal static class TypeEmitter
     }
 
     private static void EmitSlot(Method method, CSharpWriter writer, DiagnosticBag diagnostics, string prefix,
-        string? name = null, MemberType? owner = null, bool constraints = true)
+        string? name = null, MemberType? owner = null, bool constraints = true, bool abstractSignature = false)
     {
-        var signature = MethodEmitter.EmitSignature(method, diagnostics, name);
         var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
-        var lines = constraints ? MethodEmitter.ConstraintLines(method, released) : [];
+        string signature;
+        List<string> lines;
+        using(abstractSignature ? TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true) : null)
+        {
+            signature = MethodEmitter.EmitSignature(method, diagnostics, name);
+            lines = constraints ? MethodEmitter.ConstraintLines(method, released) : [];
+        }
+
         var asynchronous = method.Body is not null && method.Modifiers.IsAsync ? "async " : "";
         var end = method.Body is null && lines.Count == 0 ? ";" : "";
         writer.WriteLine($"{prefix}{asynchronous}{signature}{end}");
@@ -683,6 +701,8 @@ internal static class TypeEmitter
 
     internal static void EmitDefaultBody(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null)
     {
+        // A copied body must preserve the generic instantiations of the open default.
+        using var closing = owner is null ? null : TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true);
         if(method.Modifiers.IsAsync)
         {
             BodyEmitter.EmitMethodBody(method, method.Body!, writer, diagnostics, owner: owner);

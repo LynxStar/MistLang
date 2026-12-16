@@ -152,6 +152,34 @@ public sealed class ClosingSiteRecordingTests
         });
     }
 
+    [Theory]
+    [InlineData("constant", "Marker")]
+    [InlineData("enclosing", "Widget")]
+    [InlineData("own", "Marker")]
+    public void AQualifiedGenericAliasResolvesOnlyTheParametersItsTargetUses(string target, string expected)
+    {
+        var marker = new ClassType("Marker", "Probe", scope, null, null);
+        _ = programModel.RegisterType(marker);
+        var alias = new TypeAlias("Alias<>", "Probe", box.Scope, box, BindingFragments.At<TypeAliasDeclarationNode>())
+        {
+            Modifiers = DeclarationFragments.Public,
+        };
+        var own = DeclarationFragments.Parameter(alias, alias.Scope, "U");
+        alias.AliasedType = target switch
+        {
+            "enclosing" => box.TypeParametersList[0],
+            "own" => own,
+            _ => marker,
+        };
+        box.NestedTypes.Add(alias);
+
+        var resolved = resolver.ResolveNestedGeneric(
+            BindingFragments.Name("Box"), BindingFragments.TypeArguments("Widget"),
+            BindingFragments.Name("Alias"), BindingFragments.TypeArguments("Marker"), scope, BindingFragments.At<BaseTypeRefNode>());
+
+        Assert.Same(expected == "Widget" ? widget : marker, resolved);
+    }
+
     [Fact]
     public void AConformanceToAGenericAbstractCarriesItsSiteAndTheConformingType()
     {

@@ -25,7 +25,8 @@ internal static partial class BodyEmitter
         var usesRuntimeSlots = ReadsSlotsFromOperands(call)
             || (CallTypeArguments(call) is var (arguments, parameters, _)
                 && RoutedCallSlots(arguments, parameters).Any(slot => slot.Argument is not LiftedType));
-        if(usesRuntimeSlots && (call.Receiver is MemberAccessExpression || LentConversions(call).Count > 0))
+        if(usesRuntimeSlots && (call.Receiver is MemberAccessExpression || LentConversions(call).Count > 0
+            || (call.Method is { } method && AsyncPromotion.Declaration(method).ParametersList.Any(parameter => BorrowedCarrier.PassesLoan(parameter, method)))))
         {
             EmitCallWithBindings(call, () => WriteCarrierCall(call, callee, carrier, writer, diagnostics, typeArguments), writer, diagnostics);
             return;

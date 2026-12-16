@@ -166,28 +166,37 @@ public sealed class LiteralPredicateVerdictTests
     [Theory]
     [InlineData("TT", true)]
     [InlineData("TF", false)]
-    [InlineData("FU", false)]
-    [InlineData("UF", null)]
     [InlineData("TU", null)]
-    [InlineData("TTF", false)]
-    public void AConjunction_TakesItsFirstOperandThatIsNotTrue(string operands, bool? expected)
+    [InlineData("FT", false)]
+    [InlineData("FF", false)]
+    [InlineData("FU", false)]
+    [InlineData("UT", null)]
+    [InlineData("UF", false)]
+    [InlineData("UU", null)]
+    [InlineData("TUF", false)]
+    public void AConjunction_IsFalseIfAnyOperandIsFalse(string operands, bool? expected)
     {
-        var target = Refined(Text, new ConjunctionPattern(null!, Text, Operands(operands)));
+        var target = Refined(Real, new ConjunctionPattern(null!, Real, Operands(operands)));
 
-        Assert.Equal(expected, LiteralPredicates.Decide(target, new LiteralValue("x", Text.FullyQualifiedName)));
+        Assert.Equal(expected, LiteralPredicates.Decide(target, new LiteralValue(1.0, Real.FullyQualifiedName)));
     }
 
     [Theory]
-    [InlineData("FF", false)]
+    [InlineData("TT", true)]
+    [InlineData("TF", true)]
+    [InlineData("TU", true)]
     [InlineData("FT", true)]
+    [InlineData("FF", false)]
     [InlineData("FU", null)]
+    [InlineData("UT", true)]
     [InlineData("UF", null)]
-    [InlineData("FFT", true)]
-    public void ADisjunction_TakesItsFirstOperandThatIsNotFalse(string operands, bool? expected)
+    [InlineData("UU", null)]
+    [InlineData("FUT", true)]
+    public void ADisjunction_IsTrueIfAnyOperandIsTrue(string operands, bool? expected)
     {
-        var target = Refined(Text, new DisjunctionPattern(null!, Text, Operands(operands)));
+        var target = Refined(Real, new DisjunctionPattern(null!, Real, Operands(operands)));
 
-        Assert.Equal(expected, LiteralPredicates.Decide(target, new LiteralValue("x", Text.FullyQualifiedName)));
+        Assert.Equal(expected, LiteralPredicates.Decide(target, new LiteralValue(1.0, Real.FullyQualifiedName)));
     }
 
     [Theory]
@@ -197,17 +206,17 @@ public sealed class LiteralPredicateVerdictTests
     [InlineData('A', false)]
     public void ANegation_InvertsOnlyADecision(char operand, bool? expected)
     {
-        var target = Refined(Text, new NegatedPattern(null!, Text, Operand(operand)));
+        var target = Refined(Real, new NegatedPattern(null!, Real, Operand(operand)));
 
-        Assert.Equal(expected, LiteralPredicates.Decide(target, new LiteralValue("x", Text.FullyQualifiedName)));
+        Assert.Equal(expected, LiteralPredicates.Decide(target, new LiteralValue(1.0, Real.FullyQualifiedName)));
     }
 
     [Fact]
     public void ACatchAll_IsSatisfiedByAnyValue()
     {
-        var target = Refined(Text, Operand('A'));
+        var target = Refined(Real, Operand('A'));
 
-        Assert.True(LiteralPredicates.Decide(target, new LiteralValue("x", Text.FullyQualifiedName)));
+        Assert.True(LiteralPredicates.Decide(target, new LiteralValue(1.0, Real.FullyQualifiedName)));
     }
 
     [Theory]
@@ -217,9 +226,9 @@ public sealed class LiteralPredicateVerdictTests
     [InlineData(null, null)]
     public void ATypeTest_IsDecidedByItsRefinement(char? refinement, bool? expected)
     {
-        var target = Refined(Text, new TypeTestPattern(null!, Text, null, refinement: refinement is { } code ? Operand(code) : null));
+        var target = Refined(Real, new TypeTestPattern(null!, Real, null, refinement: refinement is { } code ? Operand(code) : null));
 
-        Assert.Equal(expected, LiteralPredicates.Decide(target, new LiteralValue("x", Text.FullyQualifiedName)));
+        Assert.Equal(expected, LiteralPredicates.Decide(target, new LiteralValue(1.0, Real.FullyQualifiedName)));
     }
 
     [Theory]
@@ -267,10 +276,10 @@ public sealed class LiteralPredicateVerdictTests
     {
         return code switch
         {
-            'T' => Comparison(Text, ComparisonKind.Equal, "x"),
-            'F' => Comparison(Text, ComparisonKind.Equal, "y"),
-            'U' => new RegexPattern(null!, Text, "["),
-            _ => new CatchAllPattern(null!, Text, null),
+            'T' => Comparison(Real, ComparisonKind.Equal, 1.0),
+            'F' => Comparison(Real, ComparisonKind.Equal, 2.0),
+            'U' => Comparison(Real, ComparisonKind.Equal, double.NaN),
+            _ => new CatchAllPattern(null!, Real, null),
         };
     }
 

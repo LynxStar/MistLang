@@ -33,10 +33,9 @@ internal static class PredicateBinder
 
             if(type is TypeAlias { AliasedType: { } aliased } alias)
             {
-                foreach(var refined in Refinements(aliased).Where(refined => refined.Predicate is null))
+                foreach(var refined in Refinements(aliased).Where(refined => refined is { Predicate: null, PredicateScope: null }))
                 {
-                    refined.Predicate = PatternBinder.BindRefinement(refined, Context(alias.Scope), context);
-                    refined.PredicateScope = alias.Scope;
+                    BindAliasPredicate(refined, alias.Scope, context);
                 }
             }
 
@@ -70,14 +69,31 @@ internal static class PredicateBinder
         }
     }
 
+    private static void BindAliasPredicate(RefinedType refined, Scope scope, BuilderContext context)
+    {
+        var diagnostics = context.Diagnostics;
+        var priorCount = diagnostics.Admitted.Count;
+        refined.Predicate = PatternBinder.BindRefinement(refined, Context(scope), context);
+        refined.PredicateScope = scope;
+
+        if(refined is { Predicate: null, BaseType: UnknownType }
+            && !diagnostics.Admitted.Skip(priorCount).Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+        {
+            diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidUnknownRefinementPredicate, refined.PredicateNode, null,
+                DiagnosticSnapshot.Type(refined, refined.Name));
+        }
+    }
+
     private static void BindTypeParameters(IEnumerable<TypeParameter> parameters, Scope scope, BuilderContext context)
     {
         foreach(var parameter in parameters)
         {
             if(parameter.RefinementNode is AndPatternNode predicate && parameter.Refinement is null)
             {
-                parameter.Refinement = PatternBinder.BindPredicate(
-                    predicate, parameter.Domain ?? context.Resolver.LookupWellKnown(WellKnownTypes.Int32), Context(scope), context);
+                var valueType = parameter.Domain is { } domain
+                    ? OperatorAdmissibility.Underlying(domain)
+                    : context.Resolver.LookupWellKnown(WellKnownTypes.Int32);
+                parameter.Refinement = PatternBinder.BindPredicate(predicate, valueType, Context(scope), context);
             }
         }
     }

@@ -158,15 +158,16 @@ public sealed class TypeMemberLookupReachTests
         _ = Assert.IsType<NotFoundResult>(TypeName(derived, "Inner"));
     }
 
-    /// <summary>
-    /// The projections are <c>S1</c> through <c>SN</c>, one-based, so a zero suffix names none.
-    /// </summary>
-    [Fact]
-    public void AFixedArityPackProjectsNoZerothElement()
+    [Theory]
+    [InlineData("Item0")]
+    [InlineData("Item01")]
+    [InlineData("Item001")]
+    [InlineData("Item3")]
+    public void AFixedArityPackProjectsOnlyItsCanonicalElementNames(string requested)
     {
         var (bundle, _) = Bundle();
 
-        _ = Assert.IsType<NotFoundResult>(Member(bundle, "Item0"));
+        _ = Assert.IsType<NotFoundResult>(Member(bundle, requested));
     }
 
     [Fact]

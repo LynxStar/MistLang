@@ -38,12 +38,11 @@ public sealed class StructFlattenerTests
         var refusal = Assert.Single(diagnostics.ToImmutableArray());
         Assert.Equal(BackendDiagnostics.StructInheritanceFieldCollision.Number, refusal.Number);
         Assert.Equal(17, Assert.IsType<SourceRange>(refusal.Location).Offset);
-        Assert.Equal("reading", Assert.IsType<NameValue>(refusal.Arguments[0]).Name);
-
-        // The two structs, not their order: the descriptor's slots name the redeclaring struct and
-        // its ancestor, and which of them each slot receives is not settled here.
-        var structs = refusal.Arguments.Skip(1).Select(argument => Assert.IsType<TypeValue>(argument).Spelling).Order(StringComparer.Ordinal);
-        Assert.Equal(["Leaf", "Root"], structs);
+        Assert.Collection(refusal.Arguments,
+            field => Assert.Equal("reading", Assert.IsType<NameValue>(field).Name),
+            declaring => Assert.Equal("Leaf", Assert.IsType<TypeValue>(declaring).Spelling),
+            ancestor => Assert.Equal("Root", Assert.IsType<TypeValue>(ancestor).Spelling));
+        Assert.StartsWith("Field 'reading' is declared on both 'Root' and 'Leaf'.", refusal.Message);
     }
 
     [Fact]

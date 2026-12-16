@@ -1,22 +1,22 @@
-using global::Standard;
+using Standard;
 
 namespace StampableConstraint;
 
-[global::System.Runtime.InteropServices.StructLayout(global::System.Runtime.InteropServices.LayoutKind.Sequential)]
+[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 public struct Point
 {
     public int X;
     public int Y;
 
-    private Point(int p0, int p1, global::Mist.Emission.CSharp.__StructInit marker)
+    private Point(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)
     {
         this.X = p0;
         this.Y = p1;
     }
 
-    internal static Point __FromParts(int p0, int p1, global::Mist.Emission.CSharp.__StructInit marker)
+    internal static Point __FromParts(int p0, int p1, Mist.Emission.CSharp.__StructInit marker)
     {
-        return new Point(p0, p1, default(global::Mist.Emission.CSharp.__StructInit));
+        return new Point(p0, p1, default(Mist.Emission.CSharp.__StructInit));
     }
 
     public Point()
@@ -36,8 +36,8 @@ public class Program
     private static int AllocationLength<T>()
         where T : unmanaged
     {
-        T[] items = global::MistStamp.Array(new T[2]);
-        global::System.Span<T> buffer = global::MistStamp.Span(stackalloc T[3]);
+        T[] items = MistStamp.Array(new T[2]);
+        System.Span<T> buffer = MistStamp.Span(stackalloc T[3]);
         return items.Length + buffer.Length;
     }
 
@@ -49,8 +49,8 @@ public class Program
 
     public static void Main(string[] args)
     {
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"int length={Forward<int>()}"));
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"point length={(Forward<global::StampableConstraint.Point>())}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"int length={Forward<int>()}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"point length={Forward<Point>()}"));
     }
 
     public Program()

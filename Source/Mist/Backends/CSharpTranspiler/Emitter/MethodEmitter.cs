@@ -178,14 +178,14 @@ internal static class MethodEmitter
     /// </summary>
     internal static string EmitSignature(
         Method method, DiagnosticBag diagnostics, string? qualifiedName = null, StructType? absorbing = null,
-        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null)
+        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null, string? leadingTypeParameter = null)
     {
-        return EmitSignature(method, diagnostics, out _, qualifiedName, absorbing, forwardingReceiver, leadingParameter, receiver);
+        return EmitSignature(method, diagnostics, out _, qualifiedName, absorbing, forwardingReceiver, leadingParameter, receiver, leadingTypeParameter);
     }
 
     private static string EmitSignature(
         Method method, DiagnosticBag diagnostics, out string callName, string? qualifiedName = null, StructType? absorbing = null,
-        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null)
+        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null, string? leadingTypeParameter = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
         var returnType = EmitReturnType(method);
@@ -213,8 +213,13 @@ internal static class MethodEmitter
         }
 
         var spelled = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
-            .Concat(SlotLift.Synthesized(declared).Select(SlotLift.Name))
+            .Concat(SlotLift.Synthesized(declared).Select(DependentCarrierNames.Parameter))
             .ToList();
+        if(leadingTypeParameter is not null)
+        {
+            spelled.Insert(0, leadingTypeParameter);
+        }
+
         var typeParams = spelled.Count > 0 ? $"<{string.Join(", ", spelled)}>" : "";
         var ownerSlots = absorbing is not null
             ? SlotRoutes.Carried(absorbing).Select(slot => $"{SlotRoutes.Keyword(slot)} {StaticHolders.AbsorbingParameter(slot)}")
@@ -255,9 +260,9 @@ internal static class MethodEmitter
         return $"{returnType} {callName}({string.Join(", ", parts)})";
     }
 
-    internal static List<string> ConstraintLines(Method method, ISet<TypeParameter>? released = null)
+    internal static List<string> ConstraintLines(Method method, ISet<TypeParameter>? released = null, bool overriding = false)
     {
-        return ConstraintEmitter.Lines(Kept(method), liftSlots: true, released: released);
+        return ConstraintEmitter.Lines(Kept(method), liftSlots: true, overriding: overriding, released: released);
     }
 
     internal static IEnumerable<IMistType> SignatureTypes(Method method)

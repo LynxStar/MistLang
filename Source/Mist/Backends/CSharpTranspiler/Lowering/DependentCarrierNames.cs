@@ -14,6 +14,16 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class DependentCarrierNames
 {
+    [ThreadStatic]
+    private static IReadOnlyDictionary<TypeParameter, string>? parameterNames;
+
+    public static IDisposable RenamingParameters(IReadOnlyDictionary<TypeParameter, string> names)
+    {
+        var enclosing = parameterNames;
+        parameterNames = names;
+        return new ParameterNamesScope(enclosing);
+    }
+
     public static string? Keyword(IMistType domain)
     {
         return DependentDomains.Primitive(domain)?.FullyQualifiedName switch
@@ -39,6 +49,11 @@ internal static class DependentCarrierNames
     /// </summary>
     public static string Parameter(TypeParameter parameter)
     {
+        if(parameterNames?.TryGetValue(parameter, out var mappedName) == true)
+        {
+            return mappedName;
+        }
+
         if(parameter is AssociatedType associated)
         {
             return SlotLift.Name(associated);
@@ -200,6 +215,14 @@ internal static class DependentCarrierNames
             default:
                 var text = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "0";
                 return text.StartsWith('-') ? $"Neg{text[1..]}" : text;
+        }
+    }
+
+    private sealed class ParameterNamesScope(IReadOnlyDictionary<TypeParameter, string>? enclosing) : IDisposable
+    {
+        public void Dispose()
+        {
+            parameterNames = enclosing;
         }
     }
 }

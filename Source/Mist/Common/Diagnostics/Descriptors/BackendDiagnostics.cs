@@ -143,7 +143,7 @@ public static class BackendDiagnostics
     public static readonly MistDiagnostic StructInheritanceFieldCollision = new(
         DiagnosticNumber.Mint("MIST0015"),
         Title: "Inherited struct field collision",
-        Template: "Field '{field}' is declared on both '{declaring}' and '{ancestor}'. Inherited struct fields are flattened into the derived struct, so a name cannot be reused across the inheritance chain.",
+        Template: "Field '{field}' is declared on both '{ancestor}' and '{declaring}'. Inherited struct fields are flattened into the derived struct, so a name cannot be reused across the inheritance chain.",
         Description: "A struct and one of its ancestors declare a field with the same name. Mist allows this, since a private field is invisible to other levels, but the C# backend merges the ancestors' fields into a single struct where the name can resolve to only one of them. Rename one of the fields; a backend with native struct inheritance would have no such conflict, so the limit is this backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,

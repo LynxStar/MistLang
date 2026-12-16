@@ -1925,8 +1925,7 @@ internal static partial class BodyEmitter
 
         if(includeGuard && arm.Guard is { } guard)
         {
-            writer.Append(hoisted.Count > 0 || evaluating is not null ? " && " : guardLead);
-            EmitSubExpression(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), writer, diagnostics);
+            EmitSwitchGuard(guard, hoisted.Count > 0 || evaluating is not null ? " && " : guardLead, writer, diagnostics);
         }
     }
 

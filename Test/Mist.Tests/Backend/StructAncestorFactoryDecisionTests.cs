@@ -99,6 +99,22 @@ public sealed class StructAncestorFactoryDecisionTests
     }
 
     [Fact]
+    public void AnInheritedAutoPropertyIsTransportedAtTheTypeItsBaseClauseBinds()
+    {
+        var ancestor = HandBuiltModel.Struct("Held<>");
+        var declared = DeclarationFragments.Parameter(ancestor, ancestor.Scope, "T");
+        var carried = built.Type("Int32");
+        var property = new Property("Value", declared, Instance) { DeclaringType = ancestor, Getter = new PropertyAccessor { IsAuto = true } };
+        var flattened = new FlattenedStruct([], [], [property])
+        {
+            PropertyPaths = new Dictionary<Property, IReadOnlyList<ConstructedType>> { [property] = [new ConstructedType(ancestor, [carried])] },
+        };
+
+        Assert.Same(carried, Assert.Single(StructAncestorFactory.MemberTypes(flattened)));
+        Assert.Equal(TypeNameEmitter.Emit(carried), Assert.Single(StructAncestorFactory.Members(flattened)).TypeName);
+    }
+
+    [Fact]
     public void TheCallPassesEveryDeclaredParameterInPlaceThenAMarkerOfTheDeclaredMarkerType()
     {
         ImmutableArray<FactoryMember> members = [new("A", "int"), new("B", "string"), new("C", "bool")];

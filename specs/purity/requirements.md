@@ -191,7 +191,10 @@ int Count(List<int> xs)
 1. WHEN a member is declared `readonly`, `local`, `local readonly` or `pure`, THE Compiler SHALL check its body against the corresponding requirements and SHALL report an error at each operation that breaks them, naming the operation and the rule.
 2. WHEN a member with a Mist body declares none of them, THE Compiler SHALL infer the strongest promise its body keeps.
 3. THE Compiler SHALL infer over the whole program as a greatest fixpoint: every member with a Mist body starts with every promise, loses each one its body breaks or that a callee has lost, and the process repeats until nothing changes. Recursive members therefore keep a promise when nothing else takes it away.
-4. WHEN an abstract member declares a promise, every implementation SHALL keep it. WHEN it declares none, it SHALL be inferred to keep exactly the promises every implementation in the program keeps.
+4. WHEN an abstract member declares a promise, every implementation SHALL keep it. WHEN it declares none, it SHALL be inferred to keep exactly the promises every implementation in the program keeps. Criteria 5–7 define which implementations count for the unmarked `IClonable<T>.Clone()` slot. Requirement 9 still governs implementations outside Mist.
+5. The inferred promises of that slot SHALL be the intersection of the published promises of every explicit implementation, including unused ones, and every automatically derived implementation that can participate in dispatch. Mentioning a type alone does not establish dispatch. A reachable receiver from a default value, initializer, accessor, generic substitution, implicit call or callable value can establish it.
+6. A definitely overwritten delegate target SHALL be excluded from a later invocation through that location unless another path or saved value still reaches it. A by-value copy retains the targets at the copy point. Aliases and captures by reference observe writes to shared storage. Recursive invocations SHALL propagate changed inputs and effects until stable.
+7. Where dispatch remains uncertain after bounded analysis, THE Compiler SHALL include all compatible possibilities it cannot exclude. Failure to infer a type argument is insufficient proof of impossibility. The receiver requirement in [ownership-v3 §6.8](../ownership-v3/requirements.md#requirement-6-clone) applies independently of purity to both declared and inferred receiver levels.
 
 ### Requirement 9: Members Without a Mist Body
 
@@ -207,6 +210,7 @@ int Count(List<int> xs)
 
 1. WHEN a declared promise is broken, THE Compiler SHALL report an error at the offending operation naming it, the promise, and the rule: the field written, the static read, the member called and the promise it lacks.
 2. WHEN a readonly, local or pure scope makes a call the tables do not admit, THE Compiler SHALL report an error naming the member, the promise it keeps, and what the call would need -- an owned receiver, a `frozen` input, or a stronger promise.
+3. WHEN an implementation prevents the Clone slot from keeping a required promise, name the slot and the implementation. Distinguish an established dispatch, an explicit implementation and a compatible candidate retained because dispatch remains unresolved. For the last case, explain what the compiler could not exclude.
 
 ### Requirement 11: Amendment to Readonly Contexts
 

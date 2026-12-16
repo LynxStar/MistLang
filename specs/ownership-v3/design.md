@@ -769,15 +769,30 @@ questions is answered by one of those results, by a declaration, or by a type:
 | whether a struct receiver is lent by location, whether a member consumes `this`, and which operands a lift evaluates | the called member's level on `this` |
 | does an emitted async member keep its receiver in a cell | the emitted C# signature's receiver-write fact and argument aliasing rules |
 | must a call in a synchronous context be settled where it stands (Requirement 12.2) | the callee's parameter Tiers, its level on `this` and what it reads from context: whether the call lends anything |
-| how a `borrowed` argument is passed: by reference or by location | the parameter's Tier and the argument's type |
+| how a `borrowed` argument is passed | the parameter Tier, the selected lender and projections, and the emitted signature |
 | does a conversion copy (Requirement 21.11) | the conversion operator's declaration |
 | where a value ends: at a scope's exit, where it is overwritten, or where a pattern takes it | the lifetime plan, which reads the Tiers above |
 
 C# argument transport also uses the backend's precomputed async-promotion result. A member written
 synchronously in Mist can have an emitted async signature so it can finish dropped tasks without
-blocking a thread. When that signature cannot carry a C# `ref` argument, the backend uses a cell or
-a permitted private copy. The lending convention still determines whether a private copy is allowed
-from the parameter and operand types.
+blocking a thread. When the signature cannot carry a C# `ref`, plan how to reach the original
+storage for the lifetime of the loan. Use the same plan for a written or promoted async member.
+
+Start from `LenderStorage`. Record the root, projections, access rights, evaluation steps and
+lifetime of each possible location. Distinguish an existing location, a genuine temporary
+and a location the backend cannot represent. A choice records its selected branch. Compose
+projections through choices without evaluating a selector twice.
+
+For example, a switch between `T?` and `T` can be followed by `??` and a pattern. The optional
+branch keeps its payload projection. The standalone branch keeps its own storage and is
+logically present. Only an absent result evaluates the fallback. Narrowing or forwarding
+to `borrowed T?` preserves the chosen location even when the arms use different representations.
+
+Use a direct reference when legal. Across suspension retain safe roots, branch tags, receivers
+and indices, then reconstruct the reference at use or share the owner's actual storage cell.
+Preserve index and getter effects at their original evaluation points. A new cell holding
+a copy can lose writes, and copying back only on successful return misses aliases and exceptions.
+Failure to encode a location never makes that location a temporary.
 
 Backend planning records receiver writes on the emitted C# signature. The C# receiver uses a cell
 where writing through a copy would lose a change, or where a ref argument can alias the receiver.

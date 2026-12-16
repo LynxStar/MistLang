@@ -127,6 +127,7 @@ internal static class TypeDisplay
             AnonymousType anonymous => anonymous.FullyQualifiedName,
             RefinedType refined when refined.IsAnonymous || refined.IsSubstituted => mist(refined.BaseType),
             TypeParameter parameter when spell?.Invoke(parameter, null, parameter.Ordinal) is { } spelled => spelled,
+            MethodGroupType => "method group",
             DeclaredType declared when qualified && Keyword(declared) == declared.Name => Qualify(declared, MistType.StripArity(declared.Name), mist),
             _ => MistType.StripArity(Keyword(type)),
         };

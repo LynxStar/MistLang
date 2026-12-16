@@ -10,16 +10,31 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
-internal static class ConstructorWitnesses
+internal static partial class ConstructorWitnesses
 {
     [ThreadStatic]
     private static bool native;
+
+    [ThreadStatic]
+    private static IReadOnlyList<ConstructorFactoryWitness>? suppliedAbstractFactories;
 
     public static IDisposable NativeScope()
     {
         var enclosing = native;
         native = true;
         return new Scope(enclosing);
+    }
+
+    internal static IDisposable? SupplyingAbstractFactories(IReadOnlyList<ConstructorFactoryWitness> factories)
+    {
+        if(factories.Count == 0)
+        {
+            return null;
+        }
+
+        var enclosing = suppliedAbstractFactories;
+        suppliedAbstractFactories = factories;
+        return new AbstractFactoryScope(enclosing);
     }
 
     public static IReadOnlyList<ConstructorFactoryWitness> Of(IReadOnlyList<TypeParameter> parameters)
@@ -125,77 +140,16 @@ internal static class ConstructorWitnesses
             : null;
     }
 
-    public static IEnumerable<ConstructorFactoryWitness> ReadsForCreation(IMistType type)
+    public static Constructor? ClosedConstructor(NewExpression creation, IMistType product, ConcreteType? declaration)
     {
-        var product = ClosedProduct(type);
-        var closing = TypeSubstitution.ForReceiver(product as ConstructedType);
-        var reads = Reads(RequiredBy(product), closing, []);
-        return Defaultability.DeclarationOf(product) is { } declaration
-            ? reads.Concat(DefaultInputReads(DefaultWitnesses.ConstructionOf(declaration), closing, []))
-            : reads;
-    }
-
-    public static IEnumerable<ConstructorFactoryWitness> ReadsForDefault(IMistType type)
-    {
-        return DefaultReads(ClosedProduct(type), []);
-    }
-
-    public static IEnumerable<ConstructorFactoryWitness> ArgumentReads(IReadOnlyList<TypeParameter> parameters, IReadOnlyList<IMistType> arguments)
-    {
-        return Reads(Of(parameters), TypeSubstitution.ForParameters(parameters, arguments), []);
-    }
-
-    public static IEnumerable<ConstructorFactoryWitness> ArgumentReads(IReadOnlyList<ConstructorFactoryWitness> witnesses, IMistType receiver)
-    {
-        return Reads(witnesses, TypeSubstitution.ForReceiver(ClosedProduct(receiver) as ConstructedType), []);
-    }
-
-    private static IEnumerable<ConstructorFactoryWitness> Reads(
-        IReadOnlyList<ConstructorFactoryWitness> witnesses, TypeSubstitution substitution, HashSet<string> visiting)
-    {
-        foreach(var witness in witnesses)
+        if(creation.Type is not TypeParameter || declaration is null)
         {
-            var (product, signature, forwarded) = Bind(witness, substitution);
-            if(forwarded is not null)
-            {
-                yield return forwarded;
-            }
-            else if(Defaultability.DeclarationOf(product) is { } declaration && visiting.Add(FactoryKey(product, signature)))
-            {
-                var closing = TypeSubstitution.ForReceiver(product as ConstructedType);
-                foreach(var read in Reads(RequiredBy(product), closing, visiting)
-                    .Concat(DefaultInputReads(DefaultWitnesses.ConstructionOf(declaration), closing, visiting)))
-                {
-                    yield return read;
-                }
-
-                _ = visiting.Remove(FactoryKey(product, signature));
-            }
-        }
-    }
-
-    private static IEnumerable<ConstructorFactoryWitness> DefaultReads(IMistType type, HashSet<string> visiting)
-    {
-        var key = $"default({type.FullyQualifiedName})";
-        if(DefaultSynthesis.DeclarationWithDefault(type) is not { } declaration || !visiting.Add(key))
-        {
-            yield break;
+            return null;
         }
 
-        var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
-        foreach(var read in Reads(RequiredBy(type), closing, visiting)
-            .Concat(DefaultInputReads(DefaultWitnesses.Of(declaration), closing, visiting)))
-        {
-            yield return read;
-        }
-
-        _ = visiting.Remove(key);
-    }
-
-    private static IEnumerable<ConstructorFactoryWitness> DefaultInputReads(
-        IReadOnlyList<TypeParameter> parameters, TypeSubstitution substitution, HashSet<string> visiting)
-    {
-        return parameters.SelectMany(parameter => DefaultReads(ClosedProduct(substitution.Apply(parameter, interner: null)), visiting));
+        var signature = (creation.ParameterTypes ?? creation.Arguments.Select(argument => argument.Type).ToList())
+            .Select(TypeNameEmitter.Closed).ToList();
+        return ConstructorConstraintSelection.Find(declaration, TypeSubstitution.ForReceiver(product as ConstructedType), signature, interner: null);
     }
 
     private static (IMistType Product, IReadOnlyList<IMistType> Signature, ConstructorFactoryWitness? Forwarded) Bind(
@@ -203,7 +157,7 @@ internal static class ConstructorWitnesses
     {
         var product = ClosedProduct(substitution.Apply(witness.Parameter, interner: null));
         var signature = witness.Signature.Select(type => TypeNameEmitter.Closed(substitution.Apply(type, interner: null))).ToList();
-        var forwarded = product is TypeParameter parameter
+        var forwarded = product is TypeParameter parameter && !IsNativeAbstractParameter(parameter)
             ? Of([parameter]).FirstOrDefault(factory => Same(factory.Signature, signature))
             : null;
         return (product, signature, forwarded);
@@ -221,16 +175,32 @@ internal static class ConstructorWitnesses
 
     public static ConstructorFactoryWitness? For(TypeParameter parameter, int arity)
     {
-        var matching = native && !ClosingWitnesses.IsFactored(parameter) ? [] : Of([parameter]).Where(witness => witness.Signature.Count == arity).ToList();
+        var matching = UsesNativeConstraint(parameter) ? [] : Of([parameter]).Where(witness => witness.Signature.Count == arity).ToList();
         return matching.Count == 1 ? matching[0] : null;
     }
 
     public static ConstructorFactoryWitness? For(TypeParameter parameter, IReadOnlyList<IMistType> argumentTypes)
     {
-        var witnesses = native && !ClosingWitnesses.IsFactored(parameter) ? [] : Of([parameter]);
+        return UsesNativeConstraint(parameter) ? null : Select(parameter, argumentTypes);
+    }
+
+    private static ConstructorFactoryWitness? Select(TypeParameter parameter, IReadOnlyList<IMistType> argumentTypes)
+    {
+        var witnesses = Of([parameter]);
         var signatures = witnesses.Select(witness => witness.Signature).ToList();
         var selected = ConstructorConstraintSelection.SelectSignature(signatures, argumentTypes, TypeNameEmitter.Closed);
         return selected < 0 ? null : witnesses[selected];
+    }
+
+    private static bool UsesNativeConstraint(TypeParameter parameter)
+    {
+        return IsNativeAbstractParameter(parameter) || (native && !ClosingWitnesses.IsFactored(parameter));
+    }
+
+    private static bool IsNativeAbstractParameter(TypeParameter parameter)
+    {
+        return parameter is { DeclaringType: AbstractType, DeclaringMethod: null } && !ClosingWitnesses.IsFactored(parameter)
+            && suppliedAbstractFactories?.Any(factory => ReferenceEquals(factory.Parameter, parameter)) != true;
     }
 
     private static List<string> Arguments(
@@ -260,6 +230,11 @@ internal static class ConstructorWitnesses
     private static string Factory(IMistType product, IReadOnlyList<IMistType> signature, HashSet<string> visiting, int depth,
         string? witnessReceiver = null)
     {
+        if(product is TypeParameter parameter && IsNativeAbstractParameter(parameter))
+        {
+            return Native(product, signature, depth);
+        }
+
         var key = FactoryKey(product, signature);
 
         if(!visiting.Add(key))
@@ -297,7 +272,7 @@ internal static class ConstructorWitnesses
             }
 
             var substitution = TypeSubstitution.ForReceiver(product as ConstructedType);
-            supplied.AddRange(DefaultWitnesses.Arguments(DefaultWitnesses.ConstructionOf(declaration), product, witnessReceiver) ?? []);
+            supplied.AddRange(DefaultWitnesses.ConstructionDefaults(declaration, product, witnessReceiver) ?? []);
             supplied.AddRange(Arguments(RequiredBy(product), substitution, visiting, depth + 1, witnessReceiver, captured));
 
             if(ConstructorConstraintSelection.Find(declaration, substitution, signature, interner: null) is { } constructor
@@ -355,6 +330,14 @@ internal static class ConstructorWitnesses
         public void Dispose()
         {
             native = enclosing;
+        }
+    }
+
+    private sealed class AbstractFactoryScope(IReadOnlyList<ConstructorFactoryWitness>? enclosing) : IDisposable
+    {
+        public void Dispose()
+        {
+            suppliedAbstractFactories = enclosing;
         }
     }
 

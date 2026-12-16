@@ -92,6 +92,50 @@ public sealed partial class LocalLifetimeEmissionTests
         Assert.Matches(@"var (?<saved>__e\d+) = source\.Size;[\s\S]*Relay<Probe.Ring>\(\k<saved>,", emitted);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnInitializerReadsTheCallReceiverBeforeTheHiddenArgument(bool hasPrelude)
+    {
+        var node = HandBuiltModel.Node();
+        var routed = Capture();
+        var other = Capture("Other", 1);
+        var source = ((MemberAccessExpression)routed.Initializer).Receiver;
+        var target = HandBuiltModel.Class("Target");
+        var field = new Field("Current", target, default, default) { DeclaringType = (MemberType)source.Type };
+        var receiver = new MemberAccessExpression(node, source, field.Name, target, member: new FieldResult(field, source.Type, []));
+        var method = new Method("Relay", f.Int32, [new Parameter("value", f.Int32)], default) { DeclaringType = target };
+        var slot = new TypeParameter("N", 0, new Scope(null), null)
+        {
+            DeclaringMethod = method,
+            IsDependent = true,
+            Domain = f.Int32,
+        };
+        method.TypeParametersList.Add(slot);
+        if(hasPrelude)
+        {
+            method.TypeParametersList.Add(new TypeParameter("T", 1, new Scope(null), null) { DeclaringMethod = method });
+        }
+
+        using var routes = SlotRoutes.Enter([slot]);
+        var callee = new MemberAccessExpression(node, receiver, method.Name, f.Int32,
+            typeArguments: hasPrelude ? [routed.Value, CapturedType(other)] : [routed.Value]);
+        var call = new InvocationExpression(node, callee, [AwaitThenBump()], f.Int32, method, [f.Int32])
+        {
+            Captures = hasPrelude ? [routed, other] : [routed],
+        };
+
+        var emitted = EmitCapturedInitializer(HandBuiltModel.Block(Declare(f.Local("result", f.Int32), call)));
+
+        AssertCaptureAndReleaseOrder(emitted, preceding: false);
+        var receiverRead = emitted.IndexOf("source.Current", StringComparison.Ordinal);
+        var sizeRead = emitted.IndexOf("source.Size", StringComparison.Ordinal);
+        var preludeRead = emitted.IndexOf("source.Other", StringComparison.Ordinal);
+        Assert.True(receiverRead >= 0 && receiverRead < sizeRead && (!hasPrelude || (preludeRead >= 0 && preludeRead < receiverRead)), emitted);
+        Assert.Equal(receiverRead, emitted.LastIndexOf("source.Current", StringComparison.Ordinal));
+        Assert.Matches(@"(?<receiver>__e\d+) = source\.Current;[\s\S]*\k<receiver>\.Relay", emitted);
+    }
+
     [Fact]
     public void ADeclarationCaptureRunsBeforeTheInitializerOperands()
     {

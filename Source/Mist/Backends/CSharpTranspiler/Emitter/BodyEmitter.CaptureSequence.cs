@@ -16,7 +16,7 @@ internal static partial class BodyEmitter
         Target,
     }
 
-    private readonly record struct Ahead(Expression? Part, SlotCapture? Capture, bool InPlace = false, bool SaveValue = false);
+    private readonly record struct Ahead(Expression? Part, SlotCapture? Capture, bool InPlace = false, bool SaveValue = false, bool ReadsValue = false);
 
     private sealed class Sequence
     {
@@ -78,12 +78,13 @@ internal static partial class BodyEmitter
                 break;
 
             case InvocationExpression invocation:
+                var receiverStart = sequence.Steps.Count;
                 if(invocation.Receiver is MemberAccessExpression { Receiver: var receiver and not TypeReferenceExpression })
                 {
                     Place(receiver, CallReceiverReading(invocation, receiver), sequence);
                 }
 
-                Own(invocation, sequence);
+                Own(invocation, sequence, receiverStart);
                 PlaceArguments(invocation.Arguments, invocation.Parameters, sequence);
                 break;
 
@@ -125,7 +126,7 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static void Own(Expression owner, Sequence sequence)
+    private static void Own(Expression owner, Sequence sequence, int receiverStart = -1)
     {
         if(sequenced?.Contains(owner) == true)
         {
@@ -136,10 +137,30 @@ internal static partial class BodyEmitter
         var pending = sequence.IncludesConsumed && !sequence.Steps.Exists(step => step.InPlace)
             ? InitializerCaptures(owner, unconsumed)
             : unconsumed.Where(Evaluates).Select(capture => new Ahead(null, capture)).ToList();
+        var firstSaved = pending.FindIndex(step => step.SaveValue);
+        if(receiverStart >= 0 && firstSaved >= 0)
+        {
+            SaveReceiverReads(sequence.Steps, receiverStart, pending, firstSaved);
+        }
+
         if(pending.Count > 0)
         {
             sequence.Steps.AddRange(pending);
             sequence.Owners.Add(owner);
+        }
+    }
+
+    private static void SaveReceiverReads(List<Ahead> prefix, int start, List<Ahead> captures, int firstSaved)
+    {
+        // Plain receiver reads stay after the unconsumed prelude and before the first hidden argument.
+        for(var index = prefix.Count - 1; index >= start; index--)
+        {
+            var step = prefix[index];
+            if(step is { ReadsValue: true, SaveValue: false, Part: { } part } && IsPlainRead(part))
+            {
+                prefix.RemoveAt(index);
+                captures.Insert(firstSaved, step with { SaveValue = true });
+            }
         }
     }
 
@@ -190,7 +211,7 @@ internal static partial class BodyEmitter
         switch(operand)
         {
             case var _ when reading is Reading.Value:
-                sequence.Steps.Add(new Ahead(operand, null));
+                sequence.Steps.Add(new Ahead(operand, null, ReadsValue: true));
                 break;
 
             case InvocationExpression { Signature.Modifiers: { IsRef: true } returned }:
@@ -225,10 +246,9 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static bool Binds(Expression part)
+    private static bool Binds(Expression part, bool saveValue = false)
     {
-        return !IsPlainRead(part)
-            && !UnitHoisting.IsStable(part)
+        return (saveValue || (!IsPlainRead(part) && !UnitHoisting.IsStable(part)))
             && UnitHoisting.Substitution(part) is null
             && part is not (ArrayLiteralExpression or FunctionReferenceExpression)
             && boundParts?.ContainsKey(part) != true;

@@ -75,7 +75,7 @@ internal static partial class BodyEmitter
                         return;
                     }
 
-                    if(step.Part is { } part && Binds(part))
+                    if(step.Part is { } part && Binds(part, step.SaveValue))
                     {
                         Emit(part, false, false, () =>
                         {

@@ -42,6 +42,8 @@ internal sealed class NestedUnionDependencies
         {
             var placement = Placement(work.Instance) ?? work.Placement;
             var definition = (MemberType)work.Instance.Definition;
+            var sourceSite = new CarrierVisibility.Site((MemberType)definition.DeclaringType!, work.Instance.Enclosing, definition.Modifiers.Accessibility);
+            var destinationSite = new CarrierVisibility.Site(placement.Owner, placement.Construction, placement.Access);
             var substitution = TypeSubstitution.ForReceiver(work.Instance);
             var signatures = NestedUnionPlacement.SignatureTypes(definition, exposedOnly: false)
                 .Select(type => substitution.Apply(type, interner: null));
@@ -49,7 +51,7 @@ internal sealed class NestedUnionDependencies
             var written = signatures.Concat(bodyTypes);
             foreach(var use in written.SelectMany(SlotSensitivity.Constructed).Select(Key).Distinct())
             {
-                if(!known.TryGetValue(use, out var dependency) || !LostScope(dependency, definition, placement))
+                if(!known.TryGetValue(use, out var dependency))
                 {
                     continue;
                 }
@@ -58,14 +60,15 @@ internal sealed class NestedUnionDependencies
                 if(member.Modifiers.Accessibility == Accessibility.Protected)
                 {
                     var original = new CarrierVisibility.Site((MemberType)member.DeclaringType!, dependency.Enclosing, Accessibility.Protected);
-                    var destinationSite = new CarrierVisibility.Site(placement.Owner, placement.Construction, placement.Access);
-                    if(!original.IsInheritedBy(work.Instance) && !destinationSite.CanName(original, Accessibility.Protected)
+                    if(sourceSite.CanName(original, Accessibility.Protected)
+                        && !original.IsInheritedBy(work.Instance) && !destinationSite.CanName(original, Accessibility.Protected)
                         && CarrierVisibility.Restrict(Accessibility.Protected, dependency) == Accessibility.Protected)
                     {
                         _ = protectedDependencies.Add(use);
                     }
                 }
-                else if(NestedUnionPlacement.ForDependency(dependency, placement) is { } destination
+                else if(SkipsOwner(dependency, definition, placement)
+                    && NestedUnionPlacement.ForDependency(dependency, placement) is { } destination
                     && (Placement(dependency) is not { } previous || !Reaches(destination, previous)))
                 {
                     placements[use] = destination;
@@ -94,7 +97,7 @@ internal sealed class NestedUnionDependencies
         }
     }
 
-    private static bool LostScope(ConstructedType dependency, MemberType caller, NestedUnionPlacement placement)
+    private static bool SkipsOwner(ConstructedType dependency, MemberType caller, NestedUnionPlacement placement)
     {
         var owner = ((MemberType)dependency.Definition).DeclaringType;
         for(var skipped = caller.DeclaringType; skipped is not null && skipped != placement.Owner; skipped = skipped.DeclaringType)

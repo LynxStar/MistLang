@@ -257,6 +257,46 @@ public sealed class NestedUnionSpecializationTests
     }
 
     [Fact]
+    public void ARelocatedBodyRetainsProtectedAccessInheritedThroughAClosedBase()
+    {
+        var outer = Declare("Outer");
+        var parent = Declare("Parent<>");
+        var text = built.Type("String");
+        AddUnionField(parent, AddParameter(parent, "A"), text);
+        var unit = new CompilationUnit { SourcePath = "outer.mist" };
+        unit.Types.Add(outer);
+        unit.Types.Add(parent);
+        built.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
+        var parentClosing = built.Interner.GetOrCreateConstructedType(parent, [integer]);
+        var intermediate = Declare("Intermediate");
+        intermediate.BaseType = parentClosing;
+        var middle = Declare("Middle", outer);
+        middle.BaseType = intermediate;
+        var token = Declare("Token", outer);
+        token.Modifiers = Public with { Accessibility = Accessibility.Private };
+        var inner = Declare("Inner<>", middle);
+        var leaf = Declare("Leaf<>", parent);
+        leaf.Modifiers = Public with { Accessibility = Accessibility.Protected };
+        AddUnionField(inner, AddParameter(inner, "T"), text);
+        AddUnionField(leaf, AddParameter(leaf, "P"), text);
+        var relocated = built.Interner.GetOrCreateConstructedType(inner, [token]);
+        var helper = built.Interner.GetOrCreateConstructedType(leaf, [integer], parentClosing);
+        var creation = new NewExpression(HandBuiltModel.Node(), helper, [], null, [], []);
+        inner.MethodsList.Add(new Method("Go", helper, [], Public with { Accessibility = Accessibility.Private })
+        {
+            DeclaringType = inner,
+            Body = HandBuiltModel.Block(new ReturnStatement(creation, helper)),
+        });
+
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+
+        Assert.StartsWith("Probe.Outer.__MistUnion", TypeNameEmitter.Emit(relocated), StringComparison.Ordinal);
+        Assert.Contains("protected internal class Leaf__Standard_Int32", Emit(parent, diagnostics), StringComparison.Ordinal);
+        Assert.Contains($"new {TypeNameEmitter.Emit(helper)}()", Emit(outer, diagnostics), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ACopyUsingAnAncestorsPrivateArgumentOnlyInPrivateStorageStaysInItsParent()
     {
         var outer = Declare("Outer");

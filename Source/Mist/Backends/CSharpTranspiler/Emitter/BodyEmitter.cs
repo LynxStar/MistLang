@@ -2537,7 +2537,8 @@ internal static partial class BodyEmitter
         writer.Append($"], {stamp})");
     }
 
-    private static void EmitNew(NewExpression newExpression, CSharpWriter writer, DiagnosticBag diagnostics, bool initialize = true)
+    private static void EmitNew(NewExpression newExpression, CSharpWriter writer, DiagnosticBag diagnostics, bool initialize = true,
+        string? constructionAccessor = null)
     {
         // A type-parameter construction uses its supplied factory; native static initialization
         // retains the CLR constructor contract when no instance or method witness is available.
@@ -2583,7 +2584,7 @@ internal static partial class BodyEmitter
             ? $"{ReadFactory(constructionFactory)}("
             : product is TypeParameter && newExpression.Arguments.Count > 0
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
-            : UnsafeReach.Construction(newExpression) is { } reachedConstructor
+            : (constructionAccessor ?? UnsafeReach.Construction(newExpression)) is { } reachedConstructor
                 ? $"{reachedConstructor}("
                 : $"new {TypeNameEmitter.Emit(newExpression.Type)}("
             ;

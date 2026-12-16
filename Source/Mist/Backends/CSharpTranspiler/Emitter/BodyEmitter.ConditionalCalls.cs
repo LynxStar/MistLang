@@ -80,9 +80,15 @@ internal static partial class BodyEmitter
         var receiver = ((MemberAccessExpression)call.Receiver).Receiver;
         var lends = LendsConditionalReceiver(call);
         var resumes = SequencesConditionalArguments(call);
-        var field = lends ? ChainedOptionalField(receiver, resumes) : null;
-        using var hoisted = EmitHoisted(UnitHoisting.Plan(field?.Receiver ?? receiver,
-            location: lends && (field is null || HoldsValuePayload(field.Receiver))), writer, diagnostics);
+        var root = receiver;
+        var readsLocation = lends;
+        while(readsLocation && ChainedOptionalField(root, resumes) is { } field)
+        {
+            root = field.Receiver;
+            readsLocation = HoldsValuePayload(root);
+        }
+
+        using var hoisted = EmitHoisted(UnitHoisting.Plan(root, location: readsLocation), writer, diagnostics);
         if(resumes && !ResumesConditionalReceiver(receiver))
         {
             RefuseConditionalReceiverAwait(call, diagnostics);
@@ -258,8 +264,8 @@ internal static partial class BodyEmitter
             } access
             && ConditionalPayload(owner) is { } holder
             && (TypeNameEmitter.IsReferenceKind(holder)
-                || (HoldsValuePayload(owner) && IsDirectLocation(owner) && !NeedsWritableTemporary(owner)
-                    && (!resumes || ResumesConditionalReceiver(owner))))
+                || (HoldsValuePayload(owner) && (ChainedOptionalField(owner, resumes) is not null
+                    || (IsDirectLocation(owner) && !NeedsWritableTemporary(owner) && (!resumes || ResumesConditionalReceiver(owner))))))
             && OptionalUnion.IsOptional(Requirement.Unrefined(TypeNameEmitter.Closed(
                 TypeSubstitution.ForMember(holder as ConstructedType, lookup, interner: null).Apply(lookup.Field.Type, interner: null))))
             && WritableField(lookup.Field, access, owner)
@@ -277,16 +283,31 @@ internal static partial class BodyEmitter
                 $"{RenderAt(owner, RelationalPrecedence, diagnostics)} is {{ }} {holder} && ", null);
         }
 
+        string slot;
+        string? initialGuard = null;
+        string? resumedGuard = null;
+        if(ChainedOptionalField(owner, resume is not null) is { } parent)
+        {
+            (slot, initialGuard, resumedGuard) = BindChainedField(parent, resume, diagnostics);
+        }
+        else
+        {
+            slot = resume is null
+                ? RenderBoundLocation(owner, readOnly: false, diagnostics)
+                : ResumableOptionalSlot(owner, resume, diagnostics);
+        }
+
+        var payload = PresentPayload(slot);
         if(resume is null)
         {
             var holder = TemporaryName();
-            var payload = PresentPayload(RenderBoundLocation(owner, readOnly: false, diagnostics));
-            return (RenderChainedField(field, $"{holder}[0]", diagnostics), $"{payload} is {{ IsEmpty: false }} {holder} && ", null);
+            return (RenderChainedField(field, $"{holder}[0]", diagnostics),
+                $"{initialGuard}{payload} is {{ IsEmpty: false }} {holder} && ", null);
         }
 
-        var slot = ResumableOptionalSlot(owner, resume, diagnostics);
         var guard = $"{slot} is not null";
-        return (RenderChainedField(field, $"{PresentPayload(slot)}[0]", diagnostics), $"{guard} && ", guard);
+        return (RenderChainedField(field, $"{payload}[0]", diagnostics), $"{initialGuard}{guard} && ",
+            resumedGuard is null ? guard : $"{resumedGuard} && {guard}");
     }
 
     private static string PresentPayload(string slot)

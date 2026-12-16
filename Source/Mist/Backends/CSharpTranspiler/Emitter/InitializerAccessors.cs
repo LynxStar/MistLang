@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -21,6 +22,14 @@ internal sealed class InitializerAccessors : IDisposable
     }
 
     public static bool Available => current is not null;
+
+    public static string Construct(NewExpression creation)
+    {
+        using var oblivious = TypeNameEmitter.Oblivious();
+        var constructor = creation.Constructor!;
+        var accessor = current!.Constructor(constructor, (ConcreteType)constructor.DeclaringType!, creation.Type);
+        return $"global::{Container}.{accessor}";
+    }
 
     public static string Set(NewExpression creation, Property property, string target, string value)
     {

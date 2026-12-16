@@ -702,7 +702,11 @@ internal static partial class BodyEmitter
         else if(initializer is ExpressionStatement initExpr)
         {
             using var emitting = Emitting(initExpr);
-            EmitStatementCall(initExpr.Expression, () => EmitDiscardedExpression(initExpr.Expression, writer, diagnostics), writer, inline: true);
+            EmitStatementCall(initExpr.Expression, () =>
+            {
+                writer.Append(StatementLead(initExpr.Expression));
+                EmitDiscardedExpression(initExpr.Expression, writer, diagnostics);
+            }, writer, inline: true);
         }
 
         writer.Append("; ");
@@ -822,8 +826,18 @@ internal static partial class BodyEmitter
         if(expression is InvocationExpression conditional && NeedsConditionalBranch(conditional))
         {
             EmitConditionalValue(conditional, writer, diagnostics);
+            return;
         }
-        else if(!CompletesPromoted(expression))
+
+        if(!EmitRestoredAssociatedResult(expression, writer, diagnostics))
+        {
+            EmitUnmarkedValue(expression, writer, diagnostics);
+        }
+    }
+
+    private static void EmitUnmarkedValue(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(!CompletesPromoted(expression))
         {
             EmitUnchecked(expression, writer, diagnostics);
         }
@@ -1201,7 +1215,9 @@ internal static partial class BodyEmitter
                 }
                 else
                 {
-                    using var element = LocatingElement(assignment.Target);
+                    using var element = assignment.Target is MemberAccessExpression { Member: PropertyResult }
+                        ? Locating(assignment.Target)
+                        : LocatingElement(assignment.Target);
                     EmitExpression(assignment.Target, writer, diagnostics);
                 }
 
@@ -2933,7 +2949,7 @@ internal static partial class BodyEmitter
     private static string CalleeName(
         string declaredName, IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter>? parameters)
     {
-        if(TypeNameEmitter.SpecializedCallName(typeArguments, parameters) is { } specialized)
+        if(TypeNameEmitter.SpecializedCallName(typeArguments, parameters, out _) is { } specialized)
         {
             return specialized;
         }
@@ -2946,7 +2962,13 @@ internal static partial class BodyEmitter
     internal static string EmitTypeArguments(
         IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter>? parameters = null)
     {
-        if(typeArguments.Count == 0 || TypeNameEmitter.SpecializedCallName(typeArguments, parameters) is not null)
+        if(TypeNameEmitter.SpecializedCallName(typeArguments, parameters, out var specializedCount) is not null)
+        {
+            typeArguments = [.. typeArguments.SkipLast(specializedCount)];
+            parameters = [.. parameters!.SkipLast(specializedCount)];
+        }
+
+        if(typeArguments.Count == 0)
         {
             return "";
         }

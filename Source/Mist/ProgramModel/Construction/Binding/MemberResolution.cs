@@ -158,7 +158,7 @@ internal static class MemberResolution
         }
 
         var interner = context.ProgramModel.TypeInterner;
-        var closing = TypeSubstitution.ForMember(constructed, found, interner);
+        var closing = TypeSubstitution.ForMember(constructed, found, interner, type);
         context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, closing, node, boundIn);
         var result = ClrInboundLifting.Close(found, closing.Apply(memberType, interner),
             context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);

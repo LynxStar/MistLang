@@ -53,6 +53,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0412 | Spread member name collision | A member's name falls inside the family a spread member owns, which is the aggregate and every indexed projection of it. How many projections exist is unknown where the declaration is written, so the whole prefixed name space is reserved; rename the member. | Error | Fixed | name: Name, stem: Name | None |
 | MIST0638 | Call ambiguous across closings | The type conforms to one abstract at more than one closing and has no member of its own that answers the name, so each closing answers the call with its own qualified member, 'with' mapping or default, and a call on the type does not say which. Hold the value as the closing whose answer is wanted, for example 'IA&lt;1&gt; one = value; one.Size()'. | Error | Fixed | member: Name, type: Type, closings: Sequence&lt;Type&gt; | None |
 | MIST0648 | Ambiguous inherited type name | Two or more equally near bases contribute a nested type with the same name. Qualify the name with the declaring type and namespace to select the intended type. | Error | Fixed | name: Name, candidates: Sequence&lt;Type&gt; | None |
+| MIST0653 | Unresolved associated type | A two-part type reference through a constrained type parameter must name an associated type declared by one of its constraining interfaces or traits. | Error | Fixed | parameter: Name, name: Name | None |
 
 ## TYP
 

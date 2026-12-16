@@ -157,17 +157,9 @@ internal static partial class BodyEmitter
         return values;
     }
 
-    private static IMistType WitnessArgument(ConstructedType closing, TypeParameter parameter)
+    internal static IMistType WitnessArgument(ConstructedType closing, TypeParameter parameter)
     {
-        for(var step = closing; step is not null; step = step.Enclosing)
-        {
-            if(ReferenceEquals(parameter.DeclaringType, step.Definition) && parameter.Ordinal < step.TypeArguments.Count)
-            {
-                return step.TypeArguments[parameter.Ordinal];
-            }
-        }
-
-        return parameter;
+        return SlotRoutes.Argument(closing, parameter) ?? parameter;
     }
 
     private static TypeParameter? RoutedTypeValue(IMistType type)

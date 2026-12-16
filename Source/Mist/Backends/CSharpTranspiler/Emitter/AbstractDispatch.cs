@@ -454,7 +454,7 @@ internal static partial class AbstractDispatch
             for(var i = 0; i < groups.Count; i++)
             {
                 var call = groups[i].Key is Method answer && !Defaults(member, answer)
-                    ? $"{returning}{ForwardAnswer(member, answer, groups[i].First().Closing, kept)};"
+                    ? RoutedAnswer(member, answer, returning, groups[i].First().Closing, kept)
                     : member.Body is not null && hosted
                         ? $"{returning}{copy}({Joined([.. kept.Select(KeptName), .. ConstructorWitnesses.Names(factories)], DefaultArguments(member))});"
                     : member.Body is not null
@@ -562,6 +562,13 @@ internal static partial class AbstractDispatch
     public static string Returning(string signature)
     {
         return signature.StartsWith("void ", StringComparison.Ordinal) ? "" : signature.StartsWith("ref ", StringComparison.Ordinal) ? "return ref " : "return ";
+    }
+
+    private static string RoutedAnswer(Method slot, Method answer, string returning, ConstructedType closing, List<TypeParameter> kept)
+    {
+        var call = ForwardAnswer(slot, answer, closing, kept);
+        var lead = returning.Length == 0 ? "" : "return ";
+        return $"{lead}{GenericReadonlyLoan.ForwardedResult(slot, answer, call)};";
     }
 
     private static string Fallback(Method member, string returning, DiagnosticBag diagnostics)

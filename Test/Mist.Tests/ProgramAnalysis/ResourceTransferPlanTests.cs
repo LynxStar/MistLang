@@ -268,6 +268,57 @@ public sealed class ResourceTransferPlanTests
         Assert.Equal([Released(x), Released(y)], [plan.ReleaseAt(outer), plan.ReleaseAt(inner)]);
     }
 
+    /// <summary>
+    /// The scope's finally releases what its binding still holds on whichever exit is taken, a throw
+    /// included: unconditionally when it is held on every exit, not at all when it was handed on before
+    /// every exit, and under the binding's flag when it is held on some exits and not others.
+    /// </summary>
+    [Theory]
+    [InlineData("kept", "AtExit")]
+    [InlineData("handed-on", "None")]
+    [InlineData("handed-on-one-branch", "Guarded")]
+    [InlineData("handed-on-after-a-throw", "Guarded")]
+    public void AnAffineWithBindingIsReleasedByItsScopeExactlyWhereItIsStillHeld(string body, string release)
+    {
+        var (x, scope, plan) = AffineScope(body);
+
+        Assert.Equal<(object, LifetimeRelease)?>((x, Enum.Parse<LifetimeRelease>(release)), plan.ReleaseAt(scope));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(x));
+    }
+
+    /// <summary>
+    /// A guarded scope release is written as a test of the binding's flag, which the hand-off clears, so
+    /// the binding must have one. The second body reaches the mixed holding across two exits: a throw
+    /// from the call while the binding is still held, and the normal end after it was handed on.
+    /// </summary>
+    [Theory]
+    [InlineData("handed-on-one-branch")]
+    [InlineData("handed-on-after-a-throw")]
+    public void AnAffineWithBindingHeldOnlyOnSomeExitsHasAFlag(string body)
+    {
+        var (x, _, plan) = AffineScope(body);
+
+        Assert.True(plan.NeedsFlag(x));
+    }
+
+    /// <summary>A fresh affine value bound by a with whose body ends it handed on, kept, or either.</summary>
+    private (LocalVariable Binding, WithBlockStatement Scope, LifetimePlan Plan) AffineScope(string body)
+    {
+        var x = Bound("x");
+        var consume = new Method("Consume", f.Void, [Owned("value", f.Once)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var handOn = Run(f.Call(consume, Ref(x)));
+        Statement[] statements = body switch
+        {
+            "kept" => [Run(f.Call(f.Risky))],
+            "handed-on" => [handOn],
+            "handed-on-one-branch" => [f.If(HandBuiltModel.Block(handOn))],
+            "handed-on-after-a-throw" => [Run(f.Call(f.Risky)), handOn],
+            _ => throw new ArgumentOutOfRangeException(nameof(body)),
+        };
+        var scope = With(f.New(1, f.Once), HandBuiltModel.Block(statements), x);
+        return (x, scope, Plan(scope));
+    }
+
     [Fact]
     public void APropagatedResultTakenFromAPropagatedResultTakesOverItsCarriersRelease()
     {

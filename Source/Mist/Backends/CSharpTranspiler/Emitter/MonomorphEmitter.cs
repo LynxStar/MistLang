@@ -14,9 +14,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// symbolic -- what changes is only what is WRITTEN, and only here.
 /// </para>
 /// <para>
-/// Each is written in its family's namespace, and <see cref="MonomorphReference.Emit"/> names it
-/// qualified by that namespace: the specialized name adds only widths to the simple one, so two
-/// families of one name in two namespaces would otherwise be one C# type.
+/// Each is written in its family's namespace or enclosing type, and <see cref="MonomorphReference.Emit"/>
+/// names it qualified by that scope.
 /// </para>
 /// </summary>
 internal static class MonomorphEmitter
@@ -26,11 +25,13 @@ internal static class MonomorphEmitter
         ConstraintClosureMap closures,
         VariadicUseRegistry uses,
         CSharpWriter writer,
-        DiagnosticBag diagnostics)
+        DiagnosticBag diagnostics,
+        ILookup<MistType, IReadOnlyList<int>>? nestedWidths = null)
     {
         var anyNamespace = false;
 
-        foreach(var group in monomorphs.GroupBy(monomorph => MonomorphReference.NamespaceOf(monomorph.Definition), StringComparer.Ordinal)
+        foreach(var group in monomorphs.Where(monomorph => monomorph.Definition.DeclaringType is null)
+            .GroupBy(monomorph => MonomorphReference.NamespaceOf(monomorph.Definition), StringComparer.Ordinal)
             .OrderBy(group => group.Key, StringComparer.Ordinal))
         {
             var body = new CSharpWriter();
@@ -44,16 +45,12 @@ internal static class MonomorphEmitter
             foreach(var (definition, widths) in group)
             {
                 if(definition is not MemberType member
-                    || UnionSpecialization.Specializes(member)
-                    || MonomorphSet.TypeSpecialization(member, widths) is not { } monomorph)
+                    || UnionSpecialization.Specializes(member))
                 {
                     continue;
                 }
 
-                using(monomorph.Enter())
-                {
-                    TypeEmitter.Emit(member, closures, uses, body, diagnostics, ref anyEmitted);
-                }
+                EmitSpecialization(member, widths, closures, uses, body, diagnostics, ref anyEmitted, nestedWidths);
             }
 
             if(!anyEmitted)
@@ -81,5 +78,40 @@ internal static class MonomorphEmitter
         }
 
         return anyNamespace;
+    }
+
+    public static ILookup<MistType, IReadOnlyList<int>> NestedWidths(
+        IReadOnlyList<(MistType Definition, IReadOnlyList<int> Widths)> monomorphs)
+    {
+        IEqualityComparer<MistType> comparer = ReferenceEqualityComparer.Instance;
+        return monomorphs.Where(monomorph => monomorph.Definition.DeclaringType is not null)
+            .ToLookup(monomorph => monomorph.Definition, monomorph => monomorph.Widths, comparer);
+    }
+
+    public static void EmitNested(
+        DeclaredType nested, ConstraintClosureMap closures, VariadicUseRegistry uses, CSharpWriter writer,
+        DiagnosticBag diagnostics, ref bool anyEmitted, ILookup<MistType, IReadOnlyList<int>>? nestedWidths)
+    {
+        if(nested is not MemberType member || Monomorph.PacksOf(member).Count == 0 || UnionSpecialization.Specializes(member))
+        {
+            TypeEmitter.Emit(nested, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
+            return;
+        }
+
+        foreach(var widths in nestedWidths?[member] ?? [])
+        {
+            EmitSpecialization(member, widths, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
+        }
+    }
+
+    private static void EmitSpecialization(
+        MemberType member, IReadOnlyList<int> widths, ConstraintClosureMap closures, VariadicUseRegistry uses,
+        CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, ILookup<MistType, IReadOnlyList<int>>? nestedWidths)
+    {
+        if(MonomorphSet.TypeSpecialization(member, widths) is { } monomorph)
+        {
+            using var binding = monomorph.Enter();
+            TypeEmitter.Emit(member, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
+        }
     }
 }

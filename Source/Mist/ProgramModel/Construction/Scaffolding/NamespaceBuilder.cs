@@ -144,7 +144,7 @@ internal sealed class NamespaceBuilder
             return namespaceRoot;
         }
 
-        var relativePath = Path.GetRelativePath(projectFolder, fileDir);
+        var relativePath = SourcePath.GetRelativePathWithin(projectFolder, fileDir);
         if(relativePath == "." || string.IsNullOrEmpty(relativePath))
         {
             return namespaceRoot;

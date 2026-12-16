@@ -383,6 +383,11 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
+            if(slot.HasInvalidConstraints)
+            {
+                continue;
+            }
+
             // A generic alias is judged as the slot's own use of it: its target with the alias's
             // parameters standing for the slot's, which is what every application expands to.
             var judged = filler is TypeAlias { AliasedType: { } aliased } alias

@@ -107,6 +107,290 @@ public sealed class ConstraintRefusalTests
         Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, constraint, built.Interner, built.Model.Clones)?.Number.Value);
     }
 
+    [Theory]
+    [InlineData(false, "MIST0178")]
+    [InlineData(true, "MIST0179")]
+    public void AnInterfaceSatisfiesNeitherTheStructNorTheConstructorConstraint(bool constructor, string expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var argument = new AbstractType("IFoo", "Probe", new Scope(null), null, null);
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        TypeParameterConstraint constraint = constructor ? new ConstructorConstraint([]) : new KeywordConstraint(TypeParameterConstraintKind.Struct);
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, constraint, built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false, false, "MIST0178")]
+    [InlineData(true, false, "MIST0178")]
+    [InlineData(false, true, null)]
+    [InlineData(true, true, null)]
+    public void TupleClosingsSatisfyStructAndReportClassOnlyWhenResolved(bool named, bool unresolvedElement, string? expectedClass)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var element = built.Type("Int32");
+        var tuple = new TupleType([unresolvedElement ? ErrorType.Instance : element, element]);
+        IMistType argument = named ? new NamedTupleType(tuple, ["left", "right"]) : tuple;
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        var reference = new KeywordConstraint(TypeParameterConstraintKind.Class);
+        var value = new KeywordConstraint(TypeParameterConstraintKind.Struct);
+        Assert.Equal(expectedClass, ConstraintAnalyzer.Decide(closing, reference, built.Interner, built.Model.Clones)?.Number.Value);
+        Assert.Null(ConstraintAnalyzer.Decide(closing, value, built.Interner, built.Model.Clones));
+    }
+
+    [Fact]
+    public void AUnionWithAnUnresolvedConstituentDoesNotReportAConstraintFailure()
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var argument = new UnionType([ErrorType.Instance, HandBuiltModel.Struct("Count")]);
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        Assert.Null(ConstraintAnalyzer.Decide(closing, new KeywordConstraint(TypeParameterConstraintKind.Class), built.Interner, built.Model.Clones));
+    }
+
+    [Theory]
+    [InlineData("union", "MIST0178", null)]
+    [InlineData("refined value", "MIST0178", null)]
+    [InlineData("refined reference", null, "MIST0178")]
+    [InlineData("optional value", "MIST0178", "MIST0178")]
+    [InlineData("optional reference", null, "MIST0178")]
+    [InlineData("Mist enum", null, "MIST0178")]
+    [InlineData("optional Mist enum", null, "MIST0178")]
+    [InlineData("ambient enum", "MIST0178", null)]
+    public void KeywordUsesTheShapeOfTheClosedArgument(string shape, string? expectedClass, string? expectedStruct)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var count = HandBuiltModel.Struct("Count");
+        var text = built.Type("String");
+        var absent = new StructType("Void", "Standard", new Scope(null), null, null);
+        var token = HandBuiltModel.Enum("Token", count);
+        var day = HandBuiltModel.Enum("Day", count);
+        day.Assembly = MistAssembly.Ambient;
+        IMistType argument = shape switch
+        {
+            "union" => new UnionType([count, text]),
+            "refined value" => HandBuiltModel.Refined(HandBuiltModel.Refined(count)),
+            "refined reference" => HandBuiltModel.Refined(text),
+            "optional value" => new UnionType([count, absent]),
+            "optional reference" => new UnionType([text, absent]),
+            "Mist enum" => token,
+            "optional Mist enum" => new UnionType([token, absent]),
+            "ambient enum" => day,
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        Assert.Equal(expectedClass, ConstraintAnalyzer.Decide(closing, new KeywordConstraint(TypeParameterConstraintKind.Class), built.Interner, built.Model.Clones)?.Number.Value);
+        Assert.Equal(expectedStruct, ConstraintAnalyzer.Decide(closing, new KeywordConstraint(TypeParameterConstraintKind.Struct), built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData("unconstrained", "MIST0178")]
+    [InlineData("interface", "MIST0178")]
+    [InlineData("struct", "MIST0178")]
+    [InlineData("class", null)]
+    [InlineData("base class", null)]
+    [InlineData("unresolved bound", null)]
+    [InlineData("invalid clause", null)]
+    public void AnOptionalOfATypeParameterNeedsAReferenceGuarantee(string bound, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var payload = new TypeParameter("U", 0, new Scope(null), null);
+        switch(bound)
+        {
+            case "interface":
+                payload.ConstraintsList.Add(new TypeConstraint(new AbstractType("IMarker", "Probe", null, null, null)));
+                break;
+            case "struct":
+                payload.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+                break;
+            case "class":
+                payload.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+                break;
+            case "base class":
+                payload.ConstraintsList.Add(new TypeConstraint(HandBuiltModel.Class("Base")));
+                break;
+            case "unresolved bound":
+                payload.ConstraintsList.Add(new TypeConstraint(ErrorType.Instance));
+                break;
+            case "invalid clause":
+                payload.HasInvalidConstraints = true;
+                break;
+        }
+
+        var argument = new UnionType([payload, built.Type("Void")]);
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+        var constraint = new KeywordConstraint(TypeParameterConstraintKind.Class);
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, constraint, built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false, false, false, null)]
+    [InlineData(true, false, false, "MIST0179")]
+    [InlineData(false, true, false, null)]
+    [InlineData(true, true, false, "MIST0179")]
+    [InlineData(false, false, true, null)]
+    [InlineData(true, false, true, "MIST0179")]
+    public void AConstructorConstraintRequiresAnInstantiableClass(bool isAbstract, bool optional, bool parameterized, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var native = new ClassType("Widget", "Probe", null, null, null) { Assembly = MistAssembly.Ambient, IsAbstract = isAbstract };
+        IMistType[] signature = parameterized ? [built.Type("Int32")] : [];
+        _ = GenericDefaultShapes.Constructor(native, signature);
+        IMistType argument = optional ? new UnionType([native, built.Type("Void")]) : native;
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, new ConstructorConstraint(signature), built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData("string", "MIST0179")]
+    [InlineData("refined string", "MIST0179")]
+    [InlineData("optional string", "MIST0179")]
+    [InlineData("Mist enum", "MIST0179")]
+    [InlineData("optional Mist enum", "MIST0179")]
+    [InlineData("ambient enum", null)]
+    [InlineData("optional ambient enum", null)]
+    [InlineData("ambient class without a public constructor", "MIST0179")]
+    [InlineData("ambient struct with a parameterized constructor", null)]
+    [InlineData("Mist struct with a parameterized constructor", null)]
+    [InlineData("int", null)]
+    [InlineData("refined int", null)]
+    [InlineData("optional int", null)]
+    [InlineData("optional Mist struct with a parameterized constructor", null)]
+    [InlineData("optional reference with a public constructor", null)]
+    [InlineData("optional reference without a public constructor", "MIST0179")]
+    [InlineData("union carrier", null)]
+    [InlineData("unresolved optional payload", null)]
+    public void ParameterlessConstructorChecksTheClosedArgumentShape(string shape, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var text = built.Type("String");
+        text.Modifiers = new MemberModifiers { IsIntrinsic = true };
+        var number = new StructType("Int32", "Standard", new Scope(null), null, null)
+        {
+            Modifiers = new MemberModifiers { IsIntrinsic = true },
+        };
+        var absent = new StructType("Void", "Standard", new Scope(null), null, null);
+        var token = HandBuiltModel.Enum("Token", number);
+        var day = HandBuiltModel.Enum("Day", number);
+        day.Assembly = MistAssembly.Ambient;
+        var native = HandBuiltModel.Class("Native");
+        native.Assembly = MistAssembly.Ambient;
+        var date = HandBuiltModel.Struct("Date");
+        date.Assembly = MistAssembly.Ambient;
+        _ = GenericDefaultShapes.Constructor(date, number);
+        var point = HandBuiltModel.Struct("Point");
+        _ = GenericDefaultShapes.Constructor(point, number);
+        var widget = HandBuiltModel.Class("Widget");
+        _ = GenericDefaultShapes.Constructor(widget);
+        var noDefault = HandBuiltModel.Class("NoDefault");
+        _ = GenericDefaultShapes.Constructor(noDefault, number);
+
+        IMistType argument = shape switch
+        {
+            "string" => text,
+            "refined string" => HandBuiltModel.Refined(text),
+            "optional string" => new UnionType([text, absent]),
+            "Mist enum" => token,
+            "optional Mist enum" => new UnionType([token, absent]),
+            "ambient enum" => day,
+            "optional ambient enum" => new UnionType([day, absent]),
+            "ambient class without a public constructor" => native,
+            "ambient struct with a parameterized constructor" => date,
+            "Mist struct with a parameterized constructor" => point,
+            "int" => number,
+            "refined int" => HandBuiltModel.Refined(number),
+            "optional int" => new UnionType([number, absent]),
+            "optional Mist struct with a parameterized constructor" => new UnionType([point, absent]),
+            "optional reference with a public constructor" => new UnionType([widget, absent]),
+            "optional reference without a public constructor" => new UnionType([noDefault, absent]),
+            "union carrier" => new UnionType([number, text]),
+            "unresolved optional payload" => new UnionType([ErrorType.Instance, absent]),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, new ConstructorConstraint([]), built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false, false, "MIST0179")]
+    [InlineData(false, true, null)]
+    [InlineData(true, false, "MIST0179")]
+    [InlineData(true, true, null)]
+    public void AConstructorOnATypeWithRequiredMembersMustSetThoseMembers(bool parameterized, bool setsRequiredMembers, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var native = new ClassType("Widget", "Probe", null, null, null) { Assembly = MistAssembly.Ambient, HasRequiredMembers = true };
+        var number = built.Type("Int32");
+        IMistType[] signature = parameterized ? [number] : [];
+        var constructor = new Constructor(native.Name, native, parameterized ? [new("Number", number)] : [],
+            new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = native,
+            SetsRequiredMembers = setsRequiredMembers,
+        };
+        native.ConstructorsList.Add(constructor);
+        var closing = new TypeArgumentClosing(parameter, native, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, native));
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, new ConstructorConstraint(signature), built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false, "MIST0179")]
+    [InlineData(true, null)]
+    public void ARequiredMemberBlocksAnImplicitStructConstructorButAllowsTheOptionalWrapper(bool optional, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var native = new StructType("Widget", "Probe", null, null, null) { Assembly = MistAssembly.Ambient, HasRequiredMembers = true };
+        IMistType argument = optional ? new UnionType([native, built.Type("Void")]) : native;
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, new ConstructorConstraint([]), built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Public, null)]
+    [InlineData(Accessibility.Private, "MIST0179")]
+    public void AnExplicitParameterlessStructConstructorMustBePublic(Accessibility accessibility, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var argument = HandBuiltModel.Struct("Value");
+        argument.ConstructorsList.Add(new Constructor(argument.Name, argument, [], new MemberModifiers { Accessibility = accessibility }));
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, new ConstructorConstraint([]), built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(1, "MIST0179")]
+    [InlineData(2, null)]
+    public void AConstructorConstraintOnATupleChecksTheWholeSignature(int arity, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var element = HandBuiltModel.Struct("Count");
+        var tuple = new TupleType([element, element]);
+        var closing = new TypeArgumentClosing(parameter, tuple, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, tuple));
+        var constraint = new ConstructorConstraint(Enumerable.Repeat<IMistType>(element, arity).ToList());
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, constraint, built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
     [Fact]
     public void FailedSiblingConstraintIsSilent()
     {

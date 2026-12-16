@@ -224,6 +224,11 @@ public sealed class AmbientConstraintProjectionTests
         {
             return [parameter];
         }
+
+        public override IList<CustomAttributeData> GetCustomAttributesData()
+        {
+            return typeImpl.GetCustomAttributesData();
+        }
     }
 
     private sealed class DelayedFailureParameter(Type parameter) : TypeDelegator(parameter)

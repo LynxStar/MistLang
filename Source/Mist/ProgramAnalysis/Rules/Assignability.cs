@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -82,9 +83,36 @@ internal static class Assignability
 
     public static MistDiagnostic? JudgeAbstractArgument(IMistType from, IMistType to, IMistType declared)
     {
-        return AbstractCallTypes.RequiresNominalConstruction(declared, to) && RequiresUnknownView(from, to)
+        return RequiresErasedArgumentView(from, to, declared)
             ? ProgramAnalysisDiagnostics.NoImplicitConversion
             : null;
+    }
+
+    private static bool RequiresErasedArgumentView(IMistType from, IMistType to, IMistType declared)
+    {
+        var target = Ancestry.Unwrap(to);
+        if(OptionalUnion.InnerType(target) is { } inner)
+        {
+            return RequiresErasedArgumentView(OptionalUnion.InnerType(Ancestry.Unwrap(from)) ?? from, inner,
+                OptionalUnion.InnerType(Ancestry.Unwrap(declared)) ?? declared);
+        }
+
+        if(target is not ITupleType toTuple || Ancestry.Unwrap(from) is not ITupleType fromTuple
+            || fromTuple.ElementTypes.Count != toTuple.ElementTypes.Count)
+        {
+            return AbstractCallTypes.RequiresNominalConstruction(declared, to) && RequiresUnknownView(from, to);
+        }
+
+        var declaredElements = (Ancestry.Unwrap(declared) as ITupleType)?.ElementTypes;
+        for(var i = 0; i < toTuple.ElementTypes.Count; i++)
+        {
+            if(RequiresErasedArgumentView(fromTuple.ElementTypes[i], toTuple.ElementTypes[i], declaredElements?.ElementAtOrDefault(i) ?? declared))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static bool RequiresUnknownView(IMistType from, IMistType to)

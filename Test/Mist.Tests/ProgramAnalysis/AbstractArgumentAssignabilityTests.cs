@@ -57,6 +57,34 @@ public sealed class AbstractArgumentAssignabilityTests
     }
 
     [Theory]
+    [InlineData(false, true, false, false, "MIST0157")]
+    [InlineData(false, true, true, false, "MIST0157")]
+    [InlineData(false, true, false, true, "MIST0157")]
+    [InlineData(true, true, false, false, null)]
+    [InlineData(false, false, false, false, null)]
+    public void TupleElementsUseTheNominalConversionRequiredByTheSlot(bool exact, bool closesParameter, bool nested, bool optional, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var integer = built.Type("Int32");
+        var parameter = new TypeParameter("A", 0, new Scope(null), null);
+        var box = HandBuiltModel.Class("Box<>");
+        var declared = tupleOf(closesParameter ? parameter : UnknownType.Instance);
+        var target = tupleOf(UnknownType.Instance);
+        var source = tupleOf(exact ? UnknownType.Instance : integer);
+
+        Assert.Equal(expected, Assignability.JudgeAbstractArgument(
+            source,
+            optional ? new UnionType([target, built.Type("Void")]) : target,
+            optional ? new UnionType([declared, built.Type("Void")]) : declared)?.Number.Value);
+
+        TupleType tupleOf(IMistType argument)
+        {
+            var tuple = new TupleType([new ConstructedType(box, [argument]), integer]);
+            return nested ? new TupleType([integer, tuple]) : tuple;
+        }
+    }
+
+    [Theory]
     [InlineData(false, true, true, true)]
     [InlineData(true, true, true, true)]
     [InlineData(false, false, true, false)]

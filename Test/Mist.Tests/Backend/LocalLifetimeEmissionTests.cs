@@ -12,6 +12,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
@@ -144,14 +145,17 @@ public sealed class LocalLifetimeEmissionTests
         Assert.Equal(awaitSite, emitted.LastIndexOf("await pending", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void ObjectInitializationKeepsConstructorAndSetterEffectsInOrderAroundAReceiver()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ObjectInitializationKeepsConstructorAndSetterEffectsInOrderAroundAReceiver(bool initOnly)
     {
         var node = HandBuiltModel.Node();
         var creation = new NewExpression(node, f.Box, [], null,
         [
-            new ObjectInitializerAssignment(node, "First", Drop(f.Local("pending", f.Task)), f.Int32),
-            new ObjectInitializerAssignment(node, "Second", BumpTemporary(), f.Int32),
+            entry("First", Drop(f.Local("pending", f.Task)), initOnly),
+            entry("Second", BumpTemporary(), initOnly),
+            entry("Last", f.Call(f.Risky), false),
         ], []);
         using var plan = LifetimeLowering.Enter(LifetimePlan.Empty);
 
@@ -159,12 +163,29 @@ public sealed class LocalLifetimeEmissionTests
 
         var construction = emitted.IndexOf("new Box()", StringComparison.Ordinal);
         var awaitSite = emitted.IndexOf("await pending", StringComparison.Ordinal);
-        var first = emitted.IndexOf(".First =", StringComparison.Ordinal);
+        var first = emitted.IndexOf(initOnly ? ", \"First\", " : ".First =", StringComparison.Ordinal);
         var storage = emitted.IndexOf("Lease __e", StringComparison.Ordinal);
-        var second = emitted.IndexOf(".Second =", StringComparison.Ordinal);
+        var second = emitted.IndexOf(initOnly ? ", \"Second\", " : ".Second =", StringComparison.Ordinal);
+        var last = emitted.IndexOf(".Last =", StringComparison.Ordinal);
         var drop = emitted.IndexOf(".Drop();", StringComparison.Ordinal);
-        Assert.True(construction >= 0 && construction < awaitSite && awaitSite < first && first < storage && storage < second && second < drop, emitted);
+        Assert.True(construction >= 0 && construction < awaitSite && awaitSite < first && first < storage && storage < second && second < last && last < drop, emitted);
         Assert.Equal(drop, emitted.LastIndexOf(".Drop();", StringComparison.Ordinal));
+        if(initOnly)
+        {
+            Assert.Contains("MistInitializerWrites.Set(", emitted, StringComparison.Ordinal);
+            Assert.DoesNotContain(".First =", emitted, StringComparison.Ordinal);
+            Assert.DoesNotContain(".Second =", emitted, StringComparison.Ordinal);
+        }
+
+        ObjectInitializerAssignment entry(string name, Expression value, bool init)
+        {
+            var property = new Property(name, f.Int32, default)
+            {
+                DeclaringType = f.Box,
+                Setter = new PropertyAccessor { IsInit = init },
+            };
+            return new ObjectInitializerAssignment(node, name, value, f.Int32, member: new PropertyResult(property, f.Box, []));
+        }
     }
 
     private InvocationExpression BumpTemporary()

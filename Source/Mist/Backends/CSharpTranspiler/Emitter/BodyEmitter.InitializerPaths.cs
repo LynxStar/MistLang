@@ -131,7 +131,7 @@ internal static partial class BodyEmitter
                     var type = TypeNameEmitter.EmitInferable(slot ?? entry.Value.Type);
                     var value = TemporaryName();
                     EmitSequenced(entry.Value, $"{type} {value} = ", writer, diagnostics, slot: slot);
-                    writer.WriteLine(UnsafeReach.Entry(creation, entry, target, value));
+                    writer.WriteLine(InitializerWrites.Entry(creation, entry, target, value));
                     emitEntry(index + 1);
                 });
             }

@@ -127,6 +127,7 @@ internal sealed partial class CSharpEmitterV2
         ContextLowering.Reset();
         LifetimeLowering.Reset();
         IndexerLocations.Reset();
+        InitializerWrites.Reset();
         BorrowMarker.Used = false;
         BorrowedCarrier.UsesOptional = false;
         GenericReadonlyLoan.Used = false;

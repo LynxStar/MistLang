@@ -6,7 +6,6 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -57,7 +56,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// by name alone; a call through a derived receiver is named at the base construction it reaches.
 /// </para>
 /// </summary>
-internal sealed class UnionSpecialization
+internal sealed partial class UnionSpecialization
 {
     [ThreadStatic]
     private static UnionSpecialization? active;
@@ -72,7 +71,7 @@ internal sealed class UnionSpecialization
 
     private readonly Dictionary<Method, List<IReadOnlyList<IMistType>>> methods;
 
-    private readonly Dictionary<TypeParameter, Method> methodsByFirstParameter;
+    private readonly Dictionary<TypeParameter, Method> methodsByLastParameter;
 
     private readonly TypeInterner interner;
     private NestedUnionDependencies? dependencies;
@@ -86,7 +85,7 @@ internal sealed class UnionSpecialization
         this.types = types;
         this.methods = methods;
         this.interner = interner;
-        methodsByFirstParameter = methods.Keys.ToDictionary(method => method.TypeParametersList[0]);
+        methodsByLastParameter = methods.Keys.ToDictionary(method => method.TypeParametersList[^1]);
     }
 
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics)
@@ -187,7 +186,8 @@ internal sealed class UnionSpecialization
 
     public static Method? MethodDeclaring(IReadOnlyList<TypeParameter>? parameters)
     {
-        return parameters is [var first, ..] ? active?.methodsByFirstParameter.GetValueOrDefault(first) : null;
+        // Extension carriers prepend the block parameters, which several methods can share.
+        return parameters is [.., var last] ? active?.methodsByLastParameter.GetValueOrDefault(last) : null;
     }
 
     public static IDisposable For(ConstructedType instance)
@@ -397,6 +397,7 @@ internal sealed class UnionSpecialization
         var interner = model.TypeInterner;
         var typeOwners = new Dictionary<TypeParameter, MemberType>();
         var methodOwners = new Dictionary<TypeParameter, Method>();
+        var requiredMethods = new HashSet<Method>();
 
         foreach(var type in model.TypesByFQN.Values.OfType<MemberType>())
         {
@@ -407,6 +408,11 @@ internal sealed class UnionSpecialization
 
             foreach(var method in type.MethodsList.Concat(type.OperatorsList))
             {
+                if(method.TypeParametersList.Count > 0 && NeedsAssociatedStorageSpecialization(method))
+                {
+                    _ = requiredMethods.Add(method);
+                }
+
                 foreach(var parameter in method.TypeParametersList)
                 {
                     _ = methodOwners.TryAdd(parameter, method);
@@ -414,9 +420,24 @@ internal sealed class UnionSpecialization
             }
         }
 
-        var calls = model.GenericCalls.All().ToList();
+        foreach(var block in SourceTypes.ExtensionsOf(model))
+        {
+            foreach(var method in block.MethodsList.Where(method => method.TypeParametersList.Count > 0))
+            {
+                if(NeedsAssociatedStorageSpecialization(method))
+                {
+                    _ = requiredMethods.Add(method);
+                }
+
+                foreach(var parameter in method.TypeParametersList)
+                {
+                    _ = methodOwners.TryAdd(parameter, method);
+                }
+            }
+        }
+
+        var calls = AssociatedStorageCalls(model, requiredMethods);
         var requiredTypes = new HashSet<MemberType>();
-        var requiredMethods = new HashSet<Method>();
         foreach(var op in model.TypesByFQN.Values.OfType<MemberType>().SelectMany(type => type.OperatorsList)
             .Where(op => op.TypeParametersList.Count > 0))
         {
@@ -427,15 +448,17 @@ internal sealed class UnionSpecialization
 
         var overPackElements = new SortedDictionary<string, (IMistType Type, PackElementType Element)>(StringComparer.Ordinal);
 
-        void require(IMistType type)
+        void require(IMistType type, bool fromCall = false)
         {
             foreach(var parameter in TypeParameterReach.Carried(type))
             {
-                if(typeOwners.TryGetValue(Declared(parameter), out var owner))
+                var declared = Declared(parameter);
+                if(typeOwners.TryGetValue(declared, out var owner))
                 {
                     _ = requiredTypes.Add(owner);
                 }
-                else if(methodOwners.TryGetValue(Declared(parameter), out var method))
+                else if(methodOwners.TryGetValue(declared, out var method)
+                    && (fromCall || method.DeclaringBlock is null || requiredMethods.Contains(method)))
                 {
                     _ = requiredMethods.Add(method);
                 }
@@ -472,7 +495,10 @@ internal sealed class UnionSpecialization
             {
                 if(requiredMethods.Contains(method))
                 {
-                    arguments.ToList().ForEach(require);
+                    foreach(var argument in arguments)
+                    {
+                        require(argument, fromCall: true);
+                    }
                 }
             }
         }
@@ -634,26 +660,6 @@ internal sealed class UnionSpecialization
         }
 
         return new UnionSpecialization(types, methods, interner);
-    }
-
-    private static bool NeedsSpecialization(UnionType union)
-    {
-        if(TypeParameterReach.Carried(union).Count == 0)
-        {
-            return false;
-        }
-
-        return OptionalUnion.InnerType(union) is not { } inner
-            || (inner is TypeParameter parameter && !HasKindConstraint(parameter))
-            ;
-    }
-
-    private static bool HasKindConstraint(TypeParameter parameter)
-    {
-        return parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
-        {
-            Kind: TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Class or TypeParameterConstraintKind.Stampable,
-        });
     }
 
     private static bool Mentions(IMistType type, IReadOnlyList<TypeParameter> parameters)

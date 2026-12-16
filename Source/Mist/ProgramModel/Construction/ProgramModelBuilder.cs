@@ -105,9 +105,6 @@ public sealed class ProgramModelBuilder
         context.Resolver.DomainCompleter = null;
 
         var clones = sourceTypes.OfType<ConcreteType>().Where(concrete => concrete.CloneSource is not null).ToList();
-        NewtypeCloner.BindSources(clones, context);
-        TupleNewtypes.Bind(sourceTypes.OfType<TupleNewtype>(), context);
-
         BuildMemberSignatures(sourceTypes, clones, context);
         context.Domains.Settle();
 
@@ -160,8 +157,12 @@ public sealed class ProgramModelBuilder
         var newtypeBuilder = new NewtypeBuilder(context, context.Resolver);
 
         // Attribute suffix lookup needs the base chains of all candidate classes, including forward declarations.
+        context.Resolver.AbstractCompleter = abstractTypeBuilder.Prepare;
         var bindAttributes = context.Attributes.Defer(() =>
         {
+            NewtypeCloner.BindSources(clones, context);
+            TupleNewtypes.Bind(sourceTypes.OfType<TupleNewtype>(), context);
+
             foreach(var typeDef in sourceTypes)
             {
                 switch(typeDef)
@@ -183,6 +184,7 @@ public sealed class ProgramModelBuilder
                 }
             }
         });
+        context.Resolver.AbstractCompleter = null;
 
         newtypeBuilder.RejectCycles(sourceTypes.OfType<Newtype>());
 

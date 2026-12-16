@@ -105,6 +105,7 @@ internal static class OverloadSignature
         return ConversionRelation.Unrefined(type) switch
         {
             ErrorType => null,
+            AssociatedType associated => RenderAssociated(associated, own, block),
             TypeParameter parameter when own.FindIndex(declared => ReferenceEquals(declared, parameter)) is var position and >= 0 => block is null ? $"#{position}" : $"#m{position}",
             TypeParameter parameter when block is not null && block.FindIndex(declared => ReferenceEquals(declared, parameter)) is var position and >= 0 => $"#b{position}",
             TypeParameter when block is not null => null,
@@ -116,6 +117,14 @@ internal static class OverloadSignature
             ConstructedType constructed => Constructed(constructed.Definition.FullyQualifiedName, constructed, own, block),
             var unrefined => unrefined.FullyQualifiedName,
         };
+    }
+
+    private static string? RenderAssociated(AssociatedType type, List<TypeParameter> own, List<TypeParameter>? block)
+    {
+        var receiver = Render(type.Receiver, own, block);
+        var arguments = Each(type.Arguments, own, block);
+        return receiver is null || arguments is null
+            ? null : $"{receiver}.{type.Slot.FullyQualifiedName}<{string.Join(", ", arguments)}>";
     }
 
     private static string? Constructed(string name, ConstructedType constructed, List<TypeParameter> own, List<TypeParameter>? block = null)

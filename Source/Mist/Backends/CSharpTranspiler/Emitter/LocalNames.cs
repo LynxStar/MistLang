@@ -35,7 +35,7 @@ internal static class LocalNames
     private static Dictionary<(Statement Statement, bool After), HashSet<(LocalVariable Alias, LocalVariable Lender)>>? refReplays;
 
     [ThreadStatic]
-    private static Dictionary<LocalVariable, (string Text, bool ReplayAfterAwait)>? patternLocations;
+    private static Dictionary<LocalVariable, (string Text, bool HeldField, bool ReplayNarrowing)>? patternLocations;
 
     public static bool HasPatternLocations => patternLocations is { Count: > 0 };
 
@@ -63,14 +63,14 @@ internal static class LocalNames
         return patternLocations?.GetValueOrDefault(binding).Text;
     }
 
-    public static bool ReplaysPatternLocation(LocalVariable binding)
+    public static bool ReplaysHeldField(LocalVariable binding)
     {
-        return patternLocations?.GetValueOrDefault(binding).ReplayAfterAwait == true;
+        return patternLocations?.GetValueOrDefault(binding).HeldField == true;
     }
 
-    public static void BindPatternLocation(LocalVariable binding, string location, bool? replayAfterAwait = null)
+    public static void BindPatternLocation(LocalVariable binding, string location, bool? heldField = null, bool? replayNarrowing = null)
     {
-        patternLocations![binding] = (location, replayAfterAwait ?? ReplaysPattern(binding));
+        patternLocations![binding] = (location, heldField ?? ReplaysHeldField(binding), replayNarrowing ?? ReplaysPattern(binding));
     }
 
     public static string Designation(LocalVariable binding)
@@ -105,7 +105,7 @@ internal static class LocalNames
 
     public static bool ReplaysPattern(LocalVariable binding)
     {
-        return ReplaysPatternLocation(binding);
+        return patternLocations?.GetValueOrDefault(binding).ReplayNarrowing == true;
     }
 
     public static bool HasCell(LocalVariable local)

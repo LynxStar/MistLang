@@ -123,7 +123,11 @@ public sealed class AsyncSlotReceiverTests
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
         var anyEmitted = false;
+        var unit = new CompilationUnit { SourcePath = "gauge.mist" };
+        unit.Types.Add(gauge);
+        f.Model.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
         using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
 
         AsyncSlotReceiver.EmitContract(slot, contract, writer, diagnostics);
@@ -165,7 +169,11 @@ public sealed class AsyncSlotReceiverTests
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
         var anyEmitted = false;
+        var unit = new CompilationUnit { SourcePath = "gauge.mist" };
+        unit.Types.Add(gauge);
+        f.Model.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
         AsyncSlotReceiver.EmitContract(slot, contract, writer, diagnostics);
         AsyncSlotReceiver.EmitAnswers(gauge, writer, diagnostics, ref anyEmitted);
 

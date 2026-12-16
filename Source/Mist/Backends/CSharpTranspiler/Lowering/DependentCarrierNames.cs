@@ -56,7 +56,19 @@ internal static class DependentCarrierNames
 
         if(parameter is AssociatedType associated)
         {
-            return SlotLift.Name(associated);
+            var lifted = SlotLift.Name(associated);
+            if(parameterNames is not null)
+            {
+                foreach(var (candidate, renamed) in parameterNames)
+                {
+                    if(candidate is AssociatedType slot && ReferenceEquals(slot.Receiver, associated.Receiver) && SlotLift.Name(slot) == lifted)
+                    {
+                        return renamed;
+                    }
+                }
+            }
+
+            return lifted;
         }
 
         if(parameter is PackElementType element && Monomorph.InScope()?.Element(element.Pack, element.Index) is TypeParameter specialized)

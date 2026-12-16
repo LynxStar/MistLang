@@ -276,7 +276,7 @@ public sealed class PatternLeaseEmissionTests
 
     [Theory]
     [InlineData(false, "Lease _")]
-    [InlineData(true, "Lease { } _")]
+    [InlineData(true, "Lease { }")]
     public void DeclaringConstructorCanLendItsReadonlyField(bool propertyPattern, string designation)
     {
         var field = new Field("G", f.Lease, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = f.Box };

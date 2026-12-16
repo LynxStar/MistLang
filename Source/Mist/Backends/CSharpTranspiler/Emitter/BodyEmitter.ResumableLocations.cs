@@ -17,7 +17,7 @@ internal static partial class BodyEmitter
         // The selected payload stays in the switch's private owner, so reacquiring its address repeats no effects.
         return !blockingAwaits && LocalNames.HasPatternLocations
             && LenderStorage.Of(LocationOperand(location)) is { RequiresSelection: false, Place.Root: LocalVariable binding }
-            && LocalNames.ReplaysPatternLocation(binding);
+            && LocalNames.ReplaysHeldField(binding);
     }
 
     internal static bool ReplaysLocalCallLocation(Expression location, IEnumerable<Expression> following)

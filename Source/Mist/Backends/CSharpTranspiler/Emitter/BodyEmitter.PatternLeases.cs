@@ -117,9 +117,9 @@ internal static partial class BodyEmitter
                     LifetimeLowering.RequireRuntime();
                 }
 
-                LocalNames.BindPatternLocation(binding.Local, stored, replayAfterAwait:
-                    (storage.HeldField && (narrowed || ReplaysHeldPatternLocation(source)))
-                    || (narrowed && LocalNames.HeldOverAwait(binding.Local)));
+                LocalNames.BindPatternLocation(binding.Local, stored,
+                    heldField: storage.HeldField && (narrowed || ReplaysHeldPatternLocation(source)),
+                    replayNarrowing: !storage.HeldField && narrowed && LocalNames.HeldOverAwait(binding.Local));
             }
         }
     }

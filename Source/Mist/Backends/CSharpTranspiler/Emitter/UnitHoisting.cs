@@ -33,7 +33,8 @@ internal static partial class UnitHoisting
     [ThreadStatic]
     private static Block? body;
 
-    internal readonly record struct Replacement(string Text, bool IsLocation, bool Entered, bool IsLoan, string? SelectedRelease)
+    internal readonly record struct Replacement(
+        string Text, bool IsLocation, bool Entered, bool IsLoan, string? SelectedRelease, bool IsCompoundRead)
     {
         public string Value => IsLoan ? $"{Text}.Value" : Text;
 
@@ -42,7 +43,7 @@ internal static partial class UnitHoisting
 
     public static Replacement? ReplacementOf(Expression expression)
     {
-        return substitutions is not null && substitutions.TryGetValue(expression, out var replacement) ? replacement : null;
+        return substitutions is not null && substitutions.TryGetValue(expression, out var replacement) && !replacement.IsCompoundRead ? replacement : null;
     }
 
     public static string? Substitution(Expression expression)
@@ -53,6 +54,11 @@ internal static partial class UnitHoisting
     internal static string? EnteredArgument(Expression expression)
     {
         return ReplacementOf(expression) is { Entered: true } value ? value.Text : null;
+    }
+
+    internal static string? CompoundRead(Expression target)
+    {
+        return substitutions?.GetValueOrDefault(target) is { IsCompoundRead: true } read ? read.Text : null;
     }
 
     public static Body? Enter(Block block)
@@ -109,11 +115,20 @@ internal static partial class UnitHoisting
         return expression is ResultPropagationExpression || (expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
             || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression).Any()
             || BodyEmitter.SavesHeldCompoundTarget(expression)
-            || SuspensionIndex(operands) >= 0 || operands.Exists(operand => NeedsSequencing(operand.Expression));
+            || SuspensionIndex(operands, expression) >= 0 || operands.Exists(operand => NeedsSequencing(operand.Expression));
     }
 
-    private static int SuspensionIndex(List<Operand> operands)
+    private static int SuspensionIndex(List<Operand> operands, Expression? operation = null)
     {
+        if(operation is not null && ReplaysPattern(operation, operands))
+        {
+            var awaited = operands.FindLastIndex(operand => !operand.Conditional && BodyEmitter.ContainsAwait(operand.Expression));
+            if(awaited >= 0)
+            {
+                return awaited;
+            }
+        }
+
         if(!operands.Exists(operand => operand.Reading == Reading.Location || operand.WrapsLoan || ReplaysPatternLocation(operand)))
         {
             return -1;
@@ -177,7 +192,7 @@ internal static partial class UnitHoisting
             or LambdaExpression
             or DefaultExpression { Captures.Count: 0 }
             or RegexLiteralExpression
-            or FunctionReferenceExpression { Receiver: null }
+            or FunctionReferenceExpression { Receiver: null, Captures.Count: 0 }
             || ConstantConversion.IntegerConstant(expression) is not null;
     }
 
@@ -234,9 +249,11 @@ internal static partial class UnitHoisting
                 operands = [.. operands.Select(operand => operand with { Conditional = false })];
             }
 
-            var suspension = SuspensionIndex(operands);
-            if(suspension >= 0 && reading == Reading.Value && !ReferenceEquals(expression, root)
-                && expression is InvocationExpression callValue && !YieldsNothing(callValue) && !ContainsPropagation(expression))
+            var suspension = SuspensionIndex(operands, expression);
+            var replaysPattern = suspension >= 0 && ReplaysPattern(expression, operands);
+            if(suspension >= 0 && reading == Reading.Value && !ReferenceEquals(expression, root) && !ContainsPropagation(expression)
+                && !(replaysPattern && CanInlinePatternReplay(expression, root))
+                && (expression is InvocationExpression callValue ? !YieldsNothing(callValue) : replaysPattern))
             {
                 // A nested call can follow effects that have no operand, such as construction before an initializer.
                 Steps.Add(new Step(expression, StepKind.Defer));
@@ -248,6 +265,11 @@ internal static partial class UnitHoisting
                 : null;
             var conditionalSlotCall = slotCall is not null && !taken
                 && expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } };
+            if(replaysPattern && expression is CompoundAssignmentExpression update)
+            {
+                Steps.Add(new Step(update.Target, StepKind.ReadCompoundTarget));
+            }
+
             var hoisted = VisitAll(operands, expression, conditionalSlotCall ? null : slotCall, suspension);
 
             if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
@@ -361,7 +383,7 @@ internal static partial class UnitHoisting
             {
                 var captureLocal = expression is AssignmentExpression { IsCoalescing: false, Target: MemberAccessExpression { IsConditional: true } }
                     || (expression is AssignmentExpression { IsCoalescing: true } assignment && TaggedOptional.VoidArm(assignment.Target.Type) is not null)
-                    || SuspensionIndex(operands) >= 0;
+                    || SuspensionIndex(operands, expression) >= 0;
                 foreach(var operand in operands.Where(operand => !operand.Conditional))
                 {
                     if(conditionalSlotCall is null)
@@ -525,6 +547,7 @@ internal static partial class UnitHoisting
     internal enum StepKind
     {
         Spill,
+        ReadCompoundTarget,
         Propagate,
         Hoist,
         Lower,
@@ -583,10 +606,10 @@ internal static partial class UnitHoisting
         }
 
         public void Bind(Expression expression, string text, bool isLocation = false, bool entered = false, bool isLoan = false,
-            string? selectedRelease = null)
+            string? selectedRelease = null, bool isCompoundRead = false)
         {
             substitutions ??= [];
-            substitutions[expression] = new Replacement(text, isLocation || isLoan, entered, isLoan, selectedRelease);
+            substitutions[expression] = new Replacement(text, isLocation || isLoan, entered, isLoan, selectedRelease, isCompoundRead);
             bound.Add(expression);
         }
 

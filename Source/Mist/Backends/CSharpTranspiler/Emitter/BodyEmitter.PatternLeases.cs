@@ -55,7 +55,7 @@ internal static partial class BodyEmitter
             return PatternLocation(source, storage, diagnostics);
         }
 
-        if(source is not SwitchExpression choice || !bindings.All(binding => SameLocationType(scrutinee.Type, binding.Local.Type)))
+        if(source is not SwitchExpression choice)
         {
             return null;
         }
@@ -117,7 +117,9 @@ internal static partial class BodyEmitter
                     LifetimeLowering.RequireRuntime();
                 }
 
-                LocalNames.BindPatternLocation(binding.Local, stored, replayAfterAwait: storage.HeldField && (narrowed || ReplaysHeldPatternLocation(source)));
+                LocalNames.BindPatternLocation(binding.Local, stored, replayAfterAwait:
+                    (storage.HeldField && (narrowed || ReplaysHeldPatternLocation(source)))
+                    || (narrowed && LocalNames.HeldOverAwait(binding.Local)));
             }
         }
     }
@@ -163,7 +165,15 @@ internal static partial class BodyEmitter
         return bindings.Where(binding => !ReferenceEquals(plan.Taken(test)?.Site.Binding, binding.Local)
             && StructLeases.PatternUsesLocation(binding.Local, plan.Tiers, held)
             && (SameLocationType(binding.Type, binding.Local.Type)
-                || (StoredLocations.Of("", binding.Type, binding.Local.Type) is not null && (heldField || !LocalNames.HeldOverAwait(binding.Local)))));
+                || (StoredLocations.Of("", binding.Type, binding.Local.Type) is not null
+                    && (heldField || !LocalNames.HeldOverAwait(binding.Local)
+                        || (test is IsPatternExpression && CanReplayPatternSource(source, binding.Local))))));
+    }
+
+    private static bool CanReplayPatternSource(Expression source, LocalVariable binding)
+    {
+        return LocalNames.CanReplayPattern(binding)
+            && StructLeases.ResumableLender(LocationOperand(source), LifetimeLowering.Active.Tiers) is not null;
     }
 
     private static PatternStorage? SwitchPatternStorage(SwitchExpression choice, DiagnosticBag diagnostics)

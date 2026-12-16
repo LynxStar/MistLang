@@ -68,9 +68,9 @@ internal static class LocalNames
         return patternLocations?.GetValueOrDefault(binding).ReplayAfterAwait == true;
     }
 
-    public static void BindPatternLocation(LocalVariable binding, string location, bool replayAfterAwait = false)
+    public static void BindPatternLocation(LocalVariable binding, string location, bool? replayAfterAwait = null)
     {
-        patternLocations![binding] = (location, replayAfterAwait);
+        patternLocations![binding] = (location, replayAfterAwait ?? ReplaysPattern(binding));
     }
 
     public static string Designation(LocalVariable binding)
@@ -96,6 +96,16 @@ internal static class LocalNames
     public static bool HeldOverAwait(LocalVariable binding)
     {
         return locations?.HeldOverAwait(binding) == true;
+    }
+
+    public static bool CanReplayPattern(LocalVariable binding)
+    {
+        return locations?.CanReplayPattern(binding) == true;
+    }
+
+    public static bool ReplaysPattern(LocalVariable binding)
+    {
+        return ReplaysPatternLocation(binding);
     }
 
     public static bool HasCell(LocalVariable local)

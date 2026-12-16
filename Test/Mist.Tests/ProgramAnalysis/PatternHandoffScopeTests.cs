@@ -201,6 +201,50 @@ public sealed class PatternHandoffScopeTests
     }
 
     [Theory]
+    [InlineData(false, 0, false)]
+    [InlineData(true, 0, false)]
+    [InlineData(true, 2, false)]
+    [InlineData(false, 0, true)]
+    public void ADiscardArmKeepsTheTemporaryYieldedByANamedCatchAll(bool alwaysTrueGuard, int laterGuards, bool earlierMovingArm)
+    {
+        var make = earlierMovingArm
+            ? new Method("MakeUnion", new UnionType([f.Token, f.Holder]), [], new MemberModifiers { IsStatic = true, IsOwned = true })
+            : f.Make;
+        var source = f.Call(make);
+        var binding = f.Local("inner", source.Type);
+        var guard = alwaysTrueGuard ? HandBuiltModel.Literal(f.Boolean, true) : null;
+        var matched = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), source.Type, binding), guard, Ref(binding));
+        var arms = new List<SwitchArm>();
+        if(earlierMovingArm)
+        {
+            var moved = f.Local("moved", f.Token, OwnershipKind.Owned);
+            var moving = new TypeTestPattern(HandBuiltModel.Node(), f.Token, moved) { MovesScrutinee = true };
+            arms.Add(new SwitchArm(HandBuiltModel.Node(), moving, null, f.Call(make)));
+        }
+
+        arms.Add(matched);
+        for(var index = 0; index < laterGuards; index++)
+        {
+            var later = f.Local($"later{index}", source.Type);
+            arms.Add(new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), source.Type, later), f.Condition(), Ref(later)));
+        }
+
+        arms.Add(new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), source.Type, null), null, f.Call(make)));
+        var inner = new SwitchExpression(HandBuiltModel.Node(), source, arms, source.Type);
+        var discard = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), source.Type, null), null, HandBuiltModel.Literal(f.Int32, 0));
+        var outer = new SwitchExpression(HandBuiltModel.Node(), inner, [discard], f.Int32);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(outer)));
+
+        var handoff = Assert.Single(plan.Bound(matched));
+        Assert.Same(source, handoff.Holder);
+        Assert.True(handoff.Temporary);
+        Assert.True(plan.HoldsScrutinee(outer));
+        Assert.Null(plan.Taken(discard));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(binding));
+    }
+
+    [Theory]
     [InlineData("call", false)]
     [InlineData("call", true)]
     [InlineData("switch", false)]

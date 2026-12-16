@@ -72,7 +72,9 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         SwitchArm arm, Expression scrutinee, object holderScope, bool implicitOwners, bool switchCustody, bool hasLaterTest)
     {
         var moving = Moving(arm.Pattern);
-        var pattern = moving ?? (implicitOwners || switchCustody ? Binding(arm.Pattern, includeCatchAll: switchCustody) : null)
+        var namedTemporary = arm.Pattern is CatchAllPattern { Binding: not null } && Temporary(scrutinee) ? arm.Pattern : null;
+        var pattern = moving ?? namedTemporary
+            ?? (implicitOwners || switchCustody ? Binding(arm.Pattern, includeCatchAll: switchCustody) : null)
             ?? UntrackedOwner(arm.Pattern, scrutinee);
         if(pattern is { Binding: { } binding })
         {

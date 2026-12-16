@@ -190,6 +190,59 @@ public sealed class AttributeBindingTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GenericAttributeArgumentChecksTheElementsOfAnAliasPack(bool open)
+    {
+        var f = new BindingFragments();
+        var owner = DependentOwner(f);
+        var scope = new TypeScope(f.Types, owner);
+        var alias = new TypeAlias("Alias<>", "Probe", scope, owner, new TypeAliasDeclarationNode());
+        var parameter = new TypeParameter("T", 0, alias.Scope, alias);
+        alias.TypeParametersList.Add(parameter);
+        var integer = f.Built.Type("Int32");
+        var packDomain = f.Built.Interner.GetOrCreateConstructedType(
+            f.Built.Type("Array<,>"), [f.Built.Type("Type"), f.Built.Interner.GetOrCreateUnknownValue(integer)]);
+        var target = new ClassType("Pack<>", "Probe", f.Types, null, null);
+        target.TypeParametersList.Add(new TypeParameter("Ts", 0, target.Scope, target)
+        {
+            IsDependent = true,
+            PackKind = TypePackKind.Unbracketed,
+            Domain = packDomain,
+        });
+        IMistType closing = open ? owner.TypeParametersList[0] : f.Built.Interner.LiftLiteral(integer, 6L);
+        var element = new ConstructedType(owner, [closing]);
+        var pack = f.Built.Interner.LiftPack(packDomain, new TypePackValue([parameter, element]));
+        alias.AliasedType = new ConstructedType(target, [pack]);
+        f.Register(alias);
+        var value = BindingFragments.At<GenericTypeLiteralExpressionAttributeExpressionNode>();
+        value.Name = BindingFragments.Name("Alias");
+        value.TypeArgs = BindingFragments.TypeArguments("Int32");
+
+        var applied = BindMarker(f, scope, new PositionalAttributeArgumentAttributeArgumentNode { Value = value });
+        var bound = Assert.Single(applied.PositionalArguments);
+
+        if(open)
+        {
+            _ = Assert.IsType<ErrorExpression>(bound);
+            AssertOpenAttributeValueDiagnostic(f);
+        }
+        else
+        {
+            var type = Assert.IsType<ConstructedType>(Assert.IsType<TypeLiteralExpression>(bound).ReferencedType);
+            Assert.Same(target, type.Definition);
+            var lifted = Assert.IsType<LiftedType>(Assert.Single(type.TypeArguments));
+            var elements = Assert.IsType<TypePackValue>(lifted.Value).Elements;
+            Assert.Equal(2, elements.Length);
+            Assert.Same(integer, elements[0]);
+            var fixedElement = Assert.IsType<ConstructedType>(elements[1]);
+            Assert.Same(owner, fixedElement.Definition);
+            Assert.Same(closing, Assert.Single(fixedElement.TypeArguments));
+            Assert.Empty(f.Diagnostics.Admitted);
+        }
+    }
+
+    [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(true, true)]

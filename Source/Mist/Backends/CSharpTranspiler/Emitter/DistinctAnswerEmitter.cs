@@ -58,12 +58,12 @@ internal static class DistinctAnswerEmitter
                     continue;
                 }
 
-                var reference = slot.Modifiers.IsRef ? "ref " : "";
                 var renaming = SlotSignatures.Closing(slot, source, substitution);
+                var call = $"this.{OverloadNames.Spelled(source)}{MethodEmitter.ForwardingTypeArguments(slot, source)}({MethodEmitter.ForwardingArguments(slot, source, renaming)})";
 
+                using var closed = TypeNameEmitter.Substituting(substitution);
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                writer.WriteLine(
-                    $"{signature} => {reference}this.{OverloadNames.Spelled(source)}{MethodEmitter.ForwardingTypeArguments(slot, source)}({MethodEmitter.ForwardingArguments(slot, source, renaming)});");
+                writer.WriteLine($"{signature} => {GenericReadonlyLoan.ForwardedResult(slot, source, call)};");
             }
         }
     }

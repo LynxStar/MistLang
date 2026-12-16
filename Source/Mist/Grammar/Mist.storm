@@ -20,14 +20,17 @@ rule UsingDeclaration = USING name:QualifiedIdentifier SEMICOLON;
 
 rule QualifiedIdentifier = IDENTIFIER (DOT IDENTIFIER)*;
 
+rule FileScopedNamespaceHeader = NAMESPACE name:QualifiedIdentifier SEMICOLON;
+
 rule NamespaceBodyItem
     = typeDeclaration:TypeDeclaration              as NamespaceTypeItem
     | extensionDeclaration:ExtensionBlockDeclaration as NamespaceExtensionItem
+    | header:FileScopedNamespaceHeader                as MisplacedFileScope
     | namespaceDeclaration:NamespaceDeclaration    as NamespaceNamespaceItem
     ;
 
 rule NamespaceDeclaration
-    = NAMESPACE name:QualifiedIdentifier SEMICOLON body:NamespaceBodyItem*   as FileScopedNamespace
+    = NAMESPACE name:QualifiedIdentifier SEMICOLON body:(!FileScopedNamespaceHeader NamespaceBodyItem)* as FileScopedNamespace
     | NAMESPACE name:QualifiedIdentifier LEFT_BRACE body:NamespaceBodyItem* RIGHT_BRACE as BlockNamespace
     ;
 

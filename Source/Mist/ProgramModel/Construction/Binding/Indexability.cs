@@ -103,18 +103,19 @@ internal static class Indexability
 
     public static IMistType SliceType(IMistType receiverType, BuilderContext context)
     {
-        if(ArrayElement(receiverType) is { } element)
+        var receiver = Unwrapped(receiverType);
+        if(ArrayElement(receiver) is { } element)
         {
             return context.Resolver.ConstructArray(element, null);
         }
 
-        if(receiverType is ConstructedType { TypeArguments.Count: 2 } spanLike && SpanKind(spanLike.Definition) is { } kind)
+        if(receiver is ConstructedType { TypeArguments.Count: 2 } spanLike && SpanKind(spanLike.Definition) is { } kind)
         {
             return context.Resolver.ConstructLengthIndexed(kind, spanLike.TypeArguments[0], length: null);
         }
 
-        return receiverType.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName
-            ? receiverType
+        return receiver.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName
+            ? receiver
             : ErrorType.Instance
             ;
     }
@@ -141,7 +142,7 @@ internal static class Indexability
         var found = new List<(Indexer, IReadOnlyList<ConstructedType>)>();
         var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
         var pending = new Queue<(IMistType Type, IReadOnlyList<ConstructedType> Path, bool IncludeProjection)>();
-        pending.Enqueue((includeProjectedRange ? Unwrapped(receiverType) : receiverType, [], includeProjectedRange));
+        pending.Enqueue((Unwrapped(receiverType), [], includeProjectedRange));
 
         while(pending.Count > 0)
         {
@@ -210,7 +211,7 @@ internal static class Indexability
         IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? paths)
     {
         var isRange = IsRange(index.Type);
-        var constructed = (isRange ? Unwrapped(receiverType) : receiverType) as ConstructedType;
+        var constructed = Unwrapped(receiverType) as ConstructedType;
         var interner = context.ProgramModel.TypeInterner;
         var declared = isRange ? indexers.Where(candidate => candidate.ProjectedSlice is null).ToList() : indexers;
         var choice = index is TupleLiteralExpression && binding is not null && TupleArgumentConversion.IsDeferred(index)
@@ -325,10 +326,14 @@ internal static class Indexability
             || ConversionClassifier.Classify(argumentType, slot, interner) is not (ConversionKind.None or ConversionKind.Explicit);
     }
 
-    private static IMistType Unwrapped(IMistType receiverType)
+    internal static IMistType Unwrapped(IMistType receiverType)
     {
-        var unaliased = receiverType is TypeAlias { AliasedType: { } aliased } ? aliased : receiverType;
-        return unaliased is RefinedType refined ? refined.BaseType : unaliased;
+        return receiverType switch
+        {
+            TypeAlias { AliasedType: { } aliased } => Unwrapped(aliased),
+            RefinedType refined => Unwrapped(refined.BaseType),
+            _ => receiverType,
+        };
     }
 
     private static bool IsInt(IMistType type)

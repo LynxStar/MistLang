@@ -1,10 +1,10 @@
-using global::Standard;
+using Standard;
 
-using global::MyApp;
+using MyApp;
 
-global::MyApp.Helper helper = new global::MyApp.Helper("world");
-global::System.Console.WriteLine(helper.Greet());
-global::System.Environment.ExitCode = 0;
+Helper helper = new Helper("world");
+System.Console.WriteLine(helper.Greet());
+System.Environment.ExitCode = 0;
 return;
 
 namespace MyApp

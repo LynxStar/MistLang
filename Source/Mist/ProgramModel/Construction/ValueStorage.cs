@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
@@ -53,25 +54,34 @@ internal static class ValueStorage
     private static StorageLayout TupleLayout(TupleType tuple)
     {
         var fields = new List<StorageField>();
+        int? index = 0;
         foreach(var field in tuple.PositionalFields)
         {
             if(field.Type is SpreadType { Operand: TypeParameter { PackLength: { } length } parameter })
             {
                 for(var i = 0; i < length; i++)
                 {
-                    fields.Add(new StorageField(TupleType.PositionalName(fields.Count + 1), parameter.ElementAt(i)));
+                    fields.Add(TupleField(field.Name, parameter.ElementAt(i), index));
+                    index++;
                 }
             }
             else if(field.Type is SpreadType)
             {
-                return new StorageLayout(false, fields);
+                index = null;
             }
             else
             {
-                fields.Add(new StorageField(TupleType.PositionalName(fields.Count + 1), field.Type, field));
+                fields.Add(TupleField(field.Name, field.Type, index, field));
+                index++;
             }
         }
 
-        return new StorageLayout(true, fields);
+        return new StorageLayout(index.HasValue, fields);
+    }
+
+    private static StorageField TupleField(string declaredName, IMistType type, int? index, IField? field = null)
+    {
+        var name = index is { } position ? TupleType.PositionalName(position + 1) : declaredName;
+        return new StorageField(name, type, field) { TupleElementIndex = index };
     }
 }

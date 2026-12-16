@@ -12,7 +12,7 @@ namespace Mist.ProgramModel.Construction.Binding.StorageWrites;
 /// One bound body a member's classification reads; the owner is the type the body was written inside.
 /// </summary>
 internal readonly record struct StorageWriteRoot(
-    object Member, StorageAccess Side, object? Root, MistType? Owner, HashSet<TypeParameter> Scope);
+    object Member, StorageAccess Side, object? Root, MistType? Owner, HashSet<TypeParameter> Scope, Constructor? ChainedConstructor = null);
 
 /// <summary>
 /// Every body a type parameter is in scope of, across the compilation's Mist source, as trees. A
@@ -171,38 +171,56 @@ internal static class StorageWriteRoots
     {
         if(complete.Contains(method))
         {
-            roots.Add(new StorageWriteRoot(method, StorageAccess.Read, method.Body, owner, scope));
-
-            if(method is Constructor bound)
-            {
-                roots.AddRange(bound.ChainArgumentsList.Select(argument => new StorageWriteRoot(method, StorageAccess.Read, argument, owner, scope)));
-            }
-
+            AddDelegateRoots(method, method.Body!, owner, scope, roots);
             return;
         }
 
         var body = method.Body!;
         var statements = body.Statements;
         var constructor = method as Constructor;
-        (List<Expression> Arguments, Constructor? Chained, IReadOnlyList<IMistType>? ParameterTypes)? chain = constructor is null
-            ? null
-            : (constructor.ChainArgumentsList.ToList(), constructor.ChainedConstructor, constructor.ChainParameterTypes);
-        constructor?.ChainArgumentsList.Clear();
+        (Expression[] Arguments, Constructor? Target, IReadOnlyList<IMistType>? ParameterTypes, IReadOnlyList<bool> WrittenRef)? chain =
+            constructor is null ? null : ResetChainForTrial(constructor);
 
-        BodyBinder.BindDelegate(method, context);
+        try
+        {
+            BodyBinder.BindDelegate(method, context);
+            AddDelegateRoots(method, new Block(body.Node) { Statements = body.Statements }, owner, scope, roots);
+        }
+        finally
+        {
+            body.Statements = statements;
 
-        roots.Add(new StorageWriteRoot(method, StorageAccess.Read, new Block(body.Node) { Statements = body.Statements }, owner, scope));
+            if(constructor is not null && chain is { } saved)
+            {
+                constructor.ChainArgumentsList.Clear();
+                constructor.ChainArgumentsList.AddRange(saved.Arguments);
+                constructor.ChainedConstructor = saved.Target;
+                constructor.ChainParameterTypes = saved.ParameterTypes;
+                constructor.ChainWrittenRef = saved.WrittenRef;
+            }
+        }
+    }
+
+    private static (Expression[] Arguments, Constructor? Target, IReadOnlyList<IMistType>? ParameterTypes, IReadOnlyList<bool> WrittenRef) ResetChainForTrial(Constructor constructor)
+    {
+        var saved = (constructor.ChainArgumentsList.ToArray(), constructor.ChainedConstructor, constructor.ChainParameterTypes, constructor.ChainWrittenRef);
+        constructor.ChainArgumentsList.Clear();
+        constructor.ChainedConstructor = null;
+        constructor.ChainParameterTypes = null;
+        constructor.ChainWrittenRef = [];
+        return saved;
+    }
+
+    private static void AddDelegateRoots(
+        Method method, Block body, MistType? owner, HashSet<TypeParameter> scope, List<StorageWriteRoot> roots)
+    {
+        var constructor = method as Constructor;
+        roots.Add(new StorageWriteRoot(method, StorageAccess.Read, body, owner, scope, constructor?.ChainedConstructor));
 
         if(constructor is not null)
         {
             roots.AddRange(constructor.ChainArgumentsList.Select(argument => new StorageWriteRoot(method, StorageAccess.Read, argument, owner, scope)));
-            constructor.ChainArgumentsList.Clear();
-            constructor.ChainArgumentsList.AddRange(chain!.Value.Arguments);
-            constructor.ChainedConstructor = chain.Value.Chained;
-            constructor.ChainParameterTypes = chain.Value.ParameterTypes;
         }
-
-        body.Statements = statements;
     }
 
     /// <summary>

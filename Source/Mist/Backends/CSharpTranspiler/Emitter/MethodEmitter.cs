@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -95,7 +96,9 @@ internal static class MethodEmitter
             var name = ExplicitName(closing, method.Name)!;
             var (bridge, arguments) = Forwarder(slot, method, name, diagnostics, substitution);
             writer.WriteBlankLine();
-            writer.WriteLine($"{bridge} => {(method.Modifiers.IsRef ? "ref " : "")}this.{hidden}{ForwardingTypeArguments(slot, method)}({arguments});");
+            using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
+            var call = $"this.{hidden}{ForwardingTypeArguments(slot, method)}({arguments})";
+            writer.WriteLine($"{bridge} => {GenericReadonlyLoan.ForwardedResult(slot, method, call)};");
         }
     }
 
@@ -133,11 +136,31 @@ internal static class MethodEmitter
     }
 
     /// <summary>
-    /// Refuses the one <c>ref</c> spelling <see cref="EmitSignature"/> cannot resolve. Kept apart from
-    /// the signature because that is also spelled for an interface member and for a restated default,
-    /// so the report belongs at the sites that OWN a declaration -- restating someone else's must not
-    /// report it twice.
+    /// A source declaration walk gives every flattened, cloned or specialized copy the same owner.
     /// </summary>
+    internal static void ReportReadonlyRefReturns(IEnumerable<DeclaredType> declarations, DiagnosticBag diagnostics)
+    {
+        foreach(var declaration in declarations)
+        {
+            if(declaration is ConcreteType { CloneSource: not null } || declaration is not MemberType owner
+                || !TypeEmitter.ProducesDeclaration(owner))
+            {
+                continue;
+            }
+
+            // A nested declaration's wrapper leaves the source origin on the parsed type body.
+            Storm.Runtime.SyntaxNode? locationNode = owner.DeclarationNode is BodyTypeTypeDeclarationNode { Origin: null, TypeBody: { } body }
+                ? body
+                : owner.DeclarationNode;
+            foreach(var method in owner.MethodsList)
+            {
+                ReportReadonlyRefReturn(method, locationNode, diagnostics);
+            }
+
+            ReportReadonlyRefReturns(owner.NestedTypes.OfType<DeclaredType>(), diagnostics);
+        }
+    }
+
     internal static void ReportReadonlyRefReturn(
         Method method, Storm.Runtime.SyntaxNode? locationNode, DiagnosticBag diagnostics)
     {
@@ -276,7 +299,8 @@ internal static class MethodEmitter
         {
             var substitution = TypeSubstitution.ForReceiver(closing);
             var slot = contract.MethodsList.Find(candidate => candidate.Name == member.Name
-                && candidate.ParametersList.Exists(LendingConvention.BorrowsTypeParameter)
+                && candidate.ParametersList.Exists(parameter => LendingConvention.BorrowsTypeParameter(parameter)
+                    || GenericReadonlyLoan.Applies(parameter, candidate))
                 && SlotSignatures.Answers(candidate, member, substitution, TypeSubstitution.Empty, interner: null));
             if(slot is not null)
             {
@@ -375,10 +399,28 @@ internal static class MethodEmitter
         }
 
         var target = answer.ParametersList[index];
+        var incomingGeneric = BorrowedCarrier.PassesLoan(parameter, slot) && GenericReadonlyLoan.Applies(parameter, slot);
+        var outgoingGeneric = BorrowedCarrier.PassesLoan(target, answer) && GenericReadonlyLoan.Applies(target, answer);
         var incomingCell = AsyncLentLocations.TakesCell(slot, parameter);
         if(AsyncLentLocations.TakesCell(answer, target))
         {
-            return incomingCell ? name : $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(parameter.Type))}({name})";
+            var source = incomingGeneric ? $"{name}.Value" : name;
+            return incomingCell ? name : $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(parameter.Type))}({source})";
+        }
+
+        if(incomingGeneric && !outgoingGeneric)
+        {
+            return BorrowedCarrier.PassesLoan(target, answer)
+                ? $"{BorrowedCarrier.Type(parameter.Type, readOnly: true)}.FromGenericLoan({name})"
+                : ArgumentKeywords.Prefix(target, answer) + name + ".ReadonlyNative";
+        }
+
+        if(outgoingGeneric && !incomingGeneric)
+        {
+            var source = incomingCell ? $"{name}.Value" : name;
+            return BorrowedCarrier.PassesLoan(parameter, slot)
+                ? $"{name}.AsGenericLoan()"
+                : $"new {GenericReadonlyLoan.Type(parameter.Type)}(in {source})";
         }
 
         return ArgumentKeywords.Prefix(target, answer) + name + (incomingCell ? ".Value" : "");
@@ -399,6 +441,11 @@ internal static class MethodEmitter
             ? AsyncPromotion.WrapReturn(method.ReturnType)
             : method.ReturnType
             ;
+
+        if(GenericReadonlyLoan.ReturnsLoan(method))
+        {
+            return GenericReadonlyLoan.Type(emitted);
+        }
 
         return OptionalUnion.IsVoid(emitted)
             ? "void"

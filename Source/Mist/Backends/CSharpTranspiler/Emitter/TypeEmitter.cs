@@ -57,7 +57,8 @@ internal static class TypeEmitter
         VariadicUseRegistry uses,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        ref bool anyEmitted)
+        ref bool anyEmitted,
+        ILookup<MistType, IReadOnlyList<int>>? nestedWidths = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, Declarations.NodeOf(type));
         using var emitting = DelegateCeiling.Emitting(Declarations.NodeOf(type), MistType.StripArity(type.Name), DiagnosticSnapshot.Type(type).Identity);
@@ -83,7 +84,7 @@ internal static class TypeEmitter
             case MemberType memberType:
                 SeparateMember(writer, ref anyEmitted);
                 UnspellableTypeGuard.Report(memberType, diagnostics);
-                EmitTypeBody(memberType, closures, uses, writer, diagnostics);
+                EmitTypeBody(memberType, closures, uses, writer, diagnostics, nestedWidths);
                 break;
 
             default:
@@ -101,7 +102,8 @@ internal static class TypeEmitter
         ConstraintClosureMap closures,
         VariadicUseRegistry uses,
         CSharpWriter writer,
-        DiagnosticBag diagnostics)
+        DiagnosticBag diagnostics,
+        ILookup<MistType, IReadOnlyList<int>>? nestedWidths = null)
     {
         if(type is TupleNewtype tupleNewtype)
         {
@@ -458,7 +460,7 @@ internal static class TypeEmitter
 
             foreach(var nested in type.NestedTypes.OfType<DeclaredType>())
             {
-                Emit(nested, closures, uses, writer, diagnostics, ref anyEmitted);
+                MonomorphEmitter.EmitNested(nested, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
             }
 
             AccessorHolder.WritePending(type, writer);
@@ -578,7 +580,7 @@ internal static class TypeEmitter
 
         if(!explicitDispatchers.Contains((method, signature)))
         {
-            writer.WriteLine($"{signature} => {(method.Modifiers.IsRef ? "ref " : "")}this.{name}{MethodEmitter.ForwardingTypeArguments(method)}({MethodEmitter.ForwardingArguments(method)});");
+            writer.WriteLine($"{signature} => {GenericReadonlyLoan.RefPrefix(method)}this.{name}{MethodEmitter.ForwardingTypeArguments(method)}({MethodEmitter.ForwardingArguments(method)});");
             writer.WriteBlankLine();
         }
 
@@ -603,7 +605,6 @@ internal static class TypeEmitter
         Method method, MemberType type, bool emitReadonly, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         using var emitting = DelegateCeiling.Emitting(method.DeclarationNode, $"{MistType.StripArity(type.Name)}.{method.Name}", DiagnosticSnapshot.Symbol(method, method.Name).Identity);
-        MethodEmitter.ReportReadonlyRefReturn(method, type.DeclarationNode, diagnostics);
         var holder = StaticHolders.AbsorbingHolder(method, type);
         using var holderSlots = holder is null ? null : SlotReach.OfAbsorbingHolder(holder);
         using var absorbed = holder is null ? SlotReach.OfAbsorbedStatic(method, type) : SlotReach.OfInheritedStatics(InheritedSlots.Of(holder, diagnostics));

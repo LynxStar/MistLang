@@ -28,7 +28,7 @@ internal sealed partial class ScopeResolver
         var stem = outer.IDENTIFIERs.Length > 0 ? QualifiedNameHelper.Build(outer) : outer.IDENTIFIER.Lexeme;
         var arity = GetTypeArgumentArity(outerArgs);
         var current = TryResolveDottedType(stem, outerArgs, arity, scope, node, isQualifier: true)
-            ?? ResolveGenericQualifier(stem, outerArgs, arity, scope, node);
+            ?? ResolveGenericQualifier(stem, outerArgs, scope, node);
 
         return current is ErrorType
             ? current
@@ -36,9 +36,9 @@ internal sealed partial class ScopeResolver
                 typeArgs, scope, node);
     }
 
-    private IMistType ResolveGenericQualifier(string stem, TypeArgumentListNode typeArgs, int arity, Scope scope, Storm.Runtime.SyntaxNode node)
+    private IMistType ResolveGenericQualifier(string stem, TypeArgumentListNode typeArgs, Scope scope, Storm.Runtime.SyntaxNode node)
     {
-        var definition = ResolveGenericDefinition(stem, arity, scope, node);
+        var definition = ResolveGenericDefinition(stem, typeArgs, scope, node);
 
         if(definition is ErrorType)
         {
@@ -112,17 +112,22 @@ internal sealed partial class ScopeResolver
             var own = generic ? BindPack(member, ResolveTypeArguments(typeArgs!, scope, member), node) : [];
             var enclosing = substitution.EnclosingInstantiation(member.DeclaringType, interner);
 
-            if(generic || enclosing is not null || member is TypeAlias)
+            var precedesLeaf = isQualifier || i < segments.Count - 1;
+
+            if(member is TypeAlias aliasMember)
             {
-                context.ProgramModel.ConstructorConstraintClosures.RecordType(member, own, node, enclosing, scope,
-                    isQualifier: isQualifier || i < segments.Count - 1);
+                current = ExpandAlias(aliasMember, own, node, scope, precedesLeaf, enclosing);
+                continue;
             }
 
-            current = member is TypeAlias aliasMember
-                ? substitution.Apply(ExpandAlias(aliasMember, generic ? own : null), interner)
-                : generic
-                    ? interner.GetOrCreateConstructedType(member, own, enclosing)
-                    : substitution.Apply(member, interner);
+            if(generic || enclosing is not null)
+            {
+                context.ProgramModel.ConstructorConstraintClosures.RecordType(member, own, node, enclosing, scope, isQualifier: precedesLeaf);
+            }
+
+            current = generic
+                ? interner.GetOrCreateConstructedType(member, own, enclosing)
+                : substitution.Apply(member, interner);
         }
 
         return current;

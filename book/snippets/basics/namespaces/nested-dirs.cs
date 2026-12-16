@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -17,6 +17,6 @@ public class Player
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"Player: {this.name}, HP: {this.health}");
+        return System.FormattableString.Invariant($"Player: {this.name}, HP: {this.health}");
     }
 }

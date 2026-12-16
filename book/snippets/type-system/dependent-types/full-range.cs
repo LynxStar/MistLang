@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -21,7 +21,7 @@ public class Program
 {
     public static void Main()
     {
-        global::System.Console.WriteLine(global::Snippet.Mask<Const_18446744073709551615>.Bits.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+        System.Console.WriteLine(Mask<Const_18446744073709551615>.Bits.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public Program()

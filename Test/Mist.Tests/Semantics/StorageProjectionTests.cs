@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -12,8 +13,10 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "2")]
 public sealed class StorageProjectionTests
 {
-    [Fact]
-    public void ClosedPackProjectionRetainsItsAggregateAndElement()
+    [Theory]
+    [InlineData("Item1", 0, "Int32")]
+    [InlineData("Item2", 1, "String")]
+    public void ClosedPackProjectionRetainsItsAggregateAndElement(string name, int index, string type)
     {
         var (bundle, _, aggregate) = Bundle();
         var model = new HandBuiltModel();
@@ -21,11 +24,39 @@ public sealed class StorageProjectionTests
         var receiver = new ConstructedType(bundle,
             [new LiftedType(model.Type("Type"), new TypePackValue([model.Type("Int32"), model.Type("String")]))]);
 
-        var result = Assert.IsType<FieldResult>(SpreadProjection.Find(receiver, bundle, "Item2", context));
+        var result = Assert.IsType<FieldResult>(SpreadProjection.Find(receiver, bundle, name, context));
 
         Assert.Same(aggregate, result.Field.StorageSource);
-        Assert.Equal(1, result.Field.StorageElementIndex);
-        Assert.Same(model.Type("String"), result.Field.Type);
+        Assert.Equal(index, result.Field.StorageElementIndex);
+        Assert.Same(model.Type(type), result.Field.Type);
+    }
+
+    [Fact]
+    public void ClosedPackProjectionDoesNotAnswerToALeadingZero()
+    {
+        var (bundle, _, _) = Bundle();
+        var model = new HandBuiltModel();
+        var context = new BuilderContext(model.Model, new DiagnosticBag(), new NullAmbientTypeProvider());
+        var receiver = new ConstructedType(bundle,
+            [new LiftedType(model.Type("Type"), new TypePackValue([model.Type("Int32")]))]);
+
+        Assert.Null(SpreadProjection.Find(receiver, bundle, "Item01", context));
+    }
+
+    [Fact]
+    public void AnExplicitLeadingZeroNameDoesNotCollideWithASpread()
+    {
+        var (bundle, pack, _) = Bundle();
+        pack.PackLength = 2;
+        var declared = new Field("Item01", ErrorType.Instance, default, DeclarationFragments.Public);
+        bundle.FieldsList.Add(declared);
+        var diagnostics = new DiagnosticBag();
+
+        SpreadMember.ValidateStems(bundle, HandBuiltModel.Node(), diagnostics);
+        var found = TypeMemberLookup.Find(bundle, LookupRequest.Member("Item01", MemberVisibility.InstanceOnly, null));
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Same(declared, Assert.IsType<FieldResult>(found).Field);
     }
 
     [Fact]

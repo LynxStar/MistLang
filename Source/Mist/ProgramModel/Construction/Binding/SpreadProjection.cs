@@ -52,23 +52,23 @@ internal static class SpreadProjection
     {
         foreach(var field in declaring.FieldsList)
         {
-            if(Element(receiver, field.Name, field.Type, memberName, inherited, context) is { } type)
+            if(Element(receiver, field.Name, field.Type, memberName, inherited, context) is { } element)
             {
                 return new FieldResult(
-                    new Field(memberName, type, field.Ownership, field.Modifiers)
+                    new Field(memberName, element.Type, field.Ownership, field.Modifiers)
                     {
                         StorageSource = field,
-                        StorageElementIndex = int.Parse(memberName.AsSpan(field.Name.Length)) - 1,
+                        StorageElementIndex = element.Index,
                     }, declaring, []);
             }
         }
 
         foreach(var property in declaring.PropertiesList)
         {
-            if(Element(receiver, property.Name, property.Type, memberName, inherited, context) is { } type)
+            if(Element(receiver, property.Name, property.Type, memberName, inherited, context) is { } element)
             {
                 return new PropertyResult(
-                    new Property(memberName, type, property.Modifiers)
+                    new Property(memberName, element.Type, property.Modifiers)
                     {
                         DeclaringType = property.DeclaringType,
                         Getter = property.Getter,
@@ -84,13 +84,11 @@ internal static class SpreadProjection
     /// <summary>
     /// An index outside the pack names nothing, so the ordinary "no such member" answer stands.
     /// </summary>
-    private static IMistType? Element(
+    private static (IMistType Type, int Index)? Element(
         ConstructedType receiver, string stem, IMistType declaredType, string memberName, bool inherited, BuilderContext context)
     {
         if(!SpreadMember.IsSpread(declaredType)
-            || memberName.Length <= stem.Length
-            || !memberName.StartsWith(stem, StringComparison.Ordinal)
-            || !int.TryParse(memberName.AsSpan(stem.Length), out var index))
+            || !SpreadProjectionName.TryGetIndex(stem, memberName, out var index))
         {
             return null;
         }
@@ -98,11 +96,11 @@ internal static class SpreadProjection
         var closed = TypeSubstitution.ForReceiver(receiver)
             .Apply(declaredType, context.ProgramModel.TypeInterner);
 
+        var elementIndex = index - 1;
         return closed is TupleType tuple
-            && index >= 1
             && index <= tuple.ElementTypes.Count
             && !(inherited && tuple.ElementTypes.Take(index).Any(element => element is SpreadType))
-                ? tuple.ElementTypes[index - 1]
+                ? (tuple.ElementTypes[elementIndex], elementIndex)
                 : null;
     }
 }

@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -25,8 +25,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.AppState state = global::Snippet.AppState.__CreateDefault();
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"ErrorCount={state.ErrorCount} Ready={state.Ready} Status={state.Status}"));
+        AppState state = AppState.__CreateDefault();
+        System.Console.WriteLine(System.FormattableString.Invariant($"ErrorCount={state.ErrorCount} Ready={state.Ready} Status={state.Status}"));
     }
 
     public Program()

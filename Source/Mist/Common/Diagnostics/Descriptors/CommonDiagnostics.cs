@@ -67,12 +67,12 @@ public static class CommonDiagnostics
     public static readonly MistDiagnostic PackageNetworkError = new(
         DiagnosticNumber.Mint("MIST0037"),
         Title: "Package restore network failure",
-        Template: "{assetsMissing?Package restore completed but project.assets.json was not generated.}{temporaryProject?Failed to create temporary restore project: {message}}{assetsRead?Failed to parse project.assets.json: {message}}{network?Connection or network failure while restoring packages: {message}}{upstream?{message}}",
+        Template: "{package?Package '{package}' version '{version}': }{assetsMissing?Package restore completed but project.assets.json was not generated.}{temporaryProject?Failed to create temporary restore project: {message}}{assetsRead?Failed to parse project.assets.json: {message}}{network?Connection or network failure while restoring packages: {message}}{upstream?{message}}",
         Description: "Restoring a NuGet package failed because a feed could not be reached or did not answer within the time allowed; the message is the restore tool's own. Check the network connection and feed configuration, then build again.",
         Category: DiagnosticCategory.Dep,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("assetsMissing", SlotKind.Optional, SlotKind.Path), new Slot("temporaryProject", SlotKind.Optional, SlotKind.Path), new Slot("assetsRead", SlotKind.Optional, SlotKind.Path), new Slot("network", SlotKind.Optional, SlotKind.Boolean), new Slot("upstream", SlotKind.Optional, SlotKind.Boolean), new Slot("message", SlotKind.Text)]);
+        Slots: [new Slot("assetsMissing", SlotKind.Optional, SlotKind.Path), new Slot("temporaryProject", SlotKind.Optional, SlotKind.Path), new Slot("assetsRead", SlotKind.Optional, SlotKind.Path), new Slot("network", SlotKind.Optional, SlotKind.Boolean), new Slot("upstream", SlotKind.Optional, SlotKind.Boolean), new Slot("package", SlotKind.Optional, SlotKind.Name), new Slot("version", SlotKind.Optional, SlotKind.Name), new Slot("message", SlotKind.Text)]);
 
     public static readonly MistDiagnostic DuplicateAssociatedTypeSlot = new(
         DiagnosticNumber.Mint("MIST0038"),

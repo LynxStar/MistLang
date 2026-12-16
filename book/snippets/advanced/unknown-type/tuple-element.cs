@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -22,12 +22,12 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        (int tag, object payload) envelope = (tag: 1, payload: new global::Snippet.Greeter("Mist"));
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"tag={envelope.tag}"));
+        (int tag, object payload) envelope = (tag: 1, payload: new Greeter("Mist"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"tag={envelope.tag}"));
         {
-            if (envelope.payload is global::Snippet.Greeter g)
+            if (envelope.payload is Greeter g)
             {
-                global::System.Console.WriteLine($"payload: {g.Greet()}");
+                System.Console.WriteLine($"payload: {g.Greet()}");
             }
         }
     }

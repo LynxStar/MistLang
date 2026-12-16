@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -6,9 +6,9 @@ public class Service
 {
     public static string Describe()
     {
-        var name = (string)global::MistContext.Peek<string>();
-        var count = (int)global::MistContext.Peek<int>();
-        return global::System.FormattableString.Invariant($"name={name}, count={count}");
+        var name = (string)MistContext.Peek<string>();
+        var count = (int)MistContext.Peek<int>();
+        return System.FormattableString.Invariant($"name={name}, count={count}");
     }
 
     public Service()
@@ -27,26 +27,26 @@ public class Program
     {
         {
             var name = "alpha";
-            global::MistContext.Push<string>(name);
+            MistContext.Push<string>(name);
             try
             {
                 {
                     var count = 5;
-                    global::MistContext.Push<int>(count);
+                    MistContext.Push<int>(count);
                     try
                     {
-                        string result = global::Snippet.Service.Describe();
-                        global::System.Console.WriteLine(result);
+                        string result = Service.Describe();
+                        System.Console.WriteLine(result);
                     }
                     finally
                     {
-                        global::MistContext.Pop<int>();
+                        MistContext.Pop<int>();
                     }
                 }
             }
             finally
             {
-                global::MistContext.Pop<string>();
+                MistContext.Pop<string>();
             }
         }
     }

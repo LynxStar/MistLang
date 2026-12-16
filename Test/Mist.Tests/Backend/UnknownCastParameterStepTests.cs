@@ -1,4 +1,6 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -9,12 +11,12 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-[Trait("Tier", "1")]
 public sealed class UnknownCastParameterStepTests
 {
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData(true, "(value).Payload")]
-    [InlineData(false, "(object)(value)")]
+    [InlineData(false, "(object?)(value)")]
     public void ExplicitCast_ConvertsTheOperandToUnknownBeforeCallingTheOperator(bool carried, string expected)
     {
         var (operand, called) = ConversionFrom(carried);
@@ -24,14 +26,22 @@ public sealed class UnknownCastParameterStepTests
     }
 
     [Theory]
-    [InlineData(true, "((Label)((value).Payload))")]
-    [InlineData(false, "((Label)((object)(value)))")]
-    public void ImplicitCast_ConvertsTheOperandToUnknownBeforeCallingTheOperator(bool carried, string expected)
+    [Trait("Tier", "2")]
+    [InlineData(true, "(value).Payload")]
+    [InlineData(false, "(object?)(value)")]
+    public void BothCastFormsCallTheEmittedMethodWithThePayload(bool carried, string argument)
     {
         var (operand, called) = ConversionFrom(carried);
+        var cast = new CastExpression(operand.Node, operand, called.Result, [called], called.Result);
         var conversion = new ImplicitConversionExpression(operand.Node, operand, called.Result, [called]);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
 
-        Assert.Equal(expected, CastLowering.Implicit(conversion, "value"));
+        CastOperatorEmitter.Emit(called.Operator, writer, diagnostics);
+
+        Assert.StartsWith("public static Label __Implicit(object? value)", writer.ToString());
+        Assert.Equal($"Label.__Implicit({argument})", BodyEmitter.Render(cast, diagnostics));
+        Assert.Equal($"Label.__Implicit({argument})", BodyEmitter.Render(conversion, diagnostics));
     }
 
     private static (LocalReferenceExpression Operand, ConversionFunction Called) ConversionFrom(bool carried)

@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -9,15 +9,15 @@ public class Program
         int score = 85;
         if (score >= 90)
         {
-            global::System.Console.WriteLine("Grade: A");
+            System.Console.WriteLine("Grade: A");
         }
         else         if (score >= 80)
         {
-            global::System.Console.WriteLine("Grade: B");
+            System.Console.WriteLine("Grade: B");
         }
         else
         {
-            global::System.Console.WriteLine("Grade: C or below");
+            System.Console.WriteLine("Grade: C or below");
         }
     }
 

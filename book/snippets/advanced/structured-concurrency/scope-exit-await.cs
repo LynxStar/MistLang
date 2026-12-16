@@ -1,14 +1,14 @@
-using global::Standard;
+using Standard;
 
-async global::System.Threading.Tasks.Task<string> FetchData()
+async System.Threading.Tasks.Task<string> FetchData()
 {
     return "data";
 }
-async global::System.Threading.Tasks.Task SendNotification()
+async System.Threading.Tasks.Task SendNotification()
 {
-    global::System.Console.WriteLine("Notification sent");
+    System.Console.WriteLine("Notification sent");
 }
-async global::System.Threading.Tasks.Task ProcessAll()
+async System.Threading.Tasks.Task ProcessAll()
 {
     var __e1 = FetchData();
     try
@@ -16,7 +16,7 @@ async global::System.Threading.Tasks.Task ProcessAll()
         var __e2 = SendNotification();
         try
         {
-            global::System.Console.WriteLine("Processing...");
+            System.Console.WriteLine("Processing...");
         }
         finally
         {

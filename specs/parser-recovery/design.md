@@ -201,25 +201,41 @@ The shared `MemberDeclaration` grammar distinguishes properties, indexers
 and fields. The [abstract type contract](../abstract-type-unification/requirements.md)
 admits instance indexer slots under Requirement 1 and reserves defaults for
 methods under Requirements 13 and 15. Validate each direct property and
-indexer from its parsed production. Report MIST0127 once per member, at the
-opening accessor brace for a block or at the property body's `=>` for an
-expression-bodied property. Require a declared accessor with a block or
-expression body for the block form. Slot-only accessors and default methods
-remain valid. Use the immediate containing type, so a nested concrete type
-can have a property body and a nested abstract type is checked in its own right.
+indexer from its parsed production. Use the immediate containing type, so a
+nested concrete type can have a property body and a nested abstract type is
+checked in its own right. Slot-only accessors and default methods remain valid.
 
-For a damaged member, let recovery nominate the same MIST0127 only when the
-grammar established the direct property or indexer and the forbidden body
-opener. Use the same anchor and give that diagnostic ownership of the damaged
-body so a generic companion is suppressed. Use ordinary syntax recovery
-when the failed production cannot establish that structure.
+In `PropertyDeclaration`, the block property's optional initializer follows
+the accessor block as `EQUAL Expression SEMICOLON`. Preserve the real `=` from
+that production in the Mist validation input. A confirmed initializer on a
+direct abstract property requires one parser-stage MIST0127 at that `=`,
+regardless of expression form or whether the expression parses. The owner
+approved rejecting every such initializer. This changes acceptance for forms
+the parser currently allows through and `PropertyBuilder` discards.
+
+If the member also has a forbidden accessor body, the initializer takes
+precedence for the member's single MIST0127. For a member with a forbidden
+body alone, anchor MIST0127 at the opening accessor brace for a block property
+or indexer with a block or expression accessor body, or at the property's `=>`
+for an expression-bodied property.
+
+For a damaged member, let the committed recovery branch nominate MIST0127 when
+the grammar has established the direct property or indexer and consumed the
+real forbidden body opener or the property's initializer `=`. Use the same
+anchor as for a complete member. The diagnostic owns the damage it explains,
+including a generic expectation for an absent or malformed initializer
+expression. Keep the enclosing list's ordinary recovery and any independent
+diagnostics. When the failed production cannot confirm this structure, use
+generic syntax recovery. The front-end error gate refuses a unit with MIST0127
+before program model construction.
 
 The current scan also reports MIST0127 on the lambda arrow of a direct field
 initializer. Remove that occurrence. A complete field stays a field in syntax
 and reaches the existing `AbstractTypeBuilder` refusal, MIST0335, at the
 member declaration. This corrects the diagnostic while preserving the abstract
-type's existing field restriction. Retire the scan after the property and
-indexer controls confirm parity and the field controls confirm the correction.
+type's existing field restriction. Retire the scan after the body and plain-slot
+controls confirm parity and the initializer and field controls confirm their
+specified diagnostic changes.
 
 ## D5. Collect Razor diagnostics at the translated-source boundary
 

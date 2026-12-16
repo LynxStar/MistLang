@@ -9,7 +9,7 @@ Carbonek records assignments and execution. MIST-1161 delivers this design, its 
 | --- | --- | --- |
 | T1. Add opt-in Storm metadata and generate the dispatcher and transactional list recovery. | R1.1, R2 and R3.1. D1–D2. | Test metadata validation, including rejection of zero-consumption cycles, and synchronization and progress decisions in isolation with hand-built token sequences (Tier 1). Test the generated parser over hand-built tokens for a small fixture grammar generated at build time (Tier 2). Cover strict success after a failed alternative, rollback from a discarded recovery, memo reuse with no duplicate diagnostic, delimiter ownership, unmatched openers, EOF and consecutive malformed items. Compare opted-in and unannotated entry points. Verify the dispatcher bound as described below. |
 | T2. Add the Mist recovery sites, AST variants and parse-result contract. | R1–R2 and R4.1. D1–D3. | Feed Mist parsing a hand-built token stream (Tier 2). Prove prefix preservation, parent and sibling retention, the initializer placeholder and opaque fallback, correct token and trivia ownership, and progress for the native cases below. Exercise a long token list at the recovery decision tier and both balanced and truncated deep inputs at the parser tier. |
-| T3. Integrate parser diagnostic ownership and verify the scan replacements. | R3. D4. | Test diagnostic selection and anchors with explicit failure and location data (Tier 1). Test Mist parsing and validation over built token streams (Tier 2). Cover the scan cases below, retained modifiers, independent errors after resuming, and one EOF primary. Drive an unconsumed-suffix outcome directly into diagnostic selection to pin the MIST0123 fallback and its suppression when the suffix already has a primary. Confirm the existing MIST0335 field refusal with the manual CLI controls before removing the MIST0127 scan. |
+| T3. Integrate parser diagnostic ownership and verify the scan replacements. | R3. D4. | Test diagnostic selection and anchors with explicit failure and location data (Tier 1). Test Mist parsing and validation over built token streams (Tier 2). Cover the scan cases below, retained modifiers, independent errors after resuming, and one EOF primary. Drive an unconsumed-suffix outcome directly into diagnostic selection to pin the MIST0123 fallback and its suppression when the suffix already has a primary. For the property controls, assert the single `=`-anchored MIST0127, precedence over a forbidden accessor body, suppression within the damaged initializer, and acceptance of the plain slot and the concrete control. Reuse the clean-AST gate check with a supplied MIST0127 and a model-construction spy to confirm early refusal. Use the manual CLI controls to verify the abstract property refusals and existing MIST0335 field refusal before removing the MIST0127 scan. |
 | T4. Wire partial syntax to Stage 3.5 checks and keep the compiler's clean-AST gate. | R4.1 and R5. D3–D5. | Test Razor name selection with hand-built syntax and origin segments (Tier 2), including a deeply nested declaration, names in complete declarations, a retained local name beside an error expression, generated names, references, and opaque spans. Test the Stage 3.5 collection seam with bounded real Mist parsing for one mixed `@code` case and one mixed markup case (Tier 4), supplying the translated source and mapping at that seam. Assert both original spans, one occurrence of each descriptor, and absence of a compilation AST. Prove both refusal paths using supplied outcomes and stage spies (Tier 2). Reuse the existing clean Razor sample and compiler gate coverage. |
 | T5. Check compatibility and bootstrap contracts. | R1.3 and R4.2. D1, D3 and D6. | Run the existing Storm consumer suite for grammars without recovery annotations and the existing `AllFeaturesV2` stdout baseline for valid programs. Review stage dependencies and portable metadata against the architecture and MIST-1048, including foreign IO responsibility and the order of bootstrap dependencies. Retain or rerun existing CLR Catch proofs where those implementation commits are present. |
 
@@ -34,14 +34,16 @@ rule recursion outside list synchronization.
 
 ## Baseline and acceptance probes
 
-The current observations below use `50e7d23e68476903bb456142e564938192794def`
-on `razor-components`, with Storm pinned at
+The current observations below were verified at the assigned baseline
+`9c98e9b7d0d93901ecbff7ce91ad37ec927a085f`, whose compiler sources match
+`razor-components` at `50e7d23e68476903bb456142e564938192794def`, with Storm pinned at
 `86dfd33895ba15ec7a3187e00340b236e666ab19`. The expected results describe
 the implementation specified here. Native observations came from the
 `MistLexer` and `MistParser` entry points, inspecting the root, default-channel
 cursor and both diagnostic outlets. Razor observations came from separate
 `mist build --verbose` runs over minimal projects with the ASP.NET Core
-framework reference.
+framework reference. Abstract member build controls used separate minimal
+Mist libraries.
 
 ### Native parser controls
 
@@ -81,8 +83,17 @@ observe the abort.
 | `abstract A { int this[int i] { get => i; } }` and the same indexer with `get { return i; }` or `get;` | All parse to EOF. The two implemented accessors each produce MIST0127 at `(1,30)`, the opening accessor brace. The slot-only form is clean. | Preserve both refusals and the clean slot control. |
 | `abstract A { int this[int i] { get => ; } int P { get; } }` | Loses `A`. MIST0127 at `(1,30)` plus MIST0123 at `(1,1)`. | Retain `A` and slot `P`. Report MIST0127 alone at `(1,30)` for the confirmed forbidden indexer body. |
 | `abstract A { class C { int P => 1; } abstract B { int P => 1; } }` | Parses to EOF. MIST0127 at `(1,57)`, on the arrow of `B.P` only. | Preserve that single occurrence. |
+| `abstract A { int P { get; } = x => x; }` | Parses to EOF. The build reports MIST0127 at the lambda arrow `(1,33)` and emits no C#. | One MIST0127 at `=` `(1,29)`. Refuse before program model construction. |
+| `abstract A { int P { get; } = (x) => x; }` and `abstract A { int P { get; } = 1; }` | Both parse to EOF and build without diagnostics. Both emit the same C# as the plain slot. | One MIST0127 at `=` `(1,29)` for each. Refuse before program model construction. This acceptance change is intentional. |
+| `abstract A { int P { get; } }` and `class C { int P { get; } = 1; }` | Both parse to EOF and build without diagnostics. | Both continue to build without diagnostics. |
+| `abstract A { int P { get; } = ; int Q { get; } }` | Loses `A` and reports MIST0123 at `(1,1)`. | Retain `A` and slot `Q`. One MIST0127 at `=` `(1,29)` owns the damaged initializer. |
+| `abstract A { int P { get => 1; } = 2; }` | Parses to EOF and reports MIST0127 at the opening accessor brace `(1,20)`. | One MIST0127 at `=` `(1,34)`, with no second occurrence for the accessor body. |
 | `abstract A { Func<int, int> f = x => x; }` and `abstract A { int f = 1; }` | Both parse to EOF. The lambda case produces MIST0127 at `(1,35)`. Only the non-lambda field reaches the existing MIST0335 refusal. | Both parse as fields without parser diagnostics. A manual `mist build --verbose` of each, with `using System;` before the lambda case, reports MIST0335 at the field declaration, with no MIST0127 or generated C# for that refused program. |
 | `class C { public private int member; }` | Parses to EOF and emits MIST0128. | Preserve that AST validation and its descriptor. |
+
+For each refused abstract property control, build in a fresh project and
+check that the diagnostic is singular, has the specified source anchor and
+leaves no generated C# for the unit.
 
 ### Razor controls
 

@@ -54,11 +54,14 @@ one consumer of that syntax.
 3. The parser shall preserve MIST0124–MIST0126 and MIST0128 where their
    existing conditions apply. MIST0127 shall report default bodies on direct
    abstract property and indexer slots, including damaged bodies whose slot
-   and body opener are confirmed. A field initializer's lambda arrow shall
-   produce no MIST0127. A syntactically complete field in an abstract type
-   shall still be refused by the existing MIST0335 rule. A more specific error
-   shall own the damaged region it accounts for, and any independent occurrence
-   shall still be reported.
+   and body opener are confirmed. Every initializer on a direct abstract
+   property slot shall be refused before program model construction with one
+   MIST0127 at the initializer's `=`, including `= x => x`, `= (x) => x` and
+   `= 1`. A slot such as `int P { get; }` remains valid. A field initializer's
+   lambda arrow shall produce no MIST0127. A syntactically complete field in
+   an abstract type shall still be refused by the existing MIST0335 rule.
+   A more specific error shall own the damaged region it accounts for, and any
+   independent occurrence shall still be reported.
    The namespace token normalization that enables parsing shall continue to
    work.
 

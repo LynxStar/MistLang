@@ -113,9 +113,10 @@ public sealed class StorageEffectsDecisionTests
     }
 
     /// <summary>
-    /// Unknown-type Requirement 9, criteria 8 and 9: a callee that cannot be read is judged by what is
-    /// passed to it, so a parameter typed <c>Object</c> hides nothing, and a body to read replaces the
-    /// rule with an edge.
+    /// Unknown-type Requirement 9: a callee with no body to read is judged by what is passed to it, so a
+    /// parameter typed <c>Object</c> hides nothing. The control is a class method with a body; class
+    /// methods are statically dispatched (class-inheritance introduction), so that call is fully
+    /// determined and is read through an edge instead.
     /// </summary>
     [Fact]
     public void ACalleeWithoutABodyWritesWhatItsArgumentsMentionAndNotWhatItsSignatureNames()
@@ -123,17 +124,20 @@ public sealed class StorageEffectsDecisionTests
         var sink = new AbstractType("Sink<>", "Probe", new Scope(null), null, null);
         var s = new TypeParameter("S", 0, sink.Scope, sink);
         sink.TypeParametersList.Add(s);
-        var accept = SinkMethod(sink, "Accept", body: null);
-        var defaulted = SinkMethod(sink, "Observe", HandBuiltModel.Block());
+        var accept = ObjectMethod(sink, "Accept", body: null);
+        var recorder = UnknownViewDecisionTests.Generic("Recorder<>", null, "R");
+        var r = recorder.TypeParametersList[0];
+        var observe = ObjectMethod(recorder, "Observe", HandBuiltModel.Block());
         var list = UnknownViewDecisionTests.Generic("List<>", null, "E");
         var holder = UnknownViewDecisionTests.Generic("Holder<>", null, "V");
         var v = holder.TypeParametersList[0];
         var target = Local("sink", Interner.GetOrCreateConstructedType(sink, [v]));
+        var recording = Local("recorder", Interner.GetOrCreateConstructedType(recorder, [v]));
         var items = Local("items", Interner.GetOrCreateConstructedType(list, [v]));
 
         var hands = Collect(Call(target, accept, items), holder);
         var counts = Collect(Call(target, accept, One()), holder);
-        var reads = Collect(Call(target, defaulted, items), holder);
+        var reads = Collect(Call(recording, observe, items), holder);
 
         Assert.Equal(Set(v), hands.Direct);
         Assert.Empty(hands.Edges);
@@ -141,8 +145,8 @@ public sealed class StorageEffectsDecisionTests
         Assert.Empty(counts.Edges);
         Assert.Empty(reads.Direct);
         var edge = Assert.Single(reads.Edges);
-        Assert.Same(defaulted, edge.Callee);
-        Assert.Same(v, edge.Substitution.Apply(s, Interner));
+        Assert.Same(observe, edge.Callee);
+        Assert.Same(v, edge.Substitution.Apply(r, Interner));
     }
 
     private StorageEffect Collect(Expression expression, MistType owner)
@@ -152,15 +156,15 @@ public sealed class StorageEffectsDecisionTests
         return effect;
     }
 
-    private Method SinkMethod(AbstractType sink, string name, Block? body)
+    private Method ObjectMethod(MemberType owner, string name, Block? body)
     {
         var method = new Method(name, Int32, [new Parameter("value", fragments.Built.Type("Object"))], DeclarationFragments.Public)
         {
-            DeclaringType = sink,
-            Scope = new MethodScope(sink.Scope),
+            DeclaringType = owner,
+            Scope = new MethodScope(owner.Scope),
             Body = body,
         };
-        sink.MethodsList.Add(method);
+        owner.MethodsList.Add(method);
         return method;
     }
 

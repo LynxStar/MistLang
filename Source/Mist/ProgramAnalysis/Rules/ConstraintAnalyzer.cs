@@ -117,30 +117,60 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
             yield break;
         }
 
-        var reported = new HashSet<(TypeParameter Parameter, IMistType Argument)>();
+        var reported = new HashSet<TypeParameter>();
         var constraintToCheck = new ConstructorConstraint([]);
-        foreach(var construction in TargetConstructions(target, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)))
+        var targetBindings = TargetConstructions(target, new HashSet<IMistType>(ReferenceEqualityComparer.Instance))
+            .Select(TypeSubstitution.ForReceiver);
+        foreach(var bindings in AliasTargetBindings(alias, TypeSubstitution.Empty, interner, []).Concat(targetBindings))
         {
-            if(construction.Definition is not IHasTypeParameters definition)
-            {
-                continue;
-            }
-
-            foreach(var (parameter, openArgument) in definition.TypeParametersList.Zip(construction.TypeArguments))
+            foreach(var (parameter, openArgument) in bindings.Bindings)
             {
                 if(openArgument is not TypeParameter forwarded || !admitted.TryGetValue(forwarded, out var argument)
-                    || parameter.HasInvalidConstraints
+                    || reported.Contains(forwarded) || parameter.HasInvalidConstraints
                     || !CheckedConstraints(parameter).Any(constraint => constraint is ConstructorConstraint { ParameterTypes.Count: 0 }))
                 {
                     continue;
                 }
 
-                if(!Satisfies(argument, constraintToCheck, interner, clones) && reported.Add((parameter, argument)))
+                if(!Satisfies(argument, constraintToCheck, interner, clones))
                 {
-                    var closing = TypeSubstitution.ForReceiver(construction).CloseArguments(substitution, interner);
+                    _ = reported.Add(forwarded);
+                    var closing = bindings.CloseArguments(substitution, interner);
                     yield return new TypeArgumentClosing(parameter, argument, use.Node, closing, use.BoundIn, use.Site, use.Subject);
                 }
             }
+        }
+    }
+
+    private static IEnumerable<TypeSubstitution> AliasTargetBindings(
+        TypeAlias alias, TypeSubstitution forwarding, TypeInterner interner, HashSet<TypeAlias> expanding)
+    {
+        if(!expanding.Add(alias))
+        {
+            yield break;
+        }
+
+        try
+        {
+            foreach(var application in alias.SubstitutionApplications)
+            {
+                if(application.Type is not ConstructedType { Definition: TypeAlias { IsFailed: false } nested } construction)
+                {
+                    continue;
+                }
+
+                var bindings = TypeSubstitution.ForReceiver(construction).CloseArguments(forwarding, interner);
+                yield return bindings;
+
+                foreach(var deeper in AliasTargetBindings(nested, bindings, interner, expanding))
+                {
+                    yield return deeper;
+                }
+            }
+        }
+        finally
+        {
+            _ = expanding.Remove(alias);
         }
     }
 

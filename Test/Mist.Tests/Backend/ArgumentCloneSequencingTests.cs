@@ -200,6 +200,34 @@ public sealed class ArgumentCloneSequencingTests
             """, EmitCall(call));
     }
 
+    [Theory]
+    [InlineData(true, "await Mark();", "__e2", "Standard.Void.Instance", "__e3")]
+    [InlineData(false, "int __e2 = await Mark();", "__e3", "__e2", "__e4")]
+    public void ASequencedCloneSelectsTheRefReceiverBeforeTheRestOfASuspendingArgument(
+        bool unitResult, string suspension, string receiver, string marker, string later)
+    {
+        var counter = new StructType("Counter", "P", null, null, null);
+        var unit = new HandBuiltModel().Type("Void");
+        IMistType result = unitResult ? unit : number;
+        var keep = new Method("Keep", number, [new Parameter("copy", box), new Parameter("later", number)], default)
+        {
+            DeclaringType = counter,
+        };
+        var member = new MemberAccessExpression(Node(), RefReceiver(counter, readonlyRef: false), keep.Name, number);
+        var argument = Call("Later", number, Call("Before", number), Await("Mark", result), Call("After", unit));
+        var call = new InvocationExpression(Node(), member, [new CloneExpression(Node(), LocalBox()), argument],
+            number, keep, [box, number]);
+
+        Assert.Equal($"""
+            int __e1 = Before();
+            {suspension}
+            ref Counter {receiver} = ref Get();
+            After();
+            int {later} = Later(__e1, {marker}, Standard.Void.Instance);
+            {receiver}.Keep(source.Clone(), {later});
+            """, EmitCall(call));
+    }
+
     private InvocationExpression Await(string name, IMistType result)
     {
         var task = new ClassType("Task<>", "Standard", new Scope(null), null, null);

@@ -192,7 +192,7 @@ internal static partial class UnitHoisting
 
         public List<Unplaced> Unplaced { get; } = [];
 
-        public bool Visit(Expression expression, bool isValue, Reading reading, bool inlineClones = false)
+        public bool Visit(Expression expression, bool isValue, Reading reading, bool inlineClones = false, bool spillAwait = false)
         {
             if(Substitution(expression) is not null)
             {
@@ -201,12 +201,12 @@ internal static partial class UnitHoisting
 
             if(IsLocationReading(reading) && expression is CloneExpression clone && CloneDemand.IsSkipped(clone))
             {
-                return Visit(clone.Source, isValue, reading, inlineClones);
+                return Visit(clone.Source, isValue, reading, inlineClones, spillAwait);
             }
 
             if(IsLocationReading(reading) && BodyEmitter.SameValueConversion(expression) is { } converted)
             {
-                return Visit(converted, isValue, reading, inlineClones);
+                return Visit(converted, isValue, reading, inlineClones, spillAwait);
             }
 
             var operands = Operands(expression, reading);
@@ -233,7 +233,7 @@ internal static partial class UnitHoisting
             var cloneBoundary = inlineClones ? -1 : ArgumentCloneBoundary(expression, operands);
             var conditionalClones = cloneBoundary >= 0 && operands[cloneBoundary].Conditional;
             var hoisted = VisitAll(operands, expression, conditionalSlotCall ? null : slotCall, suspension,
-                conditionalClones ? -1 : cloneBoundary, inlineClones);
+                conditionalClones ? -1 : cloneBoundary, inlineClones, spillAwait);
 
             if((expression is SwitchExpression choice && BodyEmitter.SwitchOwns(choice))
                 || (expression is AssignmentExpression { IsCoalescing: true } assignment && TaggedOptional.VoidArm(assignment.Target.Type) is not null)
@@ -253,6 +253,12 @@ internal static partial class UnitHoisting
             if(slotCall is null && (expression is not InvocationExpression call || !YieldsNothing(call)
                 || (!isValue && !BodyEmitter.BranchesForUnitCall(call))))
             {
+                if(spillAwait && reading == Reading.Value && BodyEmitter.EvaluatedAwait(expression, awaitsConditionalTasks: false) is not null)
+                {
+                    Steps.AddRange(Spills(new Operand(expression)));
+                    return true;
+                }
+
                 return hoisted;
             }
 
@@ -261,9 +267,12 @@ internal static partial class UnitHoisting
         }
 
         public bool VisitAll(List<Operand> operands, Expression? owner = null, SlotCall? slotCall = null,
-            int? suspensionIndex = null, int cloneBoundary = -1, bool inlineClones = false)
+            int? suspensionIndex = null, int cloneBoundary = -1, bool inlineClones = false, bool spillAwait = false)
         {
             var suspension = suspensionIndex ?? SuspensionIndex(operands);
+            var resumeAfter = cloneBoundary >= 0 && HasRefReturningReceiver(operands[0])
+                ? operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression))
+                : -1;
             var starts = new int[operands.Count + 1];
             var last = -1;
 
@@ -272,7 +281,8 @@ internal static partial class UnitHoisting
                 starts[i] = Steps.Count;
                 var operand = operands[i];
                 var initializer = IsInitializer(owner, i);
-                if(!operand.Conditional && VisitOperand(operand, i, suspension, i <= cloneBoundary, inlineClones || initializer))
+                if(!operand.Conditional && VisitOperand(operand, i, suspension, i <= cloneBoundary,
+                    inlineClones || initializer, !initializer && (spillAwait || (i > 0 && i == resumeAfter))))
                 {
                     last = i;
                 }
@@ -290,18 +300,8 @@ internal static partial class UnitHoisting
             var preservesValues = owner is TupleLiteralExpression
                 || (last > 0 && owner is InvocationExpression call && BodyEmitter.HasDependentCallSlot(call));
             var copiesReceiver = cloneBoundary >= 0 && CopiesReadonlyRefReceiver(owner, operands[0].Expression);
-            var resumeAfter = cloneBoundary >= 0 && HasRefReturningReceiver(operands[0])
-                ? operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression))
-                : -1;
             for(var i = Math.Max(cloneBoundary, Math.Max(last - 1, bindThrough)); i >= 0; i--)
             {
-                if(i > 0 && i == resumeAfter)
-                {
-                    // The pending spill for this operand goes ahead of the receiver, including a valued await.
-                    var receiver = copiesReceiver ? operands[0] with { Reading = Reading.Value } : operands[0];
-                    Steps.InsertRange(starts[i + 1], Spills(receiver));
-                }
-
                 if(i == 0 && resumeAfter > 0)
                 {
                     continue;
@@ -312,31 +312,40 @@ internal static partial class UnitHoisting
                 var following = operands.Skip(i + 1);
                 var acrossAwait = operand.Reading is Reading.Location or Reading.Receiver
                     && following.Any(next => BodyEmitter.ContainsAwait(next.Expression));
-                var captureLocal = preservesValues || i < suspension || acrossAwait || following.Any(next => ContainsPropagation(next.Expression));
+                var captureLocal = preservesValues || i < suspension || (spillAwait && i < last)
+                    || acrossAwait || following.Any(next => ContainsPropagation(next.Expression));
                 var sequenced = starts[i] != starts[i + 1] && ReferenceEquals(Steps[starts[i + 1] - 1].Expression, operand.Expression);
-                if(sequencesClones && sequenced && Steps[starts[i + 1] - 1].Kind != StepKind.Defer)
+                var alreadyEvaluated = sequenced && Steps[starts[i + 1] - 1].Kind != StepKind.Defer;
+                var spillAt = starts[i + 1];
+                if(i > 0 && i == resumeAfter)
+                {
+                    var receiver = copiesReceiver ? operands[0] with { Reading = Reading.Value } : operands[0];
+                    spillAt = CaptureResumedReceiver(receiver, operand.Expression, starts[i], spillAt);
+                }
+
+                if((sequencesClones || spillAwait) && alreadyEvaluated)
                 {
                     continue;
                 }
 
                 if(sequencesClones && ArgumentClone(operand.Expression) is { } clone)
                 {
-                    Steps.InsertRange(starts[i + 1], SpillCloneSource(clone.Source));
+                    Steps.InsertRange(spillAt, SpillCloneSource(clone.Source));
                 }
                 else if(i == 0 && copiesReceiver)
                 {
-                    Steps.InsertRange(starts[i + 1], Spills(new Operand(operand.Expression), captureLocal: true));
+                    Steps.InsertRange(spillAt, Spills(new Operand(operand.Expression), captureLocal: true));
                 }
                 else if(slotCall is null || (acrossAwait && operand.ResumableLocation is null))
                 {
                     var value = sequencesClones && operand.Expression is SpreadExpression spread
                         ? operand with { Expression = spread.Operand }
                         : operand;
-                    Steps.InsertRange(starts[i + 1], Spills(value, captureLocal || sequencesClones, acrossAwait, scopedLocation: !sequencesClones));
+                    Steps.InsertRange(spillAt, Spills(value, captureLocal || sequencesClones, acrossAwait, scopedLocation: !sequencesClones));
                 }
                 else if(!sequenced && SpillSlotOperand(operand, slotCall.Invocation, i - firstArgument, scopedLocation: !sequencesClones) is { } step)
                 {
-                    Steps.Insert(starts[i + 1], step);
+                    Steps.Insert(spillAt, step);
                 }
             }
 
@@ -353,7 +362,7 @@ internal static partial class UnitHoisting
             };
         }
 
-        private bool VisitOperand(Operand operand, int index, int suspension, bool sequencingClones, bool inlineClones)
+        private bool VisitOperand(Operand operand, int index, int suspension, bool sequencingClones, bool inlineClones, bool spillAwait)
         {
             var expression = operand.Expression;
             if(index <= suspension && operand.ResumableLocation is null && NeedsPreparation(operand, index < suspension))
@@ -363,7 +372,7 @@ internal static partial class UnitHoisting
                 return true;
             }
 
-            var hoisted = Visit(expression, isValue: true, operand.Reading, inlineClones);
+            var hoisted = Visit(expression, isValue: true, operand.Reading, inlineClones, spillAwait);
             if(index != suspension || (sequencingClones && ArgumentClone(expression) is not null)
                 || (hoisted && ReferenceEquals(Steps[^1].Expression, expression)))
             {

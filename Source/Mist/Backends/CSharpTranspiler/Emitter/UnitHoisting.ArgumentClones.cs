@@ -34,6 +34,33 @@ internal static partial class UnitHoisting
 
     private sealed partial class Planner
     {
+        private int CaptureResumedReceiver(Operand receiver, Expression argument, int start, int end)
+        {
+            var evaluated = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+            var resumedAt = end;
+            for(var i = start; i < end; i++)
+            {
+                var step = Steps[i];
+                if(step.Kind == StepKind.Defer)
+                {
+                    continue;
+                }
+
+                if(BodyEmitter.ContainsAwait(step.Expression, evaluated))
+                {
+                    resumedAt = i + 1;
+                }
+
+                _ = evaluated.Add(step.Expression);
+            }
+
+            // An await still inside the argument's spill must complete before the receiver's alias exists.
+            var awaitsInSpill = BodyEmitter.ContainsAwait(argument, evaluated);
+            var receiverSteps = Spills(receiver).ToList();
+            Steps.InsertRange(awaitsInSpill ? end : resumedAt, receiverSteps);
+            return awaitsInSpill ? end : end + receiverSteps.Count;
+        }
+
         public IReadOnlyList<Step> InlineSpills(List<Operand> operands, int start, int end)
         {
             for(var i = start; i <= end; i++)

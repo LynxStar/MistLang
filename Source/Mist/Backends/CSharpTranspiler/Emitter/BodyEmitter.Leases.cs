@@ -354,15 +354,22 @@ internal static partial class BodyEmitter
 
     internal static bool ContainsAwait(object node)
     {
+        return ContainsAwait(node, null);
+    }
+
+    internal static bool ContainsAwait(object node, IReadOnlySet<Expression>? evaluated)
+    {
         return node switch
         {
             LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true } => false,
+            Expression expression when evaluated?.Contains(expression) == true => false,
             Expression expression when CompletesPromoted(expression) || TaskResult.Dropped(expression) is not null => true,
             ExpressionStatement statement when DropInsertion.CompletesConditionalTaskImmediately(statement.Expression)
                 || DropInsertion.IsDiscardedTask(statement.Expression) => true,
             Block block => Enumerable.Range(0, block.Statements.Count)
-                .Any(index => AwaitsAtExit(block.Statements, index, out _) || ContainsAwait(block.Statements[index])),
-            _ => BodyWalker.ChildrenOf(node).Any(ContainsAwait),
+                .Any(index => AwaitsAtExit(block.Statements, index, out _) || ContainsAwait(block.Statements[index], evaluated)),
+            _ when evaluated is null => BodyWalker.ChildrenOf(node).Any(ContainsAwait),
+            _ => BodyWalker.ChildrenOf(node).Any(child => ContainsAwait(child, evaluated)),
         };
     }
 }

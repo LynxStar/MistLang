@@ -107,21 +107,30 @@ public sealed class ExchangeBinderDecisionTests
     [Theory]
     [InlineData("readonly", null, "made")]
     [InlineData(null, "owned", "made")]
+    [InlineData(null, "ref", "made")]
     [InlineData(null, null, "_")]
     public void ATakeDeclarationCarriesItsWrittenModifiersAndName(string? modifier, string? specifier, string name)
     {
         _ = f.Local("source", f.Built.Type("Int32"));
         var take = Assert.IsType<InferredTakeDeclarationTakeDeclarationStatementNode>(Declaration(null, name, "source"));
         take.ReadonlyModifier = modifier is null ? null : BindingFragments.Token(modifier);
-        take.OwnershipSpecifier = specifier is null ? null : new OwnedSpecifierOwnershipSpecifierNode();
+        OwnershipSpecifierNode? written = specifier switch
+        {
+            "owned" => new OwnedSpecifierOwnershipSpecifierNode(),
+            "ref" => new RefSpecifierOwnershipSpecifierNode(),
+            _ => null,
+        };
+        take.OwnershipSpecifier = written;
+        var tier = specifier == "owned" ? OwnershipKind.Owned : OwnershipKind.Unrestricted;
 
         var local = ExchangeBinder.BindDeclaration(take, f.Binding, f.Builder).Local;
 
         Assert.Equal(modifier is not null, local.IsReadonly);
-        Assert.Equal(specifier is null, local.InfersOwnership);
-        Assert.Equal(specifier is null ? OwnershipKind.Unrestricted : OwnershipKind.Owned, local.Ownership);
+        Assert.Equal(written is null, local.InfersOwnership);
+        Assert.Equal(tier, local.Ownership);
+        Assert.Equal(tier, local.WrittenOwnership);
         Assert.Equal(name == "_", local.IsDiscard);
-        Assert.False(local.IsRef);
+        Assert.Equal(specifier == "ref", local.IsRef);
     }
 
     [Theory]

@@ -87,15 +87,20 @@ internal static class MethodProjector
             ClrResultIsNonNull = ClrNullability.ResultIsNonNull(method.ReturnParameter, method),
         };
 
+        var newSlot = method.IsVirtual && (method.Attributes & MethodAttributes.NewSlot) != 0;
+        var nativeOverride = newSlot ? ResolveClassOverride(method, memberType, resolver) : null;
+
         var projected = new Method(method.Name, returnType, parameters, modifiers)
         {
             DeclaringType = memberType,
             Scope = methodScope,
             SequenceLengthOperation = ClrSequenceLengths.Of(method),
             IsProjectedRangeSlice = IsRangeSlice(method),
-            IsNativeNewSlot = method.IsVirtual && (method.Attributes & MethodAttributes.NewSlot) != 0,
+            IsNativeNewSlot = newSlot && nativeOverride is null,
+            NativeMetadataToken = method.MetadataToken,
+            NativeOverride = nativeOverride,
             HasNativeBody = method.DeclaringType is { IsInterface: true } && method.IsPublic && !method.IsStatic && !method.IsAbstract,
-            SlotKind = SlotKindOf(method),
+            SlotKind = SlotKindOf(method, nativeOverride is not null),
         };
 
         projected.TypeParametersList.AddRange(typeParameters);
@@ -109,6 +114,15 @@ internal static class MethodProjector
         return projected;
     }
 
+    private static (ConcreteType Owner, int Token)? ResolveClassOverride(
+        MethodInfo method, MemberType memberType, AmbientTypeResolver resolver)
+    {
+        return NativeMethodImplementations.ClassOverride(method, resolver.MetadataRows) is var (owner, token)
+            && resolver.Resolve(owner, memberType.Scope) is ConcreteType baseType
+            ? (baseType, token)
+            : null;
+    }
+
     internal static bool IsRangeSlice(MethodInfo method)
     {
         return method.Name == "Slice" && !method.IsStatic && !method.IsGenericMethod
@@ -117,7 +131,7 @@ internal static class MethodProjector
             && length.ParameterType.FullName == typeof(int).FullName;
     }
 
-    internal static NativeSlotKind SlotKindOf(MethodInfo? method)
+    internal static NativeSlotKind SlotKindOf(MethodInfo? method, bool hasClassOverride = false)
     {
         if(method is null || !method.IsVirtual || method.DeclaringType is { IsInterface: true })
         {
@@ -136,7 +150,7 @@ internal static class MethodProjector
 
         // A final new slot is how the CLR spells a non-virtual member implementing an interface member, not a
         // sealed override, so C# offers nothing to fill and the member is an ordinary one.
-        return (method.Attributes & MethodAttributes.NewSlot) == 0 ? NativeSlotKind.Sealed : NativeSlotKind.None;
+        return hasClassOverride || (method.Attributes & MethodAttributes.NewSlot) == 0 ? NativeSlotKind.Sealed : NativeSlotKind.None;
     }
 
     /// <summary>

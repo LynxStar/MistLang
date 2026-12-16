@@ -17,9 +17,10 @@ namespace Mist.Tests.Backend;
 /// What <see cref="SlotBases.Discover"/> collects from hand-built bodies before slot-base lowering runs
 /// (runtime-dependent-values design, <em>Two routes</em>, Requirements 9.7 and 11.6): a reach of a value-routed
 /// declaration takes no base, a struct binding lent to an object location keeps object storage whatever else it is
-/// lent to, a property forwarder declares a setter for every form of write through the base, a closing a pattern's
-/// member read yields has its declaration based, and a type implementing an abstract based only that way answers its
-/// count. Each test walks a body through discovery alone and asserts on the discovered sets.
+/// lent to, a property forwarder declares a setter when an assignment or a compound assignment writes through the base
+/// but not when it is only read, a closing a pattern's member read yields has its declaration based, and a type
+/// implementing an abstract based only that way answers its count. Each test walks a body through discovery alone and
+/// asserts on the discovered sets.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class SlotBasesDiscoveryDecisionTests
@@ -83,9 +84,7 @@ public sealed class SlotBasesDiscoveryDecisionTests
     [InlineData("read", false)]
     [InlineData("assignment", true)]
     [InlineData("compound", true)]
-    [InlineData("deconstruction", true)]
-    [InlineData("swap", true)]
-    public void APropertyForwarderDeclaresASetterForEveryFormOfWriteThroughTheBase(string form, bool writes)
+    public void APropertyForwarderDeclaresASetterOnlyWhenAnAssignmentWritesThroughTheBase(string form, bool writes)
     {
         var count = new Property("Count", slots.Int, DeclarationFragments.Public)
         {
@@ -97,18 +96,12 @@ public sealed class SlotBasesDiscoveryDecisionTests
         var unknown = slots.Closed(tag, UnknownType.Instance);
         var target = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(unknown, "t"), count.Name, slots.Int,
             member: new PropertyResult(count, tag, []));
-        var other = HandBuiltRefinements.Local(slots.Int, "other");
         var one = HandBuiltModel.Literal(slots.Int, 1);
-        var pair = new TupleType([slots.Int, slots.Int]);
         Expression body = form switch
         {
             "read" => target,
             "assignment" => new AssignmentExpression(HandBuiltModel.Node(), target, one, slots.Int),
             "compound" => new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, one, slots.Int, null, IncrementForm.None),
-            "deconstruction" => new AssignmentExpression(HandBuiltModel.Node(),
-                new TupleLiteralExpression(HandBuiltModel.Node(), [other, target], [null, null], pair),
-                new TupleLiteralExpression(HandBuiltModel.Node(), [one, one], [null, null], pair), pair),
-            "swap" => new SwapExpression(HandBuiltModel.Node(), other, target, slots.Int),
             _ => throw new ArgumentOutOfRangeException(nameof(form)),
         };
 

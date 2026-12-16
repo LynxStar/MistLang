@@ -85,7 +85,7 @@ public static class ParserDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error);
 
     public static readonly MistDiagnostic MixedLambdaParameterTyping = new(
-        DiagnosticNumber.Mint("MIST0649"),
+        DiagnosticNumber.Mint("MIST0653"),
         Title: "Mixed typing in lambda parameters",
         Template: "Lambda parameters must either all have explicit types or all omit their types.",
         Description: "A lambda parameter list mixes parameters with explicit types and parameters without them. Write a type for every parameter or omit every type and let the target supply them.",

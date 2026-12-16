@@ -286,6 +286,87 @@ public sealed class ContextAnalyzerNativeFillDecisionTests
         Assert.Null(ContextAnalyzer.NativeFillFinding(new ContextAnalyzer.NativeFill(filler, slot.Name, slot), signatures));
     }
 
+    [Theory]
+    [InlineData("Array<,>", null, false, true, true)]
+    [InlineData("Array<,>", null, true, true, true)]
+    [InlineData("Array<,>", null, true, false, false)]
+    [InlineData("Array<,>", 1, false, true, false)]
+    [InlineData("Array<,>", 2, false, true, false)]
+    [InlineData("Array<,>", 2, true, true, false)]
+    [InlineData("Span<,>", null, true, true, true)]
+    [InlineData("ReadOnlySpan<,>", null, true, true, true)]
+    public void StaticInterfaceMethodUsesClrSequenceType(
+        string sequenceName, int? nonVectorRank, bool sized, bool reads, bool refused)
+    {
+        var f = new NativeSlotFragments();
+        var interner = f.Built.Interner;
+        ConcreteType sequence = sequenceName == "Array<,>"
+            ? new ClassType(sequenceName, "Standard", null, null, null)
+            : new StructType(sequenceName, "Standard", null, null, null);
+        var contract = new AbstractType("IRead<>", "Probe", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        var element = new TypeParameter("T", 0, contract.Scope, contract);
+        contract.TypeParametersList.Add(element);
+        var concrete = f.Source("Hook", null);
+        concrete.BaseAbstractTypes.Add(interner.GetOrCreateConstructedType(contract, [f.Int]));
+        var unknownLength = interner.GetOrCreateUnknownValue(f.Int);
+        var slotType = interner.GetOrCreateConstructedType(sequence, [element, unknownLength], clrNonVectorArrayRank: nonVectorRank);
+        var fillerType = interner.GetOrCreateConstructedType(sequence, [f.Int, sized ? interner.LiftLiteral(f.Int, 1L) : unknownLength]);
+        contract.MethodsList.Add(new Method("Produce", slotType, [], new MemberModifiers { IsStatic = true })
+        {
+            IsClrStaticInterfaceSlot = true,
+        });
+        var filler = f.Member(concrete, "Produce", fillerType, isStatic: true);
+
+        AssertStaticMethodFill(f, concrete, filler, reads, refused);
+    }
+
+    [Theory]
+    [InlineData(false, false, false, true)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(false, true, false, false)]
+    [InlineData(false, true, true, true)]
+    public void StaticInterfaceMethodUsesClrDelegateType(bool pure, bool customSlot, bool namedFiller, bool refused)
+    {
+        var f = new NativeSlotFragments();
+        var interner = f.Built.Interner;
+        var contract = new AbstractType("IRead<>", "Probe", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        var element = new TypeParameter("T", 0, contract.Scope, contract);
+        contract.TypeParametersList.Add(element);
+        var concrete = f.Source("Hook", null);
+        concrete.BaseAbstractTypes.Add(interner.GetOrCreateConstructedType(contract, [f.Int]));
+        var custom = NativeSlotFragments.Projected("Mapper<>");
+        custom.TypeParametersList.Add(new TypeParameter("T", 0, custom.Scope, custom));
+        var slotDelegate = customSlot ? interner.GetOrCreateConstructedType(custom, [element]) : null;
+        var slotType = interner.GetOrCreateFunctionType([element], f.Int, clrDelegateType: slotDelegate);
+        IMistType fillerType = namedFiller
+            ? interner.GetOrCreateConstructedType(custom, [f.Int])
+            : interner.GetOrCreateFunctionType([f.Int], f.Int, pure);
+        contract.MethodsList.Add(new Method("Inspect", f.Int, [new Parameter("callback", slotType)], new MemberModifiers { IsStatic = true })
+        {
+            IsClrStaticInterfaceSlot = true,
+        });
+        var filler = f.Member(concrete, "Inspect", f.Int, isStatic: true, parameters: fillerType);
+
+        AssertStaticMethodFill(f, concrete, filler, reads: true, refused);
+    }
+
+    private void AssertStaticMethodFill(NativeSlotFragments f, ConcreteType concrete, Method filler, bool reads, bool refused)
+    {
+        var members = reads ? new Dictionary<object, MemberSignature> { [filler] = ReadingSignature() } : [];
+        var signatures = new Lazy<Signatures>(() => new Signatures(members, new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>()));
+        var findings = ContextAnalyzer.NativeFillFindings(concrete, f.Built.Interner, signatures, []).ToList();
+        if(refused)
+        {
+            AssertRead(Assert.Single(findings), filler.DeclarationNode!, filler.Name, filler.Name);
+        }
+        else
+        {
+            Assert.Empty(findings);
+        }
+    }
+
     private SlotMember AccessorMember(bool indexer, string name, bool settable, SyntaxNode? node, bool gettable = true)
     {
         var getter = gettable ? new PropertyAccessor() : null;

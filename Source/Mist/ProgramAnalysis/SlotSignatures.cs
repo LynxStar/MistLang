@@ -177,6 +177,15 @@ internal static class SlotSignatures
         {
             slot = WithoutClrReferenceOptional(slot);
             filler = WithoutClrReferenceOptional(filler);
+            if(slot is FunctionType { ClrDelegateType: { } slotDelegate })
+            {
+                return !IsIndeterminate(slotDelegate) && Agree(slotDelegate, filler, comparison);
+            }
+
+            if(filler is FunctionType { ClrDelegateType: { } fillerDelegate })
+            {
+                return !IsIndeterminate(fillerDelegate) && Agree(slot, fillerDelegate, comparison);
+            }
         }
 
         slot = Structural(slot);
@@ -198,14 +207,12 @@ internal static class SlotSignatures
         {
             (PackElementType left, PackElementType right) => ReferenceEquals(left.Pack, right.Pack) && left.Index == right.Index,
             (TypeParameter, _) or (_, TypeParameter) => false,
-            (ConstructedType left, ConstructedType right) => Agree(left.Definition, right.Definition, comparison)
-                && AgreeEach(left.TypeArguments, right.TypeArguments, comparison)
-                && AgreeEnclosing(left.Enclosing, right.Enclosing, comparison),
+            (ConstructedType left, ConstructedType right) => AgreeConstructed(left, right, comparison),
             (TupleType left, TupleType right) => AgreeEach(left.ElementTypes, right.ElementTypes, componentComparison),
             // Wider unions use distinct CLR carriers even when their constituents have equivalent CLR signatures.
             (UnionType left, UnionType right) => left.Constituents.Count == right.Constituents.Count
                 && left.Constituents.All(constituent => right.Constituents.Any(other => Agree(constituent, other, TypeComparison.Nominal))),
-            (FunctionType left, FunctionType right) => left.IsPure == right.IsPure
+            (FunctionType left, FunctionType right) => (comparison == TypeComparison.ClrDispatch || left.IsPure == right.IsPure)
                 && Agree(left.ReturnType, right.ReturnType, componentComparison)
                 && AgreeEach(left.ParameterTypes, right.ParameterTypes, componentComparison),
             (SpreadType left, SpreadType right) => Agree(left.Operand, right.Operand, comparison),
@@ -216,10 +223,28 @@ internal static class SlotSignatures
         };
     }
 
+    private static bool AgreeConstructed(ConstructedType slot, ConstructedType filler, TypeComparison comparison)
+    {
+        if(!Agree(slot.Definition, filler.Definition, comparison) || !AgreeEnclosing(slot.Enclosing, filler.Enclosing, comparison))
+        {
+            return false;
+        }
+
+        if(comparison == TypeComparison.ClrDispatch && WellKnownTypes.HasErasedLength(slot.Definition))
+        {
+            return slot.ClrNonVectorArrayRank == filler.ClrNonVectorArrayRank
+                && slot.TypeArguments.Count > 0 && filler.TypeArguments.Count > 0
+                && Agree(slot.TypeArguments[0], filler.TypeArguments[0], comparison);
+        }
+
+        return AgreeEach(slot.TypeArguments, filler.TypeArguments, comparison);
+    }
+
     private static IMistType WithoutClrReferenceOptional(IMistType type)
     {
-        return OptionalUnion.InnerType(Requirement.Unrefined(type)) is { } inner && IsClrReferenceOptionalPayload(inner)
-            ? inner
+        type = Requirement.Unrefined(type);
+        return OptionalUnion.InnerType(type) is { } inner && IsClrReferenceOptionalPayload(inner)
+            ? Requirement.Unrefined(inner)
             : type;
     }
 

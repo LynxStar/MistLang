@@ -20,20 +20,13 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class LengthErasure
 {
-    private static readonly HashSet<string> LengthIndexed = new(StringComparer.Ordinal)
-    {
-        WellKnownTypes.Array.FullyQualifiedName,
-        WellKnownTypes.Span.FullyQualifiedName,
-        WellKnownTypes.ReadOnlySpan.FullyQualifiedName,
-    };
-
     /// <summary>
     /// The element type is emitted through the caller's own <paramref name="emit"/> so a nested
     /// construction takes the same route as this one.
     /// </summary>
     public static string? Emit(ConstructedType constructed, Func<IMistType, string> emit)
     {
-        if(!LengthIndexed.Contains(constructed.Definition.FullyQualifiedName)
+        if(!WellKnownTypes.HasErasedLength(constructed.Definition)
             || constructed.TypeArguments.Count == 0)
         {
             return null;
@@ -52,14 +45,14 @@ internal static class LengthErasure
     public static bool IsSpan(IMistType type)
     {
         return type is ConstructedType constructed
-            && LengthIndexed.Contains(constructed.Definition.FullyQualifiedName)
+            && WellKnownTypes.HasErasedLength(constructed.Definition)
             && constructed.Definition.FullyQualifiedName != WellKnownTypes.Array.FullyQualifiedName
             ;
     }
 
     public static bool IsLengthIndexed(ConstructedType constructed)
     {
-        return LengthIndexed.Contains(constructed.Definition.FullyQualifiedName) && constructed.TypeArguments.Count == 2;
+        return WellKnownTypes.HasErasedLength(constructed.Definition) && constructed.TypeArguments.Count == 2;
     }
 
     public static (TypeParameter Slot, IMistType Argument)? RuntimeLength(ConstructedType constructed)
@@ -73,7 +66,7 @@ internal static class LengthErasure
 
     public static bool IsLengthSlot(TypeParameter slot)
     {
-        return slot is { Ordinal: 1, DeclaringType: { } declaring } && LengthIndexed.Contains(declaring.FullyQualifiedName);
+        return slot is { Ordinal: 1, DeclaringType: { } declaring } && WellKnownTypes.HasErasedLength(declaring);
     }
 
     public static long? ErasedLength(ConstructedType constructed)

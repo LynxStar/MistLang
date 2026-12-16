@@ -13,7 +13,7 @@ namespace Mist.ProgramModel.Model.Types;
 internal sealed class ConstructedType : MistType, IConstructedType
 {
     public ConstructedType(
-        IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing = null)
+        IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing = null, int? clrNonVectorArrayRank = null)
         : base(
             BuildName(definition, typeArguments, enclosing),
             Qualify(definition, typeArguments, enclosing),
@@ -23,6 +23,7 @@ internal sealed class ConstructedType : MistType, IConstructedType
         Definition = definition;
         TypeArguments = typeArguments;
         Enclosing = enclosing;
+        ClrNonVectorArrayRank = clrNonVectorArrayRank;
     }
 
     public IMistType Definition { get; }
@@ -30,6 +31,7 @@ internal sealed class ConstructedType : MistType, IConstructedType
     public IReadOnlyList<IMistType> TypeArguments { get; }
 
     public ConstructedType? Enclosing { get; }
+    public int? ClrNonVectorArrayRank { get; }
 
     IMistType IConstructedType.Definition => Definition;
 

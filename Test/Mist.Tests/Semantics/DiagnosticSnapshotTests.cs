@@ -12,6 +12,15 @@ namespace Mist.Tests.Semantics;
 public sealed class DiagnosticSnapshotTests
 {
     [Fact]
+    public void MethodGroupsHaveADiagnosticSpellingAndKeepTheirTypeIdentity()
+    {
+        var snapshot = DiagnosticSnapshot.Type(MethodGroupType.Instance);
+
+        Assert.Equal("method group", snapshot.Spelling);
+        Assert.Equal("<synthetic>:<method group>", snapshot.Identity);
+    }
+
+    [Fact]
     public void CastTargetsWithEqualShortNamesKeepDistinctSymbolIdentities()
     {
         var owner = HandBuiltModel.Class("Source");

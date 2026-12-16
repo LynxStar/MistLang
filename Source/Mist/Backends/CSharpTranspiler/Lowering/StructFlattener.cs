@@ -229,7 +229,9 @@ internal sealed class StructFlattener
             {
                 diagnostics.ReportAtNodeTyped(
                     BackendDiagnostics.StructInheritanceFieldCollision, node, null,
-                    new NameValue(field.Name), DiagnosticSnapshot.Type(existing.DeclaringStruct, existing.DeclaringStruct.Name), DiagnosticSnapshot.Type(declaringStruct, declaringStruct.Name));
+                    new NameValue(field.Name),
+                    DiagnosticSnapshot.Type(declaringStruct, declaringStruct.Name),
+                    DiagnosticSnapshot.Type(existing.DeclaringStruct, existing.DeclaringStruct.Name));
             }
 
             return;

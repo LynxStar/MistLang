@@ -52,6 +52,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0408 | Duplicate type parameter | A type parameter list declares the same name twice. Rename one of the parameters. | Error | Fixed | name: Name | None |
 | MIST0412 | Spread member name collision | A member's name falls inside the family a spread member owns, which is the aggregate and every indexed projection of it. How many projections exist is unknown where the declaration is written, so the whole prefixed name space is reserved; rename the member. | Error | Fixed | name: Name, stem: Name | None |
 | MIST0638 | Call ambiguous across closings | The type conforms to one abstract at more than one closing and has no member of its own that answers the name, so each closing answers the call with its own qualified member, 'with' mapping or default, and a call on the type does not say which. Hold the value as the closing whose answer is wanted, for example 'IA&lt;1&gt; one = value; one.Size()'. | Error | Fixed | member: Name, type: Type, closings: Sequence&lt;Type&gt; | None |
+| MIST0648 | Ambiguous inherited type name | Two or more equally near bases contribute a nested type with the same name. Qualify the name with the declaring type and namespace to select the intended type. | Error | Fixed | name: Name, candidates: Sequence&lt;Type&gt; | None |
 
 ## TYP
 
@@ -187,6 +188,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0641 | Closing refinement not proven | The value's type and the type it meets differ only in dependent slots, and nothing on this path proves that what the value's slot holds lies inside the refinement the expected type's slot stands for. Test the value against the narrower closing with 'is', or declare the variable with a type whose slot admits every value it may hold. | Error | Fixed | source: Type, target: Type, left: Name, refinement: Name, case: Optional&lt;Name&gt; | None |
 | MIST0642 | Duplicate refinement constraint | A declaration has more than one refinement where clause naming the same parameter or dependent type parameter, but a name takes its refinement from a single clause. Only the first clause is kept and each later one is refused; join the predicates with 'and' in one clause instead. | Error | Fixed | name: Name | None |
 | MIST0645 | Type spread requires a pack | A type spread supplies the elements of a type pack. Remove the spread suffix to use this type as a single type, or spread a type pack. | Error | Fixed | operand: Name | None |
+| MIST0646 | Ref struct in context | A with declaration installs a value in an ambient context stack. Keep the ref struct in an ordinary local or pass it directly as a parameter. | Error | Fixed | type: Type | None |
 
 ## DEC
 
@@ -310,6 +312,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0636 | Modifier on a qualified member | A member whose name is qualified by a closing, such as 'int IA&lt;1&gt;.Size()', is reached only through that closing, so it takes no access modifier; it implements an instance slot, so it is not static; nothing reaches it by name, so 'sealed' closes nothing; and it has a Mist body, so it is not intrinsic. Remove the modifier. | Error | Fixed | modifier: Enum, member: Name | None |
 | MIST0637 | Slot filled twice at one closing | Two qualified members, or a qualified member and a 'with' block mapping, fill the same slot of the same closing, so the closing would have two answers for one call. Keep one of them. | Error | Fixed | slot: Name, closing: Type, type: Type, member: Name, other: Text | None |
 | MIST0644 | Read-only extension property | Extension properties expose only a getter. Remove the setter, init accessor, or assignment. Use an extension method for operations that change the receiver. | Error | Fixed | member: Name | None |
+| MIST0647 | Extension receiver name shadowed | An extension member and its receiver parameter share a name. Rename either declaration so the member and receiver have distinct names. | Warning | Promotable | name: Name | None |
 
 ## FLW
 

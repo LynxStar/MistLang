@@ -23,7 +23,7 @@ internal static partial class BodyEmitter
         return call.Receiver is MemberAccessExpression { IsConditional: true }
             && (CompletesPromoted(call) || BindsCallOperands(call)
                 || LendsConditionalReceiver(call)
-                || RoutesExtensionReceiver(call)
+                || GenericReadonlyLoan.ReturnsLoan(call.Method) || RoutesExtensionReceiver(call)
                 || Unconsumed(call).Any(Evaluates));
     }
 

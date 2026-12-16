@@ -80,6 +80,33 @@ public sealed class UnionSpecializationAdmissionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void ByValueOptionalOfAnUnappliedSlotRequiresClosedStorage(bool isReturnType)
+    {
+        var helpers = HandBuiltModel.Class("Helpers");
+        var producer = new AbstractType("IProducer", "Probe", new Scope(null), null, null);
+        var slot = new TypeSlot("Output", 0, producer.Scope, producer);
+        producer.TypeSlotsList.Add(slot);
+        var receiver = new TypeParameter("T", 0, helpers.Scope, null);
+        receiver.ConstraintsList.Add(new TypeConstraint(producer));
+        var output = new AssociatedType(receiver, slot, producer, []);
+        var voidType = built.Type("Void");
+        var optional = built.Interner.GetOrCreateUnionType([output, voidType]);
+        var method = new Method("Use", isReturnType ? optional : voidType,
+            isReturnType ? [] : [new Parameter("output", optional)], Public)
+        { DeclaringType = helpers };
+        method.TypeParametersList.Add(receiver);
+        receiver.DeclaringMethod = method;
+        helpers.MethodsList.Add(method);
+        Register(producer, helpers);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.True(UnionSpecialization.Specializes(method));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void TheSpecializedExtensionKeepsItsBlockArgumentAndUsesTheClosedRefStorage(bool forwarded)
     {
         var unit = new CompilationUnit { SourcePath = "extensions.mist" };

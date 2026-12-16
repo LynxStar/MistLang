@@ -72,7 +72,12 @@ internal sealed partial class UnionSpecialization
 
     private static bool NeedsClosedAssociatedStorage(IMistType type, bool isRef)
     {
-        return (isRef || OptionalUnion.InnerType(type) is not AssociatedType) && HasOpenSlotOptional(type);
+        if(!isRef && OptionalUnion.InnerType(type) is AssociatedType slot && SlotLift.Erased(slot) is not null)
+        {
+            return false;
+        }
+
+        return HasOpenSlotOptional(type);
     }
 
     private static bool HasOpenSlotOptional(IMistType type)

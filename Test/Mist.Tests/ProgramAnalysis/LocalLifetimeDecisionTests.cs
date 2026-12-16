@@ -1,8 +1,3 @@
-// Decisions of the local lifetime plan that no other test reaches: where a hand-off settles behind a
-// later tuple or spread argument, a selection passed through a non-result `?`, how a deferred selection
-// of a with's binding keeps that scope's release, and what a compound assignment does to the target it
-// stores into. Bodies are built by hand.
-
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -21,12 +16,6 @@ public sealed class LocalLifetimeDecisionTests
 {
     private readonly LifetimeFragments f = new();
 
-    /// <summary>
-    /// A callee owns an argument from the moment it is entered, so a later argument that can still throw
-    /// keeps the value the caller's until that argument has run. A tuple throws when one of its elements
-    /// does, and a spread when its operand does: a tuple of literals or a spread of a local cannot, so the
-    /// hand-off happens at the argument itself.
-    /// </summary>
     [Theory]
     [InlineData("tuple holding a call", true)]
     [InlineData("tuple of literals", false)]
@@ -55,11 +44,6 @@ public sealed class LocalLifetimeDecisionTests
         Assert.Equal(settlesLater ? [handoff] : [], plan.MarksAfter(later, atArgument: true));
     }
 
-    /// <summary>
-    /// <c>v?</c> on a value that is not a result is that value, so a selection passed through it is handed on
-    /// exactly as the bare selection is: the arm's owner stays the caller's until the later argument that
-    /// may throw has run, and is handed on there as that selection's choice.
-    /// </summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -84,12 +68,6 @@ public sealed class LocalLifetimeDecisionTests
         Assert.Same(plan.ArgumentSelectionAt(chosen), handoff.Choice?.Selection);
     }
 
-    /// <summary>
-    /// The left side of a coalesce is always evaluated, so every path that reaches the later argument has
-    /// selected the with's binding; it is still the scope's when that argument throws, because the callee
-    /// has not been entered. The scope's finally must then release it, and must not once the callee
-    /// has it, so the release is guarded.
-    /// </summary>
     [Fact]
     public void AWithBindingSelectedBeforeALaterArgumentThatThrowsIsStillReleasedByItsScope()
     {
@@ -97,6 +75,7 @@ public sealed class LocalLifetimeDecisionTests
         var x = new LocalVariable("x", optional) { IsContextBound = true };
         var y = f.Local("y", optional);
         var chosen = Ref(x);
+        // A coalesce always evaluates its left side, so every path selects x before the later argument; a switch arm keeping x would mask the decision.
         var selection = new CoalesceExpression(HandBuiltModel.Node(), chosen, Ref(y), f.Once);
         var later = f.Call(f.Risky);
         var consume = new Method("Consume", f.Void, [Owned("value", f.Once), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true })
@@ -112,11 +91,6 @@ public sealed class LocalLifetimeDecisionTests
         Assert.Same(plan.ArgumentSelectionAt(chosen), handoff.Choice?.Selection);
     }
 
-    /// <summary>
-    /// <c>t += v</c> is <c>t = t + v</c>: the operator's call takes the target's value and the store gives the
-    /// target the fresh result, so the target owns again after the compound and its release depends on
-    /// whether the store was reached.
-    /// </summary>
     [Fact]
     public void ACompoundAssignmentGivesItsTargetTheFreshResult()
     {

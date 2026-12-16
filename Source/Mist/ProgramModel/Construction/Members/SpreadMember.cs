@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Members;
@@ -68,14 +69,10 @@ internal static class SpreadMember
 
     private static bool Claims(string stem, string name, bool nameIsSpread)
     {
-        if(name == stem)
-        {
-            return false;
-        }
-
         // Another spread prefixing this one is a collision whatever follows, since both families
         // are open-ended; an ordinary member only collides on the stem plus an index.
-        return name.StartsWith(stem, StringComparison.Ordinal)
-            && (nameIsSpread || int.TryParse(name.AsSpan(stem.Length), out _));
+        return nameIsSpread
+            ? name.Length > stem.Length && name.StartsWith(stem, StringComparison.Ordinal)
+            : SpreadProjectionName.TryGetIndex(stem, name, out _);
     }
 }

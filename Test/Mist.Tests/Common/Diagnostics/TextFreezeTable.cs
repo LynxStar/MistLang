@@ -394,6 +394,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.RefStructOptional"] = "Ref struct 'arg0' cannot be optional: an optional value can be boxed, and a ref struct cannot leave the stack.",
         ["ProgramAnalysisDiagnostics.RefStructElement"] = "Ref struct 'arg0' cannot be arg1: arg2.",
         ["ProgramAnalysisDiagnostics.RefStructBoxed"] = "Ref struct 'arg0' cannot be converted to 'arg1': the conversion would box it, and a ref struct cannot leave the stack.",
+        ["ProgramAnalysisDiagnostics.RefStructContext"] = "Ref struct 'arg0' cannot be installed with 'with' because context values are stored on the heap.",
         ["ProgramAnalysisDiagnostics.FieldAssignedInReadonlyMember"] = "Cannot assign to field 'arg0' within readonly member 'arg1'.",
         ["ProgramAnalysisDiagnostics.FieldAssignedOnReadonlyParameter"] = "Cannot assign to field 'arg0' of arg1.",
         ["ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable"] = "Cannot call 'arg0' on arg1: it is not readonly.",
@@ -588,5 +589,6 @@ internal static class TextFreezeTable
         ["ProgramModelDiagnostics.LocalFunctionGeneric"] = "Local function 'arg0' cannot declare type parameters.",
         ["ProgramModelDiagnostics.SpreadValueParameter"] = "'arg0' uses a spread suffix in a value-parameter declaration. Declare a value pack with 'params' instead: 'params TArgs arg0'.",
         ["ProgramModelDiagnostics.SpreadNonPackArgument"] = "'arg0...' cannot fill a fixed type-argument slot of 'arg1'. A symbolic spread requires a pack slot that accepts every permitted width.",
+        ["ProgramModelDiagnostics.SpreadOperandNotPack"] = "'arg0' is not a type pack and cannot be spread.",
     };
 }

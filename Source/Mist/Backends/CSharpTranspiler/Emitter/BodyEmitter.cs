@@ -55,6 +55,7 @@ internal static partial class BodyEmitter
         Block block, IEnumerable<string> parameterNames, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, block.Node);
+        using var loans = borrowerAliases is null ? EnterBorrowedCarriers(null) : null;
         using var names = LocalNames.Enter(block, parameterNames);
         using var capturedReceivers = CapturedReceivers.Enter(block);
         using var lifetimes = LifetimeLowering.Enter(block);
@@ -95,6 +96,7 @@ internal static partial class BodyEmitter
         activeConstructorExit = constructorExit;
         try
         {
+            using var borrowedCarriers = EnterBorrowedCarriers(method);
             using var keys = capturesContext ? null : ContextKeyWitnesses.Entering(method);
             using var extension = method.DeclaringBlock is { } block ? ReceiverSpelling.EnterExtension(block) : null;
             using var receiverLambdas = LocalReceiverLambdas.Enter(method, body, EnclosingType);
@@ -439,7 +441,7 @@ internal static partial class BodyEmitter
                         }
                         else
                         {
-                            EmitExpression(exprStmt.Expression, writer, diagnostics);
+                            EmitDiscardedExpression(exprStmt.Expression, writer, diagnostics);
                         }
 
                         writer.Append(";");
@@ -699,7 +701,7 @@ internal static partial class BodyEmitter
         else if(initializer is ExpressionStatement initExpr)
         {
             using var emitting = Emitting(initExpr);
-            EmitStatementCall(initExpr.Expression, () => EmitExpression(initExpr.Expression, writer, diagnostics), writer, inline: true);
+            EmitStatementCall(initExpr.Expression, () => EmitDiscardedExpression(initExpr.Expression, writer, diagnostics), writer, inline: true);
         }
 
         writer.Append("; ");
@@ -730,7 +732,7 @@ internal static partial class BodyEmitter
             EmitStatementCall(forStmt.Iterator, () =>
             {
                 writer.Append(StatementLead(forStmt.Iterator));
-                EmitExpression(forStmt.Iterator, writer, diagnostics);
+                EmitDiscardedExpression(forStmt.Iterator, writer, diagnostics);
             }, writer, inline: true);
         }
 
@@ -778,15 +780,22 @@ internal static partial class BodyEmitter
 
     private static void EmitMarked(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(LifetimeLowering.MarksAfter(expression) is { Count: > 0 } marks)
+        var choice = LifetimeLowering.ChoiceAt(expression);
+        if(choice is not null)
         {
-            LifetimeLowering.Open(marks, writer);
-            EmitUnmarked(expression, writer, diagnostics);
-            LifetimeLowering.Close(marks, writer);
-            return;
+            var type = expression is DefaultExpression or VoidLiteralExpression or LiteralExpression { Value: null }
+                ? $"<{TypeNameEmitter.Emit(expression.Type)}>" : "";
+            writer.Append($"{TypeNames.Of("MistOwnership")}.Selected{type}(");
         }
 
+        var marks = LifetimeLowering.MarksAfter(expression);
+        LifetimeLowering.Open(marks, writer);
         EmitUnmarked(expression, writer, diagnostics);
+        LifetimeLowering.Close(marks, writer);
+        if(choice is { } selected)
+        {
+            writer.Append($", ref {selected.Slot}, {selected.Index})");
+        }
     }
 
     private static void EmitUnmarked(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -848,6 +857,15 @@ internal static partial class BodyEmitter
     }
 
     private static void EmitDirect(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        EmitDirectCore(expression, writer, diagnostics);
+        if(expression is InvocationExpression call && ReturnedLoanCall(call) is not null)
+        {
+            writer.Append(".Value");
+        }
+    }
+
+    private static void EmitDirectCore(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(AsyncAccessorEmitter.EmitUse(expression, writer, diagnostics))
         {
@@ -1010,9 +1028,7 @@ internal static partial class BodyEmitter
                 break;
 
             case CoalesceExpression coalesce:
-                EmitSubExpression(coalesce.Left, CoalescePrecedence + 1, writer, diagnostics);
-                writer.Append(" ?? ");
-                EmitFallback(coalesce, writer, diagnostics);
+                EmitCoalesce(coalesce, writer, diagnostics);
                 break;
 
             case BinaryExpression binary when CarriedOperator.Applies(binary):
@@ -2153,7 +2169,8 @@ internal static partial class BodyEmitter
         }
 
         if(EmitTupleSlotTest(typeTest, property: null, hoisted, writer, diagnostics)
-            || EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics))
+            || EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics)
+            || EmitWitnessMembership(typeTest, hoisted, writer))
         {
             return;
         }
@@ -2667,26 +2684,6 @@ internal static partial class BodyEmitter
         writer.Append(" }");
     }
 
-    private static void EmitFallback(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        var fallback = Unaliased(TypeNameEmitter.Closed(coalesce.Left.Type)) is UnionType held && OptionalUnion.InnerType(held) is { } inner ? inner : coalesce.Type;
-
-        if(EmitReencoded(coalesce.Right, fallback, writer, diagnostics))
-        {
-            return;
-        }
-
-        if(EnteringBase(coalesce.Right.Type, fallback) is var (opening, closing))
-        {
-            writer.Append(opening);
-            EmitSubExpression(coalesce.Right, PrefixPrecedence, writer, diagnostics);
-            writer.Append(closing);
-            return;
-        }
-
-        EmitSubExpression(coalesce.Right, CoalescePrecedence, writer, diagnostics);
-    }
-
     /// <summary>
     /// The place an initializer entry's value enters: the member it assigns, or the parameter of the <c>Add</c> its
     /// element resolved to, or that parameter's element when <c>Add</c> collects its arguments one by one.
@@ -2905,124 +2902,6 @@ internal static partial class BodyEmitter
         }
 
         return null;
-    }
-
-    /// <summary>
-    /// The absorbed arguments as ONE tuple value. The widths C#'s tuple syntax cannot spell are
-    /// named through ValueTuple, which is also why the single case uses Create rather than a
-    /// constructor -- it infers the element type the call site never wrote.
-    /// </summary>
-    private static void EmitPacked(
-        IReadOnlyList<Expression> arguments,
-        int start,
-        int count,
-        IMistType tupleType,
-        CSharpWriter writer,
-        DiagnosticBag diagnostics)
-    {
-        if(count <= 0)
-        {
-            writer.Append($"default({TypeNames.Of("System.ValueTuple")})");
-            return;
-        }
-
-        if(count == 1 && arguments[start] is SpreadExpression forwarded)
-        {
-            EmitExpression(forwarded.Operand, writer, diagnostics);
-            return;
-        }
-
-        writer.Append(count == 1 ? $"{TypeNames.Of("System.ValueTuple")}.Create(" : "(");
-
-        var elements = tupleType switch
-        {
-            TupleType tuple => tuple.ElementTypes,
-            NamedTupleType named => named.ElementTypes,
-            _ => [],
-        };
-
-        for(var i = 0; i < count; i++)
-        {
-            Separate(i, writer);
-            var argument = arguments[start + i];
-            var target = i < elements.Count ? elements[i] : null;
-            var pinned = target is null ? null : OverloadPinning.CastFor(argument, target, overloaded: true);
-
-            if(pinned is not null)
-            {
-                writer.Append($"(({pinned})");
-                if(argument is LambdaExpression)
-                {
-                    writer.Append("(");
-                }
-
-                EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
-                if(argument is LambdaExpression)
-                {
-                    writer.Append(")");
-                }
-
-                writer.Append(")");
-            }
-            else
-            {
-                EmitCoerced(argument, target, writer, diagnostics);
-            }
-        }
-
-        writer.Append(")");
-    }
-
-    private static void Separate(int index, CSharpWriter writer)
-    {
-        if(index > 0)
-        {
-            writer.Append(", ");
-        }
-    }
-
-    private static int? TupleWidth(IMistType type)
-    {
-        var elements = TypeNameEmitter.Closed(type) switch
-        {
-            NamedTupleType named => named.Underlying.ElementTypes,
-            TupleType tuple => tuple.ElementTypes,
-            _ => null,
-        };
-
-        if(elements is null)
-        {
-            return null;
-        }
-
-        if(!elements.Any(e => e is SpreadType))
-        {
-            return elements.Count;
-        }
-
-        return Monomorph.InScope() is { } monomorph && SpreadPack(elements) is { } pack && monomorph.Binds(pack)
-            ? elements.Count - 1 + monomorph.Expansion(pack).Count
-            : null;
-    }
-
-    private static TypeParameter? SpreadPack(IReadOnlyList<IMistType> elements)
-    {
-        return elements.OfType<SpreadType>().Select(spread => spread.Operand).OfType<TypeParameter>().FirstOrDefault();
-    }
-
-    private static void EmitTupleElements(
-        Expression operand, int width, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        for(var i = 0; i < width; i++)
-        {
-            if(i > 0)
-            {
-                writer.Append(", ");
-            }
-
-            EmitExpression(operand, writer, diagnostics);
-            writer.Append($".Item{i + 1}");
-        }
     }
 
     private static int? PackArity(MemberAccessExpression memberAccess)

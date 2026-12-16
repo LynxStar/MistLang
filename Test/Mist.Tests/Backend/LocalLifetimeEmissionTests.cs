@@ -192,10 +192,11 @@ public sealed class LocalLifetimeEmissionTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void SplitConstructionUsesBoundNativeDefaultsWhenEveryRequiredMemberIsAssigned(bool complete, bool generic)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public void SplitConstructionPreservesOptionalArgumentsWhenEveryRequiredMemberIsAssigned(bool complete, bool generic, bool callerInfo)
     {
         var node = HandBuiltModel.Node();
         var required = new AttributeData(
@@ -218,11 +219,22 @@ public sealed class LocalLifetimeEmissionTests
             product = new ConstructedType(f.Box, [f.Int32]);
         }
 
+        if(callerInfo)
+        {
+            declaredParameterType = new ClassType("String", "System", new Scope(null), null, null);
+        }
+
         var argument = new Parameter("marker", declaredParameterType) { HasNativeDefault = true };
+        if(callerInfo)
+        {
+            argument.AttributesList.Add(new AttributeData(
+                new ClassType("CallerMemberNameAttribute", "System.Runtime.CompilerServices", new Scope(null), null, null), [], []));
+        }
+
         var constructor = new Constructor("Box", f.Box, [argument], default)
         {
             DeclaringType = f.Box,
-            NativeParameterDefaults = [generic ? null : 90],
+            NativeParameterDefaults = [callerInfo ? "fallback" : generic ? null : 90],
         };
         var name = complete ? "First" : "Second";
         var member = complete ? new PropertyResult(property, product, []) : null;
@@ -240,9 +252,22 @@ public sealed class LocalLifetimeEmissionTests
         if(complete)
         {
             var allocation = emitted.IndexOf("MistInitializerConstructors.", StringComparison.Ordinal);
-            var argumentValue = emitted.IndexOf(generic ? "(int)(default)" : "(int)(90)", StringComparison.Ordinal);
+            var call = emitted.IndexOf("_new();", StringComparison.Ordinal);
             var acquired = emitted.IndexOf("Lease __e", StringComparison.Ordinal);
-            Assert.True(allocation >= 0 && allocation < argumentValue && argumentValue < acquired, emitted);
+            Assert.True(allocation >= 0 && allocation < call && call < acquired, emitted);
+
+            var helpers = new CSharpWriter();
+            InitializerConstructors.Emit(helpers);
+            var declaration = helpers.ToString();
+            if(callerInfo)
+            {
+                Assert.Contains("[System.Runtime.CompilerServices.CallerMemberName]", declaration, StringComparison.Ordinal);
+                Assert.Contains(" marker = \"fallback\"", declaration, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.Contains(generic ? "T marker = default" : "int marker = (int)(90)", declaration, StringComparison.Ordinal);
+            }
         }
         else
         {

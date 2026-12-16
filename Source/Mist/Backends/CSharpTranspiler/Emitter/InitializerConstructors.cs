@@ -5,6 +5,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -63,45 +64,91 @@ internal static class InitializerConstructors
         }
 
         return accessors is { } active
-            ? $"{TypeNames.Of(Helpers)}.{active.Constructor(constructor, owner, product)}"
+            ? $"{TypeNames.Of(Helpers)}.{active.Constructor(constructor, owner, product, preserveNativeDefaults: true)}"
             : null;
     }
 
-    public static void EmitDefaults(Constructor constructor, NewExpression creation, CSharpWriter writer)
+    public static string Parameters(Constructor constructor, DiagnosticBag diagnostics)
     {
-        var parameterTypes = creation.ParameterTypes;
-        for(var index = creation.Arguments.Count; index < constructor.NativeParameterDefaults.Count; index++)
+        return string.Join(", ", constructor.ParametersList.Select((parameter, index) =>
         {
-            var parameter = constructor.ParametersList[index];
-            if(!parameter.HasNativeDefault)
+            var declaration = ParameterEmitter.Emit([parameter], diagnostics, method: constructor);
+            if(!parameter.HasNativeDefault || index >= constructor.NativeParameterDefaults.Count)
             {
-                break;
+                return declaration;
             }
 
-            if(index > 0)
+            // Keep omitted arguments at the call site so C# can apply the constructor's caller-info attributes.
+            var callerInfo = string.Concat(parameter.AttributesList.Select(CallerInfo));
+            var value = constructor.NativeParameterDefaults[index];
+            var optional = $"[{TypeNames.Attribute("System.Runtime.InteropServices.Optional")}] ";
+            return value switch
             {
-                writer.Append(", ");
-            }
-
-            var boundType = parameterTypes is not null && index < parameterTypes.Count ? parameterTypes[index] : parameter.Type;
-            var type = TypeNameEmitter.Closed(boundType);
-            var value = constructor.NativeParameterDefaults[index] switch
-            {
-                null => "default",
-                Missing or DBNull when type.FullyQualifiedName == "System.Object" => $"{TypeNames.Of("System.Type")}.Missing",
-                Missing or DBNull => "default",
-                string text => SymbolDisplay.FormatLiteral(text, quote: true),
-                DateTime date => $"new {TypeNames.Of("System.DateTime")}({date.Ticks}L)",
-                float number when float.IsNaN(number) => "float.NaN",
-                float number when float.IsPositiveInfinity(number) => "float.PositiveInfinity",
-                float number when float.IsNegativeInfinity(number) => "float.NegativeInfinity",
-                double number when double.IsNaN(number) => "double.NaN",
-                double number when double.IsPositiveInfinity(number) => "double.PositiveInfinity",
-                double number when double.IsNegativeInfinity(number) => "double.NegativeInfinity",
-                var literal => BodyEmitter.EmitLiteral(new LiteralExpression(null!, literal, type)),
+                Missing or DBNull => optional + declaration,
+                DateTime date => optional
+                    + $"[{TypeNames.Attribute("System.Runtime.CompilerServices.DateTimeConstant")}({date.Ticks}L)] "
+                    + callerInfo + declaration,
+                not null and not string when TypeNameEmitter.Closed(parameter.Type).FullyQualifiedName == "System.Object" =>
+                    optional + BoxedDefault(parameter, value) + callerInfo + declaration,
+                _ => $"{callerInfo}{declaration} = {DefaultValue(parameter, value)}",
             };
-            writer.Append($"({TypeNameEmitter.Emit(type)})({value})");
+        }));
+    }
+
+    private static string CallerInfo(AttributeData attribute)
+    {
+        const string suffix = "Attribute";
+        var name = attribute.AttributeType.FullyQualifiedName;
+        return name switch
+        {
+            "System.Runtime.CompilerServices.CallerMemberNameAttribute"
+                or "System.Runtime.CompilerServices.CallerFilePathAttribute"
+                or "System.Runtime.CompilerServices.CallerLineNumberAttribute" => $"[{TypeNames.Attribute(name[..^suffix.Length])}] ",
+            "System.Runtime.CompilerServices.CallerArgumentExpressionAttribute"
+                when attribute.PositionalArguments is [string parameter] =>
+                $"[{TypeNames.Attribute(name[..^suffix.Length])}({SymbolDisplay.FormatLiteral(parameter, quote: true)})] ",
+            _ => "",
+        };
+    }
+
+    private static string BoxedDefault(Parameter parameter, object value)
+    {
+        if(value is decimal fraction)
+        {
+            var bits = decimal.GetBits(fraction);
+            var scale = (bits[3] >> 16) & 0xFF;
+            var sign = (bits[3] >>> 31) * 128;
+            return $"[{TypeNames.Attribute("System.Runtime.CompilerServices.DecimalConstant")}({scale}, {sign}, {bits[2]}, {bits[1]}, {bits[0]})] ";
         }
+
+        var literal = NativeLiteral(TypeNameEmitter.Closed(parameter.Type), value);
+        var metadataType = TypeNames.Of(value.GetType().FullName!);
+        return $"[{TypeNames.Attribute("System.Runtime.InteropServices.DefaultParameterValue")}(({metadataType})({literal}))] ";
+    }
+
+    private static string DefaultValue(Parameter parameter, object? value)
+    {
+        var type = TypeNameEmitter.Closed(parameter.Type);
+        return value switch
+        {
+            null => "default",
+            string text => SymbolDisplay.FormatLiteral(text, quote: true),
+            _ => $"({TypeNameEmitter.Emit(type)})({NativeLiteral(type, value)})",
+        };
+    }
+
+    private static string NativeLiteral(IMistType type, object value)
+    {
+        return value switch
+        {
+            float number when float.IsNaN(number) => "float.NaN",
+            float number when float.IsPositiveInfinity(number) => "float.PositiveInfinity",
+            float number when float.IsNegativeInfinity(number) => "float.NegativeInfinity",
+            double number when double.IsNaN(number) => "double.NaN",
+            double number when double.IsPositiveInfinity(number) => "double.PositiveInfinity",
+            double number when double.IsNegativeInfinity(number) => "double.NegativeInfinity",
+            _ => BodyEmitter.EmitLiteral(new LiteralExpression(null!, value, type)),
+        };
     }
 
     public static void Emit(CSharpWriter writer)

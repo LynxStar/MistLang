@@ -93,13 +93,22 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
         });
     }
 
-    public string Constructor(Constructor constructor, ConcreteType declaring, IMistType created)
+    public string Constructor(
+        Constructor constructor, ConcreteType declaring, IMistType created, bool preserveNativeDefaults = false)
     {
         return Declare(constructor, declaring, created, "new", (accessibility, name) =>
-        [
-            $"{Attribute}.Constructor)]",
-            $"{accessibility} static extern {TypeNameEmitter.Emit(Itself(declaring))} {name}({string.Join(", ", new[] { OverloadNames.Marker(constructor) is { } marker ? OverloadNames.MarkerParameter(marker) : "", ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor) }.Where(part => part.Length > 0))});",
-        ]);
+        {
+            var marker = OverloadNames.Marker(constructor) is { } overload ? OverloadNames.MarkerParameter(overload) : "";
+            var parameters = preserveNativeDefaults
+                ? InitializerConstructors.Parameters(constructor, diagnostics)
+                : ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
+            var signature = string.Join(", ", new[] { marker, parameters }.Where(part => part.Length > 0));
+            return
+            [
+                $"{Attribute}.Constructor)]",
+                $"{accessibility} static extern {TypeNameEmitter.Emit(Itself(declaring))} {name}({signature});",
+            ];
+        });
     }
 
     public string Helper(string stem, Func<string, string[]> declaration)

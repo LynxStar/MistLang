@@ -2654,11 +2654,6 @@ internal static partial class BodyEmitter
             newExpression.Arguments, emittedConstructor?.ParametersList, newExpression.ParameterTypes,
             writer, diagnostics, emittedConstructor);
 
-        if(splitConstructor is not null)
-        {
-            InitializerConstructors.EmitDefaults(selected!, newExpression, writer);
-        }
-
         if(tupleFactory)
         {
             writer.Append(")");

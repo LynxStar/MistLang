@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -17,9 +17,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.Dog dog = new global::Snippet.Dog("Rex");
-        global::Snippet.Dog same = dog;
-        global::System.Console.WriteLine(same.Name);
+        Dog dog = new Dog("Rex");
+        Dog same = dog;
+        System.Console.WriteLine(same.Name);
     }
 
     public Program()

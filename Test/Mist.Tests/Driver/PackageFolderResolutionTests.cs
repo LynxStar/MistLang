@@ -168,7 +168,7 @@ public sealed class PackageFolderResolutionTests : IDisposable
                       "project": { "restore": { "packagesPath": {{JsonSerializer.Serialize(packageFolders[0])}} } }
                     }
                     """);
-                return (0, "", "");
+                return new DotnetOutcome(0, "", "", TimedOut: false);
             },
             runtimeIdentifier);
     }

@@ -118,7 +118,7 @@ internal static partial class PostfixBinder
                 node.TypeArgs, name, node, ctx, context);
         }
 
-        var definition = context.Resolver.ResolveGenericDefinition(name, 1 + node.TypeArgs.TypeArguments.Length, ctx.Scope, node);
+        var definition = context.Resolver.ResolveGenericDefinition(name, node.TypeArgs, ctx.Scope, node);
 
         if(definition is ErrorType)
         {
@@ -126,7 +126,7 @@ internal static partial class PostfixBinder
         }
 
         var typeArgs = context.Resolver.BindPack(definition, context.Resolver.ResolveTypeArguments(node.TypeArgs, ctx.Scope, definition), node);
-        var enclosing = context.Resolver.InheritedEnclosing(definition, ctx.Scope);
+        var enclosing = context.Resolver.EnclosingConstruction(definition, ctx.Scope);
         if(definition is not TypeAlias)
         {
             context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, typeArgs, node, enclosing, ctx.Scope);
@@ -464,7 +464,7 @@ internal static partial class PostfixBinder
             resolved, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
 
         return new MemberAccessExpression(
-            node, receiver, memberName, lifted, isConditional: true, member: found, isFailed: reported)
+            node, receiver, MemberResolution.StorageName(found, memberName), lifted, isConditional: true, member: found, isFailed: reported)
         { BoundReceiverType = projected };
     }
 
@@ -573,7 +573,7 @@ internal static partial class PostfixBinder
             context.Resolver.LookupWellKnown(WellKnownTypes.Void),
             context.ProgramModel.TypeInterner);
 
-        return new MemberAccessExpression(node, receiver, memberName, resolved, member: found, isFailed: reported)
+        return new MemberAccessExpression(node, receiver, MemberResolution.StorageName(found, memberName), resolved, member: found, isFailed: reported)
         {
             Captures = ReceiverSlots.Used([.. captures, .. reached], [resolved]),
         };

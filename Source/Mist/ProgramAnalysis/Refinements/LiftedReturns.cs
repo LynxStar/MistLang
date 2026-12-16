@@ -26,6 +26,7 @@ internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null)
             InvocationExpression { Method: { Modifiers.IsAsync: false } method } => Lift(method, method.Body, method.ReturnType),
             MemberAccessExpression { Member: PropertyResult { Property: var property } } => Of(property),
             PropertyReferenceExpression { Property: var property } => Of(property),
+            ExtensionPropertyAccessExpression { Property: var property } => Of(property),
             IndexExpression { Indexer: { } indexer } => Lift(indexer, Root(indexer.Getter), indexer.Type),
             _ => null,
         };
@@ -99,7 +100,7 @@ internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null)
         }
 
         lifted = lifted.And(Requirement.OfType(declared)?.Values ?? Admitted.Everything);
-        return lifted.IsEverything ? null : lifted;
+        return lifted.Intervals.IsEmpty || lifted.IsEverything ? null : lifted;
     }
 
     public Admitted? Produced(Expression value)

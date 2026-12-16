@@ -16,7 +16,7 @@ public static class CliArgumentParser
     public static CliParseResult Parse(string[] args)
     {
         var controls = DiagnosticControlParser.Parse(args);
-        var result = ParseCore([.. controls.Remaining]);
+        var result = ParseCore([.. controls.Remaining], isBareInvocation: args.Length == 0);
         var command = result.Arguments?.Command ?? CliCommand.Build;
         var mode = result.Arguments?.Mode ?? CompilerMode.Compile;
         var error = DiagnosticControlParser.ValidateCommand(controls, command, mode);
@@ -28,7 +28,7 @@ public static class CliArgumentParser
         };
     }
 
-    private static CliParseResult ParseCore(string[] args)
+    private static CliParseResult ParseCore(string[] args, bool isBareInvocation)
     {
         var positionalArgs = new List<string>();
         var errors = new List<CliParseError>();
@@ -220,6 +220,11 @@ public static class CliArgumentParser
 
         if(command == CliCommand.None)
         {
+            if(errors.Count == 0 && !isBareInvocation)
+            {
+                errors.Add(new CliParseError(CommandDiagnostics.CommandOrProjectRequired, []));
+            }
+
             if(errors.Count > 0)
             {
                 return new CliParseResult(null, errors);

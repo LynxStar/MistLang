@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -17,10 +17,10 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        global::Snippet.Circle bigCircle = new global::Snippet.Circle(10);
+        Circle bigCircle = new Circle(10);
         if (bigCircle is { Radius: > 5 })
         {
-            global::System.Console.WriteLine("Found a circle with radius > 5");
+            System.Console.WriteLine("Found a circle with radius > 5");
         }
     }
 

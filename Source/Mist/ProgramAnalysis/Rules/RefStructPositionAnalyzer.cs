@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -57,8 +58,19 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
                     Report(context, CompositeKind.Tuple, held.Type, tuple.Node, [tuple]);
                     break;
 
+                case TupleDeconstructionStatement { HasExplicitTypes: true, Initializer: { Type: ITupleType sourceTuple } initializer }
+                    when sourceTuple.ElementTypes.FirstOrDefault(RefStructs.Is) is { } elementType
+                        && FormsTargetTypedTuple(initializer):
+                    Report(context, CompositeKind.Tuple, elementType, initializer.Node, [initializer]);
+                    break;
+
                 case ArrayLiteralExpression { IsTargetTyped: false } array when RefStructs.Is(array.ElementType):
                     Report(context, CompositeKind.Array, array.ElementType, array.Node, [array]);
+                    break;
+
+                case WithBlockStatement scope when RefStructs.Is(scope.KeyType):
+                    context.Report(ProgramAnalysisDiagnostics.RefStructContext, scope.DeclarationNode ?? scope.Value.Node, [scope.Value],
+                        DiagnosticSnapshot.Type(scope.KeyType));
                     break;
 
                 case IsPatternExpression test when RefStructs.Is(test.Scrutinee.Type):
@@ -74,6 +86,17 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
                     break;
             }
         }
+    }
+
+    private static bool FormsTargetTypedTuple(Expression expression)
+    {
+        return expression switch
+        {
+            TupleLiteralExpression { IsTargetTyped: true } or DefaultExpression { IsTargetTyped: true } => true,
+            SwitchExpression switched => switched.Arms.Any(arm => FormsTargetTypedTuple(arm.Result)),
+            CoalesceExpression coalesce => FormsTargetTypedTuple(coalesce.Left) || FormsTargetTypedTuple(coalesce.Right),
+            _ => false,
+        };
     }
 
     private static void JudgeTypeTests(AnalysisContext context, Expression scrutinee, Pattern pattern)

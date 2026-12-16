@@ -1,8 +1,8 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
-public class Animal : global::Standard.IClonable<global::Snippet.Animal>
+public class Animal : IClonable<Animal>
 {
     public int Legs;
 
@@ -12,14 +12,14 @@ public class Animal : global::Standard.IClonable<global::Snippet.Animal>
         this.Legs = legs;
     }
 
-    public virtual global::Snippet.Animal Clone()
+    public virtual Animal Clone()
     {
-        var copy = (global::Snippet.Animal)MemberwiseClone();
+        var copy = (Animal)MemberwiseClone();
         return copy;
     }
 }
 
-public class Dog : global::Snippet.Animal, global::Standard.IClonable<global::Snippet.Dog>
+public class Dog : Animal, IClonable<Dog>
 {
     public string Name;
 
@@ -29,9 +29,9 @@ public class Dog : global::Snippet.Animal, global::Standard.IClonable<global::Sn
         this.Name = name;
     }
 
-    public override global::Snippet.Dog Clone()
+    public override Dog Clone()
     {
-        var copy = (global::Snippet.Dog)base.Clone();
+        var copy = (Dog)base.Clone();
         return copy;
     }
 }
@@ -40,12 +40,12 @@ public class SubclassCloneDemo
 {
     public static void Main()
     {
-        global::Snippet.Animal pet = new global::Snippet.Dog(4, "Rex");
-        global::Snippet.Animal kept = pet.Clone();
+        Animal pet = new Dog(4, "Rex");
+        Animal kept = pet.Clone();
         {
-            if (kept is global::Snippet.Dog dog)
+            if (kept is Dog dog)
             {
-                global::System.Console.WriteLine($"kept a Dog named {dog.Name}");
+                System.Console.WriteLine($"kept a Dog named {dog.Name}");
             }
         }
     }

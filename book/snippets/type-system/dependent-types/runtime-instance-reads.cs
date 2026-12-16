@@ -39,15 +39,15 @@ public class Program
         System.Console.WriteLine(System.FormattableString.Invariant($"its slots: {((Snippet.Ringǀ1ǀAny)(object)ring).ǀField_Slots.Length}"));
         if (((Snippet.Ringǀ1ǀAny)ring).ǀCapacity == 4)
         {
-            Snippet.Ring<Const_4> same = ((Snippet.Ring<Const_4>)(object)ring);
+            Ring<Const_4> same = ((Ring<Const_4>)(object)ring);
             System.Console.WriteLine(System.FormattableString.Invariant($"a Ring<4>: {same.Size()}"));
         }
     }
 
     public static void Main()
     {
-        Reads(new Snippet.Ring<Const_4>());
-        Reads(new Snippet.Ring<Const_9>());
+        Reads(new Ring<Const_4>());
+        Reads(new Ring<Const_9>());
     }
 
     public Program()

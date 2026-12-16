@@ -196,8 +196,11 @@ public sealed class ReadonlyExchangeWriteRefusalTests
     [Theory]
     [InlineData("parameter", "mutating", true)]
     [InlineData("parameter", "local", true)]
+    [InlineData("parameter", "readonly", true)]
     [InlineData("fresh-local", "mutating", true)]
     [InlineData("fresh-local", "local", false)]
+    [InlineData("owned-field-of-a-fresh-local", "mutating", true)]
+    [InlineData("owned-field-of-a-fresh-local", "local", false)]
     public void AnIndexerSetInAReadonlyMethodIsRefused_UnlessItIsALocalSetterOnWhatTheMethodOwns(string receiver, string setter, bool refused)
     {
         var grid = HandBuiltModel.Class("Grid");
@@ -212,6 +215,13 @@ public sealed class ReadonlyExchangeWriteRefusalTests
         {
             statements.Add(new LocalDeclarationStatement(fresh, new NewExpression(HandBuiltModel.Node(), grid, [], make, [], [])));
             holder = Ref(fresh);
+        }
+        else if(receiver == "owned-field-of-a-fresh-local")
+        {
+            var field = Field(counter, "grid", grid, OwnershipKind.Owned);
+            var container = new LocalVariable("h", counter);
+            statements.Add(new LocalDeclarationStatement(container, new NewExpression(HandBuiltModel.Node(), counter, [], counter.ConstructorsList[0], [], [])));
+            holder = FieldOf(Ref(container), field);
         }
         else
         {
@@ -252,7 +262,9 @@ public sealed class ReadonlyExchangeWriteRefusalTests
         var written = setter == "mutating"
             ? new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), globals), noise.Name, integer, member: new FieldResult(noise, globals, []))
             : (Expression)new FieldReferenceExpression(HandBuiltModel.Node(), stored ?? count);
-        var body = HandBuiltModel.Block(new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), written, HandBuiltModel.Literal(integer, 1L), integer)));
+        var body = setter == "readonly"
+            ? HandBuiltModel.Block()
+            : HandBuiltModel.Block(new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), written, HandBuiltModel.Literal(integer, 1L), integer)));
 
         return new Indexer(integer, [new Parameter("index", integer)], default)
         {

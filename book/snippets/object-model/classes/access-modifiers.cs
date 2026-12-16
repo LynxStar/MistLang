@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -24,14 +24,14 @@ public class Counter
 
     public string Describe()
     {
-        return global::System.FormattableString.Invariant($"Counter '{this.name}' = {this.value}");
+        return System.FormattableString.Invariant($"Counter '{this.name}' = {this.value}");
     }
 
     public static void Main(string[] args)
     {
-        global::Snippet.Counter c = new global::Snippet.Counter("Alpha");
+        Counter c = new Counter("Alpha");
         c.Increment();
         c.Increment();
-        global::System.Console.WriteLine(c.Describe());
+        System.Console.WriteLine(c.Describe());
     }
 }

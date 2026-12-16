@@ -1,5 +1,5 @@
-using global::Standard;
+using Standard;
 
-global::System.Console.WriteLine("Hello from top-level statements!");
+System.Console.WriteLine("Hello from top-level statements!");
 string name = "Mist";
-global::System.Console.WriteLine($"Welcome to {name}.");
+System.Console.WriteLine($"Welcome to {name}.");

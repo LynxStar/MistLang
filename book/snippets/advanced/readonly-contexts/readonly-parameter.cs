@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -25,7 +25,7 @@ public class Gauge
 
 public class Panel
 {
-    public global::Snippet.Gauge Main = new global::Snippet.Gauge(3);
+    public Gauge Main = new Gauge(3);
 
     public Panel()
     {
@@ -39,16 +39,16 @@ public class Panel
 
 public class Program
 {
-    public static int Report(global::Snippet.Panel panel)
+    public static int Report(Panel panel)
     {
         return panel.Main.Level + panel.Main.Doubled();
     }
 
     public static void Main(string[] args)
     {
-        global::Snippet.Panel panel = new global::Snippet.Panel();
+        Panel panel = new Panel();
         panel.Main.Raise();
-        global::System.Console.WriteLine(global::System.FormattableString.Invariant($"report={Report(panel)}"));
+        System.Console.WriteLine(System.FormattableString.Invariant($"report={Report(panel)}"));
     }
 
     public Program()

@@ -2,9 +2,9 @@
 
 ## Introduction
 
-The Mist CLI currently accepts a flat argument list with no explicit command verb. This feature introduces two top-level commands — `build` and `run` — to the CLI. The `build` command compiles a Mist project (matching the current default behavior). The `run` command compiles the project and, on success, executes the resulting DLL artifact via `dotnet <artifact-path>`. When no command verb is provided, the CLI defaults to `build` to preserve backward compatibility.
+The Mist CLI provides `build` to compile a Mist project and `run` to compile and execute the resulting DLL via `dotnet <artifact-path>`. A project folder supplied without a command implies `build`. A bare invocation displays usage help.
 
-Syntax: `mist <build|run> [project-folder] [--backend <id>] [--output <dir>] [--bin <dir>] [--mode <compile|lex>]`
+Use `mist <build|run> [project-folder] [options]` or `mist <project-folder> [options]`.
 
 ## Glossary
 
@@ -29,17 +29,18 @@ Syntax: `mist <build|run> [project-folder] [--backend <id>] [--output <dir>] [--
 
 1. WHEN the first positional argument is `build`, THE Argument_Parser SHALL parse the remaining arguments and set the Command to Build_Command.
 2. WHEN the first positional argument is `run`, THE Argument_Parser SHALL parse the remaining arguments and set the Command to Run_Command.
-3. WHEN no positional argument matches a known command verb, THE Argument_Parser SHALL default the Command to Build_Command and treat all positional arguments as the project folder.
+3. WHEN a positional project folder is supplied without a known command verb, THE Argument_Parser SHALL default the Command to Build_Command.
 
-### Requirement 2: Backward-Compatible Default Command
+### Requirement 2: Commandless Invocations and Build Defaults
 
-**User Story:** As a developer, I want the CLI to behave as `build` when I omit the command verb, so that existing scripts and workflows continue to work without modification.
+**User Story:** As a developer, I want to discover usage with bare `mist` and build a project by supplying its folder or the explicit `build` verb.
 
 #### Acceptance Criteria
 
-1. WHEN the CLI is invoked with no arguments, THE Argument_Parser SHALL set the Command to Build_Command and set the project folder to the current working directory.
+1. WHEN the CLI is invoked with no arguments, THE CLI SHALL print usage help to stdout and return exit code 0.
 2. WHEN the CLI is invoked with only a project folder path and optional flags, THE Argument_Parser SHALL set the Command to Build_Command and parse the project folder and flags as before.
-3. WHEN the CLI is invoked with only flags and no command verb or project folder, THE Argument_Parser SHALL set the Command to Build_Command and set the project folder to the current working directory.
+3. WHEN the CLI is invoked with build options and no command verb or project folder, THE CLI SHALL report a usage error, return a nonzero exit code, and start no build.
+4. WHEN the CLI is invoked with an explicit `build` command and no project folder, THE Argument_Parser SHALL set the project folder to the current working directory.
 
 ### Requirement 3: Build Command Execution
 
@@ -96,7 +97,7 @@ Syntax: `mist <build|run> [project-folder] [--backend <id>] [--output <dir>] [--
 
 #### Acceptance Criteria
 
-1. WHEN the Argument_Parser produces parse errors, THE CLI SHALL print a usage message showing the syntax `mist <build|run> [project-folder] [--backend <id>] [--output <dir>] [--bin <dir>] [--mode <compile|lex>]`.
+1. WHEN the Argument_Parser produces parse errors in text diagnostic mode, THE CLI SHALL print usage showing both `mist <command> [project-folder] [options]` and `mist <project-folder> [options]`.
 
 ### Requirement 9: CLI_Arguments Record Extension
 

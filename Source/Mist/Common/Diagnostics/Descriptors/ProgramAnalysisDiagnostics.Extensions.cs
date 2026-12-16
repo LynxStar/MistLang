@@ -23,4 +23,24 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("receiver", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic ReadonlyExtensionProperty = new(
+        DiagnosticNumber.Mint("MIST0644"),
+        Title: "Read-only extension property",
+        Template: "Extension property '{member}' is read-only.",
+        Description: "Extension properties expose only a getter. Remove the setter, init accessor, or assignment. Use an extension method for operations that change the receiver.",
+        Category: DiagnosticCategory.Dec,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic ExtensionReceiverShadowed = new(
+        DiagnosticNumber.Mint("MIST0647"),
+        Title: "Extension receiver name shadowed",
+        Template: "Extension member '{name}' shadows the receiver parameter of the same name.",
+        Description: "An extension member and its receiver parameter share a name. Rename either declaration so the member and receiver have distinct names.",
+        Category: DiagnosticCategory.Dec,
+        Policy: PolicyClass.Promotable,
+        DefaultSeverity: DiagnosticSeverity.Warning,
+        Slots: [new Slot("name", SlotKind.Name)]);
 }

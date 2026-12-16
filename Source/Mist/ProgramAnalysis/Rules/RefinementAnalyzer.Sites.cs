@@ -21,6 +21,8 @@ internal sealed partial class RefinementAnalyzer
         {
             return graph.Blocks.SelectMany(block => block.Steps).Any(step => sites.OwesProof(step.Node) || step switch
             {
+                { Kind: FlowStepKind.Evaluate, Node: Expression getter }
+                    when sites.TargetOf(getter) is { IsPropertyGetter: true } returned && Refined(returned.Type) => true,
                 { Kind: FlowStepKind.Evaluate, Node: Expression element } when tupleSites.Contains(element) => true,
                 { Node: ForEachStatement loop } => loop.ElementConversion is null && SlotIdentity.Owes(EnumerableElement.Of(loop.Collection.Type), loop.Variable.Type),
                 { Node: TupleDeconstructionStatement deconstruction } => Deconstructed(deconstruction).Any(pair => SlotIdentity.Owes(pair.Element, pair.Target.Type)),
@@ -82,7 +84,7 @@ internal sealed partial class RefinementAnalyzer
                 return;
             }
 
-            var receiverType = index.Receiver.Type is TypeAlias { AliasedType: { } aliased } ? aliased : index.Receiver.Type;
+            var receiverType = Requirement.Unrefined(index.Receiver.Type);
 
             if(Lengths.IsRangeSlice(index))
             {

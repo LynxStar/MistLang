@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Updates;
 
@@ -8,7 +8,7 @@ public class Program
     {
         Union_Int32_String[] values = new Union_Int32_String[] { 42, "hello" };
         Union_Int32_String[]? maybeValues = values;
-        global::System.Console.WriteLine(values.Length.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+        System.Console.WriteLine(values.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public Program()

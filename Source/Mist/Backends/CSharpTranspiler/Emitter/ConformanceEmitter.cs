@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
@@ -72,12 +73,12 @@ internal static class ConformanceEmitter
 
         if(slot.Getter is not null)
         {
-            accessors.Add($"get => this.{IdentifierSpelling.Of(mapping.Source.Name)};");
+            accessors.Add(ConstructionLowering.ForwardGetter(slot, mapping.Source, $"this.{IdentifierSpelling.Of(mapping.Source.Name)}"));
         }
 
         if(slot.Setter is not null)
         {
-            accessors.Add($"set => this.{IdentifierSpelling.Of(mapping.Source.Name)} = value;");
+            accessors.Add(ConstructionLowering.ForwardSetter(slot, mapping.Source, $"this.{IdentifierSpelling.Of(mapping.Source.Name)}"));
         }
 
         writer.WriteLine(

@@ -280,6 +280,21 @@ internal static partial class BodyEmitter
         return pattern is ConjunctionPattern conjunction ? conjunction.Operands.SelectMany(Conjuncts) : [pattern];
     }
 
+    private static void EmitBoxedPatternState(LocalVariable? binding, List<HoistedTest>? hoisted, CSharpWriter writer)
+    {
+        if(hoisted is null || binding is not { IsRef: false } || LocalNames.Designation(binding) == "_"
+            || matchedSubject is null || !TypeNameEmitter.IsReferenceKind(OptionalPatternSubject(matchedSubject) ?? matchedSubject)
+            || !ConstructionLowering.TracksStructFields(TypeNameEmitter.Closed(binding.Type)))
+        {
+            return;
+        }
+
+        var box = TemporaryName();
+        var state = ConstructionLowering.BindLocalState(binding);
+        writer.Append($"var {box} and ");
+        hoisted.Add(new HoistedTest($"{BoxedReceiverState(box)}.Copy() is var {state}"));
+    }
+
     private static bool EmitBoxedMemberPattern(Pattern pattern, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(BoxedMemberTest(pattern, matchedSubject) is not { } test)

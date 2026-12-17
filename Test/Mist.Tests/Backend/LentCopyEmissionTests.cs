@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -23,12 +24,13 @@ public sealed class LentCopyEmissionTests
     [Theory]
     [InlineData(false, "__Operator_0")]
     [InlineData(true, "__Convert_0")]
-    public void AnAsyncOperationTakesAPrivateCopyIncludingOwnedFields(bool conversion, string name)
+    public void AnAsyncOperationUsesTheOwnersCell(bool conversion, string name)
     {
         var model = new HandBuiltModel();
         var type = MixedStruct(model);
         var target = model.Type("Int32");
-        var source = CloneFragments.Ref(new LocalVariable("item", type));
+        var item = new LocalVariable("item", type) { Ownership = OwnershipKind.Owned };
+        var source = CloneFragments.Ref(item);
         var parameter = LendingConventionTests.Declared(type, "borrowed");
         var modifiers = new MemberModifiers { IsAsync = true, IsStatic = true };
         var cast = new CastOperator(target, parameter, false, modifiers) { DeclaringType = type, Body = HandBuiltModel.Block() };
@@ -40,23 +42,32 @@ public sealed class LentCopyEmissionTests
         using var demand = CloneDemand.Enter(model.Model);
         var diagnostics = new DiagnosticBag();
         var writer = new CSharpWriter();
+        var fresh = new NewExpression(source.Node, type, [], null, [], []);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(item, fresh), CloneFragments.Return(use));
 
         Assert.True(AsyncOperatorEmitter.Emit(conversion ? cast : op, writer, diagnostics));
-        Assert.Contains($"{name}(Mixed p)", writer.ToString());
-        Assert.Contains($"{name}(item.Clone())", BodyEmitter.Render(use, diagnostics));
-        Assert.True(CloneDemand.Emits(type));
+        BodyEmitter.EmitBlock(body, writer, diagnostics);
+
         Assert.Empty(diagnostics.ToImmutableArray());
+        var emitted = writer.ToString();
+        Assert.Contains($"{name}(MistAsyncLoan<Mixed> p)", emitted);
+        Assert.Contains("item.Value = new Mixed();", emitted);
+        Assert.Contains($"{name}(new MistAsyncLoan<Mixed>((() => ref item.Value)))", emitted);
+        Assert.DoesNotContain("item.Clone()", emitted);
     }
 
-    [Fact]
-    public void ABorrowedOwnedStructIndexIsDeclaredAndPassedByValue()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACopyableOwnedIndexerParameterRequiresLocationOnlyForAStruct(bool structure)
     {
         var reader = HandBuiltModel.Class("Reader");
-        var type = HandBuiltModel.OwnedStruct("Gauge");
+        var type = structure ? (IMistType)HandBuiltModel.OwnedStruct("Gauge") : HandBuiltModel.Class("Gauge");
         var parameter = LendingConventionTests.Declared(type, "borrowed");
         var indexer = new Indexer(new HandBuiltModel().Type("Int32"), [parameter], CloneFragments.Public)
         {
             DeclaringType = reader,
+            DeclarationNode = HandBuiltModel.Node(),
             Getter = new PropertyAccessor(),
         };
         reader.IndexersList.Add(indexer);
@@ -68,9 +79,19 @@ public sealed class LentCopyEmissionTests
 
         IndexerEmitter.Emit(indexer, false, false, writer, diagnostics);
 
-        Assert.Contains("this[Gauge p]", writer.ToString());
-        Assert.Equal("reader[value]", BodyEmitter.Render(access, diagnostics));
-        Assert.Empty(diagnostics.ToImmutableArray());
+        if(structure)
+        {
+            var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+            Assert.Equal(BackendDiagnostics.AsyncLenderUnavailable.Number, diagnostic.Number);
+            Assert.Equal(new EnumValue("the indexer cannot take a borrowed struct by location. Use a named method with a borrowed parameter"), diagnostic.Arguments[1]);
+            Assert.DoesNotContain("this[Gauge p]", writer.ToString());
+        }
+        else
+        {
+            Assert.Contains("this[Gauge p]", writer.ToString());
+            Assert.Equal("reader[value]", BodyEmitter.Render(access, diagnostics));
+            Assert.Empty(diagnostics.ToImmutableArray());
+        }
     }
 
     [Theory]
@@ -253,7 +274,7 @@ public sealed class LentCopyEmissionTests
     }
 
     [Fact]
-    public void APrivateSelectionBeforeAwaitClonesItsOwnedFields()
+    public void ACoalescedArgumentAfterAwaitBorrowsTheSelectedLocation()
     {
         var f = new LifetimeFragments();
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
@@ -268,11 +289,12 @@ public sealed class LentCopyEmissionTests
         using var demand = CloneDemand.Enter(f.Model.Model);
         BodyEmitter.ResetTemporaries();
         var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
 
-        BodyEmitter.EmitSequenced(call, null, writer, new DiagnosticBag());
+        BodyEmitter.EmitSequenced(call, null, writer, diagnostics);
 
-        Assert.True(CloneDemand.Emits(structure));
-        Assert.Contains("Mixed __e1 = (maybe ?? fallback).Clone();\nint __e2 = await pending;\nChange(ref __e1, __e2);", writer.ToString().ReplaceLineEndings("\n"));
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("bool __e1 = maybe.HasValue;\nint __e2 = await pending;\nChange(ref (__e1 ? ref MistOwnership.PresentPayload(ref maybe)[0] : ref fallback), __e2);", writer.ToString().ReplaceLineEndings("\n"));
     }
 
     [Fact]
@@ -458,8 +480,33 @@ public sealed class LentCopyEmissionTests
         Assert.False(CloneDemand.Constructs((StructType)type));
     }
 
+    [Theory]
+    [InlineData(true, "MistOptionalLoan<Gauge>")]
+    [InlineData(false, "Union_Gauge_Other.Borrow")]
+    public void AGenericBorrowLendsTheMemberOfItsClosedCarrier(bool optional, string carrier)
+    {
+        var model = new HandBuiltModel();
+        var open = LendingConventionTests.Type("owned type parameter");
+        var structure = HandBuiltModel.OwnedStruct("Gauge");
+        var composite = new UnionType([open, optional ? model.Type("Void") : HandBuiltModel.Class("Other")]);
+        var parameter = LendingConventionTests.Declared(composite, "borrowed");
+        var callee = new Method("Use", model.Type("Void"), [parameter], default);
+        var lender = LendingConventionTests.Declared(open, "borrowed");
+        var call = CloneFragments.Call(callee, null, 0, LifetimeFragments.Ref(lender));
+        using var closing = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([(TypeParameter)open], [structure]));
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitBlock(HandBuiltModel.Block(new ExpressionStatement(call)), writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal($"scoped {carrier} p", ParameterEmitter.Emit([parameter], diagnostics, method: callee));
+        Assert.Equal($"Use(new {carrier}(ref p));\n", writer.ToString());
+    }
+
     [Fact]
-    public void TheRuntimeLendsAndReturnsTheSameSlotAndFindsTheOwnedCopyMethod()
+    public void TheRuntimeLendsAndReturnsTheSameSlot()
     {
         var writer = new CSharpWriter();
         LifetimeLowering.Emit(writer);
@@ -467,7 +514,7 @@ public sealed class LentCopyEmissionTests
 
         Assert.Contains("ref T Lent<T>(ref T slot, T value, scoped ref bool owned) where T : allows ref struct\n    {\n        slot = value;\n        owned = true;\n        return ref slot;", emitted, StringComparison.Ordinal);
         Assert.Contains("ref T Lent<T>(ref T slot, T value) where T : allows ref struct\n    {\n        slot = value;\n        return ref slot;", emitted, StringComparison.Ordinal);
-        Assert.Contains($"typeof(T).GetMethod(\"{StructCopyEmitter.MethodName}\"", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("LendCopy", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

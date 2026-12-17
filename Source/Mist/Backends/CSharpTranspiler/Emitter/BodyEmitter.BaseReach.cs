@@ -146,7 +146,7 @@ internal static partial class BodyEmitter
 
     internal static string LocalRead(LocalReferenceExpression reference)
     {
-        if(BorrowedCarrierRead(reference) is { } borrowed)
+        if((AsyncOptionalLoanRead(reference) ?? BorrowedCarrierRead(reference)) is { } borrowed)
         {
             return borrowed;
         }
@@ -168,7 +168,7 @@ internal static partial class BodyEmitter
     /// </summary>
     internal static string LocalPlace(LocalReferenceExpression reference)
     {
-        if(BorrowedCarrierRead(reference) is { } borrowed)
+        if((AsyncOptionalLoanRead(reference) ?? BorrowedCarrierRead(reference)) is { } borrowed)
         {
             return borrowed;
         }

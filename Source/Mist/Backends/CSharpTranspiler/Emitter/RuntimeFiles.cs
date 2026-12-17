@@ -21,12 +21,14 @@ internal static class RuntimeFiles
         Write(NullableLocations.StorageUsed, "__NullableStorage.g.cs", NullableLocations.EmitStorage, outputDir, files);
         Write(NullableLocations.SharedStorageUsed, "__SharedNullableStorage.g.cs", SharedNullableStorage.Emit, outputDir, files);
         Write(LifetimeLowering.Used(), "__Ownership.g.cs", LifetimeLowering.Emit, outputDir, files);
+        Write(AsyncLoanRuntime.Used, "__AsyncLoan.g.cs", AsyncLoanRuntime.Emit, outputDir, files);
         Write(ArrayLowering.Used() || ArrayEnumeration.Used(), "__Array.g.cs", EmitArrays, outputDir, files);
         Write(SlotAnchors.Used, "__SlotAnchors.g.cs", SlotAnchors.Emit, outputDir, files);
         Write(StaticHolders.Used(), "__Statics.g.cs", StaticHolders.Emit, outputDir, files);
         Write(ClosingWitnesses.Used(), "__Closings.g.cs", ClosingWitnesses.Emit, outputDir, files);
         Write(TaskCombinators.Used(), "__Tasks.g.cs", TaskCombinators.Emit, outputDir, files);
         Write(InvariantCulture.Used(), "__Invariant.g.cs", InvariantCulture.Emit, outputDir, files);
+        Write(ConstructionLowering.Used, "__Construction.g.cs", ConstructionLowering.Emit, outputDir, files);
         Write(ExchangeLowering.Used(), "__Exchange.g.cs", ExchangeLowering.Emit, outputDir, files);
         Write(CapturedReceivers.Used, "__Receivers.g.cs", CapturedReceivers.EmitRuntime, outputDir, files);
 

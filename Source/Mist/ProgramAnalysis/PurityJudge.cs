@@ -82,14 +82,17 @@ internal readonly record struct ScopeDescription(string Text)
 internal static partial class PurityJudge
 {
     public static IEnumerable<Finding> Judge(
-        object root, ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf)
+        object root, ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf,
+        Func<Method, ScopeKind, Origin, CloneImplementationRefusal?>? refusingImplementation = null)
     {
-        var walk = new Walk(kind, scope, origins, promiseOf);
+        var walk = new Walk(kind, scope, origins, promiseOf, refusingImplementation);
         walk.Run(root);
         return walk.Findings;
     }
 
-    private sealed partial class Walk(ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf)
+    private sealed partial class Walk(
+        ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf,
+        Func<Method, ScopeKind, Origin, CloneImplementationRefusal?>? refusingImplementation)
     {
         private readonly HashSet<object> written = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<object> readBack = new(ReferenceEqualityComparer.Instance);

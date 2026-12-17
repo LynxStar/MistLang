@@ -104,6 +104,15 @@ internal static class UnionCarrierEmitter
             var cases = string.Join(", ", slots.Select(slot => $"{slot.Tag} => _slot{slot.Tag}"));
             writer.WriteLine($"private object _value => _tag switch {{ {cases}, _ => _other }};");
         }
+        else if(union.Constituents.Any(StoredLocations.InCarrier))
+        {
+            LifetimeLowering.RequireRuntime();
+            writer.WriteLine("private readonly object storage;");
+            var ownership = TypeNames.Of("MistOwnership");
+            var lenders = UnionStorage.Members(union).Where(entry => StoredLocations.InCarrier(entry.Member))
+                .Select(entry => $"{entry.Tag} when storage is {ownership}.LoanLocation<{TypeNameEmitter.EmitErased(entry.Member)}> location{entry.Tag} => location{entry.Tag}()");
+            writer.WriteLine($"private object _value => _tag switch {{ {string.Join(", ", lenders)}, _ => storage }};");
+        }
         else
         {
             writer.WriteLine("private readonly object _value;");
@@ -111,6 +120,11 @@ internal static class UnionCarrierEmitter
 
         writer.WriteBlankLine();
         writer.WriteLine("public object Payload => _value;");
+        if(union.Constituents.Any(StoredLocations.InCarrier))
+        {
+            writer.WriteLine($"internal object SharedPayload => {(inline ? "_value" : "storage")};");
+        }
+
         writer.WriteBlankLine();
         writer.WriteLine($"private {name}(byte tag, object value)");
 
@@ -128,7 +142,7 @@ internal static class UnionCarrierEmitter
             }
             else
             {
-                writer.WriteLine("_value = value;");
+                writer.WriteLine(union.Constituents.Any(StoredLocations.InCarrier) ? "storage = value;" : "_value = value;");
             }
         }
     }
@@ -155,7 +169,7 @@ internal static class UnionCarrierEmitter
                 var key = UnionTypeKey.Of(part);
                 var source = wideEntries.First(entry => UnionTypeKey.Of(entry.Member) == key);
                 var held = $"As{UnionCarrierNames.ConstituentName(source.Member, wide)}";
-                var entry = StoredLocations.InCarrier(part) ? $"{name}.{UnionCarrierNames.SharedEntry}({destination.Tag}, _value)"
+                var entry = StoredLocations.InCarrier(part) ? $"{name}.{UnionCarrierNames.SharedEntry}({destination.Tag}, SharedPayload)"
                     : UnionEntry.NeedsFactory(narrow, part) ? $"{name}.{UnionCarrierNames.EntryFactory(part, narrow)}({held})"
                     : $"({name}){held}";
                 writer.WriteLine($"case {source.Tag}: return {entry};");
@@ -220,7 +234,15 @@ internal static class UnionCarrierEmitter
                         writer.WriteLine($"throw new {TypeNames.Of("System.InvalidOperationException")}(\"Union does not hold {constituentName}\");");
                     }
 
-                    writer.WriteLine(inline ? $"return ref _slot{tag};" : $"return ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.Unbox<{typeName}>(_value);");
+                    if(inline)
+                    {
+                        writer.WriteLine($"return ref _slot{tag};");
+                    }
+                    else
+                    {
+                        writer.WriteLine($"if (storage is {TypeNames.Of("MistOwnership")}.LoanLocation<{typeName}> lender) return ref lender();");
+                        writer.WriteLine($"return ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.Unbox<{typeName}>(storage);");
+                    }
                 }
             }
         }
@@ -302,7 +324,7 @@ internal static class UnionCarrierEmitter
         {
             var constituentName = UnionCarrierNames.ConstituentName(entry.Member, narrow);
             var payload = $"value.As{constituentName}";
-            if(WidenEntry(name, entry, destination, sharesEntry, grows, payload) is not { } rewrapped)
+            if(WidenEntry(name, entry, destination, sharesEntry, grows, StoredLocations.StoresInline(wide), payload) is not { } rewrapped)
             {
                 return null;
             }
@@ -314,7 +336,7 @@ internal static class UnionCarrierEmitter
     }
 
     private static string? WidenEntry(
-        string name, UnionStorage.Entry source, IReadOnlyList<UnionStorage.Entry> destination, bool sharesEntry, bool grows, string value)
+        string name, UnionStorage.Entry source, IReadOnlyList<UnionStorage.Entry> destination, bool sharesEntry, bool grows, bool inline, string value)
     {
         var destinations = source.Constituents.Select(member => (Member: member, Destination: Destination(member, destination, sharesEntry, grows))).ToList();
         if(destinations.Any(choice => choice.Destination.Entry is null))
@@ -327,7 +349,7 @@ internal static class UnionCarrierEmitter
         foreach(var group in groups)
         {
             var payload = StoredLocations.InCarrier(source.Member) && BodyEmitter.SameLocationType(source.Member, group.Key.Member)
-                ? "value.Payload" : WidenPayload(value, group.First().Member, group.Key.Member);
+                ? (inline ? "value.Payload" : "value.SharedPayload") : WidenPayload(value, group.First().Member, group.Key.Member);
             var rewrapped = $"new {name}({group.Key.Tag}, {payload})";
             if(ReferenceEquals(group, groups[^1]))
             {

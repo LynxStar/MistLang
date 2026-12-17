@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -32,10 +33,16 @@ internal static class LocalNames
     private static AsyncLentLocations? locations;
 
     [ThreadStatic]
+    private static Dictionary<Parameter, string>? parameterCells;
+
+    [ThreadStatic]
+    private static Dictionary<LocalVariable, string>? replayedLocations;
+
+    [ThreadStatic]
     private static Dictionary<(Statement Statement, bool After), HashSet<(LocalVariable Alias, LocalVariable Lender)>>? refReplays;
 
     [ThreadStatic]
-    private static Dictionary<LocalVariable, (string Text, bool HeldField, bool ReplayNarrowing)>? patternLocations;
+    private static Dictionary<LocalVariable, (string Text, bool HeldField, bool ReplayNarrowing, string? Stable)>? patternLocations;
 
     public static bool HasPatternLocations => patternLocations is { Count: > 0 };
 
@@ -63,14 +70,25 @@ internal static class LocalNames
         return patternLocations?.GetValueOrDefault(binding).Text;
     }
 
+    public static string? StablePatternLocation(LocalVariable binding)
+    {
+        return patternLocations?.GetValueOrDefault(binding).Stable ?? replayedLocations?.GetValueOrDefault(binding);
+    }
+
+    public static void BindReplayedLocation(LocalVariable local, string location)
+    {
+        replayedLocations ??= new(ReferenceEqualityComparer.Instance);
+        replayedLocations[local] = location;
+    }
+
     public static bool ReplaysHeldField(LocalVariable binding)
     {
         return patternLocations?.GetValueOrDefault(binding).HeldField == true;
     }
 
-    public static void BindPatternLocation(LocalVariable binding, string location, bool? heldField = null, bool? replayNarrowing = null)
+    public static void BindPatternLocation(LocalVariable binding, string location, bool? heldField = null, bool? replayNarrowing = null, bool stable = false)
     {
-        patternLocations![binding] = (location, heldField ?? ReplaysHeldField(binding), replayNarrowing ?? ReplaysPattern(binding));
+        patternLocations![binding] = (location, heldField ?? ReplaysHeldField(binding), replayNarrowing ?? ReplaysPattern(binding), stable ? location : StablePatternLocation(binding));
     }
 
     public static string Designation(LocalVariable binding)
@@ -86,6 +104,11 @@ internal static class LocalNames
     public static bool AliasWasRefused(LocalVariable local)
     {
         return locations?.RefusedAliases.Contains(local) == true;
+    }
+
+    public static bool ReplaysLoan(LocalVariable local)
+    {
+        return locations?.ReplayedLoans.Contains(local) == true;
     }
 
     public static bool RequiresPatternCell(LocalVariable binding)
@@ -121,6 +144,7 @@ internal static class LocalNames
         }
 
         locations = AsyncLentLocations.In(body, method);
+        parameterCells = new Dictionary<Parameter, string>(ReferenceEqualityComparer.Instance);
         if(method is not null)
         {
             parameterNames = parameterNames.Concat(method.ParametersList.Select(parameter => BorrowMarker.Name(parameter, method)).OfType<string>());
@@ -132,7 +156,7 @@ internal static class LocalNames
 
     public static string Of(LocalVariable local)
     {
-        if(PatternLocation(local) is { } location)
+        if((PatternLocation(local) ?? replayedLocations?.GetValueOrDefault(local)) is { } location)
         {
             return location;
         }
@@ -143,6 +167,11 @@ internal static class LocalNames
 
     public static string Identifier(LocalVariable local)
     {
+        if(local.Parameter is { } parameter && ParameterCell(parameter) is { } cell)
+        {
+            return cell;
+        }
+
         if(active is { } map && map.TryGetValue(local, out var name))
         {
             return name;
@@ -153,9 +182,32 @@ internal static class LocalNames
             : IdentifierSpelling.Of(local.Name);
     }
 
+    public static string? ParameterCell(Parameter parameter)
+    {
+        return parameterCells?.GetValueOrDefault(parameter);
+    }
+
+    public static void EmitOwnedParameterCells(Method method, Func<Parameter, string>? spell, CSharpWriter writer)
+    {
+        foreach(var parameter in method.ParametersList.Where(parameter => locations?.OwnsCell(parameter) == true))
+        {
+            var cell = BodyEmitter.TemporaryName();
+            var parameterName = spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name);
+            var type = AsyncLentLocations.CellType(TypeNameEmitter.EmitInferable(parameter.Type));
+            parameterCells![parameter] = cell;
+            writer.WriteLine($"var {cell} = new {type}({parameterName});");
+        }
+    }
+
     public static void BindLocationAlias(LocalVariable lease, LocalVariable lender)
     {
-        active![lease] = Of(lender);
+        BindLocationAlias(lease, Of(lender));
+        ConstructionLowering.ReplayAlias(lease, lender);
+    }
+
+    public static void BindLocationAlias(LocalVariable lease, string location)
+    {
+        active![lease] = location;
     }
 
     public static void ReplayRef(Statement statement, LocalVariable alias, LocalVariable lender, bool after)
@@ -190,11 +242,18 @@ internal static class LocalNames
 
     public static IDisposable RenamePatternBinding(LocalVariable binding, string name)
     {
+        return RenamePatternBindings([(binding, name)]);
+    }
+
+    public static IDisposable RenamePatternBindings(IEnumerable<(LocalVariable Local, string Name)> names)
+    {
         var enclosing = active;
-        active = new Dictionary<LocalVariable, string>(enclosing ?? [], ReferenceEqualityComparer.Instance)
+        active = new Dictionary<LocalVariable, string>(enclosing ?? [], ReferenceEqualityComparer.Instance);
+        foreach(var (local, name) in names)
         {
-            [binding] = name,
-        };
+            active[local] = name;
+        }
+
         return new PatternNames(enclosing);
     }
 
@@ -218,6 +277,8 @@ internal static class LocalNames
             active = null;
             activeFunctions = null;
             locations = null;
+            parameterCells = null;
+            replayedLocations = null;
             refReplays = null;
         }
     }

@@ -13,16 +13,16 @@ internal static class BorrowedCarrier
     [field: ThreadStatic]
     public static bool UsesOptional { get; set; }
 
-    public static bool PassesLoan(Parameter parameter, Method? method)
+    public static bool PassesLoan(Parameter parameter, Method? method, IMistType? target = null)
     {
         return method is not (null or Operator or CastOperator or { Modifiers.IsClrProjected: true } or { Modifiers.IsIntrinsic: true })
             && (ArgumentKeywords.BorrowsByRef(parameter, method) || (IsReadonly(parameter) && !AsyncPromotion.EmitsAsync(method)))
-            && (GenericReadonlyLoan.Applies(parameter, method) || Supports(parameter.Type));
+            && (GenericReadonlyLoan.Applies(parameter, method) || Supports(target ?? parameter.Type));
     }
 
     public static bool Supports(IMistType type)
     {
-        return Requirement.Unrefined(type) is UnionType union && union.Constituents.Any(StoredLocations.InCarrier);
+        return Requirement.Unrefined(TypeNameEmitter.Closed(type)) is UnionType union && union.Constituents.Any(StoredLocations.InCarrier);
     }
 
     public static bool IsReadonly(Parameter parameter)
@@ -34,11 +34,16 @@ internal static class BorrowedCarrier
     {
         if(OptionalUnion.InnerType(Requirement.Unrefined(TypeNameEmitter.Closed(type))) is { } payload)
         {
-            UsesOptional = true;
-            return $"{TypeNames.Of(OptionalName(readOnly))}<{TypeNameEmitter.EmitInferable(payload)}>";
+            return OptionalType(payload, readOnly);
         }
 
         return $"{TypeNameEmitter.EmitInferable(type)}.{UnionName(readOnly)}";
+    }
+
+    public static string OptionalType(IMistType payload, bool readOnly)
+    {
+        UsesOptional = true;
+        return $"{TypeNames.Of(OptionalName(readOnly))}<{TypeNameEmitter.EmitInferable(payload)}>";
     }
 
     private static string OptionalName(bool readOnly)

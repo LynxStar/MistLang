@@ -18,7 +18,7 @@ public sealed class FlowEndStepTests
     private readonly ResultModel shapes = new();
 
     [Fact]
-    public void AnIfEndsItsConditionOnBothExitsAndItsNamesAfterTheBranchOrAtTheFalseExit()
+    public void AnIfEndsItsConditionOnBothExitsAndMarksTheFalseExitBeforeClosingTheElse()
     {
         var scrutinee = LifetimeFragments.Ref(f.Local("x"));
         var test = f.Is(scrutinee, f.Local("n"));
@@ -31,8 +31,11 @@ public sealed class FlowEndStepTests
         Shows(Along(graph, 0),
             (Kind.Evaluate, scrutinee), (Kind.Run, test), (Kind.Bind, test.Pattern), (Kind.End, test),
             (Kind.Leave, then), (Kind.End, statement), (Kind.Leave, body));
-        Shows(Along(graph, 1),
-            (Kind.Evaluate, scrutinee), (Kind.Run, test), (Kind.End, test), (Kind.End, statement), (Kind.Leave, otherwise), (Kind.Leave, body));
+        var falsePath = Along(graph, 1);
+        Shows(falsePath,
+            (Kind.Evaluate, scrutinee), (Kind.Run, test), (Kind.End, test), (Kind.End, statement),
+            (Kind.Leave, otherwise), (Kind.End, statement), (Kind.Leave, body));
+        Assert.Equal([false, true], falsePath.Where(step => step.Kind == Kind.End && ReferenceEquals(step.Node, statement)).Select(step => step.Holds));
     }
 
     [Fact]

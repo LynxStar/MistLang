@@ -1,3 +1,4 @@
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -13,6 +14,8 @@ internal sealed record MovingPatternSite(Pattern Pattern, LocalVariable Binding,
     public bool SwitchCustody { get; init; }
 
     public bool ResumesOnFailure { get; init; }
+
+    public bool ReleasesCallResult { get; init; }
 }
 
 internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<IMistType, bool> ownedValue, Func<Expression, SwitchArm?> bindingHome)
@@ -45,6 +48,11 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         return Binds(condition, site, whenTrue: false);
     }
 
+    public static bool Matches(IsPatternExpression test, MovingPatternSite site, bool holds)
+    {
+        return Binds(test, site, holds);
+    }
+
     private static bool Binds(Expression condition, MovingPatternSite site, bool whenTrue)
     {
         return condition switch
@@ -72,7 +80,8 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         SwitchArm arm, Expression scrutinee, object holderScope, bool directTemporary, bool switchCustody, bool hasLaterTest)
     {
         var moving = Moving(arm.Pattern);
-        var pattern = moving ?? (directTemporary || switchCustody ? Binding(arm.Pattern, includeCatchAll: true) : null)
+        var relevant = ReleasingCallBinding(arm.Pattern, scrutinee);
+        var pattern = moving ?? relevant ?? (directTemporary || switchCustody ? Binding(arm.Pattern, includeCatchAll: true) : null)
             ?? UntrackedOwner(arm.Pattern, scrutinee);
         if(pattern is { Binding: { } binding })
         {
@@ -81,12 +90,13 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
                 HolderScope = holderScope,
                 SwitchCustody = switchCustody,
                 ResumesOnFailure = hasLaterTest && moving is null && arm.Guard is not null,
+                ReleasesCallResult = ReferenceEquals(pattern, relevant),
             };
         }
 
         if(arm.Guard is { } guard)
         {
-            foreach(var site in Within(guard, arm))
+            foreach(var site in Within(guard, arm, inGuard: true))
             {
                 yield return site;
             }
@@ -105,7 +115,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
             ? bound : null;
     }
 
-    private IEnumerable<MovingPatternSite> Within(object node, object scope)
+    private IEnumerable<MovingPatternSite> Within(object node, object scope, bool inGuard = false)
     {
         if(node is Statement or Pattern or SwitchArm or LambdaExpression or AsyncBlockExpression or AsyncExpression { IsLift: true })
         {
@@ -115,7 +125,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         var children = node is ReplaceExpression replace ? [replace.Value, replace.Slot] : BodyWalker.ChildrenOf(node);
         foreach(var child in children)
         {
-            foreach(var site in Within(child, scope))
+            foreach(var site in Within(child, scope, inGuard))
             {
                 yield return site;
             }
@@ -133,10 +143,52 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
             }
         }
 
-        if(node is IsPatternExpression test && Owning(test.Pattern, test.Scrutinee) is { Binding: { } binding } pattern)
+        if(node is IsPatternExpression test)
         {
-            yield return new MovingPatternSite(pattern, binding, test.Scrutinee, test, scope);
+            var relevant = inGuard || scope is IfStatement or WhileStatement or ForStatement
+                ? ReleasingCallBinding(test.Pattern, test.Scrutinee) : null;
+            var pattern = Owning(test.Pattern, test.Scrutinee) ?? relevant;
+            if(pattern is { Binding: { } binding })
+            {
+                yield return new MovingPatternSite(pattern, binding, test.Scrutinee, test, scope)
+                {
+                    ReleasesCallResult = ReferenceEquals(pattern, relevant),
+                };
+            }
         }
+    }
+
+    internal static Pattern? ReleasingCallBinding(Pattern pattern, Expression scrutinee)
+    {
+        return Operands.Unwrapped(scrutinee) is InvocationExpression call && call.Signature?.Modifiers.IsRef != true
+            && NamesCallResult(pattern) is { Binding: { IsRef: false } binding } named
+            && (LocalLifetimes.IsRelevant(binding.Type) || (TaskResult.IsTask(binding.Type) && !TaskResult.IsValueTask(binding.Type))) ? named : null;
+    }
+
+    private static Pattern? NamesCallResult(Pattern pattern)
+    {
+        return pattern switch
+        {
+            TypeTestPattern or CatchAllPattern or PropertyPattern when pattern.Binding is not null => pattern,
+            NegatedPattern negated => NamesCallResult(negated.Operand),
+            ConjunctionPattern conjunction => conjunction.Operands.Select(NamesCallResult).FirstOrDefault(found => found is not null),
+            _ => null,
+        };
+    }
+
+    internal static bool TestsSwitchResult(SwitchArm arm)
+    {
+        return arm.Pattern is not CatchAllPattern { Binding: null };
+    }
+
+    internal static bool TestsSwitchResultAfter(SwitchExpression choice, SwitchArm arm)
+    {
+        return choice.Arms.SkipWhile(candidate => !ReferenceEquals(candidate, arm)).Skip(1).Any(TestsSwitchResult);
+    }
+
+    internal static bool IndependentFallback(SwitchExpression choice, SwitchArm arm)
+    {
+        return !TestsSwitchResult(arm) && !TestsSwitchResultAfter(choice, arm);
     }
 
     internal static bool Temporary(Expression scrutinee)

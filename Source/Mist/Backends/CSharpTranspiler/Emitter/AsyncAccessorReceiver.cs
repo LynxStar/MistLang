@@ -74,8 +74,8 @@ internal sealed record AsyncAccessorReceiver(StructType Owner, bool HasCell)
 
     public string Parameter()
     {
-        var type = TypeNameEmitter.Emit(RespelledGroups.OpenOwner(Owner));
-        return $"{(HasCell ? AsyncLentLocations.CellType(type) : type)} {ReceiverSpelling.Carrier}";
+        var type = RespelledGroups.OpenOwner(Owner);
+        return $"{(HasCell ? BodyEmitter.AsyncReceiverLoanType(type) : TypeNameEmitter.Emit(type))} {ReceiverSpelling.Carrier}";
     }
 
     public void EmitArgument(Expression target, CSharpWriter writer, DiagnosticBag diagnostics)

@@ -6,6 +6,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -24,13 +25,19 @@ internal static class ConditionalLowering
 {
     public static string? Emit(
         Expression expression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics, bool location, bool readOnly,
-        out string? selectedRelease)
+        out string? selectedRelease, out string? construction)
     {
         selectedRelease = valued && !location && LifetimeLowering.Active.ReleaseOfSelection(expression) == SelectedRelease.Conditional
             ? BodyEmitter.TemporaryName() : null;
         if(selectedRelease is not null)
         {
             writer.WriteLine($"bool {selectedRelease};");
+        }
+
+        construction = null;
+        if(!location && expression is CoalesceExpression choice && ConstructionLowering.Carries(TypeNameEmitter.Closed(choice.Type)))
+        {
+            return BodyEmitter.LowerConstructionCoalesce(choice, valued, writer, diagnostics, selectedRelease, out construction);
         }
 
         return expression switch
@@ -44,7 +51,7 @@ internal static class ConditionalLowering
             AssignmentExpression assignment => EmitCoalescingAssignment(assignment, valued, writer, diagnostics),
             InvocationExpression { Receiver: MemberAccessExpression access } call =>
                 EmitConditionalReceiver(call, access.Receiver, valued, writer, diagnostics),
-            SwitchExpression switchExpression => EmitSwitch(switchExpression, valued, writer, diagnostics, location, readOnly, selectedRelease),
+            SwitchExpression switchExpression => EmitSwitch(switchExpression, valued, writer, diagnostics, location, readOnly, selectedRelease, out construction),
             _ => throw new InvalidOperationException($"ICE: no lowering for a conditional {expression.GetType().Name}."),
         };
     }
@@ -163,7 +170,7 @@ internal static class ConditionalLowering
         writer.WriteLine($"{target} = {SelectedReleaseTest(value)};");
     }
 
-    private static string SelectedReleaseTest(Expression value)
+    internal static string SelectedReleaseTest(Expression value)
     {
         return LifetimeLowering.Active.ReleaseOfSelection(value) switch
         {
@@ -213,6 +220,11 @@ internal static class ConditionalLowering
             return null;
         }
 
+        if(BodyEmitter.TryLowerConstructionCoalescingAssignment(assignment, assignment.Target, writer, diagnostics))
+        {
+            return null;
+        }
+
         var target = assignment.Target is LocalReferenceExpression local
             ? BodyEmitter.LocalSlot(local.Local)
             : BodyEmitter.Render(assignment.Target, diagnostics)
@@ -238,6 +250,12 @@ internal static class ConditionalLowering
             var local = new LocalVariable(receiver, access.BoundReceiverType ?? OptionalUnion.InnerType(access.Receiver.Type) ?? access.Receiver.Type);
             var member = new MemberAccessExpression(access.Node, new LocalReferenceExpression(access.Receiver.Node, local),
                 access.MemberName, access.Type, access.TypeArguments, member: access.Member);
+            if((access.Member is not FieldResult field || OptionalUnion.ContainsVoid(TypeNameEmitter.Closed(field.Field.Type)))
+                && BodyEmitter.TryLowerConstructionCoalescingAssignment(assignment, member, writer, diagnostics))
+            {
+                return;
+            }
+
             var target = BodyEmitter.Render(member, diagnostics);
             var tested = OptionalUnion.InnerType(TypeNameEmitter.Closed(access.Type)) is { } inner && TypeNameEmitter.IsValueKind(inner)
                 ? $"({TypeNameEmitter.EmitInferable(access.Type)}){target}" : target;
@@ -277,9 +295,10 @@ internal static class ConditionalLowering
 
     private static string? EmitSwitch(
         SwitchExpression switchExpression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics, bool location, bool readOnly,
-        string? selectedRelease)
+        string? selectedRelease, out string? construction)
     {
         string? result = null;
+        var paired = valued && !location && ConstructionLowering.Carries(TypeNameEmitter.Closed(switchExpression.Type));
 
         if(location)
         {
@@ -288,13 +307,21 @@ internal static class ConditionalLowering
         else if(valued)
         {
             result = BodyEmitter.TemporaryName();
-            writer.WriteLine($"{TypeNameEmitter.EmitInferable(switchExpression.Type)} {result};");
+            if(paired)
+            {
+                writer.WriteLine($"({TypeNameEmitter.EmitInferable(switchExpression.Type)} Value, {ConstructionLowering.Runtime()}.State Constructed) {result};");
+            }
+            else
+            {
+                TypeNameEmitter.DeclareResult(switchExpression.Type, result, writer);
+            }
         }
 
-        EmitArms(switchExpression, emitResult, writer, diagnostics);
-        return result;
+        BodyEmitter.EmitSwitchArms(switchExpression, emitResult, writer, diagnostics);
+        construction = paired ? result : null;
+        return paired ? $"{result}.Value" : result;
 
-        void emitResult(SwitchArm arm, Action? complete)
+        void emitResult(SwitchArm arm)
         {
             if(location)
             {
@@ -303,7 +330,7 @@ internal static class ConditionalLowering
             else
             {
                 BodyEmitter.EmitSequenced(arm.Result, Assigning(result) ?? Discarding(arm.Result), writer, diagnostics,
-                    slot: switchExpression.Type, selectedRelease: selectedRelease);
+                    slot: switchExpression.Type, selectedRelease: selectedRelease, constructionValue: paired);
             }
         }
     }
@@ -313,7 +340,7 @@ internal static class ConditionalLowering
         Func<Expression, bool>? splitGuard = null, Action<Expression, Action, Action>? emitGuard = null)
     {
         using var patterns = LocalNames.EnterPatterns();
-        if(BodyEmitter.SwitchOwns(switchExpression) || UnitHoisting.NeedsGuardStatements(switchExpression)
+        if(BodyEmitter.SwitchOwns(switchExpression) || switchExpression.Arms.Any(arm => arm.Guard is { } guard && UnitHoisting.GuardNeedsStatements(guard))
             || (splitGuard is not null && switchExpression.Arms.Any(arm => arm.Guard is { } guard && splitGuard(guard))))
         {
             BodyEmitter.EmitSequentialArms(switchExpression, emitResult, writer, diagnostics, splitGuard, emitGuard);

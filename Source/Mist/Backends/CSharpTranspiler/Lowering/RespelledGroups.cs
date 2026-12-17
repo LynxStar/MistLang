@@ -179,9 +179,16 @@ internal static class RespelledGroups
             return argument;
         }
 
-        return AsyncLentLocations.TakesCell(method, method.ParametersList[index])
-            ? $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(((IFunctionType)reference.Type).ParameterTypes[index]))}({argument})"
-            : ArgumentKeywords.Prefix(method.ParametersList[index], method) + argument;
+        var parameter = method.ParametersList[index];
+        var type = ((IFunctionType)reference.Type).ParameterTypes[index];
+        if(BodyEmitter.AsyncLoanProjection.Of(method, parameter, type) is { } projection)
+        {
+            return $"{projection.Type()}.{(projection.IsOptional ? "HoldOptional" : "Hold")}({argument})";
+        }
+
+        return AsyncLentLocations.TakesCell(method, parameter)
+            ? $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(type))}({argument})"
+            : ArgumentKeywords.Prefix(parameter, method) + argument;
     }
 
     private static IReadOnlyList<string> PackArguments(FunctionReferenceExpression reference, IReadOnlyList<string> arguments)

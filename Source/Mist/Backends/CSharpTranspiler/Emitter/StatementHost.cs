@@ -28,27 +28,39 @@ internal static class StatementHost
         IMistType type,
         IReadOnlyList<Parameter> parameters,
         CSharpWriter writer,
-        DiagnosticBag diagnostics,
-        Constructor? constructor = null)
+        DiagnosticBag diagnostics, string? construction = null, bool constructionValue = false, Constructor? constructor = null)
     {
-        if(AsyncCallGraph.OwnNodes(value).OfType<Expression>().Any(AsyncPromotion.RequiresSpecialAwait))
+        if(RefuseSuspendingInitializer(value, diagnostics))
         {
-            AsyncMemberPosition.Refuse(value.Node, "a synchronous initializer", diagnostics);
             writer.Append("default!");
             return null;
         }
 
         var plan = LifetimeLowering.SwitchFieldPlan([value]);
-        if(plan is null && !BodyEmitter.NeedsStatements(value, discarded: false))
+        if(plan is null && !BodyEmitter.NeedsStatements(value, discarded: false)
+            && ((construction is null && !constructionValue) || !BodyWalker.DescendantsAndSelf(value).OfType<InvocationExpression>()
+                .Any(call => call.Method is { } method && ConstructionLowering.TracksCall(method))))
         {
-            BodyEmitter.EmitEntering(value, type, writer, diagnostics);
+            if(constructionValue)
+            {
+                BodyEmitter.EmitConstructionValue(value, type, writer, diagnostics);
+            }
+            else if(construction is null)
+            {
+                BodyEmitter.EmitEntering(value, type, writer, diagnostics);
+            }
+            else
+            {
+                BodyEmitter.EmitConstructedStore(value, type, construction, writer, diagnostics);
+            }
+
             return null;
         }
 
         var read = Read(value, parameters);
 
         writer.Append($"{name}({string.Join(", ", read.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name)))})");
-        return new Hosted(name, value, type, read, constructor, plan);
+        return new Hosted(name, value, type, read, constructor, plan, construction, constructionValue);
     }
 
     public static void EmitMethods(IEnumerable<Hosted> hosted, CSharpWriter writer, DiagnosticBag diagnostics, bool instance = false)
@@ -56,15 +68,29 @@ internal static class StatementHost
         foreach(var method in hosted)
         {
             writer.WriteBlankLine();
+            var type = TypeNameEmitter.Emit(method.Type);
+            var result = method.ConstructionValue ? $"({type} Value, {ConstructionLowering.Runtime()}.State Constructed)" : type;
             writer.WriteLine(
-                $"private {(instance ? "" : "static ")}{TypeNameEmitter.Emit(method.Type)} {method.Name}({ParameterEmitter.Emit(method.Parameters, diagnostics, method: method.Constructor)})");
+                $"private {(instance ? "" : "static ")}{result} {method.Name}({ParameterEmitter.Emit(method.Parameters, diagnostics, method: method.Constructor)})");
 
             using(writer.Block())
             {
                 using var lifetimes = method.Lifetimes is { } plan ? LifetimeLowering.Enter(plan) : null;
-                BodyEmitter.EmitSequenced(method.Value, "return ", writer, diagnostics, slot: method.Type);
+                BodyEmitter.EmitSequenced(method.Value, "return ", writer, diagnostics, slot: method.Type,
+                    construction: method.Construction, constructionValue: method.ConstructionValue);
             }
         }
+    }
+
+    public static bool RefuseSuspendingInitializer(Expression value, DiagnosticBag diagnostics)
+    {
+        if(!AsyncCallGraph.OwnNodes(value).OfType<Expression>().Any(AsyncPromotion.RequiresSpecialAwait))
+        {
+            return false;
+        }
+
+        AsyncMemberPosition.Refuse(value.Node, "a synchronous initializer", diagnostics);
+        return true;
     }
 
     private static List<Parameter> Read(Expression value, IReadOnlyList<Parameter> parameters)
@@ -77,5 +103,7 @@ internal static class StatementHost
         return [.. parameters.Where(parameter => names.Contains(parameter.Name))];
     }
 
-    internal sealed record Hosted(string Name, Expression Value, IMistType Type, IReadOnlyList<Parameter> Parameters, Constructor? Constructor, LifetimePlan? Lifetimes);
+    internal sealed record Hosted(
+        string Name, Expression Value, IMistType Type, IReadOnlyList<Parameter> Parameters,
+        Constructor? Constructor = null, LifetimePlan? Lifetimes = null, string? Construction = null, bool ConstructionValue = false);
 }

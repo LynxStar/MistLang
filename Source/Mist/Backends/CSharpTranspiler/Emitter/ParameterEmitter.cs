@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -13,7 +14,7 @@ internal static class ParameterEmitter
     /// </param>
     public static string Emit(
         IReadOnlyList<Parameter> parameters, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null,
-        Method? method = null, bool isIndexer = false, bool acceptsNull = false)
+        Method? method = null, bool isIndexer = false, bool trackConstruction = false, bool acceptsNull = false)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
         if(parameters.Count == 0)
@@ -29,7 +30,7 @@ internal static class ParameterEmitter
             if(AsyncLentLocations.TakesCell(method, parameter))
             {
                 AsyncLentLocations.CheckCellType(method!, parameter, diagnostics);
-                type = AsyncLentLocations.CellType(type);
+                type = BodyEmitter.AsyncLoanProjection.Of(method, parameter)?.Type() ?? AsyncLentLocations.CellType(type);
                 passing = "";
             }
             else if(!isIndexer)
@@ -55,6 +56,11 @@ internal static class ParameterEmitter
 
             parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + passing + Collects(parameter)
                 + $"{type} {spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name)}");
+            if(trackConstruction && ConstructionLowering.RefParameter(parameter) is { } flag)
+            {
+                var scope = method?.Modifiers.IsRef == true ? "scoped " : "";
+                parts.Add($"{scope}ref {ConstructionLowering.Runtime()}.State {flag}");
+            }
         }
 
         return string.Join(", ", parts);

@@ -15,7 +15,9 @@ internal sealed partial class FlowGraphBuilder
         {
             current.Steps.Add(Run(arm));
             scopes.Push(End(arm));
-            var (matched, unmatched) = Pattern(arm.Pattern, current);
+            var (matched, unmatched) = Pattern(arm.Pattern, current, new BindingInput(choice.Scrutinee));
+            matched.Steps.Add(new FlowStep(FlowStepKind.Match, arm, SelectionTarget: choice));
+            unmatched.Steps.Add(End(arm) with { Holds = false });
 
             if(arm.Guard is { } guard)
             {
@@ -26,10 +28,11 @@ internal sealed partial class FlowGraphBuilder
                 }
 
                 matched = held;
+                failed.Steps.Add(End(arm) with { Holds = false, SelectionTarget = choice, RejectedGuard = true });
                 unmatched = Join(unmatched, failed);
             }
 
-            unmatched.Steps.Add(End(arm) with { Holds = false });
+            matched.Steps.Add(new FlowStep(FlowStepKind.Select, arm, SelectionTarget: choice));
             matched = Expression(arm.Result, matched);
             matched.Steps.Add(scopes.Pop() with { SelectionTarget = choice });
             exits.Add(matched);

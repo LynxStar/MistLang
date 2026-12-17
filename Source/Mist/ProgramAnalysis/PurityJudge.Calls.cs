@@ -57,7 +57,7 @@ internal static partial class PurityJudge
                     new NameValue($"it is an input the scope does not declare, so it can differ between calls; 'with {undeclared}' on the scope would make it one")]);
     }
 
-    private static bool Admits(ScopeKind kind, Promise promise, Origin receiver)
+    internal static bool Admits(ScopeKind kind, Promise promise, Origin receiver)
     {
         if(promise.Pure)
         {
@@ -417,7 +417,10 @@ internal static partial class PurityJudge
 
             if(!Admits(kind, promise, receiver))
             {
-                Refuse(ProgramAnalysisDiagnostics.PureScopeCallsImpure, at, about, new NameValue(operation), new NameValue(scope.Text), new EnumValue(promise.Display), new EnumValue(Needed(kind, promise, ReceiverType(about))));
+                var reason = callee is Method method && refusingImplementation?.Invoke(method, kind, receiver) is { } filler
+                    ? $"{promise.Display} through {filler.Describe()}"
+                    : promise.Display;
+                Refuse(ProgramAnalysisDiagnostics.PureScopeCallsImpure, at, about, new NameValue(operation), new NameValue(scope.Text), new EnumValue(reason), new EnumValue(Needed(kind, promise, ReceiverType(about))));
             }
 
             return promise;

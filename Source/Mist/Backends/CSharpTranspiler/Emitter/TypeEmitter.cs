@@ -118,19 +118,21 @@ internal static partial class TypeEmitter
                 anyEmitted = DefaultWitnesses.Stored(concrete).Count > 0 || ConstructorWitnesses.Stored(concrete).Count > 0;
             }
 
+            var deferInstanceInitializers = StructFieldInitializers.Deferred(concrete);
             if(flattened is not null)
             {
                 if(!StaticHolders.Keeps(type))
                 {
                     StaticHolderEmitter.EmitNativeStructStorage((StructType)type, flattened, nativeStaticConstructor, inheritedSlots,
-                        readonlyMembers, type.IsReadonly, writer, diagnostics, ref anyEmitted);
+                        readonlyMembers, type.IsReadonly, writer, diagnostics, ref anyEmitted, deferInstanceInitializers);
                 }
                 else
                 {
                     foreach(var field in flattened.Fields.Where(field => !StaticHolders.IsHeld(field.Field, type)))
                     {
                         using var statics = field.Field.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
-                        FieldEmitter.Emit(field, type.IsReadonly, writer, diagnostics);
+                        FieldEmitter.Emit(field, type.IsReadonly, writer, diagnostics,
+                            deferInitializer: deferInstanceInitializers && !field.Field.Modifiers.IsStatic);
                         anyEmitted = true;
                     }
                 }
@@ -217,7 +219,8 @@ internal static partial class TypeEmitter
                 SeparateMember(writer, ref anyEmitted);
                 PropertyEmitter.Emit(
                     property, readonlyMembers.OnProperty(property), readonlyMembers.OnGetterOf(property),
-                    writer, diagnostics, type is AbstractType abstractType && InterfaceHiding.Hides(property, abstractType), self: type as StructType);
+                    writer, diagnostics, type is AbstractType abstractType && InterfaceHiding.Hides(property, abstractType),
+                    deferInitializer: deferInstanceInitializers && !property.Modifiers.IsStatic, self: type as StructType);
             }
 
             SpreadProjectionEmitter.Emit(type, flattened, writer, ref anyEmitted);
@@ -330,6 +333,12 @@ internal static partial class TypeEmitter
             if(concrete is not null && DropInsertion.SynthesizesDrop(concrete))
             {
                 DropEmitter.Emit(concrete, writer, ref anyEmitted);
+            }
+
+            if(ConstructionLowering.NeedsTrackedRelease && concrete is StructType && ConstructionLowering.Tracks(concrete))
+            {
+                SeparateMember(writer, ref anyEmitted);
+                ConstructionLowering.EmitTrackedRelease(concrete, writer);
             }
 
             var restated = concrete is null ? [] : DefaultMemberDuplication.For(concrete, methods).FindAll(entry => !entry.NeedsAsyncStorage);
@@ -555,68 +564,6 @@ internal static partial class TypeEmitter
         }
     }
 
-    /// <summary>
-    /// No accessibility modifier: C# interface members are implicitly public. A body makes this a
-    /// default implementation rather than a slot, and needs no lowering: a C# default interface method
-    /// is reachable on exactly the abstract-typed references Mist expects it on. A concrete-typed
-    /// reference reaches it through <see cref="DefaultMemberDuplication"/>. A default of a member that differs
-    /// by value keeps its body in a non-virtual copy the virtual member forwards to, so an implementing type's
-    /// dispatcher can reach it for the closings the default answers.
-    /// </summary>
-    internal static void EmitInterfaceMethod(Method method, CSharpWriter writer, DiagnosticBag diagnostics, bool hides = false)
-    {
-        var prefix = hides ? "new " : "";
-        if(method.Body is not null && AbstractDispatch.Dispatched(method))
-        {
-            var signature = MethodEmitter.EmitSignature(method, diagnostics);
-            WriteHeader(prefix + signature, MethodEmitter.ConstraintLines(method), writer);
-            using(writer.Block())
-            {
-                writer.WriteLine($"{AbstractDispatch.Returning(signature)}{AbstractDispatch.DefaultName(method)}{MethodEmitter.ForwardingTypeArguments(method)}({AbstractDispatch.DefaultArguments(method)});");
-            }
-
-            writer.WriteBlankLine();
-            EmitSlot(method, writer, diagnostics, prefix + "sealed ", AbstractDispatch.DefaultName(method));
-            return;
-        }
-
-        EmitSlot(method, writer, diagnostics, prefix);
-    }
-
-    private static void EmitSlot(Method method, CSharpWriter writer, DiagnosticBag diagnostics, string prefix,
-        string? name = null, MemberType? owner = null, bool constraints = true, bool abstractSignature = false)
-    {
-        var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
-        string signature;
-        List<string> lines;
-        using(abstractSignature ? TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true) : null)
-        {
-            signature = MethodEmitter.EmitSignature(method, diagnostics, name);
-            lines = constraints ? MethodEmitter.ConstraintLines(method, released) : [];
-        }
-
-        var asynchronous = method.Body is not null && method.Modifiers.IsAsync ? "async " : "";
-        var end = method.Body is null && lines.Count == 0 ? ";" : "";
-        writer.WriteLine($"{prefix}{asynchronous}{signature}{end}");
-        writer.Indent();
-        for(var i = 0; i < lines.Count; i++)
-        {
-            writer.WriteLine(method.Body is null && i == lines.Count - 1 ? $"{lines[i]};" : lines[i]);
-        }
-
-        writer.Dedent();
-        if(method.Body is null)
-        {
-            return;
-        }
-
-        using(writer.Block())
-        using(BodyEmitter.Releasing(released))
-        {
-            EmitDefaultBody(method, writer, diagnostics, owner);
-        }
-    }
-
     internal static void WriteHeader(string header, List<string> constraints, CSharpWriter writer)
     {
         writer.WriteLine(header);
@@ -628,19 +575,5 @@ internal static partial class TypeEmitter
         }
 
         writer.Dedent();
-    }
-
-    internal static void EmitDefaultBody(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null)
-    {
-        // A copied body must preserve the generic instantiations of the open default.
-        using var closing = owner is null ? null : TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true);
-        if(method.Modifiers.IsAsync)
-        {
-            BodyEmitter.EmitMethodBody(method, method.Body!, writer, diagnostics, owner: owner);
-        }
-        else
-        {
-            BodyEmitter.EmitSynchronousMethodBody(method, method.Body!, writer, diagnostics, owner: owner);
-        }
     }
 }

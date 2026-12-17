@@ -1,4 +1,6 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -106,15 +108,73 @@ public sealed class ReplacementLifetimePlanTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public void AStoreToAStaticStructFieldWithoutAnInitializerEndsNothing(bool constructor, bool qualified)
+    public void AnUninitializedStaticRelevantStructUsesRuntimeConstructionState(bool constructor, bool qualified)
     {
         var (type, field) = StaticStruct(initialized: false);
         var first = StoreInto(field, type, qualified);
         var next = StoreInto(field, type, qualified);
         var plan = PlanOf(HandBuiltModel.Block(Run(first), Run(next)), constructor);
 
-        Assert.False(plan.Replaces(first, out _));
-        Assert.False(plan.Replaces(next, out _));
+        Assert.True(plan.Replaces(first, out var firstOwner));
+        Assert.True(plan.Replaces(next, out var nextOwner));
+        Assert.Null(firstOwner);
+        Assert.Null(nextOwner);
+        Assert.Equal(ConstructionFact.PathDependent, plan.ConstructionBefore(first));
+        Assert.Equal(ConstructionFact.PathDependent, plan.ConstructionBefore(next));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EqualBranchFactsKeepTheSameConstructionDecision(bool initialized)
+    {
+        var (type, _) = StaticStruct(initialized: false);
+        var local = f.Local("slot", type);
+        var node = HandBuiltModel.Node();
+        var assignment = Assign(local, new DefaultExpression(node, type));
+        var declaration = Declare(local, initialized ? new DefaultExpression(node, type) : null);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(declaration, f.If(HandBuiltModel.Block()), Run(assignment)));
+
+        Assert.Equal(initialized ? ConstructionFact.Constructed : ConstructionFact.Empty, plan.ConstructionBefore(assignment));
+        Assert.Equal(initialized, plan.Replaces(assignment, out _));
+    }
+
+    [Fact]
+    public void AJoinOfEmptyAndConstructedPathsNeedsTheStoredState()
+    {
+        var (type, _) = StaticStruct(initialized: false);
+        var local = f.Local("slot", type);
+        var node = HandBuiltModel.Node();
+        var branch = Run(Assign(local, new DefaultExpression(node, type)));
+        var assignment = Assign(local, new DefaultExpression(node, type));
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(local, null), f.If(HandBuiltModel.Block(branch)), Run(assignment)));
+
+        Assert.Equal(ConstructionFact.PathDependent, plan.ConstructionBefore(assignment));
+        Assert.True(plan.Replaces(assignment, out _));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void StaticReplacementInsideAGenericBodyPlansCleanupForRelevantPayloads(bool union, bool relevant)
+    {
+        var parameter = new TypeParameter("T", 0, f.Box.Scope, f.Box);
+        if(relevant)
+        {
+            parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Relevant));
+        }
+
+        var type = union ? (IMistType)new UnionType([parameter, f.Int32]) : parameter;
+        var field = new Field("Slot", type, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Box };
+        f.Box.FieldsList.Add(field);
+        var assignment = new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), field),
+            Ref(f.Local("next", type)), type);
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(assignment)));
+
+        Assert.Equal(relevant, plan.Replaces(assignment, out var owner));
+        Assert.Null(owner);
     }
 
     [Theory]
@@ -129,8 +189,7 @@ public sealed class ReplacementLifetimePlanTests
         var plan = PlanOf(HandBuiltModel.Block(Run(store)), constructor);
 
         Assert.True(plan.Replaces(store, out var owner));
-        Assert.Same(constructor ? field : null, owner);
-        Assert.False(owner is not null && plan.NeedsFlag(owner));
+        Assert.Null(owner);
     }
 
     [Theory]
@@ -188,7 +247,7 @@ public sealed class ReplacementLifetimePlanTests
 
         var plan = LocalLifetimes.Plan(root);
 
-        var handoff = Assert.Single(plan.Bound(switched ? arm : branch));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(switched ? arm : branch)));
         Assert.True(handoff.Temporary);
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(binding));
     }

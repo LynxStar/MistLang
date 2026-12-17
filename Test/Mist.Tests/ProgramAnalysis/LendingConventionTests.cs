@@ -116,20 +116,6 @@ public sealed class LendingConventionTests
         Assert.Equal(LendForm.Location, LendingConvention.Of(type, clones));
     }
 
-    [Theory]
-    [InlineData("owned type parameter", "owned type parameter", "borrowed", false)]
-    [InlineData("owned type parameter", "owned type parameter", "frozen", false)]
-    [InlineData("owned type parameter", "owned type parameter", "borrowed ref", false)]
-    [InlineData("linear type parameter", "linear type parameter", "borrowed", false)]
-    [InlineData("owned struct", "owned struct", "borrowed", false)]
-    [InlineData("readonly owned struct", "owned type parameter", "borrowed", true)]
-    [InlineData("readonly owned struct", "linear type parameter", "borrowed", false)]
-    [InlineData("readonly owned struct", "owned type parameter", "frozen", false)]
-    public void AByValueBorrowOfAnOwnedTypeParameterUsesLendCopy(string formal, string operand, string tier, bool expected)
-    {
-        Assert.Equal(expected, LendingConvention.LendsCopy(Declared(Type(formal), tier), Type(operand)));
-    }
-
     internal static IMistType Type(string shape)
     {
         var scope = new Scope(null);

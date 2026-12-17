@@ -126,7 +126,7 @@ internal sealed partial class FactFlow(
             case { Kind: FlowStepKind.Evaluate, Node: MethodReferenceExpression or NamespaceReferenceExpression }:
                 return state;
 
-            case { Kind: FlowStepKind.End, Node: SwitchArm arm, SelectionTarget: { } selection } when SlotReads.HasSlots(selection.Type):
+            case { Kind: FlowStepKind.End, Holds: true, Node: SwitchArm arm, SelectionTarget: { } selection } when SlotReads.HasSlots(selection.Type):
                 return Select(state, selection, arm.Result);
 
             case { Kind: FlowStepKind.Run, Node: NewExpression creation }:

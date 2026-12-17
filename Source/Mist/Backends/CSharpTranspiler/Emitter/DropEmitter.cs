@@ -23,11 +23,22 @@ internal static class DropEmitter
         anyEmitted = true;
 
         var inherited = DropInsertion.InheritedDrop(type) is not null && type is not StructType;
-        writer.WriteLine($"public {DropInsertion.DropModifier(type)}void Drop()");
+        var tracked = ConstructionLowering.TracksStructFields(type);
+        const string state = "ǀconstruction";
+        if(tracked)
+        {
+            var name = ConstructionLowering.DropName("Drop");
+            writer.WriteLine($"public void Drop() => {name}(true);");
+            writer.WriteLine($"internal void {name}({ConstructionLowering.Runtime()}.State {state})");
+        }
+        else
+        {
+            writer.WriteLine($"public {DropInsertion.DropModifier(type)}void Drop()");
+        }
 
         using(writer.Block())
         {
-            foreach(var release in Released(type))
+            foreach(var release in Released(type, tracked ? state : null))
             {
                 writer.WriteLine(release);
             }
@@ -39,9 +50,9 @@ internal static class DropEmitter
         }
     }
 
-    private static IEnumerable<string> Released(ConcreteType type)
+    private static IEnumerable<string> Released(ConcreteType type, string? state)
     {
-        var own = DropInsertion.DroppableStorage(type).Select(DropInsertion.StorageDrop);
+        var own = DropInsertion.DroppableStorage(type).Select(slot => DropInsertion.StorageDrop(slot, state));
         if(type is not StructType)
         {
             return own;
@@ -55,7 +66,7 @@ internal static class DropEmitter
             chain.Insert(0, current);
         }
 
-        return chain.SelectMany(DropInsertion.DroppableStorage).Select(DropInsertion.StorageDrop).Concat(own);
+        return chain.SelectMany(DropInsertion.DroppableStorage).Select(slot => DropInsertion.StorageDrop(slot, state)).Concat(own);
     }
 
     public static void ReportUnshared(ConcreteType type, DiagnosticBag diagnostics)

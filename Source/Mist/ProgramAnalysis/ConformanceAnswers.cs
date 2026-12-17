@@ -61,16 +61,17 @@ internal static class ConformanceAnswers
 
     public static PropertyAnswer? Property(
         Property slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers,
-        ConformanceDeclaration? mappings, TypeInterner interner, ConcreteType? conformer = null, IMistType? closing = null)
+        ConformanceDeclaration? mappings, TypeInterner? interner, ConcreteType? conformer = null, IMistType? closing = null, IMistType? receiver = null)
     {
-        if(closing is not null && conformer is not null && QualifiedAnswers.Property(conformer, closing, slot, substitution, interner) is { } qualified)
+        if(closing is not null && (conformer ?? receiver) is { } qualifying
+            && QualifiedAnswers.Property(qualifying, closing, slot, substitution, interner) is { } qualified)
         {
-            return new PropertyAnswer(qualified, TypeSubstitution.Empty, substitution);
+            return new PropertyAnswer(qualified, SourceClosing(qualified, fillers, receiver), substitution);
         }
 
         foreach(var mapping in mappings?.Mappings.OfType<PropertyMapping>() ?? [])
         {
-            var source = SourceClosing(mapping.Source, fillers);
+            var source = SourceClosing(mapping.Source, fillers, receiver);
 
             if(mapping.TargetName == slot.Name
                 && SlotSignatures.Agree(substitution.Apply(slot.Type, interner), source.Apply(mapping.Source.Type, interner)))
@@ -92,7 +93,7 @@ internal static class ConformanceAnswers
     }
 
     public static Indexer? Indexer(
-        Indexer slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner interner)
+        Indexer slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner)
     {
         return fillers.FirstOrDefault(filler => filler.Indexer is { } indexer
             && SlotSignatures.Answers(slot, indexer, substitution, filler.Substitution, interner))?.Indexer;
@@ -100,8 +101,10 @@ internal static class ConformanceAnswers
 
     public static TypeSubstitution SourceClosing(object member, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, IMistType? receiver = null)
     {
-        return fillers.FirstOrDefault(filler => ReferenceEquals(filler.Method, member) || ReferenceEquals(filler.Property, member))?.Substitution
-            ?? (receiver is not null && member is Method { DeclaringType: { } declaring }
+        var declaring = member switch { Method method => method.DeclaringType, Property property => property.DeclaringType, _ => null };
+        return fillers.FirstOrDefault(filler => ReferenceEquals(filler.Method, member) || ReferenceEquals(filler.Property, member)
+            || ReferenceEquals(filler.Indexer, member))?.Substitution
+            ?? (receiver is not null && declaring is not null
                 ? ConformanceAnalyzer.ReceiverChain(receiver).FirstOrDefault(entry => ReferenceEquals(entry.Type, declaring)).Substitution
                 : null)
             ?? TypeSubstitution.Empty;

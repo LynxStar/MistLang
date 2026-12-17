@@ -89,7 +89,7 @@ internal sealed partial class PurityInference(
     private bool dirty;
 
     public PurityInference(AnalysisContext context)
-        : this(new AnalysisScope(context.Types, context.Bodies, context.Extensions, []), context.Model.TypeInterner, context.Model.Clones)
+        : this(context.Program, context.Model.TypeInterner, context.Model.Clones)
     {
     }
 

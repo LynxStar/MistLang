@@ -1,7 +1,9 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Model = Mist.ProgramModel.Model.ProgramModel;
@@ -149,10 +151,13 @@ internal sealed class AsyncCallGraph
             }
         }
 
+        LifetimePlan? lifetimes = null;
         foreach(var node in OwnNodes(root))
         {
             switch(node)
             {
+                case SwitchArm arm when promotesForPattern(arm, arm.Pattern):
+                case IsPatternExpression test when promotesForPattern(test, test.Pattern):
                 case ExpressionStatement statement when AsyncPromotion.CanPromote(caller)
                     && DropInsertion.CompletesConditionalTaskImmediately(statement.Expression):
                     _ = Promoted.Add(caller is Method method ? AsyncPromotion.Declaration(method) : caller);
@@ -178,6 +183,13 @@ internal sealed class AsyncCallGraph
 
                     break;
             }
+        }
+
+        bool promotesForPattern(object test, Pattern pattern)
+        {
+            return AsyncPromotion.CanPromote(caller)
+                && BodyWalker.DescendantsAndSelf(pattern).Any(node => node is Pattern { Binding: { } binding } && TaskResult.Awaits(binding.Type))
+                && (lifetimes ??= LocalLifetimes.Plan(root, member: caller)).AwaitsPatternExit(test);
         }
     }
 

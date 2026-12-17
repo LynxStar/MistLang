@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -42,6 +43,16 @@ internal static partial class BodyEmitter
             EmitSequenced(exitCode, $"{TypeNames.Of("System.Environment")}.ExitCode = ", writer, diagnostics, slot: returnStmt.TargetType);
             writer.WriteLine("return;");
         }
+        else if(returnStmt.Value is { } returned && constructionCall is { } call && !returnStmt.IsRef
+            && ConstructionLowering.Carries(TypeNameEmitter.Closed(returnStmt.TargetType ?? returned.Type)))
+        {
+            using var evaluating = AtStatement(returned, writer, diagnostics);
+            using var hoisted = EmitHoisted(returned, writer, diagnostics);
+            writer.Write($"return {ConstructionLowering.Runtime()}.Return({call}, ");
+            EmitConstructionValue(returned, returnStmt.TargetType ?? returned.Type, writer, diagnostics);
+            writer.Append(");");
+            writer.AppendLine();
+        }
         else if(returnStmt is { IsRef: true, Value: { } source, TargetType: { } target } && carrierScope?.ReturnsLoan == true)
         {
             using var evaluating = AtStatement(source, writer, diagnostics);
@@ -70,7 +81,10 @@ internal static partial class BodyEmitter
         bool branchTaken = false,
         IMistType? slot = null,
         bool lendsResult = false,
-        string? selectedRelease = null)
+        string? construction = null,
+        string? constructionReturn = null,
+        string? selectedRelease = null,
+        bool constructionValue = false)
     {
         if(lead is null && value is InvocationExpression conditional && NeedsConditionalBranch(conditional))
         {
@@ -90,18 +104,31 @@ internal static partial class BodyEmitter
         EmitStatementCall(value, () =>
         {
             writer.Write(lead ?? StatementLead(value));
-            if(lead is null && ReturnedLoanCall(value) is { } call)
+            if(construction is not null)
+            {
+                EmitConstructedStore(value, slot ?? value.Type, construction, writer, diagnostics);
+            }
+            else if(constructionValue)
+            {
+                EmitConstructionValue(value, slot ?? value.Type, writer, diagnostics);
+            }
+            else if(constructionReturn is not null)
+            {
+                writer.Append($"{ConstructionLowering.Runtime()}.Return({constructionReturn}, ");
+                EmitConstructionValue(value, slot ?? value.Type, writer, diagnostics);
+                writer.Append(")");
+            }
+            else if(lead is null && ReturnedLoanCall(value) is { } call)
             {
                 EmitDirectCore(call, writer, diagnostics);
             }
-            else if(lendsResult && (ReturnedLoanCall(value) is not null || ForwardedBorrow(value) is not null))
-            {
-                EmitLocation(value, writer, diagnostics, readOnly: true);
-            }
-            else if(!lendsResult || !CapturedReceivers.CarriesReceiverStorage(value.Type, throughReturn: true)
-                || !EmitTrackedReceiverLocation(value, writer, diagnostics, readOnly: false))
+            else if(!lendsResult)
             {
                 EmitEntering(value, slot, writer, diagnostics);
+            }
+            else
+            {
+                EmitReturnedLocation(value, slot, writer, diagnostics);
             }
 
             writer.Append(";");
@@ -151,7 +178,8 @@ internal static partial class BodyEmitter
         {
             if(step.Kind == UnitHoisting.StepKind.Initialize && step.Expression is NewExpression creation)
             {
-                hoisting.Bind(creation, EmitSequencedInitializer(creation, writer, diagnostics));
+                var initialized = EmitSequencedInitializer(creation, writer, diagnostics);
+                hoisting.Bind(creation, initialized.Target, construction: initialized.Construction);
                 continue;
             }
 
@@ -185,13 +213,20 @@ internal static partial class BodyEmitter
 
             if(step.Kind == UnitHoisting.StepKind.PrepareLocation)
             {
-                hoisting.Bind(step.Expression, PrepareLocation(step.Expression, writer, diagnostics), isLocation: true);
+                hoisting.Bind(step.Expression, PrepareLocation(step.Expression, writer, diagnostics, step.LaterOperands), isLocation: true);
                 continue;
             }
 
             if(step.Kind == UnitHoisting.StepKind.PrepareSelectedLocation)
             {
                 hoisting.Bind(step.Expression, PrepareSelectedLocation(step.Expression, writer, diagnostics), isLocation: true);
+                continue;
+            }
+
+            if(step.Kind == UnitHoisting.StepKind.PrepareCarrierLoan && step.Argument is { } carrier)
+            {
+                var loan = PrepareCarrierSelection(step.Expression, carrier.Type, writer, diagnostics);
+                hoisting.Bind(step.Expression, loan, entered: true);
                 continue;
             }
 
@@ -223,9 +258,9 @@ internal static partial class BodyEmitter
             if(step.Kind is UnitHoisting.StepKind.Lower or UnitHoisting.StepKind.LowerLocation)
             {
                 var location = step.Kind == UnitHoisting.StepKind.LowerLocation;
-                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics, location, step.ReadOnly, out var selectedRelease) is { } result)
+                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics, location, step.ReadOnly, out var selectedRelease, out var construction) is { } result)
                 {
-                    hoisting.Bind(step.Expression, result, isLocation: location, selectedRelease: selectedRelease);
+                    hoisting.Bind(step.Expression, result, isLocation: location, selectedRelease: selectedRelease, construction: construction);
                 }
 
                 continue;
@@ -342,11 +377,6 @@ internal static partial class BodyEmitter
         bindings.Bind(expression, local, isLocation: true);
     }
 
-    private static void EmitInitializerValue(ObjectInitializerAssignment entry, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        WithInlineArgumentClones(() => EmitEntering(entry.Value, InitializedSlot(entry), writer, diagnostics));
-    }
-
     internal static void WithInlineArgumentClones(Action emit)
     {
         var previous = inlineArgumentClones;
@@ -368,7 +398,7 @@ internal static partial class BodyEmitter
             : Render(expression, diagnostics);
     }
 
-    private static string PrepareLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static string PrepareLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics, IReadOnlyList<Expression>? later = null)
     {
         using var patterns = LocalNames.EnterPatterns();
         var source = LocationOperand(argument);
@@ -376,6 +406,18 @@ internal static partial class BodyEmitter
         {
             EmitSequenced(source, "_ = ", writer, diagnostics);
             return held.Temp;
+        }
+
+        if(ResumeSelection(source, writer, diagnostics, later) is { } selection)
+        {
+            return selection;
+        }
+
+        if(HasLenderSelection(source) && later?.Any(ContainsAwait) == true
+            && LendingConvention.LocatedStruct(TypeNameEmitter.Closed(source.Type)) && LendingConvention.AllowsPrivateCopy(source.Type)
+            && MaySelectLender(source))
+        {
+            RefuseSuspendedSelection(source, diagnostics, "Evaluate the selector and later arguments in their original order, then borrow the lender in the selected branch");
         }
 
         var name = TemporaryName();
@@ -391,5 +433,12 @@ internal static partial class BodyEmitter
         }
 
         return name;
+    }
+
+    internal static void RefuseSuspendedSelection(Expression source, DiagnosticBag diagnostics, string rewrite)
+    {
+        diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, source.Node, null,
+            new NameValue("selected argument"),
+            new EnumValue($"its selected lender cannot be reacquired after suspension. {rewrite}"));
     }
 }

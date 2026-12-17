@@ -63,6 +63,7 @@ internal static class AsyncAccessorEmitter
         var receiver = AsyncAccessorReceiver.ForPromoted(owner, accessor, self);
         var prefix = MemberModifierEmitter.Emit(modifiers with { Accessibility = visibility, IsStatic = modifiers.IsStatic || receiver is not null }, false);
         var type = TypeNameEmitter.Emit(result);
+        var task = TypeNames.Of("System.Threading.Tasks.Task");
         var parameters = ParameterEmitter.Emit(index, diagnostics, isIndexer: true);
         if(setter)
         {
@@ -74,18 +75,51 @@ internal static class AsyncAccessorEmitter
             parameters = receiver.Parameter() + (parameters.Length == 0 ? "" : ", " + parameters);
         }
 
+        var trackedValue = setter ? ConstructionLowering.ConstructionSetter(owner)?.ValueParameter : null;
+        var construction = trackedValue is not null || (!setter && ConstructionLowering.TracksGetter(owner))
+            ? ConstructionLowering.CallParameter : null;
+        if(construction is not null)
+        {
+            var runtime = ConstructionLowering.Runtime();
+            var arguments = (receiver is null ? Enumerable.Empty<string>() : [ReceiverSpelling.Carrier])
+                .Concat(index.Select(parameter => IdentifierSpelling.Of(parameter.Name)))
+                .Concat(setter ? ["value"] : []);
+            var argument = string.Concat(arguments.Select(name => $", {name}"));
+            var key = setter ? ConstructionLowering.SetterKey(owner) : null;
+            var begin = key is null ? $"{runtime}.Begin(out var {construction})" : $"{runtime}.EnterSetter({key}, out var {construction})";
+            writer.WriteLine($"{prefix}{task}<{type}> {nameOf}({parameters})");
+            writer.WriteLine($"    => {runtime}.Track({begin}, {nameOf}({construction}{argument}));");
+            prefix = $"private {(modifiers.IsStatic || receiver is not null ? "static " : "")}";
+            parameters = $"{runtime}.Call {construction}{(parameters.Length == 0 ? "" : $", {parameters}")}";
+        }
+
         using var carried = receiver is null ? null : ReceiverSpelling.Enter(RespelledGroups.OpenOwner(receiver.Owner), qualifiesEveryMember: true, hasCell: receiver.HasCell);
-        writer.WriteLine($"{prefix}async {TypeNames.Of("System.Threading.Tasks.Task")}<{type}> {nameOf}({parameters})");
+        writer.WriteLine($"{prefix}async {task}<{type}> {nameOf}({parameters})");
         using(writer.Block())
         {
+            var receiverState = trackedValue is not null && ConstructionLowering.TracksSetterReceiver(owner) ? "ǀaccessorReceiver" : null;
+            if(receiverState is not null)
+            {
+                writer.WriteLine($"var {receiverState} = {construction}.Receiver;");
+            }
+
+            using var accessorConstruction = construction is null ? BodyEmitter.EnterConstructionCall(null)
+                : BodyEmitter.EnterAccessorConstruction(construction, receiverState);
             if(setter)
             {
                 writer.WriteLine("await __Write(value);");
-                writer.WriteLine("return value;");
-                writer.WriteLine($"async {TypeNames.Of("System.Threading.Tasks.Task")} __Write({type} value)");
+                var resultValue = construction is null ? "value"
+                    : $"{ConstructionLowering.Runtime()}.Return({construction}, (value, {construction}.HasArgument(0)))";
+                writer.WriteLine($"return {resultValue};");
+                writer.WriteLine($"async {task} __Write({type} value)");
             }
 
             using var localBody = setter ? writer.Block() : (CSharpWriter.BlockScope?)null;
+            if(trackedValue is not null)
+            {
+                ConstructionLowering.DeclareLambdaParameter(trackedValue, construction!, 0, writer);
+            }
+
             if(accessor.Body is { } body)
             {
                 BodyEmitter.WithCleanupAwaits(true, () => BodyEmitter.EmitBlock(body, index.Select(parameter => parameter.Name).Concat(setter ? ["value"] : []), writer, diagnostics));
@@ -93,7 +127,8 @@ internal static class AsyncAccessorEmitter
             else if(accessor.ExpressionBody is { } expression)
             {
                 using var lifetimes = LifetimeLowering.Enter(expression, owner);
-                BodyEmitter.EmitOwnedSequenced(expression, setter ? null : "return ", setter ? null : result, writer, diagnostics);
+                BodyEmitter.EmitOwnedSequenced(expression, setter ? null : "return ", setter ? null : result, writer, diagnostics,
+                    constructionReturn: setter ? null : construction);
             }
         }
     }
@@ -122,6 +157,13 @@ internal static class AsyncAccessorEmitter
             AsyncMemberPosition.Refuse(expression.Node, "a conditional or read-modify-write accessor use", diagnostics);
             writer.Append("default!");
             return true;
+        }
+
+        var member = AsyncAccessors.Member(target);
+        var trackedSetter = assignment is not null && ConstructionLowering.ConstructionSetter(member) is not null;
+        if(trackedSetter && !asynchronous)
+        {
+            return false;
         }
 
         var property = target switch
@@ -189,7 +231,14 @@ internal static class AsyncAccessorEmitter
         if(assignment is not null)
         {
             writer.Append(asynchronous ? "" : " = ");
-            BodyEmitter.EmitEntering(assignment.Value, target.Type, writer, diagnostics);
+            if(trackedSetter)
+            {
+                BodyEmitter.EmitPromotedSetterArgument(assignment, target, member!, writer, diagnostics);
+            }
+            else
+            {
+                BodyEmitter.EmitEntering(assignment.Value, target.Type, writer, diagnostics);
+            }
         }
 
         writer.Append(asynchronous ? ")" : "");

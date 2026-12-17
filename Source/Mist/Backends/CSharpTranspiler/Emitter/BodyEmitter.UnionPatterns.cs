@@ -22,6 +22,7 @@ internal static partial class BodyEmitter
 
         if(accessor is not null)
         {
+            using var subject = Subject(patternSubject, accessor);
             EmitPattern(pattern, 0, hoisted, scratch, diagnostics, matchCarrier: false);
         }
         else
@@ -106,6 +107,7 @@ internal static partial class BodyEmitter
                 else if(PatternConstituent(pattern) is { } constituent)
                 {
                     OpenUnionPattern(constituent, union, writer);
+                    using var subject = Subject(patternSubject, constituent);
                     EmitPattern(pattern, 0, hoisted, writer, diagnostics, matchCarrier: false);
                     writer.Append(" }");
                 }
@@ -138,6 +140,7 @@ internal static partial class BodyEmitter
                 if(!HasTupleSlotAlternatives(pattern) && PatternConstituent(pattern) is { } constituent)
                 {
                     value += $".{UnionCarrierNames.TestAccessor(TypeNameEmitter.Closed(constituent), union)}";
+                    using var subject = Subject(patternSubject, constituent);
                     EmitPattern(pattern, 0, hoisted, scratch, diagnostics, matchCarrier: false);
                 }
                 else
@@ -186,6 +189,7 @@ internal static partial class BodyEmitter
             }
             else
             {
+                using var subject = Subject(patternSubject, constituentSubject);
                 EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics, matchCarrier: false);
             }
         });

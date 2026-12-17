@@ -19,6 +19,53 @@ public sealed partial class StructLeaseEmissionTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void ACopyableStructSwitchUsesItsSelectedLocationAcrossAwait(bool argument)
+    {
+        var structure = HandBuiltModel.OwnedStruct("Gauge");
+        var first = Ref(new LocalVariable("first", model.Type("Boolean")));
+        var selected = Select(first, Ref(new LocalVariable("left", structure)), Ref(new LocalVariable("right", structure)));
+        var lease = Binding(structure);
+        Block body;
+        if(argument)
+        {
+            var integer = model.Type("Int32");
+            var call = Static("Bump", model.Type("Void"), Borrowed("p", structure), new Parameter("k", integer));
+            body = HandBuiltModel.Block(new ExpressionStatement(Call(call, null, 0, selected,
+                LifetimeFragments.Drop(new LocalVariable("pending", new LifetimeFragments().ValueTaskOf(integer))))));
+        }
+        else
+        {
+            body = HandBuiltModel.Block(new LocalDeclarationStatement(lease, selected), EmitAwait(),
+                new ExpressionStatement(Call(Bump(structure), null, 0, Ref(lease))));
+        }
+
+        var (code, diagnostics) = Emit(body, Tiers(lease, Holder.Borrowed));
+
+        Assert.Empty(diagnostics);
+        Assert.Contains("is true ? 0 :", code);
+        Assert.Matches(@"(?s)is var (__e\d+);.*await pending;.*Bump\(ref \(\1 == 0 \? ref left : ref right\)", code);
+    }
+
+    [Fact]
+    public void ABorrowedSwitchLocalWithAnIndirectLenderRequiresARewriteBeforeAwait()
+    {
+        var structure = HandBuiltModel.OwnedStruct("Gauge");
+        var f = new LifetimeFragments();
+        var field = OwnedSlotFragments.Hold(f.Box, "Field", structure);
+        var source = OwnedSlotFragments.Access(Ref(new LocalVariable("box", f.Box)), field);
+        var choice = Select(Ref(new LocalVariable("first", model.Type("Boolean"))), source, Ref(new LocalVariable("other", structure)));
+        var lease = Binding(structure);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(lease, choice), EmitAwait(),
+            new ExpressionStatement(Call(Bump(structure), null, 0, Ref(lease))));
+
+        var (_, diagnostics) = Emit(body, Tiers(lease, Holder.Borrowed));
+
+        AssertLeaseReason(diagnostics, "the selected lender cannot be reacquired after suspension. Keep the lease and its uses on the same side of the await");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void CloneDemandAndEmissionAgreeWhenAnIndirectLeaseCrossesAnAwait(bool crossesAwait)
     {
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
@@ -150,7 +197,7 @@ public sealed partial class StructLeaseEmissionTests
     }
 
     [Fact]
-    public void APlainFieldBorrowKeepsAValueWhenTheLeaseCrossesAnAwait()
+    public void APlainFieldBorrowKeepsTheLocationWhenTheLeaseCrossesAnAwait()
     {
         var structure = HandBuiltModel.OwnedStruct("Plain");
         var lease = Binding(structure);
@@ -162,7 +209,7 @@ public sealed partial class StructLeaseEmissionTests
         var (code, diagnostics) = Emit(body, Tiers(lease, Holder.Borrowed));
 
         Assert.Empty(diagnostics);
-        Assert.Contains("Plain lease = box.Kept;\nawait pending;\nreturn lease.N;", code, StringComparison.Ordinal);
+        Assert.Matches(@"(?s)var lease = new MistAsyncLoan<Plain>\(.*box .*is var (__e\d+).*=> ref \1\.Kept.*await pending;\s+return lease\.Value\.N;", code);
     }
 
     [Fact]

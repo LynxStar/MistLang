@@ -89,13 +89,37 @@ internal static class ConstructorEmitter
             writer.WriteBlankLine();
         }
 
-        // The name comes from the declaring type rather than the constructor, so it matches
-        // whatever the type was emitted as.
-        AttributeEmitter.EmitLines(constructor.DeclaredAttributesList, writer, diagnostics);
-        writer.Write($"{modifiers}{nameOverride ?? TypeEmitter.CleanName(declaringType)}({string.Join(", ", parts)})");
-
+        var name = nameOverride ?? TypeEmitter.CleanName(declaringType);
+        var construction = ConstructionLowering.TracksConstructor(constructor) ? ConstructionLowering.CallParameter : null;
+        var trackedReceiver = construction is not null && concrete is not null && ConstructionLowering.TracksStructFields(concrete);
         var loweredToCall = declaringType is StructType && structInitNames is not null
             && constructor.ChainKind != ConstructorChainKind.This;
+        var trackedChain = construction is not null && ConstructionLowering.TracksConstructorChain(constructor);
+        var chainConstruction = trackedChain && !loweredToCall
+            ? $"{construction}.Chained" : null;
+        AttributeEmitter.EmitLines(constructor.DeclaredAttributesList, writer, diagnostics);
+        if(construction is not null)
+        {
+            var runtime = ConstructionLowering.Runtime();
+            var supplied = constructor.ParametersList.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name)).ToList();
+            if(marker is not null)
+            {
+                supplied.Insert(0, OverloadNames.MarkerArgument(marker));
+            }
+
+            supplied.Insert(0, trackedReceiver || trackedChain ? $"{runtime}.Call.Create()" : $"default({runtime}.Call)");
+            writer.WriteLine($"{modifiers}{name}({string.Join(", ", parts)}) : this({string.Join(", ", supplied)})");
+            using(writer.Block())
+            {
+            }
+
+            writer.WriteBlankLine();
+            parts.Insert(0, $"{runtime}.Call {construction}");
+            modifiers = "internal ";
+        }
+
+        writer.Write($"{modifiers}{name}({string.Join(", ", parts)})");
+
         var hosted = new List<StatementHost.Hosted>();
 
         if(!loweredToCall && constructor.ChainKind != ConstructorChainKind.None)
@@ -117,6 +141,12 @@ internal static class ConstructorEmitter
             {
                 forwarded ??= [];
                 forwarded.Insert(0, OverloadNames.MarkerArgument(chainedMarker));
+            }
+
+            if(chainConstruction is not null)
+            {
+                forwarded ??= [];
+                forwarded.Insert(0, $"{construction}.Chain()");
             }
 
             if(forwarded is { Count: > 0 })
@@ -144,7 +174,7 @@ internal static class ConstructorEmitter
 
                 var call = new CSharpWriter();
                 if(StatementHost.Emit(argument, $"__ChainArgument{argument.Node.Span.Start}", argument.Type,
-                    constructor.ParametersList, call, diagnostics, constructor) is { } host)
+                    constructor.ParametersList, call, diagnostics, constructor: constructor) is { } host)
                 {
                     hosted.Add(host);
                 }
@@ -152,8 +182,9 @@ internal static class ConstructorEmitter
                 substitutions.Bind(argument, call.ToString());
             }
 
+            using var trackedArguments = ConstructionLowering.EnterChainArguments(constructor, chainConstruction is null ? null : construction);
             BodyEmitter.WithInlineArgumentClones(() => BodyEmitter.EmitArguments(constructor.ChainArgumentsList,
-                chain?.ParametersList, constructor.ChainParameterTypes, writer, diagnostics, chain, inline));
+                chain?.ParametersList, constructor.ChainParameterTypes, writer, diagnostics, chain, chainConstruction, inline));
             writer.Append(")");
         }
 
@@ -165,10 +196,33 @@ internal static class ConstructorEmitter
 
         writer.AppendLine();
 
+        var deferInstanceInitializers = nameOverride is null && StructFieldInitializers.Deferred(concrete);
         using(writer.Block())
+        {
+            if(trackedReceiver)
+            {
+                var initial = chainConstruction is not null ? $"{chainConstruction}.ReturnConstructed"
+                    : concrete!.BaseType is not null || constructor.ChainKind == ConstructorChainKind.This ? "true"
+                    : $"{ConstructionLowering.Runtime()}.State.NewValue()";
+                BodyEmitter.EmitConstructionReceiver(concrete!, construction!, initial,
+                    initializeFields: constructor.ChainKind != ConstructorChainKind.This && !deferInstanceInitializers,
+                    writer, emitBody);
+            }
+            else
+            {
+                emitBody(null);
+            }
+        }
+
+        void emitBody(string? state)
         {
             if(concrete is not null && !constructor.Modifiers.IsStatic && constructor.ChainKind != ConstructorChainKind.This)
             {
+                if(deferInstanceInitializers)
+                {
+                    StructFieldInitializers.Emit(concrete, state, writer, diagnostics);
+                }
+
                 ValueRouteEmitter.EmitAssignments(concrete, writer);
                 DefaultWitnesses.EmitAssignments(concrete, writer);
                 DefaultWitnesses.EmitInitializers(concrete, writer, diagnostics);
@@ -177,15 +231,12 @@ internal static class ConstructorEmitter
             if(loweredToCall)
             {
                 StructInitEmitter.EmitChainCall(
-                    constructor, (StructType)declaringType, structInitNames!, writer, diagnostics);
+                    constructor, (StructType)declaringType, structInitNames!, writer, diagnostics, construction);
             }
 
             if(constructor.Body is not null)
             {
-                // Through the same entry a method's body takes: a constructor carries `with` clauses
-                // and owned parameters like any other callable, and emitting its block directly would
-                // leave both silently undone.
-                BodyEmitter.EmitConstructorBody(constructor, declaringType, writer, diagnostics);
+                BodyEmitter.EmitConstructorBody(constructor, declaringType, writer, diagnostics, construction);
             }
         }
 

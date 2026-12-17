@@ -34,7 +34,7 @@ internal static partial class UsesTable
                 .. loop.GetEnumerator?.ReturnType is { } walker && view.IsOwnedValue(walker) ? Dropped(Stands.Temporary(loop), walker, loop, view) : [],
                 .. Finished(loop.Collection, view),
             ],
-            (FlowStepKind.End, SwitchArm arm) => EndingArm(arm, step.SelectionTarget, view),
+            (FlowStepKind.End, SwitchArm arm) => EndingArm(arm, step.Holds ? step.SelectionTarget : null, view),
             (FlowStepKind.EndSelection, SwitchExpression choice) => SwitchFieldOwner(choice, view) is { } owner
                 ? [Ending(new Place(owner), owner.Type, owner, view)] : [],
             (FlowStepKind.End, Expression full) => view.Taker(full) switch

@@ -1,6 +1,8 @@
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -191,6 +193,21 @@ internal static class SourceBodies
 
 internal sealed record SourceRoot(object Root, MistType? Owner, MistAssembly Assembly, object? Member)
 {
+    public IEnumerable<(object Node, Scope? Scope)> ScopedNodes()
+    {
+        var scope = (Member switch
+        {
+            Method method => method.Scope,
+            Property property => property.Scope,
+            Indexer indexer => indexer.Scope,
+            Field field => field.Scope,
+            _ => null,
+        }) ?? Owner?.Scope;
+
+        return BodyWalker.DescendantsAndSelf(Root, scope, static (node, enclosing) =>
+            node is LocalFunctionStatement local ? local.Function.Scope : enclosing);
+    }
+
     public Field? Initializes { get; init; }
     public IReadOnlyList<string>? DefaultOverridePath { get; init; }
 }

@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Patterns;
@@ -35,7 +36,9 @@ internal sealed class ListPattern(
     /// </summary>
     public Indexer? Indexer { get; init; }
 
-    public Property? Count { get; init; }
+    public PropertyResult? CountMember { get; init; }
+
+    public Property? Count => CountMember?.Property;
 
     public override LocalVariable? Binding => null;
 }

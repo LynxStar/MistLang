@@ -25,6 +25,8 @@ internal sealed class PropertyAccessor
 
     public Block? Body { get; init; }
 
+    public LocalVariable? ValueParameter { get; internal set; }
+
     /// <summary>
     /// Settable for the same reason <see cref="Property.Initializer"/> is. A block body needs no
     /// equivalent, because <see cref="Block"/> is filled in place.

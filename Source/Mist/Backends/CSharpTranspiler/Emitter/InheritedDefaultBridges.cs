@@ -43,7 +43,7 @@ internal static class InheritedDefaultBridges
                         break;
 
                     case PropertyMapping property:
-                        EmitProperty(property.Target, RelayVisibility([property.Target.Type]), relay, IdentifierSpelling.Of(property.SourceName), writer);
+                        EmitProperty(property.Target, RelayVisibility([property.Target.Type]), relay, IdentifierSpelling.Of(property.SourceName), writer, property.Source);
                         break;
                 }
             }
@@ -89,7 +89,7 @@ internal static class InheritedDefaultBridges
                     if(QualifiedAnswers.Property(baseType, closing, property, substitution, interner: null) is { } answer)
                     {
                         TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                        EmitProperty(property, "", $"{interfaceName}.{IdentifierSpelling.Of(property.Name)}", QualifiedCall.HiddenName(answer), writer);
+                        EmitProperty(property, "", $"{interfaceName}.{IdentifierSpelling.Of(property.Name)}", QualifiedCall.HiddenName(answer), writer, answer);
                     }
                 }
             }
@@ -165,10 +165,10 @@ internal static class InheritedDefaultBridges
             arguments, dispatch);
     }
 
-    private static void EmitProperty(Property slot, string modifiers, string name, string target, CSharpWriter writer)
+    private static void EmitProperty(Property slot, string modifiers, string name, string target, CSharpWriter writer, Property? source = null)
     {
-        var getter = slot.Getter is null ? "" : $"get => this.{target}; ";
-        var setter = slot.Setter is null ? "" : $"set => this.{target} = value; ";
+        var getter = slot.Getter is null ? "" : ConstructionLowering.ForwardGetter(slot, source ?? slot, $"this.{target}") + " ";
+        var setter = slot.Setter is null ? "" : ConstructionLowering.ForwardSetter(slot, source ?? slot, $"this.{target}") + " ";
         writer.WriteLine($"{modifiers}{TypeNameEmitter.Emit(slot.Type)} {name} {{ {getter}{setter}}}");
     }
 }

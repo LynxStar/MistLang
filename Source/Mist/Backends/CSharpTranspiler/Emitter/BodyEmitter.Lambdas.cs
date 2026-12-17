@@ -5,6 +5,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -31,21 +32,37 @@ internal static partial class BodyEmitter
         EmitLambda(lambda, writer, diagnostics, signature);
     }
 
-    private static bool EmitLocalReceiverLambdaCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static bool EmitLocalReceiverLambdaCall(
+        InvocationExpression invocation, CSharpWriter writer, DiagnosticBag diagnostics, bool returnsConstruction)
     {
-        if(LocalReceiverLambdas.Callee(call) is not { } callee)
+        if(LocalReceiverLambdas.Callee(invocation) is not { } callee)
         {
             return false;
         }
 
+        var function = (IFunctionType)callee.Local.Type;
+        var tracked = TracksDelegate(function) ? TemporaryName() : null;
+        if(returnsConstruction)
+        {
+            var runtime = ConstructionLowering.Runtime();
+            writer.Append($"{runtime}.Result({runtime}.Begin(out var {tracked}), ");
+        }
+
         writer.Append($"{LocalNames.Identifier(callee.Local)}({callee.Passing} this");
-        if(HasArguments(call.Arguments, call.Parameters))
+        var parameters = invocation.Parameters;
+        if(tracked is not null)
+        {
+            writer.Append($", {ConstructionCallArgument(tracked, returnsConstruction)}");
+            parameters ??= [.. function.ParameterTypes.Select(type => new Parameter("", type, default))];
+        }
+
+        if(HasArguments(invocation.Arguments, parameters))
         {
             writer.Append(", ");
         }
 
-        EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics);
-        writer.Append(")");
+        EmitArguments(invocation.Arguments, parameters, invocation.ParameterTypes, writer, diagnostics, construction: tracked);
+        writer.Append(returnsConstruction ? "))" : ")");
         return true;
     }
 
@@ -53,6 +70,10 @@ internal static partial class BodyEmitter
         LambdaExpression lambda, CSharpWriter writer, DiagnosticBag diagnostics,
         (string Function, string Receiver)? localFunction = null)
     {
+        var target = lambda.UnionCarrierDelegateType ?? lambda.Type;
+        var track = target is IFunctionType function && TracksDelegate(function);
+        var call = track ? TemporaryName() : null;
+        using var construction = EnterConstructionCall(call);
         using var emitting = Emitting(lambda.Result ?? (object?)lambda.Body);
         var enclosing = blockingAwaits;
         blockingAwaits = TaskResult.Of(ResultTypeOf(lambda)) is null;
@@ -65,7 +86,17 @@ internal static partial class BodyEmitter
                 writer.Append($"({TypeNameEmitter.Emit(arm)})(");
             }
 
-            WithCleanupAwaits(lambda.IsAsync, () => EmitLambdaBody(lambda, writer, diagnostics, localFunction));
+            if(track && localFunction is null)
+            {
+                writer.Append($"{ConstructionLowering.Runtime()}.Remember<{TypeNameEmitter.Emit(target)}>(");
+            }
+
+            WithCleanupAwaits(lambda.IsAsync, () => EmitLambdaBody(lambda, call, writer, diagnostics, localFunction));
+
+            if(track && localFunction is null)
+            {
+                writer.Append(")");
+            }
 
             if(lambda.UnionCarrierDelegateType is not null)
             {
@@ -97,14 +128,15 @@ internal static partial class BodyEmitter
     /// implicit one.
     /// </summary>
     private static void EmitLambdaBody(
-        LambdaExpression lambda, CSharpWriter writer, DiagnosticBag diagnostics, (string Function, string Receiver)? localFunction)
+        LambdaExpression lambda, string? call, CSharpWriter writer, DiagnosticBag diagnostics,
+        (string Function, string Receiver)? localFunction)
     {
         var parameters = lambda.Parameters.Select(
             parameter => $"{TypeNameEmitter.Emit(parameter.Type)} {LocalNames.Identifier(parameter)}");
 
         if(localFunction is { } local)
         {
-            writer.Append($"{local.Function}({string.Join(", ", parameters.Prepend(local.Receiver))})");
+            writer.Append($"{local.Function}({string.Join(", ", parameters.Prepend(call is null ? local.Receiver : $"{local.Receiver}, {ConstructionLowering.Runtime()}.Call {call}"))})");
         }
         else
         {
@@ -125,7 +157,7 @@ internal static partial class BodyEmitter
 
             var keeps = KeepsWithin(result);
 
-            if(localFunction is null && !lambda.Parameters.Any(parameter => CapturedReceivers.Box(parameter) is not null)
+            if(call is null && localFunction is null && !lambda.Parameters.Any(parameter => CapturedReceivers.Box(parameter) is not null)
                 && !keeps && !NeedsStatements(result, discarded) && !RestoresAfterStatement(result) && LentValues.Within(result).Count == 0 && discard is null && owners.Count == 0 && !(ending && unit))
             {
                 writer.Append(" ");
@@ -137,10 +169,11 @@ internal static partial class BodyEmitter
 
             using(writer.Block())
             {
-                EmitLambdaBindings(lambda, writer);
+                EmitLambdaBindings(lambda, call, localFunction is null, writer);
                 DeclareKeptLocals(result, writer);
                 List<(string?, string)> held = [.. LifetimeLowering.Lend(result, writer).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
-                EmitWrapped(held, 0, () => EmitWithPatternOwners(owners, () => EmitSequenced(result, discarded ? discard : "return ", writer, diagnostics, slot: slot), writer), writer);
+                EmitWrapped(held, 0, () => EmitWithPatternOwners(owners, () => EmitSequenced(result, discarded ? discard : "return ", writer, diagnostics, slot: slot,
+                    constructionReturn: !discarded && slot is not null && ConstructionLowering.Carries(slot) ? call : null), writer), writer);
                 if(ending && unit)
                 {
                     writer.WriteLine(UnitReturn);
@@ -154,7 +187,7 @@ internal static partial class BodyEmitter
 
         using(writer.Block())
         {
-            EmitLambdaBindings(lambda, writer);
+            EmitLambdaBindings(lambda, call, localFunction is null, writer);
             if(lambda.Body is { } body)
             {
                 EmitReturningUnit(YieldsUnit(lambda), body, writer, diagnostics);
@@ -162,8 +195,21 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static void EmitLambdaBindings(LambdaExpression lambda, CSharpWriter writer)
+    private static void EmitLambdaBindings(LambdaExpression lambda, string? call, bool receive, CSharpWriter writer)
     {
+        if(call is not null)
+        {
+            if(receive)
+            {
+                writer.WriteLine($"var {call} = {ConstructionLowering.Runtime()}.Receive();");
+            }
+
+            for(var index = 0; index < lambda.Parameters.Count; index++)
+            {
+                ConstructionLowering.DeclareLambdaParameter(lambda.Parameters[index], call, index, writer);
+            }
+        }
+
         foreach(var parameter in lambda.Parameters)
         {
             CapturedReceivers.EmitBinding(parameter, LocalNames.Identifier(parameter), writer);

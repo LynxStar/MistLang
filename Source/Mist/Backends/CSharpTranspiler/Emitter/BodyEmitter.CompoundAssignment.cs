@@ -27,12 +27,20 @@ internal static partial class BodyEmitter
         if(UnitHoisting.CompoundRead(compound.Target) is { } old)
         {
             // Updating the saved value preserves C#'s compound-assignment conversions when the original field is reacquired.
-            return $"{Target(compound, diagnostics)} = ({OperatorUpdate(compound, old, diagnostics)})";
+            var updated = OperatorUpdate(compound, old, diagnostics);
+            return WriteSavedCompound(compound.Target, Target(compound, diagnostics), $"({updated})", diagnostics);
         }
 
         if(UnsafeReach.Compound(compound, operand => RenderAt(operand, PostfixPrecedence, diagnostics), old => Operation(compound, old, diagnostics)) is { } reached)
         {
             return reached;
+        }
+
+        if(MayWriteConstructedContents(compound.Target)
+            && ConstructedLocation(compound.Target, RenderLocation(compound.Target, diagnostics), diagnostics) is { } location
+            && ConstructedCompound(compound, location, diagnostics) is { } constructed)
+        {
+            return constructed;
         }
 
         if(CarriedOperator.Applies(compound))
@@ -60,8 +68,50 @@ internal static partial class BodyEmitter
             ? $"{value} = {Operation(compound, value, diagnostics)}"
             : OperatorUpdate(compound, value, diagnostics);
         writer.WriteLine($"{update};");
-        writer.WriteLine($"{target} = {value};");
+        writer.WriteLine($"{WriteSavedCompound(compound.Target, target, value, diagnostics)};");
         return value;
+    }
+
+    private static string WriteSavedCompound(Expression target, string storage, string value, DiagnosticBag diagnostics)
+    {
+        var write = $"{storage} = {value}";
+        return MayWriteConstructedContents(target) && ConstructedLocation(target, RenderLocation(target, diagnostics), diagnostics) is { } location
+            ? $"{ConstructionLowering.Runtime()}.State.AfterContentsWrite({write}, ref {location}.Constructed)"
+            : write;
+    }
+
+    private static string? ConstructedCompound(CompoundAssignmentExpression compound, string location, DiagnosticBag diagnostics)
+    {
+        var runtime = ConstructionLowering.Runtime();
+        if(blockingAwaits || !ContainsAwait(compound.Value))
+        {
+            var slot = TemporaryName();
+            return $"({location} switch {{ var {slot} => {runtime}.State.AfterContentsWrite({update($"{slot}.Value")}, ref {slot}.Constructed) }})";
+        }
+
+        var (capture, replayed, storage) = ReplayConstructionLocation(compound.Target, location, diagnostics);
+        if(capture is null && !FixedCompoundStorage(compound.Target))
+        {
+            return null;
+        }
+
+        var written = $"{runtime}.State.AfterContentsWrite({update(storage)}, ref {replayed}.Constructed)";
+        return capture is null ? written : $"({capture} ? {written} : default)";
+
+        string update(string target)
+        {
+            return CarriedOperator.Applies(compound) ? CarriedUpdate(compound, target, diagnostics) : OperatorUpdate(compound, target, diagnostics);
+        }
+    }
+
+    private static bool FixedCompoundStorage(Expression target)
+    {
+        return target switch
+        {
+            FieldReferenceExpression or LocalReferenceExpression { Local.IsRef: false } or ThisExpression => true,
+            MemberAccessExpression { IsConditional: false, Member: FieldResult, Receiver: var receiver } => FixedCompoundStorage(receiver),
+            _ => false,
+        };
     }
 
     private static string OperatorUpdate(CompoundAssignmentExpression compound, string target, DiagnosticBag diagnostics, bool updatedLocation = false)
@@ -254,10 +304,18 @@ internal static partial class BodyEmitter
     {
         return expression is ResultIdentityExpression || RuntimeStaticOperation(expression) is not null || RestoresAssociatedResult(expression)
             || (expression is NewExpression && UnitHoisting.Substitution(expression) is not null)
-            || (expression is CompoundAssignmentExpression compound && CarriedOperator.Applies(compound)
-                && (compound.IncrementForm == IncrementForm.Postfix
-                    || ReturnsLocation(compound.Target)
-                    || BoundParts(compound).Any()))
+            || (expression is AssignmentExpression { IsCoalescing: false } assignment
+                && (MayWriteConstructedContents(assignment.Target)
+                    || ConstructionLowering.TracksSetterCall(AsyncAccessors.Member(assignment.Target))
+                    || (AsyncAccessors.Member(assignment.Target) is Property property && ConstructionLowering.TracksPropertyStorage(property))))
+            || (expression is ReplaceExpression replace && MayWriteConstructedContents(replace.Slot)
+                && !LifetimeLowering.Active.EndsAtStatement(replace))
+            || (expression is AssignmentExpression or ReplaceExpression && ConstructionLowering.Carries(TypeNameEmitter.Closed(expression.Type))
+                && !LifetimeLowering.Active.EndsAtStatement(expression))
+            || (expression is CompoundAssignmentExpression compound
+                && (MayWriteConstructedContents(compound.Target)
+                    || (CarriedOperator.Applies(compound)
+                        && (compound.IncrementForm == IncrementForm.Postfix || ReturnsLocation(compound.Target) || BoundParts(compound).Any()))))
             ? "_ = " : "";
     }
 

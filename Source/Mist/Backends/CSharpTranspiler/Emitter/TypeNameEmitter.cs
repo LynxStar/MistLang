@@ -149,7 +149,8 @@ internal static partial class TypeNameEmitter
             RefinedType refined => Emit(refined.BaseType),
             TypeAlias { AliasedType: { } aliased } => Emit(aliased),
             ErrorType => EmissionDiagnostics.Fallback("type", nameof(ErrorType), "/* error */"),
-            AnonymousType => EmissionDiagnostics.Fallback("type", nameof(AnonymousType), "/* anonymous */"),
+            AnonymousType anonymous => anonymousParameter?.Invoke(anonymous)
+                ?? EmissionDiagnostics.Fallback("type", nameof(AnonymousType), "/* anonymous */"),
             UnknownType => "object",
             _ => type.Name,
         };

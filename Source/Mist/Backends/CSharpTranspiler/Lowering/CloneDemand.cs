@@ -7,7 +7,6 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -90,7 +89,6 @@ internal sealed class CloneDemand
             }
         }
 
-        var lendsCopies = false;
         foreach(var root in SourceBodies.Of(model))
         {
             if(root.Member is Constructor { ChainedConstructor: { } chained } constructor
@@ -103,7 +101,6 @@ internal sealed class CloneDemand
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
                 var arguments = CallArguments.Of(node, clones);
-                lendsCopies = lendsCopies || arguments?.Any(pair => LendingConvention.LendsCopy(pair.Parameter, pair.Argument.Type)) == true;
                 if(arguments is not null)
                 {
                     var callee = CallArguments.Callee(node);
@@ -169,17 +166,6 @@ internal sealed class CloneDemand
                     case ImplicitConversionExpression { Operator: { } conversion } implicitly:
                         NeedLentOperand(conversion, implicitly.Operand);
                         break;
-                }
-            }
-        }
-
-        if(lendsCopies)
-        {
-            foreach(var closing in model.ConstructorConstraintClosures.Closings)
-            {
-                if(closing.Parameter.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Owned))
-                {
-                    NeedConstruction(OwnedStructCopies.Of(closing.Argument, clones));
                 }
             }
         }

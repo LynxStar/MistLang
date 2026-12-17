@@ -67,7 +67,7 @@ internal static partial class BodyEmitter
             var operand = argument is ImplicitConversionExpression { Operator: null } conversion ? conversion.Operand : argument;
             if(ArgumentKeywords.BorrowsByRef(parameters[parameter], method) && !AsyncLentLocations.TakesCell(method, parameters[parameter])
                 && TypeNameEmitter.Closed(targets[parameter]) is var carrier && !SameLocationType(operand.Type, carrier)
-                && (!BorrowedCarrier.PassesLoan(parameters[parameter], method) || (BorrowedCarrier.Member(carrier, operand.Type) is null
+                && (!BorrowedCarrier.PassesLoan(parameters[parameter], method, carrier) || (BorrowedCarrier.Member(carrier, operand.Type) is null
                     && (ForwardedBorrow(operand) is null || !BorrowedCarrier.WidenedMembers(operand.Type, carrier).Any())))
                 && LentMember(LocationOperand(operand), carrier) is { } lender
                 && FillingArgument(slots, parameters, method, index) is var filling

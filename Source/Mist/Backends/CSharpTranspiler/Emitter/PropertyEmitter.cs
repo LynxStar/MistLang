@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -35,8 +36,18 @@ internal static class PropertyEmitter
         var modifiers = MemberModifierEmitter.Emit(closing is null ? ownModifiers : ownModifiers with { Accessibility = ProgramModel.Model.Enums.Accessibility.Public }, memberReadonly, fillsNativeSlot);
         var typeName = TypeNameEmitter.Emit(property.Type);
         var name = closing is null ? IdentifierSpelling.Of(property.Name) : QualifiedCall.HiddenName(property);
-        var declaration = $"{modifiers}{(hides ? "new " : "")}{typeName} {name}";
+        var reference = RefKeywords.For(property.Modifiers.IsRef, property.Modifiers.ReturnsReadonlyRef);
+        var declaration = $"{modifiers}{(hides ? "new " : "")}{reference}{typeName} {name}";
         var storage = BackingStorage.DeclaredField(property);
+        var tracked = ConstructionLowering.TracksPropertyStorage(property);
+        var separateStorage = tracked && !ConstructionLowering.TracksStructProperty(property);
+        var trackedInstanceInitializer = separateStorage && !property.Modifiers.IsStatic && !deferInitializer
+            && property.Initializer is { } initial && !DefaultWitnesses.Deferred(initial, property.DeclaringType);
+        if(separateStorage && !trackedInstanceInitializer)
+        {
+            TrackedPropertyEmitter.EmitState(property, property.Modifiers.IsStatic, writer);
+        }
+
         var hosted = storage is null ? null : EmitDeclaredField(property, storage, typeName, writer, diagnostics, deferInitializer);
 
         if(asyncGetter || asyncSetter)
@@ -53,7 +64,7 @@ internal static class PropertyEmitter
 
         AttributeEmitter.EmitLines(property.DeclaredAttributesList, writer, diagnostics);
 
-        if(AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter))
+        if(!tracked && AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter))
         {
             writer.Write($"{declaration} {{ {InlineAccessors(property)} }}");
         }
@@ -62,7 +73,7 @@ internal static class PropertyEmitter
             writer.WriteLine(declaration);
             writer.WriteLine("{");
             writer.Indent();
-            EmitAccessors(property, readonlyGetter && !asyncSetter, storage, writer, diagnostics, self, memberReadonly);
+            EmitAccessors(property, readonlyGetter && !asyncSetter, storage, writer, diagnostics, self, memberReadonly, tracked);
             writer.Dedent();
 
             // Written by hand rather than through CSharpWriter.Block, whose closing brace ends its
@@ -73,7 +84,7 @@ internal static class PropertyEmitter
         if(!deferInitializer && storage is null && property.Initializer is { } initializer && (property.Modifiers.IsStatic || !DefaultWitnesses.Deferred(initializer, property.DeclaringType)))
         {
             writer.Append(" = ");
-            hosted = StatementHost.Emit(initializer, $"__Initialize{property.Name}", property.Type, [], writer, diagnostics);
+            hosted = EmitInitializer(property, initializer, separateStorage, writer, diagnostics);
             writer.Append(";");
         }
         else if(!deferInitializer && storage is null && property is { Initializer: null, HasBackingStorage: true, Modifiers.IsStatic: true } && StructStamp.ForStaticStorage(property.Type, diagnostics) is { } stamp)
@@ -83,6 +94,16 @@ internal static class PropertyEmitter
 
         writer.AppendLine();
         StatementHost.EmitMethods(hosted is null ? [] : [hosted], writer, diagnostics);
+
+        if(trackedInstanceInitializer)
+        {
+            TrackedPropertyEmitter.EmitState(property, isStatic: false, writer, $" = {ConstructionLowering.Runtime()}.TakeInitializerState()");
+        }
+
+        if(tracked)
+        {
+            TrackedPropertyEmitter.EmitStore(property, name, property.Modifiers.IsStatic, writer);
+        }
 
         if(closing is not null)
         {
@@ -105,9 +126,28 @@ internal static class PropertyEmitter
         }
 
         writer.Write($"{modifiers}{typeName} {name} = ");
-        var hosted = StatementHost.Emit(property.Initializer, $"__Initialize{property.Name}", property.Type, [], writer, diagnostics);
+        var hosted = EmitInitializer(property, property.Initializer, ConstructionLowering.TracksPropertyStorage(property) && !ConstructionLowering.TracksStructProperty(property), writer, diagnostics);
         writer.Append(";");
         writer.AppendLine();
+        return hosted;
+    }
+
+    private static StatementHost.Hosted? EmitInitializer(
+        Property property, Expression initializer, bool tracked, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var instance = tracked && !property.Modifiers.IsStatic;
+        var flag = tracked && property.Modifiers.IsStatic ? ConstructionLowering.PropertyState(property) : null;
+        if(instance)
+        {
+            writer.Append($"{ConstructionLowering.Runtime()}.StageInitializer<{TypeNameEmitter.Emit(property.Type)}>(");
+        }
+
+        var hosted = StatementHost.Emit(initializer, $"__Initialize{property.Name}", property.Type, [], writer, diagnostics, flag, constructionValue: instance);
+        if(instance)
+        {
+            writer.Append(")");
+        }
+
         return hosted;
     }
 
@@ -129,11 +169,16 @@ internal static class PropertyEmitter
     }
 
     private static void EmitAccessors(
-        Property property, bool readonlyGetter, string? storage, CSharpWriter writer, DiagnosticBag diagnostics, StructType? self, bool memberReadonly)
+        Property property, bool readonlyGetter, string? storage, CSharpWriter writer, DiagnosticBag diagnostics, StructType? self, bool memberReadonly, bool tracked)
     {
         if(property.Getter is { } getter && !AsyncPromotion.IsPromoted(getter))
         {
-            if(storage is not null && AccessorEmitter.IsBodiless(getter))
+            if(tracked && getter.IsAuto)
+            {
+                var header = AccessorEmitter.Header(getter, isSetter: false, isReadonly: readonlyGetter, sole: AsyncPromotion.IsPromoted(property.Setter));
+                TrackedPropertyEmitter.EmitGetter(header, property, storage ?? "field", writer);
+            }
+            else if(storage is not null && AccessorEmitter.IsBodiless(getter))
             {
                 AccessorEmitter.EmitOverStorage(getter, isSetter: false, readonlyGetter, storage, writer, sole: AsyncPromotion.IsPromoted(property.Setter));
             }
@@ -145,7 +190,12 @@ internal static class PropertyEmitter
 
         if(property.Setter is { } setter && !AsyncPromotion.IsPromoted(setter))
         {
-            if(storage is not null && AccessorEmitter.IsBodiless(setter))
+            if(tracked && setter.IsAuto)
+            {
+                var header = AccessorEmitter.Header(setter, isSetter: true, isReadonly: false, sole: AsyncPromotion.IsPromoted(property.Getter));
+                TrackedPropertyEmitter.EmitSetter(header, property, storage ?? "field", writer);
+            }
+            else if(storage is not null && AccessorEmitter.IsBodiless(setter))
             {
                 AccessorEmitter.EmitOverStorage(setter, isSetter: true, isReadonly: false, storage, writer, sole: AsyncPromotion.IsPromoted(property.Getter));
             }

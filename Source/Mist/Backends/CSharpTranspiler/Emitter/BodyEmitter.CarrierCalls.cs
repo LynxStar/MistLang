@@ -85,7 +85,7 @@ internal static partial class BodyEmitter
         }
 
         var cell = new CSharpWriter();
-        if(AsyncLentLocations.EmitCell(location, receiver, cell) is not null)
+        if(EmitAsyncReceiverCell(location, receiver, cell, diagnostics) is not null)
         {
             return false;
         }
@@ -135,7 +135,20 @@ internal static partial class BodyEmitter
     {
         if(AsyncReceiverStorage.Location(receiver) is { } location)
         {
-            return AsyncLentLocations.EmitCell(location, type, writer);
+            var unavailable = AsyncLentLocations.EmitCell(location, type, writer);
+            if(unavailable is not null && UsesAsyncReceiverLoan(type)
+                && EmitProjectedAsyncLoan(location, new AsyncLoanProjection(TypeNameEmitter.Closed(type), IsOptional: false), writer, diagnostics))
+            {
+                return null;
+            }
+
+            return unavailable;
+        }
+
+        if(UsesAsyncReceiverLoan(type) && IsSuspendingPlainSelection(receiver)
+            && EmitProjectedAsyncLoan(receiver, new AsyncLoanProjection(TypeNameEmitter.Closed(type), IsOptional: false), writer, diagnostics))
+        {
+            return null;
         }
 
         if(AsyncReceiverStorage.CopyRefusal(receiver) is { } reason)

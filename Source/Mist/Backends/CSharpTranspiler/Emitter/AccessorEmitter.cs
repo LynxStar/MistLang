@@ -41,11 +41,16 @@ internal static class AccessorEmitter
 
         using var defaults = (receiving ?? declaring) is ConcreteType concrete ? DefaultWitnesses.UsingStored(concrete) : null;
         using var mutability = ReceiverSpelling.WithReadonly(isReadonly || memberReadonly || structure?.IsReadonly == true);
+        var constructedGetter = !isSetter && ConstructionLowering.TracksGetter(owner) ? owner : null;
+        var constructedSetter = isSetter && ConstructionLowering.ConstructionSetter(owner) is not null ? owner : null;
+        var returnsRef = !isSetter && ConstructionLowering.GetterModifiers(owner).IsRef;
         if(accessor.Body is { } body)
         {
             writer.WriteLine(header);
             using(writer.Block())
             {
+                using var getter = EnterGetterConstruction(constructedGetter, structure, writer);
+                using var setter = EnterSetterConstruction(constructedSetter, writer);
                 using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(declaring, body, receiving), writer);
                 using var factories = BodyEmitter.EnterFactoryCaptures(BodyEmitter.StructFactoryCaptures(body, receiving), writer);
                 using var defaultCaptures = BodyEmitter.CaptureDefaults(BodyEmitter.StructDefaultCaptures(body, receiving), writer);
@@ -67,17 +72,22 @@ internal static class AccessorEmitter
             var captured = SlotReach.StructClosureSlots(declaring, expression, receiving);
             var factories = BodyEmitter.StructFactoryCaptures(expression, receiving);
             var defaultsToCapture = BodyEmitter.StructDefaultCaptures(expression, receiving);
-            if(factories.Count > 0 || captured.Count > 0 || defaultsToCapture.Count > 0
+            if(returnsRef || constructedGetter is not null || constructedSetter is not null || factories.Count > 0 || captured.Count > 0 || defaultsToCapture.Count > 0
                 || BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
             {
                 writer.WriteLine(header);
 
                 using(writer.Block())
                 {
+                    using var getter = EnterGetterConstruction(constructedGetter, structure, writer);
+                    using var setter = EnterSetterConstruction(constructedSetter, writer);
                     using var slots = SlotReach.OfStructClosures(captured, writer);
                     using var factoryScope = BodyEmitter.EnterFactoryCaptures(factories, writer);
                     using var defaultCaptures = BodyEmitter.CaptureDefaults(defaultsToCapture, writer);
-                    BodyEmitter.EmitOwnedSequenced(expression, isSetter ? null : "return ", result, writer, diagnostics);
+                    var lead = isSetter ? null : returnsRef ? "return ref " : "return ";
+                    BodyEmitter.EmitOwnedSequenced(expression, lead, result, writer, diagnostics,
+                        constructionReturn: constructedGetter is not null && !returnsRef ? ConstructionLowering.CallParameter : null,
+                        lendsResult: returnsRef);
                 }
 
                 return;
@@ -91,6 +101,45 @@ internal static class AccessorEmitter
         }
 
         writer.WriteLine($"{header};");
+    }
+
+    private static IDisposable? EnterGetterConstruction(object? member, StructType? structure, CSharpWriter writer)
+    {
+        if(member is null)
+        {
+            return null;
+        }
+
+        var construction = ConstructionLowering.CallParameter;
+        writer.WriteLine($"using var ǀgetter = new {ConstructionLowering.Runtime()}.GetterReturn({ConstructionLowering.GetterKey(member)});");
+        writer.WriteLine($"var {construction} = ǀgetter.Call;");
+        var receiver = structure is not null && ConstructionLowering.TracksStructFields(structure) ? "ǀaccessorReceiver" : null;
+        if(receiver is not null)
+        {
+            writer.WriteLine($"var {receiver} = {construction}.Receiver;");
+        }
+
+        return BodyEmitter.EnterAccessorConstruction(construction, receiver, ConstructionLowering.GetterModifiers(member).ReturnsReadonlyRef);
+    }
+
+    private static IDisposable? EnterSetterConstruction(object? member, CSharpWriter writer)
+    {
+        if(member is null || ConstructionLowering.ConstructionSetter(member)?.ValueParameter is not { } value)
+        {
+            return null;
+        }
+
+        var call = ConstructionLowering.CallParameter;
+        var runtime = ConstructionLowering.Runtime();
+        var receiver = ConstructionLowering.TracksSetterReceiver(member) ? "ǀaccessorReceiver" : null;
+        writer.WriteLine($"var {call} = {runtime}.EnterSetter({ConstructionLowering.SetterKey(member)});");
+        if(receiver is not null)
+        {
+            writer.WriteLine($"var {receiver} = {call}.Receiver;");
+        }
+
+        ConstructionLowering.DeclareLambdaParameter(value, call, 0, writer);
+        return BodyEmitter.EnterAccessorConstruction(call, receiver);
     }
 
     public static string EmitBodiless(PropertyAccessor accessor, bool isSetter, string? narrowed = null)
@@ -108,7 +157,7 @@ internal static class AccessorEmitter
         return accessor is null or { Body: null, ExpressionBody: null };
     }
 
-    private static string Header(PropertyAccessor accessor, bool isSetter, bool isReadonly, bool sole = false, string? narrowed = null)
+    internal static string Header(PropertyAccessor accessor, bool isSetter, bool isReadonly, bool sole = false, string? narrowed = null)
     {
         var keyword = isSetter
             ? accessor.IsInit ? "init" : "set"

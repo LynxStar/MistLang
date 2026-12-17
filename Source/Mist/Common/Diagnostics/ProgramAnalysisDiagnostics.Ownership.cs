@@ -232,6 +232,16 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic RefStructPatternAcrossAwait = new(
+        DiagnosticNumber.Mint("MIST0679"),
+        Title: "Ref struct pattern cleanup crosses await",
+        Template: "The relevant ref struct pattern binding '{binding}' cannot be kept across an await for scope-exit cleanup.",
+        Description: "Scope-exit cleanup uses the matching ref struct after the suspension, but ref structs must stay on the stack. End the binding's scope before awaiting.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("binding", SlotKind.Name)]);
+
     public static readonly MistDiagnostic RefStructOptional = new(
         DiagnosticNumber.Mint("MIST0248"),
         Title: "Optional ref struct",

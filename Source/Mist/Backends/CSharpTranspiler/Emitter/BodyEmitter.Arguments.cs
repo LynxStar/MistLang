@@ -19,7 +19,7 @@ internal static partial class BodyEmitter
         IReadOnlyList<IMistType>? parameterTypes,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        Method? callee = null,
+        Method? callee = null, string? construction = null,
         UnitHoisting.InlineArguments? inline = null)
     {
         if(callee?.SourceDeclaration is not null)
@@ -51,7 +51,7 @@ internal static partial class BodyEmitter
             if(i == flattened)
             {
                 var absorbed = arguments.Count - count + 1;
-                EmitPacked(arguments, next, absorbed, target ?? parameter!.Type, writer, diagnostics);
+                EmitFilledPack(arguments, next, absorbed, target ?? parameter!.Type, writer, diagnostics);
                 next += absorbed;
                 continue;
             }
@@ -60,7 +60,7 @@ internal static partial class BodyEmitter
             var argument = arguments[index];
             if(parameter is not null)
             {
-                writer.Append(ArgumentKeywords.Prefix(parameter, callee));
+                writer.Append(ArgumentKeywords.Prefix(parameter, callee, target));
             }
 
             if(argument is SpreadExpression spread && TupleWidth(spread.Operand.Type) is { } width)
@@ -70,8 +70,43 @@ internal static partial class BodyEmitter
             }
 
             var closedTarget = collected is var (slot, element) && index >= slot ? element : target;
-            EmitFilledArgument(arguments, index, parameter, closedTarget, writer, diagnostics, callee);
+            if(construction is not null && parameter is { Modifier.IsRef: false } && ConstructionLowering.Carries(parameter.Type))
+            {
+                writer.Append($"{construction}.Argument({i}, ");
+                EmitConstructionValue(argument, closedTarget ?? parameter.Type, writer, diagnostics);
+                writer.Append(")");
+            }
+            else
+            {
+                var trackedReference = construction is not null && parameter is not null && ConstructionLowering.RefParameter(parameter) is not null;
+                var projected = construction is not null && parameter is not null && ConstructionLowering.TracksProjectedParameter(parameter);
+                var stateInCall = projected || (trackedReference && ConstructionLowering.ReferencesInCall(callee));
+                var passing = parameter is null ? "" : ArgumentKeywords.For(parameter, callee);
+                var reference = (trackedReference || projected) && (passing is "ref " or "in ")
+                    && SameLocationType(argument.Type, closedTarget ?? parameter!.Type)
+                    ? RenderConstructionReferenceArgument(argument, construction!, i, stateInCall, passing == "in ", diagnostics) : null;
+                EmitFilledArgument(arguments, index, parameter, closedTarget, writer, diagnostics, callee, reference);
+                if(trackedReference && !stateInCall)
+                {
+                    var location = LocationOperand(argument);
+                    var flag = reference is null ? ConstructionFlag(location, RenderLocation(location, diagnostics)) : null;
+                    writer.Append($", ref {flag ?? $"{construction}.Fallback({i})"}");
+                }
+            }
         }
+    }
+
+    private static void EmitFilledPack(IReadOnlyList<Expression> arguments, int start, int count, IMistType type, CSharpWriter writer,
+        DiagnosticBag diagnostics)
+    {
+        if(count <= 0)
+        {
+            EmitPacked(arguments, start, count, type, writer, diagnostics);
+            return;
+        }
+
+        EmitAsyncLoanFilling(arguments[start + count - 1], type, cell: false,
+            () => EmitPacked(arguments, start, count, type, writer, diagnostics), writer, diagnostics);
     }
 
     /// <summary>
@@ -95,7 +130,7 @@ internal static partial class BodyEmitter
 
     internal static void EmitFilledArgument(
         IReadOnlyList<Expression> arguments, int index, Parameter? parameter, IMistType? closedTarget,
-        CSharpWriter writer, DiagnosticBag diagnostics, Method? callee)
+        CSharpWriter writer, DiagnosticBag diagnostics, Method? callee, string? reference = null)
     {
         var argument = arguments[index];
         var keyword = parameter is null ? "" : ArgumentKeywords.For(parameter, callee);
@@ -107,12 +142,21 @@ internal static partial class BodyEmitter
                 return;
             }
 
-            EmitFilling(argument, closedTarget, emit, writer, diagnostics);
+            var cell = parameter is not null && AsyncLentLocations.TakesCell(callee, parameter);
+            EmitFilling(argument, closedTarget,
+                () => EmitAsyncLoanFilling(argument, closedTarget, cell, emit, writer, diagnostics), writer, diagnostics);
         }, writer, parameter, callee);
 
         void emit()
         {
-            EmitArgument(argument, parameter, closedTarget, writer, diagnostics, callee, arguments, index);
+            if(reference is not null)
+            {
+                writer.Append(reference);
+            }
+            else
+            {
+                EmitArgument(argument, parameter, closedTarget, writer, diagnostics, callee, arguments, index);
+            }
         }
     }
 
@@ -186,7 +230,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(parameter is not null && BorrowedCarrier.PassesLoan(parameter, callee))
+        if(parameter is not null && BorrowedCarrier.PassesLoan(parameter, callee, closedTarget))
         {
             if(GenericReadonlyLoan.Applies(parameter, callee))
             {
@@ -218,7 +262,7 @@ internal static partial class BodyEmitter
 
         if(parameter is not null && AsyncLentLocations.TakesCell(callee, parameter))
         {
-            AsyncLentLocations.EmitArgument(argument, callee!, parameter, closedTarget, writer, diagnostics);
+            AsyncLentLocations.EmitArgument(argument, callee!, parameter, closedTarget, writer, diagnostics, arguments?.Skip(index + 1));
             return;
         }
 
@@ -234,7 +278,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(EmitTrackedArgument(argument, parameter, callee, writer, diagnostics) || EmitLentCopy(argument, parameter, writer, diagnostics))
+        if(EmitTrackedArgument(argument, parameter, callee, writer, diagnostics) || EmitClonedArgument(argument, parameter, writer, diagnostics))
         {
             return;
         }

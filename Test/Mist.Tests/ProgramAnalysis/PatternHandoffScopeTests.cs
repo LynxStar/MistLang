@@ -23,7 +23,7 @@ public sealed class PatternHandoffScopeTests
         var declaration = Declare(f.Local("matched", f.Boolean), test);
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, f.New(1)), declaration));
 
-        var handoff = Assert.Single(plan.Bound(declaration));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(declaration)));
         Assert.Same(handoff, plan.Taken(test));
         Assert.Same(source, handoff.Holder);
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(handoff.Site.Binding));
@@ -42,7 +42,7 @@ public sealed class PatternHandoffScopeTests
         var branch = new IfStatement(test, HandBuiltModel.Block(), null);
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(branch));
 
-        var handoff = Assert.Single(plan.Bound(branch));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(branch)));
         Assert.Same(scrutinee, handoff.Holder);
         Assert.True(handoff.Temporary);
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(handoff.Site.Binding));
@@ -80,7 +80,7 @@ public sealed class PatternHandoffScopeTests
         Assert.True(plan.HoldsScrutinee(choice));
         foreach(var arm in choice.Arms)
         {
-            var handoff = Assert.Single(plan.Bound(arm));
+            var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(arm)));
             Assert.Same(scrutinee, handoff.Holder);
             Assert.True(handoff.Temporary);
             Assert.Equal(arm.Guard is not null, handoff.Site.ResumesOnFailure);
@@ -114,7 +114,7 @@ public sealed class PatternHandoffScopeTests
         Assert.True(plan.HoldsScrutinee(choice));
         for(var i = 0; i < bindings.Length; i++)
         {
-            var handoff = Assert.Single(plan.Bound(bindings[i]));
+            var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(bindings[i])));
             Assert.Same(scrutinee, handoff.Holder);
             Assert.Equal(i < bindings.Length - 1 || laterTypeTest, handoff.Site.ResumesOnFailure);
             Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(handoff.Site.Binding));
@@ -145,7 +145,7 @@ public sealed class PatternHandoffScopeTests
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
 
         Assert.True(plan.HoldsScrutinee(choice));
-        var handoff = Assert.Single(plan.Bound(matched));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(matched)));
         Assert.Same(scrutinee, handoff.Holder);
         Assert.True(handoff.Temporary);
         Assert.False(handoff.Site.ResumesOnFailure);
@@ -251,7 +251,7 @@ public sealed class PatternHandoffScopeTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(outer)));
 
-        var handoff = Assert.Single(plan.Bound(matched));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(matched)));
         Assert.Same(source, handoff.Holder);
         Assert.True(handoff.Temporary);
         Assert.True(plan.HoldsScrutinee(outer));
@@ -281,7 +281,7 @@ public sealed class PatternHandoffScopeTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
 
-        var handoff = Assert.Single(plan.Bound(first));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(first)));
         Assert.Same(handoff, plan.Taken(first));
         Assert.Same(scrutinee, handoff.Holder);
         Assert.True(handoff.Temporary);
@@ -308,7 +308,7 @@ public sealed class PatternHandoffScopeTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
 
-        var handoff = Assert.Single(plan.Bound(last));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(last)));
         Assert.Same(scrutinee, handoff.Holder);
         Assert.False(handoff.Site.ResumesOnFailure);
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(binding));
@@ -346,7 +346,7 @@ public sealed class PatternHandoffScopeTests
         }
         else
         {
-            var handoff = Assert.Single(plan.Bound(lastArm));
+            var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(lastArm)));
             Assert.Same(scrutinee, handoff.Holder);
             Assert.True(handoff.Temporary);
             Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(last));
@@ -401,8 +401,8 @@ public sealed class PatternHandoffScopeTests
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
 
         Assert.True(plan.HoldsScrutinee(choice));
-        Assert.Same(inner, Assert.Single(plan.Bound(firstArm)).Holder);
-        Assert.Same(inner, Assert.Single(plan.Bound(lastArm)).Holder);
+        Assert.Same(inner, Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(firstArm))).Holder);
+        Assert.Same(inner, Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(lastArm))).Holder);
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(held));
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(first));
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(last));
@@ -430,7 +430,7 @@ public sealed class PatternHandoffScopeTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Return(choice)));
 
-        var handoff = Assert.Single(plan.Bound(firstArm));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(firstArm)));
         Assert.Same(scrutinee, handoff.Holder);
         Assert.True(handoff.Temporary);
         Assert.False(handoff.Site.ResumesOnFailure);

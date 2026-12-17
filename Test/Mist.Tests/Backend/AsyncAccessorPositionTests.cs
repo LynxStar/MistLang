@@ -66,7 +66,7 @@ public sealed class AsyncAccessorPositionTests
                 "from-end read" => counted,
                 "from-end write" => new AssignmentExpression(node, counted, value, f.Int32),
                 "property pattern" => new IsPatternExpression(node, receiver, new PropertyPattern(node, table, [subpattern]), f.Boolean),
-                "list pattern" => new IsPatternExpression(node, receiver, new ListPattern(node, [], table) { Count = property }, f.Boolean),
+                "list pattern" => new IsPatternExpression(node, receiver, new ListPattern(node, [], table) { CountMember = result }, f.Boolean),
                 "object initializer" => new NewExpression(node, table, [], null, [new ObjectInitializerAssignment(node, property.Name, value, f.Int32, member: result)], null),
                 "collection initializer" => new NewExpression(node, table, [], null, [new ObjectInitializerAssignment(node, null, value, f.Int32, add)], null),
                 "method reference" => new FunctionReferenceExpression(node, receiver, add, new FunctionType([f.Int32], f.Void)),

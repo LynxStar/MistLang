@@ -1,7 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -111,12 +110,6 @@ internal static class LendingConvention
     public static bool BorrowsByValue(Parameter parameter)
     {
         return Borrows(parameter) && !ByLocation(parameter);
-    }
-
-    public static bool LendsCopy(Parameter parameter, IMistType argument)
-    {
-        return BorrowsByValue(parameter)
-            && Requirement.Unrefined(argument) is TypeParameter open && open.ConstraintsList.OfType<KeywordConstraint>().Any(constraint => constraint.Kind == TypeParameterConstraintKind.Owned);
     }
 
     public static bool ClonesStructCopy(Parameter parameter, IMistType type, CloneDerivation clones)

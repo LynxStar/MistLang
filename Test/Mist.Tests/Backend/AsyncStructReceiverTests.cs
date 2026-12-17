@@ -418,12 +418,14 @@ public sealed class AsyncStructReceiverTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(SubstructuralDiscipline.None, true)]
-    [InlineData(SubstructuralDiscipline.Linear, false)]
-    public void TheAsyncBodyOperatesOnTheCallersStruct(SubstructuralDiscipline discipline, bool promoted)
+    [InlineData(SubstructuralDiscipline.None, true, false)]
+    [InlineData(SubstructuralDiscipline.None, true, true)]
+    [InlineData(SubstructuralDiscipline.Linear, false, false)]
+    public void TheAsyncBodyOperatesOnTheCallersStruct(SubstructuralDiscipline discipline, bool promoted, bool owned)
     {
         var f = new LifetimeFragments();
         var type = (StructType)f.DisciplinedValue("struct", discipline);
+        type.Modifiers = type.Modifiers with { IsOwned = owned };
         var method = new Method("Bump", f.Int32, [], new MemberModifiers { IsAsync = !promoted })
         {
             DeclaringType = type,
@@ -449,7 +451,8 @@ public sealed class AsyncStructReceiverTests
 
         Assert.Empty(diagnostics.ToImmutableArray());
         var emitted = writer.ToString();
-        Assert.Contains("StrongBox<Value> @this)", emitted, StringComparison.Ordinal);
+        var carrier = owned ? "MistAsyncLoan" : "StrongBox";
+        Assert.Contains($"{carrier}<Value> @this)", emitted, StringComparison.Ordinal);
         Assert.Contains("@this.Value.Count = 6", emitted, StringComparison.Ordinal);
         Assert.Contains("Value.Bump(m)", emitted, StringComparison.Ordinal);
         Assert.Contains("return m.Value.Count;", emitted, StringComparison.Ordinal);

@@ -39,7 +39,9 @@ internal static class StructLeases
             tier = Holder.Borrowed;
         }
 
-        return Of(binding.Type, tier, tiers.Located(binding), addressable: true, asynchronous: false) == StructLease.Location;
+        var type = TypeNameEmitter.Closed(binding.Type);
+        var located = tiers.Located(binding) || (tier == Holder.Borrowed && LendingConvention.Located(type));
+        return Of(type, tier, located, addressable: true, asynchronous: false) == StructLease.Location;
     }
 
     private static StructLease Of(IMistType type, Holder? tier, bool located, bool addressable, bool asynchronous)

@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.ProgramAnalysis.Ownership;
@@ -104,7 +105,14 @@ internal sealed class OwnershipResults
 
     public static OwnershipResults Of(ProgramModelClass model)
     {
-        return Of(new AnalysisScope([.. SourceTypes.Of(model)], [.. SourceBodies.Of(model)], [.. SourceTypes.ExtensionsOf(model)], []), model.TypeInterner, model.Clones);
+        var bodies = SourceBodies.Of(model).ToList();
+        var types = SourceTypes.Of(model).ToArray();
+        var program = new AnalysisScope(types, bodies, [.. SourceTypes.ExtensionsOf(model)], [])
+        {
+            DerivedCloneDispatch = new(() => CloneDispatch.OfBodies(
+                bodies, body => body.ScopedNodes(), model.ConstructorConstraintClosures.MemberClosings, types.OfType<ConcreteType>())),
+        };
+        return Of(program, model.TypeInterner, model.Clones);
     }
 
     public static OwnershipResults Of(AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise>? promises = null)

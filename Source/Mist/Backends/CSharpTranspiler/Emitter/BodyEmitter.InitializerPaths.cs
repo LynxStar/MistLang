@@ -155,11 +155,13 @@ internal static partial class BodyEmitter
         {
             var target = TemporaryName();
             using var arguments = EmitHoisted(UnitHoisting.Plan(creation.Arguments, creation.Constructor?.ParametersList), writer, diagnostics);
-            writer.Write($"var {target} = ");
-            EmitNew(creation, writer, diagnostics, initialize: false);
-            writer.Append(";");
-            writer.AppendLine();
+            var construction = BeginSequencedInitializer(creation, target, writer, diagnostics, useInitializerAccessor: false);
             emitEntry(0);
+
+            void finish()
+            {
+                Continue(branch, target, next, construction: SequencedInitializerConstruction(target, construction));
+            }
 
             void emitEntry(int index)
             {
@@ -167,11 +169,13 @@ internal static partial class BodyEmitter
                 {
                     if(pending.Contains(creation))
                     {
-                        EmitWrapped([(null, Released(target, creation.Type))], 0, () => Continue(branch, target, next), writer);
+                        var state = construction is null ? null : $"{construction}.ReturnConstructed";
+                        var release = DropInsertion.EndChain(target, creation.Type, blockingAwaits, state);
+                        EmitWrapped([(null, release)], 0, finish, writer);
                     }
                     else
                     {
-                        Continue(branch, target, next);
+                        finish();
                     }
 
                     return;
@@ -180,11 +184,7 @@ internal static partial class BodyEmitter
                 var entry = creation.Initializer[index];
                 Emit(entry.Value, false, false, () =>
                 {
-                    var slot = InitializedSlot(entry);
-                    var type = TypeNameEmitter.EmitInferable(slot ?? entry.Value.Type);
-                    var value = TemporaryName();
-                    EmitSequenced(entry.Value, $"{type} {value} = ", writer, diagnostics, slot: slot);
-                    writer.WriteLine(InitializerWrites.Entry(creation, entry, target, value));
+                    EmitSequencedInitializerEntry(creation, entry, target, construction, writer, diagnostics, reflectInit: true);
                     emitEntry(index + 1);
                 });
             }
@@ -228,10 +228,15 @@ internal static partial class BodyEmitter
         {
             using var hoisted = EmitHoisted(UnitHoisting.Plan(value.Left, location: branch.Location, readOnly: branch.ReadOnly), writer, diagnostics);
             var present = TemporaryName();
+            var state = CarriesConstruction(branch) ? TemporaryName() : null;
             writer.Write("if (");
             if(branch.Location)
             {
                 present = EmitPresentLocation(value, writer, diagnostics, branch.ReadOnly);
+            }
+            else if(state is not null)
+            {
+                EmitConstructionCoalesceTest(value.Left, present, state, writer, diagnostics);
             }
             else
             {
@@ -249,13 +254,21 @@ internal static partial class BodyEmitter
                 }
 
                 var result = present;
-                if(!branch.Location)
+                if(state is not null)
+                {
+                    result = TemporaryName();
+                    writer.Write($"var {result} = ");
+                    EmitConstructionPresent(value, present, state, writer);
+                    writer.Append(";");
+                    writer.AppendLine();
+                }
+                else if(!branch.Location)
                 {
                     result = TemporaryName();
                     writer.WriteLine($"var {result} = {CoalescedPresent(value, present)};");
                 }
 
-                Continue(branch, result, next, release);
+                ContinueSelected(branch, result, next, release, state is not null);
             }
 
             writer.WriteLine("else");
@@ -271,6 +284,7 @@ internal static partial class BodyEmitter
             {
                 var result = TemporaryName();
                 var type = TypeNameEmitter.EmitInferable(branch.Expression.Type);
+                var paired = CarriesConstruction(branch);
                 var release = DeclareSelectedRelease(branch);
                 if(branch.Location)
                 {
@@ -279,12 +293,24 @@ internal static partial class BodyEmitter
                 }
                 else
                 {
-                    EmitSequenced(selected, $"{type} {result} = ", writer, diagnostics, slot: branch.Expression.Type, selectedRelease: release);
+                    var declaration = paired ? $"({type} Value, {ConstructionLowering.Runtime()}.State Constructed)" : type;
+                    EmitSequenced(selected, $"{declaration} {result} = ", writer, diagnostics, slot: branch.Expression.Type,
+                        selectedRelease: release, constructionValue: paired);
                 }
 
                 complete?.Invoke();
-                Continue(branch, result, next, release);
+                ContinueSelected(branch, result, next, release, paired);
             });
+        }
+
+        private static bool CarriesConstruction(UnitHoisting.InitializerCut branch)
+        {
+            return !branch.Location && ConstructionLowering.Carries(TypeNameEmitter.Closed(branch.Expression.Type));
+        }
+
+        private static void ContinueSelected(UnitHoisting.InitializerCut branch, string result, Action next, string? release, bool paired)
+        {
+            Continue(branch, paired ? $"{result}.Value" : result, next, release, paired ? result : null);
         }
 
         private string? DeclareSelectedRelease(UnitHoisting.InitializerCut branch)
@@ -299,10 +325,11 @@ internal static partial class BodyEmitter
             return release;
         }
 
-        private static void Continue(UnitHoisting.InitializerCut branch, string result, Action next, string? release = null)
+        private static void Continue(
+            UnitHoisting.InitializerCut branch, string result, Action next, string? release = null, string? construction = null)
         {
             using var replacement = new UnitHoisting.Hoisting([], []);
-            replacement.Bind(branch.Expression, result, isLocation: branch.Location, selectedRelease: release);
+            replacement.Bind(branch.Expression, result, isLocation: branch.Location, selectedRelease: release, construction: construction);
             next();
         }
     }

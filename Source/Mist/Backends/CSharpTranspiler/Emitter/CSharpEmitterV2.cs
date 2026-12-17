@@ -129,6 +129,7 @@ internal sealed partial class CSharpEmitterV2
         InitializerWrites.Reset();
         BorrowMarker.Used = false;
         BorrowedCarrier.UsesOptional = false;
+        AsyncLoanRuntime.Used = false;
         GenericReadonlyLoan.Used = false;
         NullableLocations.Reset();
         ArrayLowering.Reset();
@@ -138,6 +139,7 @@ internal sealed partial class CSharpEmitterV2
         TaskCombinators.Reset();
         InvariantCulture.Reset();
         ExchangeLowering.Reset();
+        using var construction = ConstructionLowering.Enter();
         CapturedReceivers.Reset();
         BodyEmitter.ResetTemporaries();
         using var promotion = AsyncPromotion.Enter((ProgramModel.Model.ProgramModel)programModel);
@@ -165,6 +167,7 @@ internal sealed partial class CSharpEmitterV2
         using var receiverSignatures = AsyncReceiverSignatures.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var ceiling = DelegateCeiling.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var fills = NativeSlotFills.Enter((ProgramModel.Model.ProgramModel)programModel);
+        ConstructionLowering.DiscoverCalls((ProgramModel.Model.ProgramModel)programModel);
         if(AsyncMemberUses.Refused((ProgramModel.Model.ProgramModel)programModel, diagnostics))
         {
             return null;

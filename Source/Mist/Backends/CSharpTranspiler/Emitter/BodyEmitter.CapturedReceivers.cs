@@ -144,7 +144,7 @@ internal static partial class BodyEmitter
         var location = Unlocated(target);
         if(location is LocalReferenceExpression { Local: var local })
         {
-            return !LocalNames.HasCell(local) && (CapturedReceivers.TargetBox(local) is (_, false) || CapturedReceivers.CanRebindByRef(local));
+            return CapturedReceivers.TargetBox(local) is (_, false) || (!LocalNames.HasCell(local) && CapturedReceivers.CanRebindByRef(local));
         }
 
         return CapturedReceivers.ArrayRebindLocation(location) is not null

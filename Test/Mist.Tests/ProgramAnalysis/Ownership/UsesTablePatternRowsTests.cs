@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.PatternFragments;
@@ -392,7 +393,7 @@ public sealed class UsesTablePatternRowsTests
         var count = u.Property(u.Gauge, "Count", u.F.Int32, ThisTier.ReadonlyRef);
         var indexer = u.Indexer(u.Gauge, ThisTier.Frozen, new Parameter("at", u.F.Model.Type("Index")));
         var item = new ListPatternElement(p.Three(), false, u.F.Int32);
-        var list = new ListPattern(HandBuiltModel.Node(), [item], u.Gauge) { Indexer = indexer, Count = count };
+        var list = new ListPattern(HandBuiltModel.Node(), [item], u.Gauge) { Indexer = indexer, CountMember = new PropertyResult(count, u.Gauge, []) };
         var test = p.Is(UsesFragments.Ref(g), list);
         var lone = new ListPatternElement(p.Three(), false, u.F.Int32);
         var uncounted = new ListPattern(HandBuiltModel.Node(), [lone], u.Gauge) { Indexer = indexer };
@@ -413,7 +414,7 @@ public sealed class UsesTablePatternRowsTests
         var v = On(u.V, u.Gauge, p.Three());
         var item = new ListPatternElement(Members(u.Gauge, null, v), false, u.Gauge);
         var count = u.Property(u.Gauge, "Count", u.F.Int32, ThisTier.ReadonlyRef);
-        var list = new ListPattern(HandBuiltModel.Node(), [item], u.Gauge) { Indexer = u.Indexer(u.Gauge, ThisTier.Frozen), Count = count };
+        var list = new ListPattern(HandBuiltModel.Node(), [item], u.Gauge) { Indexer = u.Indexer(u.Gauge, ThisTier.Frozen), CountMember = new PropertyResult(count, u.Gauge, []) };
         var test = p.Is(UsesFragments.Ref(g), list);
         var supplied = new ListPatternElement(Members(u.Gauge, null, On(u.V, u.Gauge, p.Three())), false, u.Gauge);
         var unrecorded = p.Is(UsesFragments.Ref(g), new ListPattern(HandBuiltModel.Node(), [supplied], u.Gauge));

@@ -180,7 +180,8 @@ internal sealed class UnsafeReach : IDisposable
     {
         if(current is not { } reach
             || Definition(creation.Type) is not MemberType created
-            || !creation.Initializer.Any(entry => entry.Member is { } member && !reach.Reaches(member, created)))
+            || !creation.Initializer.Any(entry => entry.Member is { } member
+                && ConstructorInitializers.TrackedSetter(entry) is null && !reach.Reaches(member, created)))
         {
             return null;
         }
@@ -199,6 +200,11 @@ internal sealed class UnsafeReach : IDisposable
 
     public static string InitializerEntry(NewExpression creation, ObjectInitializerAssignment entry, string target, string value)
     {
+        if(ConstructorInitializers.TrackedSetter(entry) is { } setter)
+        {
+            return $"{target}.{setter} = {value};";
+        }
+
         if(entry.MemberName is not { } name)
         {
             return $"{target}.Add({value});";
@@ -562,7 +568,7 @@ internal sealed class UnsafeReach : IDisposable
 
     private static string Leading(bool isStatic, Func<string>? renderReceiver)
     {
-        return isStatic ? "null" : renderReceiver?.Invoke() ?? ReceiverSpelling.Carrier;
+        return isStatic ? "null" : renderReceiver?.Invoke() ?? ReceiverSpelling.This;
     }
 
     private static string Present(Storm.Runtime.SyntaxNode node)

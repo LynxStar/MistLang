@@ -84,7 +84,8 @@ public sealed class SpecializedMethodConstraintTests
 
         var emitted = EmitClosed(use, closing);
 
-        Assert.Contains($"void Use__Probe_{closing.Name}({closing.Name}? value)", emitted, StringComparison.Ordinal);
+        var parameterType = isStruct ? $"MistOptionalLoan<{closing.Name}>" : $"ref {closing.Name}?";
+        Assert.Contains($"void Use__Probe_{closing.Name}(scoped {parameterType} value)", emitted, StringComparison.Ordinal);
         Assert.DoesNotContain("where ", emitted, StringComparison.Ordinal);
     }
 
@@ -106,7 +107,8 @@ public sealed class SpecializedMethodConstraintTests
         var emitted = EmitClosed(forward, closing);
 
         Assert.Contains($"void Forward__Probe_{closing.Name}(", emitted, StringComparison.Ordinal);
-        Assert.Contains($"void Use({closing.Name}? value)", emitted, StringComparison.Ordinal);
+        var parameterType = isStruct ? $"MistOptionalLoan<{closing.Name}>" : $"ref {closing.Name}?";
+        Assert.Contains($"void Use(scoped {parameterType} value)", emitted, StringComparison.Ordinal);
         Assert.DoesNotContain("where ", emitted, StringComparison.Ordinal);
     }
 

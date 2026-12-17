@@ -55,7 +55,7 @@ internal sealed class LifetimeOwners
 
     public IEnumerable<object> All => homes.Keys;
 
-    public List<PatternHandoff> Patterns { get; } = [];
+    public List<PatternLifetime> Patterns { get; } = [];
 
     public IEnumerable<(WithBlockStatement Scope, object Owner)> Scopes => scopes.Values;
 
@@ -403,6 +403,12 @@ internal sealed class LifetimeOwners
         var binding = site.Binding;
         if(binding.IsFailed)
         {
+            return;
+        }
+
+        if(site.ReleasesCallResult)
+        {
+            Patterns.Add(new RelevantPatternLifetime(site));
             return;
         }
 

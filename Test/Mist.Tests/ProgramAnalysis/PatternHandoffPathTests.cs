@@ -32,8 +32,8 @@ public sealed class PatternHandoffPathTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(declaration));
 
-        Assert.Same(scrutinee, Assert.Single(plan.Bound(first)).Holder);
-        Assert.Same(scrutinee, Assert.Single(plan.Bound(second)).Holder);
+        Assert.Same(scrutinee, Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(first))).Holder);
+        Assert.Same(scrutinee, Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(second))).Holder);
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(moved));
         Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(binding));
     }
@@ -76,7 +76,7 @@ public sealed class PatternHandoffPathTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, f.New(1)), statement));
 
-        var handoff = Assert.Single(plan.Bound(scope));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(scope)));
         Assert.Same(source, handoff.Holder);
         Assert.Same(handoff, plan.Taken(host == "switch-arm" ? arm : test));
         Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(binding));
@@ -91,7 +91,7 @@ public sealed class PatternHandoffPathTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(loop));
 
-        Assert.Same(current, Assert.Single(plan.Bound(loop)).Holder);
+        Assert.Same(current, Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(loop))).Holder);
     }
 
     [Fact]
@@ -105,7 +105,7 @@ public sealed class PatternHandoffPathTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, f.New(1)), branch));
 
-        var handoff = Assert.Single(plan.Bound(branch));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(branch)));
         Assert.Same(moving, handoff.Site.Pattern);
         Assert.Same(source, handoff.Holder);
     }
@@ -124,7 +124,7 @@ public sealed class PatternHandoffPathTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(maybe, f.New(1)), Declare(fallback, f.New(2)), branch));
 
-        var handoff = Assert.Single(plan.Bound(branch));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(branch)));
         Assert.True(handoff.Temporary);
         Assert.Same(selection, handoff.Holder);
         Assert.Contains(plan.MarksAfter(left), mark => ReferenceEquals(mark.Owner, maybe));
@@ -139,7 +139,7 @@ public sealed class PatternHandoffPathTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(f.Local("ok", lambda.Type), lambda)));
 
-        var handoff = Assert.Single(plan.Bound(test));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(test)));
         Assert.True(handoff.Temporary);
         Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(handoff.Site.Binding));
     }
@@ -187,7 +187,7 @@ public sealed class PatternHandoffPathTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(slot, f.New(1)), branch));
 
-        var handoff = Assert.Single(plan.Bound(branch));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(branch)));
         Assert.True(handoff.Temporary);
         Assert.Same(scrutinee, handoff.Holder);
     }

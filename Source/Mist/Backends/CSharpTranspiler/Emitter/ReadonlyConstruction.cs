@@ -43,11 +43,15 @@ internal sealed record ReadonlyConstruction(Field Field, Expression Value)
     {
         var marker = $"__Allocation_{AsyncConstruction.Suffix(constructor)}";
         var type = TypeEmitter.EmitTypeName(owner);
+        var fieldType = TypeNameEmitter.Emit(Field.Type);
+        var runtime = ConstructionLowering.TracksInstance(Field, TypeNameEmitter.Closed(Field.Type)) ? ConstructionLowering.Runtime() : null;
+        var parameterType = runtime is null ? fieldType : $"({fieldType} Value, {runtime}.State Constructed)";
         writer.WriteLine($"private readonly struct {marker} {{ }}");
-        writer.WriteLine($"private {TypeEmitter.CleanName(owner)}({marker} _, {TypeNameEmitter.Emit(Field.Type)} value)");
+        writer.WriteLine($"private {TypeEmitter.CleanName(owner)}({marker} _, {parameterType} value)");
         using(writer.Block())
         {
-            writer.WriteLine($"this.{IdentifierSpelling.Of(Field.Name)} = value;");
+            var stored = runtime is null ? "value" : $"{runtime}.Store(value, out this.{ConstructionLowering.FieldName(Field)})";
+            writer.WriteLine($"this.{IdentifierSpelling.Of(Field.Name)} = {stored};");
         }
 
         var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
@@ -58,7 +62,8 @@ internal sealed record ReadonlyConstruction(Field Field, Expression Value)
             using var names = LocalNames.Enter(constructor.Body!, constructor.ParametersList.Select(parameter => parameter.Name), constructor);
             using var lifetimes = LifetimeLowering.Enter(constructor.Body!, constructor, owner);
             var value = BodyEmitter.TemporaryName();
-            BodyEmitter.EmitSequenced(Value, $"{TypeNameEmitter.Emit(Field.Type)} {value} = ", writer, diagnostics, slot: Field.Type);
+            var valueType = runtime is null ? fieldType : "var";
+            BodyEmitter.EmitSequenced(Value, $"{valueType} {value} = ", writer, diagnostics, slot: Field.Type, constructionValue: runtime is not null);
             writer.WriteLine($"return new {type}(default({marker}), {value});");
         }
     }

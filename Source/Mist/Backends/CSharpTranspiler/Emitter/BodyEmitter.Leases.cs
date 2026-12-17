@@ -75,6 +75,7 @@ internal static partial class BodyEmitter
         var receivers = LifetimeLowering.ScopedInitializerReceivers(declaration);
         using var evaluating = receivers.Count == 0 ? PrepareLocalInitializer(declaration, writer, diagnostics) : null;
         var local = declaration.Local;
+        var construction = ConstructionLowering.Declare(local, writer);
         var tiers = LifetimeLowering.Active.Tiers;
         var lease = StructLeases.Of(local, tiers, addressable: true, asynchronous: false);
         if(local.IsRef && awaitFollows && (lease == StructLease.AsDeclared || (following is not null && HasRebind(following, local))))
@@ -100,6 +101,12 @@ internal static partial class BodyEmitter
             && ReturnedLoanCall(sourceLoan) is { } call)
         {
             EmitLoanAlias(local, call, writer, diagnostics);
+            return;
+        }
+
+        if(lease == StructLease.Location && declaration.Initializer is { } carrierSource
+            && EmitLocatedLease(local, carrierSource, awaitFollows, writer, diagnostics))
+        {
             return;
         }
 
@@ -131,6 +138,23 @@ internal static partial class BodyEmitter
                 return;
             }
 
+            if(refusal is null && declaration.Initializer is { } selectedSource
+                && ResumeSelection(LocationOperand(selectedSource), writer, diagnostics) is { } selection)
+            {
+                LocalNames.BindLocationAlias(local, selection);
+                return;
+            }
+
+            if(StructLeases.WithoutResumableLocation(local, tiers, lease) == StructLease.Clone && declaration.Initializer is { } initializerSource
+                && HasLenderSelection(initializerSource))
+            {
+                LocalNames.RefusedAlias(local);
+                diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, local.DeclarationNode ?? initializerSource.Node, null,
+                    new NameValue(local.Name),
+                    new EnumValue("the selected lender cannot be reacquired after suspension. Keep the lease and its uses on the same side of the await"));
+                return;
+            }
+
             lease = StructLeases.WithoutResumableLocation(local, tiers, lease);
             if(lease == StructLease.AsyncLocation && (local.DeclarationNode ?? declaration.Initializer?.Node) is { } at)
             {
@@ -153,11 +177,14 @@ internal static partial class BodyEmitter
             _ => "",
         };
 
+        var readonlyReference = keyword == "ref readonly ";
         var name = LocalNames.Identifier(local);
         var storage = SuspendedStorageType(local);
         var type = storage ?? TypeNameEmitter.EmitInferable(local.Type);
         var scoped = LifetimeLowering.Active.RefScopes.RequiresScoped(local) ? "scoped " : "";
         var declared = $"{scoped}{keyword}{type} {name}";
+        string? returnedState = null;
+
         if(declaration.Initializer is not { } initializer)
         {
             if(storage is not null)
@@ -170,13 +197,16 @@ internal static partial class BodyEmitter
             }
             else
             {
-                writer.WriteLine($"{declared};");
+                writer.WriteLine(construction is null ? $"{declared};" : $"{declared} = default;");
             }
         }
         else if(receivers.Count > 0 || LifetimeLowering.Active.Bound(declaration).Count > 0)
         {
+            string? preparedState = null;
             if(keyword.Length > 0)
             {
+                preparedState = TemporaryName();
+                writer.WriteLine($"var {preparedState} = {ConstructionLowering.Runtime()}.Call.Create();");
                 writer.WriteLine($"scoped {keyword}{type} {name} = ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.NullRef<{type}>();");
             }
             else if(type == "var" && receivers.Count > 0)
@@ -191,7 +221,7 @@ internal static partial class BodyEmitter
             EmitWithInitializerReceivers(declaration, receivers, () =>
             {
                 using var captures = receivers.Count > 0 ? AtStatement(initializer, writer, diagnostics) : null;
-                EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration), () => emitInitializer(initializer, name), writer);
+                EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration), () => emitInitializer(initializer, name, preparedState), writer);
             }, writer, diagnostics, location, readOnly);
         }
         else
@@ -202,6 +232,17 @@ internal static partial class BodyEmitter
         if(declaration.Initializer is not null)
         {
             CapturedReceivers.EmitBinding(local, name, writer);
+            if(returnedState is not null)
+            {
+                ConstructionLowering.Alias(local, $"{returnedState}.ResultReference", writer);
+            }
+            else if(local.IsRef && declaration.Initializer is { } aliased
+                && (ConstructionLowering.Carries(TypeNameEmitter.Closed(local.Type)) || ConstructionLowering.TracksProjectedLocal(local)))
+            {
+                var flag = ConstructionFlag(LocationOperand(aliased), RenderLocation(aliased, diagnostics))
+                    ?? $"{ConstructionLowering.Runtime()}.Call.Create().ResultReference";
+                ConstructionLowering.Alias(local, flag, writer);
+            }
         }
 
         if(local.IsDiscard)
@@ -209,9 +250,21 @@ internal static partial class BodyEmitter
             writer.WriteLine($"_ = {name};");
         }
 
-        void emitInitializer(Expression value, string lead)
+        void emitInitializer(Expression value, string lead, string? preparedState = null)
         {
-            using var hoisted = EmitHoisted(UnitHoisting.Plan(value, location: location, readOnly: readOnly), writer, diagnostics);
+            using var hoisted = EmitHoisted(UnitHoisting.Plan(value, location: keyword.Length > 0, readOnly: readonlyReference), writer, diagnostics);
+            var returnedLocation = keyword.Length > 0 ? ConstructionReferenceCall(value) : null;
+            var pairedLocation = returnedLocation is null && keyword.Length > 0
+                ? ConstructedAliasLocation(value, readonlyReference, diagnostics) : null;
+            if(returnedLocation is not null || pairedLocation is not null)
+            {
+                returnedState = preparedState ?? TemporaryName();
+                if(preparedState is null)
+                {
+                    writer.WriteLine($"var {returnedState} = {ConstructionLowering.Runtime()}.Call.Create();");
+                }
+            }
+
             writer.Write(lead);
             writer.Append(keyword.Length == 0 ? " = " : " = ref ");
             if(storage is not null)
@@ -221,9 +274,17 @@ internal static partial class BodyEmitter
 
             var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
             var track = CapturedReceivers.TracksAlias(local) || CapturedReceivers.CarriesReceiverStorage(local.Type);
-            if(keyword.Length == 0 || !track || !EmitTrackedReceiverLocation(value, writer, diagnostics, keyword == "ref readonly "))
+            if(keyword.Length == 0 || !track || !EmitTrackedReceiverLocation(value, writer, diagnostics, readonlyReference))
             {
-                if(location)
+                if(returnedLocation is not null && returnedState is not null)
+                {
+                    EmitConstructionReferenceCall(returnedLocation, returnedState, writer, diagnostics);
+                }
+                else if(pairedLocation is not null)
+                {
+                    writer.Append($"{ConstructionLowering.Runtime()}.ReturnLocation({returnedState}, {pairedLocation})");
+                }
+                else if(location)
                 {
                     EmitLocation(value, locationPlan, writer, diagnostics, readOnly);
                 }
@@ -235,7 +296,14 @@ internal static partial class BodyEmitter
                 else
                 {
                     using var throughBase = keyword.Length == 0 ? null : LocatingThroughBase(value);
-                    EmitCoerced(value, local.Type, writer, diagnostics);
+                    if(construction is not null)
+                    {
+                        EmitConstructedStore(value, local.Type, construction, writer, diagnostics);
+                    }
+                    else
+                    {
+                        EmitCoerced(value, local.Type, writer, diagnostics);
+                    }
                 }
             }
 
@@ -321,11 +389,12 @@ internal static partial class BodyEmitter
 
     internal static bool ResumesByCopy(LocalDeclarationStatement declaration, LocalTiers tiers, IEnumerable<Statement>? following)
     {
-        return StructLeases.WithoutResumableLocation(declaration.Local, tiers, StructLease.AsyncLocation) == StructLease.Clone
+        return !LocalNames.ReplaysLoan(declaration.Local)
+            && StructLeases.WithoutResumableLocation(declaration.Local, tiers, StructLease.AsyncLocation) == StructLease.Clone
             && (StructLeases.ResumableLender(declaration.Initializer, tiers) is null || following is null || ReplayRefusal(following, declaration.Local) is not null);
     }
 
-    private static string? ReplayRefusal(IEnumerable<Statement> following, LocalVariable local)
+    private static string? ReplayRefusal(IEnumerable<Statement> following, LocalVariable local, bool includePatternExits = true)
     {
         foreach(var node in following.SelectMany(BodyWalker.DescendantsAndSelf))
         {
@@ -333,9 +402,9 @@ internal static partial class BodyEmitter
             {
                 LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true }
                     => "it is used inside a nested callable or async lift",
-                ForStatement or ForEachStatement or WhileStatement when ContainsAwait(node)
+                ForStatement or ForEachStatement or WhileStatement when ContainsAwait(node, null, includePatternExits)
                     => "it is used in a loop that awaits",
-                Expression when ContainsAwait(node) => "it is used in the same expression as an await",
+                Expression when ContainsAwait(node, null, includePatternExits) => "it is used in the same expression as an await",
                 _ => null,
             };
             if(reason is not null && Reads(node, local))
@@ -454,19 +523,19 @@ internal static partial class BodyEmitter
         return ContainsAwait(node, null);
     }
 
-    internal static bool ContainsAwait(object node, IReadOnlySet<Expression>? evaluated)
+    internal static bool ContainsAwait(object node, IReadOnlySet<Expression>? evaluated, bool includePatternExits = true)
     {
         return node switch
         {
             LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true } => false,
             Expression expression when evaluated?.Contains(expression) == true => false,
+            SwitchArm or IsPatternExpression when includePatternExits && LifetimeLowering.Active.AwaitsPatternExit(node) => true,
             Expression expression when CompletesPromoted(expression) || TaskResult.Dropped(expression) is not null => true,
             ExpressionStatement statement when DropInsertion.CompletesConditionalTaskImmediately(statement.Expression)
                 || DropInsertion.IsDiscardedTask(statement.Expression) => true,
             Block block => Enumerable.Range(0, block.Statements.Count)
-                .Any(index => AwaitsAtExit(block.Statements, index, out _) || ContainsAwait(block.Statements[index], evaluated)),
-            _ when evaluated is null => BodyWalker.ChildrenOf(node).Any(ContainsAwait),
-            _ => BodyWalker.ChildrenOf(node).Any(child => ContainsAwait(child, evaluated)),
+                .Any(index => AwaitsAtExit(block.Statements, index, out _) || ContainsAwait(block.Statements[index], evaluated, includePatternExits)),
+            _ => BodyWalker.ChildrenOf(node).Any(child => ContainsAwait(child, evaluated, includePatternExits)),
         };
     }
 }

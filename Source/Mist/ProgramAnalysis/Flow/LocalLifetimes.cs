@@ -26,7 +26,7 @@ internal enum Holding
 /// so the hand-offs of a call are made before its own throw is counted. A task keeps the subtree
 /// approximation its promotion reads.
 /// </summary>
-internal sealed class LocalLifetimes : IFlowLattice<Holdings>
+internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 {
     private static readonly Holdings Nothing = ImmutableDictionary.Create<object, Holding>(ReferenceEqualityComparer.Instance);
 
@@ -155,7 +155,9 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
                     ? Holding.Owned : Holding.Unowned);
             }
 
-            lifetimes.Solve(graph ?? FlowGraphs.Shared.GraphOf(root), plan, entry);
+            graph ??= FlowGraphs.Shared.GraphOf(root);
+            PlanConstruction(root, graph, plan);
+            lifetimes.Solve(graph, plan, entry);
             plan.Settle();
         }
 
@@ -270,8 +272,10 @@ internal sealed class LocalLifetimes : IFlowLattice<Holdings>
     {
         if(step is { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } && ReplacementLifetimes.Applies(assignment))
         {
-            var target = owners.TargetOf(assignment.Target);
-            var holding = target is not null ? state.GetValueOrDefault(target, Holding.Unowned) : Holding.Owned;
+            var target = ReplacementLifetimes.UsesConstructionState(assignment.Target) ? null : owners.TargetOf(assignment.Target);
+            var holding = plan.ConstructionBefore(assignment) is ConstructionFact.Empty ? Holding.Unowned
+                : ReplacementLifetimes.UsesLocationConstruction(assignment.Target) ? Holding.Owned
+                : target is not null ? state.GetValueOrDefault(target, Holding.Unowned) : Holding.Owned;
             if(target is null || !ReferenceEquals(Source(assignment.Value, state), target))
             {
                 plan.Replace(assignment, target, holding);

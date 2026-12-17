@@ -27,7 +27,7 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
 
     private sealed class Walk(AnalysisContext context)
     {
-        private readonly PurityInference inference = new(context);
+        private readonly PurityInference inference = context.Purity;
         private readonly Dictionary<(object Scope, ScopeKind Kind), Origins> origins = [];
         private readonly Dictionary<object, object> enclosingOf = new(ReferenceEqualityComparer.Instance);
         private readonly List<object> closures = [];
@@ -89,7 +89,8 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
 
             foreach(var initializer in PurityInference.ImplicitConstructorInitializers(type))
             {
-                Report(PurityJudge.Judge(initializer, ScopeKind.Pure, scope, new Origins(initializer, type, ScopeKind.Pure, keepsReceiver: inference.KeepsAllocation), inference.Of));
+                var origins = new Origins(initializer, type, ScopeKind.Pure, keepsReceiver: inference.KeepsAllocation);
+                Report(PurityJudge.Judge(initializer, ScopeKind.Pure, scope, origins, inference.Of, inference.RefusingCloneImplementation));
             }
 
             if(PurityJudge.JudgeChain(type, ScopeKind.Pure, scope, inference.Of) is { } chain)
@@ -179,7 +180,7 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
         private void JudgeRoot(SourceRoot root, ScopeKind kind)
         {
             var scope = ScopeDescription.Of(kind, root.Member);
-            Report(PurityJudge.Judge(root.Root, kind, scope, OriginsFor(root.Root, kind), inference.Of));
+            Report(PurityJudge.Judge(root.Root, kind, scope, OriginsFor(root.Root, kind), inference.Of, inference.RefusingCloneImplementation));
 
             if(root.Member is not Constructor constructor || !ReferenceEquals(constructor.Body, root.Root))
             {
@@ -190,7 +191,8 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
             {
                 foreach(var initializer in PurityInference.InstanceInitializers(constructor))
                 {
-                    Report(PurityJudge.Judge(initializer, kind, scope, new Origins(initializer, constructor, kind, keepsReceiver: inference.KeepsAllocation), inference.Of));
+                    var origins = new Origins(initializer, constructor, kind, keepsReceiver: inference.KeepsAllocation);
+                    Report(PurityJudge.Judge(initializer, kind, scope, origins, inference.Of, inference.RefusingCloneImplementation));
                 }
             }
 
@@ -205,12 +207,12 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
             switch(closure)
             {
                 case LambdaExpression lambda when LambdaKind(lambda) is { } kind:
-                    Report(PurityJudge.Judge(lambda, kind, ScopeDescription.Lambda(kind), OriginsFor(lambda, kind), inference.Of));
+                    Report(PurityJudge.Judge(lambda, kind, ScopeDescription.Lambda(kind), OriginsFor(lambda, kind), inference.Of, inference.RefusingCloneImplementation));
                     break;
 
                 case LocalFunctionStatement function when KindOf(function.Function.Modifiers) is { } kind:
                     Report(PurityJudge.Judge(
-                        function, kind, ScopeDescription.LocalFunction(kind, function.Function.Name), OriginsFor(function, kind), inference.Of));
+                        function, kind, ScopeDescription.LocalFunction(kind, function.Function.Name), OriginsFor(function, kind), inference.Of, inference.RefusingCloneImplementation));
                     break;
             }
         }
@@ -309,7 +311,7 @@ internal sealed class PurityAnalyzer : IProgramAnalyzer
         {
             var noInputs = new Origins(root, member, ScopeKind.Pure, keepsReceiver: inference.KeepsAllocation);
 
-            var findings = PurityJudge.Judge(root, ScopeKind.Pure, scope, noInputs, inference.Of)
+            var findings = PurityJudge.Judge(root, ScopeKind.Pure, scope, noInputs, inference.Of, inference.RefusingCloneImplementation)
                 .DistinctBy(finding => (finding.At, finding.Descriptor.Number, DiagnosticRenderer.Render(finding.Descriptor, [.. finding.Args])));
 
             foreach(var finding in findings)

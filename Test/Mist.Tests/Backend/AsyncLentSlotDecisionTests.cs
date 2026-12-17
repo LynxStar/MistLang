@@ -14,10 +14,10 @@ public sealed class AsyncLentSlotDecisionTests
     [Theory]
     [InlineData("method", true)]
     [InlineData("constructor", true)]
-    [InlineData("base", false)]
-    [InlineData("this", false)]
-    [InlineData("operator", false)]
-    [InlineData("conversion", false)]
+    [InlineData("base", true)]
+    [InlineData("this", true)]
+    [InlineData("operator", true)]
+    [InlineData("conversion", true)]
     public void OnlyAsyncMembersThatCanLendTheOriginalTakeACell(string form, bool expected)
     {
         var type = HandBuiltModel.OwnedStruct("Gauge");

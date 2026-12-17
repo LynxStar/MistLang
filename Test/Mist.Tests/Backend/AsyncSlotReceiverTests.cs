@@ -75,7 +75,7 @@ public sealed class AsyncSlotReceiverTests
         var emitted = writer.ToString();
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.Contains($"{AsyncSlotReceiver.Name(slot)}<ǀReceiver, {forwarded}>("
-            + "System.Runtime.CompilerServices.StrongBox<ǀReceiver> ǀcell, ǀMethodType0 value)", emitted);
+            + "MistAsyncLoan<ǀReceiver> ǀcell, ǀMethodType0 value)", emitted);
         Assert.Contains($"where ǀReceiver : {expectedConstraint}{Environment.NewLine}", emitted);
         Assert.Contains($"=> ǀcell.Value!.Bump<{forwarded}>(value);", emitted);
         if(associatedType is not null)
@@ -137,10 +137,10 @@ public sealed class AsyncSlotReceiverTests
         var name = AsyncSlotReceiver.Name(slot);
         var emitted = writer.ToString();
         Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Contains($"static virtual System.Threading.Tasks.Task<int> {name}<ǀReceiver>(System.Runtime.CompilerServices.StrongBox<ǀReceiver> ǀcell)", emitted);
+        Assert.Contains($"static virtual System.Threading.Tasks.Task<int> {name}<ǀReceiver>(MistAsyncLoan<ǀReceiver> ǀcell)", emitted);
         Assert.Contains("=> ǀcell.Value!.Bump();", emitted);
         Assert.Contains($"Probe.IBump.{name}<ǀReceiver>", emitted);
-        Assert.Contains("=> Gauge.Bump((System.Runtime.CompilerServices.StrongBox<Gauge>)(object)ǀcell);", emitted);
+        Assert.Contains("=> Gauge.Bump(((MistAsyncLoan<Gauge>)(object)ǀcell));", emitted);
         Assert.Contains(callerHasCell ? $"return T.{name}<T>(value);" : "return value.Bump();", emitted);
     }
 
@@ -182,10 +182,10 @@ public sealed class AsyncSlotReceiverTests
         var receiver = genericOwner ? "Probe.Gauge<X>" : "Gauge";
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.Contains("where ǀMethodType0 : class, new()", emitted);
-        Assert.Contains($"Probe.IBump.{name}<ǀReceiver, ǀMethodType0>(System.Runtime.CompilerServices.StrongBox<ǀReceiver> ǀcell,"
+        Assert.Contains($"Probe.IBump.{name}<ǀReceiver, ǀMethodType0>(MistAsyncLoan<ǀReceiver> ǀcell,"
             + " System.Func<ǀMethodType0> __construct_ǀMethodType0_0, ǀMethodType0? value)"
             + Environment.NewLine + "    where ǀMethodType0 : class" + Environment.NewLine, emitted);
-        Assert.Contains($"=> {receiver}.Bump<ǀMethodType0>((System.Runtime.CompilerServices.StrongBox<{receiver}>)(object)ǀcell,"
+        Assert.Contains($"=> {receiver}.Bump<ǀMethodType0>(((MistAsyncLoan<{receiver}>)(object)ǀcell),"
             + " __construct_ǀMethodType0_0, value);", emitted);
 
         Method declare(MemberType owner, string parameterName, Block? body = null)

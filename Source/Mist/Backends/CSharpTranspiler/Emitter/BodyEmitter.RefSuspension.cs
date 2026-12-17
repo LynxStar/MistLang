@@ -26,13 +26,16 @@ internal static partial class BodyEmitter
         var awaits = nodes.Select(entry => EvaluatedAwait(entry.Node, awaitsCleanup))
             .OfType<Expression>().ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
         var deferred = DeferredAwaits(nodes.Select(entry => entry.Node));
-        if(awaits.Count == 0 && deferred.Count == 0)
+        var plan = LifetimeLowering.Active;
+        var hasAwaitingPatterns = nodes.Any(entry => plan.AwaitsPatternExit(entry.Node));
+        if(awaits.Count == 0 && deferred.Count == 0 && !hasAwaitingPatterns)
         {
             return null;
         }
 
         var graph = FlowGraphBuilder.Build(body);
-        var lattice = new RefSuspension(awaits, deferred, local);
+        var exits = hasAwaitingPatterns ? PatternSuspensions.AwaitingExits(graph, plan) : [];
+        var lattice = new RefSuspension(awaits, deferred, local, exits);
         var flow = Solve(graph, lattice);
         RefRebindStatement? crossing = null;
         var resumed = false;
@@ -152,7 +155,7 @@ internal static partial class BodyEmitter
         }
     }
 
-    private sealed record RefSuspension(HashSet<Expression> Awaits, Dictionary<object, object> Deferred, LocalVariable Alias)
+    private sealed record RefSuspension(HashSet<Expression> Awaits, Dictionary<object, object> Deferred, LocalVariable Alias, HashSet<FlowStep> PatternExits)
         : IFlowLattice<ImmutableHashSet<RefPath>>
     {
         public HashSet<Expression>? Replayed { get; init; }
@@ -178,6 +181,11 @@ internal static partial class BodyEmitter
             {
                 var suspended = Replayed?.Contains(expression) != true;
                 return Transform(state, path => path with { Suspended = suspended });
+            }
+
+            if(PatternExits.Contains(step))
+            {
+                return Transform(state, path => path with { Suspended = true });
             }
 
             if(step.Kind == FlowStepKind.Leave && state.Any(path => path.Pending.Contains(step.Node)))

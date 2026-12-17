@@ -38,10 +38,10 @@ public sealed class ReadonlyLocalImplicitCallTests
         object site = form switch
         {
             "property" => new PropertySubpattern(node, property.Name, element.Subpattern!, f.Int32, new PropertyResult(property, f.Int32, [])),
-            "empty list" => new ListPattern(node, [], f.Int32) { Count = count, Indexer = indexer },
+            "empty list" => new ListPattern(node, [], f.Int32) { CountMember = new PropertyResult(count, f.Int32, []), Indexer = indexer },
             "slice indexer" => new ListPattern(node, [element with { IsSlice = true }], f.Int32) { Slice = new CountedSlice(count, indexer, null) },
             "slice method" => new ListPattern(node, [element with { IsSlice = true }], f.Int32) { Slice = new CountedSlice(count, null, slice) },
-            _ => new ListPattern(node, [element], f.Int32) { Count = count, Indexer = indexer },
+            _ => new ListPattern(node, [element], f.Int32) { CountMember = new PropertyResult(count, f.Int32, []), Indexer = indexer },
         };
 
         var refusal = ReadonlyLocalReceivers.MutableImplicitCall(site, receiver, _ => false, p => form is not ("count" or "empty list") && p != property, _ => false);
@@ -74,7 +74,7 @@ public sealed class ReadonlyLocalImplicitCallTests
         var length = new Property("Length", f.Int32, default) { Getter = new PropertyAccessor() };
         f.Counter.PropertiesList.AddRange([count, length]);
         var getter = selected == "Count" ? count : length;
-        var list = new ListPattern(receiver.Node, [], f.Counter) { Count = getter };
+        var list = new ListPattern(receiver.Node, [], f.Counter) { CountMember = new PropertyResult(getter, f.Counter, []) };
 
         var refusal = ReadonlyLocalReceivers.MutableImplicitCall(list, receiver, _ => true, property => property == getter && isReadonly, _ => true);
 
@@ -106,7 +106,7 @@ public sealed class ReadonlyLocalImplicitCallTests
         var pattern = form == "bare slice" ? null : new CatchAllPattern(node, f.Int32, binding);
         var list = new ListPattern(node, [new ListPatternElement(pattern, isSlice, pattern?.NarrowedType)], f.Int32)
         {
-            Count = count,
+            CountMember = new PropertyResult(count, f.Int32, []),
             Indexer = position,
             Slice = pattern is not null && isSlice ? new CountedSlice(count, null, slice) : null,
         };

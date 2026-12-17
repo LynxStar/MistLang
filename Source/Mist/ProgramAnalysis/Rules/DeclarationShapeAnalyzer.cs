@@ -114,7 +114,7 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
             Report(context, backing.Node, ProgramAnalysisDiagnostics.FieldInComputedProperty, new NameValue(backing.Property.Name));
         }
 
-        var purity = new PurityInference(context);
+        var purity = context.Purity;
 
         foreach(var declared in DeclaredPredicates.Of(context))
         {

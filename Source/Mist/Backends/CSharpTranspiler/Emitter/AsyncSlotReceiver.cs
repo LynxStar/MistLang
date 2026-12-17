@@ -84,7 +84,10 @@ internal static class AsyncSlotReceiver
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
                 // Constrained dispatch selects this implementation through the same type that closes the caller's cell.
                 TypeEmitter.WriteHeader($"static {signature}", MethodEmitter.ConstraintLines(slot, overriding: true), writer);
-                writer.WriteLine($"    => {receiver}.{name}{types}(({AsyncLentLocations.CellType(receiver)})(object){Cell}{tail});");
+                var loanType = AsyncLoanRuntime.PlainType(receiver);
+                var loan = $"(({loanType})(object){Cell})";
+                var storage = BodyEmitter.UsesAsyncReceiverLoan(owner) ? loan : $"{loan}.NativeCell";
+                writer.WriteLine($"    => {receiver}.{name}{types}({storage}{tail});");
             }
         }
     }
@@ -109,6 +112,6 @@ internal static class AsyncSlotReceiver
     private static string Signature(Method slot, string name, DiagnosticBag diagnostics)
     {
         return MethodEmitter.EmitSignature(slot, diagnostics, name,
-            leadingParameter: $"{AsyncLentLocations.CellType(Receiver)} {Cell}", leadingTypeParameter: Receiver);
+            leadingParameter: $"{AsyncLoanRuntime.PlainType(Receiver)} {Cell}", leadingTypeParameter: Receiver);
     }
 }

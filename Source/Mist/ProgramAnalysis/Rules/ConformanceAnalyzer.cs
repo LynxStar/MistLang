@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -22,7 +23,8 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
-        var inference = new PurityInference(context);
+        var inference = context.Purity;
+        var signatures = new Lazy<Signatures>(() => OwnershipResults.Of(context).Signatures);
         var slotViews = new AbstractSlotViews(context);
 
         foreach(var type in context.Types)
@@ -38,15 +40,15 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             foreach(var (closing, abstractType, substitution) in reached)
             {
-                CheckSlots(context, inference, slotViews, concrete, node, (closing, abstractType, substitution), fillers, mappings: null, definitions);
+                CheckSlots(context, inference, signatures, slotViews, concrete, node, (closing, abstractType, substitution), fillers, mappings: null, definitions);
                 CheckTypeSlots(context, concrete, node, abstractType, substitution);
             }
 
-            CheckConformances(context, inference, slotViews, concrete, fillers);
+            CheckConformances(context, inference, signatures, slotViews, concrete, fillers);
         }
     }
 
-    private static void CheckConformances(AnalysisContext context, PurityInference inference, AbstractSlotViews slotViews, ConcreteType concrete, List<Filler> fillers)
+    private static void CheckConformances(AnalysisContext context, PurityInference inference, Lazy<Signatures> signatures, AbstractSlotViews slotViews, ConcreteType concrete, List<Filler> fillers)
     {
         var reached = concrete.BaseAbstractTypes.Select(Name).ToHashSet(StringComparer.Ordinal);
 
@@ -65,14 +67,14 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
             foreach(var (closing, abstractType, substitution) in conformed)
             {
-                CheckSlots(context, inference, slotViews, concrete, conformance.DeclarationNode, (closing, abstractType, substitution), fillers, conformance, definitions);
+                CheckSlots(context, inference, signatures, slotViews, concrete, conformance.DeclarationNode, (closing, abstractType, substitution), fillers, conformance, definitions);
                 CheckTypeSlots(context, concrete, conformance.DeclarationNode, abstractType, substitution);
             }
         }
     }
 
     private static void CheckSlots(
-        AnalysisContext context, PurityInference inference, AbstractSlotViews slotViews, ConcreteType concrete, SyntaxNode at,
+        AnalysisContext context, PurityInference inference, Lazy<Signatures> signatures, AbstractSlotViews slotViews, ConcreteType concrete, SyntaxNode at,
         (IMistType Closing, AbstractType Abstract, TypeSubstitution Substitution) reaching,
         List<Filler> fillers, ConformanceDeclaration? mappings, IReadOnlyList<AbstractType> reached)
     {
@@ -96,6 +98,11 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
                 slotViews.Check(slot, answer!, answering.DeclarationNode ?? at);
                 _ = Strengthened(context, concrete, abstractType, slot, answer!, substitution, answering.DeclarationNode ?? at);
+
+                if(CloneCalls.IsSlot(slot) && OwnershipReports.CloneSlotLevel(concrete, slot, answering, signatures.Value, answering.DeclarationNode ?? at) is { } level)
+                {
+                    context.Report(level.Descriptor, level.At, level.About, level.Args);
+                }
 
                 if(SlotSignatures.OwesOwnedReturn(slot, substitution, interner, context.Model.Clones) && !SlotSignatures.ReturnsOwned(answering))
                 {

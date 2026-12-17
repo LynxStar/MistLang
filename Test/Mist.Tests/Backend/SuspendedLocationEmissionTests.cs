@@ -137,21 +137,21 @@ public sealed class SuspendedLocationEmissionTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void AConditionalFieldSavesTheSelectedValueBeforeTheAwait(bool readOnly)
+    public void AConditionalFieldSelectionBeforeAwaitRequiresARewrite(bool readOnly)
     {
         var argument = ConditionalField(readOnly);
 
-        Assert.Equal("Gauge __e1 = maybe?.Field ?? fallback;\nint __e2 = await pending;\nref __e1, __e2", Emit(argument));
+        _ = Emit(argument, refused: true);
     }
 
     [Fact]
-    public void AnUnchangedLocalOptionalStillLendsAPrivateValueAcrossAwait()
+    public void AnUnchangedLocalOptionalLendsItsSelectedLocationAcrossAwait()
     {
         var type = LendingConventionTests.Type("owned struct");
         var maybe = f.Local("maybe", f.Optional(type));
         var argument = new CoalesceExpression(HandBuiltModel.Node(), Ref(maybe), Ref(f.Local("fallback", type)), type);
 
-        Assert.Equal("Gauge __e1 = maybe ?? fallback;\nint __e2 = await pending;\nref __e1, __e2", Emit(argument));
+        Assert.Equal("bool __e1 = maybe.HasValue;\nint __e2 = await pending;\nref (__e1 ? ref MistOwnership.PresentPayload(ref maybe)[0] : ref fallback), __e2", Emit(argument));
     }
 
     [Fact]
@@ -233,9 +233,9 @@ public sealed class SuspendedLocationEmissionTests
     }
 
     [Theory]
-    [InlineData(true, "null")]
-    [InlineData(false, "replacement")]
-    public void AWriteInTheAwaitedArgumentCannotReplaceTheSelectedPayload(bool clear, string value)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AWriteInTheAwaitedArgumentPreventsReacquiringThePayload(bool clear)
     {
         var node = HandBuiltModel.Node();
         var type = LendingConventionTests.Type("owned struct");
@@ -246,16 +246,14 @@ public sealed class SuspendedLocationEmissionTests
         { DeclaringType = f.Sink };
         var update = Assign(maybe, clear ? new VoidLiteralExpression(node, VoidReading.Absence, maybe.Type) : Ref(f.Local("replacement", maybe.Type)));
 
-        var emitted = Emit(argument, secondArgument: DropOf(f.Call(later, update)));
-
-        Assert.Equal($"Gauge __e1 = maybe ?? fallback;\nint __e2 = await Sink.Later(maybe = {value});\nref __e1, __e2", emitted);
+        _ = Emit(argument, secondArgument: DropOf(f.Call(later, update)), refused: true);
     }
 
     [Theory]
-    [InlineData("static", "Sink.Maybe")]
-    [InlineData("instance", "box.Maybe")]
-    [InlineData("element", "items[Sink.Risky()]")]
-    public void ACallCanReplaceASharedOptionalWhileSuspended(string storage, string read)
+    [InlineData("static")]
+    [InlineData("instance")]
+    [InlineData("element")]
+    public void ASharedOptionalSelectionCannotBeReacquiredAfterTheAwait(string storage)
     {
         var node = HandBuiltModel.Node();
         var type = LendingConventionTests.Type("owned struct");
@@ -273,9 +271,7 @@ public sealed class SuspendedLocationEmissionTests
         var argument = new CoalesceExpression(node, source, Ref(f.Local("fallback", type)), type);
         var later = new Method("Later", f.ValueTaskOf(f.Int32), [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
 
-        var emitted = Emit(argument, secondArgument: DropOf(f.Call(later)));
-
-        Assert.Equal($"Gauge __e1 = {read} ?? fallback;\nint __e2 = await Sink.Later();\nref __e1, __e2", emitted);
+        _ = Emit(argument, secondArgument: DropOf(f.Call(later)), refused: true);
     }
 
     [Fact]
@@ -289,39 +285,48 @@ public sealed class SuspendedLocationEmissionTests
         var later = new Method("Later", f.ValueTaskOf(f.Int32), [new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true })
         { DeclaringType = f.Sink };
 
-        var emitted = Emit(argument, secondArgument: DropOf(f.Call(later, f.Call(replace, Ref(maybe)))));
-
-        Assert.Equal("Gauge __e1 = maybe ?? fallback;\nint __e2 = await Sink.Later(Sink.Replace(ref maybe));\nref __e1, __e2", emitted);
+        _ = Emit(argument, secondArgument: DropOf(f.Call(later, f.Call(replace, Ref(maybe)))), refused: true);
     }
 
     [Fact]
-    public void OnlyAnAbsentPayloadEvaluatesTheFallbackIndex()
+    public void ACapturedWriteCanReplaceALocalPayloadDuringSuspension()
+    {
+        var type = LendingConventionTests.Type("owned struct");
+        var maybe = f.Local("maybe", f.Optional(type));
+        var argument = new CoalesceExpression(HandBuiltModel.Node(), Ref(maybe), Ref(f.Local("fallback", type)), type);
+        var replace = f.Lambda(HandBuiltModel.Block(Run(Assign(maybe, Ref(f.Local("replacement", maybe.Type))))));
+        using var scope = UnitHoisting.Enter(HandBuiltModel.Block(Run(replace)));
+
+        _ = Emit(argument, refused: true);
+    }
+
+    [Fact]
+    public void AComputedFallbackIndexCannotBeReacquiredAfterTheAwait()
     {
         var element = Element();
         var maybe = Ref(f.Local("maybe", f.Optional(element.Type)));
         var argument = new CoalesceExpression(HandBuiltModel.Node(), maybe, element, element.Type);
 
-        var emitted = Emit(argument);
-
-        Assert.Equal("Gauge __e1 = maybe ?? items[Sink.Risky()];\nint __e2 = await pending;\nref __e1, __e2", emitted);
+        _ = Emit(argument, refused: true);
     }
 
     [Theory]
-    [InlineData(false, "int __e2 = await pending;\nref __e1, __e2")]
-    [InlineData(true, "await pending;\nref __e1, Standard.Void.Instance")]
-    public void ASwitchSavesOnlyTheChosenValueBeforeAwait(bool unit, string call)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ASwitchCapturesTheSelectedArrayAndIndexBeforeAwait(bool unit)
     {
         var node = HandBuiltModel.Node();
         var element = Element();
         var argument = new SwitchExpression(node, f.Condition(),
         [
             new SwitchArm(node, new ComparisonPattern(node, f.Boolean, ComparisonKind.Equal, HandBuiltModel.Literal(f.Boolean, true)), null, element),
-            new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, Ref(f.Local("other", element.Type))),
+            new SwitchArm(node, new CatchAllPattern(node, f.Boolean, null), null, new NewExpression(node, element.Type, [], null, [], [])),
         ], element.Type);
 
         var emitted = Emit(argument, unit);
 
-        Assert.Equal("Gauge __e1 = flag switch { true => items[Sink.Risky()], var _ => other };\n" + call, emitted);
+        Assert.Matches(@"(?s)flag.*Capture\(items, Sink\.Risky\(\)\).*await pending;\s*ref __e\d+\.Member", emitted);
+        Assert.Equal(2, emitted.Split("Sink.Risky()").Length);
     }
 
     [Fact]
@@ -436,7 +441,7 @@ public sealed class SuspendedLocationEmissionTests
         return new CoalesceExpression(node, access, Ref(f.Local("fallback", type)), type);
     }
 
-    private string Emit(Expression argument, bool unit = false, bool awaitSecond = true, Expression? secondArgument = null)
+    private string Emit(Expression argument, bool unit = false, bool awaitSecond = true, Expression? secondArgument = null, bool refused = false)
     {
         var first = LendingConventionTests.Declared(LendingConventionTests.Type("owned type parameter"), "borrowed");
         var second = new Parameter("second", unit ? new StructType("Void", "Standard", null, null, null) { Assembly = f.Model.Model.AddStandardAssembly() } : f.Int32);
@@ -449,6 +454,18 @@ public sealed class SuspendedLocationEmissionTests
 
         using var plan = BodyEmitter.EmitHoisted(UnitHoisting.Plan(arguments, parameters), writer, diagnostics);
         BodyEmitter.EmitArguments(arguments, parameters, [argument.Type, second.Type], writer, diagnostics);
+        if(refused)
+        {
+            var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
+            Assert.Equal(BackendDiagnostics.LentLocationInAsync.Number, diagnostic.Number);
+            Assert.Equal(new EnumValue("its selected lender cannot be reacquired after suspension. Evaluate the selector and later arguments in their original order, then borrow the lender in the selected branch"),
+                diagnostic.Arguments[1]);
+        }
+        else
+        {
+            Assert.Empty(diagnostics.ToImmutableArray());
+        }
+
         return writer.ToString().ReplaceLineEndings("\n");
     }
 }

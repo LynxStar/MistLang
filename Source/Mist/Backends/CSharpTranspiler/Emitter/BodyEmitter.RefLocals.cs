@@ -26,10 +26,38 @@ internal static partial class BodyEmitter
         using var hoisted = EmitHoisted(UnitHoisting.Plan(rebind.Source, location: true, readOnly: local.IsReadonly), writer, diagnostics);
         using var throughBase = LocatingThroughBase(rebind.Source);
         var name = LocalNames.Identifier(local);
+        var flag = ConstructionLowering.FlagOf(local);
+        var reference = flag is not null ? ConstructionReferenceCall(rebind.Source) : null;
+        var pairedLocation = flag is not null && reference is null ? ConstructedAliasLocation(rebind.Source, local.IsReadonly, diagnostics) : null;
+        var result = reference is not null || pairedLocation is not null ? TemporaryName() : null;
+        if(result is not null)
+        {
+            writer.WriteLine($"var {result} = {ConstructionLowering.Runtime()}.Call.Create();");
+        }
+
         writer.Write($"{name} = ref ");
-        EmitExpression(rebind.Source, writer, diagnostics);
+        if(reference is not null && result is not null)
+        {
+            EmitConstructionReferenceCall(reference, result, writer, diagnostics);
+        }
+        else if(pairedLocation is not null)
+        {
+            writer.Append($"{ConstructionLowering.Runtime()}.ReturnLocation({result}, {pairedLocation})");
+        }
+        else
+        {
+            EmitExpression(rebind.Source, writer, diagnostics);
+        }
+
         writer.Append(";");
         writer.AppendLine();
+        if(flag is not null)
+        {
+            var source = result is null
+                ? ConstructionFlag(LocationOperand(rebind.Source), RenderLocation(rebind.Source, diagnostics))
+                : $"{result}.ResultReference";
+            writer.WriteLine($"{flag} = ref {source ?? $"{ConstructionLowering.Runtime()}.Call.Create().ResultReference"};");
+        }
     }
 
     private static bool EmitResumedRef(LocalDeclarationStatement declaration, IReadOnlyList<Statement>? following,
@@ -85,6 +113,10 @@ internal static partial class BodyEmitter
         foreach(var (alias, lender) in LocalNames.RefReplays(statement, after))
         {
             writer.WriteLine($"{LocalNames.Identifier(alias)} = ref {LocalSlot(lender)};");
+            if(ConstructionLowering.FlagOf(alias) is { } aliasState && ConstructionLowering.FlagOf(lender) is { } lenderState)
+            {
+                writer.WriteLine($"{aliasState} = ref {lenderState};");
+            }
         }
     }
 
@@ -105,7 +137,7 @@ internal static partial class BodyEmitter
             return "its remaining scope cannot be replayed";
         }
 
-        var refusal = ReplayRefusal(following, local);
+        var refusal = ReplayRefusal(following, local, includePatternExits: native);
         if(refusal is not null)
         {
             return refusal;

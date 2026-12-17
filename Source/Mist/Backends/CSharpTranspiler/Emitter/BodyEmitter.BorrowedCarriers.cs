@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -17,6 +18,9 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static Dictionary<LocalVariable, string>? borrowerAliases;
 
+    [ThreadStatic]
+    private static Dictionary<LocalVariable, string>? asyncOptionalAliases;
+
     internal static IDisposable EnterBorrowedCarriers(Method? method)
     {
         return new BorrowedCarrierScope(method);
@@ -26,6 +30,7 @@ internal static partial class BodyEmitter
     {
         private readonly BorrowedCarrierScope? outer = carrierScope;
         private readonly Dictionary<LocalVariable, string>? outerAliases = borrowerAliases;
+        private readonly Dictionary<LocalVariable, string>? outerAsyncOptionals = asyncOptionalAliases;
         private readonly Method? method;
 
         public BorrowedCarrierScope(Method? method)
@@ -33,7 +38,10 @@ internal static partial class BodyEmitter
             this.method = method;
             carrierScope = this;
             borrowerAliases ??= new Dictionary<LocalVariable, string>(ReferenceEqualityComparer.Instance);
+            asyncOptionalAliases ??= new Dictionary<LocalVariable, string>(ReferenceEqualityComparer.Instance);
         }
+
+        public bool ReturnsReadonlyReference => method?.Modifiers.ReturnsReadonlyRef == true;
 
         public bool ReturnsLoan => GenericReadonlyLoan.ReturnsLoan(method);
 
@@ -42,10 +50,16 @@ internal static partial class BodyEmitter
             return method?.ParametersList.Contains(parameter) == true ? BorrowedCarrier.PassesLoan(parameter, method) : outer?.Holds(parameter) == true;
         }
 
+        public AsyncLoanProjection? AsyncProjection(Parameter parameter)
+        {
+            return method?.ParametersList.Contains(parameter) == true ? AsyncLoanProjection.Of(method, parameter) : outer?.AsyncProjection(parameter);
+        }
+
         public void Dispose()
         {
             carrierScope = outer;
             borrowerAliases = outerAliases;
+            asyncOptionalAliases = outerAsyncOptionals;
         }
     }
 
@@ -108,6 +122,13 @@ internal static partial class BodyEmitter
     private static void EmitBorrowedCarrier(Expression argument, IMistType target, bool readOnly,
         IReadOnlyList<Expression> arguments, int index, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(LocationOperand(argument) is LocalReferenceExpression { IsNarrowed: false } local
+            && SameLocationType(argument.Type, target) && AsyncOptionalLoanName(local.Local) is { } optional)
+        {
+            writer.Append(StackOptionalLoan(optional, target, readOnly));
+            return;
+        }
+
         if(SameLocationType(argument.Type, target) && ForwardedBorrow(argument) is { } forwarded)
         {
             writer.Append(forwarded);
@@ -120,6 +141,23 @@ internal static partial class BodyEmitter
             EmitReturnedLoan(call, writer, diagnostics, argument);
             writer.Append(")");
             return;
+        }
+
+        if(HasLenderSelection(argument)
+            && !arguments.Skip(index + 1).Any(ContainsAwait) && !ContainsAwait(argument)
+            && PlanLender(argument, stack: true) is { } plan)
+        {
+            if(OptionalUnion.InnerType(TypeNameEmitter.Closed(target)) is { } payload && AcceptsOptionalLender(plan, payload))
+            {
+                EmitStackOptionalLocation(plan, target, readOnly, writer, diagnostics);
+                return;
+            }
+
+            if(SelectedUnionCarrier(argument, target) is { } union && AcceptsStackUnionLoan(plan, union))
+            {
+                new UnionBorrow(union, readOnly, deferred: false, writer, diagnostics).Emit(plan);
+                return;
+            }
         }
 
         var operand = argument is ImplicitConversionExpression { Operator: null } conversion ? conversion.Operand : argument;
@@ -144,8 +182,21 @@ internal static partial class BodyEmitter
         writer.Append(")");
     }
 
+    internal static string StackOptionalLoan(string optional, IMistType target, bool readOnly)
+    {
+        var carrier = BorrowedCarrier.Type(target, readOnly);
+        var direction = readOnly ? "in" : "ref";
+        return $"({optional}.IsStandalone ? new {carrier}({direction} {optional}.Member) : new {carrier}({direction} {optional}.Native))";
+    }
+
     private static bool EmitWidenedBorrow(Expression argument, IMistType source, IMistType target, string loan, bool readOnly,
         CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        return EmitWidenedBorrow(source, target, loan, readOnly, writer,
+            () => EmitTemporaryLocation(argument, writer, diagnostics, target: target));
+    }
+
+    private static bool EmitWidenedBorrow(IMistType source, IMistType target, string loan, bool readOnly, CSharpWriter writer, Action emitFallback)
     {
         var members = BorrowedCarrier.WidenedMembers(source, target).ToArray();
         if(members.Length == 0)
@@ -164,7 +215,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append($"_ => new {type}({parameter} ");
-        EmitTemporaryLocation(argument, writer, diagnostics, target: target);
+        emitFallback();
         writer.Append(") })");
         return true;
     }

@@ -88,7 +88,7 @@ internal static partial class BodyEmitter
     public static void EmitMethodBody(
         Method method, Block body, CSharpWriter writer, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null,
         MemberType? owner = null, IEnumerable<string>? additionalParameterNames = null, bool capturesContext = false,
-        ConstructorExit? constructorExit = null)
+        ConstructorExit? constructorExit = null, string? construction = null)
     {
         var previous = EnclosingType;
         var previousExit = activeConstructorExit;
@@ -96,6 +96,19 @@ internal static partial class BodyEmitter
         activeConstructorExit = constructorExit;
         try
         {
+            using var call = EnterConstructionCall(construction);
+            var receiver = construction is not null && ConstructionLowering.TracksReceiver(method) ? TemporaryName() : null;
+            using var receiverScope = receiver is not null ? EnterConstructionReceiver(receiver) : null;
+            if(receiver is not null)
+            {
+                writer.WriteLine($"var {receiver} = {construction}.Receiver;");
+            }
+
+            if(construction is not null)
+            {
+                ConstructionLowering.DeclareParameters(method, construction, writer);
+            }
+
             using var defaults = capturesContext ? null : DefaultWitnesses.UsingStored(method, EnclosingType);
             using var borrowedCarriers = EnterBorrowedCarriers(method);
             using var keys = capturesContext ? null : ContextKeyWitnesses.Entering(method);
@@ -123,6 +136,7 @@ internal static partial class BodyEmitter
                 }
             }
 
+            LocalNames.EmitOwnedParameterCells(method, spell, writer);
             var writeBacks = CapturedReceivers.EmitParameters(method, spell, writer);
             writeBacks.AddRange(Held(method, body, spell, holder, writer));
 
@@ -137,14 +151,14 @@ internal static partial class BodyEmitter
     }
 
     public static void EmitSynchronousMethodBody(
-        Method method, Block body, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null)
+        Method method, Block body, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null, string? construction = null)
     {
         var enclosing = blockingAwaits;
         blockingAwaits = true;
 
         try
         {
-            EmitMethodBody(method, body, writer, diagnostics, owner: owner);
+            EmitMethodBody(method, body, writer, diagnostics, owner: owner, construction: construction);
         }
         finally
         {
@@ -157,7 +171,7 @@ internal static partial class BodyEmitter
     /// because <see cref="AsyncPromotion"/> can make the function async on its own.
     /// </summary>
     public static void EmitLocalFunctionBody(
-        LocalFunctionStatement function, Func<Parameter, string> spell, CSharpWriter writer, DiagnosticBag diagnostics)
+        LocalFunctionStatement function, Func<Parameter, string> spell, CSharpWriter writer, DiagnosticBag diagnostics, string? construction = null)
     {
         var enclosing = blockingAwaits;
         var enclosingReturns = returnsUnit;
@@ -166,7 +180,7 @@ internal static partial class BodyEmitter
 
         try
         {
-            EmitMethodBody(function.Function, function.Body, writer, diagnostics, spell, capturesContext: true);
+            EmitMethodBody(function.Function, function.Body, writer, diagnostics, spell, capturesContext: true, construction: construction);
         }
         finally
         {
@@ -183,8 +197,10 @@ internal static partial class BodyEmitter
         foreach(var (parameter, release) in DropInsertion.ReleasedParameters(method, body, LifetimeLowering.Active))
         {
             var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(parameter, owned: true, writer) : null;
-            var name = spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name);
-            held.Add((flag, Released(CapturedReceivers.ParameterRead(parameter) ?? name, parameter.Type)));
+            var name = LocalNames.ParameterCell(parameter) is { } cell
+                ? $"{cell}.Value"
+                : spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name);
+            held.Add((flag, ConstructionLowering.Guard(parameter, CapturedReceivers.ParameterRead(parameter) ?? name, parameter.Type, blockingAwaits)));
         }
 
         if(owner is not null)
@@ -192,7 +208,7 @@ internal static partial class BodyEmitter
             foreach(var (field, release) in Enumerable.Reverse(DropInsertion.ReleasedFields(method, owner, LifetimeLowering.Active)))
             {
                 var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(field, owned: true, writer) : null;
-                held.Add((flag, DropInsertion.FieldDrop(field)));
+                held.Add((flag, DropInsertion.FieldDrop(field, constructionReceiver)));
             }
         }
 
@@ -898,9 +914,9 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static void EmitDirectCore(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitDirectCore(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics, bool nativeSetter = false)
     {
-        if(AsyncAccessorEmitter.EmitUse(expression, writer, diagnostics))
+        if(!nativeSetter && AsyncAccessorEmitter.EmitUse(expression, writer, diagnostics))
         {
             return;
         }
@@ -910,6 +926,16 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(expression is InvocationExpression call && EmitAsyncRestoringCall(call, writer, diagnostics))
+        {
+            return;
+        }
+
+        EmitDirectValue(expression, writer, diagnostics);
+    }
+
+    private static void EmitDirectValue(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         switch(expression)
         {
             case ResultIdentityExpression identity:
@@ -929,6 +955,11 @@ internal static partial class BodyEmitter
 
             case AsyncExpression lift:
                 var needsAwait = AsyncLifts.NeedsAwait(lift.Operand);
+                if(TryEmitConstructionLift(lift, needsAwait, writer, diagnostics))
+                {
+                    break;
+                }
+
                 writer.Append(needsAwait
                     ? $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run(async () => "
                     : $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run(() => ");
@@ -1170,6 +1201,11 @@ internal static partial class BodyEmitter
                 writer.Append(ConversionCall(cast, diagnostics));
                 break;
 
+            case CastExpression { Operator: null, IsConditional: false } cast when TrackedBoxTarget(cast.Operand, cast.Type) is { } boxed:
+                writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
+                    () => RenderTrackedBox(cast.Operand, boxed, diagnostics), diagnostics));
+                break;
+
             case CastExpression { Operator: null } cast when EnteringBase(cast.Operand.Type, cast.Type) is var (opening, closing):
                 writer.Append(Evaluating([.. cast.Captures.Where(Evaluates)], cast, cast.Operand,
                     () => $"{opening}{RenderAt(cast.Operand, PrefixPrecedence, diagnostics)}{closing}", diagnostics));
@@ -1214,6 +1250,9 @@ internal static partial class BodyEmitter
 
             case ReplaceExpression replace:
                 EmitReplace(replace, writer, diagnostics);
+                break;
+
+            case AssignmentExpression assignment when EmitConstructionAssignment(assignment, writer, diagnostics):
                 break;
 
             case AssignmentExpression assignment when LifetimeLowering.Active.Replaces(assignment, out var oldOwner):
@@ -1308,12 +1347,22 @@ internal static partial class BodyEmitter
 
                 break;
 
+            case ArrayCreationExpression arrayCreation when ConstructionLowering.Carries(TypeNameEmitter.Closed(arrayCreation.ElementType)):
+                writer.Append($"{ConstructionLowering.Runtime()}.ArrayDefault(");
+                EmitStorage("new", arrayCreation.ElementType, arrayCreation.Size, writer, diagnostics);
+                writer.Append(")");
+                break;
+
             case ArrayCreationExpression arrayCreation:
                 EmitStorage("new", arrayCreation.ElementType, arrayCreation.Size, writer, diagnostics);
                 break;
 
             case StackallocExpression allocation:
                 EmitStorage("stackalloc", allocation.ElementType, allocation.Size, writer, diagnostics);
+                break;
+
+            case ArrayLiteralExpression arrayLiteral when ConstructionLowering.Carries(TypeNameEmitter.Closed(arrayLiteral.ElementType)):
+                EmitConstructedArray(arrayLiteral, writer, diagnostics);
                 break;
 
             case ArrayLiteralExpression arrayLiteral:
@@ -1391,6 +1440,9 @@ internal static partial class BodyEmitter
                 writer.Append(
                     CalleeName(QualifiedCall.Name(EnclosingType, methodRef.Method, methodRef.DefaultClosing) ?? colliding ?? LocalNames.Of(methodRef.Method), methodRef.TypeArguments, methodRef.Method.TypeParametersList)
                     + AbstractDispatch.RouteTypeArguments(colliding, EmitTypeArguments(methodRef.TypeArguments, methodRef.Method.TypeParametersList)));
+                break;
+
+            case FunctionReferenceExpression group when RememberConstructionGroup(group, writer, diagnostics):
                 break;
 
             case FunctionReferenceExpression evaluating when sequenced?.Contains(evaluating) != true && evaluating.Captures.Any(Evaluates):
@@ -1604,10 +1656,13 @@ internal static partial class BodyEmitter
             : $"default({TypeNameEmitter.Emit(type)})";
     }
 
-    private static void EmitCall(InvocationExpression invocation, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitCall(
+        InvocationExpression invocation, CSharpWriter writer, DiagnosticBag diagnostics,
+        bool returnsConstruction = false, string? referenceConstruction = null)
     {
         LifetimeLowering.Capture(invocation);
-        if(EmitLocalReceiverLambdaCall(invocation, writer, diagnostics))
+        if(EmitLocalReceiverLambdaCall(invocation, writer, diagnostics, returnsConstruction)
+            || TryEmitConstructionDelegateCall(invocation, writer, diagnostics, returnsConstruction))
         {
             return;
         }
@@ -1617,12 +1672,45 @@ internal static partial class BodyEmitter
             return;
         }
 
+        var tracksTask = invocation.Method is { } producer && TracksConstructionCall(invocation, producer)
+            && AsyncPromotion.EmitsAsync(producer) && ConstructionLowering.TracksReturn(producer);
+        var capturesResult = returnsConstruction || tracksTask;
+        var receiverConstruction = invocation.Method is { } instance && ConstructionLowering.TracksReceiver(instance)
+            ? ReceiverConstruction(invocation, diagnostics) : null;
+        using var pairedReceiver = receiverConstruction is null
+            ? BindConstructionReceiver(invocation, diagnostics, out receiverConstruction) : null;
+        var construction = referenceConstruction ?? (invocation.Method is { } called && TracksConstructionCall(invocation, called)
+            && (capturesResult || receiverConstruction is not null || ConstructionLowering.TracksAbstractReceiver(called)
+                || called.ParametersList.Any(ConstructionLowering.TracksProjectedParameter)
+                || (ConstructionLowering.TracksParameters(called)
+                && invocation.Arguments.Any(argument => ConstructionLowering.Carries(TypeNameEmitter.Closed(argument.Type)))))
+            ? TemporaryName() : null);
+        var existingCall = capturesResult || referenceConstruction is not null;
+        if(capturesResult)
+        {
+            var runtime = ConstructionLowering.Runtime();
+            writer.Append($"{runtime}.{(tracksTask ? "Track" : "Result")}({runtime}.Begin(out var {construction}), ");
+        }
+
         string? marker = null;
+        var lendSelectedReceiver = invocation.Method is { } receiverMethod && !AsyncPromotion.EmitsAsync(receiverMethod);
 
         // The member access is emitted from HERE when it carries type arguments, because
         // only the invocation knows which overload they fill -- and a dependent slot is
         // spelled by its carrier rather than by its domain.
-        if(invocation.Receiver is MemberAccessExpression copied
+        if(invocation.Method is { } local && ConstructionLowering.TracksLocalFunction(local))
+        {
+            EmitConstructionLocalCall(invocation, local, construction, existingCall, writer, diagnostics);
+            writer.Append(capturesResult ? "))" : ")");
+            return;
+        }
+
+        var constrained = construction is not null && EmitConstrainedConstructionCallee(invocation, writer, diagnostics);
+        if(constrained)
+        {
+            writer.Append(", ");
+        }
+        else if(invocation.Receiver is MemberAccessExpression copied
             && CopiedStaticReceiver(invocation.Method, copied.Receiver) is { } copiedReceiver)
         {
             EmitMemberAccess(copied, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, copied.TypeArguments),
@@ -1652,29 +1740,44 @@ internal static partial class BodyEmitter
         else if(invocation.Receiver is MemberAccessExpression qualified
             && QualifiedCall.Name(QualifiedCall.Receiver(qualified), invocation.Method, invocation.DefaultClosing) is { } hidden)
         {
-            EmitMemberAccess(qualified, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, qualified.TypeArguments), writer, diagnostics, hidden);
+            EmitMemberAccess(qualified, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, qualified.TypeArguments), writer, diagnostics, hidden,
+                lendSelectedReceiver: lendSelectedReceiver);
         }
         else if(invocation.Receiver is MemberAccessExpression callee
-            && (callee.TypeArguments is { Count: > 0 } || CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver) is not null))
+            && (callee.TypeArguments is { Count: > 0 } || CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver) is not null
+                || (lendSelectedReceiver && HasLenderSelection(callee.Receiver))))
         {
             EmitMemberAccess(
                 callee, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, callee.TypeArguments), writer, diagnostics,
-                CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver));
+                CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver), lendSelectedReceiver: lendSelectedReceiver);
         }
         else
         {
             EmitSubExpression(invocation.Receiver, PostfixPrecedence, writer, diagnostics);
         }
 
-        writer.Append("(");
+        if(!constrained)
+        {
+            writer.Append("(");
+        }
+
         if(marker is not null)
         {
             writer.Append(marker);
         }
 
-        EmitWitnesses(invocation, writer, diagnostics, afterReceiver: marker is not null);
-        EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method);
-        writer.Append(")");
+        if(construction is not null)
+        {
+            writer.Append(ConstructionCallArgument(construction, existingCall));
+            if(receiverConstruction is not null)
+            {
+                writer.Append($".WithReceiver({ConstructionLowering.Runtime()}.State.Share(ref {receiverConstruction}))");
+            }
+        }
+
+        EmitWitnesses(invocation, writer, diagnostics, afterReceiver: marker is not null || construction is not null);
+        EmitArguments(invocation.Arguments, invocation.Parameters, invocation.ParameterTypes, writer, diagnostics, invocation.Method, construction);
+        writer.Append(capturesResult ? "))" : ")");
     }
 
     private static void EmitAnonymousObject(
@@ -1836,7 +1939,7 @@ internal static partial class BodyEmitter
     private readonly record struct HoistedTest(string Text);
 
     private static void EmitSwitch(
-        SwitchExpression switchExpression, CSharpWriter writer, DiagnosticBag diagnostics)
+        SwitchExpression switchExpression, CSharpWriter writer, DiagnosticBag diagnostics, bool construction = false)
     {
         var storage = EmitSwitchSubject(switchExpression, SwitchPrecedence + 1, writer, diagnostics, out var live);
         writer.Append(" switch { ");
@@ -1844,7 +1947,14 @@ internal static partial class BodyEmitter
         {
             EmitArmTest(arm, switchExpression, storage, writer, diagnostics, live);
             writer.Append(" => ");
-            EmitEntering(arm.Result, switchExpression.Type, writer, diagnostics);
+            if(construction)
+            {
+                EmitConstructionValue(arm.Result, switchExpression.Type, writer, diagnostics);
+            }
+            else
+            {
+                EmitEntering(arm.Result, switchExpression.Type, writer, diagnostics);
+            }
         });
 
         if(live)
@@ -1861,76 +1971,6 @@ internal static partial class BodyEmitter
             ? union
             : null
             ;
-    }
-
-    internal static void EmitArmHead(
-        SwitchArm arm, IMistType subject, UnionType? narrowed, CSharpWriter writer, DiagnosticBag diagnostics,
-        string guardLead = " when ", bool includeGuard = true, bool copyBindings = false, bool retainOptional = false)
-    {
-        var copyOptional = copyBindings && IsOptionalBoxedStruct(subject);
-        using var scrutinee = Subject(subject, copyOptional);
-        using var armed = ArmHead();
-        var owned = Evaluated(arm.Pattern);
-        var hoisted = new List<HoistedTest>();
-        var evaluating = owned.Count > 0 ? TemporaryName() : null;
-        var head = evaluating is null ? writer : new CSharpWriter();
-        var (members, original, guardReceiver) = OptionalReceiverPatterns(arm.Pattern, subject, retainOptional);
-        var optionalEnd = original is null ? "" : ")";
-
-        if(original is not null)
-        {
-            writer.Append($"({original}, ");
-        }
-
-        if(evaluating is not null)
-        {
-            writer.Append(copyBindings && !copyOptional ? $"{{ {SlotBases.Copy}: var {evaluating} }}" : $"var {evaluating}");
-            writer.Append($"{optionalEnd}{guardLead}");
-        }
-
-        using var prelude = evaluating is null ? null : EmitPrelude(owned, "", writer, diagnostics);
-
-        if(narrowed is { } union)
-        {
-            EmitUnionArmPattern(arm.Pattern, union, hoisted, head, diagnostics);
-        }
-        else if(EnumVariantTested(arm.Pattern) is { } variant)
-        {
-            var bound = TemporaryName();
-            head.Append($"var {bound}");
-            hoisted.Add(new HoistedTest($"{bound} == {Render(variant, diagnostics)}"));
-        }
-        else if(copyBindings && arm.Guard is null && arm.Pattern.Binding is { } binding && IsBoxedStruct(binding.Type)
-            && arm.Pattern is CatchAllPattern or PropertyPattern { TypeTest: null, Subpatterns.Count: 0 })
-        {
-            head.Append($"{{ {SlotBases.Copy}: var {LocalNames.Of(binding)} }}");
-        }
-        else
-        {
-            var (patternText, nested) = RenderPattern(members, diagnostics, copyBindings: copyBindings, optionalGuardReceiver: guardReceiver);
-            head.Append(original is not null && members is CatchAllPattern { Binding: null } ? "_" : patternText);
-            hoisted.AddRange(nested);
-        }
-
-        if(evaluating is not null)
-        {
-            writer.Append($" && {evaluating} is {head}");
-        }
-        else if(retainOptional)
-        {
-            writer.Append(optionalEnd);
-        }
-
-        if(hoisted.Count > 0)
-        {
-            writer.Append(evaluating is null ? guardLead.TrimEnd() : "");
-            EmitHoistedTests(hoisted, evaluating is null ? " " : " && ", writer, diagnostics);
-        }
-
-        if(includeGuard && arm.Guard is { } guard)
-        {
-            EmitSwitchGuard(guard, hoisted.Count > 0 || evaluating is not null ? " && " : guardLead, writer, diagnostics);
-        }
     }
 
     internal static string Render(Expression expression, DiagnosticBag diagnostics)
@@ -2213,6 +2253,7 @@ internal static partial class BodyEmitter
             return;
         }
 
+        EmitBoxedPatternState(typeTest.Binding, hoisted, writer);
         writer.Append(SlotBases.Answered(typeTest.NarrowedType) is null ? "" : "object and ");
         writer.Append(TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics));
 
@@ -2421,6 +2462,11 @@ internal static partial class BodyEmitter
 
         var bound = DeferPatternCopy(property.Binding, hoisted)
             ?? (property.Binding is { } whole && LocalNames.PatternLocation(whole) is null ? LocalNames.Of(whole) : null);
+        if(property.TypeTest is not null)
+        {
+            EmitBoxedPatternState(property.Binding, hoisted, writer);
+        }
+
         if(property.TypeTest is { Refinement: null, TestsAbsence: false, Binding: null, NarrowedType: not RefinedType } merged)
         {
             var compared = Compared(merged.NarrowedType);
@@ -2574,8 +2620,14 @@ internal static partial class BodyEmitter
         writer.Append($"], {stamp})");
     }
 
-    private static void EmitNew(NewExpression newExpression, CSharpWriter writer, DiagnosticBag diagnostics, bool initialize = true,
-        string? constructionAccessor = null)
+    private static bool TrackedConstructor(NewExpression expression)
+    {
+        return expression.Constructor is { } selected && ConstructionLowering.TracksConstructor(selected)
+            && ConstructorWitnesses.ForCreation(expression) is null && UnsafeReach.Construction(expression) is null;
+    }
+
+    private static void EmitNew(NewExpression newExpression, CSharpWriter writer, DiagnosticBag diagnostics, string? existingConstruction = null,
+        bool initialize = true, string? constructionAccessor = null)
     {
         // A type-parameter construction uses its supplied factory; native static initialization
         // retains the CLR constructor contract when no instance or method witness is available.
@@ -2625,11 +2677,13 @@ internal static partial class BodyEmitter
             return;
         }
 
+        var reachedConstructor = splitConstructor ?? UnsafeReach.Construction(newExpression);
+        var construction = splitConstructor is null && TrackedConstructor(newExpression) ? existingConstruction ?? TemporaryName() : null;
         var target = constructionFactory is not null
             ? $"{ReadFactory(constructionFactory)}("
             : product is TypeParameter && newExpression.Arguments.Count > 0
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
-            : (splitConstructor ?? UnsafeReach.Construction(newExpression)) is { } reachedConstructor
+            : reachedConstructor is not null
                 ? $"{reachedConstructor}("
                 : $"new {TypeNameEmitter.Emit(newExpression.Type)}("
             ;
@@ -2669,6 +2723,11 @@ internal static partial class BodyEmitter
             witnesses.Insert(0, OverloadNames.MarkerArgument(marker));
         }
 
+        if(construction is not null)
+        {
+            witnesses.Insert(0, ConstructionCallArgument(construction, existingConstruction is not null));
+        }
+
         if(witnesses is { Count: > 0 })
         {
             writer.Append(string.Join(", ", witnesses));
@@ -2689,7 +2748,7 @@ internal static partial class BodyEmitter
         var emittedConstructor = splitConstructor is null ? newExpression.Constructor : selected;
         EmitArguments(
             newExpression.Arguments, emittedConstructor?.ParametersList, newExpression.ParameterTypes,
-            writer, diagnostics, emittedConstructor);
+            writer, diagnostics, emittedConstructor, construction);
 
         if(tupleFactory)
         {
@@ -2704,7 +2763,8 @@ internal static partial class BodyEmitter
 
             foreach(var entry in newExpression.Initializer)
             {
-                writer.Append(UnsafeReach.InitializerEntry(newExpression, entry, entries.Target, RenderInitialized(entry, diagnostics)) + " ");
+                var value = RenderInitialized(entry, diagnostics, existingConstruction ?? construction, nativeInitSetter: InitSetter(entry) is not null);
+                writer.Append(InitializerWrites.Entry(newExpression, entry, entries.Target, value) + " ");
             }
 
             writer.Append("})");
@@ -2713,54 +2773,8 @@ internal static partial class BodyEmitter
 
         if(initialize)
         {
-            EmitObjectInitializer(newExpression.Initializer, writer, diagnostics);
+            EmitObjectInitializer(newExpression.Initializer, writer, diagnostics, existingConstruction ?? construction);
         }
-    }
-
-    private static void EmitObjectInitializer(
-        IReadOnlyList<ObjectInitializerAssignment> initializer, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        if(initializer.Count == 0)
-        {
-            return;
-        }
-
-        writer.Append(" { ");
-
-        EmitList.Separated(initializer, ", ", writer, assignment =>
-        {
-            // A collection element writes only its value: C# reads a bare element as a call to Add,
-            // which is what the model already resolved it to.
-            if(assignment.MemberName is { } member)
-            {
-                writer.Append($"{IdentifierSpelling.Of(member)} = ");
-            }
-
-            EmitInitializerValue(assignment, writer, diagnostics);
-        });
-
-        writer.Append(" }");
-    }
-
-    /// <summary>
-    /// The place an initializer entry's value enters: the member it assigns, or the parameter of the <c>Add</c> its
-    /// element resolved to, or that parameter's element when <c>Add</c> collects its arguments one by one.
-    /// </summary>
-    internal static IMistType? InitializedSlot(ObjectInitializerAssignment entry)
-    {
-        if(entry.MemberName is not null || entry.Add is not { } add || entry.AddParameterTypes is not { Count: > 0 } parameterTypes)
-        {
-            return entry.TargetType;
-        }
-
-        return Collected([entry.Value], add.ParametersList, parameterTypes) is var (slot, element) && slot == 0 ? element : parameterTypes[0];
-    }
-
-    internal static string RenderInitialized(ObjectInitializerAssignment entry, DiagnosticBag diagnostics)
-    {
-        var scratch = new CSharpWriter();
-        EmitInitializerValue(entry, scratch, diagnostics);
-        return scratch.ToString();
     }
 
     private static string? CollidingName(Method? method, IMistType? receiverType, Expression? receiverExpression)
@@ -2802,7 +2816,8 @@ internal static partial class BodyEmitter
         DiagnosticBag diagnostics,
         string? memberName = null,
         IMistType? receiverAs = null,
-        bool staticReceiver = false)
+        bool staticReceiver = false,
+        bool lendSelectedReceiver = false)
     {
         using var tupleReceiver = LocatingTupleReceiver(memberAccess);
 
@@ -2881,7 +2896,7 @@ internal static partial class BodyEmitter
                 writer.Append(")");
             }
         }
-        else if(!EmitLentReceiver(memberAccess.Receiver, writer, diagnostics))
+        else if(!EmitLentReceiver(memberAccess.Receiver, writer, diagnostics, lendSelectedReceiver))
         {
             using var inPlace = memberAccess.IsConditional ? null : LocatingValue(memberAccess.Receiver);
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);

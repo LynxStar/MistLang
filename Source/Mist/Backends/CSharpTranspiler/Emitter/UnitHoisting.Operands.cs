@@ -227,12 +227,17 @@ internal static partial class UnitHoisting
                 when LocalNames.ReplaysPattern(local.Local) && CallsMemberValue(call, access) => [new Operand(access)],
             MemberAccessExpression access when BodyEmitter.CopiesExtensionReceiver(call) && BodyEmitter.HasDependentCallSlot(call)
                 => [new Operand(access.Receiver)],
+            MemberAccessExpression { IsConditional: false } access
+                when call.Method is { } member && BodyEmitter.LendsReceiverBeforeAwait(member, access.Receiver, call.Arguments)
+                    && (BodyEmitter.IsSuspendingPlainSelection(access.Receiver) || BodyEmitter.CanReplayLocalLocation(access.Receiver))
+                => [new Operand(access.Receiver, Reading: Reading.Location)],
             MemberAccessExpression access => [Receiver(access.Receiver)],
             _ => [new Operand(call.Receiver)],
         };
     }
 
-    private static IEnumerable<Operand> Arguments(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, bool conditional, Method? method = null)
+    private static IEnumerable<Operand> Arguments(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters,
+        bool conditional, Method? method = null, IReadOnlyList<IMistType>? targets = null)
     {
         if(method?.SourceDeclaration is not null)
         {
@@ -244,25 +249,30 @@ internal static partial class UnitHoisting
             var slot = parameters is null ? i : ValuePack.SlotOf(parameters, arguments.Count, i);
             var reading = ArgumentReading(parameters, slot, method, argument);
             var parameter = parameters is not null && slot < parameters.Count ? parameters[slot] : null;
-            var wrapsLoan = parameter is not null && BorrowedCarrier.PassesLoan(parameter, method);
+            var target = targets is not null && slot < targets.Count ? targets[slot] : parameter?.Type;
+            var wrapsLoan = parameter is not null && BorrowedCarrier.PassesLoan(parameter, method, target);
+            var carrierSelection = wrapsLoan && parameter is not null && ArgumentKeywords.BorrowsByRef(parameter, method)
+                && target is not null && BodyEmitter.IsSuspendingCarrierSelection(argument, target)
+                ? new ArgumentBinding(target, parameter, method) : null;
             var copiesOnEntry = reading == Reading.Value && !wrapsLoan && parameter is not null
                 && !AsyncLentLocations.TakesCell(method, parameter)
-                && BodyEmitter.LentArgumentCopy(argument, parameter) != BodyEmitter.LentCopyKind.None;
+                && BodyEmitter.ClonesLentArgument(argument, parameter);
             return reading == Reading.Location && !LendingConvention.LendsStorage(argument.Type)
-                ? new Operand(argument, conditional, CaptureValue: true, WrapsLoan: wrapsLoan)
-                : new Operand(argument, conditional, reading, WrapsLoan: wrapsLoan, CopiesOnEntry: copiesOnEntry);
+                ? new Operand(argument, conditional, CaptureValue: true, WrapsLoan: wrapsLoan, CarrierSelection: carrierSelection)
+                : new Operand(argument, conditional, reading, WrapsLoan: wrapsLoan, CopiesOnEntry: copiesOnEntry, CarrierSelection: carrierSelection);
         });
     }
 
     private static IEnumerable<Operand> CallArguments(InvocationExpression call)
     {
         var conditional = call.Receiver is MemberAccessExpression { IsConditional: true };
-        var arguments = Arguments(call.Arguments, call.Parameters, conditional, call.Method);
+        var arguments = Arguments(call.Arguments, call.Parameters, conditional, call.Method, call.ParameterTypes);
         return arguments.Select((operand, index) =>
         {
             if(!conditional && (operand.Reading == Reading.Reference || IsLocationReading(operand.Reading))
                 && BodyEmitter.ResumableCallLocation(operand.Expression, call.Arguments.Skip(index + 1)) is { } location
-                && BodyEmitter.ReadsSlotsFromOperands(call))
+                && (BodyEmitter.ReadsSlotsFromOperands(call) || (operand.Reading == Reading.Location
+                    && BodyEmitter.CanCaptureBorrowedLocation(operand.Expression))))
             {
                 var parameters = call.Method is { } method ? AsyncPromotion.Declaration(method).ParametersList : call.Parameters!;
                 var direction = parameters[ValuePack.SlotOf(parameters, call.Arguments.Count, index)].Modifier.Direction;

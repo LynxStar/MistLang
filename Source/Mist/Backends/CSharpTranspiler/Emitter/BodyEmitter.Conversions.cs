@@ -59,6 +59,13 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(asExpression.Kind is AsConversionKind.Widening
+            && TrackedBoxTarget(asExpression.Operand, asExpression.TargetType) is { } boxed)
+        {
+            writer.Append(RenderTrackedBox(asExpression.Operand, boxed, diagnostics));
+            return;
+        }
+
         var target = SlotBases.Answered(asExpression.TargetType) is { } based ? SlotBases.Spelled(based) : TypeNameEmitter.EmitUnannotated(asExpression.TargetType);
 
         if(asExpression.Kind is AsConversionKind.Widening && EnteringBase(asExpression.Operand.Type, asExpression.TargetType) is var (opening, closing))
@@ -306,7 +313,18 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(TrackedBoxTarget(value, slot) is { } boxed)
+        {
+            writer.Append(RenderTrackedBox(value, boxed, diagnostics));
+            return;
+        }
+
         if(EmitReencoded(value, slot, writer, diagnostics))
+        {
+            return;
+        }
+
+        if(EmitOptionalUnionEntry(value, slot, writer, diagnostics))
         {
             return;
         }
@@ -377,6 +395,26 @@ internal static partial class BodyEmitter
         {
             enteringTuple = enclosing;
         }
+    }
+
+    private static bool EmitOptionalUnionEntry(Expression value, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var operand = value is ImplicitConversionExpression { Operator: null } conversion ? conversion.Operand : value;
+        if(target is null || UnknownUnions.Carrier(target) is not { } carrier
+            || carrier.Constituents.FirstOrDefault(OptionalUnion.IsVoid) is not { } absent
+            || OptionalUnion.InnerType(TypeNameEmitter.Closed(operand.Type)) is not { } payload
+            || UnionEntry.Arm(payload, carrier) is not { Entry: var entry })
+        {
+            return false;
+        }
+
+        var present = TemporaryName();
+        writer.Append("(");
+        EmitSubExpression(operand, RelationalPrecedence, writer, diagnostics);
+        writer.Append($" is {{ }} {present} ? {entry}({present}) : ");
+        EmitEntering(new VoidLiteralExpression(value.Node, VoidReading.Singleton, absent), carrier, writer, diagnostics);
+        writer.Append(")");
+        return true;
     }
 
     private sealed class ReleasingScope(IReadOnlySet<TypeParameter>? outer) : IDisposable

@@ -28,7 +28,7 @@ public sealed class LifetimeOwnersDecisionTests
         var owners = LifetimeOwners.Of(test, null, null);
         var plan = LocalLifetimes.Plan(test);
 
-        var handoff = Assert.Single(owners.Patterns);
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(owners.Patterns));
         Assert.Same(binding, handoff.Site.Binding);
         Assert.True(handoff.Temporary);
         Assert.True(owners.IsHome(binding, test));
@@ -86,7 +86,7 @@ public sealed class LifetimeOwnersDecisionTests
         Assert.Equal(!failed, owners.Owns(binding));
         Assert.Equal(failed ? 0 : 1, owners.Patterns.Count);
         object[] holders = failed ? [] : [source];
-        Assert.Equal(holders, plan.Bound(branch).Select(handoff => handoff.Holder));
+        Assert.Equal(holders, plan.Bound(branch).Cast<PatternHandoff>().Select(handoff => handoff.Holder));
         Assert.Equal(!failed, plan.Covers(binding));
         Assert.Equal(failed ? LifetimeRelease.AtExit : LifetimeRelease.Guarded, plan.ReleaseOf(source));
     }

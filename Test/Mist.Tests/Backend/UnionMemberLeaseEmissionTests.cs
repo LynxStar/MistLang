@@ -384,9 +384,10 @@ public sealed class UnionMemberLeaseEmissionTests
 
         Assert.Contains("public ref Gauge StoredGauge", carrier);
         Assert.Contains("if (_value is not Gauge)", carrier);
-        Assert.Contains("return ref System.Runtime.CompilerServices.Unsafe.Unbox<Gauge>(_value);", carrier);
+        Assert.Contains("if (storage is MistOwnership.LoanLocation<Gauge> lender) return ref lender();", carrier);
+        Assert.Contains("return ref System.Runtime.CompilerServices.Unsafe.Unbox<Gauge>(storage);", carrier);
         Assert.DoesNotContain("StoredTally", carrier);
-        Assert.Contains("value.IsGauge ? new Wide(1, value.Payload) : new Wide(2, value.AsTally)", carrier);
+        Assert.Contains("value.IsGauge ? new Wide(1, value.SharedPayload) : new Wide(2, value.AsTally)", carrier);
         Assert.Equal("(u.IsGauge ? (Union_Gauge_Tally)(u.AsGauge) : u)", DerivedCloneEmitter.Copy("u", union, new CloneDerivation([]), ref counter));
     }
 
@@ -403,7 +404,7 @@ public sealed class UnionMemberLeaseEmissionTests
         UnionCarrierEmitter.Emit("Optional", optional, carriers, wide);
         UnionCarrierEmitter.Emit("Present", present, carriers, narrow);
 
-        Assert.Contains("case 1: return Present.Sharing(1, _value);", wide.ToString());
+        Assert.Contains("case 1: return Present.Sharing(1, SharedPayload);", wide.ToString());
         Assert.Contains("case 2: return (Present)AsTally;", wide.ToString());
         Assert.Contains("internal static Present Sharing(byte tag, object value) => new Present(tag, value);", narrow.ToString());
     }

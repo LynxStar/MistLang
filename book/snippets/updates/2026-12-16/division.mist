@@ -1,0 +1,36 @@
+using Standard;
+
+namespace DivisionExample;
+
+public class Program
+{
+    public static Result<int, DivisionError> PerPerson(
+        int total, int people)
+    {
+        return total / people;
+    }
+
+    public static int Split(int total, int people)
+        where people > 0
+    {
+        return total / people;
+    }
+
+    public static Result<int, DivisionError> Scaled(
+        int x, int y, int scale)
+    {
+        return (x / y * scale)!;
+    }
+
+    public static void Main()
+    {
+        Console.WriteLine(Split(20, 4));
+        var a = PerPerson(20, 0);
+        Console.WriteLine(a.Inspect() is (false, var error));
+        var b = Scaled(20, 4, 3);
+        if (b.Inspect() is (true, var value))
+        {
+            Console.WriteLine(value);
+        }
+    }
+}

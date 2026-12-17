@@ -1,0 +1,47 @@
+using Standard;
+
+namespace BookingExample;
+
+public class Program
+{
+    public static Result<int, string> SeatsLeft(
+        int available, int requested)
+    {
+        if (requested <= 0)
+        {
+            return "Request at least one seat";
+        }
+
+        if (requested > available)
+        {
+            return "Not enough seats";
+        }
+
+        return available - requested;
+    }
+
+    public static Result<string, string> Confirm(
+        int available, int requested)
+    {
+        var left = SeatsLeft(available, requested)!;
+        var text = $"Booked {requested}, {left} left";
+        return text.AsSuccess();
+    }
+
+    public static void Show(int requested)
+    {
+        var outcome = Confirm(5, requested);
+        Console.WriteLine(outcome.Inspect() switch
+        {
+            (true, var receipt) => receipt,
+            (false, var why) => $"Declined: {why}"
+        });
+    }
+
+    public static void Main()
+    {
+        Show(2);
+        Show(6);
+        Show(0);
+    }
+}

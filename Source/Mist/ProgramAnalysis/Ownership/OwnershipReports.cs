@@ -87,17 +87,20 @@ internal static class OwnershipReports
 
     public static IEnumerable<Finding> Once(IEnumerable<Finding> findings)
     {
-        var kept = new List<Finding>();
-
+        var sites = new Dictionary<SyntaxNode, List<Finding>>(ReferenceEqualityComparer.Instance);
         foreach(var finding in findings)
         {
-            if(!kept.Exists(known => known.Descriptor == finding.Descriptor && Equals(known.At, finding.At) && known.Args.SequenceEqual(finding.Args)))
+            if(!sites.TryGetValue(finding.At, out var kept))
+            {
+                sites.Add(finding.At, kept = []);
+            }
+
+            if(!kept.Exists(known => known.Descriptor == finding.Descriptor && known.Args.SequenceEqual(finding.Args) && known.Related.SequenceEqual(finding.Related)))
             {
                 kept.Add(finding);
+                yield return finding;
             }
         }
-
-        return kept;
     }
 
     private static Finding Walked(FlowStep step, Refusal refusal, BodyView view, object? within)

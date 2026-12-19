@@ -572,6 +572,18 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
+    public void ARepeatedProjectionKeepsDistinctStorageFailuresAtOneSite()
+    {
+        var step = new FlowStep(FlowStepKind.Evaluate, gRef);
+        var missing = new RowRefusal(RowReason.RetainedArrayLease, gRef, "the destination must be empty");
+        var escaping = new RowRefusal(RowReason.RetainedArrayLease, gRef, "the lender must outlive the receiver");
+        var first = OwnershipReports.Of(step, new StepRefusals([], [missing]), r.View());
+        var second = OwnershipReports.Of(step, new StepRefusals([], [missing, escaping]), r.View());
+
+        Assert.Collection(OwnershipReports.Once(first.Concat(second)), _ => { }, _ => { });
+    }
+
+    [Fact]
     public void TheSameFindingAtTwoNodesIsTwoDiagnostics()
     {
         var other = Ref(g, 8);

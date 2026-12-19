@@ -1,3 +1,5 @@
+using Mist.ProgramModel.Model.Types;
+
 namespace Mist.ProgramAnalysis.Ownership;
 
 /// <summary>
@@ -14,21 +16,19 @@ internal sealed class OwnershipCheckAnalyzer : IProgramAnalyzer
     {
         var results = OwnershipResults.Of(context);
 
-        foreach(var root in context.Bodies)
+        var findings = context.Bodies.SelectMany(root => results.Under(root.Root))
+            .SelectMany(body => Reported(body.Member, body.Found))
+            .Where(finding => !finding.About.Any(expression => expression.Type is ErrorType || context.HasFailure(expression)));
+
+        foreach(var finding in OwnershipReports.Once(findings))
         {
-            foreach(var (member, found) in results.Under(root.Root))
+            if(finding.Related.IsEmpty)
             {
-                foreach(var finding in OwnershipReports.Once(Reported(member, found)))
-                {
-                    if(finding.Related.IsEmpty)
-                    {
-                        context.Report(finding.Descriptor, finding.At, finding.About, finding.Args);
-                    }
-                    else
-                    {
-                        context.ReportRelated(finding.Descriptor, finding.At, finding.About, finding.Related, finding.Args);
-                    }
-                }
+                context.Report(finding.Descriptor, finding.At, finding.About, finding.Args);
+            }
+            else
+            {
+                context.ReportRelated(finding.Descriptor, finding.At, finding.About, finding.Related, finding.Args);
             }
         }
     }

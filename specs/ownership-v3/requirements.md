@@ -367,7 +367,7 @@ the owner.
    proof of absence at that index. A lender must outlive the holder. Dropping the array releases these grants. Each original
    owner retains its cleanup obligation. A transfer must preserve every retained grant
    and its lifetime bound.
-   A swap between elements of one local array or one readonly array field owned by
+   A swap between elements of one local array or a private or readonly array field owned by
    `this` preserves the holder of both leases. Both slots must be writable through the
    receiver. Each lender remains leased until its holder ends.
 7. A synchronous instance method may declare `with borrow(value)` on a by-value
@@ -377,7 +377,7 @@ the owner.
    determines the lease retained afterwards. The caller must prove that its lender outlives
    the receiver and must account for that grant until the receiver ends, on every normal
    return path. Receiver access follows its own `with` clause. Inside the method,
-   the parameter may be stored in a proven-empty slot of the receiver's readonly,
+   the parameter may be stored in a proven-empty slot of the receiver's private or readonly,
    owned array field holding that mode. A retained exclusive borrow suspends the parameter.
    A retained freeze permits reads. Omitting the capture clause forbids
    this store. A consuming drop may dispose of the backing storage but cannot export it
@@ -385,7 +385,7 @@ the owner.
    lease parameter only with the access its public slot grants. This applies whether or not
    the method captures the parameter. Any lease it retains must have the mode declared
    by that slot.
-8. For a projected class with one class-constrained `@discipline T`,
+8. For a projected class with one `@discipline T`,
    `with @discipline(value)` on a by-value parameter of that slot applies its
    closed qualification. An affine bound admits both affine and linear arguments. The
    shell has the actual argument's discipline in each closing. Every field must fit
@@ -444,8 +444,9 @@ not have to be repeated for each owned type.
    Requirement 4.1. So `ValueTask<Engine>`, `ValueTask<int>` and `ValueTask<void>` are accepted, and
    `ValueTask<List<int>>` is refused (Gap G3).
 5. A generic Owned_Type's other type arguments SHALL satisfy Requirement 4.1.
-6. A type parameter whose discipline varies by instantiation, owned in one and ordinary in another, is
-   a generic discipline. Generic disciplines are out of scope.
+6. A projected parameter can be owned in one instantiation and ordinary in another.
+   Apply [generic discipline and borrow contracts](../generic-discipline-and-borrow-contracts/requirements.md)
+   to its fields, captures and conditional members. The ordinary ownership state table still applies.
 
 #### Example
 

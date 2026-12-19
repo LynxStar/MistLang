@@ -143,21 +143,7 @@ type parameter constrained `owned`, `linear` or `affine`. An ordinary
 type cannot hold a changeable owned value. An array of changeable owned
 elements is itself owned. Swap two occupied slots with `:=:` or use `=:`
 to install a replacement and take responsibility for the displaced value.
-An owned local array can also retain a lease. An element typed `borrowed Page`
-leaves the caller responsible for the page. For `borrowed Page | void`,
-a successful `pages[i] is void` check permits storing a page in that slot.
-The owner can use or drop the page again after the array's scope ends.
-A method such as `Add(borrowed T value) with borrowed with borrow(value)`
-can retain the same lease in its receiver's readonly backing array. The first
-clause authorizes mutation of the list. The second keeps the lender unavailable
-to the caller until the list drops, including when the call declines the insertion.
-A class declared `@discipline class UserList<@discipline T> where T : class, linear`
-can use one `Add(T value) with borrowed with @discipline(value)` body and
-an `Array<T | void, 2>` field. A guarded assignment moves the incoming value
-for `UserList<owned Page>` and retains its lease for `UserList<borrowed Page>`.
-On scope exit the first list drops each occupied page. The second releases
-its loans and each page's owner remains responsible for cleanup.
-Ordinary generic containers such as `List<T>` accept ordinary or copyable elements.
+An array of borrowed elements keeps the original lenders responsible for Drop.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -206,6 +192,58 @@ field a clone instead.
 ```
 {{#endtab }}
 {{#endtabs }}
+
+## Storing owned and borrowed values
+
+The same container can hold a page it owns or a page it borrows. Mark the class
+and the type parameter that supplies its discipline with `@discipline`. Write `T`
+in the field and parameter. The clause `with @discipline(value)` tells callers
+that the receiver can keep the argument with that qualification.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/ownership/qualified-storage.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/ownership/qualified-storage.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+The program prints `1`, then `drop 1`. The first cell holds a loan. Moving
+the read inside the block after `loans.Add(page)` would be a compile-time error.
+When that block ends, the owner can use the page again. The second call moves
+the page into the owning cell. That cell drops the page once when it goes out
+of scope. Neither cell needs a handwritten Drop.
+
+| How you close the container | What you can still do after insertion |
+|---|---|
+| `owned Page` | Use the container. The original binding has moved. |
+| `borrowed Page` | Wait for the holder to end before using the page. |
+| `frozen Page` | Read the page and lend further freezes. |
+| `readonly ref Page` | Read and mutate the original object in place. |
+| A plain relevant `Ticket` | Use existing aliases. Each reference still owes its own Drop. |
+
+### From a cell to a growable list
+
+A list can use `private (T | void)[] backing` for spare capacity. The test
+`this.backing[index] is void` proves a write will discard no tracked value.
+A helper can require that observation with `where backing[index] is void`.
+The caller must guard the call even if the count suggests that the slot is
+empty. A second write needs a fresh proof.
+
+To grow, prove the new length can hold the old contents and assign
+`Array<T | void, next>.FromSource(this.backing)` back to `this.backing`.
+The length can be computed at runtime. The list keeps its loans and its
+obligations for occupied slots. New slots start empty.
+
+An owning list can offer `public T? RemoveFirst() with borrowed where T : owned`.
+The receiver is available again after the call. The caller takes responsibility
+for a present result. A list of borrowed pages can rearrange or clear entries,
+but cannot use this method to give away a page.
 
 ## Moving Out of a Field: The Exchange Operators
 

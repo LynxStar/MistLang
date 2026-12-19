@@ -1,0 +1,112 @@
+# Generic disciplines and borrow contracts
+
+[Requirements](requirements.md) defines the language contract. The implementation uses
+the [ownership state table](../ownership-v3/requirements.md#requirement-21-how-a-use-is-judged)
+for every container operation. [Array](array-contract.md) supplies indexed storage.
+[UserList](../../samples/QualifiedArrayStorage/UserList.mist) is ordinary Mist.
+
+## Projecting a storage contract
+
+```mist
+public @discipline class UserBox<@discipline T>
+{
+    private T value;
+
+    public UserBox(T value) with @discipline(value)
+    {
+        this.value = value;
+    }
+}
+```
+
+One annotated slot supplies the discipline of the whole class. Its qualification follows
+the argument through substitution, including through an optional. Plain `T` retains this
+information. Individual lenders are properties of values flowing through the program.
+
+The compiler checks the declaration under every admitted storage mode. It keeps the
+field and its projected owner correlated in each check. Independently constrained
+parameters still vary independently. A method with an additional condition only needs
+to hold where that condition is satisfied. These checks apply even if the current
+program happens to construct a single closing.
+
+| Storage in the list | Effect of Add | Effect of ending storage |
+|---|---|---|
+| Owned linear | Move the input | Drop each remaining item once |
+| Owned affine | Move the input | At most one Drop per item |
+| Owned without a discipline | Move the input | Follow the type's cleanup contract |
+| Borrowed | Suspend the lender's access | Release the exclusive loan |
+| Frozen | Permit compatible reads and freezes | Release this freeze |
+| Readonly ref | Preserve live reads and permit owner mutation | Release this view |
+| Plain relevant | Store another alias | Perform the reference's idempotent Drop |
+| Ordinary copyable | Use normal value semantics | Follow ordinary cleanup |
+
+The lease rows require a lendable referent and sufficient lifetime. A plain relevant
+class remains aliasable. Its aliases do not gain exclusive access through the list.
+An affine shell can retain a loan of a linear page because the page's owner still
+performs its Drop. It cannot take over the page's linear obligation. The full
+[containment relation](../substructural-field-discipline/requirements.md) also checks
+fields independent of the projected parameter, optional storage and array elements.
+
+## Calls and results
+
+- The parameter declares what can be supplied. `with borrowed` sets the receiver's
+  access during the call. Receiver inference can supply this access.
+- A capture clause defines what the receiver can keep. `with frozen(x)` retains a
+  freeze. `with @discipline(x)` applies the projected mode. The effect of an owning
+  capture is a move, including when the receiver itself is borrowed.
+- A return annotated `borrow(x)` carries the named parameter's loan. Returning that
+  parameter itself forwards the whole loan. Returning a newly constructed holder
+  preserves its ownership and its dependency on the parameter.
+- A helper that relies on empty storage publishes the entry observation in a
+  `where` clause. Callers prove that observation independently of the body.
+
+The model records parameter captures, return dependencies, storage preconditions
+and member constraints in the declaration. Applicability and public-slot checks use
+those facts after substitution. A caller cannot acquire a stronger guarantee by
+converting the method to a function value that forgets its effects.
+
+## Conditional members
+
+`public T? RemoveFirst() with borrowed where T : owned` is available when the list
+owns the element. `T` in this condition denotes the qualified slot. Thus an owning
+closing over a linear page can extract it, and a borrowed closing over the same page
+cannot. The method uses a mutable receiver loan. After the call the caller still
+owns the list.
+
+Apply existing overload ranking to applicable candidates. If two candidates tie,
+the call remains ambiguous. A result type never breaks the tie. Inside open generic
+code the proof uses the facts visible there, and a later instantiation preserves
+the chosen member. An implementation must accept all calls allowed by its public
+slot, including the slot's receiver access and capture effects.
+
+## Preserving lender bounds
+
+A retained grant records the lender, the access tier and the holder whose lifetime
+bounds it. A capture into a local owner must fit every lender's guarantee. A loan of
+a local cannot be stored in a caller-owned container that might outlive the method.
+An owning argument may move there if the destination supports its obligations and
+every dependency already inside it.
+
+Moves carry all grants to the new holder, including moves into an owning array,
+constructor or another projected container. The previous holder no longer releases
+them. A consuming Drop releases the holder's grants after cleanup. Ending a
+dependent loan restores its immediate lender. Other grants remain in effect.
+
+Flow joins keep every possible restriction, while a specific promised dependency
+requires proof on every incoming path. If an owned result could contain a retained
+input, keep that restriction through both the receiver and the result. For example,
+after removing a list of borrowed pages from an owning outer list, ending the outer
+list alone cannot restore access to a page. This rule supplies a lifetime bound
+without claiming which item occupied a given index.
+
+## Compiler responsibilities
+
+| Layer | Responsibility |
+|---|---|
+| Grammar and pretty printer | Preserve qualifications on individual alternatives, projection, capture, named results and explicit storage conditions |
+| Program model | Resolve projected types, substitute dependent arguments and retain the selected member's contracts |
+| Stage 5 | Judge containment, simultaneous uses, lifetime bounds, storage facts and restoration of the original field |
+| C# lowering | Relocate storage once, dispatch cleanup on the active alternative and omit moved or leased payloads |
+
+The emitted representation may erase a qualification only after checking. A runtime
+test against that representation cannot establish a missing ownership or loan proof.

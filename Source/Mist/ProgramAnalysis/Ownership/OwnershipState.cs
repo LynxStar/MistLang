@@ -119,6 +119,33 @@ internal sealed class OwnershipState(
         return true;
     }
 
+    public OwnershipState BoundResult(ImmutableArray<Place> sources, Place result)
+    {
+        if(Grants.IsEmpty || sources.IsDefaultOrEmpty)
+        {
+            return this;
+        }
+
+        var roots = sources.Select(source => source.Root).ToHashSet();
+        var pending = new Queue<object>(roots);
+        while(pending.TryDequeue(out var alias))
+        {
+            foreach(var link in Grants.Where(grant => Equals(grant.Until, alias)))
+            {
+                if(roots.Add(link.Lender.Root))
+                {
+                    pending.Enqueue(link.Lender.Root);
+                }
+            }
+        }
+
+        // A result may carry any retained input. No specific lender is proven to have moved out.
+        var inherited = Grants.Where(grant => grant.Until is RetainedBy held && roots.Contains(held.Holder.Root))
+            .Select(grant => grant with { Until = new RetainedBy(result, grant.Tier) });
+        var next = Grants.Union(inherited);
+        return ReferenceEquals(next, Grants) ? this : new OwnershipState(Moved, next, DefinitelyMoved, SlotFacts, Carried, Handoffs);
+    }
+
     public bool TryTransferRetained(Use use, RetainedDestination? destination, out OwnershipState state)
     {
         state = this;
@@ -188,7 +215,7 @@ internal sealed class OwnershipState(
 
         if(use.Action == UseAction.End)
         {
-            return Starting([use.Place]);
+            return Ending([use.Place.Root]).Starting([use.Place]);
         }
 
         if(OwnershipTable.Granted(use.Action) is { } tier && (callMarker ?? use.Until) is { } until)

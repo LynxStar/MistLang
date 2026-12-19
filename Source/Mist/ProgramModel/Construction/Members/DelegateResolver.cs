@@ -79,10 +79,7 @@ internal sealed class DelegateResolver
                         && ReferenceEquals(slot.DeclaringType, host) && slot.ProjectedOwnership is not null
                         && withClauses.OfType<ProjectedCaptureClauseWithClauseNode>().Count(clause => clause.Parameter.Lexeme == input.Name) == 1)
                     {
-                        if(slot.ProjectedOwnership is { } capture && capture is not (OwnershipKind.Owned or OwnershipKind.Unrestricted))
-                        {
-                            input.RetainedOwnership = capture;
-                        }
+                        input.RetainedOwnership = slot.ProjectedOwnership.Value;
                     }
                     else
                     {

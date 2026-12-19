@@ -12,6 +12,8 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// </summary>
 internal readonly record struct Use(Place Place, Holder Holder, UseAction Action, object At, object? Until = null, UseRole Role = UseRole.Operand, object? For = null, bool InstalledValue = false)
 {
+    public RetainedDestination? Destination { get; init; }
+
     public bool EndsRetention { get; init; }
 
     public ImmutableArray<Place> DropTargets
@@ -23,7 +25,7 @@ internal readonly record struct Use(Place Place, Holder Holder, UseAction Action
     public bool Equals(Use other)
     {
         return Place == other.Place && Holder == other.Holder && Action == other.Action && Equals(At, other.At) && Equals(Until, other.Until)
-            && Role == other.Role && EndsRetention == other.EndsRetention && DropTargets.SequenceEqual(other.DropTargets);
+            && Role == other.Role && Equals(Destination?.Holder, other.Destination?.Holder) && EndsRetention == other.EndsRetention && DropTargets.SequenceEqual(other.DropTargets);
     }
 
     public override int GetHashCode()

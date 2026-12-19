@@ -178,6 +178,29 @@ internal static class OwnedTypes
         return declaration.MethodsList.Find(IsDrop);
     }
 
+    internal static bool MayRetain(IMistType type)
+    {
+        var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+        return visit(type);
+
+        bool visit(IMistType candidate)
+        {
+            candidate = Unwrapped(candidate);
+            return candidate switch
+            {
+                IQualifiedType => true,
+                UnionType union => union.Constituents.Any(visit),
+                ITupleType tuple => tuple.ElementTypes.Any(visit),
+                TypeParameter parameter => ConstrainedOwned(parameter),
+                _ when Indexability.ArrayElement(candidate) is { } element => visit(element),
+                _ => Closing(candidate as ConstructedType).Any(visit)
+                    || Declarations(candidate).Any(declaration => visited.Add(declaration)
+                        && (declaration is ClassType { ProjectionMode: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef }
+                            || declaration.FieldsList.Exists(field => OwnedDeclarations.Holds(field) && visit(field.Type)))),
+            };
+        }
+    }
+
     internal static IEnumerable<Field> RetainedBackingFields(IMistType type, CloneDerivation clones)
     {
         var declarations = Declarations(type);

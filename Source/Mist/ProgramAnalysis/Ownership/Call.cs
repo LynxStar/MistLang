@@ -30,6 +30,8 @@ internal sealed record Call
 
     public (Place Origin, Place Alias, object At)? ReturnToField { get; init; }
 
+    public ImmutableArray<Place> MayCarryFrom { get; init; } = [];
+
     public RetainedDestination? Destination { get; init; }
 
     public bool InvalidatesStorage { get; init; }

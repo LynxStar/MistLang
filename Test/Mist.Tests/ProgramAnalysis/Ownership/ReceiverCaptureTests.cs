@@ -82,6 +82,34 @@ public sealed class ReceiverCaptureTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnOwningCaptureMustRespectTheInnerLendersLifetime(bool escapes)
+    {
+        var u = body.U;
+        var outer = u.Local("outer", u.F.Rig);
+        var inner = Taking("owned", list.Type);
+        inner.RetainedOwnership = OwnershipKind.Owned;
+        var store = u.Method(u.F.Rig, "Store", u.F.Void, ThisTier.Borrowed, default, inner);
+        var keep = Run(Call(add, Ref(list), Ref(page)));
+        var move = Run(Call(store, Ref(outer), Ref(list)));
+        var early = OwnedSlotFragments.Access(Ref(page), u.F.Id);
+        var result = body.Walk(escapes
+            ? Block(Declare(outer), Block(Declare(page), Declare(list), keep, move))
+            : Block(Declare(page), Block(Declare(outer), Block(Declare(list), keep, move), Run(early)), Run(OwnedSlotFragments.Access(Ref(page), u.F.Id))));
+
+        if(escapes)
+        {
+            Assert.Equal(RowReason.RetainedArrayLease, Assert.Single(result.Rows).Reason);
+        }
+        else
+        {
+            Assert.Empty(result.Rows);
+            Assert.Same(early, Assert.Single(result.Uses).Use.At);
+        }
+    }
+
+    [Theory]
     [InlineData("frozen")]
     [InlineData("borrowed")]
     public void TheOwnerCanReadButCannotWriteUntilTheLastFrozenHolderEnds(string inputTier)

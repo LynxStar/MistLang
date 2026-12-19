@@ -96,7 +96,7 @@ internal static partial class UsesTable
             && Shares(Operand(node.Elements[index], view), node.Elements[index], tuple.ElementTypes[index], view) ? tuple.ElementTypes[index] : null;
     }
 
-    private static ImmutableArray<Call> Gathering(IReadOnlyList<Expression> values, Func<int, (RowReason Reason, object? Subject)?> refuses, UseAction action, ImmutableArray<Place> starts, BodyView view, string? destination = null)
+    private static ImmutableArray<Call> Gathering(IReadOnlyList<Expression> values, Func<int, (RowReason Reason, object? Subject)?> refuses, UseAction action, ImmutableArray<Place> starts, BodyView view, string? destination = null, RetainedDestination? holder = null)
     {
         var taken = new List<Stands>();
         var uses = new List<Use>();
@@ -117,7 +117,7 @@ internal static partial class UsesTable
             uses.AddRange(destination is null ? Takes.By(value, action, from, view) : MoveTo(value, from, view, "store", destination));
         }
 
-        return Running(taken, new Call { Uses = [.. uses], Starts = starts, Refused = [.. refused] });
+        return Running(taken, new Call { Uses = [.. uses], Starts = starts, Destination = holder, Refused = [.. refused] });
     }
 
     private static Stands Computed(CompoundAssignmentExpression node, BodyView view)
@@ -426,9 +426,14 @@ internal static partial class UsesTable
             return [RefusedAt(SharingStorage(node.Value, node.Slot, view), [.. old])];
         }
 
-        return Running(
-            [value, Operand(node.Slot, view)],
-            new Call { Uses = [.. MoveTo(value, node.Value, view, "store", StorageName(node.Slot, "in the slot of this exchange", view)), .. Exchanged(node.Slot, view)], Starts = old });
+        var array = node.Slot is IndexExpression { Indexer: null } slot ? StoragePlace(slot.Receiver, view) : null;
+        return Running([value, Operand(node.Slot, view)], new Call
+        {
+            Uses = [.. MoveTo(value, node.Value, view, "store", StorageName(node.Slot, "in the slot of this exchange", view)), .. Exchanged(node.Slot, view)],
+            Starts = old,
+            Destination = array is { } destination ? Destination(destination, view) : null,
+            MayCarryFrom = array is { } source && ResultIsUsed(node, view) ? [source] : [],
+        });
     }
 
     private static ImmutableArray<Use> Exchanged(Expression location, BodyView view)

@@ -8,6 +8,22 @@ public sealed class RetainedProvenanceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void TheHolderAndAnExtractedOwnerBothBoundTheLoanWithoutProvingItsIdentity(bool originalEndsFirst)
+    {
+        var holder = new Place("outer");
+        var result = new Place("removed");
+        var lender = new Place("page");
+        var captured = OwnershipState.Empty.After(new Use(lender, Holder.Owner, UseAction.Borrow, "capture", new RetainedBy(holder, Holder.Borrowed)));
+        var bounded = captured.BoundResult([holder], result);
+        Assert.DoesNotContain((result, lender), bounded.Carried);
+        var remaining = bounded.Ending([originalEndsFirst ? holder.Root : result.Root]);
+        Assert.Equal(lender, Assert.Single(remaining.Grants).Lender);
+        Assert.Empty(remaining.Ending([holder.Root, result.Root]).Grants);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void OnlyALoanCarriedOnEveryPathCanBePromisedToTheCaller(bool both)
     {
         var lender = new Place("input");

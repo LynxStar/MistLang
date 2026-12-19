@@ -96,7 +96,7 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
 
             if(refusal is null)
             {
-                if(!after.TryTransferRetained(use, call.Destination, out after))
+                if(!after.TryTransferRetained(use, use.Destination ?? call.Destination, out after))
                 {
                     rows?.Add(new RowRefusal(RowReason.RetainedArrayLease, use.At, "the destination must keep every retained lease within its lender's lifetime"));
                     continue;
@@ -130,6 +130,11 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
         if(call.ProvenSlot is { } proven)
         {
             facts = facts.Add(proven).Add(proven with { RequiresVoid = false });
+        }
+
+        if(call.Starts is [var result] && !call.MayCarryFrom.IsEmpty)
+        {
+            after = after.BoundResult(call.MayCarryFrom, result);
         }
 
         return after.Starting(call.Starts).WithSlotFacts(facts);

@@ -177,6 +177,7 @@ internal static partial class UsesTable
             {
                 Uses = [.. Takes.Location(Operand(index, view), UseAction.Write, index, view), .. MoveTo(value, source, view, "store", "in the array")],
                 RequiredSlot = (slot with { RequiresVoid = false }, index),
+                Destination = Destination(slot.Array, view),
             })
             : [RetainedRefusal(index, "the destination must identify the same array and index as its guard")];
     }
@@ -186,7 +187,7 @@ internal static partial class UsesTable
         if(BorrowedElements.InArray(literal.Type) is not { } lease)
         {
             return Gathering(literal.Elements, _ => view.IsOwnedValue(literal.Type) ? null : (RowReason.Shared, literal.Type),
-                UseAction.Move, YieldedBy(literal, view), view, "in an array");
+                UseAction.Move, YieldedBy(literal, view), view, "in an array", new RetainedDestination(literal, _ => true));
         }
 
         if(view.Taker(literal) is not LocalDeclarationStatement holder || view.TierOf(holder.Local) != Holder.Owner)
@@ -297,6 +298,14 @@ internal static partial class UsesTable
         return false;
     }
 
+    private static RetainedDestination? Destination(Place place, BodyView view)
+    {
+        return place is { IsField: false, Root: LocalVariable local } && view.TierOf(local) == Holder.Owner
+            && view.DeclarationOf(local) is LocalDeclarationStatement declaration
+            ? new RetainedDestination(local, lender => lender is LocalVariable variable && Outlives(variable, declaration, view))
+            : null;
+    }
+
     private static RetainedDestination? Destination(LocalDeclarationStatement declaration, BodyView view)
     {
         return declaration.Initializer is { } source && view.IsOwnedValue(source.Type)
@@ -307,19 +316,25 @@ internal static partial class UsesTable
 
     private static bool RetainedSlot(Expression side)
     {
-        return side is IndexExpression index && BorrowedElements.In(index.Receiver.Type);
+        return side is IndexExpression { Indexer: null } index && OwnedTypes.MayRetain(index.Type);
     }
 
     private static bool IsRetainedBacking(Place storage, BodyView view)
     {
-        return BodyView.IsReceiver(storage.Root) && storage.Path is [Field field]
-            && OwnedSlots.IsOwned(field, field.DeclaringType, view.Clones) && BorrowedElements.RetainedBacking(field);
+        return IsOwnedBacking(storage, view) && storage.Path is [Field field] && BorrowedElements.In(field.Type);
+    }
+
+    private static bool IsOwnedBacking(Place place, BodyView view)
+    {
+        return BodyView.IsReceiver(place.Root) && place.Path is [Field field]
+            && OwnedSlots.IsOwned(field, field.DeclaringType, view.Clones)
+            && (field.Modifiers.IsReadonly || field.Modifiers.Accessibility == Accessibility.Private);
     }
 
     private static bool SameStorageHolder(Expression left, Expression right, BodyView view)
     {
         return ArrayPlace(left, view) is { } first && ArrayPlace(right, view) is { } second
-            && (first == second || (IsRetainedBacking(first, view) && IsRetainedBacking(second, view)));
+            && (first == second || (IsOwnedBacking(first, view) && IsOwnedBacking(second, view)));
     }
 
     private static Place? ArrayPlace(Expression side, BodyView view)
@@ -333,7 +348,7 @@ internal static partial class UsesTable
         {
             LocalReferenceExpression local => new Place(local.Local),
             FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression, Member: FieldResult, IsConditional: false }
-                when Operand(index.Receiver, view).Places is [var storage] && IsRetainedBacking(storage, view) => storage,
+                when Operand(index.Receiver, view).Places is [var storage] && IsOwnedBacking(storage, view) => storage,
             _ => null,
         };
     }

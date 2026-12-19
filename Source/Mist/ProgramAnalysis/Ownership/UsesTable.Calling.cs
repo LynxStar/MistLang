@@ -73,7 +73,14 @@ internal static partial class UsesTable
             var passed = Pass(argument, stands, member, view);
             if(argument.Parameter.IsRetainedByReceiver && passed.Refused is null)
             {
-                if(member is Constructor && result is { } constructed && passed.Uses is [var use] && OwnershipTable.Granted(use.Action) is not null)
+                if(argument.Parameter.RetainedOwnership == OwnershipKind.Owned)
+                {
+                    var target = member is Constructor && result is { } created
+                        ? new RetainedDestination(created.Root, _ => true)
+                        : receiver?.Stands.Places is [var place] && signature.Level != ThisTier.Owned ? Destination(place, view) : null;
+                    passed = ([.. passed.Uses.Select(input => input with { Destination = target })], null);
+                }
+                else if(member is Constructor && result is { } constructed && passed.Uses is [var use] && OwnershipTable.Granted(use.Action) is not null)
                 {
                     var grant = Levels.OfArgument(ParameterModifier.ForQualification(argument.Parameter.RetainedOwnership))!.Value;
                     passed = ([use with { Until = new RetainedBy(new Place(constructed.Root), OwnershipTable.Granted(grant)!.Value) }], null);
@@ -126,6 +133,9 @@ internal static partial class UsesTable
             Releases = releases.IsDefault ? [] : releases,
             Uses = [.. uses.Select(use => use.Until is null && OwnershipTable.Granted(use.Action) is not null ? use with { Until = pending ? hold : null } : use)],
             Starts = yielded is { Root: var root } ? [new Place(root)] : [],
+            MayCarryFrom = yielded is not null && returnedLoan is null
+                ? [.. uses.Where(use => use.Action == UseAction.Borrow && use.Until is null).Select(use => use.Place)]
+                : [],
             ForwardLoan = forward,
             Refused = [.. refused],
         });

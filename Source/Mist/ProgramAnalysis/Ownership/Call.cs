@@ -22,7 +22,7 @@ internal sealed record Call
 
     public (SlotFact Slot, object At)? RequiredSlot { get; init; }
 
-    public (Place Holder, Place Lender, object At)? RequiredLoan { get; init; }
+    public (Place Holder, Place Lender, object At, bool Whole)? RequiredLoan { get; init; }
 
     public bool RequiresRestore { get; init; }
 

@@ -2828,9 +2828,11 @@ removed page 22
 drop 22
 removed from empty list True
 list dropped empty
+forwarded page 111
 list dropped with item
-caller resumed 30
-drop 30
+list dropped with item
+caller resumed 111
+drop 111
 drop 52
 caller resumed 51
 drop 51

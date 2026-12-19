@@ -98,3 +98,25 @@ public static borrow(input) UserList<borrowed Page> Collect(borrowed Page input)
 The result owns its backing array and carries the loan of `input`. Moving the
 returned list preserves that loan. Returning a list that borrowed a method-local
 page would let the list outlive the page, so the compiler rejects the return.
+
+The same proof applies when the method lends the input to a local first.
+
+```mist
+public static borrow(first) Page Forward(borrowed Page first)
+{
+    borrowed var old = first;
+    return old;
+}
+
+public static borrow(first) UserList<borrowed Page> ViaAlias(borrowed Page first)
+{
+    borrowed var old = first;
+    owned var list = new UserList<borrowed Page>();
+    list.Add(old);
+    return list;
+}
+```
+
+In both methods `old` borrows `first`. In `ViaAlias` the list then holds that loan.
+The caller regains access when the returned loan or list ends. If `old` instead
+borrows a second parameter, both returns fail the `borrow(first)` contract.

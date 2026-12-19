@@ -244,6 +244,12 @@ public static borrow(input) UserList<borrowed Page> Collect(borrowed Page input)
 8. When an owned result can carry retained inputs, all possible lenders SHALL remain
    restricted through the result as well as the original holder. This conservative bound
    cannot prove that the result carries any particular named lender.
+9. The same ancestry proof SHALL apply to a returned whole loan and to a loan in
+   a returned holder. An available borrowed local MAY stand for the named input
+   through a chain of active, exclusive whole-value reborrows proven on every
+   path to the return. A holder must carry a proven loan of the named input and
+   every loan it takes out of the method must satisfy the return contract.
+   A loan of another parameter or a method-local owner SHALL fail this check.
 
 ## Requirement 7: Accountable lease destinations
 

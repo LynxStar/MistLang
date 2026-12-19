@@ -54,9 +54,9 @@ fields independent of the projected parameter, optional storage and array elemen
 - A capture clause defines what the receiver can keep. `with frozen(x)` retains a
   freeze. `with @discipline(x)` applies the projected mode. The effect of an owning
   capture is a move, including when the receiver itself is borrowed.
-- A return annotated `borrow(x)` carries the named parameter's loan. Returning that
-  parameter itself forwards the whole loan. Returning a newly constructed holder
-  preserves its ownership and its dependency on the parameter.
+- A return annotated `borrow(x)` carries the named parameter's loan. Returning
+  the parameter or a borrowed alias forwards the whole loan. Returning an owned
+  holder preserves its ownership and its dependency on the parameter.
 - A helper that relies on empty storage publishes the entry observation in a
   `where` clause. Callers prove that observation independently of the body.
 
@@ -91,6 +91,13 @@ Moves carry all grants to the new holder, including moves into an owning array,
 constructor or another projected container. The previous holder no longer releases
 them. A consuming Drop releases the holder's grants after cleanup. Ending a
 dependent loan restores its immediate lender. Other grants remain in effect.
+
+To check `borrow(x)`, trace the returned borrower or the holder's retained lender
+back to `x`. Each intermediate link must be a definite, active reborrow of the
+whole value. A task can suspend access until it ends without itself being a
+reborrow. The checker keeps each immediate lender suspended during the walk.
+For a holder, it also checks every possible retained lender against the contract.
+At the call, the result depends on the caller's actual argument.
 
 Flow joins keep every possible restriction, while a specific promised dependency
 requires proof on every incoming path. If an owned result could contain a retained

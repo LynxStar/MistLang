@@ -318,7 +318,7 @@ internal static partial class UsesTable
     {
         return place is { IsField: false, Root: LocalVariable local } && view.TierOf(local) == Holder.Owner
             && view.DeclarationOf(local) is LocalDeclarationStatement declaration
-            ? new RetainedDestination(local, lender => lender is LocalVariable variable && Outlives(variable, declaration, view))
+            ? new RetainedDestination(local, lender => lender.Root is LocalVariable variable && Outlives(variable, declaration, view))
             : null;
     }
 
@@ -326,7 +326,7 @@ internal static partial class UsesTable
     {
         return declaration.Initializer is { } source && view.IsOwnedValue(source.Type)
             && view.TierOf(declaration.Local) == Holder.Owner
-            ? new RetainedDestination(declaration.Local, lender => lender is LocalVariable local && Outlives(local, declaration, view))
+            ? new RetainedDestination(declaration.Local, lender => lender.Root is LocalVariable local && Outlives(local, declaration, view))
             : null;
     }
 

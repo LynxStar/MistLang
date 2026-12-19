@@ -86,7 +86,7 @@ internal sealed class OwnershipState(
         var upstream = Grants.Where(grant => Equals(grant.Until, source.Root) && grant.Tier == Holder.Borrowed).ToList();
         if(source.IsField || upstream.Count == 0)
         {
-            return After(new Use(source, Holder.Borrowed, UseAction.Borrow, at, destination.Root), requiresRestore: requiresRestore);
+            return After(new Use(source, Holder.Borrowed, UseAction.Borrow, at, destination.Root, UseRole.Reborrow), requiresRestore: requiresRestore);
         }
 
         var carried = Carried.Where(pair => pair.Holder == source).ToList();
@@ -97,6 +97,40 @@ internal sealed class OwnershipState(
             At = requiresRestore ? at : grant.At,
         })),
             DefinitelyMoved.Add(source), SlotFacts, Carried.Except(carried).Union(carried.Select(pair => (destination, pair.Lender))), ConsumedBy(source));
+    }
+
+    public bool OriginatesAt(Place loan, Place input)
+    {
+        if(loan == input)
+        {
+            return true;
+        }
+
+        var visited = new HashSet<Place>();
+        while(!loan.IsField && visited.Add(loan))
+        {
+            var lenders = Grants.Where(grant => grant.Tier == Holder.Borrowed && Equals(grant.Until, loan.Root))
+                .Select(grant => grant.Lender).Distinct().Take(2).ToArray();
+            if(lenders is not [var parent] || !Carried.Contains((loan, parent)))
+            {
+                return false;
+            }
+
+            if(parent == input)
+            {
+                return true;
+            }
+
+            loan = parent;
+        }
+
+        return false;
+    }
+
+    public bool CarriesLoan(Place holder, Place input)
+    {
+        return Grants.Any(grant => grant.Until is RetainedBy held && Holds(holder, held.Holder)
+            && Carried.Contains((held.Holder, grant.Lender)) && OriginatesAt(grant.Lender, input));
     }
 
     public bool TryReturnField(Place origin, Place alias, object at, out OwnershipState state)
@@ -165,7 +199,7 @@ internal sealed class OwnershipState(
         var next = Carried.Except(carriedBySource);
         if(use.Action != UseAction.Replace && !use.EndsRetention)
         {
-            if(use.Action != UseAction.Move || destination is null || !held.All(grant => destination.Outlives(grant.Lender.Root)))
+            if(use.Action != UseAction.Move || destination is null || !held.All(grant => destination.Outlives(grant.Lender)))
             {
                 return false;
             }
@@ -225,7 +259,7 @@ internal sealed class OwnershipState(
             var next = until switch
             {
                 RetainedBy holder => Carried.Add((holder.Holder, use.Place)),
-                LocalVariable alias when use.Action == UseAction.Borrow && use.Place.IsField => Carried.Add((new Place(alias), use.Place)),
+                LocalVariable alias when use.Action == UseAction.Borrow && (use.Place.IsField || use.Role == UseRole.Reborrow) => Carried.Add((new Place(alias), use.Place)),
                 _ => Carried,
             };
             return new OwnershipState(Moved, Grants.Add(new Grant(use.Place, lastingTier, until, use.At, use.For as ReadThrough?, requiresRestore)), DefinitelyMoved, SlotFacts, next, Handoffs);
@@ -247,4 +281,4 @@ internal sealed class OwnershipState(
 
 internal sealed record RetainedBy(Place Holder, Holder Tier);
 
-internal sealed record RetainedDestination(object Holder, Func<object, bool> Outlives);
+internal sealed record RetainedDestination(object Holder, Func<Place, bool> Outlives);

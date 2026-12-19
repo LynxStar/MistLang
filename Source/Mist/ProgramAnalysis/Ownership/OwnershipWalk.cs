@@ -77,6 +77,24 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
 
     private OwnershipState Run(OwnershipState entering, Call call, List<Refusal>? refused, Action<Use>? dropRead, List<RowRefusal>? rows)
     {
+        var destination = call.Destination;
+        if(call.RequiredLoan is { } promised)
+        {
+            var loanProven = promised.Whole
+                ? entering.OriginatesAt(promised.Holder, promised.Lender)
+                : entering.CarriesLoan(promised.Holder, promised.Lender);
+            if(!loanProven)
+            {
+                rows?.Add(new RowRefusal(RowReason.RetainedArrayLease, promised.At, "the result must carry the declared parameter loan on every path"));
+                return entering;
+            }
+
+            if(!promised.Whole)
+            {
+                destination = new RetainedDestination(promised.At, lender => entering.OriginatesAt(lender, promised.Lender));
+            }
+        }
+
         var after = entering;
         var allowed = new List<Use>();
 
@@ -96,7 +114,7 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
 
             if(refusal is null)
             {
-                if(!after.TryTransferRetained(use, use.Destination ?? call.Destination, out after))
+                if(!after.TryTransferRetained(use, use.Destination ?? destination, out after))
                 {
                     rows?.Add(new RowRefusal(RowReason.RetainedArrayLease, use.At, "the destination must keep every retained lease within its lender's lifetime"));
                     continue;
@@ -161,12 +179,6 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
             {
                 rows?.Add(new RowRefusal(RowReason.RetainedArrayLease, returned.At, "the assignment must return the field's own exclusive lease on every path, with no outstanding dependents"));
                 continue;
-            }
-
-            if(call.RequiredLoan is { } promised && !state.Carried.Any(pair => pair.Lender == promised.Lender
-                && (pair.Holder == promised.Holder || promised.Holder.IsAncestorOf(pair.Holder))))
-            {
-                rows?.Add(new RowRefusal(RowReason.RetainedArrayLease, promised.At, "the returned holder must carry the declared parameter loan on every path"));
             }
 
             if(call.RequiredSlot is { } required && !state.SlotFacts.Contains(required.Slot))

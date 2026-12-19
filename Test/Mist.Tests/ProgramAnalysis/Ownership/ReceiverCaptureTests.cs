@@ -254,6 +254,74 @@ public sealed class ReceiverCaptureTests
         Assert.Same(escaping, row.At);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void TheSameParameterMustBackTheForwardedLoanOrTheReturnedList(bool whole, bool correct)
+    {
+        var u = body.U;
+        var first = u.Written("first", page.Type, "borrowed");
+        var second = u.Written("second", page.Type, "borrowed");
+        var alias = u.Local("alias", page.Type, Holder.Borrowed);
+        var old = u.Local("old", page.Type, Holder.Borrowed);
+        var bind = Declare(alias, Ref(correct ? first : second));
+        var again = Declare(old, Ref(alias));
+        var returned = Ref(whole ? old : list);
+        var result = new ReturnStatement(returned, returned.Type);
+        var block = whole ? Block(bind, again, result)
+            : Block(bind, again, Declare(list), Run(Call(add, Ref(list), Ref(old))), result);
+        var view = body.View(block, first, second) with { ReturnedLoan = first, ReturnsWholeLoan = whole };
+        var walked = WalkWith(block, view);
+
+        Assert.Empty(walked.Uses);
+        if(correct)
+        {
+            Assert.Empty(walked.Rows);
+        }
+        else
+        {
+            var refusal = Assert.Single(walked.Rows);
+            Assert.Equal(RowReason.RetainedArrayLease, refusal.Reason);
+            Assert.Same(returned, refusal.At);
+        }
+    }
+
+    [Fact]
+    public void AProvenLoanCannotExcuseAnAdditionalLenderInTheResult()
+    {
+        var u = body.U;
+        var first = u.Written("first", page.Type, "borrowed");
+        var second = u.Written("second", page.Type, "borrowed");
+        var alias = u.Local("alias", page.Type, Holder.Borrowed);
+        var returned = Ref(list);
+        var block = Block(Declare(alias, Ref(second)), Declare(list), Run(Call(add, Ref(list), Ref(first))),
+            Run(Call(add, Ref(list), Ref(alias))), new ReturnStatement(returned, list.Type));
+        var walked = WalkWith(block, body.View(block, first, second) with { ReturnedLoan = first });
+
+        Assert.Empty(walked.Uses);
+        var refusal = Assert.Single(walked.Rows);
+        Assert.Equal(RowReason.RetainedArrayLease, refusal.Reason);
+        Assert.Same(returned, refusal.At);
+    }
+
+    [Fact]
+    public void AnOutstandingReborrowStillSuspendsTheDeclaredInput()
+    {
+        var u = body.U;
+        var first = u.Written("first", page.Type, "borrowed");
+        var alias = u.Local("alias", page.Type, Holder.Borrowed);
+        var returned = Ref(first);
+        var block = Block(Declare(alias, Ref(first)), new ReturnStatement(returned, page.Type));
+        var walked = WalkWith(block, body.View(block, first) with { ReturnedLoan = first, ReturnsWholeLoan = true });
+
+        Assert.Empty(walked.Rows);
+        var refusal = Assert.Single(walked.Uses);
+        Assert.Same(returned, refusal.Use.At);
+        Assert.Equal(new Place(first), refusal.Lent?.Lender);
+    }
+
     private Field Backing(bool stable)
     {
         var holder = body.U.F.Rig;

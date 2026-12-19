@@ -201,9 +201,12 @@ internal static partial class UsesTable
 
         var unowned = value.As != StandsAs.Nothing && (value.As != StandsAs.Places || value.Places.Any(lender => !IsHeldByAName(lender)));
 
+        var reborrow = grant == UseAction.Borrow && at is LocalDeclarationStatement && !local.IsRef
+            && from is LocalReferenceExpression { Local.IsRef: false } && value.Places.Length == 1;
+        var role = reborrow ? UseRole.Reborrow : UseRole.Operand;
         return unowned && !HeldInPlace(local.Type)
             ? [RefusedAt(RowReason.LeaseOfUnownedValue, from, local, place)]
-            : Takes.After([value], new Call { Uses = For(Takes.By(value, grant, from, view, local), local), Starts = [place] });
+            : Takes.After([value], new Call { Uses = For(Takes.By(value, grant, from, view, local, role), local), Starts = [place] });
     }
 
     private static ImmutableArray<Call> Deconstructing(TupleDeconstructionStatement node, FlowStep step, BodyView view)
@@ -260,32 +263,24 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Returned(Expression returned, BodyResult result, BodyView view)
     {
-        if(view.ReturnsWholeLoan && view.ReturnedLoan is { } input)
-        {
-            return returned is LocalReferenceExpression reference && ReferenceEquals(reference.Local, input)
-                ? Made(Takes.By(Operand(returned, view), UseAction.Borrow, returned, view))
-                : [RetainedRefusal(returned, "the returned loan must identify the declared input")];
-        }
-
         var value = Operand(returned, view);
         var owned = HandsOwned(value, returned, view);
-        var call = result.IsRef && LenderOf(returned, view) is { } lender ? RefusedAt(EscapingTask(returned, lender, "return"))
+        var whole = view.ReturnsWholeLoan && view.ReturnedLoan is not null;
+        var call = whole ? new Call { Uses = Takes.By(value, UseAction.Borrow, returned, view) }
+            : result.IsRef && LenderOf(returned, view) is { } lender ? RefusedAt(EscapingTask(returned, lender, "return"))
             : result.IsRef && NamesOwnedLocation(value, returned, view) ? RefusedAt(RowReason.OwnedLocationAliasedByRef, returned, result.Type)
             : owned && result.Type is { } target and not ErrorType && !OwnedTypes.IsOwnedType(target, view.Clones) ? RefusedAt(Sharing(returned, target, target, view))
             : new Call { Uses = result.IsRef ? [] : MoveTo(value, returned, view, "return", "from this member") };
 
         if(view.ReturnedLoan is { } promised)
         {
-            if(value.Places is not [var holder])
+            if(value.Places is not [var holder] || (whole && (returned is not LocalReferenceExpression { Local.IsRef: false }
+                || view.HolderOf(holder) != Holder.Borrowed || value.As != StandsAs.Places)))
             {
-                return [RetainedRefusal(returned, "the returned holder must carry the declared loan")];
+                return [RetainedRefusal(returned, "the return must identify a loan of the declared input")];
             }
 
-            call = call with
-            {
-                RequiredLoan = (holder, new Place(promised), returned),
-                Destination = new RetainedDestination(returned, origin => ReferenceEquals(origin, promised)),
-            };
+            call = call with { RequiredLoan = (holder, new Place(promised), returned, whole) };
         }
 
         return Takes.After([value], call);

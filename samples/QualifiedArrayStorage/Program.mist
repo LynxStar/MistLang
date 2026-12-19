@@ -344,9 +344,34 @@ public class Program
         return list;
     }
 
+    public static borrow(first) Page Forward(borrowed Page first)
+    {
+        borrowed var old = first;
+        return old;
+    }
+
+    public static borrow(first) UserList<borrowed Page> ViaAlias(borrowed Page first)
+    {
+        borrowed var old = first;
+        owned var list = new UserList<borrowed Page>();
+        list.Add(old);
+        return list;
+    }
+
     private static void ReturnBorrowingList()
     {
         owned var page = new Page(30);
+        {
+            borrowed var forwarded = Forward(page);
+            forwarded.Id = 111;
+            Console.WriteLine($"forwarded page {forwarded.Id}");
+        }
+
+        {
+            owned var result = ViaAlias(page);
+            owned var moved = result;
+        }
+
         {
             owned var result = Collect(page);
             owned var moved = result;

@@ -284,7 +284,7 @@ public sealed class LentLocationEmissionTests
     }
 
     [Fact]
-    public void AnAsyncGenericBorrowKeepsAValueSignatureAndArgument()
+    public void AnAsyncGenericBorrowHoldsAFreshValue()
     {
         var open = LendingConventionTests.Type("owned type parameter");
         var parameter = LendingConventionTests.Declared(open, "borrowed");
@@ -293,10 +293,10 @@ public sealed class LentLocationEmissionTests
         var diagnostics = new DiagnosticBag();
         var type = LendingConventionTests.Type("owned struct");
 
-        BodyEmitter.EmitArguments([Ref(new LocalVariable("value", type))], [parameter], [type], writer, diagnostics, method);
+        BodyEmitter.EmitArguments([Fresh(type)], [parameter], [type], writer, diagnostics, method);
 
-        Assert.Equal("T p", ParameterEmitter.Emit([parameter], diagnostics, method: method));
-        Assert.Equal("value", writer.ToString());
+        Assert.Equal("MistAsyncLoan<T> p", ParameterEmitter.Emit([parameter], diagnostics, method: method));
+        Assert.Equal("MistAsyncLoan<Gauge>.Hold(new Gauge())", writer.ToString());
     }
 
     [Fact]

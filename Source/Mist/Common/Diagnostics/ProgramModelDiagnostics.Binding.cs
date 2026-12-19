@@ -3,7 +3,7 @@ namespace Mist.Common.Diagnostics;
 public static partial class ProgramModelDiagnostics
 {
     public static readonly MistDiagnostic InvalidStorageCondition = new(
-        DiagnosticNumber.Mint("MIST0649"),
+        DiagnosticNumber.Mint("MIST0686"),
         Title: "Invalid storage precondition",
         Template: "An indexed void precondition requires an instance array field with optional elements and a by-value integer index parameter.",
         Description: "The method's caller must establish the declared storage state at entry.",
@@ -13,7 +13,7 @@ public static partial class ProgramModelDiagnostics
         Slots: []);
 
     public static readonly MistDiagnostic InvalidDisciplineProjection = new(
-        DiagnosticNumber.Mint("MIST0648"),
+        DiagnosticNumber.Mint("MIST0685"),
         Title: "Invalid discipline projection",
         Template: "Cannot project @discipline here: {reason}.",
         Description: "A projected class takes its discipline from one class-constrained affine or linear element slot. Its capture follows that slot's ownership.",
@@ -23,7 +23,7 @@ public static partial class ProgramModelDiagnostics
         Slots: [new Slot("reason", SlotKind.Text)]);
 
     public static readonly MistDiagnostic InvalidReceiverCapture = new(
-        DiagnosticNumber.Mint("MIST0647"),
+        DiagnosticNumber.Mint("MIST0684"),
         Title: "Invalid receiver capture",
         Template: "Declare a supported lease capture for '{parameter}' once on a synchronous instance method. The parameter must grant the access the capture requires.",
         Description: "A receiver capture declares the parameter and the mode of the lease that may remain in the receiver after the call.",
@@ -33,7 +33,7 @@ public static partial class ProgramModelDiagnostics
         Slots: [new Slot("parameter", SlotKind.Name)]);
 
     public static readonly MistDiagnostic BorrowedElementPosition = new(
-        DiagnosticNumber.Mint("MIST0645"),
+        DiagnosticNumber.Mint("MIST0682"),
         Title: "Unsupported lease-qualified type argument",
         Template: "Write a borrowed, frozen or readonly ref argument in an Array element position or a declared @discipline slot.",
         Description: "Borrowed, frozen and readonly ref element storage require a holder that tracks the lease.",
@@ -551,6 +551,26 @@ public static partial class ProgramModelDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("name", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic DependentValueUsedAsType = new(
+        DiagnosticNumber.Mint("MIST0655"),
+        Title: "Dependent value used as a type",
+        Template: "'{parameter}' is a dependent value and cannot be used as a type.",
+        Description: "A dependent parameter such as 'N:int' names a value. Use a type in a declaration, a type pattern or an ordinary generic argument. To test for equality with the dependent value, use '==' or a switch guard. To forward the value, pass it to another dependent slot.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic DependentValueInAttribute = new(
+        DiagnosticNumber.Mint("MIST0654"),
+        Title: "Dependent value in attribute metadata",
+        Template: "'{parameter}' cannot be used in attribute metadata because its value can vary by closing.",
+        Description: "An attribute is stored once on its declaration and needs the same metadata for every closing. Use a fixed argument, such as a literal or a type closed with literals.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name)]);
 
     public static readonly MistDiagnostic SlotNotInferable = new(
         DiagnosticNumber.Mint("MIST0490"),

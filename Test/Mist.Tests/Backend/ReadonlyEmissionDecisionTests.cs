@@ -2,6 +2,7 @@
 // inference, and this pins that it agrees with the analysis.
 
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -32,6 +33,8 @@ public sealed class ReadonlyEmissionDecisionTests
         vec.FieldsList.Add(x);
         var setting = Peek(vec, "PeekProperty", level, x, sets: true);
         var reading = Peek(vec, "PeekField", level, x, sets: false);
+        using var graphs = FlowGraphs.Enter(model.Model);
+        FlowGraphs.Shared.PublishConstructors(model.Model, [cell, vec], []);
         var emission = ReadonlyEmission.For(vec);
 
         Assert.True(emission.OnMethod(reading));

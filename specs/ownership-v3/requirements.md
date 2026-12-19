@@ -544,6 +544,15 @@ the slot, so that I can tell from the signature whether I get the same object ba
    ownership-v2 Requirement 9.9. `ref` with `frozen` keeps its warning where the parameter is valid,
    on a Copyable_Value. Criterion 1.7 and Requirement 3.1 judge that parameter as they judge any
    specifier: on an Owned_Value it has no Tier, and on an Ordinary_Type its `frozen` is refused.
+9. A borrow that selects existing storage SHALL keep the selected location as its lender through
+   narrowing, optional or union injection, pattern binding, generic forwarding, a `switch`, a `??`
+   and any combination of them. Evaluate each receiver, index and selector once in language order.
+   Only the selected path supplies the location. A write through the loan SHALL reach that lender
+   and leave unselected lenders unchanged by the borrow. Requirement 21 still checks every
+   possible Place statically.
+10. A temporary with no lender MAY receive storage for its lifetime. A separate copy of an existing
+    lender SHALL NOT hide a write or change what aliases observe, including on exceptional exits.
+    The same rule applies to both struct and class closings of a generic member.
 
 #### Example
 
@@ -607,6 +616,11 @@ so that no owned slot is ever empty and no intrinsic is needed.
    SHALL be handled as a value reaching the end of its scope at that point, under drop-semantics'
    scope-exit rules for its discipline. Where those rules would refuse a value's scope ending
    unconsumed, the operator SHALL be refused.
+   For a relevant value, apply [drop-semantics §4](../drop-semantics/requirements.md#requirement-4-auto-drop-insertion-at-scope-exit)
+   to the construction state as well as the payload. Swap exchanges both states. Take transfers
+   the source state and clears it at the vacated location. Replace yields the old state with the
+   displaced value and installs the new state with its input. An unused result ends at statement
+   exit. A never-constructed default owes no release even after transfer into a local.
 7. FOR an Owned_Value type, an Exchange_Operator is both a write and a move of each location it takes
    from, so:
    - each such location SHALL be an Owning_Slot in the Live state of the ownership truth table;
@@ -731,7 +745,20 @@ it, so that testing never consumes by accident.
    remain permitted. From a Lease of a tuple, each name SHALL be a Lease of its element, at a Tier
    no higher than the source's.
 6. The patterns of a `switch` expression's arms SHALL follow criteria 1 to 4. Mist has no `switch`
-   statement. After an arm whose pattern is written `owned` and whose `when` guard can fail, the scrutinee may have been moved and ended (criterion 3). A later arm that tests or binds the scrutinee SHALL be refused. A discard arm `_` MAY follow; it is the arm that runs when the guard fails. An arm whose pattern is not written `owned` does not move the scrutinee. Where its `when` guard fails, the arm does not run, the `switch` still holds the scrutinee, a temporary included, and a later arm MAY test or bind it. A temporary scrutinee ends with the pattern variable of the arm that runs (criterion 2), or, where that arm binds no name, no later than the end of the `switch`.
+   statement. After an arm whose pattern is written `owned` and whose `when` guard can fail, the
+   scrutinee may have been moved and ended (criterion 3). A later arm that tests or binds the
+   scrutinee SHALL be refused. A discard arm `_` MAY follow. Where the guard of a plain pattern
+   fails, the arm does not run, and a later arm MAY test or bind the scrutinee.
+   - When an arm with a pattern variable runs, a temporary scrutinee SHALL end with that variable
+     (criterion 2).
+   - When a plain pattern, including `var name`, binds a temporary scrutinee and its guard fails,
+     the switch SHALL retain the value if a later arm can test or bind it. If only discard arms
+     follow, the value SHALL end with the binding at the end of the failed guard, before evaluating
+     any discard guard or result.
+   - A temporary scrutinee still held by the switch when an arm runs without binding it SHALL end
+     at switch exit, after evaluation of that arm's result.
+   - A switch SHALL apply the same release points to a temporary yielded by a nested switch or
+     coalescing expression, including a value yielded by the inner arm's own owning binding.
 
 ### Requirement 11: The .NET Boundary
 
@@ -801,6 +828,11 @@ concurrency never duplicates an owner.
    SHALL hold, from the
    block's creation until that task is awaited, every Grant its body takes as an argument under
    criterion 3 or reads from context.
+7. The storage identity required by Requirements 7.9 and 7.10 SHALL survive suspension, including
+   suspension while evaluating a later argument. Selecting an argument with `switch` or `??`
+   differs from selecting a resulting task under criterion 5. A backend refusal for an unsupported
+   location SHALL identify the affected use and give a rewrite that preserves evaluation order.
+   A successful return alone is insufficient if a write is lost on an exceptional exit.
 
 ### Requirement 13: Ownership Inference on Locals and Context Bindings
 
@@ -1026,6 +1058,8 @@ resource.
    - the end of a scope, for a linear or relevant member;
    - the end of a `with` block, for any member with a `Drop()`;
    - a value an assignment replaces, or an Exchange_Operator ends (Requirement 8.6).
+   The active member's construction state follows it through injection, selection and extraction.
+   An untouched relevant payload retains its exemption under drop-semantics Requirement 4.
 2. A linear member's `Drop()` SHALL still run exactly once. Moving the union, or moving its payload
    out with `u is owned T x` (Requirement 10.3), SHALL elide the union's own drop on that path, as a
    move elides it for a value held directly.

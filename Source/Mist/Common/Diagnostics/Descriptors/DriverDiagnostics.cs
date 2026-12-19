@@ -473,7 +473,7 @@ public static class DriverDiagnostics
         DiagnosticNumber.Mint("MIST0094"),
         Title: "Csproj property key has invalid characters",
         Template: "Property key '{key}' in '[csproj_properties]' of '{path}' contains invalid characters: {invalidCharacters}.",
-        Description: "A key under [csproj_properties] in mist.toml contains characters that are not legal in an MSBuild property name, so the generated .csproj would be malformed. Use letters, digits and underscores only.",
+        Description: "Use only ASCII letters and digits, hyphens, underscores, and periods in keys under [csproj_properties] in mist.toml.",
         Category: DiagnosticCategory.Cfg,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

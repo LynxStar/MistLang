@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -49,7 +50,7 @@ public sealed class LentTemporaryTests
     public void AFreshReceiverOfAMemberWrittenWithOwnedIsNotHeld()
     {
         var made = f.New(1);
-        var call = OnToken(made, new Method("Close", f.Void, [], default) { DeclaringType = f.Token, DeclaredThisTier = ThisTier.Owned });
+        var call = CallOn(made, new Method("Close", f.Void, [], default) { DeclaringType = f.Token, DeclaredThisTier = ThisTier.Owned });
 
         Assert.Null(LentValues.Receiver(call));
         Assert.DoesNotContain(made, LentValues.Once(Run(call)));
@@ -63,7 +64,7 @@ public sealed class LentTemporaryTests
         var signatures = new Signatures(
             new Dictionary<object, MemberSignature> { [finish] = MemberSignature.Nothing with { Level = ThisTier.Owned } },
             new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>());
-        var call = OnToken(made, finish);
+        var call = CallOn(made, finish);
 
         Assert.Null(LentValues.Receiver(call, signatures));
         Assert.Same(made, LentValues.Receiver(call, Signatures.Empty));
@@ -72,7 +73,7 @@ public sealed class LentTemporaryTests
     [Theory]
     [InlineData("statement", true)]
     [InlineData("return", true)]
-    [InlineData("declaration", false)]
+    [InlineData("declaration", true)]
     [InlineData("if", false)]
     public void AFreshReceiverIsHeldOnlyByARootThatEndsWithIt(string root, bool held)
     {
@@ -100,7 +101,34 @@ public sealed class LentTemporaryTests
         Assert.Empty(LentValues.HeldReceivers(Run(lifted)));
     }
 
-    private static InvocationExpression OnToken(Expression receiver, Method method)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnInitializerHoldsACallResultReceiverButNeverAnExistingLender(bool fresh)
+    {
+        var type = (StructType)f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
+        var make = new Method("Make", type, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Sink,
+            ReturnOwnership = OwnershipKind.Owned,
+        };
+        Expression receiver = fresh ? f.Call(make) : Ref(f.Local("lender", type, OwnershipKind.Owned));
+        var bump = new Method("Bump", f.Int32, [], default) { DeclaringType = type };
+        var initializer = CallOn(receiver, bump);
+
+        var held = LentValues.Initializing(initializer);
+
+        if(fresh)
+        {
+            Assert.Same(receiver, Assert.Single(held));
+        }
+        else
+        {
+            Assert.Empty(held);
+        }
+    }
+
+    private static InvocationExpression CallOn(Expression receiver, Method method)
     {
         var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType);
         return new InvocationExpression(HandBuiltModel.Node(), callee, [], method.ReturnType, method, []);

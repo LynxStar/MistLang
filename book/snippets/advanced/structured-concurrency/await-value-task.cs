@@ -1,17 +1,17 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
 public class Program
 {
-    public static async global::System.Threading.Tasks.Task Main()
+    public static async System.Threading.Tasks.Task Main()
     {
-        global::System.Threading.Tasks.ValueTask<int> task = new global::System.Threading.Tasks.ValueTask<int>(global::System.Threading.Tasks.Task.Run(() =>
+        System.Threading.Tasks.ValueTask<int> task = new System.Threading.Tasks.ValueTask<int>(System.Threading.Tasks.Task.Run(() =>
         {
             return 42;
         }
 ));
-        global::System.Console.WriteLine((await task).ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+        System.Console.WriteLine((await task).ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public Program()

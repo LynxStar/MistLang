@@ -13,16 +13,22 @@ internal static class RuntimeFiles
         Write(ContextLowering.Used(), "__Context.g.cs", ContextLowering.Emit, outputDir, files);
         Write(BorrowMarker.Used, "__Borrow.g.cs", BorrowMarker.Emit, outputDir, files);
         Write(IndexerLocations.Used, "__IndexLocation.g.cs", IndexerLocations.EmitRuntime, outputDir, files);
+        Write(InitializerConstructors.Used, "__InitializerConstructors.g.cs", InitializerConstructors.Emit, outputDir, files);
+        Write(InitializerWrites.Used, "__InitializerWrites.g.cs", InitializerWrites.Emit, outputDir, files);
+        Write(BorrowedCarrier.UsesOptional, "__OptionalLoan.g.cs", BorrowedCarrier.EmitOptional, outputDir, files);
+        Write(GenericReadonlyLoan.Used, "__GenericReadonlyLoan.g.cs", GenericReadonlyLoan.Emit, outputDir, files);
         Write(NullableLocations.Used, "__Nullable.g.cs", NullableLocations.EmitRuntime, outputDir, files);
         Write(NullableLocations.StorageUsed, "__NullableStorage.g.cs", NullableLocations.EmitStorage, outputDir, files);
         Write(NullableLocations.SharedStorageUsed, "__SharedNullableStorage.g.cs", SharedNullableStorage.Emit, outputDir, files);
         Write(LifetimeLowering.Used(), "__Ownership.g.cs", LifetimeLowering.Emit, outputDir, files);
+        Write(AsyncLoanRuntime.Used, "__AsyncLoan.g.cs", AsyncLoanRuntime.Emit, outputDir, files);
         Write(ArrayLowering.Used() || ArrayEnumeration.Used(), "__Array.g.cs", EmitArrays, outputDir, files);
         Write(SlotAnchors.Used, "__SlotAnchors.g.cs", SlotAnchors.Emit, outputDir, files);
         Write(StaticHolders.Used(), "__Statics.g.cs", StaticHolders.Emit, outputDir, files);
         Write(ClosingWitnesses.Used(), "__Closings.g.cs", ClosingWitnesses.Emit, outputDir, files);
         Write(TaskCombinators.Used(), "__Tasks.g.cs", TaskCombinators.Emit, outputDir, files);
         Write(InvariantCulture.Used(), "__Invariant.g.cs", InvariantCulture.Emit, outputDir, files);
+        Write(ConstructionLowering.Used, "__Construction.g.cs", ConstructionLowering.Emit, outputDir, files);
         Write(ExchangeLowering.Used(), "__Exchange.g.cs", ExchangeLowering.Emit, outputDir, files);
         Write(CapturedReceivers.Used, "__Receivers.g.cs", CapturedReceivers.EmitRuntime, outputDir, files);
 

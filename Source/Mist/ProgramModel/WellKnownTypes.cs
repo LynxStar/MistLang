@@ -1,3 +1,5 @@
+using Mist.ProgramModel.Contracts.Types;
+
 namespace Mist.ProgramModel;
 
 internal sealed record WellKnownType(string Name, string Namespace, string? Keyword)
@@ -56,6 +58,12 @@ internal static class WellKnownTypes
     public static readonly WellKnownType IEnumerable = new("IEnumerable<>", "Standard", Keyword: null);
     public static readonly WellKnownType IEnumerator = new("IEnumerator<>", "Standard", Keyword: null);
     public static readonly WellKnownType IClonable = new("IClonable<>", "Standard", Keyword: null);
+
+    public static bool HasErasedLength(IMistType definition)
+    {
+        var name = definition.FullyQualifiedName;
+        return name == Array.FullyQualifiedName || name == Span.FullyQualifiedName || name == ReadOnlySpan.FullyQualifiedName;
+    }
 
     public static readonly IReadOnlyList<WellKnownType> PrimitiveTypes =
     [

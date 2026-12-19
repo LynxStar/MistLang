@@ -15,7 +15,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// unless that type is emitted per instantiation (<see cref="UnionSpecialization"/>), when the construction
 /// is a closed C# type and is named directly.
 /// </summary>
-internal sealed class UnsafeAccessors(MemberType home, string prefix, DiagnosticBag diagnostics)
+internal sealed class UnsafeAccessors(MemberType? home, string prefix, DiagnosticBag diagnostics)
 {
     private static string Attribute => $"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}";
 
@@ -26,7 +26,7 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
     public IReadOnlyList<IReadOnlyList<string>> Declarations => declarations;
 
     public IEnumerable<AccessorHolder> Holders => holders.Select(
-        holder => new AccessorHolder(HolderName(holder.Key), holder.Key, [.. holder.Value.SelectMany(member => member.Lines)]));
+        holder => new AccessorHolder(HolderName(holder.Key), [.. HolderParameters(holder.Key)], [.. holder.Value.SelectMany(member => member.Lines)]));
 
     public string Field(Field field, IMistType owner)
     {
@@ -39,7 +39,7 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
             property, $"<{property.Name}>k__BackingField", property.Name, property.Type, property.DeclaringType!, owner, property.Modifiers.IsStatic);
     }
 
-    public string Property(Property property, IMistType owner, bool isSetter)
+    public string Property(Property property, IMistType owner, bool isSetter, bool refTarget = false)
     {
         var declaring = property.DeclaringType!;
         var accessor = $"{(isSetter ? "set" : "get")}_{property.Name}";
@@ -49,7 +49,7 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
         [
             $"{Attribute}.{kind}, Name = \"{accessor}\")]",
             isSetter
-                ? $"{accessibility} static extern void {name}({Target(declaring, property.Modifiers.IsStatic)}, {TypeNameEmitter.Emit(property.Type)} value);"
+                ? $"{accessibility} static extern void {name}({(refTarget ? "ref " : "")}{Target(declaring, property.Modifiers.IsStatic)}, {TypeNameEmitter.Emit(property.Type)} value);"
                 : $"{accessibility} static extern {TypeNameEmitter.Emit(property.Type)} {name}({Target(declaring, property.Modifiers.IsStatic)});",
         ]);
     }
@@ -93,13 +93,22 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
         });
     }
 
-    public string Constructor(Constructor constructor, ConcreteType declaring, IMistType created)
+    public string Constructor(
+        Constructor constructor, ConcreteType declaring, IMistType created, bool preserveNativeDefaults = false)
     {
         return Declare(constructor, declaring, created, "new", (accessibility, name) =>
-        [
-            $"{Attribute}.Constructor)]",
-            $"{accessibility} static extern {TypeNameEmitter.Emit(Itself(declaring))} {name}({string.Join(", ", new[] { OverloadNames.Marker(constructor) is { } marker ? OverloadNames.MarkerParameter(marker) : "", ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor) }.Where(part => part.Length > 0))});",
-        ]);
+        {
+            var marker = OverloadNames.Marker(constructor) is { } overload ? OverloadNames.MarkerParameter(overload) : "";
+            var parameters = preserveNativeDefaults
+                ? InitializerConstructors.Parameters(constructor, diagnostics)
+                : ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
+            var signature = string.Join(", ", new[] { marker, parameters }.Where(part => part.Length > 0));
+            return
+            [
+                $"{Attribute}.Constructor)]",
+                $"{accessibility} static extern {TypeNameEmitter.Emit(Itself(declaring))} {name}({signature});",
+            ];
+        });
     }
 
     public string Helper(string stem, Func<string, string[]> declaration)
@@ -123,22 +132,37 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
 
     private static IMistType Itself(MemberType declaring)
     {
-        return declaring.TypeParametersList.Count == 0 ? declaring : new ConstructedType(declaring, declaring.TypeParametersList);
+        var enclosing = declaring.DeclaringType is MemberType parent ? Itself(parent) as ConstructedType : null;
+        return declaring.TypeParametersList.Count == 0 && enclosing is null
+            ? declaring : new ConstructedType(declaring, declaring.TypeParametersList, enclosing);
+    }
+
+    private static IEnumerable<TypeParameter> HolderParameters(MemberType declaring)
+    {
+        var enclosing = declaring.DeclaringType is MemberType parent ? HolderParameters(parent) : [];
+        return enclosing.Concat(declaring.TypeParametersList);
+    }
+
+    private static IEnumerable<string> HolderArguments(MemberType declaring, ConstructedType? construction)
+    {
+        var enclosing = declaring.DeclaringType is MemberType parent ? HolderArguments(parent, construction?.Enclosing) : [];
+        var arguments = construction?.TypeArguments ?? declaring.TypeParametersList;
+        return enclosing.Concat(arguments.Select((argument, ordinal) => TypeNameEmitter.EmitArgument(declaring, ordinal, argument)));
     }
 
     private string Declare(object member, MemberType declaring, IMistType owner, string stem, Func<string, string, string[]> declaration)
     {
         owner = TypeNameEmitter.Closed(owner);
 
-        if(declaring.TypeParametersList.Count == 0)
+        if(!HolderParameters(declaring).Any())
         {
-            return Declare(member, $"{AccessorHolder.Flat(declaring)}_{stem}", name => declaration("private", name));
+            return Declare(member, $"{AccessorHolder.Flat(declaring)}_{stem}", name => declaration(home is null ? "internal" : "private", name));
         }
 
         if(owner is ConstructedType instance && UnionSpecialization.NameOf(instance) is not null)
         {
             using var closing = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(instance));
-            return Declare((member, instance.FullyQualifiedName), $"{AccessorHolder.Flat(instance)}_{stem}", name => declaration("private", name));
+            return Declare((member, instance.FullyQualifiedName), $"{AccessorHolder.Flat(instance)}_{stem}", name => declaration(home is null ? "internal" : "private", name));
         }
 
         if(!holders.TryGetValue(declaring, out var members))
@@ -160,9 +184,7 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
             members.Add((known, declaration("public", known)));
         }
 
-        IEnumerable<IMistType> arguments = owner is ConstructedType construction ? construction.TypeArguments : declaring.TypeParametersList;
-
-        return $"{HolderName(declaring)}<{string.Join(", ", arguments.Select((argument, ordinal) => TypeNameEmitter.EmitArgument(declaring, ordinal, argument)))}>.{known}";
+        return $"{HolderName(declaring)}<{string.Join(", ", HolderArguments(declaring, owner as ConstructedType))}>.{known}";
     }
 
     private string Declare(object member, string stem, Func<string, string[]> declaration)
@@ -187,6 +209,7 @@ internal sealed class UnsafeAccessors(MemberType home, string prefix, Diagnostic
 
     private string HolderName(MemberType declaring)
     {
-        return AccessorHolder.NameFor(home, $"__{prefix}_{AccessorHolder.Flat(declaring)}_Access");
+        var stem = $"__{prefix}_{AccessorHolder.Flat(declaring)}_Access";
+        return home is null ? stem : AccessorHolder.NameFor(home, stem);
     }
 }

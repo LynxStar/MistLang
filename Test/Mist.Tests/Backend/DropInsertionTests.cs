@@ -79,6 +79,23 @@ public sealed class DropInsertionTests
         Assert.Equal(LifetimeRelease.None, DropInsertion.ReleaseOf(Declare(s, f.New(1, f.Shared)), [Run(f.Call(take, Ref(s)))], LifetimePlan.Empty));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AStorageAliasHasNoScopeReleaseAndAValueCopyDoes(bool byRef, bool readOnly)
+    {
+        var type = HandBuiltModel.OwnedStruct("Gauge");
+        type.Modifiers = type.Modifiers with { Discipline = SubstructuralDiscipline.Relevant };
+        type.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = type });
+        var slot = new Field("Slot", type, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true });
+        var local = new LocalVariable("item", type) { IsRef = byRef, IsReadonly = readOnly };
+        var declaration = Declare(local, new FieldReferenceExpression(HandBuiltModel.Node(), slot));
+
+        var expected = byRef ? LifetimeRelease.None : LifetimeRelease.AtExit;
+        Assert.Equal(expected, DropInsertion.ReleaseOf(declaration, [], LifetimePlan.Empty));
+    }
+
     [Fact]
     public void APlanReleasesNothingItDoesNotCover()
     {

@@ -17,11 +17,6 @@ using CompilationUnit = Mist.ProgramModel.Model.CompilationUnit;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// The model is the one <c>type Origin = unknown (0, 0);</c> and <c>u is Origin</c> bind to: the tuple predicate over
-/// <c>unknown</c> binds to null without a diagnostic (MIST-2289), so if the declaration ever reports its own error the
-/// refusal stops being reachable from source and only these hand-built models reach it.
-/// </summary>
 public sealed class UnboundRefinementPredicateRefusalTests : IDisposable
 {
     private const string Refusal =

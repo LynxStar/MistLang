@@ -1,5 +1,10 @@
+using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
+using Mist.Common.Source;
+using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -7,6 +12,8 @@ namespace Mist.ProgramModel.Construction.Resolution;
 
 internal sealed partial class ScopeResolver
 {
+    private bool bindingInheritedTypeDiagnosticArguments;
+
     // ═══════════════════════════════════════════════════════════════════════
     // Name Lookup
     //
@@ -33,6 +40,13 @@ internal sealed partial class ScopeResolver
     /// </summary>
     public IMistType ResolveNamedType(string name, Scope scope, Storm.Runtime.SyntaxNode locationNode)
     {
+        return ResolveNamedType(name, scope, locationNode, name, typeArguments: null);
+    }
+
+    private IMistType ResolveNamedType(
+        string name, Scope scope, Storm.Runtime.SyntaxNode locationNode, string stem, TypeArgumentListNode? typeArguments,
+        (TypeParameter Receiver, string Slot)? missingSlot = null)
+    {
         // `object` is a SPELLING of unknown rather than a type of its own. Mist's top type is
         // unknown, which the backend lowers to object, and a program naming the C# spelling means the
         // same thing -- so it resolves here rather than failing to find a type nothing declares.
@@ -41,10 +55,14 @@ internal sealed partial class ScopeResolver
             return UnknownType.Instance;
         }
 
-        var result = scope.Lookup(new LookupRequest(name, MemberVisibility.None, locationNode));
+        var result = scope.Lookup(new LookupRequest(name, MemberVisibility.None, locationNode) { ResolveBase = ResolveBase });
 
         switch(result)
         {
+            case TypeResult typeResult when IsDependentValue(typeResult):
+                ReportResolutionFailure(ProgramModelDiagnostics.DependentValueUsedAsType, locationNode, null, new NameValue(name));
+                return ErrorType.Instance;
+
             case TypeResult typeResult:
                 if(typeResult.IsFailed)
                 {
@@ -54,17 +72,128 @@ internal sealed partial class ScopeResolver
                 context.ProgramModel.TypeNamings.Record(typeResult.Type, scope, locationNode);
                 return typeResult.Type;
 
-            case AmbiguousResult:
-                ReportResolutionFailure(ProgramModelDiagnostics.AmbiguousType, locationNode, null, new NameValue(name), new NameValue("<scope>"), new NameValue("<scope>"));
+            case AmbiguousResult ambiguous:
+                var candidates = ambiguous.Candidates.OfType<TypeResult>().ToArray();
+                if(ambiguous.Depth > 0 && candidates.Length > 1)
+                {
+                    ReportInheritedTypeAmbiguity(stem, typeArguments, candidates, scope, locationNode);
+                }
+                else
+                {
+                    ReportResolutionFailure(ProgramModelDiagnostics.AmbiguousIdentifier, locationNode, null, new NameValue(name), MemberResolution.Describe(ambiguous));
+                }
+
                 return ErrorType.Instance;
 
-            case VariableResult:
-                ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, locationNode, null, new NameValue(name));
+            case NotFoundResult when missingSlot is { } slot:
+                ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedAssociatedType, locationNode, null,
+                    new NameValue(slot.Receiver.Name), new NameValue(slot.Slot));
                 return ErrorType.Instance;
 
             default:
                 ReportResolutionFailure(ProgramModelDiagnostics.UnresolvedType, locationNode, null, new NameValue(name));
                 return ErrorType.Instance;
         }
+    }
+
+    public static bool IsDependentValue(TypeResult? found)
+    {
+        return found is { Slot: { IsDependent: true, IsPack: false } }
+            or { Type: TypeParameter { IsDependent: true, IsPack: false } };
+    }
+
+    public bool RefuseOpenAttributeSlot(TypeResult found, Scope scope, Storm.Runtime.SyntaxNode node, string name)
+    {
+        if(!IsDependentValue(found) || found.Type is LiftedType or ErrorType || found.IsFailed || !AttributeScope.Contains(scope))
+        {
+            return false;
+        }
+
+        ReportResolutionFailure(ProgramModelDiagnostics.DependentValueInAttribute, node, null, new NameValue(name));
+        return true;
+    }
+
+    public bool RefuseOpenAttributeType(IMistType type, Scope scope, Storm.Runtime.SyntaxNode node)
+    {
+        if(!AttributeScope.Contains(scope)
+            || TypeParameterOccurrences.In(type).FirstOrDefault(parameter => parameter is { IsDependent: true, IsPack: false }) is not { } slot)
+        {
+            return false;
+        }
+
+        ReportResolutionFailure(ProgramModelDiagnostics.DependentValueInAttribute, node, null, new NameValue(slot.Name));
+        return true;
+    }
+
+    public bool RefuseOpenAttributeProjection(
+        LookupResult found, TypeSubstitution substitution, Scope scope, Storm.Runtime.SyntaxNode node)
+    {
+        return found is PropertyResult { Property.ProjectedParameter: { } parameter }
+            && AttributeScope.Contains(scope)
+            && RefuseOpenAttributeType(substitution.Apply(parameter, context.ProgramModel.TypeInterner), scope, node);
+    }
+
+    private void ReportInheritedTypeAmbiguity(
+        string stem, TypeArgumentListNode? typeArguments, TypeResult[] candidates, Scope scope, Storm.Runtime.SyntaxNode node)
+    {
+        if(bindingInheritedTypeDiagnosticArguments)
+        {
+            // Each candidate binds its own arguments, so expanding a nested ambiguity would repeat that work at every level.
+            MarkResolutionFailure();
+            return;
+        }
+
+        var types = ImmutableArray.CreateBuilder<SlotValue>(candidates.Length);
+        var writtenArguments = WrittenTypeArguments(typeArguments);
+        var name = stem + writtenArguments;
+
+        foreach(var candidate in candidates)
+        {
+            var arguments = typeArguments is null ? [] : BindInheritedTypeDiagnosticArguments(candidate.Type, typeArguments, scope, node);
+            if(typeArguments is not null && writtenArguments is null && types.Count == 0)
+            {
+                name += $"<{string.Join(", ", arguments.Select(TypeDisplay.Mist))}>";
+            }
+
+            types.Add(SnapshotInheritedType(candidate, arguments, writtenArguments));
+        }
+
+        var sequence = new SequenceValue(SlotKind.Type, types.MoveToImmutable(),
+            Separator: candidates.Length == 2 ? " and " : ", ", ItemPrefix: "'", ItemSuffix: "'");
+        ReportResolutionFailure(ProgramModelDiagnostics.AmbiguousInheritedType, node, null, new NameValue(name), sequence);
+    }
+
+    private IReadOnlyList<IMistType> BindInheritedTypeDiagnosticArguments(
+        IMistType candidate, TypeArgumentListNode syntax, Scope scope, Storm.Runtime.SyntaxNode node)
+    {
+        bindingInheritedTypeDiagnosticArguments = true;
+        try
+        {
+            IReadOnlyList<IMistType> arguments = [];
+            context.Diagnostics.Withhold(() => arguments = context.ProgramModel.Discarding(() =>
+                BindPack(candidate, ResolveTypeArguments(syntax, scope, candidate), node))).Discard();
+            return arguments;
+        }
+        finally
+        {
+            bindingInheritedTypeDiagnosticArguments = false;
+        }
+    }
+
+    private static string? WrittenTypeArguments(TypeArgumentListNode? syntax)
+    {
+        return syntax is { Origin: ParsedOrigin { Source.Contents: var source }, Span.Length: > 0 }
+            && syntax.Span.End <= source.Length ? source[syntax.Span.Start..syntax.Span.End] : null;
+    }
+
+    private TypeValue SnapshotInheritedType(TypeResult candidate, IReadOnlyList<IMistType> arguments, string? writtenArguments)
+    {
+        var interner = context.ProgramModel.TypeInterner;
+        var substitution = TypeSubstitution.ForPath(receiver: null, candidate.BaseConstructions, interner);
+        var enclosing = substitution.EnclosingInstantiation((candidate.Type as DeclaredType)?.DeclaringType, interner);
+        var type = enclosing is null && arguments.Count == 0
+            ? candidate.Type
+            : interner.GetOrCreateConstructedType(candidate.Type, arguments, enclosing);
+        return DiagnosticSnapshot.QualifiedType(type, writtenArguments);
     }
 }

@@ -48,13 +48,18 @@ internal static class BaseMembers
 
     public static Reach? PatternRead(IMistType matched, PropertySubpattern subpattern)
     {
+        return PatternRead(matched, subpattern.Member);
+    }
+
+    private static Reach? PatternRead(IMistType matched, LookupResult member)
+    {
         if(SlotBases.Asked(matched) is not { Definition: MemberType definition } closing
             || definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted))
         {
             return null;
         }
 
-        return subpattern.Member switch
+        return member switch
         {
             FieldResult { Field.Modifiers.IsStatic: false } found => PatternReach(closing, Canonical(found.Field), found.BaseConstructions),
             PropertyResult { Property.Modifiers.IsStatic: false } found => PatternReach(closing, Canonical(found.Property), found.BaseConstructions),
@@ -91,7 +96,12 @@ internal static class BaseMembers
 
     public static string? PatternForwarder(PropertyPattern pattern, PropertySubpattern subpattern)
     {
-        return PatternRead(SlotBases.Matched(pattern), subpattern) is { } reach
+        return PatternForwarder(SlotBases.Matched(pattern), subpattern.Member);
+    }
+
+    public static string? PatternForwarder(IMistType matched, LookupResult member)
+    {
+        return PatternRead(matched, member) is { } reach
             && SlotBases.Has((MemberType)reach.Closing.Definition)
                 ? SlotBases.Forwarder((MemberType)reach.Closing.Definition, reach.Member)
                 : null;

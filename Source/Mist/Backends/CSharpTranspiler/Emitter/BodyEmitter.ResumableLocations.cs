@@ -12,15 +12,43 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    internal static bool ReplaysHeldPatternLocation(Expression location)
+    {
+        // The selected payload stays in the switch's private owner, so reacquiring its address repeats no effects.
+        return !blockingAwaits && LocalNames.HasPatternLocations
+            && LenderStorage.Of(LocationOperand(location)) is { RequiresSelection: false, Place.Root: LocalVariable binding }
+            && LocalNames.ReplaysHeldField(binding);
+    }
+
     internal static bool ReplaysLocalCallLocation(Expression location, IEnumerable<Expression> following)
     {
-        return !blockingAwaits && LenderStorage.Of(location) is { RequiresSelection: false, Place.Root: LocalVariable { IsRef: false } }
+        return !blockingAwaits && (CanReplayLocalLocation(location)
+            || LenderStorage.Of(location) is { RequiresSelection: false, Place.Root: LocalVariable { IsRef: false } })
             && following.Any(ContainsAwait);
+    }
+
+    internal static bool CanReplayLocalLocation(Expression location)
+    {
+        var source = LocationOperand(location);
+        if(LenderStorage.Of(source, WritableField) is not { RequiresSelection: false, Place.Root: LocalVariable root }
+            || NeedsWritableTemporary(source))
+        {
+            return false;
+        }
+
+        var stableRoot = LocalNames.StablePatternLocation(root) is not null || LocalNames.HasCell(root);
+        return stableRoot || (source is LocalReferenceExpression reference && AsyncOptionalPayload(reference)
+            && AsyncOptionalLoanName(root) is not null);
     }
 
     internal static Expression? ResumableCallLocation(Expression location, IEnumerable<Expression> following)
     {
         return !blockingAwaits && ResumableLocationRoot(location) is { } root && following.Any(ContainsAwait) ? root : null;
+    }
+
+    internal static bool CanCaptureBorrowedLocation(Expression location)
+    {
+        return LenderStorage.Of(LocationOperand(location), WritableField) is not null && !NeedsWritableTemporary(location);
     }
 
     private static Expression? ResumableLocationRoot(Expression location)

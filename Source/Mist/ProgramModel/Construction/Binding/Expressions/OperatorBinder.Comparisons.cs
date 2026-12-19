@@ -29,9 +29,10 @@ internal static partial class OperatorBinder
         {
             var interner = context.ProgramModel.TypeInterner;
             var portion = OptionalLifting.NonVoidPortion(left.Type, interner);
+            var portionFailed = PriorFailure.InTypeSlot(portion, left);
 
             Expression right;
-            using(ctx.PushTargetType(portion))
+            using(ctx.PushTargetType(portion, portionFailed))
             {
                 right = BindLogicalOr(operand, ctx, context, out rejectedTypeArguments);
                 if(rejectedTypeArguments)

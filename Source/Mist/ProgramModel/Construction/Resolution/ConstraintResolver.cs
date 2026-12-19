@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Resolution;
 
@@ -33,43 +34,77 @@ internal sealed class ConstraintResolver
         ImmutableArray<WhereClauseNode> whereClauses,
         IReadOnlyList<TypeParameter> typeParameters,
         IReadOnlyList<Parameter>? parameters,
-        Scope scope, bool allowsStorage = false)
+        Scope scope)
+    {
+        ResolveGeneric(whereClauses, typeParameters, scope);
+        ResolveRefinements(whereClauses, typeParameters, parameters);
+    }
+
+    internal void ResolveGeneric(
+        ImmutableArray<WhereClauseNode> whereClauses, IReadOnlyList<TypeParameter> typeParameters, Scope scope)
     {
         if(whereClauses.IsDefaultOrEmpty)
         {
             return;
         }
 
-        var repeated = RepeatedRefinements(whereClauses);
-
-        foreach(var clause in whereClauses)
+        var clauses = new List<(GenericConstraintClauseWhereClauseNode Clause, TypeParameter Target)>();
+        var nextConstraint = new Dictionary<TypeParameter, int>();
+        foreach(var clause in whereClauses.OfType<GenericConstraintClauseWhereClauseNode>())
         {
-            switch(clause)
+            var name = clause.Name.Lexeme;
+            if(FindTypeParameter(name, typeParameters) is { } target)
             {
-                case EmptyStorageClauseWhereClauseNode storage when !allowsStorage:
-                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidStorageCondition, storage, null);
-                    break;
-
-                case GenericConstraintClauseWhereClauseNode generic:
-                    ResolveGenericConstraintClause(generic, typeParameters, scope);
-                    break;
-
-                case AdhocRefinementConstraintWhereClauseNode adhoc when repeated.Contains(adhoc):
-                    context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DuplicateRefinementConstraint, adhoc, null, new NameValue(adhoc.Name.Lexeme));
-                    break;
-
-                case AdhocRefinementConstraintWhereClauseNode adhoc:
-                    ResolveAdhocRefinement(adhoc, typeParameters, parameters);
-                    break;
+                clauses.Add((clause, target));
+                _ = nextConstraint.TryAdd(target, target.ConstraintsList.Count);
+            }
+            else
+            {
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.UnresolvedConstraintTarget, clause, null, new NameValue(name));
             }
         }
 
-        foreach(var typeParam in typeParameters)
+        ResolveWhereConstraints(clauses, scope);
+
+        var genericTargets = new HashSet<string>(StringComparer.Ordinal);
+        foreach(var (clause, target) in clauses)
         {
-            if(typeParam.ConstraintsList.Count > 0)
+            if(!genericTargets.Add(clause.Name.Lexeme))
             {
-                ValidateConstraints(typeParam, whereClauses.OfType<GenericConstraintClauseWhereClauseNode>()
-                    .FirstOrDefault(clause => clause.Name.Lexeme == typeParam.Name) ?? DeclarationOf(typeParam));
+                ReportInvalidConstraint(target, ProgramModelDiagnostics.DuplicateGenericConstraintClause, clause, new NameValue(clause.Name.Lexeme));
+            }
+
+            var count = 1 + clause.Constraints.Constraints.Length;
+            nextConstraint[target] = ValidateConstraints(target, clause, nextConstraint[target], count);
+        }
+    }
+
+    internal void ResolveRefinements(
+        ImmutableArray<WhereClauseNode> whereClauses, IReadOnlyList<TypeParameter> typeParameters, IReadOnlyList<Parameter>? parameters, bool allowsStorage = false)
+    {
+        if(whereClauses.IsDefaultOrEmpty)
+        {
+            return;
+        }
+
+        if(!allowsStorage)
+        {
+            foreach(var storage in whereClauses.OfType<EmptyStorageClauseWhereClauseNode>())
+            {
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidStorageCondition, storage, null);
+            }
+        }
+
+        var repeated = RepeatedRefinements(whereClauses);
+        foreach(var adhoc in whereClauses.OfType<AdhocRefinementConstraintWhereClauseNode>())
+        {
+            if(repeated.Contains(adhoc))
+            {
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DuplicateRefinementConstraint, adhoc, null, new NameValue(adhoc.Name.Lexeme));
+            }
+            else
+            {
+                ResolveAdhocRefinement(adhoc, typeParameters, parameters);
             }
         }
     }
@@ -87,26 +122,42 @@ internal sealed class ConstraintResolver
         }
 
         var repeated = RepeatedRefinements(whereClauses);
+        var genericTargets = new HashSet<string>(StringComparer.Ordinal);
+        var clauses = new List<(GenericConstraintClauseWhereClauseNode Clause, TypeParameter Target)>();
+        var recoveryClauses = new List<(GenericConstraintClauseWhereClauseNode Clause, TypeParameter Target)>();
 
         foreach(var clause in whereClauses)
         {
             switch(clause)
             {
                 case GenericConstraintClauseWhereClauseNode generic when targets.TryGetValue(generic.Name.Lexeme, out var target):
-                    ResolveConstraintList(generic.Constraints, target, Constraining(target, scope));
+                    if(genericTargets.Add(generic.Name.Lexeme))
+                    {
+                        clauses.Add((generic, target));
+                    }
+                    else
+                    {
+                        target.HasInvalidConstraints = true;
+                        recoveryClauses.Add((generic, target));
+                    }
+
                     break;
 
-                case AdhocRefinementConstraintWhereClauseNode adhoc when !repeated.Contains(adhoc) && targets.TryGetValue(adhoc.Name.Lexeme, out var target):
+                case AdhocRefinementConstraintWhereClauseNode adhoc when !repeated.Contains(adhoc) && targets.TryGetValue(adhoc.Name.Lexeme, out var target) && target.IsDependent:
                     target.RefinementNode = adhoc.Predicate;
                     break;
             }
         }
 
+        ResolveWhereConstraints(clauses, scope);
+
         foreach(var target in targets.Values.Distinct().Where(target => target.ConstraintsList.Count > 0))
         {
-            ValidateConstraints(target, whereClauses.OfType<GenericConstraintClauseWhereClauseNode>()
+            _ = ValidateConstraints(target, whereClauses.OfType<GenericConstraintClauseWhereClauseNode>()
                 .FirstOrDefault(clause => targets.TryGetValue(clause.Name.Lexeme, out var parameter) && ReferenceEquals(parameter, target)) ?? DeclarationOf(target));
         }
+
+        ResolveWhereConstraints(recoveryClauses, scope);
     }
 
     /// <summary>
@@ -131,21 +182,35 @@ internal sealed class ConstraintResolver
         return repeated;
     }
 
-    private void ResolveGenericConstraintClause(
-        GenericConstraintClauseWhereClauseNode generic,
-        IReadOnlyList<TypeParameter> typeParameters,
-        Scope scope)
+    private void ResolveWhereConstraints(IReadOnlyList<(GenericConstraintClauseWhereClauseNode Clause, TypeParameter Target)> clauses, Scope scope)
     {
-        var name = generic.Name.Lexeme;
-        var target = FindTypeParameter(name, typeParameters);
-
-        if(target is null)
+        var pending = clauses.GroupBy(entry => entry.Target).ToDictionary(group => group.Key,
+            group => new PendingConstraints(this, group.Key, Constraining(group.Key, scope),
+                [.. group.SelectMany(entry => EnumerateConstraints(entry.Clause.Constraints))]));
+        var previous = scopeResolver.ConstraintCompleter;
+        scopeResolver.ConstraintCompleter = (parameter, found) =>
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.UnresolvedConstraintTarget, generic, null, new NameValue(name));
-            return;
-        }
+            if(pending.TryGetValue(parameter, out var constraints))
+            {
+                constraints.CompleteUntil(found);
+            }
+            else
+            {
+                previous?.Invoke(parameter, found);
+            }
+        };
 
-        ResolveConstraintList(generic.Constraints, target, Constraining(target, scope));
+        try
+        {
+            foreach(var constraints in pending.Values)
+            {
+                constraints.CompleteUntil();
+            }
+        }
+        finally
+        {
+            scopeResolver.ConstraintCompleter = previous;
+        }
     }
 
     private static Scope Constraining(TypeParameter target, Scope scope)
@@ -170,7 +235,15 @@ internal sealed class ConstraintResolver
         var typeParam = FindTypeParameter(name, typeParameters);
         if(typeParam is not null)
         {
-            typeParam.RefinementNode = adhoc.Predicate;
+            if(typeParam.IsDependent)
+            {
+                typeParam.RefinementNode = adhoc.Predicate;
+            }
+            else
+            {
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.RefinementOnPlainTypeParameter, adhoc, null, new NameValue(name));
+            }
+
             return;
         }
 
@@ -207,17 +280,26 @@ internal sealed class ConstraintResolver
     /// </summary>
     internal void ResolveConstraintList(ConstraintListNode constraintList, TypeParameter subject, Scope scope)
     {
-        ResolveConstraint(constraintList.Constraint, subject, scope);
-
-        foreach(var constraint in constraintList.Constraints)
+        foreach(var constraint in EnumerateConstraints(constraintList))
         {
-            ResolveConstraint(constraint, subject, scope);
+            subject.ConstraintsList.Add(BindConstraint(constraint, subject, scope));
+        }
+
+        _ = ValidateConstraints(subject, constraintList);
+    }
+
+    private static IEnumerable<ConstraintNode> EnumerateConstraints(ConstraintListNode list)
+    {
+        yield return list.Constraint;
+        foreach(var constraint in list.Constraints)
+        {
+            yield return constraint;
         }
     }
 
-    private void ResolveConstraint(ConstraintNode constraint, TypeParameter subject, Scope scope)
+    private TypeParameterConstraint BindConstraint(ConstraintNode constraint, TypeParameter subject, Scope scope)
     {
-        TypeParameterConstraint resolved = constraint switch
+        return constraint switch
         {
             ClassConstraintConstraintNode => new KeywordConstraint(TypeParameterConstraintKind.Class),
             StructConstraintConstraintNode => new KeywordConstraint(TypeParameterConstraintKind.Struct),
@@ -233,8 +315,26 @@ internal sealed class ConstraintResolver
             TypeConstraintConstraintNode type => ResolveTypeConstraint(type, subject, scope),
             _ => throw new InvalidOperationException($"Unrecognized constraint node: {constraint.GetType().Name}")
         };
+    }
 
-        subject.ConstraintsList.Add(resolved);
+    private sealed class PendingConstraints(ConstraintResolver resolver, TypeParameter target, Scope scope, ConstraintNode[] nodes)
+    {
+        private int next;
+
+        public void CompleteUntil(Func<bool>? found = null)
+        {
+            while(next < nodes.Length)
+            {
+                // Reentrant lookup can finish a later bound first. The backing list still follows the declaration order.
+                var position = target.ConstraintsList.Count;
+                var constraint = resolver.BindConstraint(nodes[next++], target, scope);
+                target.ConstraintsList.Insert(position, constraint);
+                if(found?.Invoke() == true)
+                {
+                    return;
+                }
+            }
+        }
     }
 
     private ConstructorConstraint ResolveConstructorConstraint(
@@ -286,71 +386,93 @@ internal sealed class ConstraintResolver
     // Validation
     // ═══════════════════════════════════════════════════════════════════════
 
-    private void ValidateConstraints(TypeParameter typeParam, Storm.Runtime.SyntaxNode? declaration)
+    private int ValidateConstraints(TypeParameter typeParam, SyntaxNode? declaration, int firstConstraint = 0, int? count = null)
     {
-        var seen = new HashSet<TypeParameterConstraintKind>();
+        var keywords = new HashSet<TypeParameterConstraintKind>();
+        var baseClasses = 0;
+        var parameterless = false;
 
-        foreach(var constraint in typeParam.ConstraintsList)
+        var constraints = typeParam.ConstraintsList;
+        var end = count is { } length ? firstConstraint + length : constraints.Count;
+        for(var index = firstConstraint; index < end; index++)
         {
-            // Only keyword constraints can be duplicated or conflict.
-            if(constraint is not KeywordConstraint)
-            {
-                continue;
-            }
-
-            if(!seen.Add(constraint.Kind))
+            var constraint = constraints[index];
+            if(constraint is KeywordConstraint && !keywords.Add(constraint.Kind))
             {
                 ReportConstraint(ProgramModelDiagnostics.DuplicateConstraint, declaration,
                     new NameValue(typeParam.Name), new EnumValue(GetConstraintKeyword(constraint.Kind)));
+                constraints.RemoveAt(index);
+                end--;
+                index--;
+                continue;
+            }
+
+            if(constraint is TypeConstraint typed)
+            {
+                var definition = typed.ConstraintType is ConstructedType constructed ? constructed.Definition : typed.ConstraintType;
+                if(definition is ClassType)
+                {
+                    baseClasses++;
+                }
+                else if(definition is StructType or EnumType)
+                {
+                    ReportInvalidConstraint(typeParam, ProgramModelDiagnostics.ValueTypeConstraint, declaration,
+                        DiagnosticSnapshot.Type(typed.ConstraintType));
+                }
+            }
+
+            parameterless |= constraint is ConstructorConstraint { ParameterTypes.Count: 0 };
+        }
+
+        if(baseClasses > 1)
+        {
+            ReportInvalidConstraint(typeParam, ProgramModelDiagnostics.MultipleBaseClassConstraints, declaration, new NameValue(typeParam.Name));
+        }
+
+        if(keywords.Contains(TypeParameterConstraintKind.Struct))
+        {
+            if(baseClasses > 0)
+            {
+                ReportInvalidConstraint(typeParam, ProgramModelDiagnostics.BaseClassWithStructConstraint, declaration, new NameValue(typeParam.Name));
+            }
+
+            if(parameterless)
+            {
+                ReportConstraint(ProgramModelDiagnostics.RedundantStructConstructorConstraint, declaration, new NameValue(typeParam.Name));
             }
         }
 
-        CheckConflict(typeParam, declaration, seen, TypeParameterConstraintKind.Class, TypeParameterConstraintKind.Struct);
-        CheckConflict(typeParam, declaration, seen, TypeParameterConstraintKind.Class, TypeParameterConstraintKind.Stampable);
-        CheckConflict(typeParam, declaration, seen, TypeParameterConstraintKind.Readonly, TypeParameterConstraintKind.Mutable);
-        CheckSubstructuralConflicts(typeParam, declaration, seen);
+        CheckConflict(typeParam, declaration, keywords, TypeParameterConstraintKind.Class, TypeParameterConstraintKind.Struct);
+        CheckConflict(typeParam, declaration, keywords, TypeParameterConstraintKind.Class, TypeParameterConstraintKind.Stampable);
+        CheckConflict(typeParam, declaration, keywords, TypeParameterConstraintKind.Readonly, TypeParameterConstraintKind.Mutable);
+        CheckConflict(typeParam, declaration, keywords, TypeParameterConstraintKind.Linear, TypeParameterConstraintKind.Affine);
+        CheckConflict(typeParam, declaration, keywords, TypeParameterConstraintKind.Linear, TypeParameterConstraintKind.Relevant);
+        CheckConflict(typeParam, declaration, keywords, TypeParameterConstraintKind.Affine, TypeParameterConstraintKind.Relevant);
+
+        return end;
     }
 
     private void CheckConflict(
         TypeParameter typeParam,
-        Storm.Runtime.SyntaxNode? declaration,
+        SyntaxNode? declaration,
         HashSet<TypeParameterConstraintKind> seen,
         TypeParameterConstraintKind a,
         TypeParameterConstraintKind b)
     {
         if(seen.Contains(a) && seen.Contains(b))
         {
-            ReportConstraint(ProgramModelDiagnostics.ConflictingConstraints, declaration,
+            ReportInvalidConstraint(typeParam, ProgramModelDiagnostics.ConflictingConstraints, declaration,
                 new NameValue(typeParam.Name), new EnumValue(GetConstraintKeyword(a)), new EnumValue(GetConstraintKeyword(b)));
         }
     }
 
-    private void CheckSubstructuralConflicts(TypeParameter typeParam, Storm.Runtime.SyntaxNode? declaration, HashSet<TypeParameterConstraintKind> seen)
+    private void ReportInvalidConstraint(TypeParameter parameter, MistDiagnostic descriptor, SyntaxNode? declaration, params ReadOnlySpan<SlotValue> arguments)
     {
-        var hasLinear = seen.Contains(TypeParameterConstraintKind.Linear);
-        var hasAffine = seen.Contains(TypeParameterConstraintKind.Affine);
-        var hasRelevant = seen.Contains(TypeParameterConstraintKind.Relevant);
-
-        if(hasLinear && hasAffine)
-        {
-            ReportConstraint(ProgramModelDiagnostics.ConflictingConstraints, declaration,
-                new NameValue(typeParam.Name), new EnumValue("linear"), new EnumValue("affine"));
-        }
-
-        if(hasLinear && hasRelevant)
-        {
-            ReportConstraint(ProgramModelDiagnostics.ConflictingConstraints, declaration,
-                new NameValue(typeParam.Name), new EnumValue("linear"), new EnumValue("relevant"));
-        }
-
-        if(hasAffine && hasRelevant)
-        {
-            ReportConstraint(ProgramModelDiagnostics.ConflictingConstraints, declaration,
-                new NameValue(typeParam.Name), new EnumValue("affine"), new EnumValue("relevant"));
-        }
+        parameter.HasInvalidConstraints = true;
+        ReportConstraint(descriptor, declaration, arguments);
     }
 
-    private static Storm.Runtime.SyntaxNode? DeclarationOf(TypeParameter parameter)
+    private static SyntaxNode? DeclarationOf(TypeParameter parameter)
     {
         return parameter.DeclaringMethod?.DeclarationNode ?? (parameter.DeclaringType switch
         {
@@ -362,7 +484,7 @@ internal sealed class ConstraintResolver
         });
     }
 
-    private void ReportConstraint(MistDiagnostic descriptor, Storm.Runtime.SyntaxNode? declaration, params ReadOnlySpan<SlotValue> arguments)
+    private void ReportConstraint(MistDiagnostic descriptor, SyntaxNode? declaration, params ReadOnlySpan<SlotValue> arguments)
     {
         if(declaration is not null)
         {

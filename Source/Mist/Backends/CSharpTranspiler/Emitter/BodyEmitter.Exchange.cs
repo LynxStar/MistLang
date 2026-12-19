@@ -16,6 +16,14 @@ internal static partial class BodyEmitter
     {
         var left = RenderLocation(swap.Left, diagnostics);
         var right = RenderLocation(swap.Right, diagnostics);
+        var leftState = ConstructedLocation(swap.Left, left, diagnostics);
+        var rightState = ConstructedLocation(swap.Right, right, diagnostics);
+        if(leftState is not null || rightState is not null)
+        {
+            writer.Append($"{ConstructionLowering.Runtime()}.Swap({leftState ?? $"ref {left}"}, {rightState ?? $"ref {right}"})");
+            return;
+        }
+
         var storage = RebindsCapturedStorage(swap.Left) || RebindsCapturedStorage(swap.Right)
             ? CapturedReceivers.BoxType(swap.Left.Type)
             : null;
@@ -24,6 +32,12 @@ internal static partial class BodyEmitter
 
     private static void EmitReplace(ReplaceExpression replace, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(TryEmitConstructedReplacement(replace, writer, diagnostics))
+        {
+            writer.Append(".Value");
+            return;
+        }
+
         var slot = RenderLocation(replace.Slot, diagnostics);
         var value = new CSharpWriter();
         if(replace is { IsTake: true, Value: DefaultExpression fill } && DefaultSynthesis.StorageZero(fill.Type) is { } zero)
@@ -51,6 +65,16 @@ internal static partial class BodyEmitter
             var type = TypeSubstitution.ForMember(receiverType as ConstructedType, field, interner: null).Apply(field.Field.Type, interner: null);
             var local = new LocalReferenceExpression(conditional.Node, new LocalVariable(captured, receiverType));
             target = new MemberAccessExpression(conditional.Node, local, conditional.MemberName, type, member: field);
+        }
+
+        if(test is not null)
+        {
+            var conditionalStore = new CSharpWriter();
+            if(TryEmitConstructedAssignment(assignment, target, conditionalStore, diagnostics))
+            {
+                writer.Append(ExchangeLowering.Conditional(test, conditionalStore.ToString() + ".Value", TypeNameEmitter.Emit(assignment.Type)));
+                return;
+            }
         }
 
         var slot = RenderLocation(target, diagnostics);

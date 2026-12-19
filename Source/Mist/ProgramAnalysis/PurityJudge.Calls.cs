@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -56,7 +57,7 @@ internal static partial class PurityJudge
                     new NameValue($"it is an input the scope does not declare, so it can differ between calls; 'with {undeclared}' on the scope would make it one")]);
     }
 
-    private static bool Admits(ScopeKind kind, Promise promise, Origin receiver)
+    internal static bool Admits(ScopeKind kind, Promise promise, Origin receiver)
     {
         if(promise.Pure)
         {
@@ -127,6 +128,11 @@ internal static partial class PurityJudge
         };
     }
 
+    public static object? ConstructorOf(NewExpression allocation)
+    {
+        return allocation.Constructor ?? (object?)ImplicitConstructorOf(allocation);
+    }
+
     public static ConcreteType? ImplicitConstructorOf(NewExpression allocation)
     {
         return allocation.Constructor is null && DefinitionOf(allocation.Type) is ConcreteType { IsIntrinsic: false } type ? type : null;
@@ -171,10 +177,14 @@ internal static partial class PurityJudge
                 return;
             }
 
+            if(TaskResult.IsDrop(method))
+            {
+                return;
+            }
+
             var receiver = ReceiverOrigin(invocation, method);
-            var name = IsAwait(invocation, method) ? "await a task" : $"call '{method.Name}'";
-            var promise = JudgeCall(method, receiver, name, invocation.Node, [invocation]);
-            JudgeFrozenReceiver(invocation, method, receiver);
+            var promise = JudgeCall(method, receiver, $"call '{method.Name}'", invocation.Node, [invocation]);
+            JudgeFrozenReceiver(invocation, method, receiver, promise);
             JudgeComparisons(ElementComparisons.Of(invocation, out var element), $"call '{method.Name}' on a list of '{TypeDisplay.Mist(element ?? UnknownType.Instance)}'", invocation);
             JudgeArguments(promise, new Slot(receiver, Owned: false, Operands.ReceiverOf(invocation) is null or ThisExpression), invocation.Arguments);
             JudgeLends(invocation.Arguments, method.ParametersList, method.Name);
@@ -219,11 +229,12 @@ internal static partial class PurityJudge
             };
         }
 
-        private void JudgeFrozenReceiver(InvocationExpression invocation, Method method, Origin receiver)
+        private void JudgeFrozenReceiver(InvocationExpression invocation, Method method, Origin receiver, Promise promise)
         {
             var through = Operands.ReceiverOf(invocation);
 
-            if(method is not { DeclaredThisTier: ThisTier.Frozen, Modifiers.IsStatic: false, DeclaringType: { } declaring }
+            if(method is not { Modifiers.IsStatic: false, DeclaringType: { } declaring } || origins.LevelOf(method) != ThisTier.Frozen
+                || (method.DeclaredThisTier is null && !promise.RequiresFrozenReceiver)
                 || silenced.Contains(invocation)
                 || receiver is Origin.Own || (receiver is Origin.Frozen && kind is ScopeKind.Pure) || !OwnedTypes.IsOwnedType(declaring, OwnedSlots.Clones)
                 || OwnedTypes.IsValue(through?.Type ?? declaring) || Origins.IsUnchangeable(through?.Type ?? declaring))
@@ -233,7 +244,7 @@ internal static partial class PurityJudge
 
             Refuse(
                 ProgramAnalysisDiagnostics.PureScopeCallsImpure, invocation.Node, [invocation],
-                new NameValue($"call '{method.Name}'"), new NameValue(scope.Text), new EnumValue($"{promiseOf(method).Display} only while its receiver is frozen, and the receiver is {Describe(receiver)}"),
+                new NameValue($"call '{method.Name}'"), new NameValue(scope.Text), new EnumValue($"{promise.Display} only while its receiver is frozen, and the receiver is {Describe(receiver)}"),
                 new EnumValue(kind is ScopeKind.Pure ? "an owned or frozen receiver" : "an owned receiver"));
         }
 
@@ -334,6 +345,16 @@ internal static partial class PurityJudge
         {
             var source = origins.Of(clone.Source);
 
+            if(clone.CopiesOwnedFields)
+            {
+                foreach(var (type, fieldClone) in CloneCalls.ForOwnedFields(clone, FlowGraphs.Shared.Clones))
+                {
+                    _ = JudgeCall(fieldClone, source, $"call 'Clone' on a '{TypeDisplay.Mist(type)}' field of {Spell(clone.Source)}", clone.Node, [clone]);
+                }
+
+                return;
+            }
+
             if(CloneOf(clone.Type) is { } method)
             {
                 _ = JudgeCall(method, source, $"call 'Clone' on {Spell(clone.Source)}", clone.Node, [clone]);
@@ -367,7 +388,7 @@ internal static partial class PurityJudge
                 return;
             }
 
-            var constructor = allocation.Constructor ?? (object?)ImplicitConstructorOf(allocation);
+            var constructor = ConstructorOf(allocation);
 
             if(constructor is null)
             {
@@ -390,13 +411,16 @@ internal static partial class PurityJudge
             }
         }
 
-        private Promise JudgeCall(object callee, Origin receiver, string operation, SyntaxNode at, IReadOnlyList<Expression> about)
+        private Promise JudgeCall(object? callee, Origin receiver, string operation, SyntaxNode at, IReadOnlyList<Expression> about)
         {
-            var promise = promiseOf(callee);
+            var promise = callee is null ? Promise.None : promiseOf(callee);
 
             if(!Admits(kind, promise, receiver))
             {
-                Refuse(ProgramAnalysisDiagnostics.PureScopeCallsImpure, at, about, new NameValue(operation), new NameValue(scope.Text), new EnumValue(promise.Display), new EnumValue(Needed(kind, promise, ReceiverType(about))));
+                var reason = callee is Method method && refusingImplementation?.Invoke(method, kind, receiver) is { } filler
+                    ? $"{promise.Display} through {filler.Describe()}"
+                    : promise.Display;
+                Refuse(ProgramAnalysisDiagnostics.PureScopeCallsImpure, at, about, new NameValue(operation), new NameValue(scope.Text), new EnumValue(reason), new EnumValue(Needed(kind, promise, ReceiverType(about))));
             }
 
             return promise;
@@ -428,14 +452,6 @@ internal static partial class PurityJudge
             }
 
             return Operands.ReceiverOf(invocation) is { } receiver ? origins.Of(receiver) : origins.This;
-        }
-
-        private static bool IsAwait(InvocationExpression invocation, Method method)
-        {
-            return method.Name == "Drop"
-                && invocation.Arguments.Count == 0
-                && Operands.ReceiverOf(invocation) is { } task
-                && TaskResult.IsTask(task.Type);
         }
     }
 }

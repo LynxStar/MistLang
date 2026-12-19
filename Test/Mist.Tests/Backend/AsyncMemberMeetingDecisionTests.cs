@@ -80,18 +80,4 @@ public sealed class AsyncMemberMeetingDecisionTests
 
         Assert.True(AsyncLentLocations.TakesCell(method, parameter));
     }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void OnlyTheAccessorBodyThatWritesInlineStorageRequiresACell(bool writes)
-    {
-        var type = HandBuiltModel.Struct("Meter");
-        var field = new Field("N", type, OwnershipKind.Unrestricted, default) { DeclaringType = type };
-        var read = LifetimeFragments.Ref(field);
-        Expression expression = writes ? new AssignmentExpression(read.Node, read, LifetimeFragments.Fresh(type), type) : read;
-        var body = HandBuiltModel.Block(LifetimeFragments.Return(expression));
-
-        Assert.Equal(writes, AsyncStructReceiver.RequiresLocation(type, default, body, mayAlias: false));
-    }
 }

@@ -53,6 +53,7 @@ internal static class ExchangeLowering
 
     public static string Conditional(string test, string store, string type)
     {
+        used = true;
         return $"{TypeNames.Of("MistExchange")}.Conditional<{type}>({test} ? {store} : default!)";
     }
 

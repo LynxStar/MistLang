@@ -40,7 +40,7 @@ internal sealed class MethodBuilder
         // the member for the declaring type loses access to instance members.
         var methodScope = new MethodScope(host.Scope);
 
-        var method = new Method(name, ErrorType.Instance, [], default);
+        var method = new Method(name, ErrorType.Instance, [], default) { DeclarationNode = methodDecl };
 
         if(methodDecl.TypeParams is not null)
         {
@@ -49,6 +49,7 @@ internal sealed class MethodBuilder
                 context.Domains);
         }
 
+        methodScope.IsStatic = methodDecl.Closing is null && !methodDecl.Modifiers.IsDefaultOrEmpty && methodDecl.Modifiers.Any(modifier => modifier is StaticModifierModifierNode);
         var constraints = methodDecl.Constraints;
         var conditions = new List<TypeParameter>();
         if(!constraints.IsDefaultOrEmpty && host is ClassType { DisciplineSlot: { } projected }
@@ -97,6 +98,7 @@ internal sealed class MethodBuilder
                 constraints = constraints.RemoveRange(group);
             }
         }
+        constraintResolver.ResolveGeneric(constraints, method.TypeParametersList, methodScope);
 
         var common = delegateResolver.ResolveFullDelegate(methodDecl, methodScope, host, name);
         var closing = QualifiedMembers.Closing(methodDecl.Closing, host.Scope, scopeResolver);
@@ -108,10 +110,10 @@ internal sealed class MethodBuilder
         // `async` is a RETURN-TYPE TRANSFORM rather than a marker on the body: `async int` declares a
         // method producing Task<int>, and every caller sees that type. The body still returns the
         // int -- see BodyBinder.BindDelegate, which unwraps this again for the body's own target.
-        var declaredReturn = scopeResolver.ResolveReturnType(methodDecl.ReturnType, methodScope, common.Parameters);
+        var declaredReturn = scopeResolver.ResolveReturnTypeWithFailure(methodDecl.ReturnType, methodScope, common.Parameters);
         var returnType = modifiers.IsAsync
-            ? scopeResolver.ConstructTask(declaredReturn)
-            : declaredReturn
+            ? scopeResolver.ConstructTask(declaredReturn.Type)
+            : declaredReturn.Type
             ;
         var returnOwnership = MemberTypeBuilder.ResolveOwnership(methodDecl.ReturnOwnership);
 
@@ -120,7 +122,7 @@ internal sealed class MethodBuilder
             var source = common.Parameters.Find(parameter => parameter.Name == methodDecl.Loan.Source.Lexeme);
             returnOwnership = source is not null && (TypeIdentity.Same(returnType, source.Type) || BorrowedElements.IsRelocation(host as MemberType, name, modifiers)) ? OwnershipKind.Borrowed : OwnershipKind.Owned;
         }
-        else if(methodDecl.ReturnOwnership is null && (OptionalUnion.InnerType(declaredReturn) ?? declaredReturn) is TypeParameter { ProjectedOwnership: OwnershipKind.Owned })
+        else if(methodDecl.ReturnOwnership is null && (OptionalUnion.InnerType(declaredReturn.Type) ?? declaredReturn.Type) is TypeParameter { ProjectedOwnership: OwnershipKind.Owned })
         {
             returnOwnership = OwnershipKind.Owned;
         }
@@ -133,6 +135,7 @@ internal sealed class MethodBuilder
             DeclarationNode = methodDecl,
             Body = common.Body,
             ReturnOwnership = returnOwnership,
+            ReturnTypeIsFailed = declaredReturn.IsFailed,
             Scope = methodScope,
         };
 
@@ -163,7 +166,7 @@ internal sealed class MethodBuilder
             typeParameter.DeclaringMethod = resolvedMethod;
         }
 
-        constraintResolver.Resolve(constraints, resolvedMethod.TypeParametersList, resolvedMethod.ParametersList, methodScope, allowsStorage: host is ConcreteType);
+        constraintResolver.ResolveRefinements(constraints, resolvedMethod.TypeParametersList, resolvedMethod.ParametersList, allowsStorage: host is ConcreteType);
 
         resolvedMethod.ContextBindingsList.AddRange(common.ContextBindings);
         resolvedMethod.DeclaredThisTier = common.DeclaredThisTier;

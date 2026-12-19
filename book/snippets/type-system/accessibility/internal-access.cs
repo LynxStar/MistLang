@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -20,7 +20,7 @@ public class Logger
 
 public class LoggerFactory
 {
-    public static string GetPrefix(global::Snippet.Logger logger)
+    public static string GetPrefix(Logger logger)
     {
         return logger.prefix;
     }

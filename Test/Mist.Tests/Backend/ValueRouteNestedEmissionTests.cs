@@ -76,7 +76,7 @@ public sealed class ValueRouteNestedEmissionTests
     }
 
     [Fact]
-    public void ACreationWhoseDefaultWitnessIsMissingStillPassesTheEnclosingSlotToTheCompatibilityConstructor()
+    public void ACreationPassesTheEnclosingSlotAndSemanticDefaultTogether()
     {
         var item = new TypeParameter("T", 1, ring.Scope, ring);
         ring.TypeParametersList.Add(item);
@@ -86,9 +86,192 @@ public sealed class ValueRouteNestedEmissionTests
 
         var lines = TypeBody(ring);
 
-        Assert.Null(DefaultWitnesses.ConstructionArguments(node, Named()));
-        Assert.Contains("return new Probe.Ring<T>.Node(__Capacity);", lines);
-        Assert.Contains(TypeBody(node), line => line.StartsWith("public Node(int __Capacity) : this(__Capacity, ", StringComparison.Ordinal));
+        Assert.Contains("private readonly System.Func<T> __default_T;", lines);
+        Assert.Contains("this.__default_T = __default_T;", lines);
+        Assert.Contains("return new Probe.Ring<T>.Node(__Capacity, __default_T);", lines);
+        Assert.Contains("public Node(int __Capacity, System.Func<T> __default_T) : this(__Capacity, default(Mist.Emission.CSharp.__DefaultInit), __default_T)", TypeBody(node));
+    }
+
+    [Fact]
+    public void ACreationPassesTheSemanticDefaultRequiredByTheNestedTypesBase()
+    {
+        var parent = HandBuiltModel.Class("Parent");
+        var leaf = Nested(parent, "Leaf");
+        _ = GenericDefaultShapes.Slot(leaf, "Held", GenericDefaultShapes.Parameter(parent, "U"));
+
+        var pair = HandBuiltModel.Class("Pair");
+        var item = GenericDefaultShapes.Parameter(pair);
+        var nested = Nested(pair, "Node");
+        nested.BaseType = new ConstructedType(parent, [item]);
+        var nestedType = new ConstructedType(nested, []);
+        pair.MethodsList.Add(new Method("Make", nestedType, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = pair,
+            Body = HandBuiltModel.Block(new ReturnStatement(Create(nestedType), nestedType)),
+        });
+
+        var lines = TypeBody(pair);
+
+        Assert.Contains("private readonly System.Func<T> __default_T;", lines);
+        Assert.Contains("this.__default_T = __default_T;", lines);
+        Assert.Contains("return new Probe.Pair<T>.Node(__default_T);", lines);
+    }
+
+    [Theory]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void AStructClosureCapturesTheNestedTypesSemanticDefault(bool throughFactory, bool withLocalFunction, bool inAbstractDefault)
+    {
+        var pair = HandBuiltModel.Struct("Pair");
+        var item = GenericDefaultShapes.Parameter(pair);
+        var nested = Nested(pair, "Node");
+        _ = GenericDefaultShapes.Slot(nested, "Held", item);
+        var nestedType = new ConstructedType(nested, []);
+        var maker = HandBuiltModel.Class("Maker");
+        var factory = new Method("Create", nestedType, [], new MemberModifiers { IsStatic = true }) { DeclaringType = maker };
+        var product = new TypeParameter("U", 0, maker.Scope, null) { DeclaringMethod = factory };
+        product.ConstraintsList.Add(new ConstructorConstraint([]));
+        factory.TypeParametersList.Add(product);
+        Expression creation = throughFactory
+            ? ValueRouteProbes.Through(new TypeReferenceExpression(HandBuiltModel.Node(), maker), factory, [nestedType], [], [])
+            : Create(nestedType);
+        var local = new Method("Local", nestedType, [], new MemberModifiers { IsStatic = true })
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(creation, nestedType)),
+        };
+        var method = new Method("Make", nestedType, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = pair,
+            Body = withLocalFunction
+                ? HandBuiltModel.Block(new LocalFunctionStatement(local, []), new ReturnStatement(Call(local, [], [], []), nestedType))
+                : HandBuiltModel.Block(new ReturnStatement(creation, nestedType)),
+        };
+        pair.MethodsList.Add(method);
+
+        using var receiver = inAbstractDefault ? ReceiverSpelling.EnterAbstractDefault("Probe.Factory<T>") : null;
+        var lines = TypeBody(pair);
+
+        var copy = lines.IndexOf("var ǀ__default_T = this.__default_T;");
+        var allocation = lines.FindIndex(line => line.Contains("new Probe.Pair<T>.Node(ǀ__default_T)", StringComparison.Ordinal));
+        Assert.True(copy >= 0 && allocation > copy, string.Join("\n", lines));
+        if(withLocalFunction)
+        {
+            Assert.InRange(lines.IndexOf("Probe.Pair<T>.Node Local()"), copy + 1, allocation - 1);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MutatingAsyncStructConstructionReadsTheDefaultFromTheCarriedReceiver(bool withLocalFunction)
+    {
+        var pair = HandBuiltModel.Struct("Pair");
+        var item = GenericDefaultShapes.Parameter(pair);
+        var nested = Nested(pair, "Node");
+        _ = GenericDefaultShapes.Slot(nested, "Held", item);
+        var count = new Field("Count", slots.Int, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = pair,
+        };
+        pair.FieldsList.Add(count);
+        var nestedType = new ConstructedType(nested, []);
+        var creation = Create(nestedType);
+        var mutation = LifetimeFragments.Run(LifetimeFragments.Store(count, HandBuiltModel.Literal(slots.Int, 42L)));
+        var local = new Method("Local", nestedType, [], new MemberModifiers { IsStatic = true })
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(creation, nestedType)),
+        };
+        var method = new Method("Make", nestedType, [], new MemberModifiers { IsAsync = true, Accessibility = Accessibility.Public })
+        {
+            DeclaringType = pair,
+            Body = withLocalFunction
+                ? HandBuiltModel.Block(mutation, new LocalFunctionStatement(local, []), new ReturnStatement(Call(local, [], [], []), nestedType))
+                : HandBuiltModel.Block(mutation, new ReturnStatement(creation, nestedType)),
+        };
+        pair.MethodsList.Add(method);
+
+        using var signatures = AsyncReceiverSignatures.Enter(new Dictionary<(object, StructType), bool> { [(method, pair)] = true });
+        var lines = TypeBody(pair);
+
+        Assert.Contains(lines, line => line.Contains("StrongBox<Probe.Pair<T>> @this", StringComparison.Ordinal));
+        Assert.Contains("@this.Value.Count = 42;", lines);
+        if(withLocalFunction)
+        {
+            var capture = lines.IndexOf("var ǀ__default_T = @this.Value.__default_T;");
+            var localBody = lines.IndexOf("Probe.Pair<T>.Node Local()");
+            Assert.InRange(capture, 0, localBody - 1);
+            Assert.Contains("return new Probe.Pair<T>.Node(ǀ__default_T);", lines);
+        }
+        else
+        {
+            Assert.Contains("return new Probe.Pair<T>.Node(@this.Value.__default_T);", lines);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStructCallableCapturesTheDefaultPassedToAStaticCall(bool methodGroup)
+    {
+        var pair = HandBuiltModel.Struct("Pair");
+        var item = GenericDefaultShapes.Parameter(pair);
+        _ = GenericDefaultShapes.Slot(Nested(pair, "Node"), "Held", item);
+        var marker = new Method("Marker", slots.Int, [], new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public })
+        {
+            DeclaringType = pair,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 42L), slots.Int)),
+        };
+        var closed = new TypeReferenceExpression(HandBuiltModel.Node(), new ConstructedType(pair, [item]));
+        var function = new FunctionType([], slots.Int);
+        var local = new Method("Local", slots.Int, [], new MemberModifiers { IsStatic = true })
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(ValueRouteProbes.Through(closed, marker, [], [], []), slots.Int)),
+        };
+        var result = methodGroup ? function : slots.Int;
+        var method = new Method("Read", result, [], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = pair,
+            Body = methodGroup
+                ? HandBuiltModel.Block(new ReturnStatement(new FunctionReferenceExpression(HandBuiltModel.Node(), closed, marker, function), result))
+                : HandBuiltModel.Block(new LocalFunctionStatement(local, []), new ReturnStatement(Call(local, [], [], []), result)),
+        };
+        pair.MethodsList.AddRange([marker, method]);
+
+        var lines = TypeBody(pair);
+
+        var copy = lines.IndexOf("var ǀ__default_T = this.__default_T;");
+        var forwarded = lines.FindIndex(line => line.Contains("Probe.Pair<T>.Marker(ǀ__default_T)", StringComparison.Ordinal));
+        Assert.True(copy >= 0 && forwarded > copy, string.Join("\n", lines));
+    }
+
+    [Fact]
+    public void AnInitializerCallingAStaticFactoryRunsAfterTheDefaultWitnessIsStored()
+    {
+        var pair = HandBuiltModel.Class("Pair");
+        var item = GenericDefaultShapes.Parameter(pair);
+        var nested = Nested(pair, "Node");
+        _ = GenericDefaultShapes.Slot(nested, "Held", item);
+        var result = new ConstructedType(nested, []);
+        var factory = new Method("Make", result, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = pair,
+            Body = HandBuiltModel.Block(new ReturnStatement(Create(result), result)),
+        };
+        pair.MethodsList.Add(factory);
+        var closed = new TypeReferenceExpression(HandBuiltModel.Node(), new ConstructedType(pair, [item]));
+        pair.FieldsList.Add(new Field("Item", result, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = pair,
+            Initializer = ValueRouteProbes.Through(closed, factory, [], [], []),
+        });
+
+        var lines = TypeBody(pair);
+
+        var stored = lines.IndexOf("this.__default_T = __default_T;");
+        var assigned = lines.IndexOf("this.Item = Probe.Pair<T>.Make(__default_T);");
+        Assert.True(stored >= 0 && assigned > stored, string.Join("\n", lines));
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -50,30 +51,67 @@ internal static class DefaultEmitter
 
         SeparateMember(writer, ref anyEmitted);
 
-        if(sentinel)
+        var tracks = ConstructionLowering.TracksStructFields(type);
+        var runtime = tracks ? ConstructionLowering.Runtime() : null;
+        var call = ConstructionLowering.CallParameter;
+        var constructorParameters = hiddenParameters.Concat(sentinel
+            ? DefaultWitnesses.FactoryParameters(type).Prepend($"{DefaultSynthesis.MarkerType} marker") : []).ToArray();
+        var factoryParameters = hiddenParameters.Concat(DefaultWitnesses.FactoryParameters(type)).ToArray();
+        var arguments = hidden.Concat(sentinel ? witnesses.Prepend(marker) : []).ToArray();
+        var visibility = sentinel ? DefaultSynthesis.SentinelAccessibility(type) : "public";
+        if(runtime is not null)
         {
-            var parameters = hiddenParameters.Concat(DefaultWitnesses.FactoryParameters(type).Prepend($"{DefaultSynthesis.MarkerType} marker"));
-            writer.WriteLine($"{DefaultSynthesis.SentinelAccessibility(type)} {name}({string.Join(", ", parameters)}){chain}");
+            var forwarded = hidden.Concat(sentinel ? witnesses.Prepend("marker") : []).Prepend($"default({runtime}.Call)");
+            writer.WriteLine($"{visibility} {name}({string.Join(", ", constructorParameters)}) : this({string.Join(", ", forwarded)})");
+            using(writer.Block())
+            {
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine($"private {name}({string.Join(", ", constructorParameters.Prepend($"{runtime}.Call {call}"))}){chain}");
         }
         else
         {
-            writer.WriteLine($"public {name}({string.Join(", ", hiddenParameters)}){chain}");
+            writer.WriteLine($"{visibility} {name}({string.Join(", ", constructorParameters)}){chain}");
         }
 
         using(writer.Block())
         {
             ValueRouteEmitter.EmitAssignments(type, writer);
             DefaultWitnesses.EmitAssignments(type, writer);
-            EmitAssignments(type, DefaultSynthesis.FlattenedAssignments(type), writer, diagnostics);
+            if(runtime is not null)
+            {
+                BodyEmitter.EmitConstructionReceiver(type, call, $"{runtime}.State.NewValue()",
+                    initializeFields: !StructFieldInitializers.Deferred(type), writer, emitBody);
+            }
+            else
+            {
+                emitBody(null);
+            }
         }
 
         SeparateMember(writer, ref anyEmitted);
         var hiding = HidesInheritedFactory(type) ? "new " : "";
-        writer.WriteLine($"public {hiding}static {self} {DefaultSynthesis.FactoryName}({string.Join(", ", hiddenParameters.Concat(DefaultWitnesses.FactoryParameters(type)))})");
+        writer.WriteLine($"public {hiding}static {self} {DefaultSynthesis.FactoryName}({string.Join(", ", factoryParameters)})");
         using(writer.Block())
         {
-            var arguments = string.Join(", ", hidden.Concat(sentinel ? witnesses.Prepend(marker) : []));
-            writer.WriteLine($"return new {self}({arguments});");
+            writer.WriteLine($"return new {self}({string.Join(", ", arguments)});");
+        }
+
+        if(runtime is not null)
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine($"internal static {self} {DefaultSynthesis.FactoryName}({string.Join(", ", factoryParameters.Prepend($"{runtime}.Call {call}"))})");
+            using(writer.Block())
+            {
+                writer.WriteLine($"return new {self}({string.Join(", ", arguments.Prepend(call))});");
+            }
+        }
+
+        void emitBody(string? state)
+        {
+            StructFieldInitializers.Emit(type, state, writer, diagnostics);
+            EmitAssignments(type, DefaultSynthesis.FlattenedAssignments(type), writer, diagnostics, state);
         }
     }
 
@@ -141,7 +179,7 @@ internal static class DefaultEmitter
         }
     }
 
-    private static void EmitAssignments(ConcreteType type, List<DefaultAssignment> assignments, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitAssignments(ConcreteType type, List<DefaultAssignment> assignments, CSharpWriter writer, DiagnosticBag diagnostics, string? receiverState = null)
     {
         using var within = BodyEmitter.Within(type);
 
@@ -166,7 +204,10 @@ internal static class DefaultEmitter
 
             if(value is not null)
             {
-                BodyEmitter.EmitSequenced(value, $"this.{BackingStorage.Slot(slot)} = ", writer, diagnostics);
+                var state = receiverState is not null && StructFieldInitializers.StateKey(slot) is { } key
+                    ? $"{ConstructionLowering.Runtime()}.State.Field(ref {receiverState}, {key})"
+                    : ConstructionLowering.InstanceInitializerState(slot);
+                EmitValue(value, $"this.{BackingStorage.Slot(slot)}", writer, diagnostics, state is null ? null : slot.Type, state);
                 continue;
             }
 
@@ -190,10 +231,17 @@ internal static class DefaultEmitter
 
         foreach(var nested in binding.NestedEntries.OfType<DefaultValueEntry>())
         {
-            BodyEmitter.EmitSequenced(nested.Value, $"{local}.{IdentifierSpelling.Of(nested.FieldName)} = ", writer, diagnostics);
+            EmitValue(nested.Value, $"{local}.{IdentifierSpelling.Of(nested.FieldName)}", writer, diagnostics);
         }
 
         writer.WriteLine($"this.{BackingStorage.Slot(field)} = {local};");
+    }
+
+    private static void EmitValue(
+        Expression value, string target, CSharpWriter writer, DiagnosticBag diagnostics, IMistType? slot = null, string? construction = null)
+    {
+        using var lifetimes = LifetimeLowering.EnterSwitchFields([value]);
+        BodyEmitter.EmitSequenced(value, $"{target} = ", writer, diagnostics, slot: slot, construction: construction);
     }
 
     private static void SeparateMember(CSharpWriter writer, ref bool anyEmitted)

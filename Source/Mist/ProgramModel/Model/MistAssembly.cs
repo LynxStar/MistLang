@@ -16,6 +16,8 @@ public sealed class MistAssembly(
 {
     public string Name { get; } = name;
 
+    internal string AssemblyName { get; init; } = name;
+
     public MistAssemblyKind Kind { get; } = kind;
 
     public string? ProjectPath { get; } = projectPath;

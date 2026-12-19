@@ -85,4 +85,6 @@ internal sealed class ClassType(
 
         return (definition, arguments);
     }
+
+    public bool IsAbstract { get; init; }
 }

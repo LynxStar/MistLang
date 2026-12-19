@@ -66,6 +66,12 @@ internal sealed class AccessorAnalyzer : IProgramAnalyzer
                     Judge(context, Use.Of(context, reference), Slot.Of(reference.Property), ConstructionAt(context, reference, reference.Property, nested));
                     break;
 
+                // A declared setter is already refused at its declaration.
+                case ExtensionPropertyAccessExpression { Property.Setter: null } extension
+                    when context.DirectionOf(extension).HasFlag(AccessDirection.Write):
+                    context.Report(ProgramAnalysisDiagnostics.ReadonlyExtensionProperty, extension.Node, [extension], new NameValue(extension.Property.Name));
+                    break;
+
                 case ObjectInitializerAssignment { IsTargetFailed: false, Member: PropertyResult { Property: var property } } entry:
                     Judge(context, new Use(entry, entry.Node, [], AccessDirection.Write), Slot.Of(property), Construction.Init);
                     break;

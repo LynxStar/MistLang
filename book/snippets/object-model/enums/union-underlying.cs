@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -11,15 +11,15 @@ public sealed record class MixedResult(Union_Int32_String Value)
 
     public static explicit operator MixedResult?(Union_Int32_String value)
     {
-        if(Equals(value, global::Snippet.MixedResult.Success.Value)) return global::Snippet.MixedResult.Success;
-        if(Equals(value, global::Snippet.MixedResult.ErrorMsg.Value)) return global::Snippet.MixedResult.ErrorMsg;
+        if(Equals(value, MixedResult.Success.Value)) return MixedResult.Success;
+        if(Equals(value, MixedResult.ErrorMsg.Value)) return MixedResult.ErrorMsg;
         return null;
     }
 
     public override string ToString()
     {
-        if(ReferenceEquals(this, global::Snippet.MixedResult.Success)) return "Success";
-        if(ReferenceEquals(this, global::Snippet.MixedResult.ErrorMsg)) return "ErrorMsg";
+        if(ReferenceEquals(this, MixedResult.Success)) return "Success";
+        if(ReferenceEquals(this, MixedResult.ErrorMsg)) return "ErrorMsg";
         return Value.ToString()!;
     }
 }

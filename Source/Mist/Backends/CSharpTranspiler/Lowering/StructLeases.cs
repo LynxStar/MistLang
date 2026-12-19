@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -38,7 +39,9 @@ internal static class StructLeases
             tier = Holder.Borrowed;
         }
 
-        return Of(binding.Type, tier, tiers.Located(binding), addressable: true, asynchronous: false) == StructLease.Location;
+        var type = TypeNameEmitter.Closed(binding.Type);
+        var located = tiers.Located(binding) || (tier == Holder.Borrowed && LendingConvention.Located(type));
+        return Of(type, tier, located, addressable: true, asynchronous: false) == StructLease.Location;
     }
 
     private static StructLease Of(IMistType type, Holder? tier, bool located, bool addressable, bool asynchronous)
@@ -71,6 +74,14 @@ internal static class StructLeases
         }
 
         return lease;
+    }
+
+    public static StructLease WithoutResumableLocation(LocalVariable local, LocalTiers tiers, StructLease lease)
+    {
+        return lease == StructLease.AsyncLocation && tiers.Of(local) == Holder.Borrowed
+            && tiers.Located(local) && LendingConvention.AllowsPrivateCopy(local.Type)
+            ? StructLease.Clone
+            : lease;
     }
 
     public static LocalVariable? ResumableLender(Expression? source, LocalTiers tiers)

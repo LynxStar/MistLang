@@ -100,7 +100,7 @@ internal static class RefLocalUses
             [new PropertySubpattern(node, property.Name, comparison, integer, new PropertyResult(property, owner, []))]);
         var listPattern = new ListPattern(node, [new ListPatternElement(comparison, false, integer)], owner)
         {
-            Count = new Property("Count", integer, Public) { DeclaringType = owner },
+            CountMember = new PropertyResult(new Property("Count", integer, Public) { DeclaringType = owner }, owner, []),
             Indexer = new Indexer(integer, [new Parameter("index", integer)], Public) { DeclaringType = owner },
         };
         return form switch

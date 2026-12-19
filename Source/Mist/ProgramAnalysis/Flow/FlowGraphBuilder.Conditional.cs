@@ -5,6 +5,47 @@ namespace Mist.ProgramAnalysis.Flow;
 
 internal sealed partial class FlowGraphBuilder
 {
+    private FlowBlock Selection(SwitchExpression choice, FlowBlock current)
+    {
+        current = Expression(choice.Scrutinee, current);
+        scopes.Push(new FlowStep(FlowStepKind.EndSelection, choice));
+        var exits = new List<FlowBlock>();
+
+        foreach(var arm in choice.Arms)
+        {
+            current.Steps.Add(Run(arm));
+            scopes.Push(End(arm));
+            var (matched, unmatched) = Pattern(arm.Pattern, current, new BindingInput(choice.Scrutinee));
+            matched.Steps.Add(new FlowStep(FlowStepKind.Match, arm, SelectionTarget: choice));
+            unmatched.Steps.Add(End(arm) with { Holds = false });
+
+            if(arm.Guard is { } guard)
+            {
+                var (held, failed) = Tested(guard, matched);
+                if(Reachable(matched, failed))
+                {
+                    _ = fallibleGuards.Add(arm);
+                }
+
+                matched = held;
+                failed.Steps.Add(End(arm) with { Holds = false, SelectionTarget = choice, RejectedGuard = true });
+                unmatched = Join(unmatched, failed);
+            }
+
+            matched.Steps.Add(new FlowStep(FlowStepKind.Select, arm, SelectionTarget: choice));
+            matched = Expression(arm.Result, matched);
+            matched.Steps.Add(scopes.Pop() with { SelectionTarget = choice });
+            exits.Add(matched);
+            current = unmatched;
+        }
+
+        var end = scopes.Pop();
+        current.Steps.Add(end);
+        var selected = Join(exits);
+        selected.Steps.Add(end);
+        return selected;
+    }
+
     private static bool HasConditionalReceiver(Expression expression)
     {
         return expression switch

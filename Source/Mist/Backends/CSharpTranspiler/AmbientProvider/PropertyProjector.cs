@@ -95,9 +95,13 @@ internal static class PropertyProjector
 
     private static PropertyAccessor? CreateGetter(PropertyInfo prop)
     {
-        if(IsVisibleMethod(prop.GetMethod))
+        if(prop.GetMethod is { } getMethod && IsVisibleMethod(getMethod))
         {
-            return new PropertyAccessor { Accessibility = ClrAccessibilityMap.FromMethod(prop.GetMethod!) };
+            return new PropertyAccessor
+            {
+                Accessibility = ClrAccessibilityMap.FromMethod(getMethod),
+                IsClrStaticInterfaceSlot = MethodProjector.IsStaticInterfaceSlot(getMethod),
+            };
         }
 
         return null;
@@ -115,6 +119,11 @@ internal static class PropertyProjector
             .GetRequiredCustomModifiers()
             .Any(t => t.FullName == "System.Runtime.CompilerServices.IsExternalInit");
 
-        return new PropertyAccessor { IsInit = isInit, Accessibility = ClrAccessibilityMap.FromMethod(setMethod) };
+        return new PropertyAccessor
+        {
+            IsInit = isInit,
+            Accessibility = ClrAccessibilityMap.FromMethod(setMethod),
+            IsClrStaticInterfaceSlot = MethodProjector.IsStaticInterfaceSlot(setMethod),
+        };
     }
 }

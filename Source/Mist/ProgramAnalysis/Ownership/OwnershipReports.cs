@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -54,6 +55,21 @@ internal static class OwnershipReports
 
         return unfresh.OrderBy(value => view.Order(value)).Select(value =>
             Report(D.CloneReturnNotFresh, value, view, new NameValue(method.Name), DiagnosticSnapshot.Type(declaring), new NameValue(WhyNotFresh(value))));
+    }
+
+    internal static Finding? CloneSlotLevel(ConcreteType concrete, Method slot, Method filler, Signatures signatures, SyntaxNode at)
+    {
+        var available = signatures.Of(slot).Level;
+        var required = signatures.Of(filler).Level;
+
+        if(required <= available || available == ThisTier.None)
+        {
+            return null;
+        }
+
+        return new Finding(D.CloneSlotReceiverLevel, at, [],
+            [DiagnosticSnapshot.Type(concrete), new NameValue(slot.Name), DiagnosticSnapshot.Type(slot.DeclaringType!), new NameValue(filler.Name),
+                new EnumValue(Tier(BodyCheck.Held(required))), new EnumValue(Tier(BodyCheck.Held(available)))]);
     }
 
     private static string WhyNotFresh(Expression value)

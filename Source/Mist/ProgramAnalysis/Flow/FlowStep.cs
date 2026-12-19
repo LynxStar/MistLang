@@ -7,7 +7,9 @@ namespace Mist.ProgramAnalysis.Flow;
 /// Evaluate follows its operands or marks a reached statement; an assignment target is evaluated only
 /// for a coalescing read. IsStorageReceiver navigates storage without requiring sibling fields assigned.
 /// Declare carries a LocalDeclarationStatement and assigns <see cref="Variable"/> only with an initializer;
-/// Introduce carries a construct that supplies its variable's value; Bind carries a pattern on its matched path.
+/// Introduce carries a construct that supplies its variable's value; Bind carries a pattern on its matched path
+/// and its evaluated input in <see cref="BindingSource"/> and any tuple projections in <see cref="BindingElements"/>.
+/// Match carries a switch arm after the complete pattern matches and before the guard. Select precedes its result.
 /// Leave carries the ending block or for-initializer scope on every exit path, so leases and drop obligations
 /// can end there. Assume carries a condition and AssumePresence carries an optional operand at each outgoing
 /// path's head; <see cref="Holds"/> gives the condition's truth or the operand's presence.
@@ -22,9 +24,11 @@ namespace Mist.ProgramAnalysis.Flow;
 /// a for step expression or an expression root; a condition or a guard, at the head of each exit; an if, while or
 /// for, at its false exit and after each branch or round; a foreach, at its exit; a switch arm, after its result
 /// and where it is passed over (Holds is false on the latter path).
+/// EndSelection carries the switch itself as control leaves its arms, before the result is used.
 /// </summary>
 internal readonly record struct FlowStep(
-    FlowStepKind Kind, object Node, LocalVariable? Variable = null, bool Holds = true, bool IsStorageReceiver = false, SwitchExpression? SelectionTarget = null);
+    FlowStepKind Kind, object Node, LocalVariable? Variable = null, bool Holds = true, bool IsStorageReceiver = false,
+    SwitchExpression? SelectionTarget = null, bool RejectedGuard = false, Expression? BindingSource = null, IReadOnlyList<int>? BindingElements = null);
 
 internal enum FlowStepKind
 {
@@ -32,9 +36,12 @@ internal enum FlowStepKind
     Declare,
     Introduce,
     Bind,
+    Match,
+    Select,
     Leave,
     Assume,
     AssumePresence,
     Run,
     End,
+    EndSelection,
 }

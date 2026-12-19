@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -8,7 +8,7 @@ public class Program
     {
         for (int i = 0; i < 5; i = i + 1)
         {
-            global::System.Console.WriteLine(global::System.FormattableString.Invariant($"i = {i}"));
+            System.Console.WriteLine(System.FormattableString.Invariant($"i = {i}"));
         }
     }
 

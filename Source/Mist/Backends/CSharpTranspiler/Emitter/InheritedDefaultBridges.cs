@@ -43,7 +43,7 @@ internal static class InheritedDefaultBridges
                         break;
 
                     case PropertyMapping property:
-                        EmitProperty(property.Target, RelayVisibility([property.Target.Type]), relay, IdentifierSpelling.Of(property.SourceName), writer);
+                        EmitProperty(property.Target, RelayVisibility([property.Target.Type]), relay, IdentifierSpelling.Of(property.SourceName), writer, property.Source);
                         break;
                 }
             }
@@ -89,7 +89,7 @@ internal static class InheritedDefaultBridges
                     if(QualifiedAnswers.Property(baseType, closing, property, substitution, interner: null) is { } answer)
                     {
                         TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                        EmitProperty(property, "", $"{interfaceName}.{IdentifierSpelling.Of(property.Name)}", QualifiedCall.HiddenName(answer), writer);
+                        EmitProperty(property, "", $"{interfaceName}.{IdentifierSpelling.Of(property.Name)}", QualifiedCall.HiddenName(answer), writer, answer);
                     }
                 }
             }
@@ -149,25 +149,26 @@ internal static class InheritedDefaultBridges
     {
         var (slot, substitution) = MethodEmitter.Contract(mapping.Target, mapping.Declarer);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
-        EmitMethod(type, slot, isRelay ? mapping.Source : null, name, target, writer, diagnostics, isRelay);
+        EmitMethod(type, slot, isRelay ? mapping.Source : null, name, target, writer, diagnostics, isRelay,
+            isRelay ? mapping.Dispatch : null);
     }
 
     private static void EmitMethod(ConcreteType type, Method slot, Method? source, string name, string target,
-        CSharpWriter writer, DiagnosticBag diagnostics, bool isRelay = false)
+        CSharpWriter writer, DiagnosticBag diagnostics, bool isRelay = false, MappedMethodDispatch? dispatch = null)
     {
         var typeArguments = MethodEmitter.ForwardingTypeArguments(slot, source);
-        var aliased = slot.Modifiers.IsRef ? "ref " : "";
         var visibility = isRelay ? RelayVisibility(MethodEmitter.SignatureTypes(slot)) : "";
         var constraints = isRelay ? MethodEmitter.ConstraintLines(slot) : [];
         var suffix = constraints.Count == 0 ? "" : " " + string.Join(" ", constraints);
         var (signature, arguments) = MethodEmitter.Forwarder(slot, source, name, diagnostics);
-        SlotBridgeBody.Emit(type, source, writer, visibility + signature + suffix, target + typeArguments, arguments, aliased);
+        SlotBridgeBody.EmitMapped(type, source, slot, writer, visibility + signature + suffix, target + typeArguments,
+            arguments, dispatch);
     }
 
-    private static void EmitProperty(Property slot, string modifiers, string name, string target, CSharpWriter writer)
+    private static void EmitProperty(Property slot, string modifiers, string name, string target, CSharpWriter writer, Property? source = null)
     {
-        var getter = slot.Getter is null ? "" : $"get => this.{target}; ";
-        var setter = slot.Setter is null ? "" : $"set => this.{target} = value; ";
+        var getter = slot.Getter is null ? "" : ConstructionLowering.ForwardGetter(slot, source ?? slot, $"this.{target}") + " ";
+        var setter = slot.Setter is null ? "" : ConstructionLowering.ForwardSetter(slot, source ?? slot, $"this.{target}") + " ";
         writer.WriteLine($"{modifiers}{TypeNameEmitter.Emit(slot.Type)} {name} {{ {getter}{setter}}}");
     }
 }

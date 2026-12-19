@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -17,7 +17,7 @@ public class FixedBuffer<TSize>
     }
 }
 
-public class SmallBuffer : global::Snippet.FixedBuffer<Const_10>
+public class SmallBuffer : Snippet.FixedBuffer<Const_10>
 {
     public SmallBuffer()
     {
@@ -33,11 +33,11 @@ public class Program
 {
     public static void Main()
     {
-        global::System.Console.WriteLine(global::Snippet.FixedBuffer<Const_5>.Size.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
-        global::System.Console.WriteLine(global::Snippet.FixedBuffer<Const_5>.Size.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
-        global::System.Console.WriteLine(global::Snippet.FixedBuffer<Const_10>.Size.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
-        global::System.Console.WriteLine(((int)6).ToString(global::System.Globalization.CultureInfo.InvariantCulture));
-        global::System.Console.WriteLine(((int)7).ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+        System.Console.WriteLine(Snippet.FixedBuffer<Const_5>.Size.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        System.Console.WriteLine(Snippet.FixedBuffer<Const_5>.Size.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        System.Console.WriteLine(Snippet.FixedBuffer<Const_10>.Size.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        System.Console.WriteLine(((int)6).ToString(System.Globalization.CultureInfo.InvariantCulture));
+        System.Console.WriteLine(((int)7).ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public Program()

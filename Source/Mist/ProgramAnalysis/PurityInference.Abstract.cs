@@ -30,6 +30,12 @@ internal sealed partial class PurityInference
                     continue;
                 }
 
+                if(slot is Method clone && CloneCalls.IsSlot(clone) && ReferenceEquals(concrete.DerivedCloneConformance, closing)
+                    && seeded.DerivedCloneDispatch?.Value.ContainsKey(concrete) == false)
+                {
+                    continue;
+                }
+
                 var answering = slot switch
                 {
                     Method method => QualifiedAnswers.Method(concrete, closing, method, substitution, interner) ?? AnsweringMethod(concrete, method, substitution, interner),
@@ -46,6 +52,28 @@ internal sealed partial class PurityInference
 
         implementations[slot] = found;
         return found;
+    }
+
+    internal CloneImplementationRefusal? RefusingCloneImplementation(Method slot, ScopeKind kind, Origin receiver)
+    {
+        slot = slot.SourceDeclaration ?? slot;
+
+        if(slot.DeclaringType is not AbstractType abstractType || !CloneCalls.IsSlot(slot))
+        {
+            return null;
+        }
+
+        var method = Settled(() => ImplementationsOf(slot, abstractType).OfType<Method>()
+            .FirstOrDefault(filler => !PurityJudge.Admits(kind, Through(slot, filler), receiver)));
+        if(method is null)
+        {
+            return null;
+        }
+
+        var dispatch = method is { IsDerivedClone: true, DeclaringType: ConcreteType concrete }
+            ? seeded.DerivedCloneDispatch?.Value.GetValueOrDefault(concrete)
+            : null;
+        return new CloneImplementationRefusal(method, dispatch);
     }
 
     private object? AnsweringMethod(ConcreteType concrete, Method slot, TypeSubstitution substitution, TypeInterner interner)
@@ -112,5 +140,21 @@ internal sealed partial class PurityInference
         }
 
         return known;
+    }
+}
+
+internal sealed record CloneImplementationRefusal(Method Method, CloneDispatch.Evidence? Dispatch)
+{
+    public string Describe()
+    {
+        var reason = Dispatch switch
+        {
+            { UnresolvedArgument: { } argument } => $"dispatch unresolved because type argument '{argument.Name}' is open",
+            { Escaped: true } => "dispatch unresolved because an escaped callable may be invoked",
+            not null => "established dispatch",
+            null when Method.IsDerivedClone => "possible derived dispatch",
+            _ => "explicit implementation",
+        };
+        return $"implementation '{Method.DeclaringType?.FullyQualifiedName}.{Method.Name}' ({reason})";
     }
 }

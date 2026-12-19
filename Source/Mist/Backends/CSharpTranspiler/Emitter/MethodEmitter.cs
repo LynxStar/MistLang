@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -57,9 +58,39 @@ internal static class MethodEmitter
             + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
 
         var absorbing = StaticHolders.AbsorbingHolder(method, owner);
-        var signature = EmitSignature(method, diagnostics, hidden, absorbing: absorbing, receiver: receiver);
-        AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
-        writer.WriteLine(modifiers + signature);
+        var construction = ConstructionLowering.TracksCall(method) && receiver is null && absorbing is null
+            ? ConstructionLowering.CallParameter : null;
+        if(construction is not null)
+        {
+            AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
+            var original = EmitSignature(method, diagnostics, out var callName, hidden);
+            writer.WriteLine((AsyncPromotion.EmitsAsync(method) ? modifiers[..^"async ".Length] : modifiers) + original);
+            ConstraintEmitter.Emit(Kept(method), writer, liftSlots: true);
+            EmitConstructionForwarder(method, callName, writer);
+            writer.WriteBlankLine();
+            if(self is not null && method.Name == "Drop" && method.ParametersList.Count == 0
+                && ConstructionLowering.TracksDeclaredDrop(self))
+            {
+                var runtime = ConstructionLowering.Runtime();
+                var hiddenDrop = ConstructionLowering.DropName(method.Name);
+                writer.WriteLine($"internal {EmitReturnType(method)} {hiddenDrop}({runtime}.State state)");
+                writer.WriteLine($"    => {callName}({runtime}.Call.Create().WithReceiver(state));");
+                writer.WriteBlankLine();
+            }
+        }
+
+        var signature = EmitSignature(method, diagnostics, hidden, absorbing: absorbing, receiver: receiver,
+            leadingParameter: construction is null ? null : $"{ConstructionLowering.Runtime()}.Call {construction}",
+            trackConstruction: construction is not null);
+        if(construction is null)
+        {
+            AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
+        }
+
+        var emittedModifiers = construction is null ? modifiers
+            : MemberModifierEmitter.Emit(declared with { Accessibility = Accessibility.Internal }, emitReadonly)
+                + (AsyncPromotion.EmitsAsync(method) ? "async " : "");
+        writer.WriteLine(emittedModifiers + signature);
         ConstraintEmitter.Emit(Kept(method), writer, liftSlots: true, overriding: fills);
 
         using var mutability = ReceiverSpelling.WithReadonly(receiver is null && (emitReadonly || self is StructType { IsReadonly: true }));
@@ -74,7 +105,7 @@ internal static class MethodEmitter
                 writer.WriteLine("try");
                 using(writer.Block())
                 {
-                    BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
+                    BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner, construction: construction);
                 }
 
                 writer.WriteLine("finally");
@@ -85,7 +116,7 @@ internal static class MethodEmitter
             }
             else if(method.Body is not null)
             {
-                BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner);
+                BodyEmitter.EmitMethodBody(method, method.Body, writer, diagnostics, owner: owner, construction: construction);
             }
         }
 
@@ -95,7 +126,49 @@ internal static class MethodEmitter
             var name = ExplicitName(closing, method.Name)!;
             var (bridge, arguments) = Forwarder(slot, method, name, diagnostics, substitution);
             writer.WriteBlankLine();
-            writer.WriteLine($"{bridge} => {(method.Modifiers.IsRef ? "ref " : "")}this.{hidden}{ForwardingTypeArguments(slot, method)}({arguments});");
+            using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
+            var call = $"this.{hidden}{ForwardingTypeArguments(slot, method)}({arguments})";
+            writer.WriteLine($"{bridge} => {GenericReadonlyLoan.ForwardedResult(slot, method, call)};");
+        }
+    }
+
+    private static void EmitConstructionForwarder(Method method, string callName, CSharpWriter writer)
+    {
+        var parts = HiddenParameters(method, Kept(method)).Select(parameter => parameter[(parameter.LastIndexOf(' ') + 1)..]).ToList();
+        parts.AddRange(method.ParametersList.Select((parameter, index) =>
+        {
+            var argument = ForwardArgument(method, parameter, null, index);
+            return ConstructionLowering.RefParameter(parameter) is { } flag ? $"{argument}, ref {flag}" : argument;
+        }));
+        var receive = $"{ConstructionLowering.Runtime()}.Receive()";
+        var forwarded = parts.Count == 0 ? "" : ", " + string.Join(", ", parts);
+
+        var reference = EmitReturnType(method).StartsWith("ref ", StringComparison.Ordinal) ? "ref " : "";
+        if(!method.ParametersList.Any(parameter => ConstructionLowering.RefParameter(parameter) is not null))
+        {
+            writer.WriteLine($"    => {reference}{callName}({receive}{forwarded});");
+            return;
+        }
+
+        using(writer.Block())
+        {
+            var call = ConstructionLowering.CallParameter;
+            writer.WriteLine($"var {call} = {receive};");
+            EmitReceivedReferences(method, call, writer);
+            var lead = OptionalUnion.IsVoid(method.ReturnType) ? "" : $"return {reference}";
+            writer.WriteLine($"{lead}{callName}({call}{forwarded});");
+        }
+    }
+
+    internal static void EmitReceivedReferences(Method method, string call, CSharpWriter writer)
+    {
+        for(var index = 0; index < method.ParametersList.Count; index++)
+        {
+            if(ConstructionLowering.RefParameter(method.ParametersList[index]) is { } flag)
+            {
+                writer.WriteLine($"{ConstructionLowering.Runtime()}.State {flag}ǀfallback = true;");
+                writer.WriteLine($"ref var {flag} = ref {call}.Reference({index}, ref {flag}ǀfallback);");
+            }
         }
     }
 
@@ -133,11 +206,31 @@ internal static class MethodEmitter
     }
 
     /// <summary>
-    /// Refuses the one <c>ref</c> spelling <see cref="EmitSignature"/> cannot resolve. Kept apart from
-    /// the signature because that is also spelled for an interface member and for a restated default,
-    /// so the report belongs at the sites that OWN a declaration -- restating someone else's must not
-    /// report it twice.
+    /// A source declaration walk gives every flattened, cloned or specialized copy the same owner.
     /// </summary>
+    internal static void ReportReadonlyRefReturns(IEnumerable<DeclaredType> declarations, DiagnosticBag diagnostics)
+    {
+        foreach(var declaration in declarations)
+        {
+            if(declaration is ConcreteType { CloneSource: not null } || declaration is not MemberType owner
+                || !TypeEmitter.ProducesDeclaration(owner))
+            {
+                continue;
+            }
+
+            // A nested declaration's wrapper leaves the source origin on the parsed type body.
+            Storm.Runtime.SyntaxNode? locationNode = owner.DeclarationNode is BodyTypeTypeDeclarationNode { Origin: null, TypeBody: { } body }
+                ? body
+                : owner.DeclarationNode;
+            foreach(var method in owner.MethodsList)
+            {
+                ReportReadonlyRefReturn(method, locationNode, diagnostics);
+            }
+
+            ReportReadonlyRefReturns(owner.NestedTypes.OfType<DeclaredType>(), diagnostics);
+        }
+    }
+
     internal static void ReportReadonlyRefReturn(
         Method method, Storm.Runtime.SyntaxNode? locationNode, DiagnosticBag diagnostics)
     {
@@ -155,14 +248,14 @@ internal static class MethodEmitter
     /// </summary>
     internal static string EmitSignature(
         Method method, DiagnosticBag diagnostics, string? qualifiedName = null, StructType? absorbing = null,
-        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null)
+        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null, bool trackConstruction = false, string? leadingTypeParameter = null)
     {
-        return EmitSignature(method, diagnostics, out _, qualifiedName, absorbing, forwardingReceiver, leadingParameter, receiver);
+        return EmitSignature(method, diagnostics, out _, qualifiedName, absorbing, forwardingReceiver, leadingParameter, receiver, trackConstruction, leadingTypeParameter);
     }
 
-    private static string EmitSignature(
+    internal static string EmitSignature(
         Method method, DiagnosticBag diagnostics, out string callName, string? qualifiedName = null, StructType? absorbing = null,
-        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null)
+        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null, bool trackConstruction = false, string? leadingTypeParameter = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
         var returnType = EmitReturnType(method);
@@ -190,27 +283,20 @@ internal static class MethodEmitter
         }
 
         var spelled = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
-            .Concat(SlotLift.Synthesized(declared).Select(slot => slot.Name))
+            .Concat(SlotLift.Synthesized(declared).Select(DependentCarrierNames.Parameter))
             .ToList();
+        if(leadingTypeParameter is not null)
+        {
+            spelled.Insert(0, leadingTypeParameter);
+        }
+
         var typeParams = spelled.Count > 0 ? $"<{string.Join(", ", spelled)}>" : "";
-        var ownerSlots = absorbing is not null
-            ? SlotRoutes.Carried(absorbing).Select(slot => $"{SlotRoutes.Keyword(slot)} {StaticHolders.AbsorbingParameter(slot)}")
-                .Concat(StaticHolders.AbsorbingFactories(absorbing).Select(factory => ConstructorWitnesses.Parameter(factory, StaticHolders.AbsorbingFactory(factory))))
-            : SlotRoutes.HiddenParameters(method is { Modifiers.IsStatic: true, DeclaringType: MemberType declaring } ? SlotRoutes.Carried(declaring) : []);
-        var parts = SlotRoutes.HiddenParameters(AbstractDispatch.HiddenSlots(method))
-            .Concat(ownerSlots)
-            .Concat(SlotRoutes.HiddenParameters(SlotRoutes.Carried(declared)))
-            .Concat(DefaultWitnesses.StaticParameters(method).Select(DefaultConstraintWitness.Parameter)).ToList();
-        parts.AddRange(DefaultConstraintWitness.Parameters(declared));
-        parts.AddRange(method is { Modifiers.IsStatic: true, DeclaringType: ConcreteType owner }
-            ? ConstructorWitnesses.Parameters(ConstructorWitnesses.Stored(owner)) : []);
-        parts.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
-        parts.AddRange(ContextKeyWitnesses.Parameters(method));
-        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
+        var parts = HiddenParameters(method, declared, absorbing);
+        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method, trackConstruction: trackConstruction);
 
         if(receiver is not null)
         {
-            parts.Insert(0, $"{AsyncLentLocations.CellType(TypeNameEmitter.Emit(receiver))} {ReceiverSpelling.Carrier}");
+            parts.Insert(0, $"{BodyEmitter.AsyncReceiverLoanType(receiver)} {ReceiverSpelling.Carrier}");
         }
 
         if(parameters.Length > 0)
@@ -232,9 +318,27 @@ internal static class MethodEmitter
         return $"{returnType} {callName}({string.Join(", ", parts)})";
     }
 
-    internal static List<string> ConstraintLines(Method method, ISet<TypeParameter>? released = null)
+    private static List<string> HiddenParameters(Method method, IReadOnlyList<TypeParameter> declared, StructType? absorbing = null)
     {
-        return ConstraintEmitter.Lines(Kept(method), liftSlots: true, released: released);
+        var ownerSlots = absorbing is not null
+            ? SlotRoutes.Carried(absorbing).Select(slot => $"{SlotRoutes.Keyword(slot)} {StaticHolders.AbsorbingParameter(slot)}")
+                .Concat(StaticHolders.AbsorbingFactories(absorbing).Select(factory => ConstructorWitnesses.Parameter(factory, StaticHolders.AbsorbingFactory(factory))))
+            : SlotRoutes.HiddenParameters(method is { Modifiers.IsStatic: true, DeclaringType: MemberType declaring } ? SlotRoutes.Carried(declaring) : []);
+        var parts = SlotRoutes.HiddenParameters(AbstractDispatch.HiddenSlots(method))
+            .Concat(ownerSlots)
+            .Concat(SlotRoutes.HiddenParameters(SlotRoutes.Carried(declared)))
+            .Concat(DefaultWitnesses.StaticParameters(method).Select(DefaultConstraintWitness.Parameter)).ToList();
+        parts.AddRange(DefaultConstraintWitness.Parameters(declared));
+        parts.AddRange(method is { Modifiers.IsStatic: true, DeclaringType: ConcreteType owner }
+            ? ConstructorWitnesses.Parameters(ConstructorWitnesses.Stored(owner)) : []);
+        parts.AddRange(ConstructorWitnesses.Parameters(ConstructorWitnesses.Of(declared)));
+        parts.AddRange(ContextKeyWitnesses.Parameters(method));
+        return parts;
+    }
+
+    internal static List<string> ConstraintLines(Method method, ISet<TypeParameter>? released = null, bool overriding = false)
+    {
+        return ConstraintEmitter.Lines(Kept(method), liftSlots: true, overriding: overriding, released: released);
     }
 
     internal static IEnumerable<IMistType> SignatureTypes(Method method)
@@ -276,8 +380,11 @@ internal static class MethodEmitter
         {
             var substitution = TypeSubstitution.ForReceiver(closing);
             var slot = contract.MethodsList.Find(candidate => candidate.Name == member.Name
-                && candidate.ParametersList.Exists(LendingConvention.BorrowsTypeParameter)
-                && SlotSignatures.Answers(candidate, member, substitution, TypeSubstitution.Empty, interner: null));
+                && SlotSignatures.Answers(candidate, member, substitution, TypeSubstitution.Empty, interner: null)
+                && (candidate.ParametersList.Exists(parameter => LendingConvention.BorrowsTypeParameter(parameter)
+                    || GenericReadonlyLoan.Applies(parameter, candidate))
+                    || ConstraintSlotBridgeEmitter.NeedsNominalBridge(candidate, member,
+                        SlotSignatures.Closing(candidate, member, substitution), TypeSubstitution.Empty)));
             if(slot is not null)
             {
                 return (slot, substitution);
@@ -297,15 +404,16 @@ internal static class MethodEmitter
         Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null)
     {
         var closing = substitution is null || answer is null ? null : SlotSignatures.Closing(slot, answer, substitution);
-        using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
+        using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution, abstractSignature: slot.DeclaringType is AbstractType);
         return (EmitSignature(slot, diagnostics, name), ForwardingArguments(slot, answer, closing));
     }
 
     internal static string ForwardingTypeArguments(Method slot, Method? answer = null)
     {
         var declared = Declared(slot);
+        var associated = answer is null ? SlotLift.Synthesized(declared) : SlotLift.Forwarded(declared, Declared(answer));
         var parameters = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
-            .Concat(SlotLift.Synthesized(answer is null ? declared : Declared(answer)).Select(slot => slot.Name)).ToList();
+            .Concat(associated.Select(TypeNameEmitter.Emit)).ToList();
 
         return parameters.Count > 0 ? $"<{string.Join(", ", parameters)}>" : "";
     }
@@ -375,10 +483,52 @@ internal static class MethodEmitter
         }
 
         var target = answer.ParametersList[index];
+        var incomingGeneric = BorrowedCarrier.PassesLoan(parameter, slot) && GenericReadonlyLoan.Applies(parameter, slot);
+        var outgoingGeneric = BorrowedCarrier.PassesLoan(target, answer) && GenericReadonlyLoan.Applies(target, answer);
         var incomingCell = AsyncLentLocations.TakesCell(slot, parameter);
+        var incomingProjection = BodyEmitter.AsyncLoanProjection.Of(slot, parameter);
         if(AsyncLentLocations.TakesCell(answer, target))
         {
-            return incomingCell ? name : $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(parameter.Type))}({name})";
+            var source = incomingGeneric || incomingCell ? $"{name}.Value" : name;
+            if(BodyEmitter.AsyncLoanProjection.Of(answer, target) is { } projection)
+            {
+                if(incomingProjection?.IsOptional == projection.IsOptional)
+                {
+                    return name;
+                }
+
+                var type = projection.Type();
+                if(projection.IsOptional)
+                {
+                    return incomingCell ? $"{type}.FromOptional(() => ref {source})" : $"{type}.HoldOptional({source})";
+                }
+
+                return incomingCell ? $"new {type}(() => ref {source})" : $"{type}.Hold({source})";
+            }
+
+            return incomingCell && incomingProjection is null
+                ? name : $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(parameter.Type))}({source})";
+        }
+
+        if(incomingProjection is { IsOptional: true } && BorrowedCarrier.PassesLoan(target, answer))
+        {
+            var loan = BodyEmitter.StackOptionalLoan(name, parameter.Type, BorrowedCarrier.IsReadonly(target));
+            return outgoingGeneric ? $"{loan}.AsGenericLoan()" : loan;
+        }
+
+        if(incomingGeneric && !outgoingGeneric)
+        {
+            return BorrowedCarrier.PassesLoan(target, answer)
+                ? $"{BorrowedCarrier.Type(parameter.Type, readOnly: true)}.FromGenericLoan({name})"
+                : ArgumentKeywords.Prefix(target, answer) + name + ".ReadonlyNative";
+        }
+
+        if(outgoingGeneric && !incomingGeneric)
+        {
+            var source = incomingCell ? $"{name}.Value" : name;
+            return BorrowedCarrier.PassesLoan(parameter, slot)
+                ? $"{name}.AsGenericLoan()"
+                : $"new {GenericReadonlyLoan.Type(parameter.Type)}(in {source})";
         }
 
         return ArgumentKeywords.Prefix(target, answer) + name + (incomingCell ? ".Value" : "");
@@ -399,6 +549,11 @@ internal static class MethodEmitter
             ? AsyncPromotion.WrapReturn(method.ReturnType)
             : method.ReturnType
             ;
+
+        if(GenericReadonlyLoan.ReturnsLoan(method))
+        {
+            return GenericReadonlyLoan.Type(emitted);
+        }
 
         return OptionalUnion.IsVoid(emitted)
             ? "void"

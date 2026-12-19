@@ -93,6 +93,45 @@ public sealed class ReplacementLifetimeEmissionTests
 
     [Fact]
     [Trait("Tier", "2")]
+    public void AStaticRelevantStructReleasesTheDisplacedValueThroughTheAssignmentCallback()
+    {
+        var type = HandBuiltModel.Struct("Counted");
+        type.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        type.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = type });
+        var slot = new Field("Slot", type, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Box };
+        var assignment = Store(slot, Ref(f.Local("next", type)));
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Replace(assignment, null, Holding.Owned);
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(Run(assignment)));
+
+        Assert.Contains("MistConstruction.Assign(MistConstruction.Locate(ref Box.Slot, ref Box.", emitted, StringComparison.Ordinal);
+        Assert.Contains("MistConstruction.Read<Counted>(next, true), static (__e1, _) => { __e1.Drop(); }).Value;", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ADiscardedStaticReplaceEndsTheValueWithItsOwnConstructionState()
+    {
+        var type = HandBuiltModel.Struct("Counted");
+        type.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        type.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = type });
+        var slot = new Field("Slot", type, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Box };
+        var place = new FieldReferenceExpression(HandBuiltModel.Node(), slot);
+        var replace = new ReplaceExpression(HandBuiltModel.Node(), place, Ref(f.Local("next", type)), type);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.EndAtStatement(replace);
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(Run(replace)));
+
+        Assert.Contains("MistConstruction.Release(MistConstruction.Replace(MistConstruction.Read<Counted>(next, true), MistConstruction.Locate(ref Box.Slot,", emitted, StringComparison.Ordinal);
+        Assert.Contains("static (__e1, _) => { __e1.Drop(); });", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
     public void ARefStructFieldReplacementRetainsTheUnconditionalRelease()
     {
         var slot = new Field("Slot", f.Lease, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };

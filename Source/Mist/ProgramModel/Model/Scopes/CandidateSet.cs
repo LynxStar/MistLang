@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -60,44 +61,18 @@ internal sealed class CandidateSet(bool closesSignatures = false)
     }
 
     /// <summary>
-    /// Overloads the request does not admit are excluded rather than matched and rejected, which is
-    /// what lets the lookup continue outward.
-    /// </summary>
-    public void AddMethods(Dictionary<string, List<Method>> table, LookupRequest request)
-    {
-        if(!table.TryGetValue(request.Name, out var methods))
-        {
-            return;
-        }
-
-        var visible = new List<Method>(methods.Count);
-        foreach(var method in methods)
-        {
-            if(request.Permits(method.Modifiers.IsStatic))
-            {
-                visible.Add(method);
-            }
-        }
-
-        if(visible.Count > 0)
-        {
-            Add(new MethodGroupResult(visible));
-        }
-    }
-
-    /// <summary>
     /// One surviving kind wins, several are ambiguous, none is a miss. Ambiguity is per unit, not
     /// global: an inner scope's single answer beats an outer scope's conflict, because the outer
     /// scope is never asked.
     /// </summary>
-    public LookupResult Resolve(IMistType? receiver = null)
+    public LookupResult Resolve(IMistType? receiver = null, TypeInterner? nativeSlotInterner = null)
     {
         if(candidates.Count == 0)
         {
             return new NotFoundResult();
         }
 
-        var (methods, paths) = MergeMethods(receiver);
+        var (methods, paths) = MergeMethods(receiver, nativeSlotInterner);
         var survivors = new List<(LookupResult Result, int Depth)>();
 
         if(methods.Count > 0)
@@ -127,7 +102,7 @@ internal sealed class CandidateSet(bool closesSignatures = false)
             closest.Add(survivor.Result);
         }
 
-        return closest.Count == 1 ? closest[0] : new AmbiguousResult(closest);
+        return closest.Count == 1 ? closest[0] : new AmbiguousResult(closest, nearestDepth);
     }
 
     /// <summary>
@@ -141,7 +116,8 @@ internal sealed class CandidateSet(bool closesSignatures = false)
     /// and both are kept, as is a signature naming a type that did not resolve, which has no identity to coincide with -- dropping
     /// one would answer a call with "no such member" on top of the unresolved type already reported.
     /// </summary>
-    private (List<Method> Methods, Dictionary<Method, IReadOnlyList<ConstructedType>>? Paths) MergeMethods(IMistType? receiver)
+    private (List<Method> Methods, Dictionary<Method, IReadOnlyList<ConstructedType>>? Paths) MergeMethods(
+        IMistType? receiver, TypeInterner? nativeSlotInterner)
     {
         var standing = new Dictionary<(string Signature, int? Closing, string? Alternate), (Method Method, int Depth, IReadOnlyList<ConstructedType>? Path)>();
         var order = new List<(string Signature, int? Closing, string? Alternate)>();
@@ -153,6 +129,25 @@ internal sealed class CandidateSet(bool closesSignatures = false)
             var group = (MethodGroupResult)candidate.Result;
             return group.Methods.Select(method => new MethodCandidate(method, candidate.Depth, group.Paths?.GetValueOrDefault(method)));
         }).ToList();
+        if(nativeSlotInterner is not null && methods.Exists(candidate => candidate.Method.SlotKind != NativeSlotKind.None))
+        {
+            var slotByFiller = NativeSlotsByFiller(methods, nativeSlotInterner);
+            var superseded = slotByFiller.Values.ToHashSet();
+            foreach(var candidate in methods)
+            {
+                superseded.UnionWith(NativeSlotFills.HiddenProjectedMethods(candidate.Method, nativeSlotInterner));
+                if(candidate.Method.NativeOverride is not null
+                    && NativeSlotFills.OverriddenMethod(candidate.Method, nativeSlotInterner) is { } overridden)
+                {
+                    _ = superseded.Add(overridden);
+                }
+            }
+
+            var keptSlots = new HashSet<Method>();
+            _ = methods.RemoveAll(candidate => superseded.Contains(candidate.Method)
+                || (slotByFiller.TryGetValue(candidate.Method, out var slot) && !keptSlots.Add(slot)));
+        }
+
         var fills = FilledSignatures(receiver, methods);
         var defaults = DefaultOverloadClosings(receiver, methods, fills);
 
@@ -165,7 +160,8 @@ internal sealed class CandidateSet(bool closesSignatures = false)
                 continue;
             }
 
-            var signature = OverloadSignature.Of(method, TypeSubstitution.Empty, null) ?? $"#{unresolved++}";
+            var signature = OverloadSignature.Of(method, TypeSubstitution.Empty, null, exactPassing: nativeSlotInterner is not null)
+                ?? $"#{unresolved++}";
             if(method.ConstraintOverloadName is not null)
             {
                 signature += string.Join("|", OverloadSignature.Conditions(method));
@@ -229,6 +225,17 @@ internal sealed class CandidateSet(bool closesSignatures = false)
         }
 
         return (merged, paths.Count == 0 ? null : paths);
+    }
+
+    private static Dictionary<Method, Method> NativeSlotsByFiller(List<MethodCandidate> methods, TypeInterner interner)
+    {
+        var visible = methods.Select(candidate => candidate.Method).ToHashSet();
+        return methods.Select(candidate => candidate.Method)
+            .Where(method => method.DeclarationNode is not null)
+            .Select(method => method.DeclaringType).OfType<ConcreteType>().Distinct()
+            .SelectMany(type => NativeSlotFills.Of(type, interner))
+            .Where(fill => fill.Filler.Member is Method method && visible.Contains(method))
+            .ToDictionary(fill => (Method)fill.Filler.Member, fill => (Method)fill.Slot.Member);
     }
 
     private static Dictionary<MethodCandidate, (IMistType Closing, int Index)>? DefaultOverloadClosings(

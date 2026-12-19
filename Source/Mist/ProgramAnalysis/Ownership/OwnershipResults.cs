@@ -3,7 +3,9 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.ProgramAnalysis.Ownership;
@@ -25,7 +27,10 @@ internal sealed class OwnershipResults
 {
     private readonly Dictionary<object, List<(object Member, BodyFindings Found)>> bodies = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Holder> tiers = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, Expression> patternLenders = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, Expression> writablePatternReceivers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<CloneExpression, bool> clones = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SwitchExpression, Expression> switchFieldOwners = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, bool> taken = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> bound = new(ReferenceEqualityComparer.Instance);
 
@@ -49,6 +54,10 @@ internal sealed class OwnershipResults
             foreach(var (local, tier) in found.Annotation.Tiers.Where(named => LocalTiers.Applies(named.Key, named.Value, derivation, bound.Contains)))
             {
                 tiers[local] = tier;
+                if(UsesTable.PatternLender(local, found.View) is { } lender)
+                {
+                    patternLenders[local] = lender;
+                }
             }
 
             foreach(var (clone, runs) in found.Annotation.Clones)
@@ -56,13 +65,28 @@ internal sealed class OwnershipResults
                 clones[clone] = runs;
             }
 
-            foreach(var scope in body.Roots.SelectMany(PurityJudge.ScopeNodes).OfType<WithBlockStatement>().Where(scope => found.View.IsOwnedValue(scope.Value.Type)))
+            foreach(var (choice, owner) in found.Annotation.SwitchFieldOwners)
             {
-                taken[scope] = UsesTable.TakesValue(scope, found.View);
+                switchFieldOwners[choice] = owner;
+            }
 
-                if(scope.Binding is { } binding)
+            foreach(var node in body.Roots.SelectMany(PurityJudge.ScopeNodes))
+            {
+                switch(node)
                 {
-                    taken[binding] = taken[scope];
+                    case WithBlockStatement scope when found.View.IsOwnedValue(scope.Value.Type):
+                        taken[scope] = UsesTable.TakesValue(scope, found.View);
+
+                        if(scope.Binding is { } binding)
+                        {
+                            taken[binding] = taken[scope];
+                        }
+
+                        break;
+
+                    case PropertySubpattern or ListPattern or ListPatternElement when UsesTable.WritablePatternReceiver(node, found.View) is { } receiver:
+                        writablePatternReceivers[node] = receiver;
+                        break;
                 }
             }
         }
@@ -81,7 +105,14 @@ internal sealed class OwnershipResults
 
     public static OwnershipResults Of(ProgramModelClass model)
     {
-        return Of(new AnalysisScope([.. SourceTypes.Of(model)], [.. SourceBodies.Of(model)], [.. SourceTypes.ExtensionsOf(model)], []), model.TypeInterner, model.Clones);
+        var bodies = SourceBodies.Of(model).ToList();
+        var types = SourceTypes.Of(model).ToArray();
+        var program = new AnalysisScope(types, bodies, [.. SourceTypes.ExtensionsOf(model)], [])
+        {
+            DerivedCloneDispatch = new(() => CloneDispatch.OfBodies(
+                bodies, body => body.ScopedNodes(), model.ConstructorConstraintClosures.MemberClosings, types.OfType<ConcreteType>())),
+        };
+        return Of(program, model.TypeInterner, model.Clones);
     }
 
     public static OwnershipResults Of(AnalysisScope program, TypeInterner interner, CloneDerivation clones, Func<object, Promise>? promises = null)
@@ -94,9 +125,24 @@ internal sealed class OwnershipResults
         return tiers.TryGetValue(local, out var tier) ? tier : null;
     }
 
+    public Expression? PatternLenderOf(LocalVariable local)
+    {
+        return patternLenders.GetValueOrDefault(local);
+    }
+
+    public Expression? WritablePatternReceiverOf(object access)
+    {
+        return writablePatternReceivers.GetValueOrDefault(access);
+    }
+
     public bool? RunsClone(CloneExpression clone)
     {
         return clones.TryGetValue(clone, out var runs) ? runs : null;
+    }
+
+    public Expression? SwitchFieldOwner(SwitchExpression choice)
+    {
+        return switchFieldOwners.GetValueOrDefault(choice);
     }
 
     public bool? Takes(object scope)

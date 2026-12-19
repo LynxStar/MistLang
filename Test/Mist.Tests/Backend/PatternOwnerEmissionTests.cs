@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -14,9 +16,238 @@ using static Mist.Tests.Helpers.LifetimeFragments;
 namespace Mist.Tests.Backend;
 
 [Trait("Tier", "2")]
-public sealed class PatternOwnerEmissionTests
+public sealed partial class PatternOwnerEmissionTests
 {
     private readonly LifetimeFragments f = new();
+
+    [Fact]
+    public void RejectingTheLastTaskPatternClearsItsReleaseBeforeAwaitingIt()
+    {
+        var type = new ConstructedType(f.Model.Type("Task<>"), [f.Int32]);
+        var make = new Method("Make", type, [], new MemberModifiers { IsStatic = true });
+        var receiver = f.Call(make);
+        var binding = f.Local("task", type);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), type, binding);
+        var arm = new SwitchArm(HandBuiltModel.Node(), pattern, f.Condition(), HandBuiltModel.Literal(f.Int32, 1));
+        var fallback = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), type, null), null, HandBuiltModel.Literal(f.Int32, 0));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), receiver, [arm, fallback], f.Int32);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(pattern, binding, receiver, arm, arm)));
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(Return(choice)));
+        var helper = Regex.Match(emitted, @"static async .*Task<bool> (?<name>__e\d+)\(").Groups["name"].Value;
+        Assert.NotEmpty(helper);
+        InOrder(emitted, "await value;", "return false;", "switch (", " when ", "= 0) == 0 && await " + helper, "&& false", "finally");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void ARefReadAfterTaskPatternCleanupUsesReplayOrReportsTheOriginalAlias(bool indirect, bool readInArm)
+    {
+        var type = f.Task;
+        var source = f.Local("source", f.Int32);
+        var alias = new LocalVariable("alias", f.Int32) { IsRef = true, DeclarationNode = HandBuiltModel.Node() };
+        var box = f.Local("box", f.Box);
+        var location = indirect ? new MemberAccessExpression(HandBuiltModel.Node(), Ref(box), "N", f.Int32) : (Expression)Ref(source);
+        var receiver = f.Call(new Method("Make", type, [], new MemberModifiers { IsStatic = true }));
+        var binding = f.Local("task", type);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), type, binding);
+        Expression value = readInArm ? Ref(alias) : HandBuiltModel.Literal(f.Int32, 1);
+        var arm = new SwitchArm(HandBuiltModel.Node(), pattern, null, value);
+        var choice = new SwitchExpression(HandBuiltModel.Node(), receiver, [arm], f.Int32);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(pattern, binding, receiver, arm, arm)));
+        var body = HandBuiltModel.Block(Declare(alias, location), Declare(f.Local("result", f.Int32), choice), Return(Ref(alias)));
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+
+        using var active = LifetimeLowering.Enter(plan);
+        BodyEmitter.EmitBlock(body, writer, diagnostics);
+
+        if(indirect)
+        {
+            Assert.Equal(BackendDiagnostics.LentLocationInAsync.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
+        }
+        else
+        {
+            Assert.Empty(diagnostics.ToImmutableArray());
+            InOrder(writer.ToString(), "await task;", "return source;");
+        }
+    }
+
+    [Fact]
+    public void ARelevantIfBindingIsReleasedAfterTheBodyOrBeforeTheElse()
+    {
+        var make = new Method("Make", f.Shared, [], new MemberModifiers { IsStatic = true });
+        var binding = f.Local("binding", f.Shared);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Shared, binding);
+        var receiver = f.Call(make);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), receiver, pattern, f.Boolean);
+        var condition = new BinaryExpression(HandBuiltModel.Node(), test, BinaryOperatorKind.LogicalAnd, f.Condition(), f.Boolean);
+        var branch = new IfStatement(condition, HandBuiltModel.Block(new ReturnStatement(null, null)), HandBuiltModel.Block(Run(f.Call(f.Risky))));
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(pattern, binding, receiver, test, branch)));
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(branch));
+        var flag = Regex.Match(emitted, @"Shared binding = default!;\s*var (?<flag>__e\d+) = false;").Groups["flag"].Value;
+
+        Assert.NotEmpty(flag);
+        _ = Assert.Single(Regex.Matches(emitted, @"Make\("));
+        InOrder(emitted, "try", "is Shared", "MistOwnership.Bound", $"({flag} = true)", "&& flag", "return;", "else",
+            $"if ({flag})", $"{flag} = false;", "binding.Drop();", "Sink.Risky()", "finally", $"if ({flag})", "binding.Drop();");
+    }
+
+    [Fact]
+    public void ARelevantIfBindingAcquiresCleanupAfterItsWholePatternMatches()
+    {
+        var make = new Method("Make", f.Shared, [], new MemberModifiers { IsStatic = true });
+        var binding = f.Local("binding", f.Shared);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Shared, binding);
+        var tail = new TypeTestPattern(HandBuiltModel.Node(), f.Shared, null);
+        var conjunction = new ConjunctionPattern(HandBuiltModel.Node(), f.Shared, [pattern, tail]);
+        var receiver = f.Call(make);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), receiver, conjunction, f.Boolean);
+        var condition = new BinaryExpression(HandBuiltModel.Node(), test, BinaryOperatorKind.LogicalAnd, f.Condition(), f.Boolean);
+        var branch = new IfStatement(condition, HandBuiltModel.Block(Return(f.Call(f.Risky))), HandBuiltModel.Block(Return(HandBuiltModel.Literal(f.Int32, 0))));
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(pattern, binding, receiver, test, branch)));
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(branch));
+
+        _ = Assert.Single(Regex.Matches(emitted, @"Make\("));
+        InOrder(emitted, "is Shared", " and Shared", "MistOwnership.Bound", "= true)", "&& flag", "return Sink.Risky();",
+            "else", "binding.Drop();", "return 0;");
+    }
+
+    [Fact]
+    public void ARelevantSwitchStoresTheChosenConstructionStateWithoutReplayingTheSubject()
+    {
+        var receiver = f.Call(new Method("Make", f.Shared, [], new MemberModifiers { IsStatic = true }));
+        var binding = f.Local("binding", f.Shared);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Shared, binding);
+        var type = f.DisciplinedValue("struct", SubstructuralDiscipline.Relevant);
+        var arm = new SwitchArm(HandBuiltModel.Node(), pattern, f.Condition(), Ref(f.Local("left", type)));
+        var fallback = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Shared, null), null, Fresh(type));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), receiver, [arm, fallback], type);
+        var declaration = Declare(f.Local("picked", type), choice);
+        var plan = Plan(declaration);
+        plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(pattern, binding, receiver, arm, arm)));
+
+        using var construction = ConstructionLowering.Enter();
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(declaration));
+
+        _ = Assert.Single(Regex.Matches(emitted, @"Make\("));
+        var slot = Assert.Single(Regex.Matches(emitted, @"MistConstruction\.State Constructed\) (?<name>__e\d+);"));
+        var name = slot.Groups["name"].Value;
+        InOrder(emitted, $"{name} = MistConstruction.Read", $"{name} = MistConstruction.Read", ".Drop();", $"MistConstruction.Store({name}, out ");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARelevantSwitchPreservesAnonymousResultTypeInference(bool tupleResult)
+    {
+        var make = new Method("Make", f.Shared, [], new MemberModifiers { IsStatic = true });
+        var receiver = f.Call(make);
+        var binding = f.Local("binding", f.Shared);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Shared, binding);
+        var shape = new AnonymousType(["Id"], [f.Int32]);
+        var tuple = new TupleType([shape, f.Int32]);
+        var arm = new SwitchArm(HandBuiltModel.Node(), pattern, null, result(1));
+        var fallback = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Shared, null), null, result(0));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), receiver, [arm, fallback], arm.Result.Type);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(pattern, binding, receiver, arm, arm)));
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(Declare(f.Local("picked", choice.Type), choice)));
+        var slot = Regex.Match(emitted, @"var (?<name>__e\d+) = true \? default! : (?<witness>.*);");
+
+        Assert.True(slot.Success, emitted);
+        Assert.Contains("new { Id = default(int)! }", slot.Groups["witness"].Value, StringComparison.Ordinal);
+        if(tupleResult)
+        {
+            Assert.Matches(@"static \(__e\d+, \w+\) __e\d+<__e\d+>", emitted);
+        }
+
+        var name = slot.Groups["name"].Value;
+        _ = Assert.Single(Regex.Matches(emitted, @"Make\("));
+        InOrder(emitted, slot.Value, "Make(", "case Shared binding:", $"{name} = ", "new { Id = 1 }", "finally", "binding.Drop();",
+            "case var _:", $"{name} = ", "new { Id = 0 }", $"var picked = {name};");
+
+        Expression result(int id)
+        {
+            var value = HandBuiltModel.Literal(f.Int32, id);
+            var anonymous = new AnonymousObjectExpression(HandBuiltModel.Node(), [value], shape);
+            return tupleResult ? new TupleLiteralExpression(HandBuiltModel.Node(), [anonymous, value], [null, null], tuple) : anonymous;
+        }
+    }
+
+    [Fact]
+    public void ARelevantSwitchBindingIsReleasedOnGuardFailureOrArmExit()
+    {
+        var make = new Method("Make", f.Shared, [], new MemberModifiers { IsStatic = true });
+        var binding = f.Local("binding", f.Shared);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), f.Shared, binding);
+        var receiver = f.Call(make);
+        var arm = new SwitchArm(HandBuiltModel.Node(), pattern, f.Condition(), f.Call(f.Risky));
+        var fallback = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Shared, null), null, HandBuiltModel.Literal(f.Int32, 0));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), receiver, [arm, fallback], f.Int32);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(pattern, binding, receiver, arm, arm)));
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(Return(choice)));
+
+        var slots = Regex.Match(emitted, @"var (?<selector>__e\d+) = 0;\s*Shared (?<temp>__e\d+) = default!;");
+        var reject = Regex.Match(emitted, @"static bool (?<name>__e\d+)\(ref int active, ref Shared value\)");
+        Assert.True(slots.Success && reject.Success, emitted);
+        var selector = slots.Groups["selector"].Value;
+        var temp = slots.Groups["temp"].Value;
+        var name = reject.Groups["name"].Value;
+        _ = Assert.Single(Regex.Matches(emitted, @"switch \("));
+        _ = Assert.Single(Regex.Matches(emitted, @"Make\("));
+        InOrder(emitted, reject.Value, "active = 0;", "value.Drop();", "try", "Make(", "case Shared ", " when ",
+            $"({temp} = ", $"({selector} = 1) == 1", $"flag || ({name}(ref {selector}, ref {temp}) && false)",
+            "Sink.Risky()", "case var _:", "finally", $"if ({selector} == 1)", $"{selector} = 0;", $"{temp}.Drop();");
+    }
+
+    [Fact]
+    public void ARejectedRelevantBindingDefersItsReleaseUntilTheSwitchFindsTheLastBinding()
+    {
+        var make = new Method("Make", f.Shared, [], new MemberModifiers { IsStatic = true });
+        var receiver = f.Call(make);
+        var firstPattern = new TypeTestPattern(HandBuiltModel.Node(), f.Shared, f.Local("first", f.Shared));
+        var secondPattern = new TypeTestPattern(HandBuiltModel.Node(), f.Shared, f.Local("second", f.Shared));
+        var first = new SwitchArm(HandBuiltModel.Node(), firstPattern, f.Condition(), HandBuiltModel.Literal(f.Int32, 1));
+        var second = new SwitchArm(HandBuiltModel.Node(), secondPattern, f.Condition(), HandBuiltModel.Literal(f.Int32, 2));
+        var fallback = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Shared, null), null, f.Call(f.Risky));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), receiver, [first, second, fallback], f.Int32);
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(firstPattern, firstPattern.Binding!, receiver, first, first)));
+        plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(secondPattern, secondPattern.Binding!, receiver, second, second)));
+
+        using var active = LifetimeLowering.Enter(plan);
+        var emitted = Emitted(HandBuiltModel.Block(Return(choice)));
+        var slots = Regex.Match(emitted, @"var (?<selector>__e\d+) = 0;\s*Shared (?<temp>__e\d+) = default!;");
+
+        Assert.True(slots.Success, emitted);
+        var selector = slots.Groups["selector"].Value;
+        var temp = slots.Groups["temp"].Value;
+        _ = Assert.Single(Regex.Matches(emitted, @"switch \("));
+        _ = Assert.Single(Regex.Matches(emitted, @"Make\("));
+        InOrder(emitted,
+            "switch (", "case Shared ", " when ", $"({temp} = ", $"({selector} = 1) == 1", "&& flag:",
+            "case Shared ", " when ", $"({selector} = 2) == 2", "flag || ",
+            "case var _:", $"if ({selector} == 1)", $"{selector} = 0;", $"{temp}.Drop();", "Sink.Risky()",
+            "finally", $"if ({selector} == 1)", $"{selector} = 0;", $"{temp}.Drop();");
+    }
 
     [Theory]
     [InlineData("fallthrough")]

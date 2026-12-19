@@ -15,14 +15,15 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("reason", SlotKind.Name)],
         Related: [DiagnosticNumber.Mint("MIST0263")]);
 
-    public static readonly MistDiagnostic CloneSlotConsumesReceiver = new(
+    public static readonly MistDiagnostic CloneSlotReceiverLevel = new(
         DiagnosticNumber.Mint("MIST0544"),
-        Title: "Slot filler consumes its receiver",
-        Template: "'{type}' does not fill slot '{slot}' of '{abstractType}': its '{member}' takes 'this' owned, and a call through the slot leaves its receiver with the caller.",
-        Description: "Generic code calls an abstract slot on a value of a type parameter it may hold only as a lease, and after the call the receiver stays with the caller, so the member of an owned type that fills the slot may lend 'this' but never consume it. A filler that takes 'this' owned, by its clause or by what its body does with 'this', would end a value its caller still holds; for 'IClonable<T>.Clone()' it would hand the caller the very object it keeps. Give the member no 'this' tier, or a lending one, and leave 'this' with the caller.",
+        Title: "Clone filler requires stronger access",
+        Template: "'{type}' does not fill slot '{slot}' of '{abstractType}': its '{member}' requires {required} access to 'this', and the slot guarantees {available} access.",
+        Description: "A caller can clone through a readonly ref lease on a type parameter. The member filling 'IClonable<T>.Clone()' must be callable at the receiver level declared by the slot.",
         Category: DiagnosticCategory.Dec,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("type", SlotKind.Type), new Slot("slot", SlotKind.Name), new Slot("abstractType", SlotKind.Type), new Slot("member", SlotKind.Name)],
+        Slots: [new Slot("type", SlotKind.Type), new Slot("slot", SlotKind.Name), new Slot("abstractType", SlotKind.Type), new Slot("member", SlotKind.Name),
+            new Slot("required", SlotKind.Enum), new Slot("available", SlotKind.Enum)],
         Related: [DiagnosticNumber.Mint("MIST0186")]);
 }

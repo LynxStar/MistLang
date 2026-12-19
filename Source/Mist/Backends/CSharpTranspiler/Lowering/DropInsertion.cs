@@ -92,7 +92,7 @@ internal static partial class DropInsertion
         return null;
     }
 
-    public static string EndChain(string value, IMistType type, bool blocking)
+    public static string EndChain(string value, IMistType type, bool blocking, string? construction = null)
     {
         var closed = TypeNameEmitter.Closed(type);
         if(!ReferenceEquals(closed, type) && OwnedTypes.CanCarryLinear(type) && !Releases(closed))
@@ -100,7 +100,7 @@ internal static partial class DropInsertion
             return "";
         }
 
-        return TaskResult.Awaits(closed) ? TaskReleases.Completion(value, closed, blocking) : $"{ScopeExitChain(value, type)};";
+        return TaskResult.Awaits(closed) ? TaskReleases.Completion(value, closed, blocking) : $"{ScopeExitChain(value, type, construction)};";
     }
 
     /// <summary>
@@ -113,7 +113,7 @@ internal static partial class DropInsertion
     /// declares one, and a limit is cheaper than proving none can.
     /// </para>
     /// </summary>
-    public static string DropChain(string receiver, IMistType type, int depth = 0, bool absentable = false)
+    public static string DropChain(string receiver, IMistType type, int depth = 0, bool absentable = false, string? construction = null)
     {
         if(ResultDropEmitter.Release(receiver, type) is { } structural)
         {
@@ -122,18 +122,18 @@ internal static partial class DropInsertion
 
         if(Collapsed(type) is { } one)
         {
-            return DropChain(receiver, one, depth, absentable || !OwnedTypes.IsValue(one));
+            return DropChain(receiver, one, depth, absentable || !OwnedTypes.IsValue(one), construction);
         }
 
         type = TypeNameEmitter.Closed(type);
         if(IsDroppableParameter(type) || IsOwnedParameter(type))
         {
-            return LifetimeLowering.Release(receiver);
+            return LifetimeLowering.Release(receiver, ConstructionLowering.CarriesFieldState(type) ? construction : null);
         }
 
         if(Optional(type) is { } inner)
         {
-            return DropChain(receiver, inner, depth, absentable: true);
+            return DropChain(receiver, inner, depth, absentable: true, construction);
         }
 
         if(ArrayPayload(type) is { } element && Droppable(element))
@@ -155,7 +155,14 @@ internal static partial class DropInsertion
             return receiver;
         }
 
-        var call = absentable ? $"{receiver}?.{action}()" : $"{receiver}.{action}()";
+        var arguments = construction is not null && PassesConstructionToDrop(type) ? construction : "";
+        if(arguments.Length > 0)
+        {
+            action = ConstructionLowering.DropName(action);
+        }
+
+        var access = absentable ? "?." : ".";
+        var call = $"{receiver}{access}{action}({arguments})";
         var returned = DropReturns(type);
 
         return depth < ChainLimit && returned is not null && ExitAction(returned) is not null
@@ -164,11 +171,23 @@ internal static partial class DropInsertion
             ;
     }
 
-    public static string ScopeExitChain(string receiver, IMistType type)
+    public static string ScopeExitChain(string receiver, IMistType type, string? construction = null)
     {
-        return UnionDropEmitter.Carrier(type) is { } union && UnionDropEmitter.NarrowsAtScopeExit(union)
-            ? $"{receiver}.{UnionDropEmitter.ScopeExit}()"
-            : DropChain(receiver, type);
+        if(UnionDropEmitter.Carrier(type) is not { } union || !UnionDropEmitter.NarrowsAtScopeExit(union))
+        {
+            return DropChain(receiver, type, construction: construction);
+        }
+
+        return construction is not null && PassesConstructionToDrop(union)
+            ? $"{receiver}.{ConstructionLowering.DropName(UnionDropEmitter.ScopeExit)}({construction})"
+            : $"{receiver}.{UnionDropEmitter.ScopeExit}()";
+    }
+
+    private static bool PassesConstructionToDrop(IMistType type)
+    {
+        return (ConstructionLowering.TracksStructFields(type) && SynthesizesDrop(type))
+            || ConstructionLowering.TracksDeclaredDrop(type)
+            || (UnionDropEmitter.Carrier(type) is { } union && ConstructionLowering.Tracks(union) && ConstructionLowering.CarriesFieldState(union));
     }
 
     private static IMistType? Collapsed(IMistType type)
@@ -305,7 +324,7 @@ internal static partial class DropInsertion
     public static LifetimeRelease ReleaseOf(
         LocalDeclarationStatement declaration, IReadOnlyList<Statement> remainder, LifetimePlan lifetimes, bool awaitFollows = false)
     {
-        if(!Releases(TypeNameEmitter.Closed(declaration.Local.Type)))
+        if(declaration.Local.IsRef || !Releases(TypeNameEmitter.Closed(declaration.Local.Type)))
         {
             return LifetimeRelease.None;
         }
@@ -330,6 +349,11 @@ internal static partial class DropInsertion
 
     public static LifetimeRelease ReleaseOf(LocalDeclarationStatement declaration, LifetimePlan lifetimes, bool awaitFollows = false)
     {
+        if(declaration.Local.IsRef)
+        {
+            return LifetimeRelease.None;
+        }
+
         var lent = StructLeases.Held(declaration, lifetimes.Tiers, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows).Any();
         return Releases(declaration.Local.Type) && ((awaitFollows && BodyEmitter.ResumesByCopy(declaration, lifetimes.Tiers, null))
             || HoldsLeaseCopy(declaration, lifetimes, lent)) ? LifetimeRelease.AtExit : lifetimes.ReleaseOf(declaration);

@@ -147,6 +147,15 @@ internal static class OperandFacts
             _ = names.Add(name);
         }
 
+        if(node is RefRebindStatementNode rebind)
+        {
+            _ = names.Add(rebind.Name.Identifier.Lexeme);
+            if(LeadingIdentifier(rebind.Source) is { } source)
+            {
+                _ = names.Add(source);
+            }
+        }
+
         foreach(var child in node.Children())
         {
             CollectRefArguments(child, names);

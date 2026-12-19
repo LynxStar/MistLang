@@ -16,12 +16,14 @@ internal static partial class PostfixBinder
         Expression result;
         IReadOnlyList<SlotCapture> owed = [];
         var increment = Array.FindIndex([.. node.Suffix], suffix => suffix is IncrementSuffixPostfixSuffixNode);
-        var primaryTarget = node.Suffix.Length == 0 ? ctx.TargetType : ResultPropagationBinder.ProjectionTarget(node, ctx);
+        var bare = node.Suffix.Length == 0;
+        var primaryTarget = bare ? ctx.TargetType : ResultPropagationBinder.ProjectionTarget(node, ctx);
         using(increment >= 0
             ? ctx.PushWriteTarget(AssignmentTargets.AccessNodeBefore(node, increment), StorageAccess.ReadWrite)
             : ctx.PushWriteTarget(ctx.WriteTargetNode, ctx.WriteAccess))
         {
-            using(ctx.PushTargetType(increment >= 0 ? null : primaryTarget, node.Suffix.Length == 0 && ctx.TargetTypeIsFailed))
+            using(ctx.PushTargetType(increment >= 0 ? null : primaryTarget,
+                bare && ctx.TargetTypeIsFailed, bare ? ctx.TupleTargetElements : null))
             {
                 result = node is { Target: GenericTypeMemberAccessExpressionPrimaryNode closed, Suffix: [InvocationSuffixPostfixSuffixNode, ..] }
                     ? GenericTypeMemberBinder.BindCallee(closed, ctx, context, out owed)
@@ -36,7 +38,8 @@ internal static partial class PostfixBinder
                     continue;
                 }
 
-                using(ctx.PushTargetType(i == node.Suffix.Length - 1 ? ctx.TargetType : null, i == node.Suffix.Length - 1 && ctx.TargetTypeIsFailed))
+                var last = i == node.Suffix.Length - 1;
+                using(ctx.PushTargetType(last ? ctx.TargetType : null, last && ctx.TargetTypeIsFailed, last ? ctx.TupleTargetElements : null))
                 {
                     result = BindPostfixSuffix(node.Suffix[i], result, ctx, context, i == 0 ? owed : []);
                 }
@@ -73,7 +76,7 @@ internal static partial class PostfixBinder
             return new ErrorExpression(group.Node);
         }
 
-        return TypeNameValues.AsValue(result, context);
+        return TypeNameValues.AsValue(result, ctx.Scope, context);
     }
 
     /// <summary>
@@ -118,7 +121,7 @@ internal static partial class PostfixBinder
                 node.TypeArgs, name, node, ctx, context);
         }
 
-        var definition = context.Resolver.ResolveGenericDefinition(name, 1 + node.TypeArgs.TypeArguments.Length, ctx.Scope, node);
+        var definition = context.Resolver.ResolveGenericDefinition(name, node.TypeArgs, ctx.Scope, node);
 
         if(definition is ErrorType)
         {
@@ -126,7 +129,7 @@ internal static partial class PostfixBinder
         }
 
         var typeArgs = context.Resolver.BindPack(definition, context.Resolver.ResolveTypeArguments(node.TypeArgs, ctx.Scope, definition), node);
-        var enclosing = context.Resolver.InheritedEnclosing(definition, ctx.Scope);
+        var enclosing = context.Resolver.EnclosingConstruction(definition, ctx.Scope);
         if(definition is not TypeAlias)
         {
             context.ProgramModel.ConstructorConstraintClosures.RecordType(definition, typeArgs, node, enclosing, ctx.Scope);
@@ -136,7 +139,7 @@ internal static partial class PostfixBinder
             ? context.Resolver.ExpandAlias(alias, typeArgs, node, ctx.Scope)
             : context.Resolver.Construct(definition, typeArgs, ctx.Scope, enclosing);
 
-        return new TypeLiteralExpression(node, type, context.Resolver.LookupWellKnown(WellKnownTypes.Type));
+        return TypeNameValues.Literal(node, type, ctx.Scope, context);
     }
 
     private static Expression BindPostfixSuffix(
@@ -224,15 +227,16 @@ internal static partial class PostfixBinder
         }
 
         var statedFor = group.StatedPerCandidate is null ? null : (Func<IOverload, IReadOnlyList<IMistType>?>)(candidate => group.StatedArgumentsFor((Method)candidate));
+        var sourceReceiver = group.BoundReceiverType ?? group.Receiver?.Type;
         var (bound, writtenRef) = ArgumentBinder.Bind(
-            arguments, group.Candidates, ctx, context, group.ReceiverConstructed, group.Paths, typeArguments, statedFor);
+            arguments, group.Candidates, ctx, context, group.ReceiverConstructed, group.Paths, typeArguments, statedFor, sourceReceiver);
         var interner = context.ProgramModel.TypeInterner;
         var slots = new SlotInference(interner, arguments?.GetAllExpressions() ?? []);
 
         var choice = OverloadResolution.Select(
             group.Candidates, bound, group.ReceiverConstructed, typeArguments, interner,
             writtenRef, group.Paths, new LambdaTrials(ctx, context, group.Candidates.Any(ClrCatch.Is)), new ContextualExpressionTrials(ctx, context),
-            context.Resolver.ConstructTask, statedFor, slots);
+            context.Resolver.ConstructTask, statedFor, slots, sourceReceiver);
 
         group.SettleStated(choice.Selected);
 
@@ -370,57 +374,6 @@ internal static partial class PostfixBinder
     }
 
     /// <summary>
-    /// Invoking a VALUE rather than a method group, which resolves no member and chooses no overload:
-    /// the receiver's function shape states what the call takes and produces, including the closed
-    /// Invoke signature of a nominal CLR delegate. The receiver retains its declared type for emission.
-    /// </summary>
-    private static Expression BindFunctionInvocation(
-        Storm.Runtime.SyntaxNode node,
-        Expression receiver,
-        ArgumentListNode? arguments,
-        BindingContext ctx,
-        BuilderContext context,
-        IReadOnlyList<SlotCapture> captures)
-    {
-        if(DelegateShape.Of(receiver.Type) is not { } function)
-        {
-            var untargeted = ArgumentBinder.Bind(arguments, ctx, context);
-
-            return RetainReceiverFailure(receiver, context.Diagnostics, () => Callability.Refuses(receiver, node, context)
-                ? new ErrorExpression(node, [receiver, .. untargeted])
-                : new InvocationExpression(node, receiver, untargeted, receiver.Type, null, parameterTypes: null) { Captures = captures }, untargeted);
-        }
-
-        var (bound, writtenRef) = ArgumentBinder.BindTargeted(arguments, function.ParameterTypes, ctx, context);
-
-        if(bound.Count != function.ParameterTypes.Count)
-        {
-            return RetainReceiverFailure(receiver, context.Diagnostics, () =>
-            {
-                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.FunctionCallArityMismatch, node, null, DiagnosticSnapshot.Type(function, function.Name), new QuantityValue(function.ParameterTypes.Count), new QuantityValue(bound.Count));
-                return new ErrorExpression(node, [receiver, .. bound]);
-            }, bound);
-        }
-
-        // Invoking a func VALUE takes the same auto-drop as invoking a method: the rule is about what
-        // the call produces and where it sits, and a delegate returning a task is a task-returning
-        // call however it was reached.
-        var invoke = DelegateShape.InvokeOf(receiver.Type);
-        var converted = ImplicitConversions.AtParameters(bound, invoke, function.ParameterTypes, context.ProgramModel.TypeInterner, (ctx.Scope, context));
-        var returnType = ClrInboundLifting.Close(
-            invoke?.Modifiers ?? default, function.ReturnType,
-            context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner);
-
-        return AutoDrop(
-            new InvocationExpression(node, receiver, converted, returnType, null, function.ParameterTypes)
-            {
-                InvokeMethod = invoke,
-                Captures = captures,
-                WrittenRef = writtenRef,
-            }, ctx, context);
-    }
-
-    /// <summary>
     /// Binds <c>receiver?.member</c>: the member is looked up on the receiver's non-void
     /// PORTION rather than its type, and the result is lifted back to optional, since the
     /// receiver's absence short-circuits into the result. A non-optional receiver projects to
@@ -456,7 +409,7 @@ internal static partial class PostfixBinder
             return new MemberAccessExpression(node, receiver, memberName, ErrorType.Instance, isConditional: true, member: found, isFailed: true);
         }
 
-        var substitution = TypeSubstitution.ForMember(constructed, found, interner);
+        var substitution = TypeSubstitution.ForMember(constructed, found, interner, projected);
         context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, substitution, node, ctx.Scope);
         var resolved = substitution.Apply(MemberTypeOf(found), interner);
 
@@ -464,27 +417,8 @@ internal static partial class PostfixBinder
             resolved, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
 
         return new MemberAccessExpression(
-            node, receiver, memberName, lifted, isConditional: true, member: found, isFailed: reported)
+            node, receiver, MemberResolution.StorageName(found, memberName), lifted, isConditional: true, member: found, isFailed: reported)
         { BoundReceiverType = projected };
-    }
-
-    /// <summary>
-    /// Whether a receiver closed with <c>unknown</c> hides the field or property found on it in the
-    /// direction this site uses it, reporting so where it does.
-    /// </summary>
-    private static bool HiddenOn(
-        ConstructedType? constructed, LookupResult found, StorageAccess access, Storm.Runtime.SyntaxNode node, BuilderContext context)
-    {
-        if(constructed is null
-            || found is not (FieldResult or PropertyResult)
-            || !UnknownViews.IsClosedWithUnknown(constructed)
-            || UnknownViews.Hidden(found, access, constructed, context) is not { } hidden)
-        {
-            return false;
-        }
-
-        UnknownViews.Report(hidden, constructed, node, context);
-        return true;
     }
 
     private static Expression BindMemberAccessCore(Storm.Runtime.SyntaxNode node, Expression receiver, string memberName, BindingContext ctx, BuilderContext context)
@@ -516,7 +450,12 @@ internal static partial class PostfixBinder
         }
 
         var interner = context.ProgramModel.TypeInterner;
-        var substitution = TypeSubstitution.ForMember(constructed, found, interner);
+        var substitution = TypeSubstitution.ForMember(constructed, found, interner, receiver.Type);
+        if(context.Resolver.RefuseOpenAttributeProjection(found, substitution, ctx.Scope, node))
+        {
+            return new ErrorExpression(node);
+        }
+
         context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(found, substitution, node, ctx.Scope);
 
         if(receiver is not TypeReferenceExpression && InstanceSlotRead.Parameter(found) is { } slot)
@@ -582,12 +521,14 @@ internal static partial class PostfixBinder
         };
         var resolved = ClrInboundLifting.Close(
             found,
-            (reached.Count == 0 ? TypeSubstitution.ForMember(reaching, found, interner) : TypeSubstitution.ForPath(reaching, path, interner))
+            (reached.Count == 0
+                ? TypeSubstitution.ForMember(reaching, found, interner, receiver.Type)
+                : TypeSubstitution.ForPath(reaching, path, interner).WithAssociatedTypes(receiver.Type, interner))
                 .Apply(MemberTypeOf(found), interner),
             context.Resolver.LookupWellKnown(WellKnownTypes.Void),
             context.ProgramModel.TypeInterner);
 
-        return new MemberAccessExpression(node, receiver, memberName, resolved, member: found, isFailed: reported)
+        return new MemberAccessExpression(node, receiver, MemberResolution.StorageName(found, memberName), resolved, member: found, isFailed: reported)
         {
             Captures = ReceiverSlots.Used([.. captures, .. reached], [resolved]),
         };

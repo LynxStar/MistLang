@@ -33,6 +33,7 @@ internal static class StatementBinder
             ForStatementStatementNode forStatement => BindFor(forStatement.ForStatement, ctx, context),
             ForeachStatementStatementNode foreachStatement => BindForEach(foreachStatement.ForeachStatement, ctx, context),
             BreakStatementStatementNode => new BreakStatement(),
+            RefRebindStatementStatementNode rebind => RefRebindBinder.Bind(rebind.RefRebind, ctx, context),
             ExpressionStatementStatementNode exprStatement => BindExpressionStatement(exprStatement, ctx, context),
             BlockStatementStatementNode nestedBlock => BindNestedBlock(nestedBlock.BlockStatement, ctx, context),
             UninitializedVariableStatementStatementNode uninitialized => BindUninitialized(
@@ -77,7 +78,8 @@ internal static class StatementBinder
         var ownership = MemberTypeBuilder.ResolveOwnership(node.OwnershipSpecifier);
         var local = new LocalVariable(node.Name.Lexeme, resolution.Type)
         {
-            IsFailed = resolution.IsFailed || isRef,
+            TypeIsFailed = resolution.IsFailed,
+            IsFailed = isRef,
             IsRef = isRef,
             IsReadonly = IsReadonlyBinding(hasReadonlyModifier: false, node.OwnershipSpecifier),
             Ownership = ownership,
@@ -262,12 +264,6 @@ internal static class StatementBinder
         return new ExpressionStatement(expression);
     }
 
-    /// <summary>
-    /// A binding's <c>readonly</c>, from either shape it parses into. The grammar's greedy
-    /// <c>READONLY?</c> sits ahead of the specifier, so <c>readonly ref</c> normally arrives as the
-    /// token plus a bare ref specifier -- but the combined <c>ReadonlyRefSpecifier</c> alternative
-    /// exists, and testing only one of the two would miss half the spellings.
-    /// </summary>
     private static bool IsReadonlyBinding(bool hasReadonlyModifier, OwnershipSpecifierNode? specifier)
     {
         return hasReadonlyModifier || specifier is ReadonlyRefSpecifierOwnershipSpecifierNode;
@@ -326,7 +322,8 @@ internal static class StatementBinder
             WrittenOwnership = written,
             DeclarationNode = node,
             InfersOwnership = declared is null && specifier is null,
-            IsFailed = declared?.IsFailed == true || (initializer is not null && PriorFailure.Of(initializer)),
+            TypeIsFailed = declared?.IsFailed ?? (initializer is not null && AssignmentTargets.HasFailedType(initializer)),
+            IsFailed = initializer is not null && PriorFailure.Of(initializer),
             FailureSource = initializer,
             Referent = MemberTypeBuilder.IsRefSpecifier(specifier) ? initializer : null,
         };
@@ -398,7 +395,7 @@ internal static class StatementBinder
         var targetType = interner.GetOrCreateTupleType(declaredTypes);
 
         Expression initializer;
-        using(ctx.PushTargetType(targetType))
+        using(ctx.PushTargetType(targetType, tupleElements: resolutions))
         {
             initializer = ExpressionBinder.BindExpression(node.Initializer, ctx, context);
         }
@@ -412,7 +409,8 @@ internal static class StatementBinder
             {
                 DeclarationNode = elementNodes[i],
                 IsReadonly = node.ReadonlyModifier is not null,
-                IsFailed = resolutions[i].IsFailed || elementTypes is null
+                TypeIsFailed = resolutions[i].IsFailed,
+                IsFailed = elementTypes is null
                     || (initializer is TupleLiteralExpression literal && PriorFailure.Of(literal.Elements[i])),
             };
             ctx.Scope.DeclareLocal(local, elementNodes[i], context.Diagnostics, elementNodes[i].Name.Span);
@@ -427,13 +425,13 @@ internal static class StatementBinder
         if(initializer is TupleLiteralExpression tuple)
         {
             var converted = ImplicitConversions.AtTupleElements(tuple, targetType, interner, (ctx.Scope, context));
-            return new TupleDeconstructionStatement(targets, converted) { Captures = values.Captures };
+            return new TupleDeconstructionStatement(targets, converted) { HasExplicitTypes = true, Captures = values.Captures };
         }
 
         var conversions = elementTypes.Select((element, i) => ImplicitConversions.At(
             new ElementReadExpression(node.Initializer, element), declaredTypes[i], interner, (ctx.Scope, context)) as ImplicitConversionExpression).ToList();
 
-        return new TupleDeconstructionStatement(targets, initializer, conversions) { Captures = values.Captures };
+        return new TupleDeconstructionStatement(targets, initializer, conversions) { HasExplicitTypes = true, Captures = values.Captures };
     }
 
     /// <summary>
@@ -624,6 +622,7 @@ internal static class StatementBinder
         Expression collection;
         StormToken variableName;
         BlockNode bodyNode;
+        var typeIsFailed = false;
         bool failed;
         switch(node)
         {
@@ -631,7 +630,8 @@ internal static class StatementBinder
                 var resolution = context.Resolver.ResolveWithFailure(typed.Type, foreachScope, values);
                 variableType = resolution.Type;
                 collection = ExpressionBinder.BindExpression(typed.Collection, ctx, context);
-                failed = resolution.IsFailed || PriorFailure.Of(collection);
+                typeIsFailed = resolution.IsFailed;
+                failed = PriorFailure.Of(collection);
                 variableName = typed.Name;
                 bodyNode = typed.Body;
                 break;
@@ -665,6 +665,7 @@ internal static class StatementBinder
             IsDiscard = variableName.Lexeme == "_",
             IsReadonly = true,
             IsIterationVariable = true,
+            TypeIsFailed = typeIsFailed,
             IsFailed = failed,
         };
         foreachScope.DeclareLocal(variable, node, context.Diagnostics, variableName.Span);

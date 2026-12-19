@@ -157,6 +157,50 @@ public sealed class LocalStorageFlowTests
         Assert.All(findings, finding => Assert.Equal("MIST0220", finding.Number.Value));
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(8, false)]
+    public void TupleSuffixWritesAssignOnlyTheBoundElement(int? width, bool named)
+    {
+        var model = new HandBuiltModel();
+        var element = model.Type("Reference");
+        var pack = new TypeParameter("Ts", 0, new Scope(null), null)
+        {
+            PackKind = TypePackKind.Unbracketed,
+            PackLength = width,
+        };
+        var tuple = new TupleType([element, new SpreadType(pack), element, element]);
+        var namedTuple = new NamedTupleType(tuple, [null, null, "suffix", null]);
+        var variable = new LocalVariable("value", named ? namedTuple : tuple);
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), variable);
+        var prefix = Fixture.Access(receiver, tuple.PositionalFields[0]);
+        var suffix = Fixture.Access(receiver, tuple.PositionalFields[2]);
+        var writeTarget = named ? Fixture.Access(receiver, namedTuple.Fields[4]) : suffix;
+        var neighbor = Fixture.Access(receiver, tuple.PositionalFields[3]);
+
+        Assert.Empty(analyze(Fixture.Write(writeTarget), Fixture.Read(suffix)));
+
+        Assert.Equal("MIST0220", Assert.Single(analyze(Fixture.Write(prefix), Fixture.Read(suffix))).Number.Value);
+        Assert.Equal("MIST0220", Assert.Single(analyze(Fixture.Write(writeTarget), Fixture.Read(prefix))).Number.Value);
+        Assert.Equal("MIST0220", Assert.Single(analyze(Fixture.Write(writeTarget), Fixture.Read(neighbor))).Number.Value);
+        if(width is null)
+        {
+            Assert.Equal("MIST0220", Assert.Single(analyze(
+                Fixture.Write(prefix), Fixture.Write(writeTarget), Fixture.Write(neighbor), Fixture.Read(receiver))).Number.Value);
+            Assert.Empty(analyze(Fixture.Write(receiver), Fixture.Read(suffix), Fixture.Read(receiver)));
+        }
+
+        IReadOnlyList<Diagnostic> analyze(params Statement[] statements)
+        {
+            return model.Analyze(new DefiniteAssignmentAnalyzer(),
+                HandBuiltModel.Block([new LocalDeclarationStatement(variable, null), .. statements]));
+        }
+    }
+
     [Fact]
     public void CapturedReadRequiresOnlyItsElementButStillRejectsMissingSibling()
     {

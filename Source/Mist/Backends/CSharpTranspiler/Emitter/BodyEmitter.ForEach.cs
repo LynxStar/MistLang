@@ -19,10 +19,11 @@ internal static partial class BodyEmitter
         var conversion = loop.ElementConversion;
         var yielded = conversion is null ? EnumerableElement.Of(loop.Collection.Type) : null;
         var based = yielded is null ? null : EnteringBase(yielded, loop.Variable.Type);
-        var copy = conversion is null && based is null && BoxedTuples.CopiesBinding(loop.Variable);
+        var copy = BoxedTuples.CopiesBinding(loop.Variable);
+        var writable = LendingConvention.Located(loop.Variable.Type);
         var name = LocalNames.Identifier(loop.Variable);
         var element = conversion is not null ? $"__element{conversion.Node.Span.Start}" : based is not null ? TemporaryName() : name;
-        if(copy)
+        if(conversion is null && based is null && (copy || writable))
         {
             element = $"ǀ{TemporaryName()}";
         }
@@ -51,6 +52,10 @@ internal static partial class BodyEmitter
             else if(copy)
             {
                 writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {name} = {BoxedTuples.Copy(loop.Variable.Type, element, null, preserveDefault: true)};");
+            }
+            else if(writable)
+            {
+                writer.WriteLine($"{TypeNameEmitter.EmitInferable(loop.Variable.Type)} {name} = {element};");
             }
 
             CapturedReceivers.EmitBinding(loop.Variable, name, writer);

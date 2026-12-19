@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -9,13 +9,13 @@ public class Program
         {
             if (value.AsInt32OrNull is int n)
             {
-                global::System.Console.WriteLine(global::System.FormattableString.Invariant($"  int: {n}"));
+                System.Console.WriteLine(System.FormattableString.Invariant($"  int: {n}"));
             }
         }
         {
             if (value.AsStringOrNull is string s)
             {
-                global::System.Console.WriteLine($"  string: {s}");
+                System.Console.WriteLine($"  string: {s}");
             }
         }
     }
@@ -31,10 +31,10 @@ public class Program
 
     public static void Main(string[] args)
     {
-        global::Snippet.Program.Describe(7);
-        global::Snippet.Program.Describe("Mist");
-        Union_Int32_String result = global::Snippet.Program.GetValue(true);
-        global::System.Console.WriteLine($"GetValue(true) returned a value");
+        Program.Describe(7);
+        Program.Describe("Mist");
+        Union_Int32_String result = Program.GetValue(true);
+        System.Console.WriteLine($"GetValue(true) returned a value");
     }
 
     public Program()

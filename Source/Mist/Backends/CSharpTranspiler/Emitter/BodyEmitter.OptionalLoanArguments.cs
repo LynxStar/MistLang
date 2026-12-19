@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -7,6 +8,33 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    internal static bool IsSuspendingOptionalSelection(Expression argument, IMistType target)
+    {
+        var source = AsyncLoanOperand(argument);
+        return HasLenderSelection(source)
+            && OptionalUnion.InnerType(TypeNameEmitter.Closed(target)) is { } payload && CanRestoreAsyncPayload(payload)
+            && MaySelectLender(source);
+    }
+
+    private static string PrepareOptionalSelection(Expression argument, IMistType target,
+        CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var payload = OptionalUnion.InnerType(TypeNameEmitter.Closed(target))!;
+        using var patterns = LocalNames.EnterPatterns();
+        if(PlanResumablePayload(argument, payload) is not { } plan)
+        {
+            RefuseSuspendedSelection(argument, diagnostics, "Evaluate the selector and later arguments in their original order, then borrow the lender in the selected branch");
+            return "default";
+        }
+
+        var selected = TemporaryName();
+        writer.Write($"var {selected} = ");
+        EmitOptionalLocation(plan, payload, writer, diagnostics, resumable: true);
+        writer.Append(";");
+        writer.AppendLine();
+        return StackOptionalLoan(selected, target, readOnly: false);
+    }
+
     private static bool EmitDeferredOptionalLoans(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters,
         IReadOnlyList<IMistType>? parameterTypes, Method? callee, int? flattened, (int Slot, IMistType Element)? collected,
         CSharpWriter writer, DiagnosticBag diagnostics)
@@ -50,7 +78,7 @@ internal static partial class BodyEmitter
 
             if(index == flattened)
             {
-                EmitPacked(arguments, start, count, target, writer, diagnostics);
+                EmitFilledPack(arguments, start, count, target, writer, diagnostics);
             }
             else if(collected is var (collectionSlot, element) && index == collectionSlot)
             {
@@ -58,14 +86,14 @@ internal static partial class BodyEmitter
                 for(var i = 0; i < count; i++)
                 {
                     Separate(i, writer);
-                    EmitArgument(arguments[start + i], null, element, writer, diagnostics, callee);
+                    EmitFilledArgument(arguments, start + i, null, element, writer, diagnostics, callee);
                 }
 
                 writer.Append("]");
             }
             else
             {
-                writer.Append(named ? ArgumentKeywords.For(parameter, callee) : ArgumentKeywords.Prefix(parameter, callee));
+                writer.Append(named ? ArgumentKeywords.Passing(parameter, callee, target) : ArgumentKeywords.Prefix(parameter, callee, target));
                 EmitFilledArgument(arguments, start, parameter, target, writer, diagnostics, callee);
             }
         }

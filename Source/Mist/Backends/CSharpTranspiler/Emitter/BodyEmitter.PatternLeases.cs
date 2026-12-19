@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Ownership;
@@ -34,34 +35,85 @@ internal static partial class BodyEmitter
         }
     }
 
-    internal sealed record PatternStorage(string Location, string? Selection = null, IMistType? Carrier = null);
+    internal sealed record PatternStorage(string Location, string? Selection = null, IMistType? Carrier = null, string? Loan = null,
+        bool HeldField = false, bool Stable = false, string? AsyncOptionalLoan = null);
 
-    private static PatternStorage? LocatePatternSource(Expression scrutinee, DiagnosticBag diagnostics, LocalVariable[] bindings)
+    private static PatternStorage? LocatePatternSource(Expression scrutinee, DiagnosticBag diagnostics, PatternLocationBinding[] bindings)
     {
         var source = LocationOperand(scrutinee);
+        if(source is LocalReferenceExpression local && BorrowedCarrierName(local.Local) is { } loan)
+        {
+            return new PatternStorage($"{loan}.Value", Carrier: local.Local.Type, Loan: loan);
+        }
+
+        if(source is LocalReferenceExpression reference && AsyncOptionalLoanName(reference.Local) is { } optional)
+        {
+            return AsyncOptionalPayload(reference) ? new PatternStorage($"{optional}.Member", Stable: true)
+                : new PatternStorage($"{optional}.Value", Stable: true, AsyncOptionalLoan: optional);
+        }
+
+        if(source is LocalReferenceExpression { IsNarrowed: false } stable && LocalNames.StablePatternLocation(stable.Local) is { } stableLocation)
+        {
+            return new PatternStorage(stableLocation, Stable: true);
+        }
+
         if(source is LocalReferenceExpression { IsNarrowed: true } narrowed)
         {
-            return new PatternStorage(LocalNames.Of(narrowed.Local), Carrier: narrowed.Local.Type);
+            return new PatternStorage(LocalNames.Of(narrowed.Local), Carrier: narrowed.Local.Type, HeldField: ReplaysHeldPatternLocation(source), Stable: LocalNames.HasCell(narrowed.Local));
+        }
+
+        if(OptionalPatternLender(source, bindings) is { } lender)
+        {
+            return SelectAsyncOptionalPatternSource(lender, diagnostics);
         }
 
         if(LenderStorage.Of(source, WritableField) is { } storage)
         {
+            using var located = bindings.Any(binding => binding.Project is not null) ? LocatingElement(source) : null;
             return PatternLocation(source, storage, diagnostics);
         }
 
-        if(source is not SwitchExpression choice || !bindings.All(binding => SameLocationType(scrutinee.Type, binding.Type)))
+        if(CanSelectAsyncPatternSource(source))
         {
-            return null;
+            var selected = TemporaryName();
+            var location = new CSharpWriter();
+            EmitAsyncLocationOperand(source, source.Type, location, diagnostics);
+            LifetimeLowering.RequireRuntime();
+            var carrier = TypeNameEmitter.EmitInferable(source.Type);
+            return new PatternStorage($"{selected}()", $"(({TypeNames.Of("MistOwnership")}.LoanLocation<{carrier}>)({location})) is var {selected}", Stable: true);
         }
 
-        return SelectedPatternStorage(choice, diagnostics, bindings.Any(LocalNames.RequiresPatternCell));
+        if(UnionPatternLender(source, bindings) is { } union)
+        {
+            return SelectUnionPatternSource(union, diagnostics);
+        }
+
+        if(OptionalPatternLender(source, bindings, stack: true) is { } stack)
+        {
+            return SelectAsyncOptionalPatternSource(stack, diagnostics);
+        }
+
+        if(source is SwitchExpression choice
+            && SelectedPatternStorage(choice, diagnostics, bindings.Any(binding => LocalNames.RequiresPatternCell(binding.Local))) is { } selectedStorage)
+        {
+            return selectedStorage;
+        }
+
+        if(UnionPatternLender(source, bindings, stack: true) is { } stackUnion)
+        {
+            return SelectUnionPatternSource(stackUnion, diagnostics);
+        }
+
+        return null;
     }
 
     private static PatternStorage PatternLocation(Expression source, LenderStorage storage, DiagnosticBag diagnostics)
     {
         if(!storage.RequiresSelection)
         {
-            return new PatternStorage(RenderDirectLocation(source, diagnostics));
+            return new PatternStorage(RenderDirectLocation(source, diagnostics),
+                HeldField: ReplaysHeldPatternLocation(source), Stable: source is LocalReferenceExpression local
+                    && (LocalNames.HasCell(local.Local) || LocalNames.StablePatternLocation(local.Local) is not null));
         }
 
         var selected = TemporaryName();
@@ -85,36 +137,123 @@ internal static partial class BodyEmitter
     {
         if(storage is not null)
         {
-            foreach(var binding in LocationBindings(pattern, source, test, held))
+            foreach(var binding in LocationBindings(pattern, source, test, held, storage.HeldField))
             {
-                var stored = StoredLocations.Of(storage.Location, storage.Carrier ?? source.Type, binding.Type, storage.Carrier is not null)!;
-                if(stored != storage.Location)
+                var slot = binding.Project?.Invoke(storage.Location) ?? storage.Location;
+                var carrier = binding.Project is null ? storage.Carrier ?? source.Type : binding.Type;
+                if(binding.Project is null && storage.Loan is { } loan)
+                {
+                    if(SameLocationType(carrier, binding.Local.Type))
+                    {
+                        borrowerAliases![binding.Local] = loan;
+                        LocalNames.BindPatternLocation(binding.Local, storage.Location);
+                    }
+                    else if(BorrowedCarrier.Member(carrier, binding.Local.Type) is { } member)
+                    {
+                        LocalNames.BindPatternLocation(binding.Local, $"{loan}.{member}");
+                    }
+
+                    continue;
+                }
+
+                if(binding.Project is null && storage.AsyncOptionalLoan is { } optional)
+                {
+                    if(SameLocationType(carrier, binding.Local.Type))
+                    {
+                        asyncOptionalAliases![binding.Local] = optional;
+                        LocalNames.BindPatternLocation(binding.Local, storage.Location, stable: true);
+                    }
+                    else
+                    {
+                        LocalNames.BindPatternLocation(binding.Local, $"{optional}.Member", stable: true);
+                    }
+
+                    continue;
+                }
+
+                var stored = StoredLocations.Of(slot, carrier, binding.Local.Type, storage.Carrier is not null)!;
+                var narrowed = stored != slot;
+                if(narrowed)
                 {
                     LifetimeLowering.RequireRuntime();
                 }
 
-                LocalNames.BindPatternLocation(binding, stored);
+                LocalNames.BindPatternLocation(binding.Local, stored, stable: storage.Stable,
+                    heldField: storage.HeldField && (narrowed || ReplaysHeldPatternLocation(source)),
+                    replayNarrowing: !storage.HeldField && narrowed && LocalNames.HeldOverAwait(binding.Local));
             }
         }
     }
 
-    private static IEnumerable<LocalVariable> LocationBindings(Pattern pattern, Expression source, object test, bool held)
+    private static void BindHeldPatternReborrows(SwitchArm arm, DiagnosticBag diagnostics)
+    {
+        // Guard planning needs the reborrow's location before the matching test is emitted.
+        foreach(var (node, withinArm) in BodyWalker.DescendantsAndSelf(arm, true, (node, withinArm) => withinArm && !NestedCallable(node)))
+        {
+            if(!withinArm)
+            {
+                continue;
+            }
+
+            switch(node)
+            {
+                case IsPatternExpression test when ReplaysHeldPatternLocation(test.Scrutinee):
+                    BindPatternLocations(test.Pattern, test.Scrutinee, test, LocatePatternSource(test.Scrutinee, diagnostics, []));
+                    break;
+                case SwitchExpression choice when ReplaysHeldPatternLocation(choice.Scrutinee):
+                    var storage = LocatePatternSource(choice.Scrutinee, diagnostics, []);
+                    foreach(var nested in choice.Arms)
+                    {
+                        BindPatternLocations(nested.Pattern, choice.Scrutinee, nested, storage);
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    private static IEnumerable<PatternLocationBinding> LocationBindings(Pattern pattern, Expression source, object test, bool held, bool heldField = false)
     {
         var plan = LifetimeLowering.Active;
-        var carrier = StoredLocations.Carrier(LocationOperand(source));
-        return WholeBindings(pattern).Where(binding => !ReferenceEquals(plan.Taken(test)?.Site.Binding, binding)
-            && StructLeases.PatternUsesLocation(binding, plan.Tiers, held)
-            && (SameLocationType(carrier, binding.Type)
-                || (StoredLocations.Of("", carrier, binding.Type) is not null && !LocalNames.HeldOverAwait(binding))));
+        var operand = LocationOperand(source);
+        var carrier = StoredLocations.Carrier(operand);
+        var bindings = WholeBindings(pattern).Select(local => new PatternLocationBinding(local, carrier));
+        if(HasBorrowedPatternRoot(operand, plan.Tiers))
+        {
+            bindings = bindings.Concat(PositionalLocationBindings(pattern, carrier));
+        }
+
+        return bindings.Where(binding => !ReferenceEquals(plan.Taken(test)?.Site.Binding, binding.Local)
+            && StructLeases.PatternUsesLocation(binding.Local, plan.Tiers, held)
+            && (SameLocationType(binding.Type, binding.Local.Type)
+                || (StoredLocations.Of("", binding.Type, binding.Local.Type) is not null
+                    && (heldField || !LocalNames.HeldOverAwait(binding.Local)
+                        || (test is IsPatternExpression && CanReplayPatternSource(operand, binding))))));
+    }
+
+    private static bool CanReplayPatternSource(Expression source, PatternLocationBinding binding)
+    {
+        return HasAsyncPatternSource(source, [binding])
+            || (LocalNames.CanReplayPattern(binding.Local) && StructLeases.ResumableLender(source, LifetimeLowering.Active.Tiers) is not null);
     }
 
     private static PatternStorage? SwitchPatternStorage(SwitchExpression choice, DiagnosticBag diagnostics)
     {
         var held = LifetimeLowering.Active.HoldsScrutinee(choice);
-        var bindings = choice.Arms.SelectMany(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held)).ToArray();
-        if(bindings.Length == 0)
+        var owner = LifetimeLowering.Active.SwitchFieldOwner(choice);
+        var heldField = owner is not null || ReplaysHeldPatternLocation(choice.Scrutinee);
+        var bindings = choice.Arms.SelectMany(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held, heldField)).ToArray();
+        if(bindings.Length == 0 && !choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern)))
         {
             return null;
+        }
+
+        if(owner is not null)
+        {
+            var source = LocationOperand(choice.Scrutinee);
+            return LenderStorage.Of(source, WritableField, held: owner) is null
+                ? null
+                : new PatternStorage(RenderDirectLocation(source, diagnostics), HeldField: true);
         }
 
         return held && LifetimeLowering.LentAt(choice.Scrutinee) is { } holder
@@ -123,7 +262,7 @@ internal static partial class BodyEmitter
 
     private static string EmitSwitchStorage(SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(storage is not null && LifetimeLowering.LentAt(choice.Scrutinee) is null)
+        if(storage is not null && LifetimeLowering.Active.SwitchFieldOwner(choice) is null && LifetimeLowering.LentAt(choice.Scrutinee) is null)
         {
             if(storage.Selection is { } selection)
             {
@@ -166,7 +305,8 @@ internal static partial class BodyEmitter
     internal static PatternStorage? EmitSwitchSubject(SwitchExpression choice, int precedence, CSharpWriter writer, DiagnosticBag diagnostics, out bool live)
     {
         var storage = SwitchPatternStorage(choice, diagnostics);
-        live = storage?.Selection is not null || RetestsLocation(choice, storage);
+        live = storage?.Selection is not null || RetestsLocation(choice, storage)
+            || (storage is not null && choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern)));
         if(live)
         {
             writer.Append(storage!.Selection is { } selection ? $"({selection})" : "true");
@@ -181,18 +321,108 @@ internal static partial class BodyEmitter
     }
 
     internal static void EmitArmTest(SwitchArm arm, SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics,
-        bool live = false, string guardLead = " when ", bool includeGuard = true)
+        bool live = false, string guardLead = " when ", bool includeGuard = true, Action<string>? emitGuard = null, bool forceGuard = false)
     {
+        BindPatternLocations(arm.Pattern, choice.Scrutinee, arm, storage, LifetimeLowering.Active.HoldsScrutinee(choice));
+        if(storage is not null && BorrowsPatternReceiver(arm.Pattern))
+        {
+            var condition = RenderLocatedPattern(arm.Pattern, storage.Location, choice.Scrutinee.Type, diagnostics);
+            writer.Append($"var _{guardLead}{condition}");
+            if(includeGuard && arm.Guard is { } guard)
+            {
+                writer.Append($" && {RenderAt(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), diagnostics)}");
+            }
+
+            return;
+        }
+
         if(live)
         {
             writer.Append($"var _ when {storage!.Location} is ");
             guardLead = " && ";
         }
 
-        BindPatternLocations(arm.Pattern, choice.Scrutinee, arm, storage, LifetimeLowering.Active.HoldsScrutinee(choice));
         var (_, copyBindings, copyOptional, retainOptional) = SwitchPatternReceiver(choice);
         EmitArmHead(arm, choice.Scrutinee.Type, NarrowedUnion(choice), writer, diagnostics, guardLead, includeGuard,
-            copyBindings: !live && (guardLead == " when " ? copyBindings : copyOptional), retainOptional: !live && retainOptional);
+            copyBindings: !live && (guardLead == " when " ? copyBindings : copyOptional), retainOptional: !live && retainOptional, emitGuard: emitGuard, forceGuard: forceGuard);
+    }
+
+    internal static void EmitArmHead(
+        SwitchArm arm, IMistType subject, UnionType? narrowed, CSharpWriter writer, DiagnosticBag diagnostics,
+        string guardLead = " when ", bool includeGuard = true, bool copyBindings = false, bool retainOptional = false, Action<string>? emitGuard = null, bool forceGuard = false)
+    {
+        var copyOptional = copyBindings && IsOptionalBoxedStruct(subject);
+        using var scrutinee = Subject(subject, copyOptional);
+        using var armed = ArmHead();
+        var owned = Evaluated(arm.Pattern);
+        var hoisted = new List<HoistedTest>();
+        var evaluating = owned.Count > 0 ? TemporaryName() : null;
+        var head = evaluating is null ? writer : new CSharpWriter();
+        var (members, original, guardReceiver) = OptionalReceiverPatterns(arm.Pattern, subject, retainOptional);
+        var optionalEnd = original is null ? "" : ")";
+
+        if(original is not null)
+        {
+            writer.Append($"({original}, ");
+        }
+
+        if(evaluating is not null)
+        {
+            writer.Append(copyBindings && !copyOptional ? $"{{ {SlotBases.Copy}: var {evaluating} }}" : $"var {evaluating}");
+            writer.Append($"{optionalEnd}{guardLead}");
+        }
+
+        using var prelude = evaluating is null ? null : EmitPrelude(owned, "", writer, diagnostics);
+
+        if(narrowed is { } union)
+        {
+            EmitUnionArmPattern(arm.Pattern, union, hoisted, head, diagnostics);
+        }
+        else if(EnumVariantTested(arm.Pattern) is { } variant)
+        {
+            var bound = TemporaryName();
+            head.Append($"var {bound}");
+            hoisted.Add(new HoistedTest($"{bound} == {Render(variant, diagnostics)}"));
+        }
+        else if(copyBindings && arm.Guard is null && arm.Pattern.Binding is { } binding && IsBoxedStruct(binding.Type)
+            && arm.Pattern is CatchAllPattern or PropertyPattern { TypeTest: null, Subpatterns.Count: 0 })
+        {
+            head.Append($"{{ {SlotBases.Copy}: var {LocalNames.Of(binding)} }}");
+        }
+        else
+        {
+            var (patternText, nested) = RenderPattern(members, diagnostics, copyBindings: copyBindings, optionalGuardReceiver: guardReceiver);
+            head.Append(original is not null && members is CatchAllPattern { Binding: null } ? "_" : patternText);
+            hoisted.AddRange(nested);
+        }
+
+        if(evaluating is not null)
+        {
+            writer.Append($" && {evaluating} is {head}");
+        }
+        else if(retainOptional)
+        {
+            writer.Append(optionalEnd);
+        }
+
+        if(hoisted.Count > 0)
+        {
+            writer.Append(evaluating is null ? guardLead.TrimEnd() : "");
+            EmitHoistedTests(hoisted, evaluating is null ? " " : " && ", writer, diagnostics);
+        }
+
+        if(includeGuard && (arm.Guard is not null || forceGuard))
+        {
+            var lead = hoisted.Count > 0 || evaluating is not null ? " && " : guardLead;
+            if(emitGuard is null)
+            {
+                EmitSwitchGuard(arm.Guard!, lead, writer, diagnostics);
+            }
+            else
+            {
+                emitGuard(lead);
+            }
+        }
     }
 
     private static bool RepeatableLocation(Expression source)
@@ -221,13 +451,13 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static Constructor? constructing;
 
-    internal static void EmitConstructorBody(Constructor constructor, MemberType owner, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static void EmitConstructorBody(Constructor constructor, MemberType owner, CSharpWriter writer, DiagnosticBag diagnostics, string? construction = null)
     {
         var enclosing = constructing;
         constructing = constructor;
         try
         {
-            EmitMethodBody(constructor, constructor.Body!, writer, diagnostics, owner: owner);
+            EmitMethodBody(constructor, constructor.Body!, writer, diagnostics, owner: owner, construction: construction);
         }
         finally
         {
@@ -238,7 +468,7 @@ internal static partial class BodyEmitter
     private static void EmitMatchedBlock(Expression condition, Block body, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(condition is not IsPatternExpression { Pattern.Binding: { } binding }
-            || LocalNames.PatternLocation(binding) is not { } location
+            || LocalNames.PatternLocation(binding) is not { } location || BorrowedCarrierName(binding) is not null || AsyncOptionalLoanName(binding) is not null
             || awaitsCleanup || blockingAwaits || ContainsAwait(body) || BodyWalker.DescendantsAndSelf(body).Any(NestedCallable))
         {
             EmitBlock(body, writer, diagnostics);

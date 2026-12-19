@@ -8,7 +8,7 @@ The syntax follows C#'s postfix form (`expr switch { arms }`), where each arm co
 
 Exhaustiveness checking operates over the scrutinee's static type. For `bool`, both `true` and `false` must be covered. For type unions (`int | string`), every constituent type must be covered. For numeric and string types, a wildcard (`_`) or `var` pattern is required unless the arms provably cover all values. A discard pattern (`_`) or `var` pattern serves as the universal catch-all. The exhaustiveness checker reports which cases are missing when coverage is incomplete.
 
-This feature touches every stage of the compiler pipeline: new keywords and grammar rules in Storm, AST nodes from the parser, pretty-printer support for round-trip fidelity, semantic model construction for arm result type unification, type-checker validation of exhaustiveness and pattern correctness, and C# code emission that lowers Mist switch expressions to C# switch expressions.
+The compiler parses and formats switch expressions, resolves arm results, checks patterns and exhaustiveness, and emits C# that preserves evaluation and cleanup order.
 
 ## Glossary
 
@@ -131,6 +131,9 @@ This feature touches every stage of the compiler pipeline: new keywords and gram
 2. IF a When_Guard expression does not evaluate to `bool`, THEN THE Type_Checker SHALL report a diagnostic error indicating the guard must be a boolean expression.
 3. WHEN a Switch_Arm pattern introduces a pattern variable (e.g., `int n when n > 0`), THE Type_Checker SHALL make the pattern variable available in the When_Guard's scope with the type determined by the pattern.
 4. WHEN a Switch_Arm pattern introduces a pattern variable, THE Type_Checker SHALL make the pattern variable available in the arm's result expression scope.
+5. THE Compiler SHALL evaluate the scrutinee once and test arms in source order. Only a complete match enters its guard. A false guard continues with the next arm. Only the selected arm evaluates its result.
+6. Within one switch evaluation, a property pattern SHALL read each resolved property path from that input once, on first demand. Later patterns using the same path SHALL reuse that observation, including nested paths and paths already read by a failed match. A guard that mutates the receiver or suspends does not invalidate the observation. An unread path SHALL remain unevaluated until a test needs it. Preserve short-circuiting and the timing of exceptions.
+7. Explicit reads written in a guard or result and reads in a separate switch evaluation are independent. A cached observation used to decide a test SHALL NOT replace the original location of a borrowed binding. See [ownership-v3 §7](../ownership-v3/requirements.md#requirement-7-object-borrow-and-slot-borrow).
 
 ### Requirement 9: Switch Expression Semantic Model
 
@@ -142,14 +145,15 @@ This feature touches every stage of the compiler pipeline: new keywords and gram
 2. THE Semantic_Model_Builder SHALL create a semantic representation for each Switch_Arm that includes the resolved pattern, the optional When_Guard expression, and the result expression.
 3. THE Semantic_Model_Builder SHALL register pattern variables introduced by Switch_Arm patterns in a scope that encompasses the arm's guard and result expression.
 4. THE Semantic_Model_Builder SHALL resolve the Scrutinee expression's type and make it available to the Exhaustiveness_Checker.
+5. A rejected guard ends the arm's binding scope. A pending release for a relevant call result may outlive that binding when later tests or bindings need the same result. Apply [drop-semantics §§4 and 7](../drop-semantics/requirements.md#requirement-4-auto-drop-insertion-at-scope-exit) on every exit. Preserve the distinct [owned temporary rules](../ownership-v3/requirements.md#requirement-10-type-patterns-on-owned-values).
 
 ### Requirement 10: C# Code Emission for Switch Expressions
 
-**User Story:** As a compiler developer, I want the C# emitter to produce valid C# switch expressions from Mist switch expressions, so that the transpiled code compiles and behaves correctly.
+**User Story:** As a compiler developer, I want the emitted C# to preserve the selected arm, property reads, binding scopes and cleanup order of a Mist switch.
 
 #### Acceptance Criteria
 
-1. THE Emitter SHALL emit a Mist Switch_Expression as a C# switch expression using the syntax `scrutinee switch { arm1, arm2, ..., armN }`.
+1. THE Emitter SHALL preserve Requirements 8 and 9, including across suspension. It MAY lower the switch to equivalent statements. Criteria 2–12 describe direct C# switch expression emission and apply only where that form preserves these requirements.
 2. THE Emitter SHALL emit each Switch_Arm as a C# switch arm with the pattern, optional `when` guard, `=>` separator, and result expression.
 3. THE Emitter SHALL emit Type_Patterns in switch arms as C# type patterns (e.g., `int i => ...`).
 4. THE Emitter SHALL emit Constant_Patterns in switch arms as C# constant patterns (e.g., `42 => ...`).

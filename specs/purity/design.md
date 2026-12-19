@@ -116,7 +116,34 @@ Everything else is external: `this` in a pure scope, an unrestricted or `readonl
 
 ### `PurityInference`
 
-Requirement 8's greatest fixpoint. Every member with a body -- methods, constructors, operators, cast operators, accessors with bodies, local functions and lambdas -- starts with all three promises. Each round re-judges every body under each promise it still holds, given the promises callees currently hold, and drops what the judge refuses; rounds repeat until nothing changes. A member with no body keeps what its modifiers state (Requirement 9.1); an auto getter over stable storage is pure, over mutable storage is local readonly; an auto setter or init is local. An abstract member keeps what it declares, or else the meet of what every implementation in the program keeps, found through `ConformanceAnalyzer.Fillers` over every concrete type in scope (Requirement 8.4).
+Compute the possible implementations before the greatest fixpoint for promises. For an
+unmarked Clone slot, keep every explicit implementation. Add the automatically derived
+implementations that can participate under [Requirement 8](requirements.md#requirement-8-declaration-and-inference).
+Use resolved generic substitutions and conformance information. Keep a reason for each
+inclusion so a diagnostic can distinguish a demonstrated path from uncertainty. Do not use
+a hoped-for purity result to eliminate a candidate.
+
+Within each body use `FlowSolution` over finite sets of possible methods and generic closings
+with an unknown state. Track shared locations separately from copies of their contents.
+A definite write to a single location replaces its targets. A conditional write or a join
+retains all possibilities. A method group alone does not run a static constructor. An
+invocation can reach one through a delegate, initializer or accessor.
+
+Between bodies, maintain an entry state and a summary of target and storage effects. Revisit
+callers and recursive callees as inputs or effects grow. For example, if a local function
+writes a captured delegate and calls itself, propagate that write to the recursive invocation
+even if the function is already being analyzed. Without the write the recursive call adds
+no new target. Widen unbounded generic shapes to compatible unknowns and retain the reason.
+Publish the resulting slot-to-implementation relation separately from the immutable model.
+
+For promise inference, start every Mist body with all promises and remove each promise its
+body breaks or a callee has lost until nothing changes. A member with no body keeps the
+promises of Requirement 9.1. An auto getter over stable storage is pure, over mutable storage
+it is local readonly, and an auto setter or init is local. An abstract member keeps its
+declared promises or the intersection of the published promises of its implementations.
+`PurityInference.Abstract` uses the resolved implementation set for Clone and ordinary
+conformance lookup for other slots. It does not inspect implementation bodies to take that
+intersection.
 
 A member is pure only when it is also readonly by `ReadonlyInference`, and local readonly only when it is local and readonly by it, so Requirement 2.1 holds by construction rather than by argument. `PurityInference` owns the `ReadonlyInference` it asks, and asks it afresh each round, because Requirement 11's admission of a local call on an owned receiver depends on the round's local answers.
 

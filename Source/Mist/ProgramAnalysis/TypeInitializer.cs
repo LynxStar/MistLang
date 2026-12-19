@@ -34,20 +34,20 @@ internal sealed class TypeInitializer
     {
         switch(node)
         {
-            case FieldReferenceExpression { Field: { Modifiers.IsStatic: true, DeclaringType: { } declaring } }:
-                yield return new Trigger(declaring, Precise: false, Named: null);
+            case FieldReferenceExpression { Field: { Modifiers.IsStatic: true, DeclaringType: { } declaring } field }:
+                yield return new Trigger(declaring, Precise: false, Named: null, field.Scope);
                 break;
 
-            case MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsStatic: true, DeclaringType: { } declaring } } } access:
-                yield return new Trigger(declaring, Precise: false, Named(access.Receiver));
+            case MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsStatic: true, DeclaringType: { } declaring } field } } access:
+                yield return new Trigger(declaring, Precise: false, Named(access.Receiver), field.Scope);
                 break;
 
             case MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: true, DeclaringType: { } declaring } property } } access:
-                yield return new Trigger(declaring, !property.HasBackingStorage, Named(access.Receiver));
+                yield return new Trigger(declaring, !property.HasBackingStorage, Named(access.Receiver), property.Scope);
                 break;
 
             case PropertyReferenceExpression { Property: { Modifiers.IsStatic: true, DeclaringType: { } declaring } property }:
-                yield return new Trigger(declaring, !property.HasBackingStorage, Named: null);
+                yield return new Trigger(declaring, !property.HasBackingStorage, Named: null, property.Scope);
                 break;
 
             case MemberAccessExpression { Member: EnumMemberResult found }:
@@ -58,8 +58,8 @@ internal sealed class TypeInitializer
 
                 break;
 
-            case InvocationExpression { Method: { Modifiers.IsStatic: true, DeclaringType: { } declaring } } call:
-                yield return new Trigger(declaring, Precise: true, Named(Operands.ReceiverOf(call)));
+            case InvocationExpression call when StaticCall(call.Method, Operands.ReceiverOf(call)) is { } trigger:
+                yield return trigger;
                 break;
 
             case NewExpression allocation when allocation.Constructor is not null || PurityJudge.ImplicitConstructorOf(allocation) is not null:
@@ -82,10 +82,17 @@ internal sealed class TypeInitializer
                 yield return new Trigger(target, Precise: false, Named: null);
                 break;
 
-            case Expression when DeclaredOperator(node) is { DeclaringType: { } declaring }:
-                yield return new Trigger(declaring, Precise: true, Named: null);
+            case Expression when DeclaredOperator(node) is { DeclaringType: { } declaring } method:
+                yield return new Trigger(declaring, Precise: true, Named: null, method.Scope);
                 break;
         }
+    }
+
+    public static Trigger? StaticCall(Method? method, Expression? receiver)
+    {
+        return method is { Modifiers.IsStatic: true, DeclaringType: { } declaring }
+            ? new Trigger(declaring, Precise: true, Named(receiver), method.Scope)
+            : null;
     }
 
     private static Method? DeclaredOperator(object node)
@@ -171,4 +178,4 @@ internal sealed class TypeInitializer
     }
 }
 
-internal readonly record struct Trigger(MistType Type, bool Precise, IMistType? Named);
+internal readonly record struct Trigger(MistType Type, bool Precise, IMistType? Named, Scope? Member = null);

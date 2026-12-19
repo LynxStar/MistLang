@@ -82,6 +82,9 @@ internal static class AsyncConstructorEmitter
         {
             if(asyncChain)
             {
+                using var names = constructor.Body is { } chainedBody
+                    ? LocalNames.Enter(chainedBody, constructor.ParametersList.Select(parameter => parameter.Name), constructor)
+                    : null;
                 writer.Write($"await {(constructor.ChainKind == ConstructorChainKind.This ? "this" : "base")}.__Initialize_{AsyncConstruction.Suffix(chained!)}(");
                 BodyEmitter.EmitArguments(constructor.ChainArgumentsList, chained!.ParametersList, constructor.ChainParameterTypes, writer, diagnostics, chained);
                 writer.Append(");");

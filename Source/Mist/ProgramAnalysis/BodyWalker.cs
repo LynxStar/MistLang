@@ -53,11 +53,16 @@ internal static class BodyWalker
 
     public static IEnumerable<ReturnStatement> RefReturns(object node)
     {
+        return Returns(node).Where(returned => returned is { IsRef: true, Value: not null });
+    }
+
+    public static IEnumerable<ReturnStatement> Returns(object node)
+    {
         return node switch
         {
-            ReturnStatement { IsRef: true, Value: not null } returned => [returned],
-            ReturnStatement or LocalFunctionStatement or LambdaExpression or AsyncBlockExpression => [],
-            _ => ChildrenOf(node).SelectMany(RefReturns),
+            ReturnStatement returned => [returned],
+            LocalFunctionStatement or LambdaExpression or AsyncBlockExpression => [],
+            _ => ChildrenOf(node).SelectMany(Returns),
         };
     }
 
@@ -135,6 +140,7 @@ internal static class BodyWalker
         add<IfStatement>(s => [s.Condition, s.ThenBranch, s.ElseBranch]);
         add<LocalDeclarationStatement>(s => [.. s.Captures.Select(capture => capture.Initializer), s.Initializer]);
         add<LocalFunctionStatement>(s => [s.Body]);
+        add<RefRebindStatement>(s => [s.Target, s.Source]);
         add<ReturnStatement>(s => [s.Value]);
         add<TupleDeconstructionStatement>(s => [.. s.Captures.Select(capture => capture.Initializer), s.Initializer, .. s.ElementConversions]);
         add<UnsupportedStatement>(_ => []);

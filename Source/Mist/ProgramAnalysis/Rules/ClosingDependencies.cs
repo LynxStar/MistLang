@@ -46,8 +46,7 @@ internal sealed class ClosingDependencies
     {
         foreach(var root in bodies)
         {
-            var scope = ScopeOf(root.Member) ?? root.Owner?.Scope;
-            foreach(var (node, boundIn) in BodyWalker.DescendantsAndSelf(root.Root, scope, StartLocalFunction))
+            foreach(var (node, boundIn) in root.ScopedNodes())
             {
                 switch(node)
                 {
@@ -182,23 +181,6 @@ internal sealed class ClosingDependencies
         {
             yield return current;
         }
-    }
-
-    private static Scope? ScopeOf(object? member)
-    {
-        return member switch
-        {
-            Method method => method.Scope,
-            Property property => property.Scope,
-            Field field => field.Scope,
-            Indexer indexer => indexer.Scope,
-            _ => null,
-        };
-    }
-
-    private static Scope? StartLocalFunction(object node, Scope? scope)
-    {
-        return node is LocalFunctionStatement local ? local.Function.Scope : scope;
     }
 
     private static IEnumerable<ClosingUse> Signature(DeclaredType type)

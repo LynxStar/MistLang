@@ -9,9 +9,9 @@ internal sealed partial class ReadonlyAnalyzer
     private sealed record Frame(
         object? Member, Origins Origins, MemberModifiers? Modifiers, bool IsReadonly, bool Privileged, bool BackingFieldExempt, bool InReadonlyBlock)
     {
-        public static Frame For(SourceRoot root)
+        public static Frame For(SourceRoot root, PurityInference inference)
         {
-            var origins = new Origins(root.Root, root.Member, ScopeKind.Readonly);
+            var origins = new Origins(root.Root, root.Member, ScopeKind.Readonly, keepsReceiver: inference.KeepsAllocation);
             var modifiers = ModifiersOf(root);
 
             return root.Member switch
@@ -19,7 +19,8 @@ internal sealed partial class ReadonlyAnalyzer
                 Constructor constructor => new Frame(constructor, origins, modifiers, JudgedHere(modifiers), true, false, false),
                 Method method => new Frame(method, origins, modifiers, JudgedHere(modifiers), false, false, false),
                 Property property => new Frame(
-                    property, origins, modifiers, JudgedHere(modifiers), false, IsSetterBody(property.Setter, root.Root), false),
+                    property, origins, modifiers, JudgedHere(modifiers), false,
+                    modifiers is { IsReadonly: true } && IsSetterBody(property.Setter, root.Root), false),
                 Indexer indexer => new Frame(indexer, origins, modifiers, JudgedHere(modifiers), false, false, false),
                 _ => new Frame(root.Member, origins, modifiers, false, false, false, false),
             };

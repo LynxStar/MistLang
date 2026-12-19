@@ -25,6 +25,11 @@ internal sealed partial class ScopeResolver
 
     private (ArrayRankSuffixNode Rank, IReadOnlyList<Parameter> Parameters)? returnLength;
 
+    public TypeResolution ResolveReturnTypeWithFailure(TypeReferenceNode node, Scope scope, IReadOnlyList<Parameter> parameters)
+    {
+        return ResolveWithFailure(() => ResolveReturnType(node, scope, parameters));
+    }
+
     public IMistType ResolveReturnType(TypeReferenceNode node, Scope scope, IReadOnlyList<Parameter> parameters)
     {
         var enclosing = returnLength;
@@ -45,7 +50,12 @@ internal sealed partial class ScopeResolver
 
     public TypeResolution ResolveWithFailure(TypeReferenceNode node, Scope scope, ISlotValueBinder values)
     {
-        return ResolveWithFailure(() => WithSlotValues(values, () => Resolve(node, scope)));
+        return ResolveWithFailure(values, () => Resolve(node, scope));
+    }
+
+    public TypeResolution ResolveWithFailure(ISlotValueBinder values, Func<IMistType> resolve)
+    {
+        return ResolveWithFailure(() => WithSlotValues(values, resolve));
     }
 
     public IMistType Resolve(TypeReferenceNode node, Scope scope, ISlotValueBinder values)
@@ -134,17 +144,28 @@ internal sealed partial class ScopeResolver
     {
         var first = name.IDENTIFIER.Lexeme;
 
-        if(slotValues is { } values)
+        if(slotValues is { } values
+            && scope.Lookup(new LookupRequest(first, MemberVisibility.InstanceAndStatic, null)) is VariableResult or FieldResult or PropertyResult)
         {
-            return scope.Lookup(new LookupRequest(first, MemberVisibility.InstanceAndStatic, null)) is VariableResult or FieldResult or PropertyResult
-                ? values.Bind(name, slot)
-                : null;
+            return values.Bind(name, slot);
+        }
+
+        if(name.IDENTIFIERs.Length == 0
+            && scope.Lookup(new LookupRequest(first, MemberVisibility.None, written)) is TypeResult found
+            && IsDependentValue(found))
+        {
+            return RefuseOpenAttributeSlot(found, scope, name, first) ? ErrorType.Instance : found.Type;
+        }
+
+        if(slotValues is not null)
+        {
+            return null;
         }
 
         var stem = name.IDENTIFIERs.Length > 0 ? QualifiedNameHelper.Build(name) : first;
 
         if(FindGenericDefinition(stem, arity: 0, scope) is not null || string.Equals(stem, "object", StringComparison.Ordinal)
-            || (stem.Split('.') is [var parameterName, var slotName] && SlotThrough(parameterName, slotName, scope) is not null))
+            || AssociatedReceiver(name, scope) is not null)
         {
             return null;
         }

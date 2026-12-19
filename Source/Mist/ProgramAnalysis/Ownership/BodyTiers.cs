@@ -106,6 +106,10 @@ internal sealed class BodyTiers(CheckedBody body)
 
                     name.Follows = sources.Count > 0;
                     name.Sources = name.Follows ? sources : name.Sources;
+                    if(call.BindingTierLimit is { } limit)
+                    {
+                        name.Ceiling = Math.Max(name.Ceiling, Array.IndexOf(Order, limit));
+                    }
                 }
             }
         }
@@ -218,7 +222,7 @@ internal sealed class BodyTiers(CheckedBody body)
         var first = name.Kind switch
         {
             Kind.Scope => name.Raised ? 1 : 2,
-            Kind.Pattern => 1,
+            Kind.Pattern => Math.Max(1, name.Ceiling),
             _ => name.Ceiling,
         };
 

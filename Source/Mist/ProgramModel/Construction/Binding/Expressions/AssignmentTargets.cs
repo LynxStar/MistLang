@@ -1,4 +1,8 @@
 using Mist.Generated;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
@@ -10,6 +14,34 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// </summary>
 internal static class AssignmentTargets
 {
+    public static bool HasFailedType(Expression target)
+    {
+        return target switch
+        {
+            // A local can record a failed initializer while still having a usable declared type.
+            LocalReferenceExpression { Local: var local } => local.TypeIsFailed || (local.Type is ErrorType && local.IsFailed),
+            FieldReferenceExpression { Field.TypeIsFailed: true } => true,
+            PropertyReferenceExpression { Property.TypeIsFailed: true } => true,
+            BackingFieldReferenceExpression { Property.TypeIsFailed: true } => true,
+            ExtensionPropertyAccessExpression { Property.TypeIsFailed: true } => true,
+            IndexExpression { Indexer.TypeIsFailed: true } => true,
+            ArrayCreationExpression { ElementTypeIsFailed: true } => true,
+            ErrorExpression { FailedStorageType: not null } => true,
+            MemberAccessExpression access => HasFailedMemberType(access.Member),
+            _ => false,
+        };
+    }
+
+    public static IMistType ContextualTypeOf(Expression target)
+    {
+        return target is ErrorExpression { FailedStorageType: { } storage } ? storage : target.Type;
+    }
+
+    public static bool HasFailedMemberType(LookupResult? member)
+    {
+        return member is FieldResult { Field.TypeIsFailed: true } or PropertyResult { Property.TypeIsFailed: true };
+    }
+
     public static SyntaxNode? AccessNodeOf(VoidCoalescingNode target)
     {
         return BarePostfix(target) is { } postfix ? AccessNodeOf(postfix) : null;

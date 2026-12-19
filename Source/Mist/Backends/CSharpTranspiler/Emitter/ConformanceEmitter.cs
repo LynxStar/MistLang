@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
@@ -57,10 +58,12 @@ internal static class ConformanceEmitter
         }
 
         var typeParams = MethodEmitter.ForwardingTypeArguments(slot, mapping.Source);
-        var aliased = slot.Modifiers.IsRef ? "ref " : "";
         var name = $"{interfaceName}.{OverloadNames.Spelled(slot)}";
-        var (signature, arguments) = MethodEmitter.Forwarder(mapping, name, diagnostics);
-        SlotBridgeBody.Emit(type, mapping.Source, writer, signature, $"{OverloadNames.Spelled(mapping.Source)}{typeParams}", arguments, aliased);
+        var (contract, substitution) = MethodEmitter.Contract(slot, mapping.Declarer);
+        var (signature, arguments) = MethodEmitter.Forwarder(contract, mapping.Source, name, diagnostics, substitution);
+        using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
+        SlotBridgeBody.EmitMapped(type, mapping.Source, contract, writer, signature,
+            $"{OverloadNames.Spelled(mapping.Source)}{typeParams}", arguments, mapping.Dispatch);
     }
 
     private static void EmitProperty(PropertyMapping mapping, string interfaceName, CSharpWriter writer)
@@ -70,12 +73,12 @@ internal static class ConformanceEmitter
 
         if(slot.Getter is not null)
         {
-            accessors.Add($"get => this.{IdentifierSpelling.Of(mapping.Source.Name)};");
+            accessors.Add(ConstructionLowering.ForwardGetter(slot, mapping.Source, $"this.{IdentifierSpelling.Of(mapping.Source.Name)}"));
         }
 
         if(slot.Setter is not null)
         {
-            accessors.Add($"set => this.{IdentifierSpelling.Of(mapping.Source.Name)} = value;");
+            accessors.Add(ConstructionLowering.ForwardSetter(slot, mapping.Source, $"this.{IdentifierSpelling.Of(mapping.Source.Name)}"));
         }
 
         writer.WriteLine(

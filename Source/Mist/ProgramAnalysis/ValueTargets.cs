@@ -14,6 +14,8 @@ namespace Mist.ProgramAnalysis;
 
 internal sealed record ValueTarget(Expression? Value, IMistType From, IMistType To, SyntaxNode? At, IReadOnlyList<Expression> About, bool RequiresIdentity = false)
 {
+    public Parameter? AbstractParameter { get; init; }
+
     public static ValueTarget Of(Expression value, IMistType to, params Expression[] alsoAbout)
     {
         return new ValueTarget(value, value.Type, to, value.Node, [value, .. alsoAbout]);
@@ -33,6 +35,11 @@ internal static class ValueTargets
                 yield return ValueTarget.Of(initializer, local.Local.Type);
                 break;
 
+            case RefRebindStatement rebind when rebind.Local is { } target
+                && StorageLocations.NotALocation(rebind.Source) is null:
+                yield return ValueTarget.Of(rebind.Source, target.Type, rebind.Target) with { RequiresIdentity = true };
+                break;
+
             case ReplaceExpression { IsTake: false } replace when ExchangeDecision.NotAnOperand(replace.Slot) is null:
                 yield return ValueTarget.Of(replace.Value, BorrowedElements.ReplacementType(replace.Slot, replace.Value), replace.Slot);
                 break;
@@ -50,7 +57,7 @@ internal static class ValueTargets
                 break;
 
             case InvocationExpression call:
-                foreach(var pair in Arguments(call.Arguments, call.ParameterTypes, call.Signature, call.Node, interner))
+                foreach(var pair in Arguments(call.Arguments, call.ParameterTypes, call.Signature, call.Node, interner, AbstractSlot(call)))
                 {
                     yield return pair;
                 }
@@ -221,7 +228,7 @@ internal static class ValueTargets
 
     private static IEnumerable<ValueTarget> Arguments(
         IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? parameters, Method? callee, SyntaxNode? call,
-        TypeInterner interner)
+        TypeInterner interner, Method? abstractSlot = null)
     {
         if(parameters is null)
         {
@@ -250,19 +257,49 @@ internal static class ValueTargets
             if(arguments[i] is not SpreadExpression && targets[i] is { } target)
             {
                 var argument = arguments[i];
-                var parameter = callee?.ParametersList.ElementAtOrDefault(ValuePack.SlotOf(callee.ParametersList, arguments.Count, i));
+                var ordinal = callee is null ? -1 : ValuePack.SlotOf(callee.ParametersList, arguments.Count, i);
+                var parameter = callee?.ParametersList.ElementAtOrDefault(ordinal);
+                var declared = abstractSlot?.ParametersList.ElementAtOrDefault(ordinal);
 
                 if(parameter?.Modifier.RequiresStorageIdentity == true)
                 {
                     var location = SlotBorrowArguments.Location(argument);
-                    yield return new ValueTarget(argument, SlotBorrowArguments.DeclaredType(location), target, argument.Node, [argument], RequiresIdentity: true);
+                    yield return new ValueTarget(argument, SlotBorrowArguments.DeclaredType(location), target, argument.Node, [argument], RequiresIdentity: true)
+                    {
+                        AbstractParameter = declared,
+                    };
                 }
                 else
                 {
-                    yield return ValueTarget.Of(argument, target);
+                    yield return ValueTarget.Of(argument, target) with { AbstractParameter = declared };
                 }
             }
         }
+    }
+
+    private static Method? AbstractSlot(InvocationExpression call)
+    {
+        var declaration = call.Method?.SourceDeclaration ?? call.Method;
+        if(declaration is not { DeclaringType: AbstractType, Modifiers.IsStatic: false }
+            || Operands.ReceiverOf(call) is not { } receiver)
+        {
+            return null;
+        }
+
+        return ThroughAbstract(receiver.Type) ? declaration : null;
+    }
+
+    private static bool ThroughAbstract(IMistType type, HashSet<TypeParameter>? seen = null)
+    {
+        var receiver = SlotReads.Receiving(type);
+        if(receiver is TypeParameter parameter)
+        {
+            seen ??= new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+            return seen.Add(parameter)
+                && parameter.ConstraintsList.OfType<TypeConstraint>().Any(constraint => ThroughAbstract(constraint.ConstraintType, seen));
+        }
+
+        return receiver is AbstractType or ConstructedType { Definition: AbstractType };
     }
 
     private static IEnumerable<ValueTarget> Construction(NewExpression creation, TypeInterner interner)

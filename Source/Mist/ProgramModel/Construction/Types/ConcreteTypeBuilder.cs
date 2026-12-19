@@ -201,8 +201,8 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
     {
         var name = fieldDecl.Name.Lexeme;
         var scope = new MemberScope(typeDef.Scope);
-        var type = SpreadMember.AggregateType(
-            ScopeResolver.Resolve(fieldDecl.Type, scope), ScopeResolver.Interner);
+        var resolution = ScopeResolver.ResolveWithFailure(fieldDecl.Type, scope);
+        var type = SpreadMember.AggregateType(resolution.Type, ScopeResolver.Interner);
         var ownership = ResolveOwnership(fieldDecl.OwnershipSpecifier);
         var modifiers = ModifierBuilder.ForMember(fieldDecl, Context.Diagnostics, typeDef);
 
@@ -225,6 +225,7 @@ internal sealed class ConcreteTypeBuilder : MemberTypeBuilder
 
         var field = new Field(name, type, ownership, modifiers)
         {
+            TypeIsFailed = resolution.IsFailed,
             DeclaringType = typeDef,
             DeclarationNode = fieldDecl,
             Scope = scope,

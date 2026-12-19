@@ -10,6 +10,8 @@ internal sealed class PropertyAccessor
 
     public bool IsInit { get; init; }
 
+    public bool IsClrStaticInterfaceSlot { get; init; }
+
     /// <summary>
     /// The default, <see cref="Accessibility.Public"/>, inherits the property's accessibility.
     /// </summary>
@@ -22,6 +24,8 @@ internal sealed class PropertyAccessor
     public MemberModifiers? OwnModifiers { get; init; }
 
     public Block? Body { get; init; }
+
+    public LocalVariable? ValueParameter { get; internal set; }
 
     /// <summary>
     /// Settable for the same reason <see cref="Property.Initializer"/> is. A block body needs no

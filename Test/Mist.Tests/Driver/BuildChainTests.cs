@@ -3,13 +3,13 @@ using Mist.Driver;
 
 namespace Mist.Tests.Driver;
 
-[Trait("Tier", "1")]
 public sealed class BuildChainTests
 {
     private static readonly string Root = Path.Combine("/work", "App", "mist.toml");
     private static readonly string Library = Path.Combine("/work", "App.Data", "mist.toml");
 
     [Theory]
+    [Trait("Tier", "1")]
     [InlineData(null)]
     [InlineData("")]
     public void AnAbsentVariable_IsAnEmptyChain(string? value)
@@ -17,15 +17,22 @@ public sealed class BuildChainTests
         Assert.Empty(BuildChain.Parse(value));
     }
 
-    [Fact]
-    public void AnExtendedChain_RoundTripsThroughTheVariable()
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnOrderedChain_RoundTripsThroughTheVariable(bool pathContainsSeparator)
     {
-        var chain = BuildChain.Extend(BuildChain.Extend([], Root), Library);
+        var manifest = pathContainsSeparator
+            ? Path.Combine("/work", $"team{Path.PathSeparator}bridge", "mist.toml")
+            : Library;
+        ImmutableArray<string> chain = [Root, manifest];
 
-        Assert.Equal<string>([Root, Library], BuildChain.Parse(BuildChain.Format(chain)));
+        Assert.Equal<string>(chain, BuildChain.Parse(BuildChain.Format(chain)));
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AManifestNotInTheChain_IsNoCycle()
     {
         ImmutableArray<string> chain = [Root];
@@ -35,6 +42,7 @@ public sealed class BuildChainTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AManifestAlreadyInTheChain_IsACycle_NamingTheWholeChain()
     {
         ImmutableArray<string> chain = [Root, Library];
@@ -43,6 +51,7 @@ public sealed class BuildChainTests
     }
 
     [Fact]
+    [Trait("Tier", "1")]
     public void AManifestDifferingOnlyInCase_IsTheSameManifest()
     {
         Assert.True(BuildChain.Contains([Root.ToUpperInvariant()], Root));

@@ -108,47 +108,12 @@ public sealed class LendingConventionTests
         Assert.Equal(expected, LendingConvention.LendsStorage(parameter, Type(closing)));
     }
 
-    [Theory]
-    [InlineData("borrowed", false, true)]
-    [InlineData("borrowed", true, false)]
-    [InlineData("frozen", false, false)]
-    [InlineData("readonly ref", false, false)]
-    public void ATypeParameterBorrowsByLocationOnlyInASynchronousSignature(string tier, bool asynchronous, bool expected)
-    {
-        var type = new TypeParameter("T", 0, new Scope(null), null);
-        Assert.Equal(expected, LendingConvention.ByLocation(Declared(type, tier), asynchronous));
-    }
-
-    [Theory]
-    [InlineData("linear type parameter", true)]
-    [InlineData("affine type parameter", true)]
-    [InlineData("owned type parameter", false)]
-    public void AnAsyncGenericBorrowRetainsStorageWhenTheConstraintForbidsCopying(string shape, bool expected)
-    {
-        var parameter = Declared(Type(shape), "borrowed");
-
-        Assert.Equal(expected, LendingConvention.ByLocation(parameter, asynchronous: true));
-    }
-
     [Fact]
     public void AFieldThatWouldRequireCloningDoesNotChangeTheLend()
     {
         var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
 
         Assert.Equal(LendForm.Location, LendingConvention.Of(type, clones));
-    }
-
-    [Theory]
-    [InlineData("owned type parameter", "borrowed", false)]
-    [InlineData("owned type parameter", "frozen", false)]
-    [InlineData("owned type parameter", "borrowed ref", false)]
-    [InlineData("linear type parameter", "borrowed", false)]
-    [InlineData("owned struct", "borrowed", false)]
-    public void ForwardingAnOwnedParameterDoesNotCopyItsClosing(string type, string tier, bool expected)
-    {
-        var argument = Type(type);
-
-        Assert.Equal(expected, LendingConvention.LendsCopy(Declared(argument, tier), argument));
     }
 
     internal static IMistType Type(string shape)

@@ -74,6 +74,14 @@ internal sealed partial class FlowGraphBuilder
             case ExpressionStatement expressionStatement:
                 return Scoped(expressionStatement, expressionStatement.Expression, current);
 
+            case RefRebindStatement rebind:
+                RecordSite(rebind.Node, current);
+                scopes.Push(End(rebind));
+                current = Expression(rebind.Source, current);
+                current.Steps.Add(Evaluate(rebind));
+                current.Steps.Add(scopes.Pop());
+                return current;
+
             case LocalDeclarationStatement declaration:
                 RecordSite(declaration.Local.DeclarationNode, current);
                 current = Captured(declaration, current);
@@ -123,13 +131,15 @@ internal sealed partial class FlowGraphBuilder
                 {
                     scopes.Push(End(ifStatement));
                     var (then, otherwise) = Tested(ifStatement.Condition, current);
-                    otherwise.Steps.Add(End(ifStatement));
+                    otherwise.Steps.Add(End(ifStatement) with { Holds = false });
                     then = Statement(ifStatement.ThenBranch, then);
                     then.Steps.Add(scopes.Pop());
 
                     if(ifStatement.ElseBranch is { } elseBranch)
                     {
+                        scopes.Push(End(ifStatement));
                         otherwise = Statement(elseBranch, otherwise);
+                        otherwise.Steps.Add(scopes.Pop());
                     }
 
                     return Join(then, otherwise);
@@ -305,7 +315,7 @@ internal sealed partial class FlowGraphBuilder
                 {
                     current = Expression(test.Scrutinee, current);
                     current.Steps.Add(Run(test));
-                    var (matched, unmatched) = Pattern(test.Pattern, current);
+                    var (matched, unmatched) = Pattern(test.Pattern, current, new BindingInput(test.Scrutinee));
                     return Assumed(test, Evaluated(test, matched, unmatched));
                 }
 
@@ -326,13 +336,15 @@ internal sealed partial class FlowGraphBuilder
         return (whenTrue, whenFalse);
     }
 
-    private (FlowBlock Matched, FlowBlock Unmatched) Pattern(Pattern pattern, FlowBlock current)
+    private readonly record struct BindingInput(Expression? Source, IReadOnlyList<int>? Elements = null);
+
+    private (FlowBlock Matched, FlowBlock Unmatched) Pattern(Pattern pattern, FlowBlock current, BindingInput input)
     {
         RecordSite(pattern.Node, current);
         switch(pattern)
         {
             case CatchAllPattern:
-                return Bound(pattern, current, NewBlock());
+                return Bound(pattern, current, NewBlock(), input);
 
             case TypeTestPattern test:
                 {
@@ -340,12 +352,12 @@ internal sealed partial class FlowGraphBuilder
 
                     if(test.Refinement is { } refinement)
                     {
-                        var (refined, unrefined) = Pattern(refinement, matched);
+                        var (refined, unrefined) = Pattern(refinement, matched, input);
                         matched = refined;
                         unmatched = Join(unmatched, unrefined);
                     }
 
-                    return Bound(pattern, matched, unmatched);
+                    return Bound(pattern, matched, unmatched, input);
                 }
 
             case ComparisonPattern comparison:
@@ -356,20 +368,20 @@ internal sealed partial class FlowGraphBuilder
 
             case NegatedPattern negated:
                 {
-                    var (matched, unmatched) = Pattern(negated.Operand, current);
+                    var (matched, unmatched) = Pattern(negated.Operand, current, input);
                     return (unmatched, matched);
                 }
 
             case ConjunctionPattern conjunction:
-                return All(conjunction.Operands.Select(operand => ((object?)null, operand)), current);
+                return All(conjunction.Operands.Select(operand => ((object?)null, operand)), current, input);
 
             case DisjunctionPattern disjunction:
                 {
-                    var (matched, unmatched) = Pattern(disjunction.Operands[0], current);
+                    var (matched, unmatched) = Pattern(disjunction.Operands[0], current, input);
 
                     foreach(var operand in disjunction.Operands.Skip(1))
                     {
-                        var (also, neither) = Pattern(operand, unmatched);
+                        var (also, neither) = Pattern(operand, unmatched, input);
                         matched = Join(matched, also);
                         unmatched = neither;
                     }
@@ -379,16 +391,16 @@ internal sealed partial class FlowGraphBuilder
 
             case PropertyPattern property:
                 {
-                    var (matched, unmatched) = property.TypeTest is { } typeTest ? Pattern(typeTest, current) : Split(current);
+                    var (matched, unmatched) = property.TypeTest is { } typeTest ? Pattern(typeTest, current, input) : Split(current);
                     var (all, some) = All(property.Subpatterns.Select(subpattern => ((object?)subpattern, subpattern.Pattern)), matched);
-                    return Bound(pattern, all, Join(unmatched, some));
+                    return Bound(pattern, all, Join(unmatched, some), input);
                 }
 
             case TuplePattern tuple:
                 {
                     var (matched, unmatched) = tuple.TestedType is null ? (current, NewBlock()) : Split(current);
-                    var (all, some) = All(tuple.Elements.Select((element, index) => ((object?)new TupleElement(tuple, index), element)), matched);
-                    return Bound(pattern, all, Join(unmatched, some));
+                    var (all, some) = All(tuple.Elements.Select((element, index) => ((object?)new TupleElement(tuple, index), element)), matched, input);
+                    return Bound(pattern, all, Join(unmatched, some), input);
                 }
 
             case ListPattern list:
@@ -407,7 +419,7 @@ internal sealed partial class FlowGraphBuilder
         }
     }
 
-    private (FlowBlock Matched, FlowBlock Unmatched) All(IEnumerable<(object? Read, Pattern Pattern)> parts, FlowBlock current)
+    private (FlowBlock Matched, FlowBlock Unmatched) All(IEnumerable<(object? Read, Pattern Pattern)> parts, FlowBlock current, BindingInput input = default)
     {
         var matched = current;
         var unmatched = new List<FlowBlock>();
@@ -419,7 +431,8 @@ internal sealed partial class FlowGraphBuilder
                 matched.Steps.Add(Run(read));
             }
 
-            var (next, failed) = Pattern(pattern, matched);
+            var source = read is TupleElement element ? input with { Elements = [.. input.Elements ?? [], element.Index] } : input;
+            var (next, failed) = Pattern(pattern, matched, source);
             matched = next;
             unmatched.Add(failed);
         }
@@ -427,7 +440,7 @@ internal sealed partial class FlowGraphBuilder
         return (matched, Join(unmatched));
     }
 
-    private static (FlowBlock, FlowBlock) Bound(Pattern pattern, FlowBlock matched, FlowBlock unmatched)
+    private static (FlowBlock, FlowBlock) Bound(Pattern pattern, FlowBlock matched, FlowBlock unmatched, BindingInput input)
     {
         if(pattern is TypeTestPattern { MovesScrutinee: true } or TuplePattern { MovesScrutinee: true })
         {
@@ -436,7 +449,7 @@ internal sealed partial class FlowGraphBuilder
 
         if(pattern.Binding is { } binding)
         {
-            matched.Steps.Add(new FlowStep(FlowStepKind.Bind, pattern, binding));
+            matched.Steps.Add(new FlowStep(FlowStepKind.Bind, pattern, binding, BindingSource: input.Source, BindingElements: input.Elements));
         }
 
         return (matched, unmatched);
@@ -486,38 +499,8 @@ internal sealed partial class FlowGraphBuilder
                 }
 
             case SwitchExpression switchExpression:
-                {
-                    current = Expression(switchExpression.Scrutinee, current);
-                    var exits = new List<FlowBlock>();
-
-                    foreach(var arm in switchExpression.Arms)
-                    {
-                        current.Steps.Add(Run(arm));
-                        scopes.Push(End(arm));
-                        var (matched, unmatched) = Pattern(arm.Pattern, current);
-
-                        if(arm.Guard is { } guard)
-                        {
-                            var (held, failed) = Tested(guard, matched);
-                            if(Reachable(matched, failed))
-                            {
-                                _ = fallibleGuards.Add(arm);
-                            }
-
-                            matched = held;
-                            unmatched = Join(unmatched, failed);
-                        }
-
-                        unmatched.Steps.Add(End(arm) with { Holds = false });
-                        matched = Expression(arm.Result, matched);
-                        matched.Steps.Add(scopes.Pop() with { SelectionTarget = switchExpression });
-                        exits.Add(matched);
-                        current = unmatched;
-                    }
-
-                    current = Join(exits);
-                    break;
-                }
+                current = Selection(switchExpression, current);
+                break;
 
             case ResultPropagationExpression propagation:
                 {

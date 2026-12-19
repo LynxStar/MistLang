@@ -78,6 +78,14 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
             }
         }
 
+        foreach(var block in context.Extensions)
+        {
+            foreach(var declaration in ExtensionSignatureDecision.ReceiverNameConflicts(block))
+            {
+                context.Report(ProgramAnalysisDiagnostics.ExtensionReceiverShadowed, declaration, [], new NameValue(block.ReceiverParameterName));
+            }
+        }
+
         foreach(var repeat in ExtensionSignatureDecision.Repeats(context.Extensions))
         {
             var related = new RelatedLocation(RelatedRole.PreviousDeclaration, DiagnosticHelper.ResolveLocation(repeat.Earlier).Location);
@@ -93,12 +101,20 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
             }
         }
 
+        foreach(var property in context.Extensions.SelectMany(block => block.PropertiesList))
+        {
+            if(ExtensionPropertyDecision.Declaration(property) is { } refusal)
+            {
+                Report(context, property.DeclarationNode, refusal, new NameValue(property.Name));
+            }
+        }
+
         foreach(var backing in context.Nodes.OfType<BackingFieldReferenceExpression>().Where(backing => ComputedPropertyDecision.RefusesField(backing.Property)))
         {
             Report(context, backing.Node, ProgramAnalysisDiagnostics.FieldInComputedProperty, new NameValue(backing.Property.Name));
         }
 
-        var purity = new PurityInference(context);
+        var purity = context.Purity;
 
         foreach(var declared in DeclaredPredicates.Of(context))
         {

@@ -18,6 +18,29 @@ namespace Mist.Tests.ProgramAnalysis.Ownership;
 [Trait("Tier", "2")]
 public sealed class OwnedSharedDestinationReportsTests
 {
+    [Fact]
+    public void ReturningThisThroughAnAbstractTypeIsRefusedAtTheReceiver()
+    {
+        var u = new UsesFragments();
+        var engine = u.F.Engine;
+        var contract = new AbstractType("IEngine", "Probe", new Scope(null), null, null);
+        engine.BaseAbstractTypes.Add(contract);
+        var self = new ThisExpression(Node(), engine);
+        var shared = new ImplicitConversionExpression(Node(), self, contract, []);
+        var body = Block(new ReturnStatement(shared, contract));
+        var method = new Method("Self", contract, [], default) { DeclaringType = engine };
+        var view = u.View(body);
+        var found = BodyCheck.Check(new CheckedBody(method, [body], Holder.ReadonlyRef) { Body = body }, view.Signatures, view.Clones);
+
+        Assert.Empty(found.Uses);
+        var (step, refusal) = Assert.Single(found.Rows);
+        var diagnostic = Assert.Single(OwnershipReports.Of(step, new StepRefusals([], [refusal]), found.View));
+
+        Assert.Equal("MIST0621", diagnostic.Descriptor.Number.Value);
+        Assert.Same(self.Node, diagnostic.At);
+        Assert.Equal(["'this'", "Engine", "IEngine"], ReportFragments.Args(diagnostic));
+    }
+
     [Theory]
     [InlineData("object parameter", "Object")]
     [InlineData("interface parameter", "IEngine")]

@@ -298,14 +298,19 @@ public sealed class OwnedTypeArgumentSiteTests
         }
     }
 
-    [Fact]
-    public void AnArrayAliasAcceptsAnOwnedElementAtItsClosing()
+    [Theory]
+    [InlineData(SubstructuralDiscipline.None)]
+    [InlineData(SubstructuralDiscipline.Linear)]
+    public void AnArrayAliasAcceptsAnOwnedElementAtItsClosing(SubstructuralDiscipline discipline)
     {
+        engine.Modifiers = engine.Modifiers with { Discipline = discipline };
         var array = f.Built.Type("Array<,>");
+        _ = DeclarationFragments.Parameter(array, array.Scope, "Element");
+        _ = DeclarationFragments.Parameter(array, array.Scope, "Length");
         var alias = f.Alias("Buffer", engine);
         var parameter = new TypeParameter("T", 0, alias.Scope, alias);
         alias.TypeParametersList.Add(parameter);
-        alias.AliasedType = new ConstructedType(array, [parameter]);
+        alias.AliasedType = new ConstructedType(array, [parameter, f.Built.Interner.GetOrCreateUnknownValue(f.Built.Type("Int32"))]);
         var at = HandBuiltModel.Node(37);
         f.Built.Model.ConstructorConstraintClosures.RecordType(alias, [engine], at);
         f.Built.Model.CompositeApplications.RecordClosing(alias.AliasedType, [parameter], [engine], at, boundIn: null);

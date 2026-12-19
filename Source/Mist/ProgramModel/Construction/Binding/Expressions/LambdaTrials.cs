@@ -180,9 +180,9 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
     }
 
     internal static Expression BindAgainst(
-        UnboundLambdaExpression lambda, IMistType? target, BindingContext ctx, BuilderContext context)
+        UnboundLambdaExpression lambda, IMistType? target, BindingContext ctx, BuilderContext context, bool targetIsFailed = false)
     {
-        using(ctx.PushTargetType(target))
+        using(ctx.PushTargetType(target, targetIsFailed))
         {
             return LambdaBinder.Bind(lambda.Lambda, ctx, context);
         }

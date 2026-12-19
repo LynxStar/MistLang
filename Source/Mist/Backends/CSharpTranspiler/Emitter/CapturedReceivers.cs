@@ -327,6 +327,14 @@ internal sealed class CapturedReceivers : IDisposable
         }
     }
 
+    public static void EmitCellBinding(LocalVariable local, CSharpWriter writer)
+    {
+        if(Box(local) is { } box)
+        {
+            writer.WriteLine($"var {box} = {BoxType(local)}.FromCell({LocalNames.Identifier(local)});");
+        }
+    }
+
     public static List<(string? Flag, string Release)> EmitParameters(Method method, Func<Parameter, string>? spell, CSharpWriter writer)
     {
         var writeBacks = new List<(string?, string)>();
@@ -340,7 +348,11 @@ internal sealed class CapturedReceivers : IDisposable
             if(local.Parameter is { } parameter && method.ParametersList.Contains(parameter))
             {
                 var name = spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name);
-                if(BorrowsStorage(local))
+                if(LocalNames.HasCell(local))
+                {
+                    EmitCellBinding(local, writer);
+                }
+                else if(BorrowsStorage(local))
                 {
                     var writeBack = BodyEmitter.TemporaryName();
                     writer.WriteLine($"var {box} = {BoxType(local)}.Borrow(ref {name}, out var {writeBack});");
@@ -393,6 +405,12 @@ internal sealed class CapturedReceivers : IDisposable
             writer.WriteLine("private MistǀReceiver(FieldLocation projection) { local = default!; this.projection = projection; locations.Add(this, present); }");
             writer.WriteLine("public ref T Value => ref (projection is { } locate ? ref locate() : ref (array is { } items ? ref items[index] : ref local));");
             EmitFieldTracking(writer);
+            writer.WriteLine($"public static MistǀReceiver<T> FromCell({AsyncLentLocations.CellType("T")} cell)");
+            using(writer.Block())
+            {
+                writer.WriteLine("return new MistǀReceiver<T>(() => ref cell.Value);");
+            }
+
             writer.WriteLine("private static MistǀReceiver<T> Element(T[] items, int index)");
             using(writer.Block())
             {

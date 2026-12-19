@@ -8,34 +8,44 @@ internal static class PatternCalls
 {
     public static Property? GetterOf(PropertySubpattern subpattern)
     {
-        return subpattern is { IsMemberFailed: false, Member: PropertyResult result } && ReadsValue(subpattern.Pattern)
+        return subpattern is { IsMemberFailed: false, Member: PropertyResult result } && TestsOrBinds(subpattern.Pattern)
             ? result.Property
             : null;
     }
 
     public static IEnumerable<object> Of(ListPattern list)
     {
-        if(list.Elements is not [{ IsSlice: true, Subpattern: null }]
-            && (list.Count ?? list.Reads?.Count ?? list.Slice?.Count) is { } count)
+        if(CountOf(list) is { } count)
         {
             yield return count;
         }
 
         if((list.Indexer ?? list.Reads?.Indexer) is { } indexer
-            && list.Elements.Any(element => !element.IsSlice && ReadsValue(element.Subpattern)))
+            && list.Elements.Any(element => !element.IsSlice && TestsOrBinds(element.Subpattern)))
         {
             yield return indexer;
         }
 
         if(((object?)list.Slice?.Indexer ?? list.Slice?.Method) is { } slice
-            && list.Elements.Any(element => element.IsSlice && ReadsValue(element.Subpattern)))
+            && list.Elements.Any(element => element.IsSlice && TestsOrBinds(element.Subpattern)))
         {
             yield return slice;
         }
     }
 
-    private static bool ReadsValue(Pattern? pattern)
+    public static Property? CountOf(ListPattern list)
     {
-        return pattern is not (null or CatchAllPattern { Binding: null });
+        return list.Elements is [{ IsSlice: true, Subpattern: null }] ? null : list.Reads?.Count ?? list.Count ?? list.Slice?.Count;
+    }
+
+    public static bool TestsOrBinds(Pattern? pattern)
+    {
+        return pattern switch
+        {
+            null or CatchAllPattern { Binding: null } => false,
+            TuplePattern { TestedType: null, OpenPack: null, Binding: null, MovesScrutinee: false } tuple => tuple.Elements.Any(TestsOrBinds),
+            ConjunctionPattern conjunction => conjunction.Operands.Any(TestsOrBinds),
+            _ => true,
+        };
     }
 }

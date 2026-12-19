@@ -529,7 +529,7 @@ internal static partial class PatternBinder
             Reads = reads,
             Slice = slices,
             Indexer = indexer,
-            Count = count?.Property,
+            CountMember = count,
             IsFailed = scrutineeFailed || elements.Any(element => element.Subpattern?.IsFailed is true),
         };
     }

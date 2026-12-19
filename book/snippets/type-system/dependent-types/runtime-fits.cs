@@ -65,11 +65,11 @@ public class Program
         int[] a = new int[n];
         a = new int[m];
         System.Console.WriteLine(System.FormattableString.Invariant($"a: length {a.Length}"));
-        Snippet.Cell<Anchor_Integral_11_29> cell = new Snippet.Cell<Anchor_Integral_11_29>(n);
+        Cell<Anchor_Integral_11_29> cell = new Cell<Anchor_Integral_11_29>(n);
         System.Console.WriteLine(System.FormattableString.Invariant($"cell holds {cell.__N}"));
         if (n == 15)
         {
-            Snippet.Cell<Const_15> y = cell.ǀAs<Const_15>();
+            Cell<Const_15> y = cell.ǀAs<Const_15>();
             System.Console.WriteLine(System.FormattableString.Invariant($"as a Cell<15>: {y.Size()}"));
         }
     }

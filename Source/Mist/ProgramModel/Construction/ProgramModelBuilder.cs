@@ -5,6 +5,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Contracts;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
 
@@ -21,37 +22,7 @@ public sealed class ProgramModelBuilder
         diagnostics.Stage = PipelineStage.SemanticModelConstruction;
         var programModel = new Model.ProgramModel();
 
-        // Phase 0: Establish the compilation's declaration boundaries before any type is
-        // registered, and before the context that builds scopes over them. Referenced projects are
-        // read straight off the compilation, so each appears exactly once by construction rather
-        // than by deduplicating a scan over the units it contributed.
-        //
-        // Implicit usings are supplied here and nowhere else. They belong to a project, so an
-        // assembly is the only thing that can hold them without one project's choice reaching
-        // another's files. The standard library declares none and has no mechanism to.
-        _ = programModel.AddSelfAssembly(
-            options.ProjectName,
-            compilation.GlobalUsings,
-            compilation.EntryPoint,
-            compilation.OutputType == ProjectOutputType.Library,
-            string.IsNullOrEmpty(options.ProjectFolder) ? null : Path.Combine(options.ProjectFolder, "mist.toml"));
-
-        if(compilation.HasStandardLibrary)
-        {
-            _ = programModel.AddStandardAssembly();
-        }
-
-        foreach(var project in compilation.Projects)
-        {
-            _ = programModel.AddReferenceAssembly(
-                project.Name,
-                project.CanonicalTomlPath,
-                project.GlobalUsings,
-                project.EntryPoint,
-                project.OutputType == ProjectOutputType.Library);
-        }
-
-        ValidateUniqueAssemblyNames(programModel, diagnostics);
+        RegisterAssemblies(programModel, compilation, options, diagnostics);
 
         var context = new BuilderContext(programModel, diagnostics, ambientProvider);
         var unitBuilder = new CompilationUnitBuilder(context);
@@ -72,10 +43,6 @@ public sealed class ProgramModelBuilder
         NewtypeCloner.CloneAll(context);
 
         // Phase 2a: Resolve member signatures on all registered types.
-        var concreteTypeBuilder = new ConcreteTypeBuilder(context, context.Resolver);
-        var abstractTypeBuilder = new AbstractTypeBuilder(context, context.Resolver);
-        var enumTypeBuilder = new EnumTypeBuilder(context, context.Resolver);
-        var newtypeBuilder = new NewtypeBuilder(context, context.Resolver);
         var typeAliasBuilder = new TypeAliasBuilder(context, context.Resolver);
 
         var sourceTypes = programModel
@@ -85,15 +52,14 @@ public sealed class ProgramModelBuilder
             .ToList()
             ;
 
-        foreach(var concrete in sourceTypes.OfType<ConcreteType>().Where(concrete => concrete.DeclarationNode is not null && concrete.CloneSource is null))
-        {
-            concreteTypeBuilder.SetModifiers(concrete);
-        }
-
         // Aliases resolve ahead of every other kind because alias expansion happens at
         // resolution (ScopeResolver.ExpandAlias): a member signature naming Optional<int>
         // needs the alias's target already in place when the signature is resolved.
-        context.Resolver.AliasCompleter = typeAliasBuilder.Build;
+        context.Resolver.AliasTarget = alias =>
+        {
+            typeAliasBuilder.Build(alias);
+            return alias.AliasedType;
+        };
 
         var parameterizedTypes = sourceTypes.OfType<IHasTypeParameters>().ToList();
         var pendingDomains = parameterizedTypes.SelectMany(type => type.TypeParametersList).ToHashSet();
@@ -107,6 +73,7 @@ public sealed class ProgramModelBuilder
         }
 
         context.Resolver.DomainCompleter = completeDomain;
+        context.Resolver.ResolveBase = new NewtypeSourceDeclarations(context).ResolveBase;
 
         foreach(var typeDef in sourceTypes)
         {
@@ -138,30 +105,7 @@ public sealed class ProgramModelBuilder
         context.Resolver.DomainCompleter = null;
 
         var clones = sourceTypes.OfType<ConcreteType>().Where(concrete => concrete.CloneSource is not null).ToList();
-        NewtypeCloner.BindSources(clones, context);
-
-        foreach(var typeDef in sourceTypes)
-        {
-            switch(typeDef)
-            {
-                case ConcreteType { CloneSource: not null }:
-                    break;
-                case ConcreteType concrete when concrete.DeclarationNode is not null:
-                    concreteTypeBuilder.BuildWithModifiers(concrete);
-                    break;
-                case AbstractType abstractDef:
-                    abstractTypeBuilder.Build(abstractDef);
-                    break;
-                case EnumType enumDef:
-                    enumTypeBuilder.Build(enumDef);
-                    break;
-                case Newtype newtypeDef:
-                    newtypeBuilder.Build(newtypeDef);
-                    break;
-            }
-        }
-
-        CloneDiagnostics.Run(clones, concreteTypeBuilder.Build, diagnostics);
+        BuildMemberSignatures(sourceTypes, clones, context);
         context.Domains.Settle();
 
         foreach(var clone in clones)
@@ -204,29 +148,124 @@ public sealed class ProgramModelBuilder
         return programModel;
     }
 
+    internal static void BuildMemberSignatures(
+        IReadOnlyList<IMistType> sourceTypes, IReadOnlyList<ConcreteType> clones, BuilderContext context)
+    {
+        var concreteTypeBuilder = new ConcreteTypeBuilder(context, context.Resolver);
+        var abstractTypeBuilder = new AbstractTypeBuilder(context, context.Resolver);
+        var enumTypeBuilder = new EnumTypeBuilder(context, context.Resolver);
+        var newtypeBuilder = new NewtypeBuilder(context, context.Resolver);
+
+        foreach(var concrete in sourceTypes.OfType<ConcreteType>().Where(concrete => concrete.DeclarationNode is not null && concrete.CloneSource is null))
+        {
+            concreteTypeBuilder.SetModifiers(concrete);
+        }
+
+        // Attribute suffix lookup needs the base chains of all candidate classes, including forward declarations.
+        context.Resolver.AbstractCompleter = abstractTypeBuilder.Prepare;
+        var bindAttributes = context.Attributes.Defer(() =>
+        {
+            NewtypeCloner.BindSources(clones, context);
+            TupleNewtypes.Bind(sourceTypes.OfType<TupleNewtype>(), context);
+
+            foreach(var typeDef in sourceTypes)
+            {
+                switch(typeDef)
+                {
+                    case ConcreteType { CloneSource: not null }:
+                        break;
+                    case ConcreteType concrete when concrete.DeclarationNode is not null:
+                        concreteTypeBuilder.BuildWithModifiers(concrete);
+                        break;
+                    case AbstractType abstractDef:
+                        abstractTypeBuilder.Build(abstractDef);
+                        break;
+                    case EnumType enumDef:
+                        enumTypeBuilder.Build(enumDef);
+                        break;
+                    case Newtype newtypeDef:
+                        newtypeBuilder.Build(newtypeDef);
+                        break;
+                }
+            }
+        });
+        context.Resolver.AbstractCompleter = null;
+
+        newtypeBuilder.RejectCycles(sourceTypes.OfType<Newtype>());
+
+        var cloneAttributes = new Dictionary<ConcreteType, Action>();
+        CloneDiagnostics.Run(clones,
+            clone => cloneAttributes.Add(clone, context.Attributes.Defer(() => concreteTypeBuilder.Build(clone))),
+            context.Diagnostics);
+
+        context.Resolver.ResolveBase = null;
+        bindAttributes();
+        CloneDiagnostics.Run(clones, clone => cloneAttributes[clone](), context.Diagnostics);
+    }
+
+    internal static void RegisterAssemblies(
+        Model.ProgramModel programModel,
+        MistCompilation compilation,
+        CompilerOptions options,
+        DiagnosticBag diagnostics)
+    {
+        // Phase 0: Establish the compilation's declaration boundaries before any type is
+        // registered, and before the context that builds scopes over them. Referenced projects are
+        // read straight off the compilation, so each appears exactly once by construction rather
+        // than by deduplicating a scan over the units it contributed.
+        //
+        // Implicit usings are supplied here and nowhere else. They belong to a project, so an
+        // assembly is the only thing that can hold them without one project's choice reaching
+        // another's files. The standard library declares none and has no mechanism to.
+        _ = programModel.AddSelfAssembly(
+            options.ProjectName,
+            compilation.GlobalUsings,
+            compilation.EntryPoint,
+            compilation.OutputType == ProjectOutputType.Library,
+            string.IsNullOrEmpty(options.ProjectFolder) ? null : Path.Combine(options.ProjectFolder, "mist.toml"));
+
+        if(compilation.HasStandardLibrary)
+        {
+            _ = programModel.AddStandardAssembly();
+        }
+
+        foreach(var project in compilation.Projects)
+        {
+            _ = programModel.AddReferenceAssembly(
+                project.Name,
+                project.CanonicalTomlPath,
+                project.GlobalUsings,
+                project.EntryPoint,
+                project.OutputType == ProjectOutputType.Library,
+                project.AssemblyName);
+        }
+
+        ValidateUniqueAssemblyNames(programModel.Assemblies, diagnostics);
+    }
+
     /// <summary>
     /// Reports an error if two source-bearing assemblies share a name. Checked here rather than
     /// in a backend because it is a property of the program, not of any target: an assembly name
     /// is the handle a Mist program has on an assembly, so a duplicate is ambiguous however the
     /// program is later emitted.
     /// </summary>
-    private static void ValidateUniqueAssemblyNames(Model.ProgramModel programModel, DiagnosticBag diagnostics)
+    internal static void ValidateUniqueAssemblyNames(IReadOnlyList<MistAssembly> assemblies, DiagnosticBag diagnostics)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach(var assembly in programModel.Assemblies)
+        foreach(var assembly in assemblies)
         {
             if(!assembly.HasMistSource)
             {
                 continue;
             }
 
-            if(!seen.Add(assembly.Name))
+            if(!seen.Add(assembly.AssemblyName))
             {
                 diagnostics.ReportTyped(
                     ProgramModelDiagnostics.DuplicateAssemblyName,
                     assembly.ProjectPath is { } path ? new ProjectLocation(path, null) : new Absent(AbsenceReason.Unavailable),
-                    new NameValue(assembly.Name));
+                    new NameValue(assembly.AssemblyName));
             }
         }
     }

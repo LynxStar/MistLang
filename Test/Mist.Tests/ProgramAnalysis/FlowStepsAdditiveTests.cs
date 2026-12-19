@@ -7,7 +7,7 @@ using static Mist.Tests.Helpers.HandBuiltModel;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-// Run and End steps are insertions only: with them removed, each graph is these blocks, steps and successors in creation order.
+// Run, Match, Select, End and EndSelection steps are insertions only: with them removed, each graph is these blocks, steps and successors in creation order.
 [Trait("Tier", "2")]
 public sealed class FlowStepsAdditiveTests
 {
@@ -32,7 +32,7 @@ public sealed class FlowStepsAdditiveTests
         Keeps(body,
             ([], []),
             ([Evaluate(scrutinee)], [2, 3]),
-            ([new(FlowStepKind.Bind, test.Pattern, bound), Evaluate(test), Assume(test, true), Evaluate(one), Evaluate(first), Leave(then)], [5]),
+            ([new(FlowStepKind.Bind, test.Pattern, bound, BindingSource: scrutinee), Evaluate(test), Assume(test, true), Evaluate(one), Evaluate(first), Leave(then)], [5]),
             ([Evaluate(test), Assume(test, false), Evaluate(leave), Leave(otherwise), Leave(body)], [0]),
             ([Leave(otherwise)], [5]),
             ([Evaluate(two), Evaluate(second), Leave(body)], [0]));
@@ -93,7 +93,7 @@ public sealed class FlowStepsAdditiveTests
         Keeps(body,
             ([], []),
             ([Evaluate(scrutinee)], [2, 3]),
-            ([new(FlowStepKind.Bind, typed, bound), Evaluate(guard)], [4, 5]),
+            ([new(FlowStepKind.Bind, typed, bound, BindingSource: scrutinee), Evaluate(guard)], [4, 5]),
             ([], [6]),
             ([Assume(guard, true), Evaluate(one)], [8]),
             ([Assume(guard, false)], [6]),
@@ -114,7 +114,7 @@ public sealed class FlowStepsAdditiveTests
 
         foreach(var (block, (steps, successors)) in graph.Blocks.Zip(expected))
         {
-            Assert.Equal(steps, block.Steps.Where(step => step.Kind is not (FlowStepKind.Run or FlowStepKind.End)));
+            Assert.Equal(steps, block.Steps.Where(step => step.Kind is not (FlowStepKind.Run or FlowStepKind.Match or FlowStepKind.Select or FlowStepKind.End or FlowStepKind.EndSelection)));
             Assert.Equal(successors, block.Successors.Select(successor => successor.Ordinal));
         }
     }

@@ -1,4 +1,4 @@
-using global::Standard;
+using Standard;
 
 namespace Snippet;
 
@@ -12,7 +12,7 @@ public class Program
         numbers[2] = 30;
         foreach (int n in numbers)
         {
-            global::System.Console.WriteLine(global::System.FormattableString.Invariant($"Element: {n}"));
+            System.Console.WriteLine(System.FormattableString.Invariant($"Element: {n}"));
         }
     }
 

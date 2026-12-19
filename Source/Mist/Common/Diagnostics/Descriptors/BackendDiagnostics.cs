@@ -85,7 +85,7 @@ public static class BackendDiagnostics
         DiagnosticNumber.Mint("MIST0009"),
         Title: "Ambiguous readonly ref return",
         Template: "Method '{method}' is declared both readonly and ref. On a struct 'readonly' already means the method does not mutate the receiver, so it is unclear whether the returned reference is itself readonly. Drop one of the two.",
-        Description: "A struct method carries both 'readonly' and 'ref', and Mist spells two different things that way: a non-mutating method that returns a writable reference, or a method that returns a read-only reference. The compiler refuses to guess because one reading silently widens a read-only alias into a writable one and the other discards a modifier the author wrote; keep whichever modifier states the intent and remove the other. Parameters and locals are unaffected, since 'readonly' means only one thing there.",
+        Description: "On a struct instance method, 'readonly' can describe the receiver or the returned reference. Mist refuses the ambiguous combination there. Remove one of the two modifiers. On class methods, static struct methods and extension methods, the combination declares a read-only return reference.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -143,7 +143,7 @@ public static class BackendDiagnostics
     public static readonly MistDiagnostic StructInheritanceFieldCollision = new(
         DiagnosticNumber.Mint("MIST0015"),
         Title: "Inherited struct field collision",
-        Template: "Field '{field}' is declared on both '{declaring}' and '{ancestor}'. Inherited struct fields are flattened into the derived struct, so a name cannot be reused across the inheritance chain.",
+        Template: "Field '{field}' is declared on both '{ancestor}' and '{declaring}'. Inherited struct fields are flattened into the derived struct, so a name cannot be reused across the inheritance chain.",
         Description: "A struct and one of its ancestors declare a field with the same name. Mist allows this, since a private field is invisible to other levels, but the C# backend merges the ancestors' fields into a single struct where the name can resolve to only one of them. Rename one of the fields; a backend with native struct inheritance would have no such conflict, so the limit is this backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
@@ -280,6 +280,16 @@ public static class BackendDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("subject", SlotKind.Symbol), new Slot("inputs", SlotKind.Quantity), new Slot("limit", SlotKind.Quantity)]);
 
+    public static readonly MistDiagnostic UnboundedPackSpecialization = new(
+        DiagnosticNumber.Mint("MIST0678"),
+        Title: "Unbounded pack specialization",
+        Template: "The use '{use}' reaches an endlessly growing width for the pack '{pack}' of '{declaration}'. The C# backend needs a separate declaration for each width.",
+        Description: "A specialization cycle increases the number of elements in a type pack each time around the cycle. The C# backend emits a separate declaration for each pack width and cannot emit this endless family. Break the cycle of growing pack widths.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("declaration", SlotKind.Symbol), new Slot("use", SlotKind.Name), new Slot("pack", SlotKind.Name)]);
+
     public static readonly MistDiagnostic UnsharedDrop = new(
         DiagnosticNumber.Mint("MIST0572"),
         Title: "Drop shape differs from its base's",
@@ -294,7 +304,7 @@ public static class BackendDiagnostics
         DiagnosticNumber.Mint("MIST0581"),
         Title: "Location lent in async code",
         Template: "Cannot lend '{subject}' by location here: {reason}. The C# backend cannot hold a storage location across an await.",
-        Description: "A ref local or struct lease local read across an await can directly name a non-stack-only value local with its own storage without holding a C# reference. Indirect lenders such as fields, elements, parameters, aliases and computed selections can require a reference across an await. So can reads in a suspending expression, a loop that awaits, a nested callable or an async lift. When the backend cannot preserve the location, a borrowed owned struct keeps a private copy unless it is linear or affine. A ref local must preserve its reference and any readonly restrictions. End the local's scope before the await or declare the alias or lease after the await. The limit is this backend's, not the language's.",
+        Description: "A ref local or struct lease local read across an await can directly name a non-stack-only value local with its own storage without holding a C# reference. Indirect lenders such as fields, elements, parameters, aliases and computed selections can require a reference across an await. So can reads in a suspending expression, a loop that awaits, a nested callable or an async lift. A loan of a selected owned struct must preserve the selected lender. If a later argument awaits and the location cannot be reacquired, evaluate each selector and operand in its original order and borrow the lender inside the selected branch. A ref local must preserve its reference and any readonly restrictions. End the local's scope before the await or declare the alias or lease after the await. The limit is this backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
@@ -304,7 +314,7 @@ public static class BackendDiagnostics
         DiagnosticNumber.Mint("MIST0626"),
         Title: "Location unavailable to an async member",
         Template: "The C# backend cannot lend this location to '{member}' because {reason}.",
-        Description: "The C# backend needs a storage cell to carry a struct receiver that the call can modify or alias through a ref parameter, a ref or readonly ref parameter, or a borrowed owned struct into an async member. A compatible local declared in the body or an incoming cell can supply that storage. Without one, a borrowed struct that is neither linear nor affine uses a private copy. Stack-only values cannot be stored in a cell. An implicit receiver call can lack a way to pass that cell. A computed receiver can use a private cell only when copying it preserves ownership and cleanup. Abstract members and their implementations must agree on which parameters are passed by location. The limit is this backend's, not the language's.",
+        Description: "The C# backend needs a storage cell to carry a struct receiver that the call can modify or alias through a ref parameter, a ref or readonly ref parameter, or a borrowed owned struct into an async member. An owning local, an incoming loan, or a location that can be reacquired after suspension can supply the original storage. A temporary with no lender can use a fresh cell. If a class field cannot supply a location, move its value into a standalone owning local, lend that local, and restore the field when the loan ends. Use a named method for an indexer whose borrowed struct parameter requires this transport. Stack-only values cannot be stored in a cell. An implicit receiver call can lack a way to pass that cell. A borrowed lender must keep its original storage so aliases can see writes during the call and after an exception. Abstract members and their implementations must agree on which parameters are passed by location. The limit is this backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

@@ -1,8 +1,9 @@
-using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Model = Mist.ProgramModel.Model.ProgramModel;
@@ -12,6 +13,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal sealed class AsyncCallGraph
 {
     private readonly Dictionary<object, HashSet<object>> callers = [];
+    // The drop effect here is evaluated before backend async promotion settles.
+    private readonly Dictionary<Method, bool> receiverWritesOnDrop = [];
 
     public HashSet<object> Promoted { get; } = [];
     public HashSet<object> ThroughSpecial { get; } = [];
@@ -110,6 +113,17 @@ internal sealed class AsyncCallGraph
         return DropInsertion.ReleasedBindings(body).Any(binding => DropInsertion.IsAwaitable(binding.Local.Type));
     }
 
+    private bool DropWritesReceiver(Method drop)
+    {
+        if(!receiverWritesOnDrop.TryGetValue(drop, out var writes))
+        {
+            writes = drop.DeclaringType is StructType receiver && AsyncReceiverWrites.Of(receiver, drop.Modifiers, drop.Body);
+            receiverWritesOnDrop.Add(drop, writes);
+        }
+
+        return writes;
+    }
+
     private void Scan(object root, object caller)
     {
         if(caller is Constructor constructor)
@@ -126,7 +140,7 @@ internal sealed class AsyncCallGraph
         {
             foreach(var binding in DropInsertion.ReleasedBindings(scope))
             {
-                if(DropInsertion.StructDrop(binding.Local.Type) is { } drop && AsyncStructReceiver.RequiresLocation(drop))
+                if(DropInsertion.StructDrop(binding.Local.Type) is { } drop && DropWritesReceiver(drop))
                 {
                     Register(drop, caller);
                     if(drop.Modifiers.IsAsync)
@@ -137,10 +151,13 @@ internal sealed class AsyncCallGraph
             }
         }
 
+        LifetimePlan? lifetimes = null;
         foreach(var node in OwnNodes(root))
         {
             switch(node)
             {
+                case SwitchArm arm when promotesForPattern(arm, arm.Pattern):
+                case IsPatternExpression test when promotesForPattern(test, test.Pattern):
                 case ExpressionStatement statement when AsyncPromotion.CanPromote(caller)
                     && DropInsertion.CompletesConditionalTaskImmediately(statement.Expression):
                     _ = Promoted.Add(caller is Method method ? AsyncPromotion.Declaration(method) : caller);
@@ -166,6 +183,13 @@ internal sealed class AsyncCallGraph
 
                     break;
             }
+        }
+
+        bool promotesForPattern(object test, Pattern pattern)
+        {
+            return AsyncPromotion.CanPromote(caller)
+                && BodyWalker.DescendantsAndSelf(pattern).Any(node => node is Pattern { Binding: { } binding } && TaskResult.Awaits(binding.Type))
+                && (lifetimes ??= LocalLifetimes.Plan(root, member: caller)).AwaitsPatternExit(test);
         }
     }
 

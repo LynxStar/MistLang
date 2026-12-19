@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -114,6 +115,40 @@ public sealed class FrameEscapeSiteTests
         AssertSite(f.Model.Analyze(new EscapeAnalyzer(), body), "MIST0266", $"cannot be stored in {destination}:");
     }
 
+    [Theory]
+    [InlineData(false, false, true, true)]
+    [InlineData(true, false, true, true)]
+    [InlineData(false, true, true, false)]
+    [InlineData(true, true, true, false)]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    public void OperatorStoresRespectTheDeclarationScope(bool compound, bool frameLocal, bool stackOperand, bool escapes)
+    {
+        var p = Ref(Parameter("p", f.Span));
+        var st = Local("st", f.Span);
+        var h = Local("h", f.Holder);
+        var operand = stackOperand ? Ref(st) : p;
+        var op = new Operator(
+            OperatorKind.Plus, f.Holder, [new Parameter("a", f.Holder), new Parameter("b", f.Span)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Holder };
+        var node = HandBuiltModel.Node(37);
+        Expression store = compound
+            ? new CompoundAssignmentExpression(node, Ref(h), BinaryOperatorKind.Add, operand, f.Holder, op, IncrementForm.None)
+            : Assign(Ref(h), new BinaryExpression(node, Ref(h), BinaryOperatorKind.Add, operand, f.Holder) { Operator = op });
+        var body = HandBuiltModel.Block(Declare(st, f.Stackalloc()), Declare(h, f.NewHolder(frameLocal ? Ref(st) : p)), Run(store));
+
+        var diagnostics = f.Model.Analyze(new EscapeAnalyzer(), body);
+        if(escapes)
+        {
+            AssertSite(diagnostics, "MIST0266", "This 'Holder' refers to stackalloc memory, so it cannot be stored in local 'h'");
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+        }
+    }
+
     [Fact]
     public void StackMemoryLentBesideAHeapHolderTheCallCouldStoreItInIsRefusedAtTheArgument()
     {
@@ -125,6 +160,47 @@ public sealed class FrameEscapeSiteTests
             Run(Call(f.Put, Ref(h), 0, Ref(st, 37))));
 
         AssertSite(f.Model.Analyze(new EscapeAnalyzer(), body), "MIST0267", "passed to 'Put' alongside local 'h'");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StackMemoryPassedToAReadonlyRefExtensionFollowsTheReceiverPassingMode(bool borrowed)
+    {
+        var holder = new StructType("Pair", "Probe", new Scope(null), null, null)
+        {
+            Modifiers = new MemberModifiers { IsRef = true, IsOwned = borrowed },
+        };
+        var block = SignatureFragments.Extension(holder, out var self);
+        var value = new Field("Value", f.Integer, OwnershipKind.Unrestricted, default) { DeclaringType = holder };
+        holder.FieldsList.Add(value);
+        var cellBody = HandBuiltModel.Block(
+            Run(Assign(Member(Ref(self), value), HandBuiltModel.Literal(f.Integer, 1L))),
+            Return(new FieldReferenceExpression(HandBuiltModel.Node(), f.Shared), isRef: true));
+        var cell = new Method("Cell", f.Integer, [new Parameter("scratch", f.Span)], new MemberModifiers { IsRef = true, ReturnsReadonlyRef = true })
+        {
+            DeclaringBlock = block,
+            Body = cellBody,
+        };
+        block.MethodsList.Add(cell);
+
+        var scratch = Local("scratch", f.Span);
+        var pair = Local("pair", holder);
+        var body = HandBuiltModel.Block(
+            Declare(pair, Ref(Parameter("p", holder))),
+            Declare(scratch, f.Stackalloc()),
+            Declare(Local("result", f.Integer), Call(cell, Ref(pair), 0, Ref(scratch, 37))));
+
+        var diagnostics = f.Model.Analyze(new EscapeAnalyzer(),
+            [new SourceRoot(body, null, MistAssembly.Synthetic, null), new SourceRoot(cellBody, null, MistAssembly.Synthetic, cell)]);
+        if(borrowed)
+        {
+            AssertSite(diagnostics, "MIST0267", "passed to 'Cell' alongside local 'pair'");
+        }
+        else
+        {
+            Assert.Empty(diagnostics);
+        }
     }
 
     [Theory]

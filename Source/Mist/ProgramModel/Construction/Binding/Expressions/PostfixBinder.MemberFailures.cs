@@ -1,4 +1,6 @@
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 using DiagnosticBag = Mist.Common.Diagnostics.DiagnosticBag;
 
@@ -38,5 +40,24 @@ internal static partial class PostfixBinder
 
         pending.Commit();
         return result!;
+    }
+
+    /// <summary>
+    /// Whether a receiver closed with <c>unknown</c> hides the field or property found on it in the
+    /// direction this site uses it, reporting so where it does.
+    /// </summary>
+    private static bool HiddenOn(
+        ConstructedType? constructed, LookupResult found, StorageAccess access, SyntaxNode node, BuilderContext context)
+    {
+        if(constructed is null
+            || found is not (FieldResult or PropertyResult)
+            || !UnknownViews.IsClosedWithUnknown(constructed)
+            || UnknownViews.Hidden(found, access, constructed, context) is not { } hidden)
+        {
+            return false;
+        }
+
+        UnknownViews.Report(hidden, constructed, node, context);
+        return true;
     }
 }

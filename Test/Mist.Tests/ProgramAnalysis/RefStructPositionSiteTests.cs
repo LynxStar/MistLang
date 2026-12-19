@@ -94,6 +94,182 @@ public sealed class RefStructPositionSiteTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARefStructTupleElementIsRefusedOnceInEitherDeconstructionForm(bool isTargetTyped)
+    {
+        var literal = (TupleLiteralExpression)Literal("tuple", isTargetTyped);
+        var root = new TupleDeconstructionStatement(
+            [new LocalVariable("c", cursor), new LocalVariable("i", model.Type("Int32"))], literal)
+        {
+            HasExplicitTypes = isTargetTyped,
+        };
+
+        AssertSite(model.Analyze(new RefStructPositionAnalyzer(), root), "MIST0249");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATypedDeconstructionLeavesTheRefusalAtTheWrittenTupleType(bool throughSwitch)
+    {
+        var integer = model.Type("Int32");
+        var literal = Literal("tuple", isTargetTyped: true, offset: 50);
+        var pair = new LocalVariable("pair", literal.Type);
+        model.Model.CompositeApplications.Record(CompositeKind.Tuple, [cursor, integer], HandBuiltModel.Node(37));
+        var declaration = new LocalDeclarationStatement(pair, literal);
+        Expression initializer = FrameFragments.Ref(pair, 70);
+        if(throughSwitch)
+        {
+            var boolean = model.Type("Boolean");
+            var arm = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), boolean, null), null, initializer);
+            initializer = new SwitchExpression(HandBuiltModel.Node(60), HandBuiltModel.Literal(boolean), [arm], literal.Type);
+        }
+
+        var deconstruction = new TupleDeconstructionStatement(
+            [new LocalVariable("c", cursor), new LocalVariable("i", integer)], initializer)
+        {
+            HasExplicitTypes = true,
+        };
+
+        AssertSite(model.Analyze(new RefStructPositionAnalyzer(), HandBuiltModel.Block(declaration, deconstruction)), "MIST0249");
+    }
+
+    [Fact]
+    public void ADeconstructionOfAnOrdinaryTypedTupleIsAdmitted()
+    {
+        var integer = model.Type("Int32");
+        var literal = new TupleLiteralExpression(
+            HandBuiltModel.Node(37), [HandBuiltModel.Literal(integer), HandBuiltModel.Literal(integer)],
+            [null, null], model.Interner.GetOrCreateTupleType([integer, integer]))
+        {
+            IsTargetTyped = true,
+        };
+        var root = new TupleDeconstructionStatement([new LocalVariable("x", integer), new LocalVariable("y", integer)], literal)
+        {
+            HasExplicitTypes = true,
+        };
+
+        Assert.Empty(model.Analyze(new RefStructPositionAnalyzer(), root));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ATypedDeconstructionChecksTheTupleFormedByASwitch(bool holdsRefStruct)
+    {
+        var integer = model.Type("Int32");
+        MemberType first = holdsRefStruct ? cursor : integer;
+        var tupleType = model.Interner.GetOrCreateTupleType([first, integer]);
+        var boolean = model.Type("Boolean");
+        var literal = new TupleLiteralExpression(
+            HandBuiltModel.Node(50), [HandBuiltModel.Literal(first), HandBuiltModel.Literal(integer)],
+            [null, null], tupleType)
+        {
+            IsTargetTyped = true,
+        };
+        var arm = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), boolean, null), null, literal);
+        var switched = new SwitchExpression(HandBuiltModel.Node(37), HandBuiltModel.Literal(boolean), [arm], tupleType);
+        var root = new TupleDeconstructionStatement([new LocalVariable("x", first), new LocalVariable("y", integer)], switched)
+        {
+            HasExplicitTypes = true,
+        };
+
+        var diagnostics = model.Analyze(new RefStructPositionAnalyzer(), root);
+
+        if(holdsRefStruct)
+        {
+            AssertSite(diagnostics, "MIST0249");
+            return;
+        }
+
+        Assert.Empty(diagnostics);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATypedDeconstructionRefusesARefStructTupleInADefaultOrCoalescingInitializer(bool coalescing)
+    {
+        var integer = model.Type("Int32");
+        var tupleType = model.Interner.GetOrCreateTupleType([cursor, integer]);
+        var site = HandBuiltModel.Node(37);
+        Expression initializer = new DefaultExpression(site, tupleType) { IsTargetTyped = true };
+        if(coalescing)
+        {
+            var left = Literal("tuple", isTargetTyped: true, offset: 50);
+            var right = Literal("tuple", isTargetTyped: true, offset: 70);
+            initializer = new CoalesceExpression(site, left, right, tupleType);
+        }
+
+        var root = new TupleDeconstructionStatement([new LocalVariable("c", cursor), new LocalVariable("i", integer)], initializer)
+        {
+            HasExplicitTypes = true,
+        };
+
+        AssertSite(model.Analyze(new RefStructPositionAnalyzer(), root), "MIST0249");
+    }
+
+    [Fact]
+    public void ATypedDeconstructionLeavesTheRefusalAtAnExplicitDefaultsWrittenType()
+    {
+        var integer = model.Type("Int32");
+        var tupleType = model.Interner.GetOrCreateTupleType([cursor, integer]);
+        model.Model.CompositeApplications.Record(CompositeKind.Tuple, [cursor, integer], HandBuiltModel.Node(37));
+        var initializer = new DefaultExpression(HandBuiltModel.Node(29), tupleType);
+        var root = new TupleDeconstructionStatement([new LocalVariable("c", cursor), new LocalVariable("i", integer)], initializer)
+        {
+            HasExplicitTypes = true,
+        };
+
+        AssertSite(model.Analyze(new RefStructPositionAnalyzer(), root), "MIST0249");
+    }
+
+    [Fact]
+    public void AnOrdinaryTupleCanBeDeconstructedIntoARefStructLocalByElementConversion()
+    {
+        var integer = model.Type("Int32");
+        var tupleType = model.Interner.GetOrCreateTupleType([integer, integer]);
+        var initializer = FrameFragments.Ref(new LocalVariable("pair", tupleType), 37);
+        var read = new ElementReadExpression(initializer.Node, integer);
+        var cast = HandBuiltModel.Conversion(cursor, integer, cursor);
+        var conversion = new ImplicitConversionExpression(read.Node, read, cursor, [new ConversionFunction(cast, integer, cursor)]);
+        var root = new TupleDeconstructionStatement(
+            [new LocalVariable("c", cursor), new LocalVariable("i", integer)], initializer, [conversion, null])
+        {
+            HasExplicitTypes = true,
+        };
+
+        Assert.Empty(model.Analyze(new RefStructPositionAnalyzer(), root));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARefStructInstallationIsRefusedWhereTheContextIsDeclared(bool isParameter)
+    {
+        var origin = isParameter ? FrameFragments.Parameter("p", cursor) : new LocalVariable("source", cursor);
+        var root = new WithBlockStatement(FrameFragments.Ref(origin, 50), HandBuiltModel.Block(), new LocalVariable("c", cursor))
+        {
+            DeclarationNode = HandBuiltModel.Node(37),
+        };
+
+        AssertSite(model.Analyze(new RefStructPositionAnalyzer(), root), "MIST0646");
+    }
+
+    [Fact]
+    public void AnOrdinaryContextInstallationIsAdmitted()
+    {
+        var integer = model.Type("Int32");
+        var root = new WithBlockStatement(HandBuiltModel.Literal(integer), HandBuiltModel.Block(), new LocalVariable("i", integer))
+        {
+            DeclarationNode = HandBuiltModel.Node(37),
+        };
+
+        Assert.Empty(model.Analyze(new RefStructPositionAnalyzer(), root));
+    }
+
+    [Theory]
     [InlineData("class-property", "MIST0245")]
     [InlineData("ref-struct-static-field", "MIST0246")]
     [InlineData("ref-struct-static-auto-property", "MIST0246")]
@@ -174,16 +350,16 @@ public sealed class RefStructPositionSiteTests
         Assert.Empty(model.Analyze(new AssignabilityAnalyzer(), root));
     }
 
-    private Expression Literal(string shape, bool isTargetTyped)
+    private Expression Literal(string shape, bool isTargetTyped, int offset = 37)
     {
         var integer = model.Type("Int32");
         return shape == "tuple"
             ? new TupleLiteralExpression(
-                HandBuiltModel.Node(37), [HandBuiltModel.Literal(cursor), HandBuiltModel.Literal(integer)], [null, null],
+                HandBuiltModel.Node(offset), [HandBuiltModel.Literal(cursor), HandBuiltModel.Literal(integer)], [null, null],
                 model.Interner.GetOrCreateTupleType([cursor, integer]))
             { IsTargetTyped = isTargetTyped }
             : new ArrayLiteralExpression(
-                HandBuiltModel.Node(37), cursor, [HandBuiltModel.Literal(cursor)],
+                HandBuiltModel.Node(offset), cursor, [HandBuiltModel.Literal(cursor)],
                 model.Interner.GetOrCreateConstructedType(model.Type("Array<,>"), [cursor]))
             { IsTargetTyped = isTargetTyped };
     }

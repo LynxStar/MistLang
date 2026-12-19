@@ -36,7 +36,7 @@ internal static class DefaultSynthesis
     /// <c>default</c> of one: only its storage starts from its base's zero, through
     /// <see cref="StorageZero"/>, after DefaultabilityAnalyzer has held that zero against the predicate.
     /// </summary>
-    public static string? Expression(IMistType type)
+    public static string? Expression(IMistType type, string? construction = null)
     {
         type = TypeNameEmitter.Closed(type);
 
@@ -47,12 +47,12 @@ internal static class DefaultSynthesis
 
         if(type is TypeParameter parameter && DefaultWitnesses.IsWitnessed(parameter))
         {
-            return $"{DefaultConstraintWitness.Name(parameter)}()";
+            return $"{BodyEmitter.ReadDefault(parameter)}()";
         }
 
         if(DeclarationWithDefault(type) is { } declaration)
         {
-            return DefaultWitnesses.FactoryArguments(declaration, type) is { } witnesses ? Factory(type, witnesses) : null;
+            return DefaultWitnesses.FactoryArguments(declaration, type) is { } witnesses ? Factory(type, witnesses, construction) : null;
         }
 
         // An enum is defaultable exactly when it designates a variant, there being no other way to
@@ -69,9 +69,10 @@ internal static class DefaultSynthesis
             && RefinementClosings.UnspecifiedSlot(type) is null && IsDefaultable(declaration) ? declaration : null;
     }
 
-    private static string Factory(IMistType type, List<string> witnesses)
+    private static string Factory(IMistType type, List<string> witnesses, string? construction = null)
     {
-        return $"{TypeNameEmitter.Emit(type)}.{FactoryName}({string.Join(", ", BodyEmitter.SlotValues(type, diagnostics: null).Concat(witnesses))})";
+        var arguments = BodyEmitter.SlotValues(type, diagnostics: null).Concat(witnesses);
+        return $"{TypeNameEmitter.Emit(type)}.{FactoryName}({string.Join(", ", construction is null ? arguments : arguments.Prepend(construction))})";
     }
 
     public static string? StorageZero(IMistType type)

@@ -5,39 +5,49 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
-using OwnershipHolder = Mist.ProgramAnalysis.Ownership.Holder;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
+    internal static bool CanScopeRefInitializer => awaitsCleanup && !blockingAwaits;
+
     private static void EmitFor(ForStatement loop, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(loop.Initializer is LocalDeclarationStatement declaration)
         {
-            var awaitFollows = AwaitFollows(loop, declaration);
-            var lease = StructLeases.Of(declaration.Local, LifetimeLowering.Active.Tiers, addressable: true, asynchronous: false);
+            var tiers = LifetimeLowering.Active.Tiers;
+            var awaitFollows = AwaitFollows(loop, declaration, tiers);
+            var lease = StructLeases.Of(declaration.Local, tiers, addressable: true, asynchronous: false);
             var release = DropInsertion.ReleaseOf(declaration, LifetimeLowering.Active, awaitFollows);
+            var receivers = declaration.Initializer is { } initializer ? LentValues.InitializerReceivers(initializer).ToList() : [];
             if(lease != StructLease.AsDeclared || release != LifetimeRelease.None || (declaration.Local.IsRef && awaitFollows)
+                || LocalNames.RefReplays(declaration, after: false).Any() || LocalNames.RefReplays(declaration, after: true).Any()
                 || LocalNames.HasCell(declaration.Local) || HasSuspendedStorage(declaration.Local)
-                || CapturedReceivers.Box(declaration.Local) is not null || CapturedReceivers.TracksAlias(declaration.Local))
+                || LocalReceiverLambdas.Of(declaration.Local) is not null
+                || CapturedReceivers.Box(declaration.Local) is not null || CapturedReceivers.TracksAlias(declaration.Local) || receivers.Count > 0)
             {
                 using(writer.Block())
                 {
                     if(release == LifetimeRelease.None)
                     {
                         EmitStoredLocal(declaration, writer, diagnostics, awaitFollows, [loop]);
+                        EndLentValues(receivers, writer);
                         EmitLoop(loop, initialized: true, writer, diagnostics);
                     }
                     else
                     {
+                        EmitRefReplays(declaration, writer);
                         var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
-                        EmitWrapped([(guard, ReleaseLocal(declaration.Local))],
-                            0, () => EmitLoop(loop, initialized: true, writer, diagnostics), writer);
+                        EmitWrapped([(guard, ReleaseLocal(declaration.Local))], 0, () =>
+                        {
+                            EndLentValues(receivers, writer);
+                            EmitRefReplays(declaration, writer, after: true);
+                            EmitLoop(loop, initialized: true, writer, diagnostics);
+                        }, writer);
                     }
                 }
 
@@ -48,23 +58,55 @@ internal static partial class BodyEmitter
         EmitLoop(loop, initialized: false, writer, diagnostics);
     }
 
-    private static bool AwaitFollows(ForStatement loop, LocalDeclarationStatement declaration)
+    internal static bool AwaitFollows(ForStatement loop, LocalDeclarationStatement declaration, LocalTiers tiers)
     {
-        return AwaitPrecedesRead(declaration, new object?[] { loop.Condition, loop.Iterator, loop.Body }.OfType<object>(), repeated: true);
+        if(declaration.Local.IsRef && HasRebind([loop], declaration.Local))
+        {
+            return !blockingAwaits && RefReadsResumed([loop], declaration.Local) is not null;
+        }
+
+        return AwaitPrecedesRead(declaration, new object?[] { loop.Condition, loop.Iterator, loop.Body }.OfType<object>(), tiers, repeated: true);
     }
 
     private static void EmitLocalDeclaration(
         LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows,
         IEnumerable<Statement>? following = null)
     {
-        EvaluateAhead(declaration.Captures, writer, diagnostics);
-        using var evaluating = AtStatement(declaration.Initializer, writer, diagnostics);
+        var receivers = LifetimeLowering.ScopedInitializerReceivers(declaration);
+        using var evaluating = receivers.Count == 0 ? PrepareLocalInitializer(declaration, writer, diagnostics) : null;
         var local = declaration.Local;
+        var construction = ConstructionLowering.Declare(local, writer);
         var tiers = LifetimeLowering.Active.Tiers;
         var lease = StructLeases.Of(local, tiers, addressable: true, asynchronous: false);
-        if(lease == StructLease.AsDeclared && local.IsRef && awaitFollows)
+        if(local.IsRef && awaitFollows && (lease == StructLease.AsDeclared || (following is not null && HasRebind(following, local))))
         {
-            EmitResumedRef(declaration, following, diagnostics);
+            if(EmitResumedRef(declaration, following?.ToList(), diagnostics))
+            {
+                return;
+            }
+
+            awaitFollows = false;
+        }
+
+        if((lease is StructLease.Location or StructLease.ReadonlyLocation || (local.IsRef && local.IsReadonly))
+            && declaration.Initializer is { } borrowed && SameLocationType(local.Type, borrowed.Type)
+            && ForwardedBorrow(borrowed) is { } loan)
+        {
+            borrowerAliases![local] = loan;
+            return;
+        }
+
+        if(!awaitFollows && (lease == StructLease.ReadonlyLocation || (local.IsRef && local.IsReadonly))
+            && declaration.Initializer is { } sourceLoan && SameLocationType(local.Type, sourceLoan.Type)
+            && ReturnedLoanCall(sourceLoan) is { } call)
+        {
+            EmitLoanAlias(local, call, writer, diagnostics);
+            return;
+        }
+
+        if(lease == StructLease.Location && declaration.Initializer is { } carrierSource
+            && EmitLocatedLease(local, carrierSource, awaitFollows, writer, diagnostics))
+        {
             return;
         }
 
@@ -96,11 +138,25 @@ internal static partial class BodyEmitter
                 return;
             }
 
-            if(CanResumeByCopy(local, tiers))
+            if(refusal is null && declaration.Initializer is { } selectedSource
+                && ResumeSelection(LocationOperand(selectedSource), writer, diagnostics) is { } selection)
             {
-                lease = StructLease.Clone;
+                LocalNames.BindLocationAlias(local, selection);
+                return;
             }
-            else if((local.DeclarationNode ?? declaration.Initializer?.Node) is { } at)
+
+            if(StructLeases.WithoutResumableLocation(local, tiers, lease) == StructLease.Clone && declaration.Initializer is { } initializerSource
+                && HasLenderSelection(initializerSource))
+            {
+                LocalNames.RefusedAlias(local);
+                diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, local.DeclarationNode ?? initializerSource.Node, null,
+                    new NameValue(local.Name),
+                    new EnumValue("the selected lender cannot be reacquired after suspension. Keep the lease and its uses on the same side of the await"));
+                return;
+            }
+
+            lease = StructLeases.WithoutResumableLocation(local, tiers, lease);
+            if(lease == StructLease.AsyncLocation && (local.DeclarationNode ?? declaration.Initializer?.Node) is { } at)
             {
                 var reason = lender is null
                     ? "its lender must be a directly named, unnarrowed, non-stack-only value local with its own storage, not a lease, ref alias, parameter or other indirect location"
@@ -121,10 +177,14 @@ internal static partial class BodyEmitter
             _ => "",
         };
 
+        var readonlyReference = keyword == "ref readonly ";
         var name = LocalNames.Identifier(local);
         var storage = SuspendedStorageType(local);
         var type = storage ?? TypeNameEmitter.EmitInferable(local.Type);
-        var declared = $"{keyword}{type} {name}";
+        var scoped = LifetimeLowering.Active.RefScopes.RequiresScoped(local) ? "scoped " : "";
+        var declared = $"{scoped}{keyword}{type} {name}";
+        string? returnedState = null;
+
         if(declaration.Initializer is not { } initializer)
         {
             if(storage is not null)
@@ -137,14 +197,32 @@ internal static partial class BodyEmitter
             }
             else
             {
-                writer.WriteLine($"{declared};");
+                writer.WriteLine(construction is null ? $"{declared};" : $"{declared} = default;");
             }
         }
-        else if(LifetimeLowering.Active.Bound(declaration) is { Count: > 0 } owners)
+        else if(receivers.Count > 0 || LifetimeLowering.Active.Bound(declaration).Count > 0)
         {
-            var reference = keyword.Length > 0;
-            writer.WriteLine(reference ? $"scoped {declared} = ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.NullRef<{type}>();" : $"{declared};");
-            EmitWithPatternOwners(owners, () => emitInitializer(initializer, name), writer);
+            string? preparedState = null;
+            if(keyword.Length > 0)
+            {
+                preparedState = TemporaryName();
+                writer.WriteLine($"var {preparedState} = {ConstructionLowering.Runtime()}.Call.Create();");
+                writer.WriteLine($"scoped {keyword}{type} {name} = ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.NullRef<{type}>();");
+            }
+            else if(type == "var" && receivers.Count > 0)
+            {
+                writer.WriteLine($"{declared} = {AnonymousReach.DefaultWitness(local.Type)};");
+            }
+            else
+            {
+                writer.WriteLine($"{declared};");
+            }
+
+            EmitWithInitializerReceivers(declaration, receivers, () =>
+            {
+                using var captures = receivers.Count > 0 ? AtStatement(initializer, writer, diagnostics) : null;
+                EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration), () => emitInitializer(initializer, name, preparedState), writer);
+            }, writer, diagnostics, location, readOnly);
         }
         else
         {
@@ -154,6 +232,17 @@ internal static partial class BodyEmitter
         if(declaration.Initializer is not null)
         {
             CapturedReceivers.EmitBinding(local, name, writer);
+            if(returnedState is not null)
+            {
+                ConstructionLowering.Alias(local, $"{returnedState}.ResultReference", writer);
+            }
+            else if(local.IsRef && declaration.Initializer is { } aliased
+                && (ConstructionLowering.Carries(TypeNameEmitter.Closed(local.Type)) || ConstructionLowering.TracksProjectedLocal(local)))
+            {
+                var flag = ConstructionFlag(LocationOperand(aliased), RenderLocation(aliased, diagnostics))
+                    ?? $"{ConstructionLowering.Runtime()}.Call.Create().ResultReference";
+                ConstructionLowering.Alias(local, flag, writer);
+            }
         }
 
         if(local.IsDiscard)
@@ -161,9 +250,21 @@ internal static partial class BodyEmitter
             writer.WriteLine($"_ = {name};");
         }
 
-        void emitInitializer(Expression value, string lead)
+        void emitInitializer(Expression value, string lead, string? preparedState = null)
         {
-            using var hoisted = EmitHoisted(UnitHoisting.Plan(value, location: location, readOnly: readOnly), writer, diagnostics);
+            using var hoisted = EmitHoisted(UnitHoisting.Plan(value, location: keyword.Length > 0, readOnly: readonlyReference), writer, diagnostics);
+            var returnedLocation = keyword.Length > 0 ? ConstructionReferenceCall(value) : null;
+            var pairedLocation = returnedLocation is null && keyword.Length > 0
+                ? ConstructedAliasLocation(value, readonlyReference, diagnostics) : null;
+            if(returnedLocation is not null || pairedLocation is not null)
+            {
+                returnedState = preparedState ?? TemporaryName();
+                if(preparedState is null)
+                {
+                    writer.WriteLine($"var {returnedState} = {ConstructionLowering.Runtime()}.Call.Create();");
+                }
+            }
+
             writer.Write(lead);
             writer.Append(keyword.Length == 0 ? " = " : " = ref ");
             if(storage is not null)
@@ -173,9 +274,17 @@ internal static partial class BodyEmitter
 
             var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
             var track = CapturedReceivers.TracksAlias(local) || CapturedReceivers.CarriesReceiverStorage(local.Type);
-            if(keyword.Length == 0 || !track || !EmitTrackedReceiverLocation(value, writer, diagnostics, keyword == "ref readonly "))
+            if(keyword.Length == 0 || !track || !EmitTrackedReceiverLocation(value, writer, diagnostics, readonlyReference))
             {
-                if(location)
+                if(returnedLocation is not null && returnedState is not null)
+                {
+                    EmitConstructionReferenceCall(returnedLocation, returnedState, writer, diagnostics);
+                }
+                else if(pairedLocation is not null)
+                {
+                    writer.Append($"{ConstructionLowering.Runtime()}.ReturnLocation({returnedState}, {pairedLocation})");
+                }
+                else if(location)
                 {
                     EmitLocation(value, locationPlan, writer, diagnostics, readOnly);
                 }
@@ -187,7 +296,14 @@ internal static partial class BodyEmitter
                 else
                 {
                     using var throughBase = keyword.Length == 0 ? null : LocatingThroughBase(value);
-                    EmitCoerced(value, local.Type, writer, diagnostics);
+                    if(construction is not null)
+                    {
+                        EmitConstructedStore(value, local.Type, construction, writer, diagnostics);
+                    }
+                    else
+                    {
+                        EmitCoerced(value, local.Type, writer, diagnostics);
+                    }
                 }
             }
 
@@ -196,14 +312,68 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static void EndReadonlyArguments(Expression? initializer, CSharpWriter writer)
+    private static IDisposable? PrepareLocalInitializer(LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(initializer is null)
+        EvaluateAhead(declaration.Captures, writer, diagnostics);
+        return AtStatement(declaration.Initializer, writer, diagnostics);
+    }
+
+    private static void EmitWithInitializerReceivers(LocalDeclarationStatement declaration, IReadOnlyList<Expression> receivers,
+        Action initialize, CSharpWriter writer, DiagnosticBag diagnostics, bool location = false, bool readOnly = false)
+    {
+        if(receivers.Count == 0)
         {
+            initialize();
             return;
         }
 
-        foreach(var value in LentValues.ReadonlyArgumentTemporaries(initializer).Reverse())
+        var value = declaration.Initializer!;
+        if(!blockingAwaits && receivers.Any(receiver => RefStructs.Is(receiver.Type))
+            && ContainsAwait(value))
+        {
+            EvaluateAhead(declaration.Captures, writer, diagnostics);
+            new InitializerPaths(receivers, writer, diagnostics).Emit(value, location, readOnly, initialize);
+            return;
+        }
+
+        EmitInitializerCleanup(receivers, () =>
+        {
+            EvaluateAhead(declaration.Captures, writer, diagnostics);
+            initialize();
+        }, writer);
+    }
+
+    private static void EmitInitializerCleanup(IReadOnlyList<Expression> receivers, Action initialize, CSharpWriter writer)
+    {
+        using(writer.Block())
+        {
+            List<(string?, string)> held = [.. receivers.Select(value => LifetimeLowering.Hold(value, writer))
+                .Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
+            EmitWrapped(held, 0, initialize, writer);
+        }
+
+        LifetimeLowering.ForgetInitializerReceivers(receivers);
+    }
+
+    private static void EndInitializerLoans(Expression? initializer, CSharpWriter writer)
+    {
+        if(initializer is not null)
+        {
+            EndLentValues(LentValues.InitializerReceivers(initializer).Concat(LentValues.ReadonlyArgumentTemporaries(initializer)), writer);
+        }
+    }
+
+    private static void EndReadonlyArguments(Expression? initializer, CSharpWriter writer)
+    {
+        if(initializer is not null)
+        {
+            EndLentValues(LentValues.ReadonlyArgumentTemporaries(initializer), writer);
+        }
+    }
+
+    private static void EndLentValues(IEnumerable<Expression> values, CSharpWriter writer)
+    {
+        foreach(var value in values.Reverse())
         {
             if(LifetimeLowering.LentAt(value) is var (temp, flag))
             {
@@ -219,16 +389,12 @@ internal static partial class BodyEmitter
 
     internal static bool ResumesByCopy(LocalDeclarationStatement declaration, LocalTiers tiers, IEnumerable<Statement>? following)
     {
-        return CanResumeByCopy(declaration.Local, tiers)
+        return !LocalNames.ReplaysLoan(declaration.Local)
+            && StructLeases.WithoutResumableLocation(declaration.Local, tiers, StructLease.AsyncLocation) == StructLease.Clone
             && (StructLeases.ResumableLender(declaration.Initializer, tiers) is null || following is null || ReplayRefusal(following, declaration.Local) is not null);
     }
 
-    private static bool CanResumeByCopy(LocalVariable local, LocalTiers tiers)
-    {
-        return tiers.Of(local) == OwnershipHolder.Borrowed && tiers.Located(local) && LendingConvention.AllowsCopy(local.Type);
-    }
-
-    private static string? ReplayRefusal(IEnumerable<Statement> following, LocalVariable local)
+    private static string? ReplayRefusal(IEnumerable<Statement> following, LocalVariable local, bool includePatternExits = true)
     {
         foreach(var node in following.SelectMany(BodyWalker.DescendantsAndSelf))
         {
@@ -236,9 +402,9 @@ internal static partial class BodyEmitter
             {
                 LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true }
                     => "it is used inside a nested callable or async lift",
-                ForStatement or ForEachStatement or WhileStatement when ContainsAwait(node)
+                ForStatement or ForEachStatement or WhileStatement when ContainsAwait(node, null, includePatternExits)
                     => "it is used in a loop that awaits",
-                Expression when ContainsAwait(node) => "it is used in the same expression as an await",
+                Expression when ContainsAwait(node, null, includePatternExits) => "it is used in the same expression as an await",
                 _ => null,
             };
             if(reason is not null && Reads(node, local))
@@ -250,16 +416,16 @@ internal static partial class BodyEmitter
         return null;
     }
 
-    private static bool AwaitPrecedesRead(LocalDeclarationStatement declaration, IEnumerable<object> following, bool repeated = false)
+    internal static bool AwaitPrecedesRead(LocalDeclarationStatement declaration, IEnumerable<object> following, LocalTiers tiers, bool repeated = false)
     {
-        var lease = StructLeases.Of(declaration.Local, LifetimeLowering.Active.Tiers, addressable: true, asynchronous: false);
-        var ordinaryRef = lease == StructLease.AsDeclared && declaration.Local.IsRef;
+        var lease = StructLeases.Of(declaration.Local, tiers, addressable: true, asynchronous: false);
+        var nodes = following.ToList();
+        var ordinaryRef = declaration.Local.IsRef && (lease == StructLease.AsDeclared || HasRebind(nodes, declaration.Local));
         if(blockingAwaits || (!ordinaryRef && lease is not (StructLease.Location or StructLease.ReadonlyLocation)))
         {
             return false;
         }
 
-        var nodes = following.ToList();
         if(nodes.Exists(node => BodyWalker.DescendantsAndSelf(node)
             .Any(found => found is AsyncBlockExpression or AsyncExpression { IsLift: true } && Reads(found, declaration.Local))))
         {
@@ -273,7 +439,7 @@ internal static partial class BodyEmitter
 
         if(ordinaryRef)
         {
-            return RefReadsResumed(nodes.Cast<Statement>().ToList(), declaration.Local);
+            return RefReadsResumed(nodes.Cast<Statement>().ToList(), declaration.Local) is not null;
         }
 
         var awaited = false;
@@ -354,15 +520,22 @@ internal static partial class BodyEmitter
 
     internal static bool ContainsAwait(object node)
     {
+        return ContainsAwait(node, null);
+    }
+
+    internal static bool ContainsAwait(object node, IReadOnlySet<Expression>? evaluated, bool includePatternExits = true)
+    {
         return node switch
         {
             LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true } => false,
+            Expression expression when evaluated?.Contains(expression) == true => false,
+            SwitchArm or IsPatternExpression when includePatternExits && LifetimeLowering.Active.AwaitsPatternExit(node) => true,
             Expression expression when CompletesPromoted(expression) || TaskResult.Dropped(expression) is not null => true,
             ExpressionStatement statement when DropInsertion.CompletesConditionalTaskImmediately(statement.Expression)
                 || DropInsertion.IsDiscardedTask(statement.Expression) => true,
             Block block => Enumerable.Range(0, block.Statements.Count)
-                .Any(index => AwaitsAtExit(block.Statements, index, out _) || ContainsAwait(block.Statements[index])),
-            _ => BodyWalker.ChildrenOf(node).Any(ContainsAwait),
+                .Any(index => AwaitsAtExit(block.Statements, index, out _) || ContainsAwait(block.Statements[index], evaluated, includePatternExits)),
+            _ => BodyWalker.ChildrenOf(node).Any(child => ContainsAwait(child, evaluated, includePatternExits)),
         };
     }
 }

@@ -136,7 +136,7 @@ internal static partial class UsesTable
         };
     }
 
-    private static ImmutableArray<Call> CaptureElement(IndexExpression index, Expression source, OwnershipKind mode, BodyView view)
+    private static ImmutableArray<Call> CaptureElement(IndexExpression index, Expression source, BodyView view)
     {
         if(ElementLocation(index, view) is not { } slot)
         {
@@ -148,7 +148,12 @@ internal static partial class UsesTable
             return FillTrackedElement(index, source, Operand(source, view), view);
         }
 
-        if(RetainIn(slot.Array, source, mode, view, out var refusal) is not { } borrow)
+        if(BorrowedElements.SelectLease(index.Type, source) is not { } lease)
+        {
+            return [RetainedRefusal(source, "the input must identify one qualified alternative")];
+        }
+
+        if(RetainIn(slot.Array, source, lease.Ownership, view, out var refusal) is not { } borrow)
         {
             return [RetainedRefusal(source, refusal)];
         }
@@ -184,7 +189,7 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> ArrayEntries(ArrayLiteralExpression literal, BodyView view)
     {
-        if(BorrowedElements.InArray(literal.Type) is not { } lease)
+        if(!BorrowedElements.In(literal.Type))
         {
             return Gathering(literal.Elements, _ => view.IsOwnedValue(literal.Type) ? null : (RowReason.Shared, literal.Type),
                 UseAction.Move, YieldedBy(literal, view), view, "in an array", new RetainedDestination(literal, _ => true));
@@ -203,6 +208,17 @@ internal static partial class UsesTable
                 continue;
             }
 
+            if(BorrowedElements.IsOtherAlternative(literal.ElementType, entry))
+            {
+                uses.AddRange(MoveTo(Operand(entry, view), entry, view, "store", "in the array"));
+                continue;
+            }
+
+            if(BorrowedElements.SelectLease(literal.ElementType, entry) is not { } lease)
+            {
+                return [RetainedRefusal(entry, "the input must identify one qualified alternative")];
+            }
+
             if(RetainIn(new Place(holder.Local), entry, lease.Ownership, view, out var refusal) is not { } borrow)
             {
                 return [RetainedRefusal(entry, refusal)];
@@ -211,7 +227,7 @@ internal static partial class UsesTable
             uses.Add(borrow);
         }
 
-        return [new Call { Uses = uses.ToImmutable(), Starts = YieldedBy(literal, view) }];
+        return [new Call { Uses = uses.ToImmutable(), Starts = YieldedBy(literal, view), Destination = Destination(holder, view) }];
     }
 
     private static (ImmutableArray<Use> Uses, RowRefusal? Refused) RetainedArgument(

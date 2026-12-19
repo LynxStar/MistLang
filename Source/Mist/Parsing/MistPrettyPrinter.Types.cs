@@ -338,12 +338,21 @@ public sealed partial class MistPrettyPrinter
             FalseLiteralTypeArgumentTypeArgumentNode => "false",
             CharLiteralTypeArgumentTypeArgumentNode charLit => charLit.Literal.Lexeme,
             BracketedPackTypeArgumentTypeArgumentNode bracketed => EmitBracketedPackTypeArgument(bracketed),
-            OwnedTypeArgumentTypeArgumentNode owned => $"owned {EmitSingleTypeRef(owned.Referent)}",
-            LiveTypeArgumentTypeArgumentNode live => $"readonly ref {string.Join(" | ", live.SingleTypeRefs.Prepend(live.Referent).Select(EmitSingleTypeRef))}",
-            RetainedTypeArgumentTypeArgumentNode retained => $"{retained.Qualifier.Lexeme} {string.Join(" | ", retained.SingleTypeRefs.Prepend(retained.Referent).Select(EmitSingleTypeRef))}",
+            QualifiedTypeArgumentTypeArgumentNode storage => string.Join(" | ", storage.SingleTypeRefs.Select(EmitSingleTypeRef)
+                .Append(EmitAlternative(storage.First)).Concat(storage.StorageAlternatives.Select(part => part switch
+                {
+                    QualifiedStorageStorageAlternativeNode qualified => EmitAlternative(qualified.Qualified),
+                    PlainStorageStorageAlternativeNode plain => EmitSingleTypeRef(plain.Plain),
+                    _ => "",
+                }))),
             TypeReferenceTypeArgumentTypeArgumentNode typeRef => EmitTypeReference(typeRef.Type),
             _ => "",
         };
+    }
+
+    private string EmitAlternative(QualifiedAlternativeNode alternative)
+    {
+        return EmitOwnershipSpecifier(alternative.Qualifier) + EmitSingleTypeRef(alternative.Referent);
     }
 
     private string EmitBracketedPackTypeArgument(BracketedPackTypeArgumentTypeArgumentNode bracketed)

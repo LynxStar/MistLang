@@ -37,9 +37,35 @@ internal static class BorrowedElements
         return element is IQualifiedType { Ownership: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef } lease ? lease : null;
     }
 
-    public static IMistType? Referent(IMistType element)
+    public static IQualifiedType? SelectLease(IMistType element, Expression? value = null)
     {
-        return Lease(element)?.ReferentType;
+        if(element is not UnionType union)
+        {
+            return Lease(element);
+        }
+
+        IQualifiedType? match = null;
+        foreach(var part in union.Constituents.OfType<IQualifiedType>())
+        {
+            if(part.Ownership == OwnershipKind.Owned || (value is not null && !TypeIdentity.Same(part.ReferentType, value.Type)))
+            {
+                continue;
+            }
+
+            if(match is not null)
+            {
+                return null;
+            }
+
+            match = part;
+        }
+
+        return match;
+    }
+
+    public static IMistType EntryTarget(IMistType element, Expression value)
+    {
+        return value is VoidLiteralExpression || IsOtherAlternative(element, value) ? element : SelectLease(element, value)?.ReferentType ?? element;
     }
 
     public static bool In(IMistType array)
@@ -56,8 +82,8 @@ internal static class BorrowedElements
     {
         return target switch
         {
-            IndexExpression { Indexer: null } index when In(index.Receiver.Type) => Referent(index.Type),
-            _ when StoredField(target) is { } field => Referent(field.Type),
+            IndexExpression { Indexer: null } index when In(index.Receiver.Type) => SelectLease(index.Type)?.ReferentType,
+            _ when StoredField(target) is { } field => SelectLease(field.Type)?.ReferentType,
             _ => null,
         };
     }
@@ -84,7 +110,7 @@ internal static class BorrowedElements
 
     public static IMistType ReplacementType(Expression target, Expression value)
     {
-        return target is IndexExpression && value is not VoidLiteralExpression && !IsOtherAlternative(target.Type, value) ? CaptureTarget(target) ?? target.Type : target.Type;
+        return target is IndexExpression ? EntryTarget(target.Type, value) : target.Type;
     }
 
     public static Field? StoredField(Expression expression)

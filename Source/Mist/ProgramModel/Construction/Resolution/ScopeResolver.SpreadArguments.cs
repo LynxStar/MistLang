@@ -41,17 +41,46 @@ internal sealed partial class ScopeResolver
         return arguments;
     }
 
-    private IMistType ResolveRetainedElement(TypeArgumentNode argument, SingleTypeRefNode referent, IReadOnlyList<SingleTypeRefNode> rest,
-        OwnershipKind mode, Scope scope, bool allowsLease)
+    private IMistType ResolveStorageArgument(QualifiedTypeArgumentTypeArgumentNode storage, Scope scope, bool allowsLease)
     {
         if(!allowsLease)
         {
-            ReportResolutionFailure(ProgramModelDiagnostics.BorrowedElementPosition, argument, null);
+            ReportResolutionFailure(ProgramModelDiagnostics.BorrowedElementPosition, storage, null);
             return ErrorType.Instance;
         }
 
-        var qualified = Interner.GetOrCreateQualifiedType(Resolve(referent, scope), mode);
-        return rest.Count == 0 ? qualified : Interner.GetOrCreateUnionType([qualified, .. rest.Select(alternative => Resolve(alternative, scope))]);
+        if(storage.SingleTypeRefs.IsEmpty && storage.StorageAlternatives.IsEmpty)
+        {
+            return resolvePart(storage.First);
+        }
+
+        var alternatives = storage.SingleTypeRefs.Select(part => Resolve(part, scope)).Append(resolvePart(storage.First))
+            .Concat(storage.StorageAlternatives.Select(part => part switch
+            {
+                QualifiedStorageStorageAlternativeNode qualified => resolvePart(qualified.Qualified),
+                PlainStorageStorageAlternativeNode plain => Resolve(plain.Plain, scope),
+                _ => ErrorType.Instance,
+            })).ToList();
+        return Interner.GetOrCreateUnionType(alternatives);
+
+        IMistType resolvePart(QualifiedAlternativeNode part)
+        {
+            var referent = Resolve(part.Referent, scope);
+            var mode = part.Qualifier is ReadonlyRefSpecifierOwnershipSpecifierNode ? OwnershipKind.ReadonlyRef : Types.MemberTypeBuilder.ResolveOwnership(part.Qualifier);
+            if(mode != OwnershipKind.Owned)
+            {
+                return Interner.GetOrCreateQualifiedType(referent, mode);
+            }
+
+            if(referent is not IQualifiedType && (referent is TypeParameter ? !ClassType.IsSharedRelevant(referent) : OwnedDeclarations.IsOwned(referent)))
+            {
+                return referent;
+            }
+
+            ReportResolutionFailure(ProgramModelDiagnostics.InvalidDisciplineProjection, part, null,
+                new TextValue("an owned argument must supply an owning element to a projected slot or array"));
+            return ErrorType.Instance;
+        }
     }
 
     private static List<TypeArgumentNode> ArgumentNodes(TypeArgumentListNode syntax)
@@ -74,7 +103,7 @@ internal sealed partial class ScopeResolver
             }
 
             var projects = slot?.ProjectedOwnership is not null;
-            ResolveTypeArgument(nodes[i], scope, arguments, allowsLease: (array && i == 0) || projects, projects: projects);
+            ResolveTypeArgument(nodes[i], scope, arguments, allowsLease: (array && i == 0) || projects);
 
             if(slot is not null && RefinementArgumentFor(arguments[^1], slot) is { } refinement)
             {

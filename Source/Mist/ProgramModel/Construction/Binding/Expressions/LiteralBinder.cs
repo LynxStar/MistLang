@@ -283,8 +283,7 @@ internal static class LiteralBinder
                 foreach(var expression in list.Expressions.Prepend(list.First))
                 {
                     var bound = BindLiteralElement(expression, ctx, context, ref recoveredThrough);
-                    var target = targetElementType is not null && bound is not VoidLiteralExpression && !BorrowedElements.IsOtherAlternative(targetElementType, bound)
-                        ? BorrowedElements.Referent(targetElementType) ?? targetElementType : targetElementType;
+                    var target = targetElementType is null ? null : BorrowedElements.EntryTarget(targetElementType, bound);
                     elements.Add(ImplicitConversions.At(bound, target, context.ProgramModel.TypeInterner, (ctx.Scope, context)));
                 }
             }

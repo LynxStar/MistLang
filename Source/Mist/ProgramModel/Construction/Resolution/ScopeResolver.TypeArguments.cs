@@ -40,32 +40,12 @@ internal sealed partial class ScopeResolver
         return args;
     }
 
-    private void ResolveTypeArgument(TypeArgumentNode arg, Scope scope, List<IMistType> args, bool allowsLease = false, bool projects = false)
+    private void ResolveTypeArgument(TypeArgumentNode arg, Scope scope, List<IMistType> args, bool allowsLease = false)
     {
         switch(arg)
         {
-            case RetainedTypeArgumentTypeArgumentNode retained:
-                var mode = retained.Qualifier.Lexeme == "frozen" ? OwnershipKind.Frozen : OwnershipKind.Borrowed;
-                args.Add(ResolveRetainedElement(retained, retained.Referent, retained.SingleTypeRefs, mode, scope, allowsLease));
-                break;
-
-            case LiveTypeArgumentTypeArgumentNode live:
-                args.Add(ResolveRetainedElement(live, live.Referent, live.SingleTypeRefs, OwnershipKind.ReadonlyRef, scope, allowsLease));
-                break;
-
-            case OwnedTypeArgumentTypeArgumentNode owned:
-                if(projects && Resolve(owned.Referent, scope) is { } referent && referent is not IQualifiedType
-                    && (referent is TypeParameter ? !ClassType.IsSharedRelevant(referent) : OwnedDeclarations.IsOwned(referent)))
-                {
-                    args.Add(referent);
-                }
-                else
-                {
-                    ReportResolutionFailure(ProgramModelDiagnostics.InvalidDisciplineProjection, owned, null,
-                        new TextValue("an owned argument must supply an owning element to a projected slot"));
-                    args.Add(ErrorType.Instance);
-                }
-
+            case QualifiedTypeArgumentTypeArgumentNode storage:
+                args.Add(ResolveStorageArgument(storage, scope, allowsLease));
                 break;
 
             case TypeReferenceTypeArgumentTypeArgumentNode typeRefArg:

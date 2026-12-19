@@ -1,15 +1,35 @@
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
 [Trait("Tier", "1")]
 public sealed class DisciplineProjectionTests
 {
+    [Theory]
+    [InlineData(OwnershipKind.ReadonlyRef)]
+    [InlineData(OwnershipKind.Frozen)]
+    public void AUnionSelectsOnlyTheUniqueQualificationForTheIncomingReferent(OwnershipKind mode)
+    {
+        var page = HandBuiltModel.Class("Page");
+        var ticket = HandBuiltModel.Class("Ticket");
+        var first = QualifiedType.Create(page, OwnershipKind.Borrowed);
+        var second = QualifiedType.Create(ticket, mode);
+        var storage = new UnionType([first, second]);
+        Assert.Same(first, BorrowedElements.SelectLease(storage, HandBuiltModel.Literal(page)));
+        Assert.Same(second, BorrowedElements.SelectLease(storage, HandBuiltModel.Literal(ticket)));
+        Assert.Null(BorrowedElements.SelectLease(storage));
+        Assert.Null(BorrowedElements.SelectLease(storage, HandBuiltModel.Literal(HandBuiltModel.Class("Other"))));
+        var ambiguous = new UnionType([first, QualifiedType.Create(page, mode)]);
+        Assert.Null(BorrowedElements.SelectLease(ambiguous, HandBuiltModel.Literal(page)));
+    }
+
     [Theory]
     [InlineData(true, OwnershipKind.Owned)]
     [InlineData(false, OwnershipKind.Unrestricted)]

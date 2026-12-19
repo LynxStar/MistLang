@@ -203,10 +203,10 @@ internal static partial class UsesTable
                 : [RetainedRefusal(from, reason)];
         }
 
-        if(target is IndexExpression retained && BorrowedElements.InArray(retained.Receiver.Type) is { } lease)
+        if(target is IndexExpression retained && BorrowedElements.In(retained.Receiver.Type))
         {
             return at is AssignmentExpression { IsCoalescing: false } assignment && !ResultIsUsed(assignment, view)
-                ? CaptureElement(retained, from, lease.Ownership, view)
+                ? CaptureElement(retained, from, view)
                 : [RetainedRefusal(target, "a retained store must be a simple assignment statement")];
         }
 
@@ -389,7 +389,7 @@ internal static partial class UsesTable
             return [RetainedRefusal(node, "retained storage must remain with its original holder")];
         }
 
-        if(node.Slot is IndexExpression index && BorrowedElements.InArray(index.Receiver.Type) is { } lease)
+        if(node.Slot is IndexExpression index && BorrowedElements.In(index.Receiver.Type))
         {
             if(node.IsTake || ResultIsUsed(node, view) || StoragePlace(index.Receiver, view) is not { } holder)
             {
@@ -406,6 +406,11 @@ internal static partial class UsesTable
             if(UntrackedEntry(index.Type, node.Value, view))
             {
                 return Made(write);
+            }
+
+            if(BorrowedElements.SelectLease(index.Type, node.Value) is not { } lease)
+            {
+                return [RetainedRefusal(node.Value, "the input must identify one qualified alternative")];
             }
 
             return RetainIn(holder, node.Value, lease.Ownership, view, out var reason) is { } capture

@@ -83,10 +83,14 @@ rule TypeArgument
     | FALSE                           as FalseLiteralTypeArgument
     | literal:CHAR_LITERAL            as CharLiteralTypeArgument
     | LEFT_BRACKET packElements:BracketedPackList? RIGHT_BRACKET as BracketedPackTypeArgument
-    | OWNED referent:SingleTypeRef as OwnedTypeArgument
-    | READONLY REF referent:SingleTypeRef (PIPE rest:SingleTypeRef)* as LiveTypeArgument
-    | qualifier:(BORROWED | FROZEN) referent:SingleTypeRef (PIPE rest:SingleTypeRef)* as RetainedTypeArgument
-    | type:TypeReference              as TypeReferenceTypeArgument
+    | type:TypeReference !PIPE        as TypeReferenceTypeArgument
+    | (prefix:SingleTypeRef PIPE)* first:QualifiedAlternative (PIPE rest:StorageAlternative)* as QualifiedTypeArgument
+    ;
+
+rule QualifiedAlternative = !REF qualifier:OwnershipSpecifier referent:SingleTypeRef;
+rule StorageAlternative
+    = qualified:QualifiedAlternative as QualifiedStorage
+    | plain:SingleTypeRef            as PlainStorage
     ;
 
 rule RecoveringTypeArgumentList = LESS_THAN RecoveringTypeArgument (COMMA RecoveringTypeArgument)* RIGHT_BRACE;

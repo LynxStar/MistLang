@@ -98,6 +98,7 @@ internal sealed class MethodBuilder
                 constraints = constraints.RemoveRange(group);
             }
         }
+
         constraintResolver.ResolveGeneric(constraints, method.TypeParametersList, methodScope);
 
         var common = delegateResolver.ResolveFullDelegate(methodDecl, methodScope, host, name);

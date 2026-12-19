@@ -61,6 +61,18 @@ public linear class PageHolder
     }
 }
 
+public linear class Ring<N:ZeroOrPositiveInt>
+{
+    private int id;
+
+    public Ring(int id) { this.id = id; }
+
+    public void Drop()
+    {
+        Console.WriteLine($"drop ring {this.id} of size {N}");
+    }
+}
+
 public class Program
 {
     public static void Main()
@@ -81,6 +93,11 @@ public class Program
         ExtractOwnedPages();
         ReturnBorrowingList();
         StoreMixedPages();
+        ReplaceAndClear();
+        MoveBorrowingList();
+        StoreDifferentLeases();
+        RetainPendingTask();
+        GrowWithRuntimeArgument(9);
         var numbers = new UserList<int>();
         Console.WriteLine($"stored integer {numbers.Add(7)}");
         numbers.Add(8);
@@ -88,6 +105,96 @@ public class Program
         Console.WriteLine($"integer capacity {numbers.Capacity()}");
         owned var holder = new PageHolder(43);
         holder.Restore();
+    }
+
+    private static void ReplaceAndClear()
+    {
+        {
+            owned var pages = new UserList<owned Page>();
+            pages.Add(new Page(101));
+            pages.Add(new Page(102));
+            pages.Add(new Page(103));
+            pages.ReplaceAt(0, new Page(104));
+            Console.WriteLine("replaced first page");
+            pages.Clear();
+            Console.WriteLine("cleared owned pages");
+            pages.Add(new Page(105));
+        }
+
+        owned var first = new Page(106);
+        owned var next = new Page(107);
+        {
+            owned var loans = new UserList<borrowed Page>();
+            loans.Add(first);
+            loans.ReplaceAt(0, next);
+            loans.Clear();
+        }
+
+        Console.WriteLine($"released loan owners {first.Id} {next.Id}");
+    }
+
+    private static void MoveBorrowingList()
+    {
+        owned var page = new Page(108);
+        {
+            owned var outer = new UserList<owned UserList<borrowed Page>>();
+            owned var inner = new UserList<borrowed Page>();
+            inner.Add(page);
+            outer.Add(inner);
+            owned var removed = outer.RemoveFirst();
+            outer.Drop();
+            Console.WriteLine($"removed inner list {removed is not void}");
+        }
+
+        Console.WriteLine($"nested owner resumed {page.Id}");
+    }
+
+    private static void StoreDifferentLeases()
+    {
+        owned var page = new Page(109);
+        owned var frozenPage = new AffinePage(110);
+        {
+            owned var slots = new Array<borrowed Page | frozen AffinePage | void, 2>(i => void);
+            if (slots[0] is void)
+            {
+                slots[0] = page;
+            }
+
+            if (slots[1] is void)
+            {
+                slots[1] = frozenPage;
+            }
+
+            slots[0] :=: slots[1];
+            Console.WriteLine($"read frozen alternative {frozenPage.Id}");
+        }
+
+        Console.WriteLine($"mixed owner resumed {page.Id}");
+        frozenPage.Drop();
+    }
+
+    private static void RetainPendingTask()
+    {
+        owned var pending = async valuetask { return 7; };
+        {
+            owned var slots = new Array<borrowed ValueTask<int> | void, 5>(i => void);
+            if (slots[0] is void)
+            {
+                slots[0] = pending;
+            }
+        }
+
+        var completed = await pending;
+        Console.WriteLine($"task owner awaited {completed}");
+    }
+
+    private static void GrowWithRuntimeArgument(ZeroOrPositiveInt size)
+    {
+        owned var list = new UserList<owned Ring<size>>();
+        list.Add(new Ring<size>(1));
+        list.Add(new Ring<size>(2));
+        list.Add(new Ring<size>(3));
+        Console.WriteLine($"ring capacity {list.Capacity()}");
     }
 
     private static void StoreMixedPages()

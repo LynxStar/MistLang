@@ -13,6 +13,7 @@ the record of which samples run.
 | Sample or section | Reason for v2 provenance |
 |---|---|
 | `NestedBlockNamespaces` | Classic could not resolve the nested namespace paths. |
+| `QualifiedArrayStorage` | The standard pipeline supplies projected storage, retained loans, dependent growth and ownership-aware exchange. |
 | `NamedAllocationElements` | Classic refused the relative qualified element types and aliases. |
 | `StampableTypes` | The stampable modifier and constraint were implemented only in v2. |
 | `Purity` | Classic lacked Standard's `List<T>` and local-function binding. |

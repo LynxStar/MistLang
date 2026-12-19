@@ -89,6 +89,26 @@ public @discipline class UserList<@discipline T>
         }
     }
 
+    public void ReplaceAt(int index, T value) with @discipline(value)
+    {
+        if (index >= 0 && index < this.count && index < this.backing.Length)
+        {
+            this.backing[index] =: value;
+        }
+    }
+
+    public void Clear()
+    {
+        var i = 0;
+        while (i >= 0 && i < this.count && i < this.backing.Length)
+        {
+            this.backing[i] =: void;
+            i += 1;
+        }
+
+        this.count = 0;
+    }
+
     public void Drop()
     {
         if (this.backing.Length == 0 || this.backing[0] is void)

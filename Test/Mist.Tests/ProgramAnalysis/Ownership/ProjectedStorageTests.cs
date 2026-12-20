@@ -127,6 +127,34 @@ public sealed class ProjectedStorageTests
         Assert.Equal(UseAction.Move, Assert.Single(result.Uses).Use.Action);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void OwnedPropertyInitializationRequiresTheConstructedReceiver(bool constructor, bool onThis)
+    {
+        var property = Storage(OwnershipKind.Owned);
+        var body = new StatementUsesFragments();
+        var source = body.U.Written("value", property.Type, "owned");
+        var box = body.U.Local("box", property.DeclaringType!);
+        var target = onThis ? (Expression)new PropertyReferenceExpression(Node(), property)
+            : new MemberAccessExpression(Node(), UsesFragments.Ref(box), property.Name, property.Type,
+                member: new PropertyResult(property, box.Type, []));
+        var assignment = StoreFragments.Assign(target, UsesFragments.Ref(source));
+        var block = Block(StatementUsesFragments.Declare(box), StatementUsesFragments.Run(assignment));
+        var result = StatementUsesFragments.WalkWith(block, body.View(block, source) with { InConstructor = constructor });
+        if(constructor && onThis)
+        {
+            Assert.Empty(result.Rows);
+        }
+        else
+        {
+            Assert.Equal(RowReason.ProjectedPropertyOverwrite, Assert.Single(result.Rows).Reason);
+        }
+    }
+
     private static Property Storage(OwnershipKind mode, bool automatic = true)
     {
         var type = OwnedClass("Box<>");

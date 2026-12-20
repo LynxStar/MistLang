@@ -255,6 +255,8 @@ internal static class OwnershipReports
             RowReason.OwnedStructCopyUnavailable => row is { At: CloneExpression copy, Subject: CloneRefusal refusal }
                 ? Report(D.NotClonable, copy, view, DiagnosticSnapshot.Type(copy.Type), new NameValue(CopyRefusal(copy, refusal)))
                 : throw Missing(nameof(D.NotClonable), "the inserted copy and its field-copy refusal"),
+            RowReason.ProjectedPropertyOverwrite => Report(D.NotAnOwningSlot, row.At, view, new EnumValue("replace"), new NameValue(Value(row.At)),
+                new EnumValue("an owned projected property can only be initialized on 'this' in its constructor")),
             RowReason.NotAnOwningSlot => Report(D.NotAnOwningSlot, row.At, view, new EnumValue(Verb(UseAction.SlotBorrow)), new NameValue(Value(row.At)),
                 new EnumValue(row.At is Expression slot && Operands.Unwrapped(slot) is ThisExpression ? "'this' is no location of the member" : "a temporary is held in no location")),
             RowReason.OwnedLocationAliasedByRef => Report(D.OwnedLocationAliasedByRef, row.At, view, new NameValue(ReferencePlace(row.At))),

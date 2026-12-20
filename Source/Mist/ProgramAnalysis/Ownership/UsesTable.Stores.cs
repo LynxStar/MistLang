@@ -203,6 +203,12 @@ internal static partial class UsesTable
                 : [RetainedRefusal(from, reason)];
         }
 
+        if(BorrowedElements.DirectStorage(target) is Property && view.IsOwnedValue(target.Type)
+            && (!view.InConstructor || again || target is not (PropertyReferenceExpression or MemberAccessExpression { Receiver: ThisExpression })))
+        {
+            return [RefusedAt(RowReason.ProjectedPropertyOverwrite, target, null)];
+        }
+
         if(target is IndexExpression retained && BorrowedElements.In(retained.Receiver.Type))
         {
             return at is AssignmentExpression { IsCoalescing: false } assignment && !ResultIsUsed(assignment, view)

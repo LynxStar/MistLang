@@ -14,6 +14,8 @@ internal enum RowReason
 
     OwnedStructCopyUnavailable,
 
+    ProjectedPropertyOverwrite,
+
     NotAnOwningSlot,
 
     PassedByRef,

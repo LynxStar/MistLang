@@ -3,7 +3,7 @@
 ## Status and scope
 
 Specification for the owner decision MIST-1048. The owner decisions establish
-the requirements below; the policy decisions for this feature are settled.
+the requirements below.
 Selected APIs and implementation considerations are in [design.md](design.md).
 This is a language contract, not a claim that the current compiler implements it.
 
@@ -30,8 +30,8 @@ and panic freedom are separate properties.
 4. Result SHALL retain an internal success/error discriminant, including when
    success is optional or `void`, success and error payload types overlap, or
    the successful payload is another Result. Ordinary callers SHALL NOT need
-   a public `Success<T>` wrapper. Construction and correlated tuple inspection
-   are specified below.
+   a public `Success<T>` wrapper. Construction and inspection are specified
+   below.
 5. A Result SHALL NOT expose an unconditional success or error payload accessor
    that can fail when the opposite alternative is present. This includes
    `unwrap`, a throwing cast, an implicit conversion to the success payload, and
@@ -42,22 +42,30 @@ and panic freedom are separate properties.
 7. User-defined error types SHALL be admissible as `E`. An API MAY name a
    domain-specific error type, such as ParseError or SaveError, so callers can
    distinguish failure cases through types rather than message strings.
-8. Standard SHALL provide a shared Mist error contract and an ordinary `Error`
-   for general failures. Domain errors SHALL preserve structured information
-   without requiring CLR exception inheritance. Concrete declarations and
-   conformance use Mist's existing type and library mechanisms.
+8. Standard SHALL provide a concrete, copyable, Unchangeable `Error` value for
+   general failures, including ordinary Mist errors constructed from a message.
+   The shared abstract contract `IError` SHALL expose a `string Message`
+   getter. The concrete `Error` SHALL implement it.
+   An explicit `E` can preserve domain-specific data without requiring CLR
+   exception inheritance or conformance to that contract.
 9. `Result<T>` SHALL be shorthand for `Result<T, Error>`, preserving the same
-   representation, proof, propagation, and discard rules.
+   representation, proof, propagation, and discard rules. The shorthand SHALL
+   forward the complete qualified `T` to the projected success slot.
 10. The initial Standard surface for this feature SHALL omit a generic
     `Error<Payload>` wrapper. Named error types MAY carry their own data; this
     omission does not prohibit user-defined generic error types.
 11. This feature SHALL introduce only error types needed by its delivered
     operations. These types MAY live in Standard; example domain names SHALL
     NOT imply a requirement to implement a speculative error catalog.
-12. Standard SHALL provide System.Exception conformance/adaptation to the shared
-    Mist Error contract. Propagation into Result<T> SHALL NOT require each caller
-    or each CLR API to supply a manual error mapper. The original exception and
-    its structured information SHALL remain available through that adaptation.
+12. Standard SHALL provide an implicit conversion from `System.Exception` to
+    `Error`. Propagation into `Result<T>` SHALL select that conversion under
+    ordinary error conversion rules. The conversion SHALL retain the original
+    reference without reading properties on the exception. The converted
+    error's message SHALL be `"CLR exception"`.
+    `Error.GetOriginalException()` SHALL return `System.Exception?`, yielding
+    the exact original object for a converted error and `void` for a Mist-native
+    error. The original SHALL remain available for the lifetime of any copy
+    retaining it. Accessing the original object is an explicit FFI operation.
 13. An expected Result<T, E> destination SHALL permit implicit construction from
     a payload statically assignable to exactly one of T and E, selecting that
     alternative. If neither alternative accepts the payload, construction SHALL
@@ -75,29 +83,78 @@ and panic freedom are separate properties.
     alternative and layers. Construction SHALL NOT introduce recursive
     flattening, unchecked extraction, or arbitrary Result variance. An inferred
     var binding alone SHALL NOT convert a plain payload into a Result.
+17. Result SHALL use the single-slot projection in the
+    [generic discipline contract](../generic-discipline-and-borrow-contracts/requirements.md).
+    The success parameter `T` supplies the projection. A bare copyable
+    `T`, including `int`, yields an ordinary, unrestricted Result. A
+    disciplined `T` that the projection admits yields a Result with the
+    corresponding discipline. The projection applies to the whole Result,
+    including a failure value. The error parameter `E` does not participate
+    in the projection. An ordinary, unrestricted Result SHALL apply ordinary
+    generic argument and containment rules to `E`. An owned Result SHALL
+    also enforce its owned-storage rule. Every disciplined projection SHALL
+    enforce its discipline's containment rule.
+18. Construction SHALL preserve the success payload's qualification through
+    implicit construction, `Success`, and `AsSuccess`. When construction
+    takes ownership, the payload and its cleanup obligation SHALL move into
+    the Result. Ending a Result SHALL account for the active alternative
+    under the projected discipline. A failure of `Result<T, E>` has no
+    success payload to release.
+19. The compiler SHALL check the `E` storage requirement from the type's
+    public generic contract. A generic use SHALL establish it for every
+    closing admitted by its declared types and bounds. The check SHALL apply
+    when a Result type is formed, including in signatures and through the
+    shorthand, regardless of which alternative a body constructs.
 
 ## Requirement 2 Access after proof
 
-1. A program SHALL establish the applicable Result alternative before accessing
-   its payload. Pattern binding and sound flow narrowing MAY provide that proof.
-2. A narrowed success value SHALL expose its `T` payload through ordinary member
-   access or pattern binding. A narrowed error value SHALL analogously expose
-   its `E` payload.
+1. A program SHALL establish that the active payload admits the requested
+   access. Pattern binding and sound flow narrowing MAY provide that proof.
+   Access that requires a particular case SHALL also establish that case.
+2. A success narrowed by the case tag SHALL allow a pattern to bind its
+   `T` payload. A narrowed failure SHALL analogously allow a pattern to
+   bind its `E` payload.
 3. A check of one value SHALL NOT authorize extraction from a different value or
    from a value changed since the check. Mutation and aliasing SHALL invalidate
    proofs wherever they can change the selected alternative or its identity.
 4. The implementation SHALL reuse Mist's union and refinement rules where their
    contracts apply. It SHALL NOT introduce a privileged operation that asserts
    success without proof.
-5. Result SHALL provide Inspect returning a correlated tuple union equivalent
-   to `(True, T) | (False, E)`, where True and False refine bool to their literal
-   values. A true-tag pattern SHALL bind a T payload, and a false-tag pattern
-   SHALL bind an E payload. This SHALL preserve optional and void successes,
-   overlapping payload types, and nested Result layers.
-6. Inspect SHALL evaluate its receiver once and preserve its tag/payload
-   correlation under the existing ownership and mutation rules. Inspection
-   SHALL NOT duplicate an owned payload or by itself resolve an otherwise
-   obviously unhandled local error path.
+5. Result SHALL expose `Value` as a publicly readable `T | E` property.
+   Reading it SHALL follow the ordinary ownership rules for field-backed
+   properties. Construction SHALL establish `Value` and `IsSuccess`
+   together and keep the pair fixed for the Result's lifetime. The
+   public API SHALL provide neither a setter for either property nor
+   an `Inspect()` method.
+6. The compiler SHALL recognize Standard's `Result<T, E>` in `is` and
+   `switch` payload type patterns and match through `Value`. This hook
+   applies only to Result. It examines one layer and uses ordinary union
+   pattern rules. An ambient `System.Object` pattern follows those rules,
+   including ownership checks. A type pattern SHALL be able to bind the
+   full statically known payload type, including a union or optional, or
+   match a narrower type. A `void` payload SHALL be testable without a
+   binding. Untyped binding, discard and type patterns that name the
+   scrutinee's Result type SHALL still apply to the whole Result.
+7. Result SHALL expose a read-only `bool IsSuccess` that observes the
+   existing tag without consuming the receiver. A true test of this
+   property SHALL establish success, and a false test SHALL establish
+   failure. These facts apply to that same Result under the ordinary flow
+   and invalidation rules.
+8. The existing moving type pattern, as in `result is owned Token token`,
+   SHALL move an active owned payload into its binding on a match.
+   The move SHALL require permission to consume the whole Result, consume
+   it, and transfer the payload's cleanup obligation to the binding. A
+   mismatch SHALL leave the Result live. Nonmoving patterns on a live
+   Result SHALL follow the ordinary copying and lending rules. A Result
+   that still holds its payload remains responsible for cleanup.
+9. Inspection SHALL evaluate the inspected expression once and preserve
+   its tag/payload correlation. A match eliminates cases that cannot
+   contain a matching payload. A mismatch eliminates cases whose payloads
+   all match the pattern. A match that is still possible in both cases
+   supplies only a payload fact.
+10. A success payload that is itself a Result SHALL be accessible as the
+    immediate payload with an explicit type pattern. The match SHALL
+    preserve that inner Result and its own tag.
 
 ## Requirement 3 Explicit propagation
 
@@ -129,6 +186,12 @@ and panic freedom are separate properties.
    successful plain value does not require an error return destination.
 9. For representations admitting nested Results, one propagation operation
    SHALL process one Result layer, without implicit recursive flattening.
+10. On success, propagation of an owned Result SHALL transfer its payload to
+    the destination under the same ownership rules as explicit extraction.
+    On failure, propagation SHALL complete the enclosing return without
+    creating a success payload. Source and destination SHALL account for
+    every outstanding cleanup obligation exactly as in the corresponding
+    explicit move and return.
 
 Postfix `!` is the selected spelling, distinguishing error propagation from
 the existing optional operators.
@@ -247,8 +310,11 @@ error declaration belongs to Standard's implementation of this contract.
     without requiring a caller-supplied mapper. Void-returning operations SHALL
     use `Result<void, System.Exception>` under the same variadic contract.
 12. Catch SHALL accept any signature-compatible callable: a CLR member, Mist
-    member, lambda, or stored delegate. The emitter SHALL provide the protected
-    invocation; the API SHALL NOT require the target to be a direct CLR member.
+    member, lambda, or stored delegate. The emitter SHALL provide the
+    protected invocation. The resulting type, including the raw exception
+    error slot and any adapted task, SHALL satisfy the ordinary type
+    argument and containment rules. An incompatible type SHALL be refused
+    at compile time.
 13. Adapting a task-returning operation for completion SHALL produce
     `Task<Result<T, System.Exception>>` and protect both invocation and task
     completion. Mist auto-await SHALL operate on that adapted task; the foreign
@@ -282,46 +348,75 @@ completion contracts above; they are implementation details of the selected API.
 4. Foreign task completion, iteration, callbacks, and disposal SHALL remain
    outside the Mist-only guarantee. Successfully creating a foreign object or
    task SHALL NOT establish that its later operations cannot fail.
-5. Automatic cleanup SHALL NOT silently discard a Result error. The design must
-   refuse implicit Result-valued cleanup unless an explicit handling route
-   exists. Fallible cleanup MAY be called explicitly and its outcome handled
-   using ordinary Result rules. This SHALL NOT imply automatic aggregation of
-   body and cleanup failures.
+5. A Result returned by automatic cleanup MAY be discarded when it carries
+   no further cleanup obligation. Explicit calls to fallible cleanup SHALL
+   follow the Result acknowledgement rule in Requirement 7. This feature
+   SHALL NOT aggregate body and cleanup failures automatically.
 6. This feature SHALL NOT introduce a panicfree keyword. No compiler assumption
    of infallible cleanup follows from a void return type or from this keyword's
    omission. FFI exposure includes calls performed by implicit cleanup.
 7. This feature SHALL NOT require a transitive proof that Drop is infallible.
-   Existing exceptional-exit cleanup obligations SHALL still be preserved;
-   omitting the proof does not authorize skipping promised cleanup or silently
-   discarding cleanup errors represented by Results.
-8. When task cleanup would implicitly await and discard a Result outcome, the
-   compiler SHALL require explicit observation and disposition of that Result
-   instead. A bare Task<Result<T, E>> at scope exit SHALL NOT silently erase
-   the Result-handling obligation.
+   Existing exceptional-exit cleanup obligations SHALL still apply.
+8. Implicit task completion SHALL follow the ordinary automatic cleanup
+   rules. When the completion value owes no further cleanup, the compiler
+   MAY wait for completion and leave that value unread. When `pending` is bound
+   as a task, `_ = pending` SHALL discard the task expression and leave its
+   completion obligation in force. `_ = await pending` SHALL complete the
+   task and explicitly discard its immediate return under Requirement 7.
+9. An automatic cleanup operation SHALL account for both the receiver and
+   its immediate return. The return MAY be discarded when its type permits
+   implicit discard. A return with its own cleanup obligation SHALL be handed
+   to a valid cleanup operation. When no valid automatic route is available,
+   the program SHALL satisfy or transfer the original obligation explicitly.
+10. A class's cleanup SHALL cover each of its fields with an outstanding
+    cleanup obligation. The compiler SHALL validate the cleanup at its owning
+    boundary using the selected signatures, lifetime facts, and declared type
+    contracts. At a generic boundary, required capabilities SHALL follow from
+    the declared constraints. Callers SHALL be able to rely on the declared
+    contract without inspecting cleanup implementations or expanding a chain
+    of returned types at the call site.
+11. Synthesized cleanup MAY use any lowering that fulfills those contracts,
+    including runtime dispatch or type tests. The compiler SHALL establish
+    that the lowering accounts for outstanding obligations. Reaching a fixed
+    number of calls SHALL NOT discharge a remaining obligation. The existing
+    ownership and exceptional-exit rules govern each operation.
 
-## Requirement 7 Explicit Result discard
+## Requirement 7 Explicit Result acknowledgement and discard
 
-1. An expression statement that silently discards a possible Result error SHALL
-   be a compile-time error. A bare `Save(document);`, where Save returns
-   `Result<void, SaveError>`, is such a statement.
+1. A source expression statement that silently discards a possible Result
+   error SHALL be a compile-time error. A bare `Save(document);`, where Save
+   returns `Result<void, SaveError>`, is such a statement.
 2. The explicit discard operator SHALL permit `_ = Save(document);`. This
    deliberately ignores the outcome, whether success or error, and requires no
    enclosing error return destination.
 3. Explicit discard SHALL evaluate its operand once and preserve its effects
-   and owed payload cleanup. It SHALL NOT turn a foreign exception into a
-   Result, undo partial effects, or establish that the operation succeeded.
-4. The checker SHALL exhaustively examine its defined local control-flow scope
-   for obvious loss of an unresolved Result, including an unused local and
-   straightforward overwrites or unhandled branches. It SHALL remain a
-   best-effort diagnostic rather than a whole-program proof of useful recovery.
-5. Storing an error or Result in a collection SHALL be a sufficient use for this
-   analysis. The compiler SHALL NOT report an error merely because that
-   collection is never subsequently used. It SHALL NOT recursively impose
-   Result-handling obligations on arbitrary containers and their consumers.
+   and ordinary ownership semantics, including any cleanup owed by the
+   discarded Result's active payload. It SHALL NOT turn a foreign exception
+   into a Result, undo partial effects, or establish that the operation
+   succeeded.
+4. Binding or assigning a Result to a local, passing it as an argument, using
+   it as a receiver or operand, returning it, storing it, or explicitly
+   discarding it SHALL acknowledge the produced outcome. A bound Result MAY
+   remain unread or be overwritten, subject to ordinary ownership and cleanup
+   rules.
+5. Storing an error or Result in a field or collection SHALL be sufficient
+   acknowledgement, including when that field or collection is never read.
+6. Subsequent local aliases, inspection, and branch choices SHALL introduce no
+   additional Result-disposition obligation. A program MAY inspect only the
+   success alternative and leave the failure alternative unused. Payload access
+   SHALL still require the proof in Requirement 2, and propagation SHALL still
+   follow Requirement 3.
+7. The acknowledgement check SHALL use the type known at the discard site,
+   including applicable declared constraints. A type parameter whose
+   constraints establish that the value is a Result SHALL follow the same
+   discard rule as a directly typed Result. A generic instantiation SHALL NOT
+   require rechecking a body whose declared types and constraints did not
+   establish that the discarded value was a Result. Ordinary ownership and
+   cleanup obligations SHALL hold for every admitted instantiation.
 
-The implementation must define and test local alias and branch-transfer rules
-within this selected analysis boundary. The checker does not prove that an
-observed error has been usefully recovered from.
+Acknowledgement records the program's treatment of a produced outcome. It
+permits an unused binding or deliberate discard as well as application-specific
+recovery. Ownership and cleanup remain governed by their own contracts.
 
 ## Relationship to existing contracts
 
@@ -332,10 +427,36 @@ It also resolves the ordinary arithmetic-failure example deferred by
 [purity](../purity/requirements.md) and [defaultability](../defaultability/requirements.md),
 without making purity imply termination or safety of arbitrary FFI.
 
-The auto-drop return-value discard rules in [drop-semantics Requirements 3 and
-5](../drop-semantics/requirements.md) must be reconciled for Result-valued drop
-and task outcomes. Their existing blanket discard cannot silently consume a
-cleanup error under this feature.
+Requirement 6 amends the automatic return-value discard rules in
+[drop-semantics](../drop-semantics/requirements.md), including task completion.
+It replaces that specification's blanket restriction on runtime type tests
+with a requirement to establish the cleanup contract at compile time. It
+also amends the automatic return chaining in the
+[async auto-await fix](../func-async-auto-await-fix/bugfix.md). Each
+immediate return must permit implicit discard or have a valid cleanup route.
+
+Requirements 1 and 2 restore the case recorded as
+[ownership v3 gap G2](../ownership-v3/requirements.md#requirement-14-gaps-this-spec-opens-and-the-gate).
+The acceptance case is a fallible factory returning `Result<Token, string>`
+with a linear `Token`. A direct `is owned Token token` match on success
+moves the token and consumes its Result. A mismatch leaves the Result live
+and available to match its error. Cleanup releases a token exactly once,
+whether it moved into the binding or stayed in the Result.
+
+A second factory returning `Result<Token>` SHALL be able to propagate
+`Exception.Catch(File.ReadAllText, path)!` and create the Token on success.
+On failure the caller SHALL be able to recover the original CLR exception
+by identity from the default `Error`. An ordinary
+`Result<int, System.Exception>` SHALL accept the raw exception payload.
+`Result<Token, System.Exception>` SHALL be refused even in a signature
+whose implementation could only return success.
+An open `Result<int, E>` signature SHALL accept a plain `E` under the
+ordinary generic contract. An open owned `Result<Token, E>` signature
+SHALL require declared facts that establish the storage condition.
+An owned `Result<Token | Error, Error>` SHALL distinguish success
+containing an `Error` from failure containing the same `Error`. A direct
+`Error` payload pattern SHALL bind the value on both paths. `IsSuccess`
+SHALL distinguish which case supplied it.
 
 Result itself is not defaultable. Explicit Result-valued initializers in other
 types remain subject to the existing defaultability and purity contracts. This

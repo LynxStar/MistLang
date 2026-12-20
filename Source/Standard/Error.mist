@@ -1,16 +1,74 @@
+using System;
+using System.Runtime.CompilerServices;
+
 namespace Standard;
 
-public abstract Error
+public abstract IError
 {
     string Message { get; }
 }
 
-public readonly struct MessageError : Error
+public readonly struct Error : IError
 {
     public string Message { get; }
+    private readonly ClrExceptionKey? cause;
 
-    public MessageError(string message)
+    public Error(string message)
     {
         Message = message;
+        cause = void;
+    }
+
+    private Error(string message, ClrExceptionKey key)
+    {
+        Message = message;
+        cause = key;
+    }
+
+    public static implicit operator Error(Exception exception)
+    {
+        return new Error("CLR exception", ClrExceptionReferences.Capture(exception));
+    }
+
+    public static implicit operator Error(DivisionError error)
+    {
+        return new Error(error.Message);
+    }
+
+    public Exception? GetOriginalException()
+    {
+        if (cause is ClrExceptionKey key)
+        {
+            return ClrExceptionReferences.Get(key);
+        }
+
+        return void;
+    }
+}
+
+public sealed readonly class ClrExceptionKey
+{
+}
+
+public class ClrExceptionReferences
+{
+    private static ConditionalWeakTable<ClrExceptionKey, Exception> table = new ConditionalWeakTable<ClrExceptionKey, Exception>();
+
+    public static ClrExceptionKey Capture(Exception exception)
+    {
+        var key = new ClrExceptionKey();
+        table.Add(key, exception);
+        return key;
+    }
+
+    public static Exception? Get(ClrExceptionKey key)
+    {
+        Exception found = new Exception("CLR exception");
+        if (table.TryGetValue(key, ref found))
+        {
+            return found;
+        }
+
+        return void;
     }
 }

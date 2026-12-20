@@ -1,4 +1,3 @@
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
@@ -7,9 +6,7 @@ namespace Mist.ProgramModel;
 
 /// <summary>
 /// A union, an optional included, stands for the member it holds (ownership-v3 Requirement 19), so the
-/// questions a member's discipline answers are answered for the union from its members. A Result's
-/// inspection union is not one of these: its members are tag and payload pairs, which
-/// <see cref="ResultTransfers"/> reads by payload.
+/// questions a member's discipline answers are answered for the union from its members.
 /// </summary>
 internal static class UnionMembers
 {
@@ -20,7 +17,7 @@ internal static class UnionMembers
 
     public static UnionType? Union(IMistType type)
     {
-        return Unwrapped(type) is UnionType union && ResultTransfers.Inspection(union) is null ? union : null;
+        return Unwrapped(type) as UnionType;
     }
 
     public static SubstructuralDiscipline Strictest(IEnumerable<SubstructuralDiscipline> disciplines)

@@ -33,7 +33,7 @@ internal static partial class PatternBinder
         PatternNode node, IMistType scrutineeType, BindingContext ctx, BuilderContext context, bool scrutineeFailed = false, bool ownsPayload = false)
     {
         var previous = ctx.PatternOwnsPayload;
-        ctx.PatternOwnsPayload = ownsPayload && ResultTransfers.Inspection(scrutineeType) is not null;
+        ctx.PatternOwnsPayload = false;
         try
         {
             return Bind(node, scrutineeType, bindingsPermitted: true, ctx, context, scrutineeFailed);

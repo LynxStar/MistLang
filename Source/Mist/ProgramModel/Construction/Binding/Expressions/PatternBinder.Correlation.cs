@@ -23,23 +23,13 @@ internal static partial class PatternBinder
             var flowing = types.Count == 0 ? ErrorType.Instance
                 : types.Count == 1 ? types[0] : bases.Count == 1 ? bases[0] : interner.GetOrCreateUnionType(types);
 
-            var previous = ctx.IsErrorPattern;
-            ctx.IsErrorPattern = i > 0 && ResultTransfers.Inspection(input) is not null && candidates.Count == 1
-                && Requirement.ValuesOf(candidates[0].ElementTypes[0])?.Equals(Admitted.Exactly(0)) is true;
-            try
+            if(Bind(nodes[i], flowing, bindingsPermitted, ctx, context, failed) is not { } pattern)
             {
-                if(Bind(nodes[i], flowing, bindingsPermitted, ctx, context, failed) is not { } pattern)
-                {
-                    return null;
-                }
+                return null;
+            }
 
-                elements.Add(pattern);
-                _ = candidates.RemoveAll(tuple => !TupleCorrelation.MayMatch(pattern, tuple.ElementTypes[i]));
-            }
-            finally
-            {
-                ctx.IsErrorPattern = previous;
-            }
+            elements.Add(pattern);
+            _ = candidates.RemoveAll(tuple => !TupleCorrelation.MayMatch(pattern, tuple.ElementTypes[i]));
         }
 
         var selected = candidates.Count == 1 ? (IMistType)candidates[0] : null;

@@ -45,7 +45,6 @@ internal static class UnionCarrierEmitter
             }
 
             BorrowedCarrier.EmitUnion(name, union, writer);
-            ResultDropEmitter.Emit(union, writer);
             UnionDropEmitter.Emit(union, writer);
 
             if(CloneDemand.CopiesGenericSlots && CloneDemand.Clones is { } clones && DerivedCloneEmitter.CanCopy(union, clones))

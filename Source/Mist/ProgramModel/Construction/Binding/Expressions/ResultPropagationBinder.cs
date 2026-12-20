@@ -1,5 +1,4 @@
 using Mist.Generated;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -22,10 +21,7 @@ internal static class ResultPropagationBinder
         var returned = target is null ? ImplicitConversions.At(error, ctx.ReturnType, interner, (ctx.Scope, context)) : new ResultConstructionExpression(node,
             ImplicitConversions.At(error, target.Error, interner, (ctx.Scope, context)), target.Type, ResultCase.Failure);
 
-        var inspection = result.Inspection(interner);
-        var success = inspection.Constituents.Single(part => part is ITupleType tuple && Requirement.ValuesOf(tuple.ElementTypes[0])?.Contains(1) is true);
-        var failure = inspection.Constituents.Single(part => !ReferenceEquals(part, success));
-        return new ResultPropagationExpression(node, operand, result, inspection, success, failure, error, new ReturnStatement(returned, ctx.ReturnType));
+        return new ResultPropagationExpression(node, operand, result, error, new ReturnStatement(returned, ctx.ReturnType));
     }
 
     public static IMistType? ProjectionTarget(PostfixNode node, BindingContext ctx)

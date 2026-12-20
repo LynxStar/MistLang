@@ -1,35 +1,33 @@
 namespace Standard;
 
-public type True = bool true;
-public type False = bool false;
 public type Result<T> = Result<T, Error>;
 
-public sealed class Result<T, E>
+public sealed @discipline class Result<@discipline T, E>
 {
-    private readonly (True, T) | (False, E) state;
+    public T | E Value { get; private set; }
+    public bool IsSuccess { get; private set; }
 
-    private Result((True, T) | (False, E) state)
+    private Result(T value) with @discipline(value)
     {
-        this.state = state;
+        Value = value;
+        IsSuccess = true;
+    }
+
+    private Result(E error, bool failed)
+    {
+        Value = error;
+        IsSuccess = false;
     }
 
     public static Result<T, E> Success(T value)
     {
-        True tag = true;
-        return new Result<T, E>((tag, value));
+        return new Result<T, E>(value);
     }
 
     public static Result<T, E> Failure(E error)
     {
-        False tag = false;
-        return new Result<T, E>((tag, error));
+        return new Result<T, E>(error, true);
     }
-
-    public pure (True, T) | (False, E) Inspect()
-    {
-        return state;
-    }
-
 }
 
 public sealed class ResultSuccess<T>

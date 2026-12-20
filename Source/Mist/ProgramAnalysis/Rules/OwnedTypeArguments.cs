@@ -215,7 +215,7 @@ internal static class OwnedTypeArguments
             return demand == Demand.Holdable ? null : OwnedValue(parameter, offered);
         }
 
-        return demand == Demand.Shared ? null : NotHoldable(parameter, offered);
+        return demand == Demand.Shared || OwnedTypes.IsProjectedCompanion(offered) ? null : NotHoldable(parameter, offered);
     }
 
     private static IEnumerable<TypeArgumentRefusal> WalkExpansion(

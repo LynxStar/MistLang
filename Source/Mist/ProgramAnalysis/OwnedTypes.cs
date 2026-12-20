@@ -372,7 +372,7 @@ internal static class OwnedTypes
     {
         return Unwrapped(type) switch
         {
-            UnionType union when ResultTransfers.Inspection(union) is null => union.Constituents.Any(member => UndroppedTuple(member, admitLinearArgument, atDeclaredBound)),
+            UnionType union => union.Constituents.Any(member => UndroppedTuple(member, admitLinearArgument, atDeclaredBound)),
             ITupleType tuple => DisciplineOf(tuple, admitLinearArgument, atDeclaredBound) != SubstructuralDiscipline.None,
             _ => false,
         };
@@ -384,12 +384,18 @@ internal static class OwnedTypes
         {
             ErrorType or NotProjectedType or UnknownValueType => true,
             SpreadType spread => Holdable(spread.Operand, clones),
-            TypeParameter parameter => ConstrainedOwned(parameter) || IsPlaceholder(parameter),
+            TypeParameter parameter => ConstrainedOwned(parameter) || IsPlaceholder(parameter) || IsProjectedCompanion(parameter),
             var unwrapped when IsOwnedType(unwrapped, clones) || clones.Judge(unwrapped).Kind == CloneKind.Unchangeable => true,
             UnionType union => union.Constituents.All(constituent => Holdable(constituent, clones)),
             ITupleType tuple => tuple.ElementTypes.All(element => Holdable(element, clones)),
             _ => false,
         };
+    }
+
+    // The projection's storage rule binds a companion slot at each closing, so the declaration may hold it.
+    public static bool IsProjectedCompanion(TypeParameter parameter)
+    {
+        return parameter is { DeclaringMethod: null, ProjectedOwnership: null, DeclaringType: ClassType { DisciplineSlot: not null } };
     }
 
     public static bool IsPlaceholder(TypeParameter parameter)

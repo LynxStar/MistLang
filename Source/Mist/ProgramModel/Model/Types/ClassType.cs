@@ -48,6 +48,12 @@ internal sealed class ClassType(
             || (definition is TypeParameter parameter && parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Owned));
     }
 
+    // A bare Copyable_Value such as int is declared owned, yet copying it carries no obligation for the projection to own.
+    private static bool IsCopyableValue(IMistType argument)
+    {
+        return (argument is ConstructedType closed ? closed.Definition : argument) is StructType { Modifiers.IsReadonly: true, Discipline: SubstructuralDiscipline.None };
+    }
+
     public static (IMistType Definition, IReadOnlyList<IMistType> Arguments) Project(IMistType definition, IReadOnlyList<IMistType> arguments)
     {
         if(definition is ClassType source
@@ -55,6 +61,11 @@ internal sealed class ClassType(
             && slot.Ordinal < arguments.Count)
         {
             var argument = arguments[slot.Ordinal];
+            if(IsCopyableValue(argument) && source.UndisciplinedProjections.TryGetValue(OwnershipKind.Unrestricted, out var copied))
+            {
+                return (copied, arguments);
+            }
+
             var projections = HasUndisciplinedOwner(argument is IQualifiedType qualified ? qualified.ReferentType : argument)
                 && source.UndisciplinedProjections.Count > 0 ? source.UndisciplinedProjections : source.StorageProjections;
             if(argument is IQualifiedType loan && projections.TryGetValue(loan.Ownership, out var variant))
@@ -71,6 +82,8 @@ internal sealed class ClassType(
 
             if(source.UndisciplinedProjections.TryGetValue(OwnershipKind.Unrestricted, out var ordinary)
                 && (argument is TypeParameter { ProjectedOwnership: OwnershipKind.Unrestricted, DeclaringType: ClassType { IsUndisciplinedProjection: true } }
+                    || (argument is TypeParameter { ProjectedOwnership: null } plain && !plain.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
+                    { Kind: TypeParameterConstraintKind.Owned or TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Affine or TypeParameterConstraintKind.Relevant }))
                     || ((argument is ConstructedType closed ? closed.Definition : argument) is ConcreteType { Discipline: SubstructuralDiscipline.None } and not ClassType { DisciplineSlot: not null }
                         && !OwnedDeclarations.IsOwned(argument))))
             {

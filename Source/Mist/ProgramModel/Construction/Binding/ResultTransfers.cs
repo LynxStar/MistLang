@@ -1,5 +1,4 @@
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -22,8 +21,8 @@ internal static class ResultTransfers
             ResultPropagationExpression propagation => propagation.Operand,
             NewExpression { Arguments: [var payload] } created when ResultTypes.Projection(created.Type) is not null => payload,
             MemberAccessExpression { MemberName: "Payload", Receiver: var receiver } when ResultTypes.Projection(receiver.Type) is not null => receiver,
-            InvocationExpression { Receiver: MemberAccessExpression access, Method.Name: "Inspect" } when ResultTypes.Of(access.Receiver.Type) is not null => access.Receiver,
-            InvocationExpression { Arguments: [var payload], Method: { Name: "Success" or "Failure", DeclaringType.FullyQualifiedName: "Standard.Result<,>" } } => payload,
+            MemberAccessExpression { MemberName: "Value", Receiver: var result } when ResultTypes.Of(result.Type) is not null => result,
+            InvocationExpression { Arguments: [var payload], Method: { Name: "Success" or "Failure", DeclaringType: var declaring } } when ResultTypes.IsResult(declaring) => payload,
             InvocationExpression { Receiver: MemberAccessExpression access, Method: { Name: "AsSuccess" or "AsFailure" } projectionMethod } call
                 when ResultTypes.Projection(call.Type) is not null && StandardProjection(projectionMethod) => access.Receiver,
             _ => null,
@@ -98,15 +97,6 @@ internal static class ResultTransfers
             return [projection.Payload];
         }
 
-        return Inspection(type) is { } inspection ? inspection.Constituents.Cast<ITupleType>().Select(tuple => tuple.ElementTypes[1]).ToList() : [];
-    }
-
-    public static UnionType? Inspection(IMistType type)
-    {
-        return type is UnionType { Constituents: [ITupleType { ElementTypes: [var first, _] }, ITupleType { ElementTypes: [var second, _] }] } union
-            && Requirement.ValuesOf(first) is { } left && Requirement.ValuesOf(second) is { } right
-            && ((left.Equals(Admitted.Exactly(0)) && right.Equals(Admitted.Exactly(1)))
-                || (left.Equals(Admitted.Exactly(1)) && right.Equals(Admitted.Exactly(0))))
-                ? union : null;
+        return [];
     }
 }

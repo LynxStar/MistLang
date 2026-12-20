@@ -1,6 +1,7 @@
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -16,9 +17,14 @@ internal sealed record ResultTypes(ConstructedType Type, IMistType Success, IMis
 {
     public static ResultTypes? Of(IMistType? type)
     {
-        return type is ConstructedType { Definition.FullyQualifiedName: "Standard.Result<,>", TypeArguments: [var success, var error] } result
+        return type is ConstructedType { TypeArguments: [var success, var error] } result && IsResult(result.Definition)
             ? new ResultTypes(result, success, error)
             : null;
+    }
+
+    public static bool IsResult(IMistType definition)
+    {
+        return (definition is ClassType { ProjectionSource: { } source } ? source : definition).FullyQualifiedName == "Standard.Result<,>";
     }
 
     public static (ResultCase Case, IMistType Payload)? Projection(IMistType type)
@@ -102,9 +108,7 @@ internal sealed record ResultTypes(ConstructedType Type, IMistType Success, IMis
         return new ResultConstructionExpression(value.Node, ImplicitConversions.At(payload, PayloadType(selected), interner, site), Type, selected);
     }
 
-    public UnionType Inspection(TypeInterner? interner)
-    {
-        var method = ((ConcreteType)Type.Definition).MethodsList.Single(method => method.Name == "Inspect");
-        return (UnionType)TypeSubstitution.ForReceiver(Type).Apply(method.ReturnType, interner);
-    }
+    public Property ValueProperty => ((ConcreteType)Type.Definition).PropertiesList.Single(property => property.Name == "Value");
+
+    public Property TagProperty => ((ConcreteType)Type.Definition).PropertiesList.Single(property => property.Name == "IsSuccess");
 }

@@ -1,9 +1,7 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -29,17 +27,15 @@ internal static class ResultLowering
     public static string Emit(ResultPropagationExpression propagation, UnitHoisting.Hoisting hoisting, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var snapshot = BodyEmitter.TemporaryName();
-        var union = (UnionType)TypeNameEmitter.Closed(propagation.Inspection);
-        var failure = UnionCarrierNames.ConstituentName(TypeNameEmitter.Closed(propagation.FailureCase), union);
-        var success = UnionCarrierNames.ConstituentName(TypeNameEmitter.Closed(propagation.SuccessCase), union);
-        writer.WriteLine($"var {snapshot} = ({BodyEmitter.Render(propagation.Operand, diagnostics)}).Inspect();");
-        writer.WriteLine($"if ({snapshot}.Is{failure})");
+        var result = ResultTypes.Of(TypeNameEmitter.Closed(propagation.Result.Type))!;
+        writer.WriteLine($"var {snapshot} = {BodyEmitter.Render(propagation.Operand, diagnostics)};");
+        writer.WriteLine($"if (!{snapshot}.IsSuccess)");
         using(writer.Block())
         {
-            hoisting.Bind(propagation.ErrorValue, $"{snapshot}.As{failure}.Item2");
+            hoisting.Bind(propagation.ErrorValue, ResultPayloads.Read(snapshot, result, ResultCase.Failure));
             BodyEmitter.EmitStatement(propagation.FailureReturn, writer, diagnostics);
         }
 
-        return $"{snapshot}.As{success}.Item2";
+        return ResultPayloads.Read(snapshot, result, ResultCase.Success);
     }
 }

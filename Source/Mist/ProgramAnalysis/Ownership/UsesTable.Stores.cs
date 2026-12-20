@@ -190,16 +190,16 @@ internal static partial class UsesTable
             return [];
         }
 
-        if(BorrowedElements.StoredField(target) is { } field && BorrowedElements.Lease(field.Type) is { } stored)
+        if(BorrowedElements.StoredType(target) is { } type && BorrowedElements.Lease(type) is { } stored)
         {
-            if(!view.InConstructor || target is not (FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression })
+            if(!view.InConstructor || target is not (FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression { Receiver: ThisExpression })
                 || at is not AssignmentExpression { IsCoalescing: false } assignment || ResultIsUsed(assignment, view))
             {
                 return [RetainedRefusal(target, "a captured field requires a constructor assignment on this receiver")];
             }
 
             return RetainIn(BodyView.ThisPlace, from, stored.Ownership, view, out var reason) is { } capture
-                ? [new Call { Uses = [capture, .. Takes.Location(Operand(target, view), UseAction.Write, target, view)] }]
+                ? [new Call { Uses = [capture, .. Operand(target, view).Places.Select(place => new Use(place, view.This, UseAction.Write, target))] }]
                 : [RetainedRefusal(from, reason)];
         }
 
@@ -325,8 +325,8 @@ internal static partial class UsesTable
     {
         (object? Member, CallReceiver? Receiver) set = target switch
         {
-            MemberAccessExpression { Member: PropertyResult found } access => (found.Property, ReceiverOf(access.Receiver, view, access.BoundReceiverType)),
-            PropertyReferenceExpression { Property: var named } => (named, ThisOf(named.Modifiers.IsStatic, named.DeclaringType, target, view)),
+            MemberAccessExpression { Member: PropertyResult { Property.IsProjectedStorage: false } found } access => (found.Property, ReceiverOf(access.Receiver, view, access.BoundReceiverType)),
+            PropertyReferenceExpression { Property: { IsProjectedStorage: false } named } => (named, ThisOf(named.Modifiers.IsStatic, named.DeclaringType, target, view)),
             ExtensionPropertyAccessExpression extension => (extension.Property, ReceiverOf(extension.Receiver, view)),
             IndexExpression indexed => (ForeignMembers.IndexerOf(indexed), ReceiverOf(indexed.Receiver, view)),
             _ => (null, null),

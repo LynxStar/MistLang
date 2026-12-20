@@ -13,7 +13,7 @@ internal static class OwnedFieldTypes
     {
         foreach(var slot in InstanceStorage.Of(owned))
         {
-            if(slot.Field is { Initializer: null } && BorrowedElements.Lease(slot.Type) is not null)
+            if(slot.Initializer is null && (slot.Field is not null || slot.Property is { IsProjectedStorage: true }) && BorrowedElements.Lease(slot.Type) is not null)
             {
                 continue;
             }

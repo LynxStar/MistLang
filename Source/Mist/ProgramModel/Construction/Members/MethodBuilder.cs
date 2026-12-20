@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -28,6 +29,28 @@ internal sealed class MethodBuilder
         this.scopeResolver = scopeResolver;
         this.delegateResolver = delegateResolver;
         this.constraintResolver = constraintResolver;
+    }
+
+    internal static TypeParameter? FactorySlot(IMethodHost host, IMistType result)
+    {
+        return host is ClassType { DisciplineSlot: { } slot } holder
+            && result is ConstructedType { Definition: ClassType definition }
+            && ReferenceEquals(holder.ProjectionSource ?? holder, definition.ProjectionSource ?? definition)
+            && ReferenceEquals(ClassType.DisciplineArgument(result), slot) && OwnedDeclarations.IsOwned(result)
+            ? slot : null;
+    }
+
+    internal static int? FactoryLender(TypeParameter slot, List<Parameter> parameters)
+    {
+        if(slot.ProjectedOwnership is not (OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef))
+        {
+            return null;
+        }
+
+        var input = parameters.FindIndex(parameter => ReferenceEquals(parameter.Type, slot));
+        return input >= 0 && input == parameters.FindLastIndex(parameter => ReferenceEquals(parameter.Type, slot))
+            && parameters[input].Modifier == ParameterModifier.ForQualification(slot.ProjectedOwnership.Value)
+            ? input : null;
     }
 
     public void Resolve(MethodDeclarationNode methodDecl, IMethodHost host)
@@ -116,12 +139,18 @@ internal sealed class MethodBuilder
             ? scopeResolver.ConstructTask(declaredReturn.Type)
             : declaredReturn.Type
             ;
+        int? projectedLoan = null;
         var returnOwnership = MemberTypeBuilder.ResolveOwnership(methodDecl.ReturnOwnership);
 
         if(methodDecl.Loan is not null && methodDecl.ReturnOwnership is null)
         {
             var source = common.Parameters.Find(parameter => parameter.Name == methodDecl.Loan.Source.Lexeme);
             returnOwnership = source is not null && (TypeIdentity.Same(returnType, source.Type) || BorrowedElements.IsRelocation(host as MemberType, name, modifiers)) ? OwnershipKind.Borrowed : OwnershipKind.Owned;
+        }
+        else if(methodDecl.ReturnOwnership is null && modifiers.IsStatic && FactorySlot(host, returnType) is { } slot)
+        {
+            returnOwnership = OwnershipKind.Owned;
+            projectedLoan = FactoryLender(slot, common.Parameters);
         }
         else if(methodDecl.ReturnOwnership is null && (OptionalUnion.InnerType(declaredReturn.Type) ?? declaredReturn.Type) is TypeParameter { ProjectedOwnership: OwnershipKind.Owned })
         {
@@ -136,6 +165,7 @@ internal sealed class MethodBuilder
             DeclarationNode = methodDecl,
             Body = common.Body,
             ReturnOwnership = returnOwnership,
+            ReturnedLoanParameter = projectedLoan,
             ReturnTypeIsFailed = declaredReturn.IsFailed,
             Scope = methodScope,
         };

@@ -534,6 +534,8 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         return OwnedSlots.OwnedSlot(target) is not null || target switch
         {
             IndexExpression { Indexer: null } index => OwnedTypes.OwnedArrayElement(index.Receiver.Type, FlowGraphs.Shared.Clones) is not null,
+            PropertyReferenceExpression { Property.IsProjectedStorage: true }
+                or MemberAccessExpression { Member: PropertyResult { Property.IsProjectedStorage: true } } => IsTracked(target.Type),
             FieldReferenceExpression { Field: var field } => Keeps(field),
             MemberAccessExpression { Member: FieldResult { Field: var field } } => Keeps(field),
             _ => false,

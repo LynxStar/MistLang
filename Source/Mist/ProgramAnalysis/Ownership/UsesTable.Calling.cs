@@ -106,9 +106,9 @@ internal static partial class UsesTable
             }
             else if(i == returnedLoan && passed.Refused is null)
             {
-                passed = result is { } produced && passed.Uses is [{ Action: UseAction.Borrow } use]
-                    ? ((ImmutableArray<Use> Uses, RowRefusal? Refused))([use with { Until = new RetainedBy(new Place(produced.Root), Holder.Borrowed) }], null)
-                    : Refuse(RowReason.RetainedArrayLease, argument.Value, "the result requires a trackable exclusive loan");
+                passed = result is { } produced && passed.Uses is [var use] && OwnershipTable.Granted(use.Action) is { } tier
+                    ? ((ImmutableArray<Use> Uses, RowRefusal? Refused))([use with { Until = new RetainedBy(new Place(produced.Root), tier) }], null)
+                    : Refuse(RowReason.RetainedArrayLease, argument.Value, "the result requires a trackable loan");
             }
 
             take(passed);
@@ -404,7 +404,7 @@ internal static partial class UsesTable
     private static bool Consumes(object? member, IMistType? receiver)
     {
         return member is Method called && OwnedTypes.IsDrop(called) && receiver is not null
-            && OwnedTypes.DisciplineOf(receiver) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
+            && OwnedTypes.DisciplineOf(receiver is IQualifiedType loan ? loan.ReferentType : receiver) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
     }
 
     private static bool CannotChange(object? member, MemberSignature signature)

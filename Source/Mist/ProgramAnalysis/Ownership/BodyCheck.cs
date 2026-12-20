@@ -77,6 +77,7 @@ internal static class BodyCheck
         var shape = BodyView.Over(body.Roots, tiers.Of, body.This, signatures, clones) with
         {
             Body = body.Body,
+            SlotIndex = SlotIndices.Resolve(flows, steps),
             Parameters = body.Parameters,
             InConstructor = body.Member is Constructor,
             ReturnsWholeLoan = body.Member is Method { ReturnsWholeLoan: true },

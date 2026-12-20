@@ -116,9 +116,9 @@ internal static partial class UsesTable
                 : [new Call { Starts = [place] }];
         }
 
-        if(initializer is InvocationExpression { Method.ReturnsWholeLoan: true })
+        if(initializer is InvocationExpression { Method.ReturnsWholeLoan: true } or ReplaceExpression { DisplacesLoan: true })
         {
-            return [new Call { Starts = [place] }];
+            return [new Call { Starts = [place], BindingTierLimit = Holder.Borrowed }];
         }
 
         var value = Operand(initializer, view);

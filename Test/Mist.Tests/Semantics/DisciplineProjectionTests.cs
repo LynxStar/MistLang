@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -12,6 +13,20 @@ namespace Mist.Tests.Semantics;
 [Trait("Tier", "1")]
 public sealed class DisciplineProjectionTests
 {
+    [Theory]
+    [InlineData(OwnershipKind.Borrowed, true)]
+    [InlineData(OwnershipKind.ReadonlyRef, false)]
+    [InlineData(OwnershipKind.Frozen, false)]
+    public void OnlyAnExclusiveArrayElementCanYieldItsExistingLoan(OwnershipKind mode, bool exclusive)
+    {
+        var f = new OwnedSlotFragments();
+        var element = QualifiedType.Create(f.Ticket, mode);
+        var type = new ConstructedType(f.Model.Type("Array<,>"), [element, new LiftedType(f.Int32, 1)]);
+        var slot = new IndexExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(type), HandBuiltModel.Literal(f.Int32, 0), element);
+
+        Assert.Same(exclusive ? element : null, BorrowedElements.DisplacedLoan(slot));
+    }
+
     [Theory]
     [InlineData(OwnershipKind.ReadonlyRef)]
     [InlineData(OwnershipKind.Frozen)]

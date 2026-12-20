@@ -96,6 +96,12 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
         }
 
         var after = entering;
+        if(call.SlotChange is { } change && !entering.TryChangeSlots(change, out after))
+        {
+            rows?.Add(new RowRefusal(RowReason.RetainedArrayLease, change.At, "the displaced loan must have a known lender for this array slot on every path"));
+            return entering;
+        }
+
         var allowed = new List<Use>();
 
         foreach(var use in call.Uses)
@@ -129,8 +135,18 @@ internal sealed class OwnershipWalk(Func<FlowStep, ImmutableArray<Call>> calls, 
 
             if(refusal is null || use.Action == UseAction.End)
             {
+                if(use.Action is UseAction.Borrow or UseAction.SlotBorrow)
+                {
+                    after = after.ForgetSlots(use.Place);
+                }
+
                 after = after.After(use, handoff: call.Handoff);
             }
+        }
+
+        if(call.SlotChange is not null && allowed.Count != call.Uses.Length)
+        {
+            return entering;
         }
 
         if(call.ForwardLoan is { } forwarded && allowed.Any(use => use.Place == forwarded.Source && use.Action == UseAction.Borrow))

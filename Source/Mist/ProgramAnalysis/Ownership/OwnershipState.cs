@@ -8,7 +8,7 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// folded into one state, because a place moved on one path and lent on another has to pass both rows
 /// (ownership-v3 Requirement 21.1).
 /// </summary>
-internal sealed class OwnershipState(
+internal sealed partial class OwnershipState(
     ImmutableDictionary<Place, object> moved, ImmutableHashSet<Grant> grants, ImmutableHashSet<Place>? definitelyMoved = null,
     ImmutableHashSet<SlotFact>? slotFacts = null, ImmutableHashSet<(Place Holder, Place Lender)>? carried = null,
     ImmutableDictionary<Place, ArmHandoff>? handoffs = null)

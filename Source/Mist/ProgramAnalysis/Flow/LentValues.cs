@@ -23,7 +23,7 @@ internal static class LentValues
         return parameter.Modifier is { IsRef: true, IsReadonly: true, Direction: ByRefDirection.In }
             && !ForeignMembers.Is(callee) && OwnedTypes.IsOwnedValue(argument.Type, clones)
             && Operands.Selected(argument).All(leaf => leaf is NewExpression or CloneExpression
-                or InvocationExpression { Signature.Modifiers.IsRef: not true } or ReplaceExpression || IsConversionCall(leaf));
+                or InvocationExpression { Signature.Modifiers.IsRef: not true } or ReplaceExpression { DisplacesLoan: false } || IsConversionCall(leaf));
     }
 
     public static IEnumerable<(Expression Value, Parameter Parameter)> Of(object node)
@@ -160,7 +160,7 @@ internal static class LentValues
                 InvocationExpression { Method.ReturnsWholeLoan: true } => false,
                 InvocationExpression { Signature.Modifiers.IsRef: true } => !byLocation,
                 NewExpression or CloneExpression or InvocationExpression => true,
-                ReplaceExpression => true,
+                ReplaceExpression replace => !replace.DisplacesLoan,
                 CompoundAssignmentExpression compound => byLocation && StorageLocations.NotALocation(compound.Target) is not null,
                 _ => IsConversionCall(leaf),
             }));

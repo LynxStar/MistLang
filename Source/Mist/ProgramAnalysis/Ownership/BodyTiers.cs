@@ -216,7 +216,7 @@ internal sealed class BodyTiers(CheckedBody body)
     {
         if(name.Kind == Kind.Owns || name is { Kind: Kind.Scope, Takes: true })
         {
-            return name.Kind == Kind.Owns ? Holder.Owner : Holder.Borrowed;
+            return name.Kind == Kind.Owns ? Order[name.Ceiling] : Holder.Borrowed;
         }
 
         var first = name.Kind switch

@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -13,6 +14,19 @@ namespace Mist.Tests.ProgramAnalysis.Ownership;
 public sealed class LocalTiersTests
 {
     private readonly LifetimeFragments f = new();
+
+    [Fact]
+    public void ADisplacedArrayLoanHasNoOwningTemporaryToEnd()
+    {
+        var element = QualifiedType.Create(f.Token, OwnershipKind.Borrowed);
+        var type = new ConstructedType(f.Model.Type("Array<,>"), [element, new LiftedType(f.Int32, 1)]);
+        var slot = new IndexExpression(HandBuiltModel.Node(), Ref(f.Local("array", type)), HandBuiltModel.Literal(f.Int32, 0), element);
+        var replace = new ReplaceExpression(HandBuiltModel.Node(), slot, Ref(f.Local("next")), f.Token);
+        var declaration = Declare(f.Local("old", f.Token, OwnershipKind.Borrowed), replace);
+
+        Assert.False(EndedValues.IsTemporary(replace));
+        Assert.Empty(LentValues.LoanedBy(declaration, LocalTiers.Declared));
+    }
 
     [Theory]
     [InlineData(OwnershipKind.Owned, false, false, "Owner", false)]

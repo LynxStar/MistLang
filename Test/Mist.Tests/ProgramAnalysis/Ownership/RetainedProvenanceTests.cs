@@ -8,6 +8,60 @@ namespace Mist.Tests.ProgramAnalysis.Ownership;
 public sealed class RetainedProvenanceTests
 {
     [Fact]
+    public void DisplacingALoanTransfersItsLifetimeFromTheArrayToTheBinding()
+    {
+        var input = new Place("first");
+        var array = new Place("array");
+        var old = new Place("old");
+        var slot = new RetainedBy(array.Field(new ArraySlot(0)), Holder.Borrowed);
+        var captured = OwnershipState.Empty.After(new Use(input, Holder.Owner, UseAction.Borrow, "add", slot));
+
+        Assert.True(captured.CarriesLoan(array, input));
+        Assert.True(captured.TryChangeSlots(new SlotChange(array, 0, "exchange", old), out var changed));
+        Assert.False(changed.CarriesLoan(array, input));
+        var remaining = changed.Ending([array.Root]);
+        Assert.True(remaining.OriginatesAt(old, input));
+        Assert.Empty(remaining.Ending([old.Root]).Grants);
+    }
+
+    [Fact]
+    public void AGrantOnOnlyOnePathCannotProveTheIdentityOfTheDisplacedLoan()
+    {
+        var input = new Place("first");
+        var array = new Place("array");
+        var slot = new RetainedBy(array.Field(new ArraySlot(0)), Holder.Borrowed);
+        var captured = OwnershipState.Empty.After(new Use(input, Holder.Owner, UseAction.Borrow, "add", slot));
+        var joined = captured.Join(OwnershipState.Empty);
+        var exchange = new SlotChange(array, 0, "exchange", new Place("old"));
+
+        Assert.False(joined.TryChangeSlots(exchange, out var refused));
+        Assert.Same(joined, refused);
+        Assert.True(joined.TryChangeSlots(exchange with { Binding = null }, out var overwritten));
+        Assert.Equal(input, Assert.Single(overwritten.Grants).Lender);
+        Assert.Empty(overwritten.Carried);
+        Assert.Empty(overwritten.Ending([array.Root]).Grants);
+    }
+
+    [Fact]
+    public void SwappingAfterAJoinKeepsBothPossibleLocationsOfTheSameLoan()
+    {
+        var input = new Place("first");
+        var array = new Place("array");
+        var slot = new RetainedBy(array.Field(new ArraySlot(0)), Holder.Borrowed);
+        var captured = OwnershipState.Empty.After(new Use(input, Holder.Owner, UseAction.Borrow, "add", slot));
+        var swap = new SlotChange(array, 0, "swap", Swap: true, Other: 1);
+        Assert.True(captured.TryChangeSlots(swap, out var swapped));
+        var joined = captured.Join(swapped);
+
+        Assert.True(joined.TryChangeSlots(swap, out var again));
+        Assert.True(again.Grants.SetEquals(joined.Grants));
+        Assert.Empty(again.Carried);
+        var unknown = again.ForgetSlots(array);
+        Assert.Equal(input, Assert.Single(unknown.Grants).Lender);
+        Assert.False(unknown.TryChangeSlots(new SlotChange(array, 0, "replace", new Place("old")), out _));
+    }
+
+    [Fact]
     public void BothReturnsRequireEveryLinkOnEveryPathAndAnActiveAlias()
     {
         var type = HandBuiltModel.OwnedClass("Engine");

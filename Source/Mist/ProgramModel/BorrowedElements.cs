@@ -108,6 +108,12 @@ internal static class BorrowedElements
         return union.Constituents.FirstOrDefault(part => part is not IQualifiedType && TypeIdentity.Same(part, value.Type));
     }
 
+    public static IQualifiedType? DisplacedLoan(Expression slot)
+    {
+        return slot is IndexExpression { Indexer: null, Slice: null, Type: IQualifiedType { Ownership: OwnershipKind.Borrowed } element } index
+            && In(index.Receiver.Type) ? element : null;
+    }
+
     public static IMistType ReplacementType(Expression target, Expression value)
     {
         return target is IndexExpression ? EntryTarget(target.Type, value) : target.Type;

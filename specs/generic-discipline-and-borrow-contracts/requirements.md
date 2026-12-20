@@ -272,9 +272,11 @@ public static borrow(input) UserList<borrowed Page> Collect(borrowed Page input)
 7. Rearranging entries under the same `this` SHALL use the ordinary `:=:` operator.
    Both destinations must accept the incoming qualification and its lifetime bounds.
    A swap of owned values requires distinct, live, writable owning slots.
-8. A result obtained from an array slot SHALL NOT satisfy a named lender contract by
-   assuming it is the lease previously stored there. Proving that identity through
-   indexed storage is outside initial scope.
+8. A replacement (`=:`) of an exclusive borrowed reference in an intrinsic array MAY
+   transfer the displaced loan to a borrowed local when the same slot has a definite,
+   unique lender on every incoming path. The binding SHALL preserve that loan's ancestry
+   and deadline. A named return still requires the proof in Requirement 4. A plain
+   indexed read SHALL NOT transfer a loan.
 9. Rearrangement MAY cross backing arrays when both are provably storage under the same
    responsible `this` and the operation preserves that holder's containment responsibilities
    and retained dependencies. The checker must establish and preserve this common holder
@@ -283,6 +285,12 @@ public static borrow(input) UserList<borrowed Page> Collect(borrowed Page input)
 10. A mutable borrow of a container MAY end its retention of an element lease during in-place
     cleanup, provided no dependent access remains. The operation ends that lease within the
     existing containment bound. Caller access follows Requirement 5.
+11. A mutable borrow of the array SHALL invalidate its slot identities while preserving
+    restrictions on all possible lenders. A frozen borrow SHALL preserve the identities.
+    A proven swap SHALL exchange the identities, and an ownership move SHALL transfer
+    them with the array. A write at an unknown index SHALL invalidate all identities
+    it may affect. A subsequent known replacement MAY establish a new identity for
+    that slot. See [Indexed lease provenance](array-contract.md#indexed-lease-provenance).
 
 ## Requirement 8: Compiler-managed release and Drop are separate
 
@@ -526,6 +534,8 @@ These are semantic acceptance cases, not assertions that tests have been written
 | A mutable borrower exchanges an owned entry into a result | Move the element and its obligations when the storage contract proves the container owns the entry and the slot is available. The receiver loan ends normally. |
 | A call to `RemoveFirst` can prove the list's qualified `T` is owned | Admit the call with exclusive receiver access and move the list's element into the result. |
 | A call to `RemoveFirst` has a borrowed `T` or cannot prove ownership for an open `T` | The member's declared constraint fails applicability. |
+| `ExchangeAndReturn` replaces `first` at a proven index, directly or after a frozen call | Accept `borrow(first)`. The caller regains `next` when the local array ends. |
+| The same exchange follows a mutable call, even with an empty body | Reject use of the displaced loan. The callee could rearrange or replace entries. |
 | An exchange attempts to return a stored loan under a particular original lender | Reject the return when the slot's lender and lease identity cannot be proven. |
 | Entries relocate between backing arrays proven to be storage under the same `this` | Admit the containment relationship as rearrangement, subject to access, qualification, and dependency preservation. |
 | backing lends L1 to alias; FromSource forwards L1 into newCollection. Backing receives newCollection | Recognize return of L1, restore backing's availability, and make newCollection unavailable. |

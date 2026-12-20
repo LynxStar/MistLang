@@ -29,7 +29,7 @@ internal static partial class UsesTable
             Row.For<AssignmentExpression>(AssignmentOperand, Assigning),
             Row.For<CompoundAssignmentExpression>(AssignmentOperand, Compounding),
             Row.For<SwapExpression>((_, _) => Stands.Nothing, (node, _, view) => Swapping(node, view)),
-            Row.For<ReplaceExpression>(Yielded, (node, _, view) => Replacing(node, view)),
+            Row.For<ReplaceExpression>((node, view) => node.DisplacesLoan ? Stands.Nothing : Yielded(node, view), (node, _, view) => Replacing(node, view)),
             Row.For<ResultIdentityExpression>((node, view) => Operand(node.Operand, view), (_, _, _) => []),
             Row.For<SpreadExpression>((node, view) => Operand(node.Operand, view), (_, _, _) => []),
             Row.For<ResultPropagationExpression>(
@@ -379,7 +379,10 @@ internal static partial class UsesTable
             }
         }
 
-        return Running([Operand(node.Left, view), Operand(node.Right, view)], new Call { Uses = [.. uses], Refused = [.. refused] });
+        var change = node.Left is IndexExpression left && node.Right is IndexExpression right
+            && BorrowedElements.DisplacedLoan(left) is not null && StoragePlace(left.Receiver, view) is { } array
+            ? new SlotChange(array, SlotNumber(left, view), node, Swap: true, Other: SlotNumber(right, view)) : null;
+        return Running([Operand(node.Left, view), Operand(node.Right, view)], new Call { Uses = [.. uses], Refused = [.. refused], SlotChange = change });
     }
 
     private static ImmutableArray<Call> Replacing(ReplaceExpression node, BodyView view)
@@ -391,7 +394,8 @@ internal static partial class UsesTable
 
         if(node.Slot is IndexExpression index && BorrowedElements.In(index.Receiver.Type))
         {
-            if(node.IsTake || ResultIsUsed(node, view) || StoragePlace(index.Receiver, view) is not { } holder)
+            if(node.IsTake || StoragePlace(index.Receiver, view) is not { } holder
+                || (ResultIsUsed(node, view) && !node.DisplacesLoan))
             {
                 return [RetainedRefusal(node, "the displaced element lease cannot leave its array")];
             }
@@ -413,8 +417,25 @@ internal static partial class UsesTable
                 return [RetainedRefusal(node.Value, "the input must identify one qualified alternative")];
             }
 
-            return RetainIn(holder, node.Value, lease.Ownership, view, out var reason) is { } capture
-                ? [new Call { Uses = [.. write, capture] }]
+            var position = node.DisplacesLoan ? SlotNumber(index, view) : null;
+            Place? binding = null;
+            if(ResultIsUsed(node, view))
+            {
+                if(view.Taker(node) is not LocalDeclarationStatement { Local: { IsRef: false } local }
+                    || view.TierOf(local) != Holder.Borrowed || !OwnedTypes.IsReferenceStorage(node.Type))
+                {
+                    return [RetainedRefusal(node, "the displaced loan requires a borrowed binding of its reference type")];
+                }
+
+                binding = new Place(local);
+            }
+
+            return RetainIn(holder, node.Value, lease.Ownership, view, out var reason, position) is { } capture
+                ? [new Call
+                {
+                    Uses = [.. write, capture],
+                    SlotChange = node.DisplacesLoan ? new SlotChange(holder, position, node, binding) : null,
+                }]
                 : [RetainedRefusal(node.Value, reason)];
         }
 

@@ -31,8 +31,9 @@ eventual contracts is made here.
 
 ## Indexed lease provenance
 
-V1 cannot identify an outgoing stored loan as a particular original input loan. The
-historical example made that missing identity visible:
+The [Array contract](array-contract.md#indexed-lease-provenance) covers the implemented
+follow-up using `=:`. The following historical sketch records the original v1 limitation
+and the proposed `ExchangeAt` syntax. It does not define an Array member.
 
 ```mist
 public borrow(first) Engine ExchangeAndReturn(borrowed Engine first, borrowed Engine next)

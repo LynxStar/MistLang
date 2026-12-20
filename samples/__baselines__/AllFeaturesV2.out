@@ -2833,6 +2833,11 @@ list dropped with item
 list dropped with item
 caller resumed 111
 drop 111
+frozen array length 1
+displaced 112, next owner resumed 113
+first owner resumed 114
+drop 114
+drop 113
 drop 52
 caller resumed 51
 drop 51

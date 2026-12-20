@@ -92,6 +92,7 @@ public class Program
         ShareTicketInList();
         ExtractOwnedPages();
         ReturnBorrowingList();
+        ExchangeBorrowedPages();
         StoreMixedPages();
         ReplaceAndClear();
         MoveBorrowingList();
@@ -356,6 +357,34 @@ public class Program
         owned var list = new UserList<borrowed Page>();
         list.Add(old);
         return list;
+    }
+
+    private static void Inspect(frozen Array<borrowed Page, 1> pages)
+    {
+        Console.WriteLine($"frozen array length {pages.Length}");
+    }
+
+    public static borrow(first) Page ExchangeAndReturn(borrowed Page first, borrowed Page next)
+    {
+        owned Array<borrowed Page, 1> array = [first];
+        Inspect(array);
+        borrowed var old = array[0] =: next;
+        return old;
+    }
+
+    private static void ExchangeBorrowedPages()
+    {
+        owned var first = new Page(112);
+        owned var next = new Page(113);
+        {
+            borrowed var displaced = ExchangeAndReturn(first, next);
+            Console.WriteLine($"displaced {displaced.Id}, next owner resumed {next.Id}");
+            displaced.Id = 114;
+        }
+
+        Console.WriteLine($"first owner resumed {first.Id}");
+        first.Drop();
+        next.Drop();
     }
 
     private static void ReturnBorrowingList()

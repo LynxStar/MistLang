@@ -73,7 +73,7 @@ internal static class EndedValues
     public static DiscardedLifetime Discard(Expression expression)
     {
         var unwrapped = Operands.Unwrapped(expression);
-        if((expression is AsyncExpression or AsyncBlockExpression || unwrapped is InvocationExpression or ReplaceExpression { IsTake: false }
+        if((expression is AsyncExpression or AsyncBlockExpression || unwrapped is InvocationExpression or ReplaceExpression { IsTake: false, DisplacesLoan: false }
                 || (unwrapped is SwitchExpression && Operands.Selected(unwrapped).All(leaf => leaf is AsyncExpression or AsyncBlockExpression || IsTemporary(leaf))))
             && TaskResult.Awaits(expression.Type))
         {
@@ -88,7 +88,7 @@ internal static class EndedValues
 
     public static bool IsTemporary(Expression value)
     {
-        return value is NewExpression or CloneExpression or ReplaceExpression { IsTake: false } or ResultPropagationExpression
+        return value is NewExpression or CloneExpression or ReplaceExpression { IsTake: false, DisplacesLoan: false } or ResultPropagationExpression
             or InvocationExpression { Signature.Modifiers.IsRef: not true, Method: not { ReturnsWholeLoan: true } } or VoidLiteralExpression
             || LentValues.IsConversionCall(value);
     }

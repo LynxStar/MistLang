@@ -60,9 +60,9 @@ established on all incoming paths.
 
 When an owning exchange discards the old value, the compiler emits its required
 cleanup once. The list can replace or clear a retained entry in place. Its caller
-still relies on the original retention bound. A stored loan cannot escape through an
-index read, exchange, iterator or slice. A lease-bearing swap requires proof of a
-common responsible holder, including for two private backing fields of the same
+still relies on the original retention bound. A plain index read, iterator or slice
+cannot export a loan. A lease-bearing swap requires proof of a common responsible
+holder, including for two private backing fields of the same
 receiver. Equal block end points alone cannot establish that relationship.
 
 The array's cleanup visits the active alternatives. Owned entries follow their
@@ -70,6 +70,49 @@ discipline. Relevant references each receive their own Drop. Loan entries releas
 their grants and leave cleanup of the referents to the lenders. The `void` case
 has no work. In a union with distinct loan qualifications the bound value selects
 the matching referent. No operation may select a lease by declaration order.
+
+## Indexed lease provenance
+
+An exchange can transfer a loan already held by an intrinsic array. In this example
+the array holds `first` until the exchange, then holds `next` until it leaves scope.
+
+```mist
+public static borrow(first) Engine ExchangeAndReturn(
+    borrowed Engine first, borrowed Engine next)
+{
+    owned Array<borrowed Engine, 1> array = [first];
+    borrowed var old = array[0] =: next;
+    return old;
+}
+```
+
+The literal establishes the lender of slot zero. The exchange transfers that loan
+to `old`, which keeps the original lender and deadline. The ordinary `borrow(first)`
+check follows the loan back through any intermediate reborrows. The caller can use
+`next` again when the local array ends. The returned borrower keeps `first` suspended
+until the borrower ends. Only the owners drop the referents.
+
+Insert `Inspect(array)` before the exchange. The parameter determines the proof even
+when the method body is empty.
+
+| Method | Effect on the exchange |
+|---|---|
+| `static void Inspect(frozen Array<borrowed Engine, 1> array) {}` | Preserves slot zero's lender. The return succeeds. |
+| `static void Inspect(borrowed Array<borrowed Engine, 1> array) {}` | May rearrange or replace entries. Binding `old` fails because its lender is unknown. |
+
+For a local array of exclusive borrowed references, an exact index can come from a
+literal or a local whose value the refinement analysis proves at that read. The
+same-array swap `:=:` exchanges the proven lenders. Moving the array carries its
+slot knowledge with it. A join keeps an identity only when every path proves it.
+
+An unknown write or a mutable handoff removes the affected identities. Possible
+lenders stay restricted by the array. A replacement that discards the displaced loan
+can establish the new lender at a known index even after that loss of precision.
+A frozen call preserves existing knowledge and cannot recover a lost identity.
+
+This transfer requires a borrowed binding for the displaced reference. It gives
+no permission to borrow `array[0]` directly, to split an array into independently
+lendable parts, or to infer storage identity from a user-defined indexer.
 
 ## Growth and restoration
 

@@ -106,6 +106,12 @@ after removing a list of borrowed pages from an owning outer list, ending the ou
 list alone cannot restore access to a page. This rule supplies a lifetime bound
 without claiming which item occupied a given index.
 
+For [intrinsic Array exchanges](array-contract.md#indexed-lease-provenance), the
+checker can attach a known index to the holder of a retained grant. A successful
+`=:` transfers the grant to the displaced borrower's binding. Both direct and
+displaced loans then use the same ancestry check. When mutation makes positions
+unknown, the grants stay with the array and the per-index proofs expire.
+
 ## Compiler responsibilities
 
 | Layer | Responsibility |

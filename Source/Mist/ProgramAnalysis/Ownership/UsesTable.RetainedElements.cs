@@ -39,7 +39,28 @@ internal static partial class UsesTable
         return storage is { } array && key is not null ? new SlotFact(array, key) : null;
     }
 
+    private static Int128? SlotNumber(IndexExpression index, BodyView view)
+    {
+        if(index.FromEnd is not null || index.Slice is not null)
+        {
+            return null;
+        }
+
+        var operand = IndexOperand(index.Index);
+        return operand is LocalReferenceExpression { Local.IsRef: false } local ? view.SlotIndex(local) : Requirement.Constant(operand);
+    }
+
     private static object? IndexKey(Expression expression)
+    {
+        return IndexOperand(expression) switch
+        {
+            LiteralExpression literal => IntegralConstant.Of(literal.Value),
+            LocalReferenceExpression { Local.IsRef: false } variable => variable.Local,
+            _ => null,
+        };
+    }
+
+    internal static Expression IndexOperand(Expression expression)
     {
         while(expression is ImplicitConversionExpression { Operator: null } conversion
             && ReferenceEquals(Requirement.Unrefined(conversion.Operand.Type), Requirement.Unrefined(conversion.Type)))
@@ -47,12 +68,7 @@ internal static partial class UsesTable
             expression = conversion.Operand;
         }
 
-        return expression switch
-        {
-            LiteralExpression literal => IntegralConstant.Of(literal.Value),
-            LocalReferenceExpression { Local.IsRef: false } variable => variable.Local,
-            _ => null,
-        };
+        return expression;
     }
 
     private static Place? StoragePlace(Expression expression, BodyView view)
@@ -201,8 +217,9 @@ internal static partial class UsesTable
         }
 
         var uses = ImmutableArray.CreateBuilder<Use>();
-        foreach(var entry in literal.Elements)
+        for(var i = 0; i < literal.Elements.Count; i++)
         {
+            var entry = literal.Elements[i];
             if(entry is VoidLiteralExpression { Reading: VoidReading.Absence })
             {
                 continue;
@@ -219,7 +236,8 @@ internal static partial class UsesTable
                 return [RetainedRefusal(entry, "the input must identify one qualified alternative")];
             }
 
-            if(RetainIn(new Place(holder.Local), entry, lease.Ownership, view, out var refusal) is not { } borrow)
+            Int128? slot = literal.ElementType is IQualifiedType { Ownership: OwnershipKind.Borrowed } ? i : null;
+            if(RetainIn(new Place(holder.Local), entry, lease.Ownership, view, out var refusal, slot) is not { } borrow)
             {
                 return [RetainedRefusal(entry, refusal)];
             }
@@ -245,7 +263,7 @@ internal static partial class UsesTable
             : Refuse(RowReason.RetainedArrayLease, argument.Value, refusal);
     }
 
-    private static Use? RetainIn(Place destination, Expression source, OwnershipKind mode, BodyView view, out string refusal)
+    private static Use? RetainIn(Place destination, Expression source, OwnershipKind mode, BodyView view, out string refusal, Int128? slot = null)
     {
         refusal = "the lender must be a named value that outlives the receiver";
         if(source is not LocalReferenceExpression { Local: var lender } || !view.IsOwnedValue(source.Type)
@@ -288,7 +306,13 @@ internal static partial class UsesTable
         }
 
         var grant = Levels.OfArgument(ParameterModifier.ForQualification(mode))!.Value;
-        return new Use(place, view.HolderOf(place), grant, source, new RetainedBy(new Place(holder), OwnershipTable.Granted(grant)!.Value));
+        var storage = new Place(holder);
+        if(slot is { } number && holder is LocalVariable)
+        {
+            storage = storage.Field(new ArraySlot(number));
+        }
+
+        return new Use(place, view.HolderOf(place), grant, source, new RetainedBy(storage, OwnershipTable.Granted(grant)!.Value));
     }
 
     private static bool Outlives(LocalVariable lender, LocalDeclarationStatement holder, BodyView view)

@@ -18,6 +18,8 @@ internal sealed record Call
 
     public ImmutableArray<object> Releases { get; init; } = [];
 
+    public SlotChange? SlotChange { get; init; }
+
     public SlotFact? ProvenSlot { get; init; }
 
     public (SlotFact Slot, object At)? RequiredSlot { get; init; }

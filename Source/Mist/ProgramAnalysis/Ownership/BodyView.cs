@@ -47,6 +47,8 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
 
     public LocalVariable? ReturnedLoan { get; init; }
 
+    public Func<LocalReferenceExpression, Int128?> SlotIndex { get; init; } = _ => null;
+
     public bool HasTrackedElementStores { get; init; }
 
     public object? Body { get; init; }

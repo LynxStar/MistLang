@@ -23,10 +23,31 @@ internal static class ResultTransfers
             MemberAccessExpression { MemberName: "Payload", Receiver: var receiver } when ResultTypes.Projection(receiver.Type) is not null => receiver,
             MemberAccessExpression { MemberName: "Value", Receiver: var result } when ResultTypes.Of(result.Type) is not null => result,
             InvocationExpression { Arguments: [var payload], Method: { Name: "Success" or "Failure", DeclaringType: { } declaring } } when ResultTypes.IsResult(declaring) => payload,
-            InvocationExpression { Receiver: MemberAccessExpression access, Method: { Name: "AsSuccess" or "AsFailure" } projectionMethod } call
-                when ResultTypes.Projection(call.Type) is not null && StandardProjection(projectionMethod) => access.Receiver,
+            InvocationExpression call when Projected(call) is { } payload => payload,
             _ => null,
         };
+    }
+
+    public static Expression? Projected(Expression expression)
+    {
+        return expression is InvocationExpression { Receiver: MemberAccessExpression access, Method: { } method } call
+            && ResultTypes.Projection(call.Type) is not null && IsProjection(method) ? access.Receiver : null;
+    }
+
+    /// <summary>
+    /// The parameter may stand for an owned payload because the projection call never runs on one: converted to a
+    /// Result, <see cref="ResultTypes.Construct(Expression, ResultCase, TypeInterner, ValueTuple{Scope, BuilderContext}?)"/>
+    /// builds from the receiver, and left unconverted, the call still hands an owned receiver to an ordinary parameter,
+    /// which ownership refuses.
+    /// </summary>
+    public static bool Projects(TypeParameter parameter)
+    {
+        return parameter.Scope is ExtensionScope { Block.MethodsList: { Count: > 0 } methods } && methods.TrueForAll(IsProjection);
+    }
+
+    private static bool IsProjection(Method method)
+    {
+        return method.Name is "AsSuccess" or "AsFailure" && ResultTypes.Projection(method.ReturnType) is not null && StandardProjection(method);
     }
 
     private static bool StandardProjection(Method method)
@@ -52,17 +73,22 @@ internal static class ResultTransfers
         var payloads = Payloads(type);
         if(payloads.Count > 0)
         {
-            return UnionMembers.Strictest(payloads.Select(Discipline));
+            return UnionMembers.Strictest(payloads.Select(Member));
         }
 
         if(UnionMembers.Of(type) is { } members)
         {
-            return UnionMembers.Strictest(members.Select(member => member is TypeParameter parameter ? Constrained(parameter) : Discipline(member)));
+            return UnionMembers.Strictest(members.Select(Member));
         }
 
         return (type is ConstructedType constructed ? constructed.Definition : type) is ConcreteType concrete
             ? concrete.Discipline
             : SubstructuralDiscipline.None;
+    }
+
+    private static SubstructuralDiscipline Member(IMistType member)
+    {
+        return member is TypeParameter parameter ? Constrained(parameter) : Discipline(member);
     }
 
     private static SubstructuralDiscipline Constrained(TypeParameter parameter)

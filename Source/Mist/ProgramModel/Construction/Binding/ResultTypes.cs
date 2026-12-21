@@ -98,8 +98,8 @@ internal sealed record ResultTypes(ConstructedType Type, IMistType Success, IMis
 
     public Expression Construct(Expression value, ResultCase selected, TypeInterner interner, (Scope Scope, BuilderContext Context)? site)
     {
-        var payload = value;
-        if(Projection(value.Type) is { } projection && value.Type is ConstructedType { Definition: ConcreteType definition })
+        var payload = ResultTransfers.Projected(value) ?? value;
+        if(ReferenceEquals(payload, value) && Projection(value.Type) is { } projection && value.Type is ConstructedType { Definition: ConcreteType definition })
         {
             payload = new MemberAccessExpression(value.Node, value, "Payload", projection.Payload,
                 member: new FieldResult(definition.FieldsList.Single(field => field.Name == "Payload"), definition, []));

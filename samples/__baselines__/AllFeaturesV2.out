@@ -2610,6 +2610,10 @@ error=failed
 outer
 mapped error=failed
 union error=failed
+drop=6
+projected=6
+drop=7
+projected named=7
 after propagation
 drop=1
 success=42

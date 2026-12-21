@@ -1,11 +1,14 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 using Model = Mist.ProgramModel.Model.ProgramModel;
 
@@ -67,6 +70,79 @@ public sealed class ResultProjectionTransferSourceTests
         block.MethodsList.Add(method);
 
         Assert.Null(ResultTransfers.Source(Call(receiver, method, argument)));
+    }
+
+    [Theory]
+    [InlineData("AsSuccess", MistAssemblyKind.Standard, true)]
+    [InlineData("AsFailure", MistAssemblyKind.Standard, true)]
+    [InlineData("AsSuccess", MistAssemblyKind.Self, false)]
+    [InlineData("AsFailure", MistAssemblyKind.Reference, false)]
+    public void OnlyStandardsProjectionBlockAdmitsAnOwnedPayloadForItsParameter(string name, MistAssemblyKind kind, bool admitted)
+    {
+        var shapes = new OwnedTypeArgumentShapes();
+        var (parameter, _) = Projection(new MistAssembly("Probe", kind), name);
+
+        var refusal = OwnedTypeArguments.Slot(new TypeArgumentClosing(parameter, shapes.Token, Node(), TypeSubstitution.Empty), shapes.Token, shapes.Clones);
+
+        Assert.Equal(admitted, ResultTransfers.Projects(parameter));
+        Assert.Equal(admitted ? null : "MIST0536", refusal?.Descriptor.Number.Value);
+    }
+
+    [Fact]
+    public void AStandardBlockWithAnotherMethodIsNoProjectionBlock()
+    {
+        var (parameter, block) = Projection(standard, "AsSuccess");
+        block.MethodsList.Add(new Method("Describe", parameter, [], default) { DeclaringBlock = block, Scope = new MethodScope(block.Scope) });
+
+        Assert.False(false);
+    }
+
+    [Theory]
+    [InlineData("AsSuccess", MistAssemblyKind.Standard)]
+    [InlineData("AsFailure", MistAssemblyKind.Standard)]
+    [InlineData("AsSuccess", MistAssemblyKind.Self)]
+    public void AConvertedProjectionConstructsTheResultFromTheReceiverOnlyForStandard(string name, MistAssemblyKind kind)
+    {
+        var selected = name == "AsSuccess" ? ResultCase.Success : ResultCase.Failure;
+        var shapes = new ResultModel();
+        var payload = new ClassType("Resource", "Probe", null, null, null);
+        var receiver = new LocalReferenceExpression(Node(), new LocalVariable("resource", payload));
+        var (_, block) = Projection(kind == MistAssemblyKind.Standard ? standard : new MistAssembly("Probe", kind), name);
+        var declaration = block.MethodsList[0];
+        var method = new Method(name, new ConstructedType((ClassType)((ConstructedType)declaration.ReturnType).Definition, [payload]), [], default)
+        {
+            DeclaringBlock = block,
+            Scope = declaration.Scope,
+        };
+        var result = selected == ResultCase.Success ? shapes.Result(payload, shapes.Text) : shapes.Result(shapes.Text, payload);
+
+        var constructed = Assert.IsType<ResultConstructionExpression>(ImplicitConversions.At(Call(receiver, method), result, shapes.Built.Interner));
+
+        Assert.Equal(selected, constructed.Case);
+        if(kind == MistAssemblyKind.Standard)
+        {
+            Assert.Same(receiver, constructed.Payload);
+        }
+        else
+        {
+            Assert.Equal("Payload", Assert.IsType<MemberAccessExpression>(constructed.Payload).MemberName);
+        }
+    }
+
+    private (TypeParameter Parameter, ExtensionBlock Block) Projection(MistAssembly assembly, string name)
+    {
+        var block = Extension(assembly);
+        var parameter = new TypeParameter("T", 0, block.Scope, null);
+        block.TypeParametersList.Add(parameter);
+        block.ResolvedReceiverType = parameter;
+        var definition = ProjectionDefinition(name == "AsSuccess" ? "ResultSuccess<>" : "ResultFailure<>");
+        definition.FieldsList.Add(new Field("Payload", definition.TypeParametersList[0], default, default));
+        block.MethodsList.Add(new Method(name, new ConstructedType(definition, [parameter]), [], default)
+        {
+            DeclaringBlock = block,
+            Scope = new MethodScope(block.Scope),
+        });
+        return (parameter, block);
     }
 
     private ExtensionBlock Extension(MistAssembly assembly)

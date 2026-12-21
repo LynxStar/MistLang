@@ -26,7 +26,7 @@ public class Program
         }
         int left = __e1.Value.AsInt32;
         string text = System.FormattableString.Invariant($"Booked {requested}, {left} left");
-        return ResultʹOwnedʹUnrestricted__Standard_String__Standard_String.Success(TExtensions_Result_0.AsSuccess<string>(text).Payload);
+        return ResultʹOwnedʹUnrestricted__Standard_String__Standard_String.Success(text);
     }
 
     public static void Show(int requested)

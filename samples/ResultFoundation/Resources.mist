@@ -48,8 +48,28 @@ public class Resources
         return "unreachable";
     }
 
+    public static owned Result<Token> Project(int id, bool named)
+    {
+        if (named)
+        {
+            var token = new Token(id);
+            return token.AsSuccess();
+        }
+
+        return new Token(id).AsSuccess();
+    }
+
+    public static int Take(owned Token token)
+    {
+        var id = token.Id;
+        token.Drop();
+        return id;
+    }
+
     public static void RunDemo()
     {
+        Console.WriteLine($"projected={Project(6, false) switch { owned Token token => Take(token), Error error => -1 }}");
+        Console.WriteLine($"projected named={Project(7, true) switch { owned Token token => Take(token), Error error => -1 }}");
         Console.WriteLine(Program.Describe(Cleanup(false)));
         Console.WriteLine(Program.Describe(Cleanup(true)));
         {

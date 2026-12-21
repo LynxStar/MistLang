@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
@@ -56,6 +57,21 @@ public sealed class ResultProjectionTests
         var selected = ClassType.Project(ordinary, [Argument(argument, result), shapes.Text]).Definition;
 
         Assert.Same(expected switch { "source" => result, "owner" => owner, _ => ordinary }, selected);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void AConstructionProjectionTakesTheDisciplineOfALinearConstrainedPayload(bool success, bool holder)
+    {
+        var token = new TypeParameter("T", 0, new Scope(null), null);
+        token.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Linear));
+        var closed = holder ? Holder(token) : shapes.Projection(token, success);
+
+        var violations = ClosedContainment.FindViolations([new ClosedTypeUse(closed, Node(), null, "", null, HoldsStorage: true)], shapes.Built.Interner);
+
+        Assert.Equal(holder, violations.Any());
     }
 
     [Fact]
@@ -344,5 +360,14 @@ public sealed class ResultProjectionTests
         };
         holder.PropertiesList.Add(property);
         return property;
+    }
+
+    private ConstructedType Holder(IMistType payload)
+    {
+        var definition = new ClassType("Holder<>", "Standard", null, null, null);
+        var parameter = new TypeParameter("T", 0, definition.Scope, definition);
+        definition.TypeParametersList.Add(parameter);
+        definition.FieldsList.Add(new Field("Payload", parameter, default, default));
+        return shapes.Built.Interner.GetOrCreateConstructedType(definition, [payload]);
     }
 }

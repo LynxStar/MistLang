@@ -166,7 +166,8 @@ internal static class OwnedTypeArguments
 
     private static Demand DemandOf(TypeParameter parameter, IMistType argument, ClosingSite site, MistType? subject, CloneDerivation clones)
     {
-        if(OwnedTypes.IsOwnedType(parameter, clones) || parameter.DeclaringMethod is { DeclaringType.Assembly.Kind: MistAssemblyKind.Ambient })
+        if(OwnedTypes.IsOwnedType(parameter, clones) || parameter.DeclaringMethod is { DeclaringType.Assembly.Kind: MistAssemblyKind.Ambient }
+            || ResultTransfers.Projects(parameter))
         {
             return Demand.None;
         }

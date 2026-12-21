@@ -92,9 +92,10 @@ public sealed class ResultProjectionTransferSourceTests
     public void AStandardBlockWithAnotherMethodIsNoProjectionBlock()
     {
         var (parameter, block) = Projection(standard, "AsSuccess");
+        Assert.True(ResultTransfers.Projects(parameter));
         block.MethodsList.Add(new Method("Describe", parameter, [], default) { DeclaringBlock = block, Scope = new MethodScope(block.Scope) });
 
-        Assert.False(false);
+        Assert.False(ResultTransfers.Projects(parameter));
     }
 
     [Theory]

@@ -5,6 +5,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -104,16 +105,22 @@ public sealed class ResultProjectionTests
     [InlineData("Risky", 0, false)]
     [InlineData("Token", 0, false)]
     [InlineData("Missing", 0, false)]
-    public void ASingleNameAnAliasAnswersIsAskedWhetherItIsTheWholeResult(string written, int arity, bool alias)
+    [InlineData("Other.Outcome", 0, true)]
+    [InlineData("Outcome", 0, false)]
+    [InlineData("Other.Token", 0, false)]
+    [InlineData("Holder.Outcome", 0, true)]
+    public void ANameAnAliasMayAnswerIsAskedWhetherItIsTheWholeResult(string written, int arity, bool alias)
     {
         var aliases = new Dictionary<(string, int), IMistType>
         {
-            [("Answer", 0)] = new TypeAlias("Answer", "Probe", new Scope(null), null, new TypeAliasDeclarationNode()),
-            [("Risky", 1)] = new TypeAlias("Risky<>", "Probe", new Scope(null), null, new TypeAliasDeclarationNode()),
+            [("Answer", 0)] = Alias("Answer"),
+            [("Risky", 1)] = Alias("Risky<>"),
             [("Token", 0)] = Class("Token"),
+            [("Other.Outcome", 0)] = Alias("Outcome"),
+            [("Other.Token", 0)] = Class("Token"),
         };
         var arguments = arity == 0 ? null : new TypeArgumentListNode { TypeArguments = [] };
-        var named = new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name(written), TypeArgs = arguments };
+        var named = new NamedSingleTypeRefSingleTypeRefNode { Name = Qualified(written), TypeArgs = arguments };
         var single = new TypeReferenceNode { First = named };
         var union = new TypeReferenceNode { First = named, SingleTypeRefs = [new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name("Token") }] };
         IMistType? definition(string stem, int count)
@@ -123,6 +130,37 @@ public sealed class ResultProjectionTests
 
         Assert.Equal(alias, ResultPatterns.NamesAlias(single, definition));
         Assert.False(ResultPatterns.NamesAlias(union, definition));
+    }
+
+    [Theory]
+    [InlineData("Other.Outcome", true)]
+    [InlineData("Other.Wrong", false)]
+    [InlineData("Outcome", false)]
+    [InlineData("String", false)]
+    public void AQualifiedAliasSeesTheWholeResultOnlyWhenItResolvesToTheScrutineesResult(string written, bool whole)
+    {
+        Assert.Equal(whole, QualifiedAliases()(Single(written)));
+    }
+
+    [Theory]
+    [InlineData("Other.Outcome", false)]
+    [InlineData("Other.Wrong", true)]
+    public void AStandaloneQualifiedAliasTestsValueOnlyWhenItNamesAnotherResult(string written, bool throughValue)
+    {
+        Assert.Equal(throughValue, ResultPatterns.MatchesValue([TypePattern(written)], QualifiedAliases()));
+    }
+
+    [Fact]
+    public void AMixedSwitchKeepsAQualifiedAliasOfTheScrutineesResultAsAWholeArm()
+    {
+        var isWhole = QualifiedAliases();
+        PatternNode[] mixed = [TypePattern("String"), TypePattern("Other.Outcome")];
+        PatternNode[] payloads = [TypePattern("String"), TypePattern("Other.Wrong")];
+
+        Assert.Equal([true, false], ResultPatterns.MixedPayloadArms(mixed, isWhole));
+        Assert.False(ResultPatterns.MatchesValue(mixed, isWhole));
+        Assert.Null(ResultPatterns.MixedPayloadArms(payloads, isWhole));
+        Assert.True(ResultPatterns.MatchesValue(payloads, isWhole));
     }
 
     [Fact]
@@ -213,6 +251,51 @@ public sealed class ResultProjectionTests
         Assert.StartsWith("#nullable enable", writer.ToString());
         Assert.Contains("ConditionalWeakTable<object, System.Exception>", writer.ToString());
         ClrExceptionKeys.Reset();
+    }
+
+    private Func<TypeReferenceNode, bool> QualifiedAliases()
+    {
+        var scrutinee = shapes.Result(shapes.Integer, shapes.Text);
+        var named = new Dictionary<string, (IMistType Definition, IMistType Resolved)>
+        {
+            ["Other.Outcome"] = (Alias("Outcome"), scrutinee),
+            ["Other.Wrong"] = (Alias("Wrong"), shapes.Result(shapes.Text, shapes.Integer)),
+            ["String"] = (shapes.Text, shapes.Text),
+        };
+        bool isWhole(TypeReferenceNode type)
+        {
+            var written = QualifiedNameHelper.Build(((NamedSingleTypeRefSingleTypeRefNode)type.First).Name);
+            return ResultPatterns.NamesWhole(type, scrutinee,
+                (stem, arity) => arity == 0 && named.TryGetValue(stem, out var found) ? found.Definition : null,
+                () => named.TryGetValue(written, out var found) ? found.Resolved : throw new InvalidOperationException($"{written} is not resolved"));
+        }
+
+        return isWhole;
+    }
+
+    private static TypeAlias Alias(string name)
+    {
+        return new TypeAlias(name, "Probe", new Scope(null), null, new TypeAliasDeclarationNode());
+    }
+
+    private static QualifiedIdentifierNode Qualified(string written)
+    {
+        var parts = written.Split('.');
+        return new QualifiedIdentifierNode { IDENTIFIER = BindingFragments.Token(parts[0]), IDENTIFIERs = [.. parts.Skip(1).Select(BindingFragments.Token)] };
+    }
+
+    private static TypeReferenceNode Single(string written)
+    {
+        return new TypeReferenceNode { First = new NamedSingleTypeRefSingleTypeRefNode { Name = Qualified(written) } };
+    }
+
+    private static PatternNode TypePattern(string written)
+    {
+        var primary = new TypePatternPrimaryPatternNode { Type = Single(written), Name = BindingFragments.Token("bound") };
+        return new PatternNode
+        {
+            OrPattern = new OrPatternNode { Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = primary } } },
+        };
     }
 
     private static (ClassType Result, ClassType Ordinary, ClassType Owner) Projected()

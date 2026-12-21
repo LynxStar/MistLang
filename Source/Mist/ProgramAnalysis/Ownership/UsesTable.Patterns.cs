@@ -106,10 +106,6 @@ internal static partial class UsesTable
         return [new Call { Uses = uses, Starts = [named], Handoff = handoff, BindingTierLimit = limit }];
     }
 
-    /// <summary>
-    /// A payload test over a Result no place holds: the binding keeps the fresh Result, as it keeps any fresh
-    /// scrutinee, so the payload it reads lives as long as the binding does.
-    /// </summary>
     private static Stands? FreshResult(Matched matched, BodyView view)
     {
         return matched.At is MemberAccessExpression { MemberName: "Value" } payload && ResultTypes.Of(payload.Receiver.Type) is not null
@@ -215,9 +211,8 @@ internal static partial class UsesTable
     }
 
     /// <summary>
-    /// The Result a <c>Value</c> member pattern reads, as a switch mixing payload arms with whole-Result arms
-    /// tests it. That member is the payload hook's own scrutinee, so it is matched as a read of Value is: the
-    /// Result's projected storage, lent or moved with the Result rather than bound as a member of it.
+    /// The Result whose Value a mixed switch's payload arm tests. That member is the payload hook's scrutinee, so it
+    /// is the Result's projected storage, lent or moved with the Result rather than bound as a member of it.
     /// </summary>
     private static PropertyPattern? ResultPayloadOf(PropertySubpattern member, BodyView view)
     {

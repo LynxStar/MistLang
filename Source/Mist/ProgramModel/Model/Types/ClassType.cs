@@ -48,7 +48,6 @@ internal sealed class ClassType(
             || (definition is TypeParameter parameter && parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Owned));
     }
 
-    // A bare Copyable_Value such as int is declared owned, yet copying it carries no obligation for the projection to own.
     private static bool IsOrdinary(IMistType argument)
     {
         var definition = argument is ConstructedType closed ? closed.Definition : argument;

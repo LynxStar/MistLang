@@ -2648,6 +2648,9 @@ overlap payload=5 success=False
 outcome whole success=True
 outcome error=late
 alias whole success=True
+verdict whole success=True
+verdict error=lost
+qualified whole success=True
 drop=8
 === CLR Catch ===
 value=7

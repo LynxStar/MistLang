@@ -110,6 +110,15 @@ public class Payloads
         };
     }
 
+    public static string DescribeVerdict(Result<int, string> verdict)
+    {
+        return verdict switch
+        {
+            string error => $"verdict error={error}",
+            ResultShapes.Verdict whole => $"verdict whole success={whole.IsSuccess}"
+        };
+    }
+
     public static void RunDemo()
     {
         Console.WriteLine(DescribeOptional(Optional(0)));
@@ -176,6 +185,14 @@ public class Payloads
         if (aliased is Outcome again)
         {
             Console.WriteLine($"alias whole success={again.IsSuccess}");
+        }
+
+        Console.WriteLine(DescribeVerdict(14));
+        Console.WriteLine(DescribeVerdict("lost"));
+        Result<int, string> plain = 15;
+        if (plain is ResultShapes.Verdict qualified)
+        {
+            Console.WriteLine($"qualified whole success={qualified.IsSuccess}");
         }
     }
 }

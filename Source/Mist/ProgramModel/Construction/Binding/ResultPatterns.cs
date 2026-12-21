@@ -10,36 +10,35 @@ using Storm.Runtime;
 namespace Mist.ProgramModel.Construction.Binding;
 
 /// <summary>
-/// The exceptions contract's one-layer payload hook: Standard's Result answers a payload type pattern through
-/// <c>Value</c>, so ordinary union matching decides the match while an untyped binding, a discard or a pattern
-/// naming the scrutinee's own Result type still sees the whole Result.
+/// The exceptions contract's one-layer payload hook: Standard's Result answers a payload type pattern through Value,
+/// so ordinary union matching decides the match, while an untyped binding, a discard or a pattern naming the
+/// scrutinee's own Result type under any alias or qualification still sees the whole Result. A switch mixing both
+/// keeps the Result as its once-evaluated scrutinee and tests Value in each payload arm. Only this hook admits a
+/// pattern naming a union payload whole, so ordinary union patterns keep their one-constituent rule.
 /// </summary>
 internal static class ResultPatterns
 {
     public static Expression Scrutinee(Expression scrutinee, IReadOnlyList<PatternNode> patterns, BindingContext ctx, BuilderContext context)
     {
-        if(ResultTypes.Of(scrutinee.Type) is not { } result)
-        {
-            return scrutinee;
-        }
-
-        var tests = patterns.Select(pattern => Payload(pattern, result.Type, ctx, context)).ToList();
-        return tests.Contains(Test.Whole) || !tests.Contains(Test.Payload) ? scrutinee : Value(scrutinee, result, context);
+        return ResultTypes.Of(scrutinee.Type) is { } result && MatchesValue(patterns, Whole(result.Type, ctx, context))
+            ? Value(scrutinee, result, context)
+            : scrutinee;
     }
 
-    /// <summary>
-    /// The arms of a switch that mixes payload tests with arms seeing the whole Result, or null where the
-    /// switch is not mixed. The scrutinee then stays the Result, evaluated once, and each payload arm
-    /// tests Value as a member of it.
-    /// </summary>
     public static IReadOnlyList<bool>? MixedPayloadArms(Expression scrutinee, IReadOnlyList<PatternNode> patterns, BindingContext ctx, BuilderContext context)
     {
-        if(ResultTypes.Of(scrutinee.Type) is not { } result)
-        {
-            return null;
-        }
+        return ResultTypes.Of(scrutinee.Type) is { } result ? MixedPayloadArms(patterns, Whole(result.Type, ctx, context)) : null;
+    }
 
-        var tests = patterns.Select(pattern => Payload(pattern, result.Type, ctx, context)).ToList();
+    internal static bool MatchesValue(IReadOnlyList<PatternNode> patterns, Func<TypeReferenceNode, bool> whole)
+    {
+        var tests = patterns.Select(pattern => Payload(pattern, whole)).ToList();
+        return !tests.Contains(Test.Whole) && tests.Contains(Test.Payload);
+    }
+
+    internal static IReadOnlyList<bool>? MixedPayloadArms(IReadOnlyList<PatternNode> patterns, Func<TypeReferenceNode, bool> whole)
+    {
+        var tests = patterns.Select(pattern => Payload(pattern, whole)).ToList();
         return tests.Contains(Test.Whole) && tests.Contains(Test.Payload) ? tests.ConvertAll(test => test == Test.Payload) : null;
     }
 
@@ -48,7 +47,6 @@ internal static class ResultPatterns
         return TypeSubstitution.ForReceiver(result.Type).Apply(result.ValueProperty.Type, context.ProgramModel.TypeInterner);
     }
 
-    /// <summary>A payload arm of a mixed switch: its pattern, bound against Value, applied to that member of the Result.</summary>
     public static PropertyPattern ThroughValue(SyntaxNode node, Pattern payload, ResultTypes result, BuilderContext context)
     {
         var property = result.ValueProperty;
@@ -72,12 +70,6 @@ internal static class ResultPatterns
         return result is not null && ConversionRelation.IsIdentity(tested, result.Error) && !ConversionRelation.IsIdentity(tested, result.Success);
     }
 
-    /// <summary>
-    /// A Result payload pattern may name a union or optional payload whole, as <c>int? value</c> against
-    /// <c>Result&lt;int?, string&gt;</c> does, though Value flattens it among the other alternative's
-    /// constituents. The tested union is then its own constituent: every member of it must be one Value
-    /// can hold. Only the Result hook admits it, so ordinary union patterns keep their one-constituent rule.
-    /// </summary>
     public static UnionType? PayloadUnion(ResultTypes? result, UnionType value, IMistType tested)
     {
         return result is not null
@@ -99,48 +91,51 @@ internal static class ResultPatterns
         Whole,
     }
 
-    private static Test Payload(PatternNode node, IMistType result, BindingContext ctx, BuilderContext context)
+    private static Test Payload(PatternNode node, Func<TypeReferenceNode, bool> whole)
     {
         return Combine(GrammarRepetition.LeadAndRepeated(node.OrPattern.Left, node.OrPattern.AndPatterns)
             .SelectMany(and => GrammarRepetition.LeadAndRepeated(and.Left, and.UnaryPatterns))
             .Select(unary => unary switch
             {
-                DirectPatternUnaryPatternNode direct => Primary(direct.Primary, result, ctx, context),
-                NotPatternUnaryPatternNode negated => Primary(negated.Operand, result, ctx, context),
+                DirectPatternUnaryPatternNode direct => Primary(direct.Primary, whole),
+                NotPatternUnaryPatternNode negated => Primary(negated.Operand, whole),
                 _ => Test.Whole,
             }));
     }
 
-    private static Test Primary(PrimaryPatternNode node, IMistType result, BindingContext ctx, BuilderContext context)
+    private static Test Primary(PrimaryPatternNode node, Func<TypeReferenceNode, bool> whole)
     {
         return node switch
         {
-            TypePatternPrimaryPatternNode typed => Named(typed.Type, result, ctx, context),
-            MovingTypePatternPrimaryPatternNode moving => Named(moving.Type, result, ctx, context),
-            BareTypePatternPrimaryPatternNode bare => Named(bare.Type, result, ctx, context),
+            TypePatternPrimaryPatternNode typed => Named(typed.Type, whole),
+            MovingTypePatternPrimaryPatternNode moving => Named(moving.Type, whole),
+            BareTypePatternPrimaryPatternNode bare => Named(bare.Type, whole),
             DiscardPatternPrimaryPatternNode => Test.Neither,
-            ParenthesizedPatternPrimaryPatternNode paren => Payload(paren.Inner, result, ctx, context),
+            ParenthesizedPatternPrimaryPatternNode paren => Payload(paren.Inner, whole),
             _ => Test.Whole,
         };
     }
 
-    private static Test Named(TypeReferenceNode type, IMistType result, BindingContext ctx, BuilderContext context)
+    private static Test Named(TypeReferenceNode type, Func<TypeReferenceNode, bool> whole)
     {
-        if(!NamesResult(type) && !NamesAlias(type, (stem, arity) => context.Resolver.FindGenericDefinition(stem, arity, ctx.Scope)))
-        {
-            return Test.Payload;
-        }
-
-        // The pattern's own binding resolves the type again and reports for it, so this reading reports nothing.
-        IMistType named = ErrorType.Instance;
-        context.Diagnostics.Withhold(() => named = context.Resolver.Resolve(type, ctx.Scope)).Discard();
-        return ConversionRelation.IsIdentity(named, result) ? Test.Whole : Test.Payload;
+        return whole(type) ? Test.Whole : Test.Payload;
     }
 
-    /// <summary>
-    /// Whether a pattern's type is spelled as a Result, bare or qualified, so it is resolved to ask whether it
-    /// names the scrutinee's own Result type. A bare name's identifier is the lead, not one of the repeated ones.
-    /// </summary>
+    private static Func<TypeReferenceNode, bool> Whole(IMistType result, BindingContext ctx, BuilderContext context)
+    {
+        return type => NamesWhole(type, result, (stem, arity) => context.Resolver.FindGenericDefinition(stem, arity, ctx.Scope), () =>
+        {
+            IMistType named = ErrorType.Instance;
+            context.Diagnostics.Withhold(() => named = context.Resolver.Resolve(type, ctx.Scope)).Discard();
+            return named;
+        });
+    }
+
+    internal static bool NamesWhole(TypeReferenceNode type, IMistType result, Func<string, int, IMistType?> definition, Func<IMistType> resolve)
+    {
+        return (NamesResult(type) || NamesAlias(type, definition)) && ConversionRelation.IsIdentity(resolve(), result);
+    }
+
     internal static bool NamesResult(TypeReferenceNode type)
     {
         return type.SingleTypeRefs.IsDefaultOrEmpty
@@ -148,17 +143,15 @@ internal static class ResultPatterns
             && (name.IDENTIFIERs.IsDefaultOrEmpty ? name.IDENTIFIER : name.IDENTIFIERs[^1]).Lexeme == "Result";
     }
 
-    /// <summary>
-    /// Whether a pattern's type is a single name an alias answers, so it may name the scrutinee's own Result type
-    /// under another spelling. The definition is found by its stem and arity, which reports nothing; resolution
-    /// reports for the name when it is resolved.
-    /// </summary>
     internal static bool NamesAlias(TypeReferenceNode type, Func<string, int, IMistType?> definition)
     {
-        return type.SingleTypeRefs.IsDefaultOrEmpty
-            && type.First is NamedSingleTypeRefSingleTypeRefNode { Name: var name } named
-            && definition((name.IDENTIFIERs.IsDefaultOrEmpty ? name.IDENTIFIER : name.IDENTIFIERs[^1]).Lexeme,
-                ScopeResolver.GetTypeArgumentArity(named.TypeArgs)) is TypeAlias;
+        if(!type.SingleTypeRefs.IsDefaultOrEmpty || type.First is not NamedSingleTypeRefSingleTypeRefNode { Name: var name } named)
+        {
+            return false;
+        }
+
+        var found = definition(QualifiedNameHelper.Build(name), ScopeResolver.GetTypeArgumentArity(named.TypeArgs));
+        return found is TypeAlias || (found is null && !name.IDENTIFIERs.IsDefaultOrEmpty);
     }
 
     private static Test Combine(IEnumerable<Test> tests)

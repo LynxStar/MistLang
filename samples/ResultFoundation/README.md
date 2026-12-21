@@ -12,7 +12,7 @@ payload whole, tests a pattern naming the Result's own type, mixes a payload arm
 with a whole-Result arm over one evaluation, and moves an `owned Result<Token>`
 through the default-error shorthand. It also moves and lends a token out of a
 fresh Result, misses on a fresh failure, binds an optional payload whole where
-the error flattens into it, and names the whole Result through a type alias.
+the error flattens into it, and names the whole Result through a type alias, bare or namespace-qualified.
 
 The output banked in `AllFeaturesV2` is **V2-ONLY**: this feature is implemented
 by the standard pipeline after the classic compiler's retirement. The lines

@@ -197,7 +197,7 @@ internal static class ConversionRelation
             yield break;
         }
 
-        foreach(var castOperator in declaring.CastOperatorsList.Concat(declaring.ErrorAdaptation is { } adaptation ? [adaptation] : []))
+        foreach(var castOperator in declaring.CastOperatorsList)
         {
             yield return new ConversionFunction(
                 castOperator,

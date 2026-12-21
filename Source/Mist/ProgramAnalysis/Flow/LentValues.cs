@@ -220,7 +220,7 @@ internal static class LentValues
         var carrier = node switch
         {
             ResultPropagationExpression propagation => propagation.Operand,
-            InvocationExpression call when call.Method?.Name == "Inspect" => ResultTransfers.Source(call),
+            MemberAccessExpression { MemberName: "Value" } read => ResultTransfers.Source(read),
             _ => null,
         };
         return carrier is not null && ResultTypes.Of(carrier.Type) is not null && LocalLifetimes.IsTracked(carrier.Type)

@@ -83,7 +83,14 @@ public sealed class StandardResultArithmeticTests(StandardResultArithmeticFixtur
 
 public sealed class StandardResultArithmeticFixture
 {
-    private readonly ProgramModelClass model = StandardModelProbe.Build("", out _);
+    private readonly ProgramModelClass model = StandardModelProbe.Build("", out _, """
+        public readonly struct MessageError : IError
+        {
+            public string Message { get; }
+
+            public MessageError(string message) { Message = message; }
+        }
+        """);
 
     internal ConcreteType Numeric(string name)
     {
@@ -115,7 +122,7 @@ public sealed class StandardResultArithmeticFixture
         }
 
         var result = ResultTypes.Of(Numeric("Decimal").OperatorsList.First(op => op.Kind == OperatorKind.Plus).ReturnType)!;
-        var failure = error == "Exception" ? result.Error : model.TypesByFQN["Standard." + error];
+        var failure = error == "Exception" ? result.Error : model.TypesByFQN[(error == "MessageError" ? "Probe." : "Standard.") + error];
 
         return model.TypeInterner.GetOrCreateConstructedType(result.Type.Definition, [payload, failure]);
     }

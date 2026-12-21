@@ -14,9 +14,9 @@ public class Boundaries
 
     public static int PriorArgument()
     {
-        return Exception.Catch(Boundary.Invoke, Boundary.FailingArgument()).Inspect() switch
+        return Exception.Catch(Boundary.Invoke, Boundary.FailingArgument()) switch
         {
-            (true, var value) => value,
+            int value => value,
             _ => -1
         };
     }
@@ -28,9 +28,9 @@ public class Boundaries
 
     public static string DescribeError(Error error)
     {
-        if (error is ExceptionError adapted)
+        if (error.GetOriginalException() is Exception original)
         {
-            return $"adapted={Object.ReferenceEquals(adapted.Original, Boundary.Failure)}:{adapted.Message}";
+            return $"adapted={Object.ReferenceEquals(original, Boundary.Failure)}:{original.Message}";
         }
 
         return "wrong adapter";
@@ -53,44 +53,44 @@ public class Boundaries
         func<string, int> stored = Boundary.Invoke;
         Console.WriteLine(Program.Describe(Exception.Catch(stored, "ok")));
         System.Predicate<int> positive = n => n > 0;
-        Console.WriteLine(Exception.Catch(positive, 2).Inspect() switch
+        Console.WriteLine(Exception.Catch(positive, 2) switch
         {
-            (true, var value) => $"delegate={value}",
+            bool value => $"delegate={value}",
             _ => "unreachable"
         });
-        Console.WriteLine(Propagate().Inspect() switch
+        Console.WriteLine(Propagate() switch
         {
-            (false, var error) => DescribeError(error),
+            Error error => DescribeError(error),
             _ => "unreachable"
         });
-        Console.WriteLine(Exception.Catch(Inner).Inspect() switch
+        Console.WriteLine(Exception.Catch(Inner) switch
         {
-            (true, var inner) => inner.Inspect() switch
+            Result<int, string> inner => inner switch
             {
-                (false, var error) => $"nested={error}",
+                string error => $"nested={error}",
                 _ => "unreachable"
             },
             _ => "flattened"
         });
         Boundary.Reset();
-        Console.WriteLine(Exception.Catch(Forwarding.Combine, Boundary.Arguments()...).Inspect() switch
+        Console.WriteLine(Exception.Catch(Forwarding.Combine, Boundary.Arguments()...) switch
         {
-            (true, var value) => $"spread={value}:{Boundary.Trace}",
+            string value => $"spread={value}:{Boundary.Trace}",
             _ => "unreachable"
         });
         Console.WriteLine(Program.Describe(GenericForwarding.Forward(Boundary.Invoke, "ok")));
         Console.WriteLine(Program.Describe(GenericForwarding.Forward(() => 9)));
         var path = Boundary.WriteFile();
-        Console.WriteLine(Exception.Catch(File.ReadAllText, path).Inspect() switch
+        Console.WriteLine(Exception.Catch(File.ReadAllText, path) switch
         {
-            (true, var text) => $"file={text}",
+            string text => $"file={text}",
             _ => "unreachable"
         });
         var written = Exception.Catch(File.WriteAllText, path, "changed");
-        Console.WriteLine(written.Inspect() switch
+        Console.WriteLine(written switch
         {
-            (true, _) => "write=success",
-            _ => "unreachable"
+            Exception error => "unreachable",
+            _ => "write=success"
         });
         Boundary.RemoveFile(path);
     }

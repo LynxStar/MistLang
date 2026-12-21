@@ -1,5 +1,6 @@
 using Standard;
 using System;
+using System.Collections.Generic;
 using ClrCatchFixture;
 
 namespace ClrCatch;
@@ -14,26 +15,26 @@ public class LaterWork
 
     public static int DisposeAfterCreation()
     {
-        return Exception.Catch(Boundary.CreateResource).Inspect() switch
+        return Exception.Catch(Boundary.CreateResource) switch
         {
-            (true, var resource) => DisposeResource(resource),
+            LateResource resource => DisposeResource(resource),
             _ => -1
         };
     }
 
     public static void RunDemo()
     {
-        Console.WriteLine(Exception.Catch(Boundary.Deferred).Inspect() switch
+        Console.WriteLine(Exception.Catch(Boundary.Deferred) switch
         {
-            (true, var items) => $"deferred={Program.Describe(Exception.Catch(Boundary.Advance, items))}",
+            IEnumerable<int> items => $"deferred={Program.Describe(Exception.Catch(Boundary.Advance, items))}",
             _ => "unreachable"
         });
         Console.WriteLine($"disposal={Program.Describe(Exception.Catch(DisposeAfterCreation))}");
         var completed = Exception.Catch(Boundary.Finish);
-        Console.WriteLine(completed.Inspect() switch
+        Console.WriteLine(completed switch
         {
-            (true, _) => "void=success",
-            _ => "unreachable"
+            Exception error => "unreachable",
+            _ => "void=success"
         });
     }
 }

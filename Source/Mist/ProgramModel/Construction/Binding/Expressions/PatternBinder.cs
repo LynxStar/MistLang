@@ -30,17 +30,17 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 internal static partial class PatternBinder
 {
     internal static Pattern? Bind(
-        PatternNode node, IMistType scrutineeType, BindingContext ctx, BuilderContext context, bool scrutineeFailed = false, bool ownsPayload = false)
+        PatternNode node, IMistType scrutineeType, BindingContext ctx, BuilderContext context, bool scrutineeFailed = false, ResultTypes? result = null)
     {
-        var previous = ctx.PatternOwnsPayload;
-        ctx.PatternOwnsPayload = false;
+        var matched = ctx.ResultMatch;
+        ctx.ResultMatch = result;
         try
         {
             return Bind(node, scrutineeType, bindingsPermitted: true, ctx, context, scrutineeFailed);
         }
         finally
         {
-            ctx.PatternOwnsPayload = previous;
+            ctx.ResultMatch = matched;
         }
     }
 
@@ -285,7 +285,10 @@ internal static partial class PatternBinder
             return BindNamedTupleDeconstruction(node, type, namedTuple, tupleName, scrutineeType, bindingsPermitted, ctx, context, failed, movesScrutinee);
         }
 
+        var error = ctx.IsErrorPattern;
+        ctx.IsErrorPattern = ResultPatterns.SelectsError(ctx.ResultMatch, tested);
         var binding = name is { } written ? Declare(node, written, tested, bindingsPermitted, ctx, context, failed, NarrowedPack(scrutineeType, tested), movesScrutinee) : null;
+        ctx.IsErrorPattern = error;
         return BindTypeTest(node, tested, binding, scrutineeType, ctx, context, failed, values.Captures, movesScrutinee);
     }
 

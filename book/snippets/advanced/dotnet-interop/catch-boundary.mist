@@ -13,11 +13,11 @@ public class Program
 
     public static void Main()
     {
-        Console.WriteLine(Read("").Inspect() switch
+        Console.WriteLine(Read("") switch
         {
-            (true, var text) => text,
-            (false, var error) => error.Message,
-            _ => "unreachable"
+            string text => text,
+            Error error when error.GetOriginalException() is Exception original => original.GetType().Name,
+            Error error => error.Message
         });
     }
 }

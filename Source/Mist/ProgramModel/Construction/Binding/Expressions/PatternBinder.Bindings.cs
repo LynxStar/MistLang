@@ -64,7 +64,7 @@ internal static partial class PatternBinder
             return null;
         }
 
-        var local = new LocalVariable(name, type) { Ownership = moves || ctx.PatternOwnsPayload ? OwnershipKind.Owned : OwnershipKind.Unrestricted, IsKnownResultError = ctx.IsErrorPattern, IsFailed = scrutineeFailed, NarrowedPack = narrowedPack };
+        var local = new LocalVariable(name, type) { Ownership = moves ? OwnershipKind.Owned : OwnershipKind.Unrestricted, IsKnownResultError = ctx.IsErrorPattern, IsFailed = scrutineeFailed, NarrowedPack = narrowedPack };
         ctx.Scope.DeclareLocal(local, node, context.Diagnostics, nameSpan);
 
         return local;

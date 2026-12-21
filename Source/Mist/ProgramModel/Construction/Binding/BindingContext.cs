@@ -39,7 +39,7 @@ internal sealed class BindingContext
 
     public bool IsErrorPattern { get; set; }
 
-    public bool PatternOwnsPayload { get; set; }
+    public ResultTypes? ResultMatch { get; set; }
 
     public bool InLambda { get; set; }
 

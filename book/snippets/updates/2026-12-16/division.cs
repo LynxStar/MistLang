@@ -4,7 +4,7 @@ namespace DivisionExample;
 
 public class Program
 {
-    public static Result__Standard_Int32__Standard_DivisionError PerPerson(int total, int people)
+    public static ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_DivisionError PerPerson(int total, int people)
     {
         return ResultArithmetic.DivideChecked(total, people);
     }
@@ -14,24 +14,24 @@ public class Program
         return total / people;
     }
 
-    public static Result__Standard_Int32__Standard_DivisionError Scaled(int x, int y, int scale)
+    public static ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_DivisionError Scaled(int x, int y, int scale)
     {
-        var __e1 = (MistIntrinsics.Int32_op_Multiply__Standard_DivisionError(ResultArithmetic.DivideChecked(x, y), scale)).Inspect();
-        if (__e1.IsTuple_2_Boolean_DivisionError)
+        var __e1 = MistIntrinsics.Int32_op_Multiply__Standard_DivisionError(ResultArithmetic.DivideChecked(x, y), scale);
+        if (!__e1.IsSuccess)
         {
-            return Result__Standard_Int32__Standard_DivisionError.Failure(__e1.AsTuple_2_Boolean_DivisionError.Item2);
+            return ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_DivisionError.Failure(__e1.Value.AsDivisionError);
         }
-        return Result__Standard_Int32__Standard_DivisionError.Success(__e1.AsTuple_2_Boolean_Int32.Item2);
+        return ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_DivisionError.Success(__e1.Value.AsInt32);
     }
 
     public static void Main()
     {
         System.Console.WriteLine(Split(20, 4).ToString(System.Globalization.CultureInfo.InvariantCulture));
-        Result__Standard_Int32__Standard_DivisionError a = PerPerson(20, 0);
-        System.Console.WriteLine(a.Inspect().AsTuple_2_Boolean_DivisionErrorOrNull is (false, var error));
-        Result__Standard_Int32__Standard_DivisionError b = Scaled(20, 4, 3);
+        ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_DivisionError a = PerPerson(20, 0);
+        System.Console.WriteLine(a.Value.AsDivisionErrorOrNull is DivisionError error);
+        ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_DivisionError b = Scaled(20, 4, 3);
         {
-            if (b.Inspect().AsTuple_2_Boolean_Int32OrNull is (true, var value))
+            if (b.Value.AsInt32OrNull is int value)
             {
                 System.Console.WriteLine(value.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }

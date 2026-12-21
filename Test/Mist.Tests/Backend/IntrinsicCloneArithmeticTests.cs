@@ -27,8 +27,8 @@ public sealed class IntrinsicCloneArithmeticTests
         Assert.True(IntrinsicCloneArithmetic.Emit(renamed, original, clone, ["a.Value", "b.Value"], writer, new DiagnosticBag()));
         var emitted = writer.ToString();
         Assert.Equal(1, emitted.Split($"Standard.ResultArithmetic.{helper}(").Length - 1);
-        Assert.Contains(".Failure(inspected.", emitted);
-        Assert.Matches(@"\.Success\(new (?:Probe\.)?Count\(inspected\.", emitted);
+        Assert.Contains(".Failure(checkedResult.Value.AsDivisionError)", emitted);
+        Assert.Matches(@"\.Success\(new (?:Probe\.)?Count\(checkedResult\.Value\.AsInt32", emitted);
         Assert.DoesNotContain("a.Value / b.Value", emitted);
     }
 }

@@ -757,10 +757,11 @@ interception begins. Use a zero-argument lambda to defer a larger expression int
 the boundary. Catch preserves a returned Result as a success payload, including an
 inner failure; it does not flatten Results.
 
-Standard adapts a captured exception to `Error` when it enters that contract, so
-postfix `!` can propagate into `Result<T>` without a mapper. The adapter is
-`ExceptionError`; its `Original` property retains the exception object and all its
-structured details, and `Message` reads that object's message.
+Standard converts a captured exception to `Error` when it enters that contract, so
+postfix `!` can propagate into `Result<T>` without a mapper. The converted
+`Error` keeps a reference to the exception: `GetOriginalException()` returns that
+same object with all its structured details, and returns `void` for an `Error`
+created in Mist.
 
 Raw CLR calls retain their existing behavior. Catch covers exceptions escaping the
 selected invocation, including synchronous callbacks. Argument evaluation, later

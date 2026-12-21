@@ -24,7 +24,7 @@ internal static partial class OperatorBinder
         }
 
         scrutinee = ResultPatterns.Scrutinee(scrutinee, [node.Pattern], ctx, context);
-        var pattern = PatternBinder.Bind(node.Pattern, scrutinee.Type, ctx, context, PriorFailure.Of(scrutinee), ResultTransfers.IsOwned(scrutinee));
+        var pattern = PatternBinder.Bind(node.Pattern, scrutinee.Type, ctx, context, PriorFailure.Of(scrutinee), ResultPatterns.Matched(scrutinee));
 
         if(pattern is null)
         {

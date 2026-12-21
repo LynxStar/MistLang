@@ -13,11 +13,10 @@ public class Program
 
     public static string Describe(Result<int, Exception> result)
     {
-        return result.Inspect() switch
+        return result switch
         {
-            (true, var value) => $"value={value}",
-            (false, var error) => $"error={error.GetType().Name}",
-            _ => "unreachable"
+            int value => $"value={value}",
+            Exception error => $"error={error.GetType().Name}"
         };
     }
 

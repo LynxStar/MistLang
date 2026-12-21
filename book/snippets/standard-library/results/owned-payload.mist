@@ -11,7 +11,7 @@ public linear class Ticket
 
 public class Program
 {
-    public static owned Ticket | string Reserve(int seat)
+    public static owned Result<Ticket, string> Reserve(int seat)
     {
         if (seat < 1)
         {
@@ -27,6 +27,12 @@ public class Program
         if (reservation is owned Ticket ticket)
         {
             Console.WriteLine($"reserved seat {ticket.Seat}");
+        }
+
+        owned var refused = Reserve(0);
+        if (refused is string reason)
+        {
+            Console.WriteLine($"refused: {reason}");
         }
     }
 }

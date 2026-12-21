@@ -3,9 +3,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 
@@ -21,14 +19,7 @@ public sealed class ResultErrorCaptureTests
         var resultType = shapes.Result(shapes.Integer, shapes.Text);
         var result = new LocalVariable("result", resultType) { Parameter = new Parameter("result", resultType) };
         var error = new LocalVariable("error", shapes.Text) { IsKnownResultError = true };
-        var inspection = shapes.Inspect(new LocalReferenceExpression(Node(), result));
-        var failure = shapes.Built.Interner.GetOrCreateTupleType([shapes.False, shapes.Text]);
-        var pattern = new TuplePattern(Node(), [shapes.Tag(false), new CatchAllPattern(Node(), shapes.Text, error)], failure, null, null)
-        {
-            CorrelatedInput = (UnionType)inspection.Type,
-            Constituent = failure,
-        };
-        var condition = new IsPatternExpression(Node(), inspection, pattern, shapes.Boolean);
+        var condition = shapes.Matches(new LocalReferenceExpression(Node(), result), shapes.Text, error);
 
         var plain = new LocalVariable("plain", shapes.Text) { IsReadonly = true };
         var function = shapes.Built.Interner.GetOrCreateFunctionType([], shapes.Text);

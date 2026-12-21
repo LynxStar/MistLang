@@ -120,7 +120,6 @@ public sealed class ProgramModelBuilder
         // Phase 2c.
         var conformanceBuilder = new ConformanceBuilder(context, context.Resolver);
         conformanceBuilder.BuildAll();
-        StandardErrorAdaptation.Register(programModel.FindQualifiedType("Standard.ExceptionError") as ConcreteType);
 
         // Phase 2d: after conformances, which a field's clonability reads, and before bodies, which call the result.
         CloneSynthesis.Run(sourceTypes, programModel);

@@ -31,11 +31,16 @@ public class Program
     public static void Show(int requested)
     {
         var outcome = Confirm(5, requested);
-        Console.WriteLine(outcome.Inspect() switch
+        if (outcome is string text)
         {
-            (true, var receipt) => receipt,
-            (false, var why) => $"Declined: {why}"
-        });
+            if (outcome.IsSuccess)
+            {
+                Console.WriteLine(text);
+                return;
+            }
+
+            Console.WriteLine($"Declined: {text}");
+        }
     }
 
     public static void Main()

@@ -3,9 +3,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 
@@ -26,14 +24,7 @@ public sealed class ResultErrorConversionTests
         var result = new LocalVariable("result", resultType) { Parameter = new Parameter("result", resultType) };
         var plain = new LocalVariable("plain", errorCode) { Parameter = new Parameter("plain", errorCode) };
         var error = new LocalVariable("error", errorCode) { IsKnownResultError = true };
-        var inspection = shapes.Inspect(new LocalReferenceExpression(Node(), result));
-        var failure = shapes.Built.Interner.GetOrCreateTupleType([shapes.False, errorCode]);
-        var pattern = new TuplePattern(Node(), [shapes.Tag(false), new CatchAllPattern(Node(), errorCode, error)], failure, null, null)
-        {
-            CorrelatedInput = (UnionType)inspection.Type,
-            Constituent = failure,
-        };
-        var condition = new IsPatternExpression(Node(), inspection, pattern, shapes.Boolean);
+        var condition = shapes.Matches(new LocalReferenceExpression(Node(), result), errorCode, error);
 
         var errorCopy = new LocalVariable("errorCopy", wrappedError);
         var plainCopy = new LocalVariable("plainCopy", wrappedError);

@@ -27,11 +27,10 @@ public class Program
 
     public static string Describe(Result<int, string> result)
     {
-        return result.Inspect() switch
+        return result switch
         {
-            (true, var value) => $"success={value}",
-            (false, var error) => $"error={error}",
-            _ => "unreachable"
+            int value => $"success={value}",
+            string error => $"error={error}"
         };
     }
 

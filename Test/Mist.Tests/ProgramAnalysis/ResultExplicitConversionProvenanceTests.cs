@@ -4,9 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 
@@ -27,14 +25,7 @@ public sealed class ResultExplicitConversionProvenanceTests
         var result = new LocalVariable("result", resultType) { Parameter = new Parameter("result", resultType) };
         var plain = new LocalVariable("plain", derivedError) { Parameter = new Parameter("plain", derivedError) };
         var error = new LocalVariable("error", derivedError) { IsKnownResultError = true };
-        var inspection = shapes.Inspect(new LocalReferenceExpression(Node(), result));
-        var failure = shapes.Built.Interner.GetOrCreateTupleType([shapes.False, derivedError]);
-        var pattern = new TuplePattern(Node(), [shapes.Tag(false), new CatchAllPattern(Node(), derivedError, error)], failure, null, null)
-        {
-            CorrelatedInput = (UnionType)inspection.Type,
-            Constituent = failure,
-        };
-        var condition = new IsPatternExpression(Node(), inspection, pattern, shapes.Boolean);
+        var condition = shapes.Matches(new LocalReferenceExpression(Node(), result), derivedError, error);
 
         var errorCopy = new LocalVariable("errorCopy", baseError);
         var plainCopy = new LocalVariable("plainCopy", baseError);

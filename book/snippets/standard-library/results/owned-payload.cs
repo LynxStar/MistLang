@@ -20,18 +20,18 @@ public class Ticket
 
 public class Program
 {
-    public static Union_String_Ticket Reserve(int seat)
+    public static Result__Snippet_Ticket__Standard_String Reserve(int seat)
     {
         if (seat < 1)
         {
-            return "no such seat";
+            return Result__Snippet_Ticket__Standard_String.Failure("no such seat");
         }
-        return new Ticket(seat);
+        return Result__Snippet_Ticket__Standard_String.Success(new Ticket(seat));
     }
 
     public static void Main()
     {
-        Union_String_Ticket reservation = Reserve(12);
+        Result__Snippet_Ticket__Standard_String reservation = Reserve(12);
         var __e1 = true;
         try
         {
@@ -41,7 +41,7 @@ public class Program
                     var __e2 = false;
                     try
                     {
-                        if ((__e1 && reservation.AsTicketOrNull is Ticket __e3 && MistOwnership.Bound(__e3, out ticket) && !(__e1 = false) && (__e2 = true)))
+                        if ((__e1 && reservation.Value.AsTicketOrNull is Ticket __e3 && MistOwnership.Bound(__e3, out ticket) && !(__e1 = false) && (__e2 = true)))
                         {
                             System.Console.WriteLine(System.FormattableString.Invariant($"reserved seat {ticket.Seat}"));
                         }
@@ -54,6 +54,20 @@ public class Program
                         }
                     }
                 }
+            }
+            Result__Snippet_Ticket__Standard_String refused = Reserve(0);
+            try
+            {
+                {
+                    if (refused.Value.AsStringOrNull is string reason)
+                    {
+                        System.Console.WriteLine($"refused: {reason}");
+                    }
+                }
+            }
+            finally
+            {
+                refused.Drop();
             }
         }
         finally

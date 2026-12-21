@@ -26,9 +26,9 @@ public class Program
     {
         Console.WriteLine(Split(20, 4));
         var a = PerPerson(20, 0);
-        Console.WriteLine(a.Inspect() is (false, var error));
+        Console.WriteLine(a is DivisionError error);
         var b = Scaled(20, 4, 3);
-        if (b.Inspect() is (true, var value))
+        if (b is int value)
         {
             Console.WriteLine(value);
         }

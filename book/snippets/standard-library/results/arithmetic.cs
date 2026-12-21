@@ -4,22 +4,22 @@ namespace ResultArithmeticExample;
 
 public class Program
 {
-    public static Result__Standard_Int32__Standard_DivisionError Scaled(int x, int y, int scale)
+    public static ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_DivisionError Scaled(int x, int y, int scale)
     {
-        var __e1 = (MistIntrinsics.Int32_op_Multiply__Standard_DivisionError(ResultArithmetic.DivideChecked(x, y), scale)).Inspect();
-        if (__e1.IsTuple_2_Boolean_DivisionError)
+        var __e1 = MistIntrinsics.Int32_op_Multiply__Standard_DivisionError(ResultArithmetic.DivideChecked(x, y), scale);
+        if (!__e1.IsSuccess)
         {
-            return Result__Standard_Int32__Standard_DivisionError.Failure(__e1.AsTuple_2_Boolean_DivisionError.Item2);
+            return ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_DivisionError.Failure(__e1.Value.AsDivisionError);
         }
-        return Result__Standard_Int32__Standard_DivisionError.Success(__e1.AsTuple_2_Boolean_Int32.Item2);
+        return ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_DivisionError.Success(__e1.Value.AsInt32);
     }
 
     public static void Main()
     {
         int proven = 20 / 4;
         decimal rounded = 1m / 3m;
-        Result__Standard_Int32__Standard_DivisionError uncertain = Scaled(20, 0, 3);
-        string description = uncertain.Inspect() switch { { AsTuple_2_Boolean_Int32OrNull: (true, var value) } => System.FormattableString.Invariant($"success={value}"), { AsTuple_2_Boolean_DivisionErrorOrNull: (false, var error) } => error.Message, var _ => "unreachable" };
+        ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_DivisionError uncertain = Scaled(20, 0, 3);
+        string description = uncertain.Value switch { { AsInt32OrNull: int value } => System.FormattableString.Invariant($"success={value}"), { AsDivisionErrorOrNull: DivisionError error } => error.Message };
         System.Console.WriteLine(System.FormattableString.Invariant($"{proven}; {rounded}; {description}"));
     }
 

@@ -22,7 +22,7 @@ internal static class ResultTransfers
             NewExpression { Arguments: [var payload] } created when ResultTypes.Projection(created.Type) is not null => payload,
             MemberAccessExpression { MemberName: "Payload", Receiver: var receiver } when ResultTypes.Projection(receiver.Type) is not null => receiver,
             MemberAccessExpression { MemberName: "Value", Receiver: var result } when ResultTypes.Of(result.Type) is not null => result,
-            InvocationExpression { Arguments: [var payload], Method: { Name: "Success" or "Failure", DeclaringType: var declaring } } when ResultTypes.IsResult(declaring) => payload,
+            InvocationExpression { Arguments: [var payload], Method: { Name: "Success" or "Failure", DeclaringType: { } declaring } } when ResultTypes.IsResult(declaring) => payload,
             InvocationExpression { Receiver: MemberAccessExpression access, Method: { Name: "AsSuccess" or "AsFailure" } projectionMethod } call
                 when ResultTypes.Projection(call.Type) is not null && StandardProjection(projectionMethod) => access.Receiver,
             _ => null,

@@ -59,7 +59,7 @@ internal sealed class ClassType(
             _ when OptionalUnion.IsVoid(argument) => true,
             TypeParameter { ProjectedOwnership: OwnershipKind.Unrestricted, DeclaringType: ClassType { IsUndisciplinedProjection: true } } => true,
             TypeParameter { ProjectedOwnership: null } plain => !plain.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
-                { Kind: TypeParameterConstraintKind.Owned or TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Affine or TypeParameterConstraintKind.Relevant }),
+            { Kind: TypeParameterConstraintKind.Owned or TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Affine or TypeParameterConstraintKind.Relevant }),
             _ => definition is ConcreteType { Modifiers.IsReadonly: true, Discipline: SubstructuralDiscipline.None }
                 or ClassType { IsUndisciplinedProjection: true, ProjectionMode: OwnershipKind.Unrestricted }
                 || (definition is ConcreteType { Discipline: SubstructuralDiscipline.None } and not ClassType { DisciplineSlot: not null } && !OwnedDeclarations.IsOwned(argument)),

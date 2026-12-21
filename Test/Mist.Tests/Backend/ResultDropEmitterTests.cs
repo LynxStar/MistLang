@@ -23,7 +23,6 @@ public sealed class ResultDropEmitterTests
     [InlineData("result-success")]
     [InlineData("result-error")]
     [InlineData("projection")]
-    [InlineData("inspection")]
     public void OnlyALinearOrAffinePayloadMakesAResultOweARelease(string shape)
     {
         Assert.Equal(
@@ -36,7 +35,7 @@ public sealed class ResultDropEmitterTests
     public void OneOwedPayloadAmongUnowedOnesIsEnough()
     {
         Assert.True(ResultDropEmitter.Needed(shapes.Result(f.Shared, f.Token)));
-        Assert.True(ResultDropEmitter.Needed(Inspection(f.Plain, f.Once)));
+        Assert.True(ResultDropEmitter.Needed(shapes.Result(f.Plain, f.Once)));
         Assert.False(ResultDropEmitter.Needed(shapes.Result(f.Shared, f.Plain)));
     }
 
@@ -52,12 +51,17 @@ public sealed class ResultDropEmitterTests
         Assert.Null(ResultDropEmitter.Release("t", f.Token));
     }
 
+    /// <summary>
+    /// A projected Result stores its active payload in one slot and releases it through its own
+    /// synthesized Drop, so no structural release is spelled for it.
+    /// </summary>
     [Fact]
     [Trait("Tier", "1")]
-    public void AResultReleasesItsActivePayloadThroughItsInspection()
+    public void AResultOwingAReleaseLeavesItToItsOwnDrop()
     {
-        Assert.Equal("(r).Inspect().Drop()", ResultDropEmitter.Release("r", shapes.Result(f.Token, shapes.Text)));
-        Assert.Equal("(r).Inspect().Drop()", ResultDropEmitter.Release("r", shapes.Result(shapes.Integer, f.Once)));
+        Assert.True(ResultDropEmitter.Needed(shapes.Result(f.Token, shapes.Text)));
+        Assert.Null(ResultDropEmitter.Release("r", shapes.Result(f.Token, shapes.Text)));
+        Assert.Null(ResultDropEmitter.Release("r", shapes.Result(shapes.Integer, f.Once)));
     }
 
     [Fact]
@@ -66,16 +70,6 @@ public sealed class ResultDropEmitterTests
     {
         Assert.Equal("(r).Payload.Drop()", ResultDropEmitter.Release("r", shapes.Projection(f.Token, success: true)));
         Assert.Equal("(r).Payload.Drop()", ResultDropEmitter.Release("r", shapes.Projection(f.Once, success: false)));
-        Assert.Equal(
-            "((r).Payload).Inspect().Drop()",
-            ResultDropEmitter.Release("r", shapes.Projection(shapes.Result(f.Token, shapes.Text), success: true)));
-    }
-
-    [Fact]
-    [Trait("Tier", "1")]
-    public void AnInspectionSnapshotReleasesThroughItsCarriersDrop()
-    {
-        Assert.Equal("(r).Drop()", ResultDropEmitter.Release("r", Inspection(f.Token, shapes.Text)));
     }
 
     [Fact]
@@ -85,7 +79,6 @@ public sealed class ResultDropEmitterTests
         Assert.Null(ResultDropEmitter.Release("r", shapes.Result(shapes.Integer, shapes.Text)));
         Assert.Null(ResultDropEmitter.Release("r", shapes.Result(f.Shared, f.Plain)));
         Assert.Null(ResultDropEmitter.Release("r", shapes.Projection(f.Shared, success: true)));
-        Assert.Null(ResultDropEmitter.Release("r", Inspection(shapes.Integer, f.Plain)));
     }
 
     [Fact]
@@ -101,7 +94,7 @@ public sealed class ResultDropEmitterTests
         using(TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([parameter], [f.Token])))
         {
             Assert.True(ResultDropEmitter.Needed(open));
-            Assert.Equal("(r).Inspect().Drop()", ResultDropEmitter.Release("r", open));
+            Assert.Null(ResultDropEmitter.Release("r", open));
             Assert.Equal("(r).Payload.Drop()", ResultDropEmitter.Release("r", projected));
         }
 
@@ -113,110 +106,13 @@ public sealed class ResultDropEmitterTests
         }
     }
 
-    /// <summary>
-    /// The carrier stores constituent N under tag N, counting from one, whatever its case.
-    /// </summary>
-    [Fact]
-    [Trait("Tier", "1")]
-    public void ACarriersDropReleasesOnlyTheOwedConstituentUnderItsPositionsTag()
-    {
-        Assert.Equal(
-            """
-
-            public void Drop()
-            {
-                if (_tag == 2)
-                {
-                    (((bool, Once))_value).Item2.Drop();
-                }
-            }
-
-            """,
-            Emitted(Ordered((shapes.True, shapes.Integer), (shapes.False, f.Once))));
-        Assert.Equal(
-            """
-
-            public void Drop()
-            {
-                if (_tag == 1)
-                {
-                    (((bool, Once))_value).Item2.Drop();
-                }
-            }
-
-            """,
-            Emitted(Ordered((shapes.False, f.Once), (shapes.True, shapes.Integer))));
-    }
-
-    [Fact]
-    [Trait("Tier", "1")]
-    public void ACarriersDropReleasesEveryOwedConstituentUnderItsOwnTag()
-    {
-        Assert.Equal(
-            """
-
-            public void Drop()
-            {
-                if (_tag == 1)
-                {
-                    (((bool, Token))_value).Item2.Drop();
-                }
-                if (_tag == 2)
-                {
-                    (((bool, Once))_value).Item2.Drop();
-                }
-            }
-
-            """,
-            Emitted(Ordered((shapes.True, f.Token), (shapes.False, f.Once))));
-    }
-
-    [Fact]
-    [Trait("Tier", "1")]
-    public void ACarriersDropReleasesANestedResultThroughItsInspection()
-    {
-        Assert.Contains(
-            "((((bool, Standard.Result<Token, string>))_value).Item2).Inspect().Drop();",
-            Emitted(Inspection(shapes.Result(f.Token, shapes.Text), shapes.Text)));
-    }
-
-    [Fact]
-    [Trait("Tier", "1")]
-    public void NoDropIsDeclaredWhenNothingIsOwedOrTheUnionIsNoInspection()
-    {
-        var interner = shapes.Built.Interner;
-        var untagged = new UnionType([
-            interner.GetOrCreateTupleType([shapes.Integer, f.Token]), interner.GetOrCreateTupleType([shapes.Text, f.Token])]);
-
-        Assert.Equal("", Emitted(Inspection(shapes.Integer, f.Plain)));
-        Assert.Equal("", Emitted(untagged));
-    }
-
     private IMistType Holding(string shape, IMistType payload)
     {
         return shape switch
         {
             "result-success" => shapes.Result(payload, shapes.Text),
             "result-error" => shapes.Result(shapes.Integer, payload),
-            "projection" => shapes.Projection(payload, success: true),
-            _ => Inspection(payload, shapes.Text),
+            _ => shapes.Projection(payload, success: true),
         };
-    }
-
-    private UnionType Inspection(IMistType success, IMistType error)
-    {
-        return shapes.Inspection(success, error);
-    }
-
-    private UnionType Ordered(params (IMistType Tag, IMistType Payload)[] constituents)
-    {
-        return new UnionType([.. constituents.Select(constituent => shapes.Built.Interner.GetOrCreateTupleType([constituent.Tag, constituent.Payload]))]);
-    }
-
-    private static string Emitted(UnionType union)
-    {
-        var writer = new CSharpWriter();
-        ResultDropEmitter.Emit(union, writer);
-        return writer.ToString();
     }
 }

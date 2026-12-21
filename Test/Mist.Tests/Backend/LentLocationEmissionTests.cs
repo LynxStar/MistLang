@@ -519,7 +519,7 @@ public sealed class LentLocationEmissionTests
 
         var emitted = Emitted(HandBuiltModel.Block(Run(CloneFragments.Call(bump, null, 0, payload))));
 
-        Assert.Matches(@"Bump\(ref \(new Ticket\[\] \{ __e\d+\.\w+\.Item2 \}\)\[0\]\)", emitted);
+        Assert.Matches(@"Bump\(ref \(new Ticket\[\] \{ __e\d+\.Value\.AsTicket \}\)\[0\]\)", emitted);
     }
 
     [Fact]

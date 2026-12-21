@@ -60,12 +60,12 @@ public sealed class DecimalCloneArithmeticTests
         Assert.Equal($$"""
             public static Standard.Result<Probe.Amount, System.Exception> operator {{symbol}}(Probe.Amount a, Probe.Amount b)
             {
-                var inspected = Standard.ResultArithmetic.{{helper}}(a.Value, b.Value).Inspect();
-                if (inspected.IsTuple_2_Boolean_Exception)
+                var checkedResult = Standard.ResultArithmetic.{{helper}}(a.Value, b.Value);
+                if (!checkedResult.IsSuccess)
                 {
-                    return Standard.Result<Probe.Amount, System.Exception>.Failure(inspected.AsTuple_2_Boolean_Exception.Item2);
+                    return Standard.Result<Probe.Amount, System.Exception>.Failure(checkedResult.Value.AsException);
                 }
-                return Standard.Result<Probe.Amount, System.Exception>.Success(new Probe.Amount(inspected.AsTuple_2_Boolean_Decimal.Item2));
+                return Standard.Result<Probe.Amount, System.Exception>.Success(new Probe.Amount(checkedResult.Value.AsDecimal));
             }
             """.ReplaceLineEndings("\n"), writer.ToString().ReplaceLineEndings("\n").TrimEnd());
     }

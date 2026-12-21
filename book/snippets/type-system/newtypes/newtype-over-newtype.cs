@@ -155,24 +155,24 @@ internal readonly struct Age : IClonable<Age>
     public static Age operator *(Age a, Age b)
         => new Age((a.Value * b.Value));
 
-    public static Result__Snippet_Age__Standard_DivisionError operator /(Age a, Age b)
+    public static ResultʹOwnedʹUnrestricted__Snippet_Age__Standard_DivisionError operator /(Age a, Age b)
     {
-        var inspected = ResultArithmetic.DivideChecked(a.Value, b.Value).Inspect();
-        if (inspected.IsTuple_2_Boolean_DivisionError)
+        var checkedResult = ResultArithmetic.DivideChecked(a.Value, b.Value);
+        if (!checkedResult.IsSuccess)
         {
-            return Result__Snippet_Age__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
+            return ResultʹOwnedʹUnrestricted__Snippet_Age__Standard_DivisionError.Failure(checkedResult.Value.AsDivisionError);
         }
-        return Result__Snippet_Age__Standard_DivisionError.Success(new Age(inspected.AsTuple_2_Boolean_Int32.Item2));
+        return ResultʹOwnedʹUnrestricted__Snippet_Age__Standard_DivisionError.Success(new Age(checkedResult.Value.AsInt32));
     }
 
-    public static Result__Snippet_Age__Standard_DivisionError operator %(Age a, Age b)
+    public static ResultʹOwnedʹUnrestricted__Snippet_Age__Standard_DivisionError operator %(Age a, Age b)
     {
-        var inspected = ResultArithmetic.RemainderChecked(a.Value, b.Value).Inspect();
-        if (inspected.IsTuple_2_Boolean_DivisionError)
+        var checkedResult = ResultArithmetic.RemainderChecked(a.Value, b.Value);
+        if (!checkedResult.IsSuccess)
         {
-            return Result__Snippet_Age__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
+            return ResultʹOwnedʹUnrestricted__Snippet_Age__Standard_DivisionError.Failure(checkedResult.Value.AsDivisionError);
         }
-        return Result__Snippet_Age__Standard_DivisionError.Success(new Age(inspected.AsTuple_2_Boolean_Int32.Item2));
+        return ResultʹOwnedʹUnrestricted__Snippet_Age__Standard_DivisionError.Success(new Age(checkedResult.Value.AsInt32));
     }
 
     public static bool operator <(Age a, Age b)
@@ -256,24 +256,24 @@ internal readonly struct Years : IClonable<Years>
     public static Years operator *(Years a, Years b)
         => new Years((a.Value * b.Value));
 
-    public static Result__Snippet_Years__Standard_DivisionError operator /(Years a, Years b)
+    public static ResultʹOwnedʹUnrestricted__Snippet_Years__Standard_DivisionError operator /(Years a, Years b)
     {
-        var inspected = ResultArithmetic.DivideChecked(a.Value, b.Value).Inspect();
-        if (inspected.IsTuple_2_Boolean_DivisionError)
+        var checkedResult = ResultArithmetic.DivideChecked(a.Value, b.Value);
+        if (!checkedResult.IsSuccess)
         {
-            return Result__Snippet_Years__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
+            return ResultʹOwnedʹUnrestricted__Snippet_Years__Standard_DivisionError.Failure(checkedResult.Value.AsDivisionError);
         }
-        return Result__Snippet_Years__Standard_DivisionError.Success(new Years(inspected.AsTuple_2_Boolean_Int32.Item2));
+        return ResultʹOwnedʹUnrestricted__Snippet_Years__Standard_DivisionError.Success(new Years(checkedResult.Value.AsInt32));
     }
 
-    public static Result__Snippet_Years__Standard_DivisionError operator %(Years a, Years b)
+    public static ResultʹOwnedʹUnrestricted__Snippet_Years__Standard_DivisionError operator %(Years a, Years b)
     {
-        var inspected = ResultArithmetic.RemainderChecked(a.Value, b.Value).Inspect();
-        if (inspected.IsTuple_2_Boolean_DivisionError)
+        var checkedResult = ResultArithmetic.RemainderChecked(a.Value, b.Value);
+        if (!checkedResult.IsSuccess)
         {
-            return Result__Snippet_Years__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
+            return ResultʹOwnedʹUnrestricted__Snippet_Years__Standard_DivisionError.Failure(checkedResult.Value.AsDivisionError);
         }
-        return Result__Snippet_Years__Standard_DivisionError.Success(new Years(inspected.AsTuple_2_Boolean_Int32.Item2));
+        return ResultʹOwnedʹUnrestricted__Snippet_Years__Standard_DivisionError.Success(new Years(checkedResult.Value.AsInt32));
     }
 
     public static bool operator <(Years a, Years b)

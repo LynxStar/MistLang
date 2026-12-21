@@ -68,8 +68,6 @@ internal abstract class ConcreteType : MemberType, IConcreteType
 
     public List<Constructor> ConstructorsList { get; } = [];
 
-    internal CastOperator? ErrorAdaptation { get; set; }
-
     public DefaultBlock? DefaultBlock { get; internal set; }
 
     /// <summary>

@@ -23,25 +23,25 @@ public class Tasks
         Console.WriteLine(Program.Describe(Exception.Catch(() => Boundary.FaultLater())));
         Task<Result<int, Exception>> pending = Exception.Catch(Boundary.CancelLater);
         var completed = await pending;
-        Console.WriteLine(completed.Inspect() switch
+        Console.WriteLine(completed switch
         {
-            (false, var error) => $"cancellation={Object.ReferenceEquals(error, Boundary.Cancellation)}",
+            Exception error => $"cancellation={Object.ReferenceEquals(error, Boundary.Cancellation)}",
             _ => "unreachable"
         });
         Console.WriteLine($"adapter={Boundary.State(pending)}");
         Console.WriteLine(Program.Describe(ExplicitAwait()));
-        Console.WriteLine(PropagateCancellation().Inspect() switch
+        Console.WriteLine(PropagateCancellation() switch
         {
-            (false, var error) => $"propagated={error.Message}",
+            Error error when error.GetOriginalException() is Exception original => $"propagated={original.Message}",
             _ => "unreachable"
         });
         Task<int> raw = Boundary.CancelLater();
         Console.WriteLine(Program.Describe(Exception.Catch(() => await raw)));
         Console.WriteLine($"raw={Boundary.State(raw)}");
-        Console.WriteLine(Exception.Catch(Boundary.CompleteLater).Inspect() switch
+        Console.WriteLine(Exception.Catch(Boundary.CompleteLater) switch
         {
-            (true, _) => "task-void=success",
-            _ => "unreachable"
+            Exception error => "unreachable",
+            _ => "task-void=success"
         });
     }
 }

@@ -1,9 +1,7 @@
 using Mist.Generated;
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
@@ -30,6 +28,16 @@ internal static class ResultPatterns
         var property = result.ValueProperty;
         var type = TypeSubstitution.ForReceiver(result.Type).Apply(property.Type, context.ProgramModel.TypeInterner);
         return new MemberAccessExpression(scrutinee.Node, scrutinee, property.Name, type, member: new PropertyResult(property, result.Type, []));
+    }
+
+    public static ResultTypes? Matched(Expression scrutinee)
+    {
+        return scrutinee is MemberAccessExpression { MemberName: "Value", Member: PropertyResult, Receiver: var receiver } ? ResultTypes.Of(receiver.Type) : null;
+    }
+
+    public static bool SelectsError(ResultTypes? result, IMistType tested)
+    {
+        return result is not null && ConversionRelation.IsIdentity(tested, result.Error) && !ConversionRelation.IsIdentity(tested, result.Success);
     }
 
     private enum Test

@@ -99,24 +99,24 @@ namespace Snippet
         public static UserId operator *(UserId a, UserId b)
             => new UserId((a.Value * b.Value));
 
-        public static Result__Snippet_UserId__Standard_DivisionError operator /(UserId a, UserId b)
+        public static ResultʹOwnedʹUnrestricted__Snippet_UserId__Standard_DivisionError operator /(UserId a, UserId b)
         {
-            var inspected = ResultArithmetic.DivideChecked(a.Value, b.Value).Inspect();
-            if (inspected.IsTuple_2_Boolean_DivisionError)
+            var checkedResult = ResultArithmetic.DivideChecked(a.Value, b.Value);
+            if (!checkedResult.IsSuccess)
             {
-                return Result__Snippet_UserId__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
+                return ResultʹOwnedʹUnrestricted__Snippet_UserId__Standard_DivisionError.Failure(checkedResult.Value.AsDivisionError);
             }
-            return Result__Snippet_UserId__Standard_DivisionError.Success(new UserId(inspected.AsTuple_2_Boolean_Int32.Item2));
+            return ResultʹOwnedʹUnrestricted__Snippet_UserId__Standard_DivisionError.Success(new UserId(checkedResult.Value.AsInt32));
         }
 
-        public static Result__Snippet_UserId__Standard_DivisionError operator %(UserId a, UserId b)
+        public static ResultʹOwnedʹUnrestricted__Snippet_UserId__Standard_DivisionError operator %(UserId a, UserId b)
         {
-            var inspected = ResultArithmetic.RemainderChecked(a.Value, b.Value).Inspect();
-            if (inspected.IsTuple_2_Boolean_DivisionError)
+            var checkedResult = ResultArithmetic.RemainderChecked(a.Value, b.Value);
+            if (!checkedResult.IsSuccess)
             {
-                return Result__Snippet_UserId__Standard_DivisionError.Failure(inspected.AsTuple_2_Boolean_DivisionError.Item2);
+                return ResultʹOwnedʹUnrestricted__Snippet_UserId__Standard_DivisionError.Failure(checkedResult.Value.AsDivisionError);
             }
-            return Result__Snippet_UserId__Standard_DivisionError.Success(new UserId(inspected.AsTuple_2_Boolean_Int32.Item2));
+            return ResultʹOwnedʹUnrestricted__Snippet_UserId__Standard_DivisionError.Success(new UserId(checkedResult.Value.AsInt32));
         }
 
         public static bool operator <(UserId a, UserId b)

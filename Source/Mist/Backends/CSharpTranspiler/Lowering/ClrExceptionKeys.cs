@@ -31,6 +31,7 @@ internal static class ClrExceptionKeys
     public static void Emit(CSharpWriter writer)
     {
         var exception = TypeNames.Of("System.Exception");
+        writer.WriteLine("#nullable enable");
         writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine("internal static class MistClrExceptions");
         using(writer.Block())

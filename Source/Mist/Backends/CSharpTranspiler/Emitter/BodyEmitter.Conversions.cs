@@ -329,6 +329,11 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(EmitAbsentEntry(value, slot, writer, diagnostics))
+        {
+            return;
+        }
+
         if(UnknownUnions.Entering(value, slot, "") is not null)
         {
             writer.Append(UnknownUnions.Entering(value, slot, Render(value, diagnostics))!);
@@ -395,6 +400,27 @@ internal static partial class BodyEmitter
         {
             enteringTuple = enclosing;
         }
+    }
+
+    private static bool EmitAbsentEntry(Expression value, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(target is null || !OptionalUnion.IsVoid(TypeNameEmitter.Closed(value.Type))
+            || !OptionalUnion.IsOptional(Unaliased(TypeNameEmitter.Closed(target))))
+        {
+            return false;
+        }
+
+        var absent = $"default({TypeNameEmitter.Emit(target)})";
+        if(value is LocalReferenceExpression or VoidLiteralExpression)
+        {
+            writer.Append(absent);
+            return true;
+        }
+
+        writer.Append("(");
+        EmitSubExpression(value, RelationalPrecedence, writer, diagnostics);
+        writer.Append($" is var _ ? {absent} : {absent})");
+        return true;
     }
 
     private static bool EmitOptionalUnionEntry(Expression value, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)

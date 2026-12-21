@@ -57,7 +57,7 @@ public sealed class ResultLoweringTests
         var writer = new CSharpWriter();
         BodyEmitter.EmitBlock(Block(new ExpressionStatement(propagation)), writer, new DiagnosticBag());
         Assert.DoesNotMatch(@"\.As\w+\.Item2;", writer.ToString());
-        Assert.Contains(".Inspect()", writer.ToString());
+        Assert.Matches(@"if \(!__e\d+\.IsSuccess\)", writer.ToString());
     }
 
     [Fact]

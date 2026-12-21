@@ -39,7 +39,7 @@ internal static class ExtensionBlockEmitter
         {
             var first = true;
 
-            foreach(var method in block.MethodsList.Where(method => !ClrCatch.Is(method)))
+            foreach(var method in block.MethodsList.Where(method => !ClrCatch.Is(method) && !ClrCatch.IsKeyTable(method)))
             {
                 if(UnionSpecialization.Specializes(method))
                 {

@@ -57,8 +57,11 @@ internal static partial class UsesTable
         var matched = Scrutinee(pattern, view);
 
         var at = ArmOf(pattern, view) is { Guard: not null } arm ? arm : matched.At;
+        var stands = matched.At is MemberAccessExpression { MemberName: "Value" } payload && ResultTypes.Of(payload.Receiver.Type) is not null
+            ? Operand(payload.Receiver, view) with { First = [] }
+            : matched.Stands;
 
-        return BindsMember(pattern, matched, view) ? [] : Made(Takes.By(matched.Stands, UseAction.Move, at, view));
+        return BindsMember(pattern, matched, view) ? [] : Made(Takes.By(stands, UseAction.Move, at, view));
     }
 
     private static SwitchArm? ArmOf(Pattern pattern, BodyView view)

@@ -28,6 +28,7 @@ internal static class RuntimeFiles
         Write(ClosingWitnesses.Used(), "__Closings.g.cs", ClosingWitnesses.Emit, outputDir, files);
         Write(TaskCombinators.Used(), "__Tasks.g.cs", TaskCombinators.Emit, outputDir, files);
         Write(InvariantCulture.Used(), "__Invariant.g.cs", InvariantCulture.Emit, outputDir, files);
+        Write(ClrExceptionKeys.Used(), "__ClrExceptions.g.cs", ClrExceptionKeys.Emit, outputDir, files);
         Write(ConstructionLowering.Used, "__Construction.g.cs", ConstructionLowering.Emit, outputDir, files);
         Write(ExchangeLowering.Used(), "__Exchange.g.cs", ExchangeLowering.Emit, outputDir, files);
         Write(CapturedReceivers.Used, "__Receivers.g.cs", CapturedReceivers.EmitRuntime, outputDir, files);

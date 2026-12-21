@@ -49,9 +49,21 @@ internal sealed class ClassType(
     }
 
     // A bare Copyable_Value such as int is declared owned, yet copying it carries no obligation for the projection to own.
-    private static bool IsCopyableValue(IMistType argument)
+    private static bool IsOrdinary(IMistType argument)
     {
-        return (argument is ConstructedType closed ? closed.Definition : argument) is StructType { Modifiers.IsReadonly: true, Discipline: SubstructuralDiscipline.None };
+        var definition = argument is ConstructedType closed ? closed.Definition : argument;
+        return argument switch
+        {
+            UnionType union => union.Constituents.All(IsOrdinary),
+            ITupleType tuple => tuple.ElementTypes.All(IsOrdinary),
+            _ when OptionalUnion.IsVoid(argument) => true,
+            TypeParameter { ProjectedOwnership: OwnershipKind.Unrestricted, DeclaringType: ClassType { IsUndisciplinedProjection: true } } => true,
+            TypeParameter { ProjectedOwnership: null } plain => !plain.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
+                { Kind: TypeParameterConstraintKind.Owned or TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Affine or TypeParameterConstraintKind.Relevant }),
+            _ => definition is ConcreteType { Modifiers.IsReadonly: true, Discipline: SubstructuralDiscipline.None }
+                or ClassType { IsUndisciplinedProjection: true, ProjectionMode: OwnershipKind.Unrestricted }
+                || (definition is ConcreteType { Discipline: SubstructuralDiscipline.None } and not ClassType { DisciplineSlot: not null } && !OwnedDeclarations.IsOwned(argument)),
+        };
     }
 
     public static (IMistType Definition, IReadOnlyList<IMistType> Arguments) Project(IMistType definition, IReadOnlyList<IMistType> arguments)
@@ -61,9 +73,9 @@ internal sealed class ClassType(
             && slot.Ordinal < arguments.Count)
         {
             var argument = arguments[slot.Ordinal];
-            if(IsCopyableValue(argument) && source.UndisciplinedProjections.TryGetValue(OwnershipKind.Unrestricted, out var copied))
+            if(argument is not IQualifiedType && IsOrdinary(argument) && source.UndisciplinedProjections.TryGetValue(OwnershipKind.Unrestricted, out var ordinary))
             {
-                return (copied, arguments);
+                return (ordinary, arguments);
             }
 
             var projections = HasUndisciplinedOwner(argument is IQualifiedType qualified ? qualified.ReferentType : argument)
@@ -78,16 +90,6 @@ internal sealed class ClassType(
             if(ReferenceEquals(projections, source.UndisciplinedProjections) && projections.TryGetValue(OwnershipKind.Owned, out var owner))
             {
                 return (owner, arguments);
-            }
-
-            if(source.UndisciplinedProjections.TryGetValue(OwnershipKind.Unrestricted, out var ordinary)
-                && (argument is TypeParameter { ProjectedOwnership: OwnershipKind.Unrestricted, DeclaringType: ClassType { IsUndisciplinedProjection: true } }
-                    || (argument is TypeParameter { ProjectedOwnership: null } plain && !plain.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
-                    { Kind: TypeParameterConstraintKind.Owned or TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Affine or TypeParameterConstraintKind.Relevant }))
-                    || ((argument is ConstructedType closed ? closed.Definition : argument) is ConcreteType { Discipline: SubstructuralDiscipline.None } and not ClassType { DisciplineSlot: not null }
-                        && !OwnedDeclarations.IsOwned(argument))))
-            {
-                return (ordinary, arguments);
             }
 
             if(IsSharedRelevant(argument) && source.StorageProjections.TryGetValue(OwnershipKind.Unrestricted, out var shared))

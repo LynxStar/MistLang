@@ -138,6 +138,7 @@ internal sealed partial class CSharpEmitterV2
         ClosingWitnesses.Reset();
         TaskCombinators.Reset();
         InvariantCulture.Reset();
+        ClrExceptionKeys.Reset();
         ExchangeLowering.Reset();
         using var construction = ConstructionLowering.Enter();
         CapturedReceivers.Reset();

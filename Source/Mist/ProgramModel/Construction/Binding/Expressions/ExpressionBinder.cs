@@ -76,10 +76,7 @@ internal static class ExpressionBinder
                 var valueTarget = target is ErrorExpression ? target.Type : contextualTarget;
                 if(!isCoalescing)
                 {
-                    if(target is IndexExpression && BorrowedElements.Lease(target.Type) is not null)
-                    {
-                        valueTarget = BorrowedElements.EntryTarget(target.Type, value);
-                    }
+                    valueTarget = BorrowedElements.AssignedTarget(target, value) ?? valueTarget;
 
                     value = NewtypeLiterals.Admit(value, valueTarget, context.ProgramModel.TypeInterner)!;
                 }

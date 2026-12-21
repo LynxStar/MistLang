@@ -22,6 +22,7 @@ internal static partial class PostfixBinder
         var armNodes = new List<SwitchArmNode>(1 + node.Arms.SwitchArms.Length) { node.Arms.SwitchArm };
         armNodes.AddRange(node.Arms.SwitchArms);
 
+        scrutinee = ResultPatterns.Scrutinee(scrutinee, armNodes.ConvertAll(arm => arm.Pattern), ctx, context);
         var arms = new List<SwitchArm>(armNodes.Count);
         foreach(var armNode in armNodes)
         {

@@ -192,14 +192,21 @@ internal static partial class UsesTable
 
         if(BorrowedElements.StoredType(target) is { } type && BorrowedElements.Lease(type) is { } stored)
         {
+            var alternative = BorrowedElements.IsOtherAlternative(type, from);
             if(!view.InConstructor || target is not (FieldReferenceExpression or PropertyReferenceExpression or MemberAccessExpression { Receiver: ThisExpression })
                 || at is not AssignmentExpression { IsCoalescing: false } assignment || ResultIsUsed(assignment, view))
             {
                 return [RetainedRefusal(target, "a captured field requires a constructor assignment on this receiver")];
             }
 
+            var write = Operand(target, view).Places.Select(place => new Use(place, view.This, UseAction.Write, target));
+            if(alternative)
+            {
+                return [new Call { Uses = [.. write] }];
+            }
+
             return RetainIn(BodyView.ThisPlace, from, stored.Ownership, view, out var reason) is { } capture
-                ? [new Call { Uses = [capture, .. Operand(target, view).Places.Select(place => new Use(place, view.This, UseAction.Write, target))] }]
+                ? [new Call { Uses = [capture, .. write] }]
                 : [RetainedRefusal(from, reason)];
         }
 

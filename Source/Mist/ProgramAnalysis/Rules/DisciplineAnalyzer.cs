@@ -197,7 +197,7 @@ internal sealed class DisciplineAnalyzer : IProgramAnalyzer
         var storage = OwnedTypes.Unwrapped(type);
         return storage switch
         {
-            TypeParameter parameter when OwnedTypes.DeclaredDiscipline(parameter) is null => parameter,
+            TypeParameter parameter when OwnedTypes.DeclaredDiscipline(parameter) is null && !OwnedTypes.IsProjectedCompanion(parameter) => parameter,
             IQualifiedType { Ownership: OwnershipKind.Owned } owned => UnconstrainedStorage(owned.ReferentType),
             SpreadType spread => UnconstrainedStorage(spread.Operand),
             UnionType union => union.Constituents.Select(UnconstrainedStorage).FirstOrDefault(found => found is not null),

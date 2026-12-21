@@ -17,13 +17,19 @@ internal static class ClrCatch
 {
     public static bool Is(Method? method)
     {
-        return method is { Modifiers: { IsIntrinsic: true, IsStatic: true }, DeclaringBlock: { } block }
+        return method is { Modifiers: { IsIntrinsic: true, IsStatic: true }, Name: "Catch" or "CatchDecimal", DeclaringBlock: { } block }
+            && Declares(block, method.Name);
+    }
+
+    public static bool IsKeyTable(Method? method)
+    {
+        return method is { Modifiers: { IsIntrinsic: true, IsStatic: true }, Name: "Associate" or "Associated", DeclaringBlock: { } block }
             && Declares(block, method.Name);
     }
 
     public static bool Declares(IMethodHost host, string name)
     {
-        if(name is not ("Catch" or "CatchDecimal") || host is not ExtensionBlock
+        if(name is not ("Catch" or "CatchDecimal" or "Associate" or "Associated") || host is not ExtensionBlock
             { NamespaceName: "Standard", ResolvedReceiverType.FullyQualifiedName: "System.Exception" })
         {
             return false;

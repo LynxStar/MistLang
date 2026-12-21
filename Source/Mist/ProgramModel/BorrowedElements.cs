@@ -83,7 +83,17 @@ internal static class BorrowedElements
         return target switch
         {
             IndexExpression { Indexer: null } index when In(index.Receiver.Type) => SelectLease(index.Type)?.ReferentType,
-            _ when StoredType(target) is { } type => SelectLease(type)?.ReferentType,
+            _ when StoredType(target) is { } type and not UnionType => SelectLease(type)?.ReferentType,
+            _ => null,
+        };
+    }
+
+    public static IMistType? AssignedTarget(Expression target, Expression value)
+    {
+        return target switch
+        {
+            IndexExpression when Lease(target.Type) is not null => EntryTarget(target.Type, value),
+            _ when StoredType(target) is UnionType union && Lease(union) is not null => EntryTarget(union, value),
             _ => null,
         };
     }
@@ -123,7 +133,7 @@ internal static class BorrowedElements
     {
         return storage switch
         {
-            Property { IsProjectedStorage: true } property => property.Type as IQualifiedType,
+            Property { IsProjectedStorage: true } property => Lease(property.Type),
             Field { Modifiers.IsStatic: false, DeclaringType: ClassType { DisciplineSlot: { } slot }, Type: IQualifiedType loan }
                 when ReferenceEquals(slot, loan.ReferentType) => loan,
             _ => null,

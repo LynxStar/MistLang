@@ -1,5 +1,4 @@
 using System;
-using System.Runtime.CompilerServices;
 
 namespace Standard;
 
@@ -27,7 +26,9 @@ public readonly struct Error : IError
 
     public static implicit operator Error(Exception exception)
     {
-        return new Error("CLR exception", ClrExceptionReferences.Capture(exception));
+        var key = new ClrExceptionKey();
+        Exception.Associate(key, exception);
+        return new Error("CLR exception", key);
     }
 
     public static implicit operator Error(DivisionError error)
@@ -39,7 +40,7 @@ public readonly struct Error : IError
     {
         if (cause is ClrExceptionKey key)
         {
-            return ClrExceptionReferences.Get(key);
+            return Exception.Associated(key);
         }
 
         return void;
@@ -48,27 +49,4 @@ public readonly struct Error : IError
 
 public sealed readonly class ClrExceptionKey
 {
-}
-
-public class ClrExceptionReferences
-{
-    private static ConditionalWeakTable<ClrExceptionKey, Exception> table = new ConditionalWeakTable<ClrExceptionKey, Exception>();
-
-    public static ClrExceptionKey Capture(Exception exception)
-    {
-        var key = new ClrExceptionKey();
-        table.Add(key, exception);
-        return key;
-    }
-
-    public static Exception? Get(ClrExceptionKey key)
-    {
-        Exception found = new Exception("CLR exception");
-        if (table.TryGetValue(key, ref found))
-        {
-            return found;
-        }
-
-        return void;
-    }
 }

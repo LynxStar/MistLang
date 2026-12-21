@@ -20,8 +20,6 @@ internal static class ResultDropEmitter
             return null;
         }
 
-        return ResultTypes.Of(type) is { } result ? ResultPayloads.Release(receiver, result)
-            : ResultTypes.Projection(type) is { } projection ? DropInsertion.DropChain($"({receiver}).Payload", projection.Payload)
-            : null;
+        return ResultTypes.Projection(type) is { } projection ? DropInsertion.DropChain($"({receiver}).Payload", projection.Payload) : null;
     }
 }

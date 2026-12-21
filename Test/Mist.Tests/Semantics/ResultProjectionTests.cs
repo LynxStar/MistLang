@@ -98,6 +98,33 @@ public sealed class ResultProjectionTests
         Assert.False(ResultPatterns.NamesResult(union));
     }
 
+    [Theory]
+    [InlineData("Answer", 0, true)]
+    [InlineData("Risky", 1, true)]
+    [InlineData("Risky", 0, false)]
+    [InlineData("Token", 0, false)]
+    [InlineData("Missing", 0, false)]
+    public void ASingleNameAnAliasAnswersIsAskedWhetherItIsTheWholeResult(string written, int arity, bool alias)
+    {
+        var aliases = new Dictionary<(string, int), IMistType>
+        {
+            [("Answer", 0)] = new TypeAlias("Answer", "Probe", new Scope(null), null, new TypeAliasDeclarationNode()),
+            [("Risky", 1)] = new TypeAlias("Risky<>", "Probe", new Scope(null), null, new TypeAliasDeclarationNode()),
+            [("Token", 0)] = Class("Token"),
+        };
+        var arguments = arity == 0 ? null : new TypeArgumentListNode { TypeArguments = [] };
+        var named = new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name(written), TypeArgs = arguments };
+        var single = new TypeReferenceNode { First = named };
+        var union = new TypeReferenceNode { First = named, SingleTypeRefs = [new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name("Token") }] };
+        IMistType? definition(string stem, int count)
+        {
+            return aliases.GetValueOrDefault((stem, count));
+        }
+
+        Assert.Equal(alias, ResultPatterns.NamesAlias(single, definition));
+        Assert.False(ResultPatterns.NamesAlias(union, definition));
+    }
+
     [Fact]
     public void OnlyANonSlotParameterOfAProjectedClassIsACompanion()
     {

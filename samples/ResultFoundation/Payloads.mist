@@ -2,6 +2,8 @@ using Standard;
 
 namespace ResultFoundation;
 
+public type Outcome = Result<int, string>;
+
 public class Payloads
 {
     public static int Reads;
@@ -89,6 +91,25 @@ public class Payloads
         return token.Id;
     }
 
+    public static string DescribeOverlap(Result<int?, int> result)
+    {
+        if (result is int? value)
+        {
+            return $"overlap payload={value ?? -1} success={result.IsSuccess}";
+        }
+
+        return "unreachable";
+    }
+
+    public static string DescribeOutcome(Outcome outcome)
+    {
+        return outcome switch
+        {
+            string error => $"outcome error={error}",
+            Outcome whole => $"outcome whole success={whole.IsSuccess}"
+        };
+    }
+
     public static void RunDemo()
     {
         Console.WriteLine(DescribeOptional(Optional(0)));
@@ -128,5 +149,33 @@ public class Payloads
         }
 
         Console.WriteLine($"kept success={kept.IsSuccess}");
+        if (Issue(false, 9) is owned Token fresh)
+        {
+            Console.WriteLine($"fresh redeemed={Redeem(fresh)}");
+        }
+
+        if (Issue(false, 10) is Token lent)
+        {
+            Console.WriteLine($"fresh lent={lent.Id}");
+        }
+
+        if (Issue(true, 11) is owned Token missed)
+        {
+            Console.WriteLine($"fresh redeemed={Redeem(missed)}");
+        }
+        else
+        {
+            Console.WriteLine("fresh missed");
+        }
+
+        Console.WriteLine(DescribeOverlap(Result<int?, int>.Success(void)));
+        Console.WriteLine(DescribeOverlap(Result<int?, int>.Failure(5)));
+        Console.WriteLine(DescribeOutcome(12));
+        Console.WriteLine(DescribeOutcome("late"));
+        Outcome aliased = 13;
+        if (aliased is Outcome again)
+        {
+            Console.WriteLine($"alias whole success={again.IsSuccess}");
+        }
     }
 }

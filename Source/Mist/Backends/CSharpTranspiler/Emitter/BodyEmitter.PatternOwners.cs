@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -349,7 +350,7 @@ internal static partial class BodyEmitter
         LifetimeLowering.RequireRuntime();
 
         writer.Append(inverted ? "(!(" : "(");
-        if(handoff is { Temporary: false } && source is not null)
+        if(handoff is { Temporary: false } && source is not null && !EvaluatesHolder(test.Scrutinee, handoff.Holder))
         {
             writer.Append($"{source} && ");
         }
@@ -376,6 +377,23 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(inverted ? "))" : ")");
+    }
+
+    /// <summary>
+    /// A payload test over a fresh Result reads the payload of a temporary the test itself evaluates, so its holder
+    /// flag is set by that evaluation and cannot guard it.
+    /// </summary>
+    internal static bool EvaluatesHolder(Expression scrutinee, object holder)
+    {
+        for(var operand = scrutinee; operand is not null; operand = ResultTransfers.Source(operand))
+        {
+            if(ReferenceEquals(operand, holder))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

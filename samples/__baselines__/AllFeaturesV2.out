@@ -2638,6 +2638,16 @@ drop=6
 redeemed=6
 not redeemed, success=False
 kept success=True
+drop=9
+fresh redeemed=9
+fresh lent=10
+drop=10
+fresh missed
+overlap payload=-1 success=True
+overlap payload=5 success=False
+outcome whole success=True
+outcome error=late
+alias whole success=True
 drop=8
 === CLR Catch ===
 value=7

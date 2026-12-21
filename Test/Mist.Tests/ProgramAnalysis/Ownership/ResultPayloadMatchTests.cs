@@ -33,6 +33,34 @@ public sealed class ResultPayloadMatchTests
         Assert.Equal(moves ? [["r:Move"]] : [], f.Told(pattern, condition, FlowStepKind.Run));
     }
 
+    [Fact]
+    public void ANonmovingNameOverTheValueOfAFreshResultTakesTheResultAsANameOverATemporaryDoes()
+    {
+        var projected = new ResultModel(projected: true);
+        projected.Definition.Modifiers = projected.Definition.Modifiers with { IsOwned = true };
+        var made = UsesFragments.Call(u.Static("Make", projected.Result(u.F.Engine, projected.Text)), null);
+        var payload = u.Local("engine", u.F.Engine);
+        var value = projected.Value(made);
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), u.F.Engine, payload, u.F.Engine) { UnionInput = (UnionType)value.Type };
+        var condition = new IsPatternExpression(HandBuiltModel.Node(), value, pattern, projected.Boolean);
+
+        Assert.Equal([["tmp:Move", "+engine"]], f.Told(pattern, condition, FlowStepKind.Bind));
+    }
+
+    [Fact]
+    public void ANonmovingNameOverTheValueOfANamedResultIsLentFromIt()
+    {
+        var projected = new ResultModel(projected: true);
+        projected.Definition.Modifiers = projected.Definition.Modifiers with { IsOwned = true };
+        var result = u.Local("r", projected.Result(u.F.Engine, projected.Text));
+        var payload = u.Local("engine", u.F.Engine);
+        var value = projected.Value(UsesFragments.Ref(result));
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), u.F.Engine, payload, u.F.Engine) { UnionInput = (UnionType)value.Type };
+        var condition = new IsPatternExpression(HandBuiltModel.Node(), value, pattern, projected.Boolean);
+
+        Assert.Equal([["r.Value:Borrow", "+engine"]], f.Told(pattern, condition, FlowStepKind.Bind));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

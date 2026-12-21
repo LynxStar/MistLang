@@ -86,7 +86,7 @@ internal static partial class UsesTable
             return [new Call { Starts = [named], Refused = [new RowRefusal(RowReason.MemberBoundByPattern, pattern, matched.Member)] }];
         }
 
-        var stands = matched.Stands;
+        var stands = FreshResult(matched, view) ?? matched.Stands;
         var uses = Moves(pattern) ? []
             : stands.As is StandsAs.Copy or StandsAs.Places && LentInPlace(name.Type, stands, view)
                 ? For(Takes.Location(stands, LentAs(view.TierOf(name)), matched.At, view, until: name), name)
@@ -104,6 +104,18 @@ internal static partial class UsesTable
             ? Holder.Frozen : (Holder?)null;
 
         return [new Call { Uses = uses, Starts = [named], Handoff = handoff, BindingTierLimit = limit }];
+    }
+
+    /// <summary>
+    /// A payload test over a Result no place holds: the binding keeps the fresh Result, as it keeps any fresh
+    /// scrutinee, so the payload it reads lives as long as the binding does.
+    /// </summary>
+    private static Stands? FreshResult(Matched matched, BodyView view)
+    {
+        return matched.At is MemberAccessExpression { MemberName: "Value" } payload && ResultTypes.Of(payload.Receiver.Type) is not null
+            && Operand(payload.Receiver, view) is { As: StandsAs.Temporary } fresh
+                ? fresh with { First = [] }
+                : null;
     }
 
     private static bool LentInPlace(IMistType type, Stands stands, BodyView view)

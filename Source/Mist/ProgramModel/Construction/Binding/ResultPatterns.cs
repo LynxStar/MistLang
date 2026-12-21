@@ -1,4 +1,5 @@
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -125,12 +126,15 @@ internal static class ResultPatterns
 
     private static Test Named(TypeReferenceNode type, IMistType result, BindingContext ctx, BuilderContext context)
     {
-        if(!NamesResult(type))
+        if(!NamesResult(type) && !NamesAlias(type, (stem, arity) => context.Resolver.FindGenericDefinition(stem, arity, ctx.Scope)))
         {
             return Test.Payload;
         }
 
-        return ConversionRelation.IsIdentity(context.Resolver.Resolve(type, ctx.Scope), result) ? Test.Whole : Test.Payload;
+        // The pattern's own binding resolves the type again and reports for it, so this reading reports nothing.
+        IMistType named = ErrorType.Instance;
+        context.Diagnostics.Withhold(() => named = context.Resolver.Resolve(type, ctx.Scope)).Discard();
+        return ConversionRelation.IsIdentity(named, result) ? Test.Whole : Test.Payload;
     }
 
     /// <summary>
@@ -142,6 +146,19 @@ internal static class ResultPatterns
         return type.SingleTypeRefs.IsDefaultOrEmpty
             && type.First is NamedSingleTypeRefSingleTypeRefNode { Name: var name }
             && (name.IDENTIFIERs.IsDefaultOrEmpty ? name.IDENTIFIER : name.IDENTIFIERs[^1]).Lexeme == "Result";
+    }
+
+    /// <summary>
+    /// Whether a pattern's type is a single name an alias answers, so it may name the scrutinee's own Result type
+    /// under another spelling. The definition is found by its stem and arity, which reports nothing; resolution
+    /// reports for the name when it is resolved.
+    /// </summary>
+    internal static bool NamesAlias(TypeReferenceNode type, Func<string, int, IMistType?> definition)
+    {
+        return type.SingleTypeRefs.IsDefaultOrEmpty
+            && type.First is NamedSingleTypeRefSingleTypeRefNode { Name: var name } named
+            && definition((name.IDENTIFIERs.IsDefaultOrEmpty ? name.IDENTIFIER : name.IDENTIFIERs[^1]).Lexeme,
+                ScopeResolver.GetTypeArgumentArity(named.TypeArgs)) is TypeAlias;
     }
 
     private static Test Combine(IEnumerable<Test> tests)

@@ -104,7 +104,9 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
 
     private static bool CoversType(IMistType constituent, IMistType tested)
     {
-        if(ReferenceEquals(constituent, tested) || ConversionRelation.IsIdentity(constituent, tested))
+        // A Result payload pattern naming a union payload whole covers each constituent it names.
+        if(ReferenceEquals(constituent, tested) || ConversionRelation.IsIdentity(constituent, tested)
+            || (tested is UnionType payload && payload.Constituents.Any(part => ReferenceEquals(part, constituent))))
         {
             return true;
         }

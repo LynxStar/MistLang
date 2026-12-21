@@ -320,7 +320,8 @@ internal static partial class PatternBinder
         var tupleSlots = TupleConstituents.Agreeing(union, tested);
         var constituent = tupleSlots.FirstOrDefault(candidate => ReferenceEquals(candidate, tested))
             ?? tupleSlots.FirstOrDefault()
-            ?? MatchConstituent(union, tested);
+            ?? MatchConstituent(union, tested)
+            ?? ResultPatterns.PayloadUnion(ctx.ResultMatch, union, tested);
         if(constituent is not null)
         {
             return new TypeTestPattern(node, tested, binding, constituent, refinement)

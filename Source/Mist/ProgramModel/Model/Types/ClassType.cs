@@ -66,8 +66,31 @@ internal sealed class ClassType(
         };
     }
 
+    private static bool Owns(IMistType argument)
+    {
+        return argument switch
+        {
+            IQualifiedType => true,
+            UnionType union => union.Constituents.Any(Owns),
+            ITupleType tuple => tuple.ElementTypes.Any(Owns),
+            TypeParameter parameter => parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
+            { Kind: TypeParameterConstraintKind.Owned or TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Affine or TypeParameterConstraintKind.Relevant }),
+            _ => !IsOrdinary(argument) && OwnedDeclarations.IsOwned(argument),
+        };
+    }
+
     public static (IMistType Definition, IReadOnlyList<IMistType> Arguments) Project(IMistType definition, IReadOnlyList<IMistType> arguments)
     {
+        // The ordinary projection is chosen from its argument, so a substitution that closes it with a
+        // non-ordinary argument -- an alias such as Result<T> closed over a linear Token -- selects again.
+        if(definition is ClassType { IsUndisciplinedProjection: true, ProjectionMode: OwnershipKind.Unrestricted, ProjectionSource: { } origin }
+            && origin.DisciplineSlot is { } originSlot
+            && originSlot.Ordinal < arguments.Count
+            && Owns(arguments[originSlot.Ordinal]))
+        {
+            definition = origin;
+        }
+
         if(definition is ClassType source
             && source.DisciplineSlot is { ProjectedOwnership: OwnershipKind.Owned } slot
             && slot.Ordinal < arguments.Count)

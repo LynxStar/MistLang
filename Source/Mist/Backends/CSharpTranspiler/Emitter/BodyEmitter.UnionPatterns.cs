@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -18,7 +20,7 @@ internal static partial class BodyEmitter
     {
         var scratch = new CSharpWriter();
         var hoisted = new List<HoistedTest>();
-        var accessor = HasTupleSlotAlternatives(pattern) ? null : PatternConstituent(pattern);
+        var accessor = HasTupleSlotAlternatives(pattern) || ContainsPayloadUnion(pattern) ? null : PatternConstituent(pattern);
 
         if(accessor is not null)
         {
@@ -66,9 +68,10 @@ internal static partial class BodyEmitter
         Pattern pattern, UnionType union, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics,
         SyntaxNode? diagnosticSite = null)
     {
-        if(hoisted is not null && pattern is NegatedPattern or DisjunctionPattern
-            && (BooleanPatternConditions.Requires(pattern, union, union) || BooleanPatternConditions.ContainsUnselectedVoid(pattern)
-                || IsUnionCombination(pattern, union)))
+        if(hoisted is not null && ((pattern is TypeTestPattern payload && ResultPatterns.IsPayloadUnion(payload))
+            || (pattern is NegatedPattern or DisjunctionPattern
+                && (BooleanPatternConditions.Requires(pattern, union, union) || BooleanPatternConditions.ContainsUnselectedVoid(pattern)
+                    || IsUnionCombination(pattern, union) || ContainsPayloadUnion(pattern)))))
         {
             var bound = TemporaryName();
             writer.Append($"var {bound}");
@@ -133,6 +136,9 @@ internal static partial class BodyEmitter
             case DisjunctionPattern disjunction:
                 var parts = disjunction.Operands.Select(operand => RenderUnionCondition(operand, union, value, diagnostics, diagnosticSite));
                 return $"({string.Join(" || ", parts)})";
+
+            case TypeTestPattern payload when ResultPatterns.IsPayloadUnion(payload):
+                return RenderPayloadUnion(payload, union, value);
 
             default:
                 var scratch = new CSharpWriter();
@@ -238,6 +244,50 @@ internal static partial class BodyEmitter
             ConjunctionPattern conjunction => conjunction.Operands.All(CanRenderUnionCondition),
             CatchAllPattern => true,
             _ => HasTupleSlotAlternatives(pattern) || PatternConstituent(pattern) is not null,
+        };
+    }
+
+    /// <summary>
+    /// A Result payload naming a union or optional payload whole tests each of its constituents' tags on
+    /// Value's carrier, then rebuilds the payload's own representation for the binding: a carrier converts
+    /// from each constituent, an optional's absence is its default.
+    /// </summary>
+    private static string RenderPayloadUnion(TypeTestPattern test, UnionType union, string value)
+    {
+        var payload = (UnionType)test.Constituent!;
+        var condition = $"({string.Join(" || ", payload.Constituents.Select(part => $"{value}.{UnionCarrierNames.TagTest(part, union)}"))})";
+        if(test.Binding is not { } binding)
+        {
+            return condition;
+        }
+
+        var target = TypeNameEmitter.Emit(payload);
+        string entry(IMistType part)
+        {
+            return OptionalUnion.IsVoid(part)
+                ? OptionalUnion.IsOptional(payload) ? $"default({target})" : $"({target}){TypeNames.Of("Standard.Void")}.Instance"
+                : $"({target}){value}.As{UnionCarrierNames.ConstituentName(part, union)}";
+        }
+
+        var parts = payload.Constituents.ToList();
+        var converted = entry(parts[^1]);
+        for(var i = parts.Count - 2; i >= 0; i--)
+        {
+            converted = $"{value}.{UnionCarrierNames.TagTest(parts[i], union)} ? {entry(parts[i])} : {converted}";
+        }
+
+        return $"({condition} && ({converted}) is var {LocalNames.Designation(binding)})";
+    }
+
+    private static bool ContainsPayloadUnion(Pattern pattern)
+    {
+        return pattern switch
+        {
+            TypeTestPattern test => ResultPatterns.IsPayloadUnion(test),
+            NegatedPattern negated => ContainsPayloadUnion(negated.Operand),
+            DisjunctionPattern disjunction => disjunction.Operands.Any(ContainsPayloadUnion),
+            ConjunctionPattern conjunction => conjunction.Operands.Any(ContainsPayloadUnion),
+            _ => false,
         };
     }
 

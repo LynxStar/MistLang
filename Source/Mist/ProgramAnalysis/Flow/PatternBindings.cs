@@ -1,8 +1,10 @@
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
@@ -281,6 +283,9 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         return pattern switch
         {
             TypeTestPattern { MovesScrutinee: true } or TuplePattern { MovesScrutinee: true } => pattern,
+            // A mixed Result switch tests its payload arm through Value, whose moving match moves the Result.
+            PropertyPattern { Subpatterns: [{ MemberName: "Value", Member: PropertyResult { Property.IsProjectedStorage: true }, Pattern: var payload }] } property
+                when ResultTypes.Of(property.NarrowedType) is not null => Moving(payload),
             NegatedPattern negated => Moving(negated.Operand),
             ConjunctionPattern conjunction => conjunction.Operands.Select(Conjoined).FirstOrDefault(found => found is not null),
             _ => null,

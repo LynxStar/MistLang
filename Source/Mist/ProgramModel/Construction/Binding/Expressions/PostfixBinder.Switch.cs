@@ -22,13 +22,23 @@ internal static partial class PostfixBinder
         var armNodes = new List<SwitchArmNode>(1 + node.Arms.SwitchArms.Length) { node.Arms.SwitchArm };
         armNodes.AddRange(node.Arms.SwitchArms);
 
-        scrutinee = ResultPatterns.Scrutinee(scrutinee, armNodes.ConvertAll(arm => arm.Pattern), ctx, context);
+        var patterns = armNodes.ConvertAll(arm => arm.Pattern);
+        var mixed = ResultPatterns.MixedPayloadArms(scrutinee, patterns, ctx, context);
+        var whole = mixed is null ? null : ResultTypes.Of(scrutinee.Type);
+        scrutinee = mixed is null ? ResultPatterns.Scrutinee(scrutinee, patterns, ctx, context) : scrutinee;
         var arms = new List<SwitchArm>(armNodes.Count);
-        foreach(var armNode in armNodes)
+        for(var i = 0; i < armNodes.Count; i++)
         {
-            if(BindArm(armNode, scrutinee.Type, ctx, context, PriorFailure.Of(scrutinee), ResultPatterns.Matched(scrutinee)) is not { } arm)
+            var payload = mixed is not null && mixed[i] ? whole : null;
+            var tested = payload is null ? scrutinee.Type : ResultPatterns.ValueType(payload, context);
+            if(BindArm(armNodes[i], tested, ctx, context, PriorFailure.Of(scrutinee), payload ?? ResultPatterns.Matched(scrutinee)) is not { } arm)
             {
                 return new UnresolvedExpression(node);
+            }
+
+            if(payload is not null)
+            {
+                arm = new SwitchArm(arm.Node, ResultPatterns.ThroughValue(armNodes[i].Pattern, arm.Pattern, payload, context), arm.Guard, arm.Result);
             }
 
             arms.Add(arm);

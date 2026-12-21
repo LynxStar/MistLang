@@ -23,7 +23,8 @@ public sealed class BoxedUnionPatternEmissionTests
 
         if(isStruct)
         {
-            Assert.Contains("?.ǀCopy : null", emitted);
+            Assert.Contains("?.ǀCopy : (", emitted);
+            Assert.EndsWith("?)null", emitted);
         }
         else
         {

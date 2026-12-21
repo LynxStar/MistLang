@@ -567,6 +567,31 @@ public sealed class OwnedTypeArgumentDecisionTests
         return parameter;
     }
 
+    [Theory]
+    [InlineData("token", "string", null)]
+    [InlineData("int", "string", null)]
+    [InlineData("token", "list", "MIST0537")]
+    [InlineData("int", "list", null)]
+    public void AnAliasOverTheOrdinaryProjectionIsJudgedByTheProjectionItsUseSelects(string argument, string error, string? expected)
+    {
+        var result = new ClassType("Result<,>", "Standard", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public with { IsOwned = true } };
+        var slot = new TypeParameter("T", 0, result.Scope, result) { ProjectedOwnership = OwnershipKind.Owned };
+        slot.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        result.TypeParametersList.Add(slot);
+        result.TypeParametersList.Add(new TypeParameter("E", 1, result.Scope, result));
+        var ordinary = new ClassType("ResultʹOwnedʹUnrestricted<,>", "Standard", result.Scope, null, null)
+        { ProjectionSource = result, ProjectionMode = OwnershipKind.Unrestricted, IsUndisciplinedProjection = true };
+        ordinary.TypeParametersList.Add(new TypeParameter("T", 0, ordinary.Scope, ordinary) { ProjectedOwnership = OwnershipKind.Unrestricted });
+        ordinary.TypeParametersList.Add(new TypeParameter("E", 1, ordinary.Scope, ordinary));
+        result.UndisciplinedProjections.Add(OwnershipKind.Unrestricted, ordinary);
+        var alias = new TypeAlias("Result", "Standard", new Scope(null), null, DeclarationFragments.At<TypeAliasDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
+        var placeholder = new TypeParameter("T", 0, alias.Scope, alias);
+        alias.TypeParametersList.Add(placeholder);
+        alias.AliasedType = new ConstructedType(ordinary, [placeholder, s.Of(error)]);
+
+        Assert.Equal(expected, OwnedTypeArguments.Expansion(alias, Closing(alias, s.Of(argument)), s.Clones).SingleOrDefault()?.Descriptor.Number.Value);
+    }
+
     private static TypeArgumentClosing Closing(IHasTypeParameters definition, IMistType argument)
     {
         return new TypeArgumentClosing(

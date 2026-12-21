@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
@@ -9,6 +10,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -38,6 +40,62 @@ public sealed class ResultProjectionTests
 
         Assert.Equal(ordinary, ReferenceEquals(variant, selected));
         Assert.Equal(!ordinary && argument != "linear-class", ReferenceEquals(owner, selected));
+    }
+
+    [Theory]
+    [InlineData("linear-class", "source")]
+    [InlineData("owned-parameter", "owner")]
+    [InlineData("readonly-struct", "ordinary")]
+    [InlineData("plain-parameter", "ordinary")]
+    [InlineData("void", "ordinary")]
+    public void TheOrdinaryProjectionSelectsAgainWhenAClosingGivesItAnOwnedArgument(string argument, string expected)
+    {
+        var (result, ordinary, owner) = Projected();
+
+        var selected = ClassType.Project(ordinary, [Argument(argument, result), shapes.Text]).Definition;
+
+        Assert.Same(expected switch { "source" => result, "owner" => owner, _ => ordinary }, selected);
+    }
+
+    [Fact]
+    public void APayloadUnionIsItsOwnConstituentOnlyThroughAResultAndOnlyOverHeldMembers()
+    {
+        var result = ResultTypes.Of(shapes.Result(shapes.Integer, shapes.Text));
+        var value = new UnionType([shapes.Integer, shapes.Text, shapes.Void]);
+        var optional = new UnionType([shapes.Integer, shapes.Void]);
+        var foreign = new UnionType([shapes.Integer, shapes.Boolean]);
+
+        Assert.Same(optional, ResultPatterns.PayloadUnion(result, value, optional));
+        Assert.Same(value, ResultPatterns.PayloadUnion(result, value, value));
+        Assert.Null(ResultPatterns.PayloadUnion(null, value, optional));
+        Assert.Null(ResultPatterns.PayloadUnion(result, value, foreign));
+        Assert.Null(ResultPatterns.PayloadUnion(result, value, shapes.Integer));
+    }
+
+    [Fact]
+    public void OnlyAUnionConstituentOverAUnionInputIsAPayloadUnionTest()
+    {
+        var value = new UnionType([shapes.Integer, shapes.Text, shapes.Void]);
+        var optional = new UnionType([shapes.Integer, shapes.Void]);
+
+        Assert.True(ResultPatterns.IsPayloadUnion(new TypeTestPattern(Node(), optional, null, optional) { UnionInput = value }));
+        Assert.False(ResultPatterns.IsPayloadUnion(new TypeTestPattern(Node(), shapes.Integer, null, shapes.Integer) { UnionInput = value }));
+        Assert.False(ResultPatterns.IsPayloadUnion(new TypeTestPattern(Node(), optional, null)));
+    }
+
+    [Theory]
+    [InlineData(new[] { "Result" }, true)]
+    [InlineData(new[] { "Standard", "Result" }, true)]
+    [InlineData(new[] { "Token" }, false)]
+    [InlineData(new[] { "Result", "Token" }, false)]
+    public void OnlyATypeSpelledAsAResultIsAskedWhetherItIsTheWholeResult(string[] parts, bool names)
+    {
+        var name = new QualifiedIdentifierNode { IDENTIFIER = BindingFragments.Token(parts[0]), IDENTIFIERs = [.. parts.Skip(1).Select(BindingFragments.Token)] };
+        var single = new TypeReferenceNode { First = new NamedSingleTypeRefSingleTypeRefNode { Name = name } };
+        var union = new TypeReferenceNode { First = single.First, SingleTypeRefs = [new NamedSingleTypeRefSingleTypeRefNode { Name = BindingFragments.Name("Token") }] };
+
+        Assert.Equal(names, ResultPatterns.NamesResult(single));
+        Assert.False(ResultPatterns.NamesResult(union));
     }
 
     [Fact]

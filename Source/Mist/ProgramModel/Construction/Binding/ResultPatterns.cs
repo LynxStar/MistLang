@@ -1,7 +1,10 @@
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
@@ -23,11 +26,39 @@ internal static class ResultPatterns
         return tests.Contains(Test.Whole) || !tests.Contains(Test.Payload) ? scrutinee : Value(scrutinee, result, context);
     }
 
+    /// <summary>
+    /// The arms of a switch that mixes payload tests with arms seeing the whole Result, or null where the
+    /// switch is not mixed. The scrutinee then stays the Result, evaluated once, and each payload arm
+    /// tests Value as a member of it.
+    /// </summary>
+    public static IReadOnlyList<bool>? MixedPayloadArms(Expression scrutinee, IReadOnlyList<PatternNode> patterns, BindingContext ctx, BuilderContext context)
+    {
+        if(ResultTypes.Of(scrutinee.Type) is not { } result)
+        {
+            return null;
+        }
+
+        var tests = patterns.Select(pattern => Payload(pattern, result.Type, ctx, context)).ToList();
+        return tests.Contains(Test.Whole) && tests.Contains(Test.Payload) ? tests.ConvertAll(test => test == Test.Payload) : null;
+    }
+
+    public static IMistType ValueType(ResultTypes result, BuilderContext context)
+    {
+        return TypeSubstitution.ForReceiver(result.Type).Apply(result.ValueProperty.Type, context.ProgramModel.TypeInterner);
+    }
+
+    /// <summary>A payload arm of a mixed switch: its pattern, bound against Value, applied to that member of the Result.</summary>
+    public static PropertyPattern ThroughValue(SyntaxNode node, Pattern payload, ResultTypes result, BuilderContext context)
+    {
+        var property = result.ValueProperty;
+        var member = new PropertySubpattern(node, property.Name, payload, ValueType(result, context), new PropertyResult(property, result.Type, []));
+        return new PropertyPattern(node, result.Type, [member]) { IsFailed = payload.IsFailed };
+    }
+
     public static MemberAccessExpression Value(Expression scrutinee, ResultTypes result, BuilderContext context)
     {
         var property = result.ValueProperty;
-        var type = TypeSubstitution.ForReceiver(result.Type).Apply(property.Type, context.ProgramModel.TypeInterner);
-        return new MemberAccessExpression(scrutinee.Node, scrutinee, property.Name, type, member: new PropertyResult(property, result.Type, []));
+        return new MemberAccessExpression(scrutinee.Node, scrutinee, property.Name, ValueType(result, context), member: new PropertyResult(property, result.Type, []));
     }
 
     public static ResultTypes? Matched(Expression scrutinee)
@@ -38,6 +69,26 @@ internal static class ResultPatterns
     public static bool SelectsError(ResultTypes? result, IMistType tested)
     {
         return result is not null && ConversionRelation.IsIdentity(tested, result.Error) && !ConversionRelation.IsIdentity(tested, result.Success);
+    }
+
+    /// <summary>
+    /// A Result payload pattern may name a union or optional payload whole, as <c>int? value</c> against
+    /// <c>Result&lt;int?, string&gt;</c> does, though Value flattens it among the other alternative's
+    /// constituents. The tested union is then its own constituent: every member of it must be one Value
+    /// can hold. Only the Result hook admits it, so ordinary union patterns keep their one-constituent rule.
+    /// </summary>
+    public static UnionType? PayloadUnion(ResultTypes? result, UnionType value, IMistType tested)
+    {
+        return result is not null
+            && tested is UnionType payload
+            && payload.Constituents.All(part => value.Constituents.Any(held => ReferenceEquals(held, part)))
+                ? payload
+                : null;
+    }
+
+    public static bool IsPayloadUnion(TypeTestPattern test)
+    {
+        return test is { Constituent: UnionType, UnionInput: not null };
     }
 
     private enum Test
@@ -74,12 +125,23 @@ internal static class ResultPatterns
 
     private static Test Named(TypeReferenceNode type, IMistType result, BindingContext ctx, BuilderContext context)
     {
-        if(type.SingleTypeRefs.Length > 0 || type.First is not NamedSingleTypeRefSingleTypeRefNode { Name.IDENTIFIERs: [.., var last] } || last.Lexeme != "Result")
+        if(!NamesResult(type))
         {
             return Test.Payload;
         }
 
         return ConversionRelation.IsIdentity(context.Resolver.Resolve(type, ctx.Scope), result) ? Test.Whole : Test.Payload;
+    }
+
+    /// <summary>
+    /// Whether a pattern's type is spelled as a Result, bare or qualified, so it is resolved to ask whether it
+    /// names the scrutinee's own Result type. A bare name's identifier is the lead, not one of the repeated ones.
+    /// </summary>
+    internal static bool NamesResult(TypeReferenceNode type)
+    {
+        return type.SingleTypeRefs.IsDefaultOrEmpty
+            && type.First is NamedSingleTypeRefSingleTypeRefNode { Name: var name }
+            && (name.IDENTIFIERs.IsDefaultOrEmpty ? name.IDENTIFIER : name.IDENTIFIERs[^1]).Lexeme == "Result";
     }
 
     private static Test Combine(IEnumerable<Test> tests)

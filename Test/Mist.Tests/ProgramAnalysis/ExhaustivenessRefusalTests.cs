@@ -150,6 +150,31 @@ public sealed class ExhaustivenessRefusalTests
     [Trait("Tier", "1")]
     [InlineData(false)]
     [InlineData(true)]
+    public void APayloadUnionArmCoversEachConstituentItNames(bool withErrorArm)
+    {
+        var model = new HandBuiltModel();
+        var integer = model.Type("Int32");
+        var text = model.Type("String");
+        var absent = model.Type("Void");
+        var value = new UnionType([integer, text, absent]);
+        var optional = new UnionType([integer, absent]);
+        var node = HandBuiltModel.Node();
+        var result = HandBuiltModel.Literal(integer, 0L);
+        List<SwitchArm> arms = [new SwitchArm(node, new TypeTestPattern(node, optional, null, optional) { UnionInput = value }, null, result)];
+        if(withErrorArm)
+        {
+            arms.Add(new SwitchArm(node, new TypeTestPattern(node, text, null, text) { UnionInput = value }, null, result));
+        }
+
+        var expression = new SwitchExpression(node, HandBuiltModel.Literal(value), arms, result.Type);
+
+        Assert.Equal(withErrorArm ? [] : ["string"], ExhaustivenessAnalyzer.Missing(expression));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
     public void AnAbstractArmCoversOnlyConstituentsThatConform(bool extendsTested)
     {
         var first = new AbstractType("IA", "Probe", null, null, null);

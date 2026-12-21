@@ -36,6 +36,17 @@ public sealed class UnionNarrowingTests
     }
 
     [Fact]
+    public void AnAbsentStructIsSpelledAsItsNullableSoNoUserConversionReachesIt()
+    {
+        var error = HandBuiltModel.Struct("Error");
+        var token = HandBuiltModel.Class("Token");
+        var union = new UnionType([token, error]);
+
+        Assert.EndsWith(" : (Error?)null", UnionCarrierEmitter.NarrowingValue(union, error, 2));
+        Assert.EndsWith(" : null", UnionCarrierEmitter.NarrowingValue(union, token, 1));
+    }
+
+    [Fact]
     public void AnAbstractTestReadsTheHeldObject()
     {
         var first = new AbstractType("First", "Probe", null, null, null);

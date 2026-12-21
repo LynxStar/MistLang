@@ -207,7 +207,7 @@ internal static class UnionCarrierEmitter
             writer.WriteBlankLine();
             writer.WriteLine(
                 $"public {Optional(constituent, typeName)} {UnionCarrierNames.TestAccessor(constituent, union)} "
-                + $"=> _tag is {tags} ? {ReadForPattern(constituent, payload)} : null;");
+                + $"=> _tag is {tags} ? {ReadForPattern(constituent, payload)} : {Absent(constituent)};");
         }
 
         if(located)
@@ -250,9 +250,22 @@ internal static class UnionCarrierEmitter
     internal static string NarrowingValue(UnionType union, IMistType constituent, int tag)
     {
         var payload = $"({TypeNameEmitter.EmitErased(constituent)})_value";
+        var absent = Absent(constituent);
         return TestsPayload(union, constituent)
-            ? $"_value is {PayloadPattern(union, constituent)} matched ? {ReadForPattern(constituent, "matched")} : null"
-            : $"_tag == {tag} ? {ReadForPattern(constituent, payload)} : null";
+            ? $"_value is {PayloadPattern(union, constituent)} matched ? {ReadForPattern(constituent, "matched")} : {absent}"
+            : $"_tag == {tag} ? {ReadForPattern(constituent, payload)} : {absent}";
+    }
+
+    /// <summary>
+    /// A bare <c>null</c> beside a struct payload types the conditional as the struct, which C# then reaches
+    /// through any user-defined conversion from a reference type -- Standard's Error converts from
+    /// System.Exception -- so an absent struct is spelled as its nullable.
+    /// </summary>
+    private static string Absent(IMistType constituent)
+    {
+        return TypeNameEmitter.IsValueKind(constituent) && !OptionalUnion.IsVoid(constituent)
+            ? $"({TypeNameEmitter.EmitErased(constituent)}?)null"
+            : "null";
     }
 
     private static string ReadForPattern(IMistType constituent, string payload)

@@ -20,6 +20,10 @@ matches an `int` payload, and a `switch` can name each alternative. A `var`
 pattern, a discard, or a pattern naming the Result's own type sees the whole
 Result. When the alternatives share a type, as in `Result<string, string>`, the
 pattern establishes only the type; read `IsSuccess` to tell success from failure.
+A pattern can also bind an optional or union payload whole, as
+`result is int? value` does for a `Result<int?, string>`. One `switch` can mix
+payload arms with an arm naming the whole Result, and it still evaluates the
+Result once.
 
 {{#tabs }}
 {{#tab name="Mist" }}

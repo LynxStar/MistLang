@@ -2624,6 +2624,21 @@ fresh=5
 drop=5
 snapshot=4
 drop=4
+optional payload absent
+optional payload=8
+optional error=missing
+union payload bool=True
+union payload int=3
+union error=bad
+whole success=True
+mixed payload=9
+mixed whole success=False
+reads=2
+drop=6
+redeemed=6
+not redeemed, success=False
+kept success=True
+drop=8
 === CLR Catch ===
 value=7
 error=InvalidOperationException

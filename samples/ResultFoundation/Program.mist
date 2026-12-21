@@ -41,5 +41,6 @@ public class Program
         Console.WriteLine(Describe(Next(true)));
         Cases.RunDemo();
         Resources.RunDemo();
+        Payloads.RunDemo();
     }
 }

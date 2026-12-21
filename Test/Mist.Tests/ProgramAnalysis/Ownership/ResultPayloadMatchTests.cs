@@ -32,4 +32,22 @@ public sealed class ResultPayloadMatchTests
 
         Assert.Equal(moves ? [["r:Move"]] : [], f.Told(pattern, condition, FlowStepKind.Run));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APayloadArmTestingTheValueMemberOfAMixedSwitchMovesTheWholeResultOnlyWhenItMoves(bool moves)
+    {
+        var projected = new ResultModel(projected: true);
+        projected.Definition.Modifiers = projected.Definition.Modifiers with { IsOwned = true };
+        var result = u.Local("r", projected.Result(u.F.Engine, projected.Text));
+        var payload = u.Local("engine", u.F.Engine);
+        var value = projected.Value(UsesFragments.Ref(result));
+        var inner = new TypeTestPattern(HandBuiltModel.Node(), u.F.Engine, payload, u.F.Engine) { UnionInput = (UnionType)value.Type, MovesScrutinee = moves };
+        var member = new PropertySubpattern(HandBuiltModel.Node(), "Value", inner, value.Type, value.Member!);
+        var whole = new PropertyPattern(HandBuiltModel.Node(), result.Type, [member]);
+        var condition = new IsPatternExpression(HandBuiltModel.Node(), UsesFragments.Ref(result), whole, projected.Boolean);
+
+        Assert.Equal(moves ? [["r:Move"]] : [], f.Told(inner, condition, FlowStepKind.Run));
+    }
 }

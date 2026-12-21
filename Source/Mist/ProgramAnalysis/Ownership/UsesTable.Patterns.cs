@@ -59,6 +59,8 @@ internal static partial class UsesTable
         var at = ArmOf(pattern, view) is { Guard: not null } arm ? arm : matched.At;
         var stands = matched.At is MemberAccessExpression { MemberName: "Value" } payload && ResultTypes.Of(payload.Receiver.Type) is not null
             ? Operand(payload.Receiver, view) with { First = [] }
+            : matched.At is PropertySubpattern member && ResultPayloadOf(member, view) is { } holder
+            ? Reached(holder, view).Stands with { First = [] }
             : matched.Stands;
 
         return BindsMember(pattern, matched, view) ? [] : Made(Takes.By(stands, UseAction.Move, at, view));
@@ -159,6 +161,7 @@ internal static partial class UsesTable
         {
             IsPatternExpression test => Whole(test.Scrutinee, view),
             SwitchArm arm when view.Taker(arm) is SwitchExpression switched => Whole(switched.Scrutinee, view),
+            PropertySubpattern member when ResultPayloadOf(member, view) is not null => new Matched(Operand(member, view), member, member.MemberType, null),
             PropertySubpattern member => new Matched(Operand(member, view), member, member.MemberType, member),
             ListPatternElement item => new Matched(Operand(item, view), item, item.ScrutineeType ?? pattern.NarrowedType, item),
             TuplePattern tuple when PositionOf(tuple, pattern) is { } element => new Matched(Operand(element, view), element, ElementType(element), element),
@@ -193,9 +196,23 @@ internal static partial class UsesTable
             FieldResult { Field: var field } => holder.As == StandsAs.Copy && !HeldInPlace(parent.NarrowedType)
                 ? Stands.Copy
                 : Field(node, holder, LocalStoragePath.Keys(Inner(parent.NarrowedType), field), node.MemberType, view),
+            PropertyResult { Property: var property } when ResultPayloadOf(node, view) is not null => Field(node, holder, [property], node.MemberType, view),
             PropertyResult or ExtensionPropertyResult => view.IsOwnedValue(node.MemberType) ? Stands.Temporary(node) : Stands.Copy,
             _ => Stands.Nothing,
         };
+    }
+
+    /// <summary>
+    /// The Result a <c>Value</c> member pattern reads, as a switch mixing payload arms with whole-Result arms
+    /// tests it. That member is the payload hook's own scrutinee, so it is matched as a read of Value is: the
+    /// Result's projected storage, lent or moved with the Result rather than bound as a member of it.
+    /// </summary>
+    private static PropertyPattern? ResultPayloadOf(PropertySubpattern member, BodyView view)
+    {
+        return member.Member is PropertyResult { Property: { Name: "Value", IsProjectedStorage: true } }
+            && view.Taker(member) is PropertyPattern parent && ResultTypes.Of(parent.NarrowedType) is not null
+                ? parent
+                : null;
     }
 
     private static ImmutableArray<Call> ReadingMember(PropertySubpattern node, BodyView view)

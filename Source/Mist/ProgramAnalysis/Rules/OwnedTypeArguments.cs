@@ -282,6 +282,20 @@ internal static class OwnedTypeArguments
                         }
                     }
                 }
+                else if(Reprojected(constructed, closing) is { Definition: IHasTypeParameters projected } reprojected)
+                {
+                    // The closing selected another projection, as Result<T> closed over a linear Token does: its parameters judge.
+                    foreach(var (parameter, argument) in projected.TypeParametersList.Zip(reprojected.TypeArguments))
+                    {
+                        foreach(var closed in Elements(parameter, argument))
+                        {
+                            if(Slot(parameter, closed, site, subject, clones) is { } refusal)
+                            {
+                                yield return refusal;
+                            }
+                        }
+                    }
+                }
                 else
                 {
                     foreach(var (parameter, argument) in generic.TypeParametersList.Zip(constructed.TypeArguments))
@@ -318,6 +332,15 @@ internal static class OwnedTypeArguments
                 yield return nested;
             }
         }
+    }
+
+    private static ConstructedType? Reprojected(ConstructedType open, TypeSubstitution closing)
+    {
+        return open.Definition is ClassType { ProjectionSource: not null }
+            && closing.Apply(open, interner: null) is ConstructedType closed
+            && !ReferenceEquals(closed.Definition, open.Definition)
+                ? closed
+                : null;
     }
 
     private static IMistType? OpenForm(IHasTypeParameters definition)

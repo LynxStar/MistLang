@@ -1,6 +1,7 @@
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -22,15 +23,16 @@ internal sealed class ResultModel
     public RefinedType True { get; }
     public RefinedType False { get; }
 
-    public ResultModel()
+    /// <param name="projected">Whether T is Standard's @discipline slot, making Value its auto-implemented projected storage.</param>
+    public ResultModel(bool projected = false)
     {
         True = new RefinedType(Boolean, Node(), "True") { Predicate = Tag(true) };
         False = new RefinedType(Boolean, Node(), "False") { Predicate = Tag(false) };
-        var t = new TypeParameter("T", 0, Definition.Scope, Definition);
+        var t = new TypeParameter("T", 0, Definition.Scope, Definition) { ProjectedOwnership = projected ? OwnershipKind.Owned : null };
         var e = new TypeParameter("E", 1, Definition.Scope, Definition);
         Definition.TypeParametersList.AddRange([t, e]);
         var value = Built.Interner.GetOrCreateUnionType([t, e]);
-        Definition.PropertiesList.Add(new Property("Value", value, default) { DeclaringType = Definition, Getter = new PropertyAccessor() });
+        Definition.PropertiesList.Add(new Property("Value", value, default) { DeclaringType = Definition, Getter = new PropertyAccessor { IsAuto = projected } });
         Definition.PropertiesList.Add(new Property("IsSuccess", Boolean, default) { DeclaringType = Definition, Getter = new PropertyAccessor() });
         Definition.ConstructorsList.Add(new Constructor("Result", Definition, [new Parameter("value", t)], default));
     }

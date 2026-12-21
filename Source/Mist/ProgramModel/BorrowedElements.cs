@@ -83,7 +83,7 @@ internal static class BorrowedElements
         return target switch
         {
             IndexExpression { Indexer: null } index when In(index.Receiver.Type) => SelectLease(index.Type)?.ReferentType,
-            _ when StoredField(target) is { } field => SelectLease(field.Type)?.ReferentType,
+            _ when StoredType(target) is { } type => SelectLease(type)?.ReferentType,
             _ => null,
         };
     }
@@ -119,15 +119,36 @@ internal static class BorrowedElements
         return target is IndexExpression ? EntryTarget(target.Type, value) : target.Type;
     }
 
-    public static Field? StoredField(Expression expression)
+    public static IQualifiedType? ProjectedLease(object storage)
     {
-        var field = expression switch
+        return storage switch
+        {
+            Property { IsProjectedStorage: true } property => property.Type as IQualifiedType,
+            Field { Modifiers.IsStatic: false, DeclaringType: ClassType { DisciplineSlot: { } slot }, Type: IQualifiedType loan }
+                when ReferenceEquals(slot, loan.ReferentType) => loan,
+            _ => null,
+        };
+    }
+
+    public static object? DirectStorage(Expression expression)
+    {
+        return expression switch
         {
             FieldReferenceExpression reference => reference.Field,
             MemberAccessExpression { Member: FieldResult found } => found.Field.StorageSource ?? found.Field,
+            PropertyReferenceExpression { Property.IsProjectedStorage: true } reference => reference.Property,
+            MemberAccessExpression { Member: PropertyResult { Property.IsProjectedStorage: true } found } => found.Property,
             _ => null,
         };
+    }
 
-        return field is not null && Lease(field.Type) is not null ? field : null;
+    public static IMistType? StoredType(Expression expression)
+    {
+        return DirectStorage(expression) switch
+        {
+            Field field => field.Type,
+            Property property => property.Type,
+            _ => null,
+        };
     }
 }

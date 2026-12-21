@@ -40,13 +40,13 @@ internal enum TierFault
 }
 
 internal sealed record DeclarationSite(
-    SiteKind Kind, string Name, IMistType Type, WrittenTier Tier, SyntaxNode? At, bool IsAsync = false, string? Member = null, bool ReturnsWholeLoan = false);
+    SiteKind Kind, string Name, IMistType Type, WrittenTier Tier, SyntaxNode? At, bool IsAsync = false, string? Member = null, bool ReturnsWholeLoan = false, bool IsProjectedStorage = false);
 
 internal static class DeclarationTiers
 {
     public static TierFault? Judge(DeclarationSite site, CloneDerivation clones)
     {
-        if(site.Kind is SiteKind.Property or SiteKind.Indexer or SiteKind.IndexerParameter or SiteKind.LocalFunctionResult
+        if(!site.IsProjectedStorage && site.Kind is SiteKind.Property or SiteKind.Indexer or SiteKind.IndexerParameter or SiteKind.LocalFunctionResult
                 or SiteKind.LambdaParameter or SiteKind.OperatorResult or SiteKind.CastResult
             && OwnedTypes.IsOwnedValue(site.Type, clones))
         {

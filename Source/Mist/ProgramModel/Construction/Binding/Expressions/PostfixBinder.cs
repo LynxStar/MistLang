@@ -605,6 +605,10 @@ internal static partial class PostfixBinder
         var receiverType = receiver is TypeReferenceExpression typeRef
             ? typeRef.ReferencedType
             : receiver.Type;
+        if(receiverType is IQualifiedType loan && BorrowedElements.DirectStorage(receiver) is { } storage && BorrowedElements.ProjectedLease(storage) is not null)
+        {
+            receiverType = loan.ReferentType;
+        }
 
         var visibility = isTypeReference
             ? MemberVisibility.StaticOnly

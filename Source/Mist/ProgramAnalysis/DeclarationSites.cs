@@ -73,7 +73,7 @@ internal static class DeclarationSites
 
     public static DeclarationSite Site(Property property)
     {
-        return new DeclarationSite(SiteKind.Property, property.Name, property.Type, WrittenTiers.OfResult(property.Modifiers), property.DeclarationNode);
+        return new DeclarationSite(SiteKind.Property, property.Name, property.Type, WrittenTiers.OfResult(property.Modifiers), property.DeclarationNode, IsProjectedStorage: property.IsProjectedStorage);
     }
 
     public static DeclarationSite Site(Indexer indexer)

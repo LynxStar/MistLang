@@ -38,8 +38,8 @@ internal static partial class UsesTable
                 (node, _, view) => Reading(node, view)),
             Row.For<MemberAccessExpression>(Accessed, (node, _, view) => Accessing(node, view)),
             Row.For<PropertyReferenceExpression>(
-                Yielded,
-                (node, _, view) => CallOf(
+                (node, view) => node.Property.IsProjectedStorage ? OfThis(node, node.Property, false, node.Property.DeclaringType, view) : Yielded(node, view),
+                (node, _, view) => node.Property.IsProjectedStorage ? Reading(node, view) : CallOf(
                     node.Property, view.Signatures.OfGetter(node.Property), ThisOf(node.Property.Modifiers.IsStatic, node.Property.DeclaringType, node, view), [], node, view, Result(node))),
             Row.For<ExtensionPropertyAccessExpression>(
                 Yielded,

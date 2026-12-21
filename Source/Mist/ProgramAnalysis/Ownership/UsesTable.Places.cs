@@ -102,7 +102,7 @@ internal static partial class UsesTable
         return holder.Places.IsEmpty
             ? Stands.Copy
             : new Stands(
-                view.IsOwnedValue(type) ? StandsAs.Places : StandsAs.Copy,
+                view.IsOwnedValue(type) || (type is IQualifiedType && keys is [var key] && BorrowedElements.ProjectedLease(key) is not null) ? StandsAs.Places : StandsAs.Copy,
                 [.. holder.Places.Select(place => Named(node, keys.Aggregate(place, (at, key) => at.Field(key)), view))],
                 holder.First);
     }
@@ -116,6 +116,7 @@ internal static partial class UsesTable
                 && (holder.As != StandsAs.Copy || (!holder.Places.IsEmpty && HeldInPlace(node.Receiver.Type)))
                 => Field(node, holder, LocalStoragePath.Keys(Inner(node.Receiver.Type), field), node.Type, view),
             FieldResult => StoredCopy(node, view, Stands.Copy),
+            PropertyResult { Property: { IsProjectedStorage: true } property } => Field(node, Operand(node.Receiver, view), [property], node.Type, view),
             PropertyResult => Yielded(node, view),
             _ => Stands.Nothing,
         };
@@ -125,7 +126,7 @@ internal static partial class UsesTable
     {
         return node.Member switch
         {
-            FieldResult => Reading(node, view),
+            FieldResult or PropertyResult { Property.IsProjectedStorage: true } => Reading(node, view),
             TypeResult when SlotReads.Parameter(node) is not null && view.IsOwnedValue(node.Receiver.Type)
                 => [new Call { Uses = Takes.By(Operand(node.Receiver, view), UseAction.Read, node.Receiver, view) }],
             PropertyResult { Property: var property }

@@ -4,6 +4,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
@@ -119,13 +120,29 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
 
     public Holder HolderOf(Place place)
     {
-        return place.Root switch
+        var tier = place.Root switch
         {
             LocalVariable local => TierOf(local),
             Installed installed => installed.Tier,
             var root when ReferenceEquals(root, ThisRoot) => This,
             _ => Holder.Owner,
         };
+
+        foreach(var step in place.Path)
+        {
+            if(BorrowedElements.ProjectedLease(step) is { } loan)
+            {
+                tier = (tier, loan.Ownership) switch
+                {
+                    (Holder.ReadonlyRef, _) or (_, OwnershipKind.ReadonlyRef) => Holder.ReadonlyRef,
+                    (Holder.Frozen, _) or (_, OwnershipKind.Frozen) => Holder.Frozen,
+                    (_, OwnershipKind.Borrowed) => Holder.Borrowed,
+                    _ => tier,
+                };
+            }
+        }
+
+        return tier;
     }
 
     public Statement? StatementOf(object node)

@@ -176,22 +176,26 @@ internal sealed partial class ReadonlyInference(
                 var readsTarget = position.Parent is not AssignmentExpression assignment
                     || !ReferenceEquals(node, assignment.Target)
                     || AnalysisContext.AssignmentDirection(assignment).HasFlag(AccessDirection.Read);
-                if(Writes(node, readsTarget, origins, member, callees))
+                if(Writes(node, readsTarget, origins, member, callees)
+                    || (PurityJudge.NestedExitScope(node) is { } nested && ExitWrites(nested, member, callees)))
                 {
                     return true;
                 }
             }
 
-            foreach(var exit in PurityJudge.ExitDropEffects(root, member))
+            if(ExitWrites(member is LambdaExpression ? member : root, member, callees))
             {
-                if(!IsLocalMember(exit.Drop, exit.Drop.Modifiers) && Unproven(exit.Drop, callees))
-                {
-                    return true;
-                }
+                return true;
             }
         }
 
         return PurityJudge.ChainedOf(member) is { } chained && !ConstructorIsReadonly(chained);
+    }
+
+    private bool ExitWrites(object scope, object member, List<object> callees)
+    {
+        return PurityJudge.ExitDropEffects(scope, member)
+            .Any(exit => !IsLocalMember(exit.Drop, exit.Drop.Modifiers) && Unproven(exit.Drop, callees));
     }
 
     private bool Writes(object node, bool readsTarget, Origins origins, object member, List<object> callees)

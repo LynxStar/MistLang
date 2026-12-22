@@ -44,6 +44,16 @@ internal static partial class PurityJudge
         }
     }
 
+    public static object? NestedExitScope(object node)
+    {
+        return node switch
+        {
+            LambdaExpression or LocalFunctionStatement => node,
+            AsyncBlockExpression block => block.Body,
+            _ => null,
+        };
+    }
+
     public static IEnumerable<ExitDrop> ExitDropEffects(object root, object? member, IReadOnlyList<object>? nodes = null)
     {
         return ExitDrops(root, member, nodes).Where(exit => !exit.IsAwait);

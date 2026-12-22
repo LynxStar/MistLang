@@ -34,7 +34,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             var frame = Frame.For(root, inference);
             Walk(root.Root, frame, context, inference, promises);
 
-            if(frame.IsReadonly)
+            if(frame.IsReadonly && !ReferenceEquals(PurityJudge.NestedExitScope(root.Root), root.Root))
             {
                 JudgeExits(root.Root, root.Member, frame, context, inference);
             }
@@ -62,6 +62,11 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         if(ReadonlyStorage.Defers(node))
         {
             frame = frame.Deferred();
+        }
+
+        if(frame.IsReadonly && PurityJudge.NestedExitScope(node) is { } nested)
+        {
+            JudgeExits(nested, frame.Member, frame, context, inference);
         }
 
         if(!ReferenceEquals(node, judged))

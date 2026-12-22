@@ -152,9 +152,8 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                         meeting: SlotMeeting.Fit with { Alike = true, Declared = local.Type, TargetSite = local.DeclarationNode });
                     break;
 
-                case { Kind: FlowStepKind.Introduce, Node: ForEachStatement { ElementConversion: null } loop } when EnumerableElement.Of(loop.Collection.Type) is { } element:
-                    NeedClosing(state, element, loop.Variable.Type, loop.Collection.Node, [loop.Collection],
-                        SlotMeeting.Fit with { TargetSite = loop.Variable.DeclarationNode });
+                case { Kind: FlowStepKind.Introduce, Node: ForEachStatement loop } when EnumerableElement.Of(loop.Collection.Type) is { } element:
+                    NeedElement(state, loop, element);
                     break;
 
                 case { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction, Variable: { } introduced }:
@@ -313,6 +312,12 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 return;
             }
 
+            NeedRefinement(state, value, target, at, onConstraint, measured, reading);
+        }
+
+        private void NeedRefinement(
+            FactState state, Expression value, IMistType target, Expression at, string? onConstraint, Expression? measured, Reading reading)
+        {
             var considered = Considered(target, value.Type, value);
 
             if(considered.Count == 0)

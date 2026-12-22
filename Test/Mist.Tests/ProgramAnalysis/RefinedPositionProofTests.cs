@@ -1,10 +1,12 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -121,6 +123,39 @@ public sealed class RefinedPositionProofTests
             [new SwitchArm(HandBuiltModel.Node(3), pattern, guard, value), otherwise], arm == "unrefined result" ? h.Int : positive);
 
         var findings = h.Built.Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(switched));
+
+        AssertReportedAtTheValue(findings, expected);
+    }
+
+    [Theory]
+    [InlineData("Int32", "Pos", false, "MIST0272")]
+    [InlineData("Pos", "Adult", false, "MIST0273")]
+    [InlineData("Int32", "BigPos", true, "MIST0272")]
+    [InlineData("Adult", "Pos", false, null)]
+    [InlineData("Pos", "Pos", false, null)]
+    [InlineData("Pos", "BigPos", true, null)]
+    [InlineData("Pos", "Int32", false, null)]
+    [InlineData("Int32", "Int64", true, null)]
+    public void ATypedForeachVariableMeetsItsRefinedType(string element, string variable, bool converts, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var wide = h.Built.Type("Int64");
+        var types = new Dictionary<string, IMistType>
+        {
+            ["Int32"] = h.Int,
+            ["Int64"] = wide,
+            ["Pos"] = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos"),
+            ["Adult"] = h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 18L, "Adult"),
+            ["BigPos"] = h.Refine(wide, ComparisonKind.GreaterThan, h.Literal(0L, wide), "BigPos"),
+        };
+        var array = h.Built.Interner.GetOrCreateConstructedType(((ConstructedType)h.Sequence()).Definition, [types[element], new LiftedType(h.Int, 2L)]);
+        var collection = HandBuiltRefinements.Local(array, "items", offset: 24);
+        var conversion = converts
+            ? new ImplicitConversionExpression(collection.Node, new ElementReadExpression(collection.Node, types[element]), wide, [])
+            : null;
+        var loop = new ForEachStatement(new LocalVariable("item", types[variable]), collection, HandBuiltModel.Block(), conversion);
+
+        var findings = h.Built.Analyze(new RefinementAnalyzer(), loop);
 
         AssertReportedAtTheValue(findings, expected);
     }

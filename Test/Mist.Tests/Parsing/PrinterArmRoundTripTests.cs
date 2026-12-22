@@ -40,6 +40,8 @@ public sealed partial class PrinterArmRoundTripTests
     [InlineData("class P { void Run<T>() where T : owned { } }")]
     [InlineData("namespace N { extension(int self) { int Twice() { return self * 2; } } }")]
     [InlineData("using A; class P { } using B;")]
+    [InlineData("class P { default { a: T { x = 1 y = 2 } } }")]
+    [InlineData("struct P { default { a: T { x = 1 y = 2 z = 3 } b = 4 } }")]
     public void ADeclarationFormPrintsBackUnchanged(string source)
     {
         AssertPrintsBackUnchanged(source);

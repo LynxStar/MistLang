@@ -105,6 +105,25 @@ public sealed class LocalLifetimeDecisionTests
         Assert.Equal([new LifetimeMark(t, Owned: true)], plan.MarksAfter(compound));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACoalescingAssignmentHandsItsSourceOnOnlyOnThePathThatStores(bool toField)
+    {
+        var optional = new UnionType([f.Token, f.Void]);
+        var slot = f.Local("slot", optional);
+        var spare = new Field("Spare", optional, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
+        var t = f.Local("t");
+        var moved = Ref(t);
+        var store = new AssignmentExpression(HandBuiltModel.Node(), toField ? Ref(spare) : Ref(slot), moved, f.Token, isCoalescing: true);
+        var absent = new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, optional);
+        var plan = Plan(Declare(slot, absent), Declare(t, f.New(1)), Run(store));
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(t));
+        Assert.Equal([new LifetimeMark(t, Owned: false)], plan.MarksAfter(moved));
+        Assert.Equal(toField ? [] : [new LifetimeMark(slot, Owned: true)], plan.MarksAfter(store));
+    }
+
     private static LifetimePlan Plan(params Statement[] statements)
     {
         return LocalLifetimes.Plan(HandBuiltModel.Block(statements));

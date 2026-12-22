@@ -1,5 +1,7 @@
 namespace Standard;
 
+public type True = bool true;
+public type False = bool false;
 public type Result<T> = Result<T, Error>;
 
 public sealed @discipline class Result<@discipline T, E>

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -108,6 +109,28 @@ public sealed class UnionEntryTests
 
         Assert.Equal("Union_Int32Array_Int32Array3.FromInt32Array3", UnionEntry.Factory(Three, either));
         Assert.Equal("Union_Int32Array_Int32Array3.FromInt32Array", UnionEntry.Factory(Unsized, either));
+    }
+
+    [Theory]
+    [InlineData("Standard")]
+    [InlineData("System.Text.RegularExpressions")]
+    public void AValueWhoseTypeIsNamedInBothSpellings_EntersItRatherThanAnotherTypeItReaches(string spelling)
+    {
+        static FunctionType reading(string @namespace, bool isPure)
+        {
+            var regex = new ClassType("Regex", @namespace, new Scope(null), null, null)
+            {
+                ClrMetadataName = "System.Text.RegularExpressions.Regex",
+                Assembly = new MistAssembly("System.Text.RegularExpressions", MistAssemblyKind.Ambient),
+            };
+            return new FunctionType([regex], IntegerType, isPure);
+        }
+
+        var impure = reading(spelling, isPure: false);
+        var union = new UnionType([impure, reading("Standard", isPure: true), reading("System.Text.RegularExpressions", isPure: true)]);
+
+        Assert.EndsWith(".FromPureFunc_2_Regex_Int32", UnionEntry.Factory(reading(spelling, isPure: true), union));
+        Assert.EndsWith(".FromFunc_2_Regex_Int32", UnionEntry.Factory(impure, union));
     }
 
     [Fact]

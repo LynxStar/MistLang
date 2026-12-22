@@ -12,7 +12,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// Report only proven missing values. <see cref="FiniteCoverage"/> gives no verdict for an unreadable arm;
-/// on unbounded inputs only guarded or constant arms prove a gap, since finitely many constants cannot cover it.
+/// on unbounded inputs only guarded, constant or narrower-type arms prove a gap, since finitely many cannot cover it.
 /// For unions, a guarded arm covers no constituent (switch-expressions Requirement 6.5), and each constituent is
 /// judged as a scrutinee of its own over the arms <see cref="ConstituentCoverage"/> finds reaching it.
 /// Type tests must cover the constituent's type.
@@ -72,7 +72,7 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
         {
             UnionType union
                 => MissingUnion(union, unguarded, interner),
-            _ => FiniteCoverage.Missing(scrutinee, unguarded) ?? (OnlyConstants(arms, scrutinee) ? ["_"] : null),
+            _ => FiniteCoverage.Missing(scrutinee, unguarded) ?? (OnlyBounded(arms, scrutinee) ? ["_"] : null),
         };
     }
 
@@ -117,11 +117,12 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
                     || (ConversionClassifier.AgreesUpToProof(scrutinee, test.NarrowedType) && !SlotIdentity.Compares(scrutinee, test.NarrowedType))));
     }
 
-    private static bool OnlyConstants(IReadOnlyList<SwitchArm> arms, IMistType scrutinee)
+    private static bool OnlyBounded(IReadOnlyList<SwitchArm> arms, IMistType scrutinee)
     {
         return arms.All(arm => arm.Guard is not null
             || Flatten([arm.Pattern]).All(pattern => IsConstant(pattern)
-                || (pattern is TypeTestPattern test && SlotIdentity.Compares(scrutinee, test.NarrowedType))));
+                || (pattern is TypeTestPattern test && SlotIdentity.Compares(scrutinee, test.NarrowedType))
+                || FiniteCoverage.TestsNarrower(scrutinee, pattern)));
     }
 
     private static bool IsConstant(Pattern pattern)

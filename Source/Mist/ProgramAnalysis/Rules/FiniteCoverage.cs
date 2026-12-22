@@ -45,6 +45,25 @@ internal static class FiniteCoverage
         return Search(shape, leaves, 0, boxes, new string[leaves.Count], witnesses, ref budget) ? witnesses : null;
     }
 
+    /// <summary>
+    /// A class, an abstract type and `unknown` each hold values of types the program never names, so no finite
+    /// set of plain tests for other types covers one (switch-expressions Requirement 6.4).
+    /// </summary>
+    internal static bool TestsNarrower(IMistType type, Pattern pattern)
+    {
+        return pattern is TypeTestPattern test && IsOpen(type) && ConstituentCoverage.Of(test, type, null) == ConstituentReach.None;
+    }
+
+    private static bool IsOpen(IMistType type)
+    {
+        return type switch
+        {
+            TypeAlias { AliasedType: { } aliased } => IsOpen(aliased),
+            ConstructedType constructed => IsOpen(constructed.Definition),
+            _ => type is UnknownType or ClassType or AbstractType,
+        };
+    }
+
     private static IReadOnlyList<Admitted[]>? Read(Pattern pattern, Shape shape)
     {
         if(shape is Leaf leaf)
@@ -221,9 +240,12 @@ internal static class FiniteCoverage
                 return MatchedValues.Admits(pattern, Type);
             }
 
-            return pattern is CatchAllPattern || (pattern is TypeTestPattern { Refinement: null } test && ConversionRelation.IsIdentity(test.NarrowedType, Type))
-                ? Admitted.Everything
-                : null;
+            if(pattern is CatchAllPattern || (pattern is TypeTestPattern { Refinement: null } test && ConversionRelation.IsIdentity(test.NarrowedType, Type)))
+            {
+                return Admitted.Everything;
+            }
+
+            return TestsNarrower(Type, pattern) ? Admitted.Nothing : null;
         }
 
         public IEnumerable<long>? Points()

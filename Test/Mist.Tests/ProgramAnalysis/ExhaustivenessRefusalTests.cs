@@ -16,6 +16,7 @@ public sealed class ExhaustivenessRefusalTests
     [Theory]
     [Trait("Tier", "1")]
     [InlineData("bool-missing-a-value", "false")]
+    [InlineData("class-with-only-a-derived-type-arm", "_")]
     [InlineData("enum-missing-a-variant", "Blue")]
     [InlineData("int-constants-only", "0, 3")]
     [InlineData("int-empty-conjunction", "0")]
@@ -33,12 +34,15 @@ public sealed class ExhaustivenessRefusalTests
     [InlineData("tuple-of-ints-with-a-gap", "(0, _)")]
     [InlineData("tuple-with-an-enum-type-test", "(Red, false), (Green, false), (Blue, false)")]
     [InlineData("tuple-with-only-guarded-arms", "(false, _), (true, _)")]
+    [InlineData("tuple-with-only-a-derived-type-element", "(_, _)")]
     [InlineData("union-constituent-partially-covered-by-a-constant", "int")]
     [InlineData("union-constituent-reached-only-through-a-guard", "int")]
     [InlineData("union-constituent-tested-and-bounded", "int")]
     [InlineData("union-covered-only-by-a-bounded-test", "int, string")]
     [InlineData("union-missing-a-constituent", "string")]
     [InlineData("union-missing-a-refined-constituent", "Big")]
+    [InlineData("unknown-with-a-type-arm-and-a-constant", "_")]
+    [InlineData("unknown-with-only-type-arms", "_")]
     public void MissingCaseKeepsItsDiagnosticAndNamesAWitness(string caseName, string witnesses)
     {
         var expression = Switch(caseName);
@@ -51,6 +55,7 @@ public sealed class ExhaustivenessRefusalTests
     [Theory]
     [Trait("Tier", "1")]
     [InlineData("bool-missing-a-value")]
+    [InlineData("class-with-only-a-derived-type-arm")]
     [InlineData("enum-missing-a-variant")]
     [InlineData("int-constants-only")]
     [InlineData("nested-tuple-missing-a-cell")]
@@ -60,6 +65,7 @@ public sealed class ExhaustivenessRefusalTests
     [InlineData("tuple-of-bools-missing-a-cell")]
     [InlineData("tuple-of-ints-with-a-gap")]
     [InlineData("union-missing-a-constituent")]
+    [InlineData("unknown-with-only-type-arms")]
     public void UnguardedCatchAllCompletesEachSwitch(string caseName)
     {
         var input = Switch(caseName);
@@ -70,6 +76,9 @@ public sealed class ExhaustivenessRefusalTests
 
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData("class-with-a-base-type-arm")]
+    [InlineData("class-with-a-derived-type-arm-and-a-property-arm")]
+    [InlineData("class-with-refined-type-arms")]
     [InlineData("int-negated-symbolic-bound")]
     [InlineData("int-symbolic-bound-in-a-conjunction")]
     [InlineData("int-symbolic-bound-in-a-disjunction")]
@@ -304,6 +313,10 @@ public sealed class ExhaustivenessRefusalTests
         var ints = model.Interner.GetOrCreateTupleType([integer, integer]);
         var mixed = model.Interner.GetOrCreateTupleType([color, boolean]);
         var nested = model.Interner.GetOrCreateTupleType([bools, boolean]);
+        var animal = HandBuiltModel.Class("Animal");
+        var dog = HandBuiltModel.Class("Dog", animal);
+        var tame = HandBuiltModel.Refined(animal, "Tame");
+        var pets = model.Interner.GetOrCreateTupleType([animal, boolean]);
         var guard = HandBuiltModel.Literal(boolean, true);
         IMistType input;
         IReadOnlyList<SwitchArm> arms;
@@ -367,6 +380,34 @@ public sealed class ExhaustivenessRefusalTests
             case "negated-bool-leaves-its-value":
                 input = boolean;
                 arms = [arm(new NegatedPattern(HandBuiltModel.Node(), boolean, constant(boolean, true)))];
+                break;
+            case "class-with-only-a-derived-type-arm":
+                input = animal;
+                arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), dog, new LocalVariable("d", dog)))];
+                break;
+            case "class-with-a-base-type-arm":
+                input = dog;
+                arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), animal, new LocalVariable("a", animal)))];
+                break;
+            case "class-with-a-derived-type-arm-and-a-property-arm":
+                input = animal;
+                arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), dog, null)), arm(new PropertyPattern(HandBuiltModel.Node(), animal, []))];
+                break;
+            case "class-with-refined-type-arms":
+                input = animal;
+                arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), tame, null, refinement: tame.Predicate))];
+                break;
+            case "tuple-with-only-a-derived-type-element":
+                input = pets;
+                arms = [arm(tuple(pets, new TypeTestPattern(HandBuiltModel.Node(), dog, null), any(boolean)))];
+                break;
+            case "unknown-with-only-type-arms":
+                input = UnknownType.Instance;
+                arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), integer, null)), arm(new TypeTestPattern(HandBuiltModel.Node(), text, null))];
+                break;
+            case "unknown-with-a-type-arm-and-a-constant":
+                input = UnknownType.Instance;
+                arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), integer, null)), arm(constant(UnknownType.Instance, "a"))];
                 break;
             case "enum-missing-a-variant":
                 input = color;

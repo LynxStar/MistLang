@@ -30,7 +30,6 @@ public sealed class ExhaustivenessDecisionTests : ProgramModelProbe
         int x = 1;
         int y = 2;
         bool flag = true;
-        unknown u = 1;
         """;
 
     [Fact]
@@ -66,12 +65,6 @@ public sealed class ExhaustivenessDecisionTests : ProgramModelProbe
         var finding = Assert.Single(Analyse(statement));
 
         Assert.Contains(witness, finding.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void TypeTestsOverAnUnknown_AreNotJudged()
-    {
-        AssertSilent("var kind = u switch { int n => 1, string s => 2 };");
     }
 
     [Theory]

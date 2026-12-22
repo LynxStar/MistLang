@@ -50,7 +50,7 @@ public sealed class AsConversionClassificationTests
         var model = new HandBuiltModel();
         var integer = model.Type("Int32");
         var wide = model.Type("Int64");
-        IMistType from = source switch
+        var from = source switch
         {
             "long" => wide,
             "double" => model.Type("Double"),
@@ -73,7 +73,7 @@ public sealed class AsConversionClassificationTests
         var whole = new AbstractType("IWhole", "Probe", new Scope(null), null, null);
         if(name == "union-to-the-constituent-that-holds-it")
         {
-            ((MemberType)integer).BaseAbstractTypes.Add(whole);
+            integer.BaseAbstractTypes.Add(whole);
         }
 
         return name switch

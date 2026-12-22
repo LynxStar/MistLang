@@ -8,8 +8,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// C# refuses <c>protected</c> inside a struct, which nothing can derive from there. Mist has already enforced it, so
 /// the emitted member has only to reach every use Mist admits. Private does not: a derived struct is a C# type of its
-/// own, and it names a static member, a constructor and a nested type through the struct that declares them. Internal
-/// does, since a project is emitted into one assembly with the projects it references.
+/// own, and it names a static member and a nested type through the struct that declares them. Internal does, since
+/// a project is emitted into one assembly with the projects it references.
 /// </summary>
 internal static class StructAccessibility
 {

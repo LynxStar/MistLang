@@ -234,6 +234,27 @@ public sealed class SlotAnchorEmissionTests
     }
 
     [Fact]
+    public void ReEncodingADerivedStructReEncodesTheStorageOfAnInheritedAutoPropertySpelledAtItsOwnSlot()
+    {
+        var root = Outer(out var m);
+        root.PropertiesList.Add(new Property("Held", slots.Closed(cell, m), new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = root,
+            Getter = new PropertyAccessor { IsAuto = true },
+        });
+        var leaf = (StructType)HandBuiltSlots.Generic(HandBuiltModel.Struct("Leaf<>"), "K", slots.Int);
+        TypeParameterDomainResolver.ProjectValues(leaf);
+        var k = leaf.TypeParametersList[0];
+        leaf.BaseType = slots.Closed(root, k);
+        using var routes = SlotRoutes.Enter([n, m, k]);
+
+        var lines = TypeBody(leaf);
+
+        Assert.Contains("Leaf<TKǀ>.ǀBackingHeld(ref target) = ǀBackingHeld(ref copy).ǀAs<TKǀ>();", lines);
+        Assert.Contains(lines, line => line.StartsWith("private static extern ref ", StringComparison.Ordinal) && line.EndsWith("Cell<TK> ǀBackingHeld(ref Leaf<TK> target);", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void ASlotReadThroughAValueIsSpelledAsThatValuesCSharpTypeSpellsTheField()
     {
         var refinements = new SlotRefinements();

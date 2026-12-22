@@ -304,7 +304,7 @@ internal sealed partial class CSharpEmitterV2
         }
 
         pathSegments.Add(fileName);
-        files.Add(Path.Combine([.. pathSegments]), writer.ToString(), emittableTypes, statements);
+        files.Add(files.Vacant(Path.Combine([.. pathSegments])), writer.ToString(), emittableTypes, statements);
     }
 
     /// <summary>

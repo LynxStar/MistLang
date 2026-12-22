@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -135,6 +136,67 @@ public sealed class ReadonlyParameterReceiverDecisionTests
     }
 
     [Theory]
+    [InlineData("coalesce left")]
+    [InlineData("coalesce right")]
+    [InlineData("switch arm")]
+    [InlineData("coalesce of a switch")]
+    public void AChainThroughASelectedOperandIsRootedInTheReadonlyParameterThatOperandStartsFrom(string form)
+    {
+        var item = Parameter("item", isReadonly: true, isRef: false);
+        var receiver = Chain(Selecting(form, Chain(item, "field"), Other()), "field");
+
+        var (root, crossesView) = Assert.NotNull(ReadonlyParameterReceivers.PathOf(receiver));
+
+        Assert.Same(item, root);
+        Assert.False(crossesView);
+        Assert.Equal("'item.Nested.Nested', reached through readonly parameter 'item'", ReadonlyParameterReceivers.Describe(receiver, root));
+    }
+
+    [Fact]
+    public void ASelectionOfTheParameterItselfIsDescribedAsTheParameter()
+    {
+        var item = Parameter("item", isReadonly: true, isRef: false);
+        var receiver = Selecting("coalesce left", item, Other());
+
+        Assert.Equal("readonly parameter 'item'", ReadonlyParameterReceivers.Describe(receiver, ReadonlyParameterReceivers.PathOf(receiver)!.Value.Root));
+    }
+
+    [Fact]
+    public void ASelectedCallCrossesAViewOnlyOnItsOwnOperand()
+    {
+        var item = Parameter("item", isReadonly: true, isRef: false);
+
+        Assert.True(ReadonlyParameterReceivers.PathOf(Selecting("coalesce right", ByValueResult(item), Other()))!.Value.CrossesViewOrCall);
+        Assert.False(ReadonlyParameterReceivers.PathOf(Selecting("coalesce right", Chain(item, "field"), ByValueResult(Other())))!.Value.CrossesViewOrCall);
+    }
+
+    [Theory]
+    [InlineData("coalesce left")]
+    [InlineData("switch arm")]
+    public void ASelectionWithNoOperandFromAReadonlyParameterHasNoReadonlyRoot(string form)
+    {
+        var plain = Parameter("item", isReadonly: false, isRef: false);
+
+        Assert.Null(ReadonlyParameterReceivers.PathOf(Chain(Selecting(form, Chain(plain, "field"), Other()), "field")));
+    }
+
+    [Theory]
+    [InlineData("tuple literal")]
+    [InlineData("assignment")]
+    public void AValueStoredUnderAnotherNameEndsThePath(string form)
+    {
+        var item = Parameter("item", isReadonly: true, isRef: false);
+        var tuple = new TupleType([Outer, Outer]);
+        Expression stored = form == "tuple literal"
+            ? Access(
+                new TupleLiteralExpression(HandBuiltModel.Node(), [item, Other()], [null, null], tuple),
+                new FieldResult(tuple.PositionalFields[0], tuple, []), tuple.PositionalFields[0].Name)
+            : new AssignmentExpression(HandBuiltModel.Node(), Other(), item, Outer);
+
+        Assert.Null(ReadonlyParameterReceivers.PathOf(Chain(stored, "field")));
+    }
+
+    [Theory]
     [InlineData("parameter", "readonly parameter 'item'")]
     [InlineData("field", "'item.Nested', reached through readonly parameter 'item'")]
     [InlineData("property.field", "'item.View.Nested', reached through readonly parameter 'item'")]
@@ -152,6 +214,28 @@ public sealed class ReadonlyParameterReceiverDecisionTests
         var parameter = new Parameter(name, Outer, new ParameterModifier(isReadonly, isRef, OwnershipKind.Unrestricted, direction));
 
         return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(name, Outer) { IsRef = isRef, Parameter = parameter });
+    }
+
+    private static LocalReferenceExpression Other()
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", Outer));
+    }
+
+    private static Expression Selecting(string form, Expression rooted, Expression other)
+    {
+        return form switch
+        {
+            "coalesce left" => new CoalesceExpression(HandBuiltModel.Node(), rooted, other, Outer),
+            "coalesce right" => new CoalesceExpression(HandBuiltModel.Node(), other, rooted, Outer),
+            "coalesce of a switch" => new CoalesceExpression(HandBuiltModel.Node(), other, Switch(other, rooted), Outer),
+            _ => Switch(other, rooted),
+        };
+    }
+
+    private static SwitchExpression Switch(params Expression[] results)
+    {
+        var arms = results.Select(result => new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), Outer, null), null, result));
+        return new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(Outer, 0L), [.. arms], Outer);
     }
 
     private static Expression Chain(Expression root, string chain)

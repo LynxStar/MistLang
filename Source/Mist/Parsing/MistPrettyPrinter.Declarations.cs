@@ -317,7 +317,7 @@ public sealed partial class MistPrettyPrinter
                                 overrides.Add($"{nestedFieldName} = {nestedValue}");
                             }
 
-                            AppendLine($"{fieldName}: {typeName} {{ {string.Join(", ", overrides)} }}");
+                            AppendLine($"{fieldName}: {typeName} {{ {string.Join(" ", overrides)} }}");
                         }
 
                         break;

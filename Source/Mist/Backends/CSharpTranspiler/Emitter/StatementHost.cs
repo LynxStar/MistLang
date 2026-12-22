@@ -19,7 +19,23 @@ internal static class StatementHost
 {
     public static bool NeedsStatements(Expression value, bool inlineClones = false)
     {
-        return LifetimeLowering.HoldsSwitchField(value) || BodyEmitter.NeedsStatements(value, discarded: false, inlineClones: inlineClones);
+        return LifetimeLowering.HoldsSwitchField(value) || Lends(value) || BodyEmitter.NeedsStatements(value, discarded: false, inlineClones: inlineClones);
+    }
+
+    private static bool Lends(Expression value)
+    {
+        return LentValues.Within(value).Count > 0 || LentValues.HeldWithin([value]).Any();
+    }
+
+    /// <summary>
+    /// A value that already stands where statements may run -- a constructor body's own initializer or chain
+    /// call -- ends what it lends and holds there, with no method to host it.
+    /// </summary>
+    public static void EmitInPlace(Expression value, CSharpWriter writer, Action emit)
+    {
+        using var lifetimes = !ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty) ? null
+            : Lends(value) ? LifetimeLowering.Enter(LocalLifetimes.Plan(value)) : LifetimeLowering.EnterSwitchFields([value]);
+        BodyEmitter.EmitLending(value, writer, emit);
     }
 
     public static Hosted? Emit(
@@ -28,7 +44,8 @@ internal static class StatementHost
         IMistType type,
         IReadOnlyList<Parameter> parameters,
         CSharpWriter writer,
-        DiagnosticBag diagnostics, string? construction = null, bool constructionValue = false, Constructor? constructor = null)
+        DiagnosticBag diagnostics, string? construction = null, bool constructionValue = false, Constructor? constructor = null,
+        IReadOnlyList<ChainOperands.Captured>? ending = null)
     {
         if(RefuseSuspendingInitializer(value, diagnostics))
         {
@@ -36,9 +53,9 @@ internal static class StatementHost
             return null;
         }
 
-        var plan = LifetimeLowering.SwitchFieldPlan([value]);
+        var plan = Lends(value) ? LocalLifetimes.Plan(value) : LifetimeLowering.SwitchFieldPlan([value]);
         var stamps = BodyEmitter.StampRegistrations(value);
-        if(plan is null && stamps.Count == 0 && !BodyEmitter.NeedsStatements(value, discarded: false)
+        if(plan is null && stamps.Count == 0 && ending is not { Count: > 0 } && !BodyEmitter.NeedsStatements(value, discarded: false)
             && ((construction is null && !constructionValue) || !BodyWalker.DescendantsAndSelf(value).OfType<InvocationExpression>()
                 .Any(call => call.Method is { } method && ConstructionLowering.TracksCall(method))))
         {
@@ -60,8 +77,10 @@ internal static class StatementHost
 
         var read = Read(value, parameters);
 
-        writer.Append($"{name}({string.Join(", ", read.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name)))})");
-        return new Hosted(name, value, type, read, constructor, plan, construction, constructionValue, stamps);
+        var passed = read.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name))
+            .Concat((ending ?? []).Select(operand => operand.Name));
+        writer.Append($"{name}({string.Join(", ", passed)})");
+        return new Hosted(name, value, type, read, constructor, plan, construction, constructionValue, stamps) { Ending = ending ?? [] };
     }
 
     public static void EmitMethods(IEnumerable<Hosted> hosted, CSharpWriter writer, DiagnosticBag diagnostics, bool instance = false)
@@ -71,17 +90,40 @@ internal static class StatementHost
             writer.WriteBlankLine();
             var type = TypeNameEmitter.Emit(method.Type);
             var result = method.ConstructionValue ? $"({type} Value, {ConstructionLowering.Runtime()}.State Constructed)" : type;
-            writer.WriteLine(
-                $"private {(instance ? "" : "static ")}{result} {method.Name}({ParameterEmitter.Emit(method.Parameters, diagnostics, method: method.Constructor)})");
+            var parameters = new[] { ParameterEmitter.Emit(method.Parameters, diagnostics, method: method.Constructor) }.Where(part => part.Length > 0)
+                .Concat(method.Ending.Select(operand => $"{TypeNameEmitter.Emit(operand.Value.Type)} {operand.Name}"));
+            writer.WriteLine($"private {(instance ? "" : "static ")}{result} {method.Name}({string.Join(", ", parameters)})");
 
             using(writer.Block())
             {
-                using var lifetimes = method.Lifetimes is { } plan ? LifetimeLowering.Enter(plan) : null;
-                using var stamps = BodyEmitter.RegisterStamps(method.Stamps, writer);
-                BodyEmitter.EmitSequenced(method.Value, "return ", writer, diagnostics, slot: method.Type,
-                    construction: method.Construction, constructionValue: method.ConstructionValue);
+                if(method.Ending.Count == 0)
+                {
+                    EmitBody(method, writer, diagnostics);
+                    continue;
+                }
+
+                writer.WriteLine("try");
+                using(writer.Block())
+                {
+                    EmitBody(method, writer, diagnostics);
+                }
+
+                writer.WriteLine("catch");
+                using(writer.Block())
+                {
+                    ChainOperands.EmitEnds(method.Ending, writer);
+                    writer.WriteLine("throw;");
+                }
             }
         }
+    }
+
+    private static void EmitBody(Hosted method, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        using var lifetimes = method.Lifetimes is { } plan ? LifetimeLowering.Enter(plan) : null;
+        using var stamps = BodyEmitter.RegisterStamps(method.Stamps, writer);
+        BodyEmitter.EmitLending(method.Value, writer, () => BodyEmitter.EmitSequenced(method.Value, "return ", writer, diagnostics, slot: method.Type,
+            construction: method.Construction, constructionValue: method.ConstructionValue));
     }
 
     public static bool RefuseSuspendingInitializer(Expression value, DiagnosticBag diagnostics)
@@ -108,5 +150,8 @@ internal static class StatementHost
     internal sealed record Hosted(
         string Name, Expression Value, IMistType Type, IReadOnlyList<Parameter> Parameters,
         Constructor? Constructor = null, LifetimePlan? Lifetimes = null, string? Construction = null, bool ConstructionValue = false,
-        IReadOnlyList<string>? Stamps = null);
+        IReadOnlyList<string>? Stamps = null)
+    {
+        public IReadOnlyList<ChainOperands.Captured> Ending { get; init; } = [];
+    }
 }

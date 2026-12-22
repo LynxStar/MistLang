@@ -25,10 +25,16 @@ internal static class LifetimeLowering
     private static Dictionary<object, string>? flags;
 
     [ThreadStatic]
+    private static Dictionary<Parameter, string>? carried;
+
+    [ThreadStatic]
     private static bool used;
 
     [ThreadStatic]
     private static bool releasesConstruction;
+
+    [ThreadStatic]
+    private static bool endsLent;
 
     [ThreadStatic]
     private static Dictionary<Expression, (string Temp, string Flag)>? lent;
@@ -44,6 +50,9 @@ internal static class LifetimeLowering
 
     [ThreadStatic]
     private static Dictionary<object, List<(string Temp, string Flag, IMistType Type)>>? renewed;
+
+    [ThreadStatic]
+    private static Dictionary<Expression, List<Expression>>? apart;
 
     public static LifetimePlan Active => active ?? LifetimePlan.Empty;
 
@@ -88,7 +97,9 @@ internal static class LifetimeLowering
     public static void Reset()
     {
         used = false;
+        carried = null;
         releasesConstruction = false;
+        endsLent = false;
     }
 
     public static bool Used()
@@ -96,9 +107,10 @@ internal static class LifetimeLowering
         return used;
     }
 
-    public static void RequireRuntime()
+    public static void RequireRuntime(bool lentEnds = false)
     {
         used = true;
+        endsLent |= lentEnds;
     }
 
     public static Body? Enter(Block body, Method? method = null, ConcreteType? holder = null, LocalTiers? tiers = null)
@@ -123,6 +135,7 @@ internal static class LifetimeLowering
         lent = new Dictionary<Expression, (string, string)>(ReferenceEqualityComparer.Instance);
         lending = new HashSet<Statement>(ReferenceEqualityComparer.Instance);
         renewed = new Dictionary<object, List<(string, string, IMistType)>>(ReferenceEqualityComparer.Instance);
+        apart = new Dictionary<Expression, List<Expression>>(ReferenceEqualityComparer.Instance);
         receivers = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         choices = new Dictionary<ArgumentSelection, string>();
         return new Body();
@@ -151,7 +164,13 @@ internal static class LifetimeLowering
         var held = once.Where(value => !unheld.Contains(value))
             .Concat(LentValues.HeldBy(statement).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
             .Select(value => Hold(value, writer)).ToList();
-        var repeated = LentValues.Repeated(statement).Select(value => Hold(value, writer)).ToList();
+        foreach(var (root, owed) in suspends ? BodyEmitter.RegionsApart(statement) : [])
+        {
+            apart![root] = owed;
+        }
+
+        var repeated = LentValues.Repeated(statement).Where(value => !apart!.Values.Any(owed => owed.Contains(value)))
+            .Select(value => Hold(value, writer)).ToList();
 
         if(repeated.Count > 0)
         {
@@ -176,14 +195,14 @@ internal static class LifetimeLowering
         return lent is not null && (LentValues.Once(statement, Active.Tiers).Count > 0 || LentValues.HeldBy(statement).Any(Active.HoldsOperand));
     }
 
-    public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer)
+    public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer, bool awaitFollows = false)
     {
         if(lent is null)
         {
             return [];
         }
 
-        var suspends = BodyEmitter.MaySuspendHolding(root);
+        var suspends = BodyEmitter.MaySuspendHolding(root, awaitFollows);
         var switchOwners = BodyWalker.DescendantsAndSelf(root).OfType<SwitchExpression>().Select(Active.SwitchFieldOwner).ToList();
         return [.. LentValues.Within(root).Where(value => !switchOwners.Contains(value))
             .Concat(LentValues.HeldWithin([root]).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
@@ -197,11 +216,17 @@ internal static class LifetimeLowering
             return [];
         }
 
-        var receivers = LentValues.InitializerReceivers(initializer).Distinct<Expression>(ReferenceEqualityComparer.Instance).ToList();
+        var operands = BodyEmitter.MaySuspendHolding(declaration) ? BodyEmitter.StackOnlyOperands(initializer) : [];
+        var receivers = LentValues.InitializerReceivers(initializer).Concat(operands).Distinct<Expression>(ReferenceEqualityComparer.Instance).ToList();
         return (receivers.Count > 0 && !AnonymousReach.HasDefaultWitness(declaration.Local.Type))
             || (declaration.Local.IsRef && (!BodyEmitter.CanScopeRefInitializer || !receivers.Exists(receiver => RefStructs.Is(receiver.Type))))
             ? []
             : receivers;
+    }
+
+    internal static List<Expression>? OwedApart(Expression root)
+    {
+        return apart?.GetValueOrDefault(root);
     }
 
     internal static void ForgetInitializerReceivers(IEnumerable<Expression> values)
@@ -223,6 +248,13 @@ internal static class LifetimeLowering
         lent![value] = (temp, flag);
         flags![value] = flag;
         return (temp, flag, value.Type);
+    }
+
+    public static void AdoptLent(Expression value, string temp, string flag)
+    {
+        used = true;
+        lent![value] = (temp, flag);
+        flags![value] = flag;
     }
 
     public static (string Temp, string Flag)? LentAt(Expression value)
@@ -267,26 +299,61 @@ internal static class LifetimeLowering
 
     public static string? Flag(object owner, bool owned, CSharpWriter writer)
     {
+        return Flag(owner, owned ? "true" : "false", writer);
+    }
+
+    public static string? EnterFlag(Parameter parameter, CSharpWriter writer)
+    {
+        string? clause = null;
+        _ = carried?.Remove(parameter, out clause);
+        return Flag(parameter, Active.EntryOf(parameter) switch
+        {
+            Holding.Owned => "true",
+            Holding.Unowned => "false",
+            _ => clause ?? "true",
+        }, writer);
+    }
+
+    /// <summary>
+    /// The variable a chain clause leaves saying whether it still holds the parameter, which the body's own flag starts from.
+    /// </summary>
+    public static void Carry(Parameter parameter, string flag)
+    {
+        carried ??= new Dictionary<Parameter, string>(ReferenceEqualityComparer.Instance);
+        carried[parameter] = flag;
+    }
+
+    private static string? Flag(object owner, string initial, CSharpWriter writer)
+    {
         if(flags is null || !Active.NeedsFlag(owner))
         {
             return null;
         }
 
-        used = true;
         var flag = BodyEmitter.TemporaryName();
-        flags[owner] = flag;
-        writer.WriteLine($"var {flag} = {(owned ? "true" : "false")};");
+        writer.WriteLine($"var {flag} = {initial};");
+        Adopt(owner, flag, writer);
+        return flag;
+    }
+
+    public static void Adopt(object owner, string flag, CSharpWriter writer)
+    {
+        Adopt(owner, flag, choice => writer.WriteLine($"var {choice} = 0;"));
+    }
+
+    public static void Adopt(object owner, string flag, Action<string> declare)
+    {
+        used = true;
+        flags![owner] = flag;
         foreach(var selection in Active.ArgumentSelectionsOf(owner))
         {
             if(!choices!.ContainsKey(selection))
             {
                 var choice = BodyEmitter.TemporaryName();
                 choices.Add(selection, choice);
-                writer.WriteLine($"var {choice} = 0;");
+                declare(choice);
             }
         }
-
-        return flag;
     }
 
     public static string? FlagOf(object owner)
@@ -437,6 +504,30 @@ internal static class LifetimeLowering
             using(writer.Block())
             {
                 writer.WriteLine("end(value);");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static {TypeNames.Of("System.Threading.Tasks.Task")} EndedAsync<T>(T value, {TypeNames.Of("System.Func")}<T, {TypeNames.Of("System.Threading.Tasks.Task")}> end)");
+            using(writer.Block())
+            {
+                writer.WriteLine("return end(value);");
+            }
+
+            writer.WriteBlankLine();
+            var tasks = $"{TypeNames.Of("System.Collections.Generic.List")}<{TypeNames.Of("System.Threading.Tasks.Task")}>";
+            writer.WriteLine($"public static void Owe<T>({tasks} owed, T value, {TypeNames.Of("System.Func")}<T, {TypeNames.Of("System.Threading.Tasks.Task")}> end)");
+            using(writer.Block())
+            {
+                writer.WriteLine("_ = owed.RemoveAll(static task => task.IsCompletedSuccessfully);");
+                writer.WriteLine("owed.Add(owed.Count == 0 ? end(value) : EndedAfter(owed[^1], value, end));");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine($"private static async {TypeNames.Of("System.Threading.Tasks.Task")} EndedAfter<T>({TypeNames.Of("System.Threading.Tasks.Task")} earlier, T value, {TypeNames.Of("System.Func")}<T, {TypeNames.Of("System.Threading.Tasks.Task")}> end)");
+            using(writer.Block())
+            {
+                writer.WriteLine($"await earlier.ConfigureAwait({TypeNames.Of("System.Threading.Tasks.ConfigureAwaitOptions")}.SuppressThrowing);");
+                writer.WriteLine("await end(value);");
             }
 
             writer.WriteBlankLine();
@@ -656,29 +747,52 @@ internal static class LifetimeLowering
                 writer.WriteLine("return value;");
             }
 
+            if(endsLent)
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine($"internal readonly struct LentEnds({TypeNames.Of("System.Action")} ends)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("public void End() => ends?.Invoke();");
+                }
+            }
+
             writer.WriteBlankLine();
             var construction = releasesConstruction ? $", {ConstructionLowering.Runtime()}.State? construction = null" : "";
             writer.WriteLine($"public static void Released<T>(T value{construction})");
             using(writer.Block())
             {
-                writer.WriteLine($"var flags = {TypeNames.Of("System.Reflection.BindingFlags")}.Instance | {TypeNames.Of("System.Reflection.BindingFlags")}.Public | {TypeNames.Of("System.Reflection.BindingFlags")}.NonPublic;");
                 if(releasesConstruction)
                 {
                     var state = ConstructionLowering.Runtime() + ".State";
                     var name = ConstructionLowering.DropName("Drop");
+                    writer.WriteLine($"var flags = {TypeNames.Of("System.Reflection.BindingFlags")}.Instance | {TypeNames.Of("System.Reflection.BindingFlags")}.Public | {TypeNames.Of("System.Reflection.BindingFlags")}.NonPublic;");
                     writer.WriteLine($"if (construction is {{ }} state && value is not null && value.GetType().GetMethod(\"{name}\", flags, [typeof({state})]) is {{ }} tracked)");
                     using(writer.Block())
                     {
-                        writer.WriteLine($"_ = tracked.Invoke(value, {TypeNames.Of("System.Reflection.BindingFlags")}.DoNotWrapExceptions, null, [state], null);");
+                        writer.WriteLine($"Pending(tracked.Invoke(value, {TypeNames.Of("System.Reflection.BindingFlags")}.DoNotWrapExceptions, null, [state], null)).GetAwaiter().GetResult();");
                         writer.WriteLine("return;");
                     }
                 }
 
-                writer.WriteLine($"if (value is not null && value.GetType().GetMethod(\"Drop\", flags, {TypeNames.Of("System.Type")}.EmptyTypes) is {{ }} drop)");
-                using(writer.Block())
-                {
-                    writer.WriteLine($"_ = drop.Invoke(value, {TypeNames.Of("System.Reflection.BindingFlags")}.DoNotWrapExceptions, null, null, null);");
-                }
+                writer.WriteLine("ReleasedAsync(value).GetAwaiter().GetResult();");
+            }
+
+            var task = TypeNames.Of("System.Threading.Tasks.Task");
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static {task} ReleasedAsync<T>(T value)");
+            using(writer.Block())
+            {
+                writer.WriteLine($"var flags = {TypeNames.Of("System.Reflection.BindingFlags")}.Instance | {TypeNames.Of("System.Reflection.BindingFlags")}.Public | {TypeNames.Of("System.Reflection.BindingFlags")}.NonPublic;");
+                writer.WriteLine($"return value?.GetType().GetMethod(\"Drop\", flags, {TypeNames.Of("System.Type")}.EmptyTypes) is {{ }} drop");
+                writer.WriteLine($"    ? Pending(drop.Invoke(value, {TypeNames.Of("System.Reflection.BindingFlags")}.DoNotWrapExceptions, null, null, null)) : {task}.CompletedTask;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine($"private static {task} Pending(object? returned)");
+            using(writer.Block())
+            {
+                writer.WriteLine($"return returned is {TypeNames.Of("System.Threading.Tasks.ValueTask")} pending ? pending.AsTask() : returned as {task} ?? {task}.CompletedTask;");
             }
         }
     }
@@ -695,6 +809,7 @@ internal static class LifetimeLowering
             lent = null;
             lending = null;
             renewed = null;
+            apart = null;
             receivers = null;
             choices = null;
         }

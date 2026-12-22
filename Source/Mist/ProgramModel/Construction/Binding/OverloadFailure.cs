@@ -130,7 +130,7 @@ internal static class OverloadFailure
 
         ProjectedWithholding.Report(diagnostics,
             ProgramModelDiagnostics.AmbiguousOverload, node, frames,
-            SnapshotCallee(candidates, description), SnapshotSignatures(choice.Ambiguous));
+            SnapshotCallee(candidates, description), SnapshotTied(choice.Ambiguous));
     }
 
     /// <summary>
@@ -162,6 +162,15 @@ internal static class OverloadFailure
         where T : class, IOverload
     {
         return new SymbolValue(string.Join("|", candidates.Select(candidate => DiagnosticSnapshot.Symbol(candidate, "").Identity)), description);
+    }
+
+    private static SequenceValue SnapshotTied<T>(IReadOnlyList<T> tied)
+        where T : class, IOverload
+    {
+        return tied.Any(candidate => ExtensionRanking.InDifferentNamespaces(tied[0], candidate))
+            ? new SequenceValue(SlotKind.Symbol, [.. tied.OfType<Method>().Select(method =>
+                DiagnosticSnapshot.Symbol(method, $"{method.ReceiverBlock?.NamespaceName}.{method.Name}{DescribeSignature(method)}"))])
+            : SnapshotSignatures(tied);
     }
 
     private static SequenceValue SnapshotSignatures<T>(IReadOnlyList<T> candidates)

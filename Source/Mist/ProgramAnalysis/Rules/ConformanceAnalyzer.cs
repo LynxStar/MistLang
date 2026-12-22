@@ -179,9 +179,11 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             }
 
             _ = slotViews.CheckSignature(slot.Type, answer.Type, substitution, answer.Name, answer.DeclarationNode ?? at);
-            var forwarded = answer.ImplementedClosing is not null || mappings?.Mappings.OfType<PropertyMapping>()
-                .Any(mapping => mapping.TargetName == slot.Name && ReferenceEquals(mapping.Source, answer)) == true;
-            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter, forwarded))
+            var forwarded = answer.ImplementedClosing is not null || ConformsNatively(answer.DeclaringType, abstractType);
+            var mapped = ConformanceAnswers.Mapped(concrete, closing, slot, answer);
+            var inherited = mapped is not null && mappings?.Mappings.Contains(mapped) == true
+                && mapped.Source.DeclaringType is ClassType holder && !ReferenceEquals(holder, concrete);
+            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter, reaches))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, at, [],
@@ -198,6 +200,12 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 && slot.Getter is not null && answer.Getter is not null)
             {
                 CheckLevel(context, concrete, abstractType, (slot.Name, answer.Name), signatures.Value.OfGetter(slot).Level, signatures.Value.OfGetter(answer).Level, answer.DeclarationNode ?? at);
+            }
+
+            // A derived struct holds its own copy of an inherited property, so only a class keeps a private accessor from the forwarder.
+            bool reaches(Accessibility accessibility)
+            {
+                return forwarded || (mapped is not null && !(inherited && accessibility == Accessibility.Private));
             }
         }
 
@@ -218,7 +226,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 _ = slotViews.CheckSignature(declared.Type, supplied.Type, substitution, "this[]", location, includeDirectView: true);
             }
 
-            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter, forwarded: false))
+            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter, _ => ConformsNatively(answer.DeclaringType, abstractType)))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, at, [],
@@ -428,7 +436,6 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             var judged = filler is TypeAlias { AliasedType: { } aliased } alias
                 ? TypeSubstitution.ForParameters(alias.TypeParametersList, slot.TypeParametersList).Apply(aliased, context.Model.TypeInterner)
                 : filler;
-            var kind = judged is ConstructedType constructed ? constructed.Definition : judged;
 
             foreach(var constraint in slot.ConstraintsList)
             {
@@ -436,8 +443,8 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 {
                     TypeConstraint typed => ConversionClassifier.Classify(judged, substitution.Apply(typed.ConstraintType, context.Model.TypeInterner), context.Model.TypeInterner)
                         is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified,
-                    KeywordConstraint { Kind: TypeParameterConstraintKind.Class } => kind is not StructType,
-                    KeywordConstraint { Kind: TypeParameterConstraintKind.Struct } => kind is not ClassType,
+                    KeywordConstraint { Kind: TypeParameterConstraintKind.Class or TypeParameterConstraintKind.Struct } or ConstructorConstraint
+                        => ConstraintAnalyzer.Admits(judged, constraint, substitution, context.Model.TypeInterner, context.Model.Clones),
                     KeywordConstraint { Kind: TypeParameterConstraintKind.Stampable } => Stampability.IsStampable(judged),
                     _ => true,
                 };
@@ -448,7 +455,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                         ProgramAnalysisDiagnostics.TypeSlotConstraintNotSatisfied, at, [],
                         DiagnosticSnapshot.Type(filler),
                         new OptionalValue(SlotKind.Type, constraint is TypeConstraint typed ? DiagnosticSnapshot.Type(typed.ConstraintType) : null),
-                        new OptionalValue(SlotKind.Name, constraint is TypeConstraint ? null : new NameValue(constraint.Kind.ToString().ToLowerInvariant())),
+                        new OptionalValue(SlotKind.Name, constraint is TypeConstraint ? null : new NameValue(Spelled(constraint))),
                         DiagnosticSnapshot.Type(abstractType), new NameValue(MistType.StripArity(slot.Name)));
                 }
             }
@@ -468,7 +475,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
     }
 
     internal static IEnumerable<string> MissingAccessors(
-        PropertyAccessor? slotGetter, PropertyAccessor? slotSetter, PropertyAccessor? getter, PropertyAccessor? setter, bool forwarded)
+        PropertyAccessor? slotGetter, PropertyAccessor? slotSetter, PropertyAccessor? getter, PropertyAccessor? setter, Func<Accessibility, bool> forwards)
     {
         if(slotGetter is not null && !answers(getter))
         {
@@ -482,8 +489,14 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
         bool answers(PropertyAccessor? accessor)
         {
-            return accessor is not null && (forwarded || accessor.Accessibility == Accessibility.Public);
+            return accessor is not null && (accessor.Accessibility == Accessibility.Public || forwards(accessor.Accessibility));
         }
+    }
+
+    private static bool ConformsNatively(MemberType? declaring, AbstractType abstractType)
+    {
+        return declaring is ConcreteType { Assembly.Kind: MistAssemblyKind.Ambient }
+            && Reached(declaring.BaseAbstractTypes, interner: null).Any(each => ReferenceEquals(each.Abstract, abstractType));
     }
 
     internal static IEnumerable<(AbstractType Abstract, TypeSubstitution Substitution)> Reached(

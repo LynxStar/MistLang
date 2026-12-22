@@ -50,6 +50,24 @@ public sealed class ConstructorWitnessTests
         Assert.Null(ConstructorWitnesses.For(parameter, 1));
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void InitializerWithoutASuppliedFactory_AssignsToTheResultOfTheConstraintsFactoryCall()
+    {
+        var node = HandBuiltModel.Node();
+        var parameter = Constrained([shapes.Integer]);
+        var creation = new NewExpression(node, parameter, [HandBuiltModel.Literal(shapes.Integer, 7L)], null,
+            [new(node, "Width", HandBuiltModel.Literal(shapes.Integer, 3L), shapes.Integer)], null);
+        var diagnostics = new DiagnosticBag();
+
+        using var native = ConstructorWitnesses.NativeScope();
+
+        Assert.Equal(
+            "((System.Func<T, int, T>)((__constructed0, __initialized0) => { __constructed0.Width = __initialized0; return __constructed0; }))(T.__New(7), 3)",
+            BodyEmitter.Render(creation, diagnostics));
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
     [Theory]
     [InlineData(false, "__construct_T_0")]
     [InlineData(true, null)]

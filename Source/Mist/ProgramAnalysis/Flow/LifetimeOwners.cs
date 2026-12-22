@@ -70,6 +70,14 @@ internal sealed class LifetimeOwners
     {
         var owners = new LifetimeOwners(tiers ?? LocalTiers.Current, guardCanFail ?? (arm => FlowGraphs.Shared.GraphOf(root).GuardCanFail(arm)));
 
+        if(method is Constructor chaining && ChainCalls.Holds(chaining, root))
+        {
+            foreach(var parameter in chaining.ParametersList.Where(parameter => Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)))
+            {
+                owners.Enter(parameter, chaining);
+            }
+        }
+
         if(method is not null && ReferenceEquals(method.Body, root))
         {
             if(OwnedReceivers.Of(method) is { Owner: var self })
@@ -475,9 +483,17 @@ internal sealed class LifetimeOwners
         Patterns.Add(new PatternHandoff(site, holder, temporary || (site.Test is SwitchArm && ReferenceEquals(holder, site.Scrutinee))));
     }
 
-    private void TransferSelection(Expression scrutinee)
+    /// <summary>
+    /// A root standing alone has no node that takes its value, so what it yields leaves its owner as it is selected.
+    /// </summary>
+    public void HandOn(Expression root, bool lends)
     {
-        foreach(var leaf in Operands.Selected(scrutinee).Where(leaf => OwnerOf(leaf) is not null))
+        TransferSelection(root, lends);
+    }
+
+    private void TransferSelection(Expression scrutinee, bool lends = false)
+    {
+        foreach(var leaf in Operands.Selected(scrutinee).Where(leaf => OwnerOf(leaf) is { } owner && !(lends && owner is Parameter)))
         {
             _ = selections.Add(leaf);
         }

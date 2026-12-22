@@ -107,10 +107,10 @@ internal static partial class UnitHoisting
         return new Hoisting(planner.Steps, planner.Unplaced);
     }
 
-    public static Hoisting Plan(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
+    public static Hoisting Plan(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, IReadOnlyList<EmptySpread>? emptySpreads = null)
     {
         var planner = new Planner(null, branchTaken: false);
-        var operands = Arguments(arguments, parameters, conditional: false).ToList();
+        var operands = Arguments(arguments, parameters, conditional: false, emptySpreads: emptySpreads).ToList();
         _ = planner.VisitAll(operands, cloneBoundary: ArgumentCloneBoundary(operands, 0, operands.Count));
         return new Hoisting(planner.Steps, planner.Unplaced);
     }
@@ -147,16 +147,17 @@ internal static partial class UnitHoisting
             && Operands(expression).All(operand => TryLiftGuard(operand.Expression, lift));
     }
 
-    private static bool NeedsSequencing(Expression expression, bool inlineClones = false, bool includeRelevantBindings = true)
+    private static bool NeedsSequencing(Expression expression, bool inlineClones = false, bool includeRelevantBindings = true, bool inlineSpreads = false)
     {
         var operands = Operands(expression);
         return expression is ResultPropagationExpression
             || (expression is SwitchExpression choice && (includeRelevantBindings ? BodyEmitter.SwitchOwns(choice) : BodyEmitter.SwitchNeedsHandoff(choice)))
             || (expression is InvocationExpression call && BodyEmitter.SequencesConditionalArguments(call))
-            || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression).Any()
+            || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression, needsStatement: inlineSpreads).Any()
             || BodyEmitter.SavesHeldCompoundTarget(expression)
             || SuspensionIndex(operands, expression) >= 0 || (!inlineClones && ArgumentCloneBoundary(expression, operands) >= 0)
-            || operands.Where((operand, index) => NeedsSequencing(operand.Expression, inlineClones || IsInitializer(expression, index), includeRelevantBindings)).Any();
+            || (!inlineClones && (PlaceDeferral(operands, expression) >= 0 || DefersOnItsPath(expression, operands)))
+            || operands.Exists(operand => NeedsSequencing(operand.Expression, inlineClones || operand.Initializer, includeRelevantBindings, inlineSpreads));
     }
 
     private static bool HasSuspendingConditionalCall(Expression expression)
@@ -212,7 +213,7 @@ internal static partial class UnitHoisting
             && BodyEmitter.ReplaysHeldPatternLocation(operand.Expression);
     }
 
-    private static IEnumerable<InvocationExpression> UnitCalls(Expression expression)
+    private static IEnumerable<Expression> UnitCalls(Expression expression, bool needsStatement = false)
     {
         if(Substitution(expression) is not null)
         {
@@ -224,9 +225,15 @@ internal static partial class UnitHoisting
             yield return call;
         }
 
+        var inline = needsStatement && RunsInline(expression);
         foreach(var operand in Operands(expression))
         {
-            foreach(var nested in UnitCalls(operand.Expression))
+            if(!inline && RunsAhead(operand))
+            {
+                yield return operand.Expression;
+            }
+
+            foreach(var nested in UnitCalls(operand.Expression, needsStatement))
             {
                 yield return nested;
             }
@@ -259,9 +266,10 @@ internal static partial class UnitHoisting
         return reading is Reading.Location or Reading.ExplicitLocation or Reading.ReadonlyLocation;
     }
 
-    private static bool IsInitializer(Expression? owner, int index)
+    private static int FirstArgument(List<Operand> operands)
     {
-        return owner is NewExpression creation && index >= creation.Arguments.Count;
+        var first = operands.FindIndex(operand => operand.Argument >= 0 || operand.FillsNoSlot);
+        return first < 0 ? operands.Count : first;
     }
 
     private sealed partial class Planner(Expression? root, bool branchTaken)
@@ -295,10 +303,16 @@ internal static partial class UnitHoisting
                 return true;
             }
 
+            if(KeepsSpreadsInline(expression))
+            {
+                return false;
+            }
+
             if(expression is NewExpression creation && creation.Initializer.Any(entry => HasSuspendingConditionalCall(entry.Value))
                 && BodyEmitter.CanSequenceInitializer(creation))
             {
-                _ = VisitAll([.. Arguments(creation.Arguments, creation.Constructor?.ParametersList, conditional: false, creation.Constructor)]);
+                _ = VisitAll([.. Arguments(creation.Arguments, creation.Constructor?.ParametersList, conditional: false, creation.Constructor,
+                    emptySpreads: creation.EmptySpreads)]);
                 Steps.Add(new Step(creation, StepKind.Initialize));
                 return true;
             }
@@ -342,7 +356,8 @@ internal static partial class UnitHoisting
                     && LifetimeLowering.Active.ReleaseOfSelection(expression) == SelectedRelease.Conditional)
                 || conditionalSlotCall || conditionalClones
                 || sequencesConditionalArguments
-                || operands.Exists(operand => operand.Conditional && (NeedsSequencing(operand.Expression, inlineClones) || (suspension >= 0 && operand.Reading == Reading.Location)));
+                || (!taken && !inlineClones && DefersOnItsPath(expression, operands))
+                || operands.Exists(operand => operand.Conditional && (RunsAhead(operand) || NeedsSequencing(operand.Expression, inlineClones) || (suspension >= 0 && operand.Reading == Reading.Location)));
             if(lower && !taken && expression is InvocationExpression lending && BodyEmitter.LendsConditionalReceiver(lending))
             {
                 // The conditional branch owns evaluation and capture of the receiver location.
@@ -387,16 +402,22 @@ internal static partial class UnitHoisting
             var resumeAfter = cloneBoundary >= 0 && HasRefReturningReceiver(operands[0])
                 ? operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression))
                 : -1;
+            var deferral = inlineClones ? -1 : PlaceDeferral(operands, owner);
             var starts = new int[operands.Count + 1];
             var last = -1;
 
             for(var i = 0; i < operands.Count; i++)
             {
                 starts[i] = Steps.Count;
+                if(i == operands.Count - 1 && ReadsTargetAhead(owner, operands))
+                {
+                    Steps.Add(new Step(((CompoundAssignmentExpression)owner!).Target, StepKind.ReadCompoundTarget));
+                }
+
                 var operand = operands[i];
-                var initializer = IsInitializer(owner, i);
+                var initializer = operand.Initializer;
                 if(!operand.Conditional && VisitOperand(operands, i, suspension, i <= cloneBoundary,
-                    inlineClones || initializer, !initializer && (spillAwait || (i > 0 && i == resumeAfter))))
+                    inlineClones || initializer, !initializer && (spillAwait || (i > 0 && i == resumeAfter)), i == deferral))
                 {
                     last = i;
                 }
@@ -408,9 +429,13 @@ internal static partial class UnitHoisting
             }
 
             starts[operands.Count] = Steps.Count;
+            if(deferral >= 0 && CompoundTargetReadFirst(owner) is { } target
+                && !Steps.Exists(step => step.Kind == StepKind.ReadCompoundTarget && ReferenceEquals(step.Expression, target)))
+            {
+                Steps.Insert(starts[deferral], new Step(target, StepKind.ReadCompoundTarget));
+            }
 
-            var firstArgument = operands.Count - (slotCall?.Invocation.Arguments.Count ?? 0);
-            var bindThrough = slotCall is null ? -1 : firstArgument + slotCall.Prefix;
+            var bindThrough = slotCall is null ? -1 : operands.FindLastIndex(operand => !operand.FillsNoSlot && operand.Argument <= slotCall.Prefix);
             var preservesValues = owner is TupleLiteralExpression
                 || (last > 0 && owner is InvocationExpression call && BodyEmitter.HasDependentCallSlot(call));
             var copiesReceiver = cloneBoundary >= 0 && CopiesReadonlyRefReceiver(owner, operands[0].Expression);
@@ -424,12 +449,29 @@ internal static partial class UnitHoisting
                 }
 
                 var operand = operands[i];
+                if(operand.FillsNoSlot)
+                {
+                    continue;
+                }
+
+                if(operand.Expression is SpreadExpression spread)
+                {
+                    operand = operand with { Expression = spread.Operand };
+                }
+
+                if(i < deferral && IsPlace(operand, owner))
+                {
+                    Steps.InsertRange(starts[i + 1], TestsReadWhereWritten(operand.Expression).SelectMany(test => Spills(new Operand(test), captureLocal: true)));
+                    continue;
+                }
+
                 var sequencesClones = i <= cloneBoundary;
                 var following = operands.Skip(i + 1);
                 var acrossAwait = (operand.Reading is Reading.Location or Reading.Receiver || ReplaysPatternLocation(operand))
                     && following.Any(next => BodyEmitter.ContainsAwait(next.Expression));
                 var captureLocal = captureAll || starts[i + 1] <= lastInitializer || preservesValues || i < suspension || (spillAwait && i < last)
-                    || acrossAwait || following.Any(next => ContainsPropagation(next.Expression));
+                    || acrossAwait || i < deferral || following.Any(next => ContainsPropagation(next.Expression))
+                    || (i < last && MayChange(operand, following));
                 var sequenced = starts[i] != starts[i + 1] && ReferenceEquals(Steps[starts[i + 1] - 1].Expression, operand.Expression);
                 var alreadyEvaluated = sequenced && Steps[starts[i + 1] - 1].Kind != StepKind.Defer;
                 var spillAt = starts[i + 1];
@@ -454,12 +496,9 @@ internal static partial class UnitHoisting
                 }
                 else if(slotCall is null || (acrossAwait && operand.ResumableLocation is null))
                 {
-                    var value = sequencesClones && operand.Expression is SpreadExpression spread
-                        ? operand with { Expression = spread.Operand }
-                        : operand;
-                    Steps.InsertRange(spillAt, Spills(value, captureLocal || sequencesClones, acrossAwait, scopedLocation: !sequencesClones));
+                    Steps.InsertRange(spillAt, Spills(operand, captureLocal || sequencesClones, acrossAwait, scopedLocation: !sequencesClones));
                 }
-                else if(!sequenced && SpillSlotOperand(operand, slotCall.Invocation, i - firstArgument, scopedLocation: !sequencesClones) is { } step)
+                else if(!sequenced && SpillSlotOperand(operand, slotCall.Invocation, operand.Argument, scopedLocation: !sequencesClones) is { } step)
                 {
                     Steps.Insert(spillAt, step);
                 }
@@ -478,10 +517,16 @@ internal static partial class UnitHoisting
             };
         }
 
-        private bool VisitOperand(List<Operand> operands, int index, int suspension, bool sequencingClones, bool inlineClones, bool spillAwait)
+        private bool VisitOperand(List<Operand> operands, int index, int suspension, bool sequencingClones, bool inlineClones, bool spillAwait,
+            bool deferral = false)
         {
             var operand = operands[index];
             var expression = operand.Expression;
+            if(operand.FillsNoSlot)
+            {
+                return RunAhead(operand, inlineClones, spillAwait);
+            }
+
             if(operand.Initializer && HasSuspendingConditionalCall(expression) && !ContainsPropagation(expression))
             {
                 Steps.Add(new Step(expression, StepKind.Defer));
@@ -506,14 +551,15 @@ internal static partial class UnitHoisting
             }
 
             var hoisted = Visit(expression, isValue: true, operand.Reading, inlineClones, spillAwait);
-            if(index != suspension || (sequencingClones && ArgumentCloneSource(operand) is not null)
+            if((index != suspension && !deferral) || (sequencingClones && ArgumentCloneSource(operand) is not null)
                 || (hoisted && ReferenceEquals(Steps[^1].Expression, expression)))
             {
                 return hoisted;
             }
 
-            Steps.AddRange(Spills(operand, captureLocal: true, acrossAwait: operand.Reading == Reading.Location));
-            return true;
+            var before = Steps.Count;
+            Steps.AddRange(Spills(operand, captureLocal: true, acrossAwait: index == suspension && operand.Reading == Reading.Location));
+            return index == suspension || hoisted || Steps.Count > before;
         }
 
         private bool Lower(Expression expression, List<Operand> operands, bool isValue, Reading reading, SlotCall? conditionalSlotCall,
@@ -523,7 +569,7 @@ internal static partial class UnitHoisting
             {
                 foreach(var operand in operands.Where(operand => operand.Conditional))
                 {
-                    Unplaced.AddRange(UnitCalls(operand.Expression).Select(call => new Unplaced(call, reason)));
+                    Unplaced.AddRange(UnitCalls(operand.Expression, needsStatement: true).Select(call => new Unplaced(call, reason)));
                 }
 
                 return false;
@@ -531,14 +577,15 @@ internal static partial class UnitHoisting
 
             if(expression is InvocationExpression or AssignmentExpression or CompoundAssignmentExpression)
             {
-                var captureLocal = conditionalClones
+                var defers = DefersOnItsPath(expression, operands);
+                var captureLocal = defers || conditionalClones
                     || expression is AssignmentExpression { IsCoalescing: false, Target: MemberAccessExpression { IsConditional: true } }
                     || (expression is AssignmentExpression { IsCoalescing: true } assignment
                         && (TaggedOptional.VoidArm(assignment.Target.Type) is not null
                             || (assignment.Target is not MemberAccessExpression { IsConditional: true }
                                 && BodyEmitter.CoalescingSetter(assignment.Target) is not null)))
                     || SuspensionIndex(operands, expression) >= 0;
-                foreach(var operand in operands.Where(operand => !operand.Conditional))
+                foreach(var operand in operands.Where(operand => !operand.Conditional && !(defers && IsPlace(operand, expression))))
                 {
                     if(conditionalSlotCall is null)
                     {
@@ -561,7 +608,7 @@ internal static partial class UnitHoisting
         private string? Refusal(Expression expression)
         {
             if(expression is SwitchExpression switchExpression && !BodyEmitter.SwitchOwns(switchExpression)
-                && switchExpression.Arms.Any(arm => arm.Guard is { } guard && UnitCalls(guard).Any()))
+                && switchExpression.Arms.Any(arm => arm.Guard is { } guard && UnitCalls(guard, needsStatement: true).Any()))
             {
                 return "in a switch arm's guard, which C# evaluates in a case label that holds no statement";
             }
@@ -746,19 +793,20 @@ internal static partial class UnitHoisting
 
     internal sealed record ArgumentBinding(IMistType Type, Parameter? Parameter, Method? Method);
 
-    internal sealed record Unplaced(InvocationExpression Call, string Reason);
+    internal sealed record Unplaced(Expression Call, string Reason);
 
     private sealed record SlotCall(InvocationExpression Invocation, int Prefix);
 
     private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value,
         Expression? ResumableLocation = null, bool CaptureValue = false, bool WrapsLoan = false, bool CopiesOnEntry = false,
-        bool Initializer = false, ArgumentBinding? CarrierSelection = null);
+        bool Initializer = false, ArgumentBinding? CarrierSelection = null, int Argument = -1, bool FillsNoSlot = false);
 
     internal sealed class Body : IDisposable
     {
         public void Dispose()
         {
             body = null;
+            installed = null;
         }
     }
 

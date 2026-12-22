@@ -455,6 +455,35 @@ public sealed class StructReceiverEmissionTests
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnAwaitingConditionalCallEntersAPrivateReadonlyPropertyFromInsideTheBody()
+    {
+        var built = new HandBuiltModel();
+        var node = HandBuiltModel.Node();
+        var call = ConditionalBump(built, extension: false, out var next);
+        built.Model.TaskDrops.RecordDrop(next);
+        var program = HandBuiltModel.Class("Program");
+        var result = new ClassType("Result", "Probe", program.Scope, program, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Private } };
+        var score = new Property("Score", call.Type, new MemberModifiers { IsReadonly = true }) { DeclaringType = result, Setter = new PropertyAccessor { IsAuto = true } };
+        result.PropertiesList.Add(score);
+        var creation = new NewExpression(node, result, [], null, [new ObjectInitializerAssignment(node, "Score", call, call.Type, member: new PropertyResult(score, result, []))], []);
+        using var signatures = StructReceivers.Enter(For(call.Method!, ThisTier.Borrowed));
+        using var promotion = AsyncPromotion.Enter(built.Model);
+        using var setters = ReadonlySetters.Enter([program, result], built.Interner);
+        var diagnostics = new DiagnosticBag();
+        using var initializers = new InitializerAccessors(diagnostics);
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitSequenced(creation, "return ", writer, diagnostics);
+
+        Assert.Contains($"MistInitializerWrites.Set<{TypeNameEmitter.Emit(result)}, {TypeNameEmitter.Emit(call.Type)}>(__e1, \"Score\", __e2);", writer.ToString(), StringComparison.Ordinal);
+        var files = new GeneratedFiles();
+        initializers.Emit("", files);
+        Assert.Equal(0, files.Count);
+    }
+
     [Theory]
     [InlineData(false, "__e2[0].Bump(Standard.Void.Instance)")]
     [InlineData(true, "GaugeExtensions.Bump(ref __e2[0], Standard.Void.Instance)")]

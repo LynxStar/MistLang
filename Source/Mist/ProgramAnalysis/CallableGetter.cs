@@ -1,4 +1,3 @@
-using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -28,9 +27,10 @@ internal sealed record CallableGetter(object Member, Scope Scope, PropertyAccess
 
     public static bool CanCarry(IMistType type)
     {
-        return (OptionalUnion.InnerType(type) ?? type) switch
+        return type switch
         {
             FunctionType or TypeParameter => true,
+            UnionType union => union.Constituents.Any(CanCarry),
             ITupleType tuple => tuple.ElementTypes.Any(CanCarry),
             _ => false,
         };

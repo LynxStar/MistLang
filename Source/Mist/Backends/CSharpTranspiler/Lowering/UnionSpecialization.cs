@@ -96,7 +96,7 @@ internal sealed partial class UnionSpecialization
         active = plan;
         try
         {
-            plan.dependencies = new NestedUnionDependencies(model, plan.types.Values.SelectMany(instances => instances));
+            plan.dependencies = new NestedUnionDependencies(model, [.. plan.types.Values.SelectMany(instances => instances)], plan.methods.Keys);
         }
         catch
         {
@@ -148,6 +148,12 @@ internal sealed partial class UnionSpecialization
     internal static bool GrantsAssemblyAccess(IMistType type)
     {
         return active?.dependencies?.GrantsAssemblyAccess(type) == true;
+    }
+
+    public static Accessibility CopyAccessibility(Method method, MemberType? owner, Accessibility declared)
+    {
+        var place = current is { } instance && ReferenceEquals(instance.Definition, owner) ? instance : (IMistType?)owner;
+        return active?.dependencies?.CopyAccessibility(method, place, declared) ?? declared;
     }
 
     public static IEnumerable<ConstructedType> RelocatedInScope(MemberType owner)

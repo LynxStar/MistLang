@@ -254,6 +254,20 @@ public sealed class DefaultabilityTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnionOfThree_HasADefaultExactlyWhenItHoldsVoid(bool holdsVoid)
+    {
+        var last = new ClassType(holdsVoid ? "Void" : "Other", "Standard", new Scope(null), null, null);
+        var union = new UnionType([integer, HandBuiltModel.Class("Text"), last]);
+        var holder = HandBuiltModel.Class("Holder");
+        holder.FieldsList.Add(FieldOf("slot", union));
+
+        Assert.Equal(holdsVoid, Defaultability.HasDefault(union));
+        Assert.Equal(holdsVoid, Defaultability.HasDefault(holder));
+    }
+
+    [Theory]
     [InlineData("type-with-a-constructor", "Counter")]
     [InlineData("refinement-of-it", "Counter")]
     [InlineData("binding", "Square")]

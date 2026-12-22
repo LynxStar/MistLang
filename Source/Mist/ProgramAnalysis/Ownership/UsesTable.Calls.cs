@@ -21,7 +21,7 @@ internal static partial class UsesTable
         var source = Operand(clone.Source, view);
         var lentByCopy = SlotOf(clone, view) is { Parameter.Modifier: { Ownership: OwnershipKind.Borrowed, IsRef: false } };
 
-        return source.As == StandsAs.Places && (lentByCopy || source.Places.Any(place => IsLeaseName(place, view)));
+        return source.As == StandsAs.Places && (lentByCopy || IsLeased(source, view));
     }
 
     private static Row[] Calls()
@@ -85,6 +85,11 @@ internal static partial class UsesTable
     private static bool IsLeaseName(Place place, BodyView view)
     {
         return !place.IsField && view.HolderOf(place) is Holder.Borrowed or Holder.Frozen or Holder.ReadonlyRef;
+    }
+
+    private static bool IsLeased(Stands stands, BodyView view)
+    {
+        return !stands.Leases.IsEmpty || stands.Places.Any(place => IsLeaseName(place, view));
     }
 
     private static bool HandsOwned(Stands stands, Expression value, BodyView view)
@@ -343,7 +348,7 @@ internal static partial class UsesTable
             return Takes.After([stands], [.. test]);
         }
 
-        var moves = OwnedTypes.IsValue(OwnedTypes.Unwrapped(operand.Type)) && !stands.Places.Any(place => IsLeaseName(place, view));
+        var moves = OwnedTypes.IsValue(OwnedTypes.Unwrapped(operand.Type)) && !IsLeased(stands, view);
         var copy = moves
             ? new Call { Uses = MoveTo(stands, operand, view, "store", "in the result of this conversion"), Starts = [new Place(node)] }
             : Copying(stands, operand, called.ClonesThrough ?? CloneOf(operand.Type), node, view);

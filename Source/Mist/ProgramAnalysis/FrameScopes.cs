@@ -65,7 +65,7 @@ internal static class FrameScopes
             IndexExpression { Indexer: { Modifiers.IsRef: true } indexer } index
                 => Narrowest([Held(index.Receiver, locals), .. Lent([index.Index], indexer.ParametersList, locals)]),
             InvocationExpression { Signature.Modifiers.IsRef: true } call
-                => Narrowest([Held(Operands.ReceiverOf(call), locals), .. Lent(call.Arguments, call.Parameters, locals)]),
+                => Narrowest([LentReceiver(call, locals), Held(Operands.ReceiverOf(call), locals), .. Lent(call.Arguments, call.Parameters, locals)]),
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsRef: true } } access => Held(access.Receiver, locals),
             ImplicitConversionExpression { Operator: null } conversion => Referent(conversion.Operand, locals),
             _ => null,
@@ -97,6 +97,13 @@ internal static class FrameScopes
     private static string? Held(Expression? value, IReadOnlyDictionary<LocalVariable, LocalFrame> locals)
     {
         return value is not null && RefStructs.Is(value.Type) ? Value(value, locals) : null;
+    }
+
+    private static string? LentReceiver(InvocationExpression call, IReadOnlyDictionary<LocalVariable, LocalFrame> locals)
+    {
+        return call.Signature is { ClrReceiver.IsRef: true } && Operands.ReceiverOf(call) is { } receiver
+            ? StorageLocations.NotALocation(receiver) ?? Referent(receiver, locals)
+            : null;
     }
 
     private static IEnumerable<string?> Lent(

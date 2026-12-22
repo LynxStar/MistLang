@@ -296,6 +296,18 @@ public sealed class OwnershipReportsTests
     }
 
     [Fact]
+    public void AMovingPatternThatStoresALeaseASelectionYieldsIsLentReferenceEscapes()
+    {
+        var e = r.Local("e", Holder.Borrowed);
+        var pattern = PatternFragments.Test(r.Gauge, r.Local("g"), moves: true);
+        var use = Use(new Place(e), UseAction.Move, Ref(e, 13), Holder.Borrowed, made: new MoveDestination("store", "in 'g'"));
+        var found = Single(new Refusal(use, Holder: Holder.Borrowed), r.View(), new FlowStep(FlowStepKind.Run, pattern));
+
+        Assert.Same(D.LentReferenceEscapes, found.Descriptor);
+        Assert.Equal(["store", "borrowed", "e", "in 'g'"], Args(found));
+    }
+
+    [Fact]
     public void AMovingPatternOnAnInstalledValueNamesItsKind()
     {
         var c = r.Local("c", Holder.Borrowed);

@@ -20,7 +20,9 @@ internal static class Takes
 
     public static ImmutableArray<Use> Location(Stands operand, UseAction action, object at, BodyView view, object? until = null, UseRole role = UseRole.Operand)
     {
-        return [.. operand.Places.Distinct().Select(place => new Use(place, view.HolderOf(place), action, at, until, role))];
+        var places = action == UseAction.Move ? operand.Places.Select(place => operand.LeaseOf(place) ?? place) : operand.Places;
+
+        return [.. places.Distinct().Select(place => new Use(place, view.HolderOf(place), action, at, until, role))];
     }
 
     public static ImmutableArray<Call> After(IEnumerable<Stands> operands, params Call[] calls)

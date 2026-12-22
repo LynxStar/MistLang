@@ -75,6 +75,7 @@ internal static class TextFreezeTable
         ["BackendDiagnostics.AsyncLenderUnavailable"] = "The C# backend cannot lend this location to 'arg0' because arg1.",
         ["BackendDiagnostics.AsyncMemberPosition"] = "The C# backend cannot carry this asynchronous operation through arg0.",
         ["BackendDiagnostics.StackValueAcrossAwait"] = "The C# backend cannot keep arg0 across an await: arg1.",
+        ["BackendDiagnostics.FlagsOnMistDeclaration"] = "arg0 cannot be a flags enum. '[Flags]' applies to .NET enums only.",
         ["BackendDiagnostics.AccessorLocalReceiverUnavailable"] = "Cannot carry the struct receiver into a local function here: arg0. The limit is this backend's, not the language's.",
         ["BackendDiagnostics.EmissionFallback"] = "Internal compiler error: no emission for arg0 'arg1'. This is a compiler bug; please report it with the program that caused it.",
         ["BackendDiagnostics.TypeValueOfValueRoutedClosing"] = "'arg0' cannot be taken as a type value: its dependent parameter 'arg1' is carried in each instance rather than in the C# type, so a CLR Type cannot hold the value.",

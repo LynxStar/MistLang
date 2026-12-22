@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -27,25 +28,32 @@ internal static partial class BodyEmitter
 
     private static bool EmitAfterEmptySpreads(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(UnitHoisting.RunInline(expression) is not { Count: > 0 } operands)
+        if(UnitHoisting.PlanInline(expression) is not { Count: > 0 } steps)
         {
             return false;
         }
 
-        var evaluated = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
-        foreach(var operand in operands)
+        using var ahead = new UnitHoisting.Hoisting([], []);
+        for(var i = 0; i < steps.Count; i++)
         {
-            writer.Append(evaluated.Count == 0 ? "(" : " && ");
-            evaluated[operand] = TemporaryName();
-            var type = TypeNameEmitter.EmitInferable(operand.Type);
-            var value = type == "var" ? RenderAt(operand, RelationalPrecedence, diagnostics) : $"({type})({Render(operand, diagnostics)})";
-            writer.Append($"{value} is var {evaluated[operand]}");
+            writer.Append(i == 0 ? "(" : " && ");
+            EmitInlineSpill(steps[i], ahead, writer, diagnostics);
         }
 
-        using var scope = new BoundCallScope(evaluated);
-        writer.Append(" ? ");
+        var returnsLocation = ReturnsLocation(expression)
+            && !GenericReadonlyLoan.ReturnsLoan((expression as InvocationExpression)?.Method);
+        writer.Append(returnsLocation ? " ? ref " : " ? ");
         EmitUnmarked(expression, writer, diagnostics);
-        writer.Append(" : default!)");
+        if(returnsLocation)
+        {
+            LifetimeLowering.RequireRuntime();
+            writer.Append($" : ref MistOwnership.NoMatchingLocation<{TypeNameEmitter.EmitInferable(expression.Type)}>())");
+        }
+        else
+        {
+            writer.Append(" : default!)");
+        }
+
         return true;
     }
 

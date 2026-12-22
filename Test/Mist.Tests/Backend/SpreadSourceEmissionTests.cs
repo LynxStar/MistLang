@@ -69,9 +69,9 @@ public sealed class SpreadSourceEmissionTests
     }
 
     [Theory]
-    [InlineData(0, "((System.ValueTuple)(None()) is var __e1 ? Take(n, First()) : default!)")]
-    [InlineData(1, "((System.ValueTuple)(None()) is var __e1 ? Take(n, First()) : default!)")]
-    [InlineData(2, "((Number)(First()) is var __e1 && (System.ValueTuple)(None()) is var __e2 ? Take(n, __e1) : default!)")]
+    [InlineData(0, "(((System.ValueTuple)(None())) is var __e1 ? Take(n, First()) : default!)")]
+    [InlineData(1, "(((System.ValueTuple)(None())) is var __e1 ? Take(n, First()) : default!)")]
+    [InlineData(2, "(((Number)(First())) is var __e1 && ((System.ValueTuple)(None())) is var __e2 ? Take(n, __e1) : default!)")]
     public void AnEmptySpreadWrittenWhereNoStatementCanRunAheadIsEvaluatedInline(int before, string expected)
     {
         var call = new InvocationExpression(

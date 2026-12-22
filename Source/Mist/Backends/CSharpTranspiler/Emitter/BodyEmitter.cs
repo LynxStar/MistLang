@@ -868,7 +868,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(expression is InvocationExpression conditional && NeedsConditionalBranch(conditional))
+        if(expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional
+            && (NeedsConditionalBranch(conditional) || UnitHoisting.RunsInline(conditional)))
         {
             EmitConditionalValue(conditional, writer, diagnostics);
             return;

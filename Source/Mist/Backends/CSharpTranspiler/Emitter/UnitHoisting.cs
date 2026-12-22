@@ -224,7 +224,7 @@ internal static partial class UnitHoisting
             yield return call;
         }
 
-        var inline = needsStatement && RunInline(expression).Count > 0;
+        var inline = needsStatement && RunsInline(expression);
         foreach(var operand in Operands(expression))
         {
             if(!inline && RunsAhead(operand))
@@ -269,28 +269,6 @@ internal static partial class UnitHoisting
     {
         var first = operands.FindIndex(operand => operand.Argument >= 0 || operand.FillsNoSlot);
         return first < 0 ? operands.Count : first;
-    }
-
-    private static bool RunsAhead(Operand operand)
-    {
-        return operand.FillsNoSlot && !BodyEmitter.IsBoundCallOperand(operand.Expression) && !IsStable(operand.Expression);
-    }
-
-    internal static IReadOnlyList<Expression> RunInline(Expression expression)
-    {
-        if(expression is not (NewExpression or InvocationExpression { Receiver: not MemberAccessExpression { IsConditional: true } })
-            || (expression is InvocationExpression call && YieldsNothing(call)))
-        {
-            return [];
-        }
-
-        var operands = Operands(expression);
-        var evaluated = operands.Take(operands.FindLastIndex(RunsAhead) + 1)
-            .Select(operand => operand.Expression is SpreadExpression spread ? operand with { Expression = spread.Operand } : operand)
-            .Where(operand => !IsStable(operand.Expression) && !BodyEmitter.IsBoundCallOperand(operand.Expression)).ToList();
-        return evaluated.TrueForAll(operand => operand is { Reading: Reading.Value, WrapsLoan: false, CopiesOnEntry: false })
-            ? [.. evaluated.Select(operand => operand.Expression)]
-            : [];
     }
 
     private sealed partial class Planner(Expression? root, bool branchTaken)
@@ -423,6 +401,11 @@ internal static partial class UnitHoisting
             for(var i = 0; i < operands.Count; i++)
             {
                 starts[i] = Steps.Count;
+                if(i == operands.Count - 1 && ReadsTargetAhead(owner, operands))
+                {
+                    Steps.Add(new Step(((CompoundAssignmentExpression)owner!).Target, StepKind.ReadCompoundTarget));
+                }
+
                 var operand = operands[i];
                 var initializer = operand.Initializer;
                 if(!operand.Conditional && VisitOperand(operands, i, suspension, i <= cloneBoundary,
@@ -468,7 +451,8 @@ internal static partial class UnitHoisting
                 var acrossAwait = (operand.Reading is Reading.Location or Reading.Receiver || ReplaysPatternLocation(operand))
                     && following.Any(next => BodyEmitter.ContainsAwait(next.Expression));
                 var captureLocal = captureAll || starts[i + 1] <= lastInitializer || preservesValues || i < suspension || (spillAwait && i < last)
-                    || acrossAwait || following.Any(next => ContainsPropagation(next.Expression));
+                    || acrossAwait || following.Any(next => ContainsPropagation(next.Expression))
+                    || (i < last && MayChange(operand, following));
                 var sequenced = starts[i] != starts[i + 1] && ReferenceEquals(Steps[starts[i + 1] - 1].Expression, operand.Expression);
                 var alreadyEvaluated = sequenced && Steps[starts[i + 1] - 1].Kind != StepKind.Defer;
                 var spillAt = starts[i + 1];
@@ -554,22 +538,6 @@ internal static partial class UnitHoisting
             }
 
             Steps.AddRange(Spills(operand, captureLocal: true, acrossAwait: operand.Reading == Reading.Location));
-            return true;
-        }
-
-        private bool RunAhead(Operand operand, bool inlineClones, bool spillAwait)
-        {
-            if(!RunsAhead(operand))
-            {
-                return false;
-            }
-
-            if(!Visit(operand.Expression, isValue: true, operand.Reading, inlineClones, spillAwait)
-                || !ReferenceEquals(Steps[^1].Expression, operand.Expression) || Steps[^1].Kind == StepKind.Defer)
-            {
-                Steps.AddRange(Spills(operand));
-            }
-
             return true;
         }
 

@@ -57,7 +57,7 @@ internal sealed class StorageWriteSummaries
 
     public static object Canonical(object member)
     {
-        return member is Method { SourceDeclaration: { } source } ? source : member;
+        return member is Method method ? method.SourceDeclaration ?? method.DefaultDeclaration ?? method : member;
     }
 
     /// <summary>

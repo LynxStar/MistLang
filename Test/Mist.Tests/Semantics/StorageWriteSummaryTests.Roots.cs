@@ -166,6 +166,41 @@ public sealed partial class StorageWriteSummaryTests
         Assert.Same(parked, entry.Value);
     }
 
+    [Fact]
+    public void ADefaultReachedAtOneOfSeveralClosingsIsClassifiedByItsBody()
+    {
+        var box = InSource(new Generic("Box", "T"));
+        var sink = new AbstractType("Sink<>", "Probe", new Scope(null), null, null) { Assembly = box.Type.Assembly };
+        var element = new TypeParameter("E", 0, sink.Scope, sink);
+        sink.TypeParametersList.Add(element);
+        _ = fragments.Built.Model.RegisterType(sink);
+        var cell = Local("cell", Interner.GetOrCreateConstructedType(box.Type, [element]));
+        var slot = new MemberAccessExpression(Node(), cell, "Value", element, member: new FieldResult(box.Value, box.Type, []));
+        var observe = declare("Observe", Body());
+        var store = declare("Store", Body(Assign(slot, slot)));
+
+        foreach(var closing in new[] { Int32, String })
+        {
+            var closed = Interner.GetOrCreateConstructedType(sink, [closing]);
+
+            Assert.Empty(Writes(observe.AtDefaultClosing(closed), StorageAccess.Read));
+            Assert.Equal(Set(element), Writes(store.AtDefaultClosing(closed), StorageAccess.Read));
+        }
+
+        Method declare(string name, Block body)
+        {
+            var method = new Method(name, Int32, [new Parameter("item", element)], DeclarationFragments.Public)
+            {
+                DeclaringType = sink,
+                Scope = new MethodScope(sink.Scope),
+                Body = body,
+            };
+            sink.MethodsList.Add(method);
+            fragments.Builder.StorageWrites.MarkComplete(method);
+            return method;
+        }
+    }
+
     private static FieldReferenceExpression StaticField(Generic box)
     {
         return new FieldReferenceExpression(Node(), box.Type.FieldsList.Single(field => field.Modifiers.IsStatic));

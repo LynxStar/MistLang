@@ -173,6 +173,24 @@ public sealed class UnknownViewDecisionTests
     }
 
     [Fact]
+    public void ADefaultClosedAtTwoArgumentsKeepsItsDeclarationsClassification()
+    {
+        var sink = new AbstractType("Sink<>", "Probe", new Scope(null), null, null);
+        var element = new TypeParameter("E", 0, sink.Scope, sink);
+        sink.TypeParametersList.Add(element);
+        var observe = new Method("Observe", element, [new Parameter("item", element)], DeclarationFragments.Public)
+        {
+            DeclaringType = sink,
+            Body = HandBuiltModel.Block(),
+        };
+        var box = Generic("Box<>", null, "T");
+
+        Assert.Same(observe, StorageWriteSummaries.Canonical(observe.AtDefaultClosing(new ConstructedType(sink, [box]))));
+        Assert.Same(observe, StorageWriteSummaries.Canonical(observe.AtDefaultClosing(new ConstructedType(sink, [element]))));
+        Assert.Same(observe, StorageWriteSummaries.Canonical(observe));
+    }
+
+    [Fact]
     public void AnIntrinsicElementWriteIsHiddenByTheElementParameter()
     {
         var array = Array(out var element);

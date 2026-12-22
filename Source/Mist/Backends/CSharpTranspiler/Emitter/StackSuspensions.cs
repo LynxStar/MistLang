@@ -9,6 +9,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Model = Mist.ProgramModel.Model.ProgramModel;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -46,7 +47,25 @@ internal static class StackSuspensions
             }
         }
 
+        foreach(var type in SourceTypes.Of(model).OfType<StructType>().Where(type => type.IsRef))
+        {
+            refused |= DefaultRefused(type, diagnostics);
+        }
+
         return refused;
+    }
+
+    private static bool DefaultRefused(StructType type, DiagnosticBag diagnostics)
+    {
+        var defaults = DefaultMemberDuplication.For(type, type.MethodsList).Select(restated => restated.Method)
+            .Where(method => AsyncPromotion.EmitsAsync(method) && !AsyncStructReceiver.RequiresLocation(method, type)).Distinct().ToList();
+        foreach(var method in defaults)
+        {
+            diagnostics.ReportAtNodeTyped(BackendDiagnostics.StackValueAcrossAwait, type.DeclarationNode ?? method.DeclarationNode ?? method.Body!.Node, null,
+                new NameValue($"'{type.Name}'"), new EnumValue($"it is the receiver of the default '{method.Name}', which awaits"));
+        }
+
+        return defaults.Count > 0;
     }
 
     private static IEnumerable<(object Root, object? Callable, bool Suspends)> Asynchronous(SourceRoot source)
@@ -95,6 +114,12 @@ internal static class StackSuspensions
                 if(method.DeclaringBlock is { ResolvedReceiverType: { } receiver } block && !method.Modifiers.IsStatic && RefStructs.Is(receiver))
                 {
                     found.Add((declared, $"'{block.ReceiverParameterName}'", $"it is the receiver of '{method.Name}', which awaits"));
+                }
+
+                if(method.DeclaringType is StructType { IsRef: true } owner && !method.Modifiers.IsStatic
+                    && AsyncStructReceiver.DeclarationRefusal(method, owner) is null)
+                {
+                    found.Add((declared, "'this'", $"it is the receiver of '{method.Name}', which awaits"));
                 }
 
                 found.AddRange(method.ParametersList.Where(parameter => !parameter.Modifier.IsRef && RefStructs.Is(parameter.Type))

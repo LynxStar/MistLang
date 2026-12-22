@@ -1,12 +1,14 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.FrameFragments;
 
@@ -150,6 +152,56 @@ public sealed class StackSuspensionTests
         block.MethodsList.Add(method);
 
         Assert.Contains("keep 'self' across an await: it is the receiver of 'Use'", Assert.Single(Judge(method, block)).Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, false, false, 1)]
+    [InlineData(true, false, false, 1)]
+    [InlineData(false, true, false, 0)]
+    [InlineData(false, false, true, 0)]
+    public void ARefStructsOwnMethodThatAwaitsIsRefusedOnce(bool markedAsync, bool isStatic, bool reachesThis, int expected)
+    {
+        var use = new Method("Use", f.Integer, [], new MemberModifiers { IsStatic = isStatic, IsAsync = markedAsync })
+        {
+            DeclaringType = f.Holder,
+            Body = HandBuiltModel.Block([.. reachesThis ? [Run(new FieldReferenceExpression(HandBuiltModel.Node(), f.Data))] : (Statement[])[], Return(Slow())]),
+            DeclarationNode = HandBuiltModel.Node(21),
+        };
+
+        var found = Judge(use);
+
+        Assert.Equal(expected, found.Count(diagnostic => diagnostic.Message.Contains("keep 'this' across an await: it is the receiver of 'Use'", StringComparison.Ordinal)));
+        Assert.Equal(expected, found.Count);
+        Assert.All(found, diagnostic => Assert.Equal(21, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Theory]
+    [InlineData(true, true, 1)]
+    [InlineData(true, false, 0)]
+    [InlineData(false, true, 0)]
+    public void ADefaultThatAwaitsIsRefusedAtTheRefStructThatInheritsIt(bool awaits, bool isRef, int expected)
+    {
+        var shape = new AbstractType("Goes", "Probe", new ProgramModel.Model.Scopes.Scope(null), null, null);
+        shape.MethodsList.Add(new Method("Go", f.Integer, [], new MemberModifiers { IsAsync = awaits })
+        {
+            DeclaringType = shape,
+            Body = HandBuiltModel.Block(Return(HandBuiltModel.Literal(f.Integer, 1))),
+        });
+        var at = HandBuiltModel.Node(37);
+        var conformer = new StructType("Runner", "Probe", new ProgramModel.Model.Scopes.Scope(null), null, new BodyTypeTypeDeclarationNode { Span = at.Span, Origin = at.Origin })
+        {
+            Modifiers = new MemberModifiers { IsRef = isRef },
+        };
+        conformer.BaseAbstractTypes.Add(shape);
+        var unit = new CompilationUnit { SourcePath = "conformer.mist" };
+        unit.Types.Add(conformer);
+        f.Model.Model.AddSelfAssembly("conformers").CompilationUnits.Add(unit);
+
+        var found = Judge(Return(HandBuiltModel.Literal(f.Integer, 1)));
+
+        Assert.Equal(expected, found.Count);
+        Assert.All(found, diagnostic => Assert.Contains("keep 'Runner' across an await: it is the receiver of the default 'Go'", diagnostic.Message, StringComparison.Ordinal));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
     }
 
     [Theory]

@@ -31,10 +31,25 @@ internal static class Exposures
 
     public static IEnumerable<Exposure> Of(ExtensionBlock block, MistAssembly? assembly)
     {
-        var site = new ExposureSite(null, assembly, null, Accessibility.Public, "extension", block.ReceiverParameterName);
+        var site = Site(block, assembly);
 
         return block.MethodsList.SelectMany(method => OfMethod(method, site))
             .Concat(block.PropertiesList.Select(property => OfProperty(property, site)));
+    }
+
+    public static IEnumerable<Exposure> Of(ExtensionBlock block, Method method)
+    {
+        return OfMethod(method, Site(block, assembly: null));
+    }
+
+    public static IEnumerable<Exposure> Of(ExtensionBlock block, Property property)
+    {
+        return [OfProperty(property, Site(block, assembly: null))];
+    }
+
+    private static ExposureSite Site(ExtensionBlock block, MistAssembly? assembly)
+    {
+        return new ExposureSite(null, assembly, null, Accessibility.Public, "extension", block.ReceiverParameterName);
     }
 
     private static IEnumerable<Exposure> OfMemberType(MemberType type, ExposureSite site)

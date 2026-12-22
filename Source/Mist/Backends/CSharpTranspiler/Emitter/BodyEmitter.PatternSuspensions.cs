@@ -31,7 +31,7 @@ internal static partial class BodyEmitter
         return reported;
     }
 
-    private static bool LoweredAwait(FlowStep step)
+    internal static bool LoweredAwait(FlowStep step)
     {
         return step switch
         {

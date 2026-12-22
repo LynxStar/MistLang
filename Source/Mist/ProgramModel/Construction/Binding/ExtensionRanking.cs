@@ -14,7 +14,8 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// instance of the other. A bare type parameter closes to the receiver itself, so its closed type says nothing
 /// about how specific the block is. A block whose constraints the closing breaks beats nothing.
 /// A tie between namespaces that reaches <see cref="HasRival"/> is between two imported ones, because lookup keeps
-/// only the enclosing namespace's method where the use is written inside it (Requirement 27.3).
+/// only the enclosing namespace's method where the use is written inside it (Requirement 27.3). Receivers that close
+/// to different types are no tie, even where neither block beats the other: the first import answers.
 /// </summary>
 internal static class ExtensionRanking
 {
@@ -74,7 +75,26 @@ internal static class ExtensionRanking
     public static bool HasRival<T>(List<T> tied, TypeInterner interner)
         where T : class, IOverload
     {
-        return tied.Exists(left => tied.Exists(right => InDifferentNamespaces(left, right) && SameParameters(left, right, interner)));
+        return tied.Exists(left => tied.Exists(right => AreRivals(left, right, interner) && SameParameters(left, right, interner)));
+    }
+
+    public static bool AreRivals(IOverload left, IOverload right, TypeInterner interner)
+    {
+        return InDifferentNamespaces(left, right) && left is Method mine && right is Method theirs
+            && CloseAlike(mine.ReceiverBlock!, mine.BlockClosing, theirs.ReceiverBlock!, theirs.BlockClosing, interner);
+    }
+
+    public static bool CloseAlike(
+        ExtensionBlock left, TypeSubstitution leftClosing, ExtensionBlock right, TypeSubstitution rightClosing, TypeInterner interner)
+    {
+        if(left.ResolvedReceiverType is not { } mine || right.ResolvedReceiverType is not { } theirs)
+        {
+            return false;
+        }
+
+        var mineClosed = leftClosing.Apply(mine, interner);
+        var theirsClosed = rightClosing.Apply(theirs, interner);
+        return ConversionRelation.IsWithin(mineClosed, theirsClosed) && ConversionRelation.IsWithin(theirsClosed, mineClosed);
     }
 
     private static bool IsInstance(IMistType pattern, ExtensionBlock general, TypeInterner interner)

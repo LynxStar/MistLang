@@ -120,7 +120,7 @@ internal static class ExtensionLookup
             if(tied is [var chosen, .. var others])
             {
                 return EnclosingNamespaces(callSite).Contains(chosen.Block.NamespaceName)
-                    || others.TrueForAll(other => other.Block.NamespaceName == chosen.Block.NamespaceName)
+                    || others.TrueForAll(other => other.Block.NamespaceName == chosen.Block.NamespaceName || !CloseAlike(chosen, other, programModel.TypeInterner))
                         ? chosen
                         : new AmbiguousResult(tied, Depth: 0);
             }
@@ -153,6 +153,13 @@ internal static class ExtensionLookup
         return ExtensionRanking.Beats(
             candidate.Block, candidate.BlockClosing ?? TypeSubstitution.Empty,
             incumbent.Block, incumbent.BlockClosing ?? TypeSubstitution.Empty, interner);
+    }
+
+    private static bool CloseAlike(ExtensionPropertyResult left, ExtensionPropertyResult right, TypeInterner interner)
+    {
+        return ExtensionRanking.CloseAlike(
+            left.Block, left.BlockClosing ?? TypeSubstitution.Empty,
+            right.Block, right.BlockClosing ?? TypeSubstitution.Empty, interner);
     }
 
     public static IReadOnlyList<string> NamespacesOffering(

@@ -256,7 +256,7 @@ internal static partial class OverloadResolution
                         || (j < i
                             && ReferenceEquals(closed[i].Method.DeclaringType, closed[j].Method.DeclaringType)
                             && !DifferentDefaultClosings(closed[i].Method, closed[j].Method)
-                            && !ExtensionRanking.InDifferentNamespaces(closed[i].Method, closed[j].Method)
+                            && !ExtensionRanking.AreRivals(closed[i].Method, closed[j].Method, interner)
                             && OverloadSignature.Repeats(closed[i].Method, closed[j].Method)));
             }
 

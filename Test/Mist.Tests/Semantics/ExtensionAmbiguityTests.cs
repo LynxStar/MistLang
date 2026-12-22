@@ -140,6 +140,29 @@ public sealed class ExtensionAmbiguityTests
         Assert.Same(two, Assert.IsType<ExtensionPropertyResult>(Find("Tag", f.Binding.Scope)).Block);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("One", "Two")]
+    [InlineData("Two", "One")]
+    public void ABareParameterAndAWiderReceiverAreNoTie(string first, string second)
+    {
+        Import(first, second);
+        var animal = HandBuiltModel.Class("Animal");
+        dog.BaseType = animal;
+        var item = new TypeParameter("T", 0, new Scope(null), null);
+        var blocks = new[] { f.Block("One", item, "one", item), f.Block("Two", animal, "two") };
+        foreach(var block in blocks)
+        {
+            _ = f.Method(block, "Named");
+        }
+
+        var methods = Assert.IsType<MethodGroupResult>(Find("Named", f.Binding.Scope)).Methods;
+
+        Assert.Equal(first, Select(methods).Selected?.DeclaringBlock?.NamespaceName);
+        Assert.Equal(first, Converted(methods, out _)?.Method.DeclaringBlock?.NamespaceName);
+        Assert.Equal(first, Assert.IsType<ExtensionPropertyResult>(Find("Tag", f.Binding.Scope)).Block.NamespaceName);
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AMethodGroupOfTwoImportedNamespacesIsAmbiguous()
@@ -147,12 +170,16 @@ public sealed class ExtensionAmbiguityTests
         Import("One", "Two");
         _ = f.Method(f.Block("One", dog, "one"), "Named");
         _ = f.Method(f.Block("Two", dog, "two"), "Named");
-        var methods = Assert.IsType<MethodGroupResult>(Find("Named", f.Binding.Scope)).Methods;
-        var group = new MethodGroupExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(dog), "Named", methods, null);
 
-        _ = MethodGroupConversion.Convert(group, f.Binding.Built.Interner.GetOrCreateFunctionType([], f.Text), f.Binding.Built.Interner, out var ambiguous);
+        _ = Converted(Assert.IsType<MethodGroupResult>(Find("Named", f.Binding.Scope)).Methods, out var ambiguous);
 
         Assert.True(ambiguous);
+    }
+
+    private FunctionReferenceExpression? Converted(IReadOnlyList<Method> methods, out bool ambiguous)
+    {
+        var group = new MethodGroupExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(dog), "Named", methods, null);
+        return MethodGroupConversion.Convert(group, f.Binding.Built.Interner.GetOrCreateFunctionType([], f.Text), f.Binding.Built.Interner, out ambiguous) as FunctionReferenceExpression;
     }
 
     private Method Generic(ExtensionBlock block, params TypeParameterConstraint[] constraints)

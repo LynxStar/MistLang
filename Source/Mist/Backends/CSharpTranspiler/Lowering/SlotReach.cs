@@ -117,6 +117,11 @@ internal sealed class SlotReach : IDisposable
             captures = captures.Union<TypeParameter>(carried, ReferenceEqualityComparer.Instance);
         }
 
+        if(StructClosureNodes(body, includeFunctionReferences: true).Any())
+        {
+            captures = captures.Union<TypeParameter>(ClosingWitnesses.Stored(owner).Where(ClosingWitnesses.IsPlain), ReferenceEqualityComparer.Instance);
+        }
+
         return [.. captures];
     }
 

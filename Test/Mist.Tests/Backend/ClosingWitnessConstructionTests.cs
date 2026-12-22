@@ -139,6 +139,35 @@ public sealed class ClosingWitnessConstructionTests
         Assert.Single(lines, "[JsonConstructorAttribute]");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStructsClosureReadsACopyOfTheWitnessItTakesOnlyForLengths(bool methodGroup)
+    {
+        var structure = MakerStruct();
+        var parameter = structure.TypeParametersList[0];
+        var number = new Method("Number", slots.Int, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = structure,
+            Scope = structure.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 17L), slots.Int)),
+        };
+        structure.MethodsList.Add(number);
+        var node = HandBuiltModel.Node();
+        Expression read = methodGroup
+            ? new FunctionReferenceExpression(node, null, number, new FunctionType([], slots.Int))
+            : new LambdaExpression(node, [], Call(number, [], [], []), null, isStatic: false, new FunctionType([], slots.Int));
+        AddFactoryGetter(structure, read);
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter([parameter], sizedParameters: [parameter], plainParameters: [parameter]);
+
+        var lines = TypeBody(structure);
+        var copy = lines.IndexOf("var __closing_Tǀcaptured = this.__closing_T;");
+
+        Assert.True(copy >= 0, string.Join("\n", lines));
+        Assert.Contains(lines[copy..], line => line.Contains("Number(__closing_Tǀcaptured", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void AnObjectMadeWithoutAConstructorReadsTheSharedWitnessAndNoSerializerFindsIt()
     {
@@ -661,7 +690,7 @@ public sealed class ClosingWitnessConstructionTests
             slots.Closed(slots.Array, element, slots.Literal(2)));
     }
 
-    private static void AddFactoryGetter(ConcreteType owner, LambdaExpression lambda)
+    private static void AddFactoryGetter(ConcreteType owner, Expression lambda)
     {
         owner.PropertiesList.Add(new Property("Factory", lambda.Type, new MemberModifiers { Accessibility = Accessibility.Public })
         {

@@ -62,6 +62,7 @@ public sealed class StrayRefTests
     [InlineData("call", "parameter 'n'")]
     [InlineData("construction", "parameter 'n'")]
     [InlineData("function-value", "parameter 1 of the function value")]
+    [InlineData("constraint", "parameter 1 of the 'new(...)' constraint")]
     public void ACallReportsAtItsArgument(string form, string parameter)
     {
         var argument = HandBuiltModel.Literal(Int, 3, offset: 40);
@@ -72,6 +73,7 @@ public sealed class StrayRefTests
         {
             "call" => new InvocationExpression(node, new MethodReferenceExpression(node, twice), [argument], Int, twice, [Int]) { WrittenRef = [true] },
             "construction" => new NewExpression(node, owner, [argument], Constructor(owner), [], [Int]) { WrittenRef = [true] },
+            "constraint" => new NewExpression(node, new TypeParameter("T", 0, owner.Scope, owner), [argument], null, [], null) { WrittenRef = [true] },
             _ => new InvocationExpression(node, HandBuiltModel.Literal(built.Interner.GetOrCreateFunctionType([Int], Int)), [argument], Int, null, [Int]) { WrittenRef = [true] },
         };
 
@@ -80,6 +82,17 @@ public sealed class StrayRefTests
         Assert.Equal("MIST0697", finding.Number.Value);
         Assert.Contains(parameter, finding.Message, StringComparison.Ordinal);
         Assert.Equal(DiagnosticHelper.ResolveLocation(argument.Node).Location, finding.Location);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ARefusedTypeParameterConstructionIsNotReportedAgain()
+    {
+        var owner = HandBuiltModel.Class("Owner");
+        var node = HandBuiltModel.Node();
+        var creation = new NewExpression(node, new TypeParameter("T", 0, owner.Scope, owner), [HandBuiltModel.Literal(Int)], null, [], null) { WrittenRef = [true] };
+
+        Assert.Empty(built.Analyze(new StrayRefAnalyzer(), new ErrorExpression(node, [creation])));
     }
 
     [Fact]

@@ -2,13 +2,14 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// An argument written <c>ref</c> for a parameter not declared <c>ref</c> (ref-parameters Requirements 2.3 and 14.3).
 /// Judged here because overload selection compares passing modes only between candidates, never for a lone one. A
-/// function value declares no parameters, and a function type cannot take one by reference, so any <c>ref</c> there is stray.
+/// function value and a constructor constraint name types alone and cannot take one by reference, so any <c>ref</c> there is stray.
 /// </summary>
 internal sealed class StrayRefAnalyzer : IProgramAnalyzer
 {
@@ -27,6 +28,10 @@ internal sealed class StrayRefAnalyzer : IProgramAnalyzer
                 case NewExpression { Constructor: { } constructor } creation:
                     Report(context, Of(creation.Arguments, constructor.ParametersList, creation.WrittenRef));
                     break;
+
+                case NewExpression { Type: TypeParameter { HasInvalidConstraints: false } } creation when creation.WrittenRef.Contains(true) && !IsRefused(context, creation):
+                    Report(context, Of(creation.Arguments, null, creation.WrittenRef), "'new(...)' constraint");
+                    break;
             }
         }
 
@@ -38,6 +43,11 @@ internal sealed class StrayRefAnalyzer : IProgramAnalyzer
                     .Where(stray => ReferenceEquals(stray.Argument, argument)));
             }
         }
+    }
+
+    private static bool IsRefused(AnalysisContext context, NewExpression creation)
+    {
+        return context.Nodes.Any(node => node is ErrorExpression refusal && ReferenceEquals(refusal.Node, creation.Node));
     }
 
     internal static IEnumerable<StrayRef> Of(
@@ -64,11 +74,11 @@ internal sealed class StrayRefAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void Report(AnalysisContext context, IEnumerable<StrayRef> strays)
+    private static void Report(AnalysisContext context, IEnumerable<StrayRef> strays, string unnamed = "function value")
     {
         foreach(var (argument, parameter, position) in strays)
         {
-            var spelled = parameter is null ? $"parameter {position + 1} of the function value" : $"parameter '{parameter.Name}'";
+            var spelled = parameter is null ? $"parameter {position + 1} of the {unnamed}" : $"parameter '{parameter.Name}'";
             context.Report(ProgramAnalysisDiagnostics.RefOnValueParameter, argument.Node, [argument],
                 new SymbolValue(parameter?.Name ?? $"#{position}", spelled));
         }

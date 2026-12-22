@@ -34,10 +34,9 @@ internal sealed class InitializerAccessors : IDisposable
     public static string Set(NewExpression creation, Property property, string target, string value)
     {
         var owner = UnsafeReach.ClosedOwner(property.DeclaringType!, creation.Type);
-        var byRef = TypeNameEmitter.IsValueKind(owner);
         using var oblivious = TypeNameEmitter.Oblivious();
-        var setter = current!.Property(property, owner, isSetter: true, refTarget: byRef);
-        return $"global::{Container}.{setter}({(byRef ? "ref " : "")}{target}, {value});";
+        var setter = current!.Property(property, owner, isSetter: true);
+        return $"global::{Container}.{setter}({target}, {value});";
     }
 
     public void Emit(string outputDir, GeneratedFiles files)

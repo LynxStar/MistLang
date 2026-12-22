@@ -454,7 +454,7 @@ internal static partial class BodyEmitter
         return LendingConvention.LendsStorage(value.Type) && LifetimeLowering.LentAt(value) is not null;
     }
 
-    private static bool NeedsWritableTemporary(Expression argument)
+    internal static bool NeedsWritableTemporary(Expression argument)
     {
         return ReadonlyStorage.Of(argument, constructing, FlowGraphs.Shared.Clones) is not null
             || (ReceiverSpelling.IsReadonly && LenderStorage.Of(argument) is { RequiresSelection: false, Place.Root: var root }

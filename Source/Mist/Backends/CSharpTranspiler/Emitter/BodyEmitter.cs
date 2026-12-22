@@ -2812,7 +2812,7 @@ internal static partial class BodyEmitter
                 writer.Append(InitializerWrites.Entry(newExpression, entry, entries.Target, value) + " ");
             }
 
-            writer.Append("})");
+            writer.Append(entries.Close);
             return;
         }
 

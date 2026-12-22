@@ -444,6 +444,7 @@ public sealed class SlotBridgeEmissionTests
         }
 
         var root = HandBuiltModel.Class("Root");
+        root.BaseAbstractTypes.Add(closing);
         _ = Member(root, "Make", answer, closing);
         implementor.BaseType = root;
         _ = Member(implementor, "Make", answer);
@@ -451,6 +452,51 @@ public sealed class SlotBridgeEmissionTests
         var (bridge, diagnostics) = Bridge(implementor, everyEmitter: true);
 
         Assert.Equal(bridges ? $"{erased} {contract}.Make() => this.__Make_Root0();" : "", bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData("bound", true, "")]
+    [InlineData("bound", false, "")]
+    [InlineData("narrowed", true, "this.Make()")]
+    [InlineData("narrowed", false, "")]
+    [InlineData("promoted", true, "this.Make().GetAwaiter().GetResult()")]
+    [InlineData("promoted", false, "")]
+    [InlineData("private", true, "this.Make()")]
+    [InlineData("private", false, "")]
+    [InlineData("undeclared", true, "")]
+    public void ABaseClassThatQualifiesASlotItReachesThroughAnotherAbstract_LeavesItToTheMemberTheDerivingTypeDeclares(
+        string own, bool listsTheSlotsAbstract, string call)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        _ = Member(converter, "Make", Converted(slot));
+        var (implementor, nested) = Implementor(converter);
+        var closing = Assert.Single(implementor.BaseAbstractTypes);
+        var root = HandBuiltModel.Class("Root");
+        root.BaseAbstractTypes.Add(Deriving(converter));
+        _ = Member(root, "Make", Spelling(slot), closing);
+        implementor.BaseType = root;
+
+        if(!listsTheSlotsAbstract)
+        {
+            implementor.BaseAbstractTypes[0] = Deriving(converter);
+        }
+
+        if(own != "undeclared")
+        {
+            var answer = own == "narrowed" ? new ConstructedType(nested, [built.Type("String")]) : Spelling(slot);
+            var declared = new Method("Make", answer, [], own == "private" ? Qualified : Public) { DeclaringType = implementor };
+            implementor.MethodsList.Add(declared);
+
+            if(own == "promoted")
+            {
+                built.Model.TaskDrops.RecordDrop(declared);
+            }
+        }
+
+        var (bridge, diagnostics) = Bridge(implementor, everyEmitter: true);
+
+        Assert.Equal(call.Length > 0 ? $"Probe.ITransform<int, string> Probe.IConverter<int>.Make() => {call};" : "", bridge);
         Assert.Empty(diagnostics.Admitted);
     }
 

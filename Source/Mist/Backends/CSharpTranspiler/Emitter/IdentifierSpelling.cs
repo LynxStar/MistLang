@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -31,7 +32,28 @@ internal static class IdentifierSpelling
 
     public static string Qualified(string dottedName)
     {
-        return string.Join(".", dottedName.Split('.').Select(Of));
+        return string.Join(".", Namespace(dottedName).Split('.').Select(Of));
+    }
+
+    /// <summary>
+    /// The metadata name C# gives a Mist namespace. A namespace takes segments from <c>mist.toml</c> and from
+    /// folders, and neither has to be an identifier, so such a segment is spelled as C#'s own project defaults
+    /// spell it: an underscore for each character C# refuses, and one before a leading digit.
+    /// </summary>
+    public static string Namespace(string dottedName)
+    {
+        return dottedName.Length == 0 ? "" : string.Join('.', dottedName.Split('.').Select(Segment));
+    }
+
+    private static string Segment(string name)
+    {
+        if(SyntaxFacts.IsValidIdentifier(name))
+        {
+            return name;
+        }
+
+        var spelled = new string([.. name.Select(character => SyntaxFacts.IsIdentifierPartCharacter(character) ? character : '_')]);
+        return spelled.Length > 0 && SyntaxFacts.IsIdentifierStartCharacter(spelled[0]) ? spelled : "_" + spelled;
     }
 
     public static string Generated(string prefix, string suffix)

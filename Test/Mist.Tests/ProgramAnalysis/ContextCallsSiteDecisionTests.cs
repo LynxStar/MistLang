@@ -94,6 +94,25 @@ public sealed class ContextCallsSiteDecisionTests
     }
 
     [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false)]
+    public void AnAssignmentThroughARefPropertyCallsItsGetter(bool isRef, bool compounded, bool refused)
+    {
+        var holder = HandBuiltModel.Class("Holder");
+        types.Add(holder);
+        var shown = Accessor(holder, "Shown", getterOwes: true, setterOwes: false, Public with { IsRef = isRef });
+        Expression written = compounded
+            ? new CompoundAssignmentExpression(
+                HandBuiltModel.Node(), Read(shown, holder, Outer), BinaryOperatorKind.Add, HandBuiltModel.Literal(text), text, @operator: null, IncrementForm.None)
+            : new AssignmentExpression(HandBuiltModel.Node(), Read(shown, holder, Outer), HandBuiltModel.Literal(text), text);
+
+        Entry(Run(written));
+
+        AssertRefused(Judge(), refused, reachedAt: Outer);
+    }
+
+    [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
     public void AnInitializerEntryWhoseTargetFailedRecordsNoSetterCall(bool failed, bool refused)
@@ -196,11 +215,11 @@ public sealed class ContextCallsSiteDecisionTests
         return method;
     }
 
-    private Property Accessor(MemberType? owner, string name, bool getterOwes, bool setterOwes)
+    private Property Accessor(MemberType? owner, string name, bool getterOwes, bool setterOwes, MemberModifiers? modifiers = null)
     {
         var getter = new PropertyAccessor { Body = Owing(getterOwes) };
         var setter = new PropertyAccessor { Body = Owing(setterOwes) };
-        var property = new Property(name, text, Public) { DeclaringType = owner, Getter = getter, Setter = setter };
+        var property = new Property(name, text, modifiers ?? Public) { DeclaringType = owner, Getter = getter, Setter = setter };
         owner?.PropertiesList.Add(property);
         bodies.Add(new SourceRoot(getter.Body!, owner, MistAssembly.Synthetic, property));
         bodies.Add(new SourceRoot(setter.Body!, owner, MistAssembly.Synthetic, property));

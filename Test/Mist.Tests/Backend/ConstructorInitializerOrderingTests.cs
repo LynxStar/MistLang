@@ -1,4 +1,6 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -40,5 +42,21 @@ public sealed class ConstructorInitializerOrderingTests
             + "((System.Func<T, int, T>)((__constructed0, __initialized0) => { __constructed0.Width = __initialized0; return __constructed0; }))("
             + "__construct_T_0(7), first), second)",
             emitted);
+    }
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AnInitializerOnACreationLeftToCSharp_WritesItsMembersToTheConstructedValue()
+    {
+        var node = HandBuiltModel.Node();
+        var integer = new GenericDefaultShapes().Integer;
+        var product = new TypeParameter("T", 0, new Scope(null), null);
+        product.ConstraintsList.Add(new ConstructorConstraint([integer]));
+        var allocation = new NewExpression(node, product, [HandBuiltModel.Literal(integer, 7)], null,
+            [new(node, "Width", HandBuiltModel.Literal(integer, 3), integer)], null)
+        { IsLeftToCSharp = true };
+
+        Assert.Equal(
+            "((System.Func<T, int, T>)((__constructed0, __initialized0) => { __constructed0.Width = __initialized0; return __constructed0; }))(T.__New(7), 3)",
+            BodyEmitter.Render(allocation, new DiagnosticBag()));
     }
 }

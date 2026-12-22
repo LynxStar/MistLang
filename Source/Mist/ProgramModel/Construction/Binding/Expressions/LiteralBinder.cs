@@ -116,11 +116,13 @@ internal static class LiteralBinder
 
     /// <summary>
     /// Raw text as a string literal's body: the two characters a reader of that body would
-    /// otherwise take for syntax.
+    /// otherwise take for syntax, and every character C# ends a line at, which that body cannot hold.
     /// </summary>
     internal static string Quoted(string raw)
     {
-        return raw.Replace("\\", "\\\\").Replace("\"", "\\\"");
+        return raw.Replace("\\", "\\\\").Replace("\"", "\\\"")
+            .Replace("\r", "\\r").Replace("\n", "\\n")
+            .Replace("\u0085", "\\u0085").Replace("\u2028", "\\u2028").Replace("\u2029", "\\u2029");
     }
 
     /// <summary>
@@ -334,7 +336,7 @@ internal static class LiteralBinder
         return bound;
     }
 
-    private static IMistType? ArrayElementType(IMistType? type)
+    internal static IMistType? ArrayElementType(IMistType? type)
     {
         if(type is ConstructedType constructed
             && constructed.Definition.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName

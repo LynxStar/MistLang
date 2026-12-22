@@ -1,5 +1,6 @@
 using System.Numerics;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 
@@ -19,6 +20,24 @@ internal static class Exactness
             return false;
         }
 
+        return Between(term, low, high, bag, budget);
+    }
+
+    // A real holds every whole number only up to its significand: 2^24 for float and 2^53 for double. Past that the
+    // conversion rounds, so the real is not the integer the term names; decimal holds every 64-bit integer.
+    public static bool Converts(IMistType from, IMistType to, Term term, Bag bag, Budget? budget = null)
+    {
+        if(RealRequirement.KindOf(to) is not { } kind || kind == RealKind.Decimal || IntegralTypes.Range(from) is null)
+        {
+            return true;
+        }
+
+        var limit = BigInteger.One << (kind == RealKind.Single ? 24 : 53);
+        return Between(term, -limit, limit, bag, budget);
+    }
+
+    private static bool Between(Term term, BigInteger low, BigInteger high, Bag bag, Budget? budget)
+    {
         var values = term.Variables.ToHashSet();
         var below = new Alternative([new Fact(term.Add(new Term(1 - low)))]);
         var above = new Alternative([new Fact(term.Scale(-1).Add(new Term(high + 1)))]);

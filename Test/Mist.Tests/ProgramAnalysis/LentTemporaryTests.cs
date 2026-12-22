@@ -102,6 +102,19 @@ public sealed class LentTemporaryTests
     }
 
     [Theory]
+    [InlineData("receiver")]
+    [InlineData("argument")]
+    public void AnExpressionInitializerHoldsItsTemporariesRatherThanTheLoop(string role)
+    {
+        var made = f.New(1);
+        var initializer = Run(role == "receiver" ? f.CallOn(made, conditional: false) : f.Call(f.Peek, made));
+        var loop = new ForStatement(initializer, HandBuiltModel.Literal(f.Boolean, false), null, HandBuiltModel.Block());
+
+        Assert.Same(made, Assert.Single(LentValues.Once(initializer)));
+        Assert.Empty(LentValues.Once(loop));
+    }
+
+    [Theory]
     [InlineData("copied field", true)]
     [InlineData("owned field", false)]
     [InlineData("call", true)]

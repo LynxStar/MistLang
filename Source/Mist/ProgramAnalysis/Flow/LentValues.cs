@@ -284,7 +284,7 @@ internal static class LentValues
             ForEachStatement loop => [loop.Collection],
             WithBlockStatement scope => [scope.Value],
             IfStatement branch => Conditions(branch),
-            ForStatement { Initializer: { } initializer } => Roots(initializer),
+            ForStatement { Initializer: { } initializer and not ExpressionStatement } => Roots(initializer),
             _ => [],
         };
     }

@@ -197,12 +197,18 @@ internal sealed record Requirement(Admitted Values, ImmutableArray<SymbolicBound
             LiteralExpression { Value: char value } => value,
             LiteralExpression { Value: bool value } => value ? 1 : 0,
             MemberAccessExpression { Member: EnumMemberResult } access => EnumConstants.Of(access),
-            UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operator: null or { Modifiers.IsIntrinsic: true }, Operand: var operand }
-                when Constant(operand) is { } constant && constant != long.MinValue => -constant,
+            UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operator: null or { Modifiers.IsIntrinsic: true }, Operand: var operand } negation
+                when Constant(operand) is { } constant && constant != long.MinValue && StaysIn(negation.Type, -constant) => -constant,
             CloneExpression clone => Constant(clone.Source),
             _ when ClrConstant.Of(expression) is { } stored => Constant(stored),
             _ => null,
         };
+    }
+
+    // A negation that leaves its own type wraps when the program runs, so the unwrapped number is no constant of it.
+    private static bool StaysIn(IMistType type, long value)
+    {
+        return Unrefined(type) is var own && (!IntegralConstant.IsIntegral(own) || IntegralConstant.Fits(value, own));
     }
 
     public Requirement And(Requirement other)

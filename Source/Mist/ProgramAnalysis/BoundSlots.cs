@@ -1,6 +1,8 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -14,13 +16,15 @@ namespace Mist.ProgramAnalysis;
 /// however many bounds declare it: lookup keeps one of several slots with one open signature, and overload
 /// resolution binds the first of a tie whose signatures read the same, as those of two generic abstracts do.
 /// Slots are therefore compared closed, at the closing the call's path reaches. A slot an inheriting abstract
-/// declares again is hidden, a class bound that answers the call settles it, and a slot the arguments cannot
-/// take in the same form, or that method-overloading Requirement 3.8 ranks apart, is no rival.
+/// declares again is hidden, a class bound that answers the call settles it, and a slot whose constraints the
+/// call does not meet, that the arguments cannot take in the same form, or that method-overloading
+/// Requirement 3.8 ranks apart, is no rival.
 /// </summary>
 internal static class BoundSlots
 {
     public static List<IMistType> CompetingBounds(
-        IMistType receiver, object? selected, IReadOnlyList<ConstructedType>? path = null, IReadOnlyList<Expression>? arguments = null)
+        IMistType receiver, object? selected, IReadOnlyList<ConstructedType>? path = null, IReadOnlyList<Expression>? arguments = null,
+        IReadOnlyList<IMistType>? typeArguments = null, TypeInterner? interner = null)
     {
         if(Ancestry.Unwrap(OptionalUnion.InnerType(receiver) ?? receiver) is not TypeParameter parameter
             || selected is not Method method || QualifiedAnswers.SlotOwner(method) is not { } owner)
@@ -29,7 +33,7 @@ internal static class BoundSlots
         }
 
         var slot = method.SourceDeclaration ?? method;
-        var answers = Answers(parameter, slot.Name);
+        var answers = Answers(parameter, slot.Name, typeArguments ?? [], interner ?? new());
         var origins = answers.FindAll(answer => ReferenceEquals(answer.Slot, slot));
         var reached = path is { Count: > 0 } && ReferenceEquals(path[^1].Definition, owner)
             ? TypeSubstitution.ForPath(null, path, interner: null).Apply(path[^1], interner: null)
@@ -67,7 +71,7 @@ internal static class BoundSlots
         return closings;
     }
 
-    private static List<Answer> Answers(TypeParameter parameter, string name)
+    private static List<Answer> Answers(TypeParameter parameter, string name, IReadOnlyList<IMistType> typeArguments, TypeInterner interner)
     {
         var closings = new List<IMistType>();
         var answers = new List<Answer>();
@@ -83,7 +87,8 @@ internal static class BoundSlots
 
             foreach(var candidate in definition.MethodsList.Where(each => !each.Modifiers.IsStatic && each.Name == name))
             {
-                if(OverloadSignature.Of(candidate, substitution, interner: null) is { } signature)
+                if(OverloadSignature.Of(candidate, substitution, interner: null) is { } signature
+                    && Admits(candidate, substitution.WithAssociatedTypes(parameter, interner), typeArguments, interner))
                 {
                     answers.Add(new Answer(closing, candidate, signature, ValuePack.Expand(candidate.ParametersList, substitution, interner: null)));
                 }
@@ -91,6 +96,15 @@ internal static class BoundSlots
         }
 
         return answers;
+    }
+
+    private static bool Admits(Method slot, TypeSubstitution substitution, IReadOnlyList<IMistType> typeArguments, TypeInterner interner)
+    {
+        var closing = substitution.Extend(TypeSubstitution.ForMethod(slot, typeArguments));
+
+        return slot.TypeParametersList.Take(typeArguments.Count).Concat(slot.EnclosingConditions).All(condition => ConstraintAnalyzer.Admits(
+            new TypeArgumentClosing(condition, closing.Apply(condition.EnclosingParameter ?? condition, interner), slot.DeclarationNode!, closing),
+            interner, FlowGraphs.Shared.Clones));
     }
 
     private static IEnumerable<IMistType> Bounds(TypeParameter parameter, HashSet<TypeParameter> seen)

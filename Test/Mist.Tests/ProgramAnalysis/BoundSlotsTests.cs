@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -192,6 +193,88 @@ public sealed class BoundSlotsTests
         Assert.Empty(BoundSlots.CompetingBounds(receiver, slot, arguments: [HandBuiltModel.Literal(number), HandBuiltModel.Literal(number)]));
         Assert.Empty(BoundSlots.CompetingBounds(receiver, slot, arguments: [HandBuiltModel.Literal(number)]));
         Assert.Equal([left, right], BoundSlots.CompetingBounds(receiver, slot, arguments: [HandBuiltModel.Literal(array)]));
+    }
+
+    [Theory]
+    [InlineData(TypeParameterConstraintKind.Struct, null)]
+    [InlineData(TypeParameterConstraintKind.Class, "MIST0638")]
+    public void ASlotWhoseConstraintTheCallsTypeArgumentFails_DoesNotCompete(TypeParameterConstraintKind rival, string? expected)
+    {
+        var word = fragment.Class("Word");
+        var slot = Constrained(left, TypeParameterConstraintKind.Class);
+        _ = Constrained(right, rival);
+        var receiver = HandBuiltModel.Literal(Bounded(left, right));
+        var call = new InvocationExpression(
+            HandBuiltModel.Node(40), new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Take", number, [word]),
+            [HandBuiltModel.Literal(word)], number, slot, []);
+        var group = new FunctionReferenceExpression(HandBuiltModel.Node(41), receiver, slot, number) { TypeArguments = [word] };
+
+        Assert.Equal(expected, Refusal(call));
+        Assert.Equal(expected, Refusal(group));
+    }
+
+    [Fact]
+    public void ACallTheSelectedSlotsConstraintRefuses_IsNoTie()
+    {
+        var slot = Constrained(left, TypeParameterConstraintKind.Struct);
+        _ = Constrained(right, TypeParameterConstraintKind.Class);
+
+        Assert.Empty(BoundSlots.CompetingBounds(Bounded(left, right), slot, typeArguments: [fragment.Class("Word")]));
+    }
+
+    [Theory]
+    [InlineData(TypeParameterConstraintKind.Struct, 0)]
+    [InlineData(TypeParameterConstraintKind.Class, 2)]
+    public void ASlotWhoseConditionTheBoundsClosingFails_DoesNotCompete(TypeParameterConstraintKind rivalCondition, int competing)
+    {
+        var shape = new QualifiedFixture();
+        var word = shape.Fragment.Class("Word");
+        var rival = Generic(shape, "IH");
+        var slot = Conditional(shape.Contract, TypeParameterConstraintKind.Class);
+        _ = Conditional(rival, rivalCondition);
+        var receiver = Bounded(
+            shape.Interner.GetOrCreateConstructedType(shape.Contract, [word]), shape.Interner.GetOrCreateConstructedType(rival, [word]));
+
+        Assert.Equal(competing, BoundSlots.CompetingBounds(receiver, slot).Count);
+    }
+
+    [Theory]
+    [InlineData(TypeParameterConstraintKind.Struct, 0)]
+    [InlineData(TypeParameterConstraintKind.Class, 2)]
+    public void APacksConstraint_IsReadOnEachElement(TypeParameterConstraintKind rival, int competing)
+    {
+        var word = fragment.Class("Word");
+        var slot = Constrained(left, TypeParameterConstraintKind.Class, isPack: true);
+        _ = Constrained(right, rival, isPack: true);
+        var pack = new LiftedType(word, new TypePackValue([word, word]));
+
+        Assert.Equal(competing, BoundSlots.CompetingBounds(Bounded(left, right), slot, typeArguments: [pack]).Count);
+    }
+
+    private string? Refusal(Expression node)
+    {
+        return QualifiedMemberAnalyzer.Ambiguity(
+            fragment.Built.Context(new QualifiedMemberAnalyzer(), new DiagnosticBag(), root: node), node)?.Descriptor.Number.Value;
+    }
+
+    private Method Constrained(AbstractType owner, TypeParameterConstraintKind constraint, bool isPack = false)
+    {
+        var method = DeclarationFragments.Method(owner, "Take", number);
+        var parameter = new TypeParameter("U", 0, method.Scope, null) { PackKind = isPack ? TypePackKind.Unbracketed : TypePackKind.None };
+        method.TypeParametersList.Add(parameter);
+        parameter.ConstraintsList.Add(new KeywordConstraint(constraint));
+        method.ParametersList.Add(new Parameter("u", parameter));
+        return method;
+    }
+
+    private Method Conditional(AbstractType owner, TypeParameterConstraintKind condition)
+    {
+        var enclosing = owner.TypeParametersList[0];
+        var method = DeclarationFragments.Method(owner, "Name", number);
+        var assumption = new TypeParameter(enclosing.Name, 0, method.Scope, owner) { EnclosingParameter = enclosing };
+        assumption.ConstraintsList.Add(new KeywordConstraint(condition));
+        method.EnclosingConditions.Add(assumption);
+        return method;
     }
 
     private static AbstractType Generic(QualifiedFixture shape, string name)

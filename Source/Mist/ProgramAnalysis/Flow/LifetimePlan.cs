@@ -41,6 +41,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     private readonly Dictionary<WithBlockStatement, (object Owner, Holding Holding)> scoped = new(ReferenceEqualityComparer.Instance);
 
     private readonly HashSet<Expression> discarded = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Expression> heldOperands = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> selectedEnds = new(ReferenceEqualityComparer.Instance);
 
     public IEnumerable<Expression> Discarded => discarded.Concat(selectedEnds);
@@ -126,6 +127,16 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         }
 
         return changing.Contains(owner) ? LifetimeRelease.Guarded : LifetimeRelease.AtExit;
+    }
+
+    public bool HoldsOperand(Expression operand)
+    {
+        return heldOperands.Contains(operand) && ReleaseOf(operand) is LifetimeRelease.Guarded;
+    }
+
+    internal void HoldOperand(Expression operand)
+    {
+        _ = heldOperands.Add(operand);
     }
 
     public bool NeedsFlag(object owner)

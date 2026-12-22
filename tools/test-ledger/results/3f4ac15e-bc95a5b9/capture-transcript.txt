@@ -1,0 +1,106 @@
+series: bi-warmup gate quiet=True
+ledger: ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035302-1-oy2mYW
+follow: tail -f ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035302-1-oy2mYW/test.log
+
+outcome: test exit 0 after 63s
+storm.consumerintegration.tests.dll: total 46, passed 46, failed 0, 2s
+mist.cli.tests.dll: total 331, passed 331, failed 0, 5s
+storm.sourcegenerator.tests.dll: total 935, passed 935, failed 0, 9s
+mist.tests.dll: total 25465, passed 25465, failed 0, 62s
+
+ledger: ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035302-1-oy2mYW
+profile: bi-warmup exit=0 elapsed=65.613275s input=TestResults/profile/attempts/bi-warmup.json
+series: bi-warmup capture exit=0
+series: to-warmup gate quiet=True
+ledger: ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035421-2-DYwlSC
+follow: tail -f ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035421-2-DYwlSC/test.log
+
+outcome: test exit 0 after 65s
+storm.consumerintegration.tests.dll: total 46, passed 46, failed 0, 2s
+mist.cli.tests.dll: total 331, passed 331, failed 0, 5s
+storm.sourcegenerator.tests.dll: total 935, passed 935, failed 0, 7s
+mist.tests.dll: total 25465, passed 25465, failed 0, 63s
+
+ledger: ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035421-2-DYwlSC
+profile: to-warmup exit=0 elapsed=65.733888s input=TestResults/profile/attempts/to-warmup.json
+series: to-warmup capture exit=0
+series: bi-1 gate quiet=True
+ledger: ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035535-3-P5Khed
+follow: tail -f ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035535-3-P5Khed/test.log
+
+outcome: test exit 0 after 80s
+storm.consumerintegration.tests.dll: total 46, passed 46, failed 0, 2s
+mist.cli.tests.dll: total 331, passed 331, failed 0, 5s
+storm.sourcegenerator.tests.dll: total 935, passed 935, failed 0, 8s
+mist.tests.dll: total 25465, passed 25465, failed 0, 78s
+
+ledger: ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035535-3-P5Khed
+profile: bi-1 exit=0 elapsed=81.623415s input=TestResults/profile/attempts/bi-1.json
+series: bi-1 capture exit=0
+series: to-1 gate quiet=True
+ledger: ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035705-4-RzHDDH
+follow: tail -f ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035705-4-RzHDDH/test.log
+
+outcome: test exit 0 after 77s
+storm.consumerintegration.tests.dll: total 46, passed 46, failed 0, 2s
+mist.cli.tests.dll: total 331, passed 331, failed 0, 5s
+storm.sourcegenerator.tests.dll: total 935, passed 935, failed 0, 9s
+mist.tests.dll: total 25465, passed 25465, failed 0, 75s
+
+ledger: ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035705-4-RzHDDH
+profile: to-1 exit=0 elapsed=77.669640s input=TestResults/profile/attempts/to-1.json
+series: to-1 capture exit=0
+series: bi-2 gate quiet=True
+ledger: ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035831-5-JfjOYm
+follow: tail -f ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035831-5-JfjOYm/test.log
+
+outcome: test exit 0 after 67s
+storm.consumerintegration.tests.dll: total 46, passed 46, failed 0, 2s
+mist.cli.tests.dll: total 331, passed 331, failed 0, 5s
+storm.sourcegenerator.tests.dll: total 935, passed 935, failed 0, 9s
+mist.tests.dll: total 25465, passed 25465, failed 0, 65s
+
+ledger: ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035831-5-JfjOYm
+profile: bi-2 exit=0 elapsed=68.869839s input=TestResults/profile/attempts/bi-2.json
+series: bi-2 capture exit=0
+series: to-2 gate quiet=True
+ledger: ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035948-6-VIpdZm
+follow: tail -f ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035948-6-VIpdZm/test.log
+
+outcome: test exit 0 after 69s
+storm.consumerintegration.tests.dll: total 46, passed 46, failed 0, 2s
+mist.cli.tests.dll: total 331, passed 331, failed 0, 5s
+storm.sourcegenerator.tests.dll: total 935, passed 935, failed 0, 9s
+mist.tests.dll: total 25465, passed 25465, failed 0, 67s
+
+ledger: ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-035948-6-VIpdZm
+profile: to-2 exit=0 elapsed=69.442310s input=TestResults/profile/attempts/to-2.json
+series: to-2 capture exit=0
+series: bi-3 gate quiet=True
+ledger: ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-040106-7-L74EjJ
+follow: tail -f ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-040106-7-L74EjJ/test.log
+
+outcome: test exit 0 after 69s
+storm.consumerintegration.tests.dll: total 46, passed 46, failed 0, 2s
+mist.cli.tests.dll: total 331, passed 331, failed 0, 5s
+storm.sourcegenerator.tests.dll: total 935, passed 935, failed 0, 9s
+mist.tests.dll: total 25465, passed 25465, failed 0, 67s
+
+ledger: ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-040106-7-L74EjJ
+profile: bi-3 exit=0 elapsed=70.812529s input=TestResults/profile/attempts/bi-3.json
+series: bi-3 capture exit=0
+series: to-3 gate quiet=True
+ledger: ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-040225-8-dQFX9n
+follow: tail -f ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-040225-8-dQFX9n/test.log
+
+outcome: test exit 0 after 69s
+storm.consumerintegration.tests.dll: total 46, passed 46, failed 0, 2s
+mist.cli.tests.dll: total 331, passed 331, failed 0, 5s
+storm.sourcegenerator.tests.dll: total 935, passed 935, failed 0, 10s
+mist.tests.dll: total 25465, passed 25465, failed 0, 67s
+
+ledger: ~/Library/Application Support/Carbonek/Grotto/workspaces/89f5caedfcaf42bca11e7b321a3ab805/repo/TestResults/ledger/20261222-040225-8-dQFX9n
+profile: to-3 exit=0 elapsed=69.751451s input=TestResults/profile/attempts/to-3.json
+series: to-3 capture exit=0
+
+[exited with code 0]

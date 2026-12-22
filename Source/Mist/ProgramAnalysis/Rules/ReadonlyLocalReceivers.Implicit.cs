@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -26,15 +27,19 @@ internal static partial class ReadonlyLocalReceivers
 
     public static ReadonlyCall? MutableImplicitCall(
         object site, Expression? scrutinee, Func<Method, bool> methodIsReadonly,
-        Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly)
+        Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly, bool includeDirectParameters = false,
+        CloneDerivation? clones = null)
     {
         ReadonlyCall? check(Expression? receiver, object? member)
         {
             return member switch
             {
-                Method { Modifiers.IsStatic: false } method => MutableMember(receiver, method, methodIsReadonly, method.Name),
-                Property { Getter: not null } property => MutableMember(receiver, property, propertyIsReadonly, property.Name),
-                Indexer { Getter: not null } indexer => MutableMember(receiver, indexer, indexerIsReadonly, "this[]"),
+                Method { Modifiers.IsStatic: false } method
+                    => MutableMember(receiver, method, methodIsReadonly, method.Name, includeDirectParameters: includeDirectParameters, clones: clones),
+                Property { Getter: not null } property
+                    => MutableMember(receiver, property, propertyIsReadonly, property.Name, includeDirectParameters: includeDirectParameters, clones: clones),
+                Indexer { Getter: not null } indexer
+                    => MutableMember(receiver, indexer, indexerIsReadonly, "this[]", includeDirectParameters: includeDirectParameters, clones: clones),
                 _ => null,
             };
         }

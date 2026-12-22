@@ -1,7 +1,11 @@
+using Mist.Common.Diagnostics;
+using Mist.Generated;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -9,12 +13,52 @@ namespace Mist.ProgramModel.Construction.Binding;
 
 internal static class ConstructorConstraintSelection
 {
-    public static List<Constructor> Overloads(TypeParameter parameter)
+    /// <summary>
+    /// Admits what <see cref="Assignability"/> cannot refuse rather than what <see cref="ConversionRelation"/> can
+    /// prove, because that relation declines conversions it does not know.
+    /// </summary>
+    public static bool Admits(TypeParameter parameter, IReadOnlyList<Expression> arguments, TypeInterner interner)
     {
-        return parameter.ConstraintsList.OfType<ConstructorConstraint>().Select(constraint => new Constructor(
-            parameter.Name, parameter,
-            [.. constraint.ParameterTypes.Select((type, i) => new Parameter($"p{i}", type))],
-            new MemberModifiers { Accessibility = Accessibility.Public })).ToList();
+        return parameter.HasInvalidConstraints || Signatures(parameter).Exists(signature =>
+            signature.Count == arguments.Count && arguments.Zip(signature).All(pair => Fits(pair.First, pair.Second, interner)));
+    }
+
+    public static bool Fits(Expression argument, IMistType target, TypeInterner interner)
+    {
+        return Assignability.Judge(argument, target, interner) is null;
+    }
+
+    public static ErrorExpression Refuse(
+        TypeParameter parameter, IReadOnlyList<Expression> arguments, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
+    {
+        var signatures = Signatures(parameter);
+
+        if(node is TargetTypedNewExpressionPrimaryNode or TargetTypedNewExpressionNoArgsPrimaryNode)
+        {
+            return OverloadFailure.Retain(arguments, node, diagnostics, () => diagnostics.ReportAtNodeTyped(
+                ProgramModelDiagnostics.TargetTypeNotConstructible, node, null, DiagnosticSnapshot.Type(parameter, parameter.Name)));
+        }
+
+        return OverloadFailure.Retain(arguments, node, diagnostics, () =>
+            diagnostics.ReportAtNodeTyped(
+                ProgramModelDiagnostics.NoMatchingConstructorConstraint, node, null,
+                new NameValue(parameter.Name),
+                new SequenceValue(SlotKind.Type, [.. arguments.Select(argument => (SlotValue)DiagnosticSnapshot.Type(argument.Type))]),
+                new SequenceValue(SlotKind.Text, signatures.Count == 0
+                    ? [new TextValue("none")]
+                    : [.. signatures.Select(signature => (SlotValue)new TextValue($"new({string.Join(", ", signature.Select(TypeDisplay.Mist))})"))])));
+    }
+
+    public static List<IReadOnlyList<IMistType>> Signatures(TypeParameter parameter)
+    {
+        var signatures = parameter.ConstraintsList.OfType<ConstructorConstraint>().Select(constraint => constraint.ParameterTypes).ToList();
+
+        if(ConstraintEntailment.GuaranteesKeyword(parameter, TypeParameterConstraintKind.Struct) && !signatures.Exists(signature => signature.Count == 0))
+        {
+            signatures.Insert(0, []);
+        }
+
+        return signatures;
     }
 
     public static Constructor? Find(ConcreteType type, TypeSubstitution closing, IReadOnlyList<IMistType> signature, TypeInterner? interner)
@@ -25,6 +69,26 @@ internal static class ConstructorConstraintSelection
             && constructor.ParametersList.Count == signature.Count
             && constructor.ParametersList.Select((parameter, i) =>
                 ConversionRelation.IsIdentity(closing.Apply(parameter.Type, interner), signature[i])).All(same => same));
+    }
+
+    /// <summary>
+    /// Whether every closing of <paramref name="parameter"/> can be constructed from these arguments. A constant that
+    /// converts only by its value reaches a signature <see cref="SelectSignature"/> does not select, and one such
+    /// signature leaves C# nothing to choose between.
+    /// </summary>
+    public static bool Promises(TypeParameter parameter, IReadOnlyList<Expression> arguments, IReadOnlyList<bool> writtenRef)
+    {
+        var signatures = parameter.ConstraintsList.OfType<ConstructorConstraint>().Select(constraint => constraint.ParameterTypes).ToList();
+        if(arguments.Count == 0)
+        {
+            return signatures.Exists(signature => signature.Count == 0)
+                || ConstraintEntailment.GuaranteesKeyword(parameter, TypeParameterConstraintKind.Struct);
+        }
+
+        return !writtenRef.Contains(true)
+            && (SelectSignature(signatures, [.. arguments.Select(argument => argument.Type)]) >= 0
+                || signatures.Count(signature => signature.Count == arguments.Count && signature.Zip(arguments).All(pair =>
+                    ConversionRelation.IsImplicit(pair.Second.Type, pair.First) || ConstantConversion.Fits(pair.Second, pair.First))) == 1);
     }
 
     public static int SelectSignature(

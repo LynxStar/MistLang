@@ -1,3 +1,4 @@
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction;
@@ -167,6 +168,11 @@ internal sealed class SignatureFragments
     public SignaturePass Solve()
     {
         return SignaturePass.Solve(new AnalysisScope(types, bodies, [], []), U.F.Model.Interner, Clones(), member => promised.GetValueOrDefault(member));
+    }
+
+    public IReadOnlyList<Diagnostic> Analyze(IProgramAnalyzer analyzer)
+    {
+        return U.F.Model.Analyze(analyzer, bodies, types);
     }
 
     private static PropertyAccessor Accessor(object? body)

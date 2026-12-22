@@ -189,6 +189,19 @@ public sealed class SignaturePassContextTests
         Assert.Equal(reading, signatures.Of(takes).Reads);
     }
 
+    [Theory]
+    [InlineData(ThisTier.Owned, true)]
+    [InlineData(ThisTier.Borrowed, false)]
+    public void AMemberThatOwnsItsReceiverReadsWhatTheReceiversDropReads(ThisTier tier, bool ends)
+    {
+        var latch = s.Typed(OwnedSlotFragments.Class("Latch", new MemberModifiers { Discipline = SubstructuralDiscipline.Linear }));
+        _ = s.Method(latch, "Drop", u.F.Int32, Block(Calls(s.Fetch)));
+        var close = s.Method(latch, "Close", u.F.Int32, Block());
+        close.DeclaredThisTier = tier;
+
+        Assert.Equal(ends ? reading : [], s.Solve().Signatures.Of(close).Reads);
+    }
+
     [Fact]
     public void ADerivedCloneNeedsReadonlyRefStatesNoPromiseReturnsAFreshValueAndReadsWhatTheClonesItCallsRead()
     {

@@ -326,7 +326,7 @@ internal sealed partial class SlotBases : IDisposable
 
     public static string Slicer(MemberType ancestor)
     {
-        return $"ǀTo_{string.Join("ǀ", [.. ancestor.NamespaceName.Split('.', StringSplitOptions.RemoveEmptyEntries), TypeEmitter.DeclaredName(ancestor), ancestor.TypeParametersList.Count])}";
+        return $"ǀTo_{string.Join("ǀ", [.. IdentifierSpelling.Namespace(ancestor.NamespaceName).Split('.', StringSplitOptions.RemoveEmptyEntries), TypeEmitter.DeclaredName(ancestor), ancestor.TypeParametersList.Count])}";
     }
 
     public static IEnumerable<AbsorbedAncestor> Sliced(MemberType type)
@@ -374,7 +374,7 @@ internal sealed partial class SlotBases : IDisposable
 
     public static string Name(MemberType definition)
     {
-        return $"{TypeEmitter.CleanName(definition)}ǀ{definition.TypeParametersList.Count}ǀAny";
+        return $"{IdentifierSpelling.Of(MistType.StripArity(definition.Name))}ǀ{definition.TypeParametersList.Count}ǀAny";
     }
 
     public static string Declared(MemberType definition)

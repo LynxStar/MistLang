@@ -334,7 +334,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         return constraint switch
         {
             TypeConstraint typed when ClonesByDerivation(argument, typed.ConstraintType) => clones.Judge(argument).Kind != CloneKind.Refused,
-            TypeConstraint typed => Is(argument, typed.ConstraintType, interner),
+            TypeConstraint typed => IsClrEnumBase(argument, typed.ConstraintType) || Is(argument, typed.ConstraintType, interner),
             ConstructorConstraint constructor => HasConstructor(argument, constructor.ParameterTypes, interner),
             KeywordConstraint keyword => Keyword(keyword.Kind, argument, definition, clones),
             _ => true,
@@ -352,6 +352,15 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         return constraint is ConstructedType { TypeArguments: [var itself] } clonable
             && clonable.Definition.FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName
             && itself.FullyQualifiedName == argument.FullyQualifiedName;
+    }
+
+    /// <summary>
+    /// <see cref="EnumType"/> holds no base type, so the one every CLR enum has is answered here. A Mist enum is
+    /// emitted as a class and has no such base.
+    /// </summary>
+    private static bool IsClrEnumBase(IMistType argument, IMistType constraint)
+    {
+        return argument is EnumType { Assembly.Kind: MistAssemblyKind.Ambient } && constraint.FullyQualifiedName == "System.Enum";
     }
 
     /// <summary>

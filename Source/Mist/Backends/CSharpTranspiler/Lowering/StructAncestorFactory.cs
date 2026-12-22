@@ -121,7 +121,7 @@ internal static class StructAncestorFactory
     /// already carried, and <see cref="Property.HasBackingStorage"/> does not tell it apart here, because
     /// <see cref="StructFlattener"/> gives an inherited computed property an automatic setter.
     /// </summary>
-    private static bool HoldsState(Property property)
+    public static bool HoldsState(Property property)
     {
         return !property.Modifiers.IsStatic && (property.UsesBackingField || property.Getter is { IsAuto: true }
             || (AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter)));

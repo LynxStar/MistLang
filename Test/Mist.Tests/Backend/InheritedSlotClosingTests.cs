@@ -83,6 +83,25 @@ public sealed class InheritedSlotClosingTests
         Assert.EndsWith("Cell<Const_7>();", line, StringComparison.Ordinal);
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void NestedProperties_NamesAnInheritedAutoPropertyAtTheClosingTheDerivedStructWrites_AndNeitherAComputedNorAFixedOne()
+    {
+        var (root, n) = Generic("Root<>", "N");
+        _ = AddProperty(root, "Held", Cell(n), new PropertyAccessor { IsAuto = true });
+        _ = AddProperty(root, "Fixed", Cell(Seven()), new PropertyAccessor { IsAuto = true });
+        _ = AddProperty(root, "Made", Cell(n), new PropertyAccessor { Body = HandBuiltModel.Block() });
+        var (leaf, m) = Generic("Leaf<>", "M");
+        leaf.BaseType = new ConstructedType(root, [m]);
+        using var routes = SlotRoutes.Enter([Assert.Single(cellType!.Value.Struct.TypeParametersList), n, m]);
+
+        var (property, type, carriers) = Assert.Single(SlotAnchors.NestedProperties(leaf, new DiagnosticBag(PipelineStage.Backend)));
+
+        Assert.Equal("Held", property.Name);
+        Assert.Same(m, Assert.Single(Assert.IsType<ConstructedType>(type).TypeArguments));
+        Assert.Equal([SlotAnchors.TargetParameter(m)], carriers);
+    }
+
     private LiftedType Seven()
     {
         return new LiftedType(built.Type("Int32"), 7L);
@@ -113,6 +132,13 @@ public sealed class InheritedSlotClosingTests
     private static StructType Struct(string name)
     {
         return new StructType(name, "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
+    }
+
+    private static Property AddProperty(StructType owner, string name, IMistType type, PropertyAccessor getter)
+    {
+        var property = new Property(name, type, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = owner, Getter = getter };
+        owner.PropertiesList.Add(property);
+        return property;
     }
 
     private static Field AddField(StructType owner, string name, IMistType type)

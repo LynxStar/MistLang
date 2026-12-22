@@ -21,7 +21,8 @@ internal static class Exposures
 
         return type switch
         {
-            TypeAlias { AliasedType: { } aliased } => [new Exposure(site with { Kind = "type alias" }, "aliased type", aliased)],
+            TypeAlias { AliasedType: { } aliased } alias => OfConstraints(alias.TypeParametersList, site with { Kind = "type alias" })
+                .Prepend(new Exposure(site with { Kind = "type alias" }, "aliased type", aliased)),
             Newtype { SourceType: { } source } => [new Exposure(site with { Kind = "newtype" }, "source type", source)],
             MemberType member => OfMemberType(member, site),
             _ => [],

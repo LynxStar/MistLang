@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -63,6 +64,25 @@ public sealed class ExposureDecisionTests
         block.MethodsList.Add(new Method("Twice", hidden, [], DeclarationFragments.Public) { DeclarationNode = HandBuiltModel.Node(20) });
 
         Expect(Exposures.Of(block, new MistAssembly("App", MistAssemblyKind.Self)), null, "Twice");
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Public, Accessibility.Internal, false, true)]
+    [InlineData(Accessibility.Public, Accessibility.Internal, true, true)]
+    [InlineData(Accessibility.Public, Accessibility.Public, false, false)]
+    [InlineData(Accessibility.Internal, Accessibility.Internal, false, false)]
+    public void AnAliasIsConstrainedOnlyByTypesAsAccessibleAsItself(Accessibility access, Accessibility constraint, bool byConstructor, bool refused)
+    {
+        var hidden = Hidden(constraint);
+        var alias = new TypeAlias("Pair", "Probe", new Scope(null), null, DeclarationFragments.At<TypeAliasDeclarationNode>())
+        {
+            AliasedType = HandBuiltModel.Class("List"),
+            Modifiers = DeclarationFragments.Public with { Accessibility = access },
+        };
+        DeclarationFragments.Parameter(alias, new Scope(null), "T").ConstraintsList.Add(
+            byConstructor ? new ConstructorConstraint([hidden]) : new TypeConstraint(hidden));
+
+        Expect(Exposures.Of(alias), refused ? "constraint type" : null, alias.Name);
     }
 
     private static ClassType Hidden(Accessibility access)

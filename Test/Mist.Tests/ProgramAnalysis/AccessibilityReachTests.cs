@@ -20,6 +20,8 @@ public sealed class AccessibilityReachTests
     [InlineData("base abstract", Accessibility.Public, false)]
     [InlineData("type constraint", Accessibility.Internal, true)]
     [InlineData("type constraint", Accessibility.Public, false)]
+    [InlineData("alias constraint", Accessibility.Internal, true)]
+    [InlineData("alias constraint", Accessibility.Public, false)]
     [InlineData("method constraint", Accessibility.Internal, true)]
     [InlineData("method constraint", Accessibility.Public, false)]
     [InlineData("constructor constraint", Accessibility.Internal, true)]
@@ -46,6 +48,10 @@ public sealed class AccessibilityReachTests
                 break;
             case "type constraint":
                 DeclarationFragments.Parameter(owner, owner.Scope, "T").ConstraintsList.Add(new TypeConstraint(hidden));
+                break;
+            case "alias constraint":
+                var alias = fragment.Alias("Pair", integer);
+                DeclarationFragments.Parameter(alias, alias.Scope, "T").ConstraintsList.Add(new TypeConstraint(hidden));
                 break;
             case "associated type bound":
                 var holder = Abstract(fragment, "IHolder", Accessibility.Public);

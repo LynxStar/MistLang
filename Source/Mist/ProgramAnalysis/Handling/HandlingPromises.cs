@@ -85,7 +85,7 @@ internal sealed class HandlingPromises
                         continue;
                     }
 
-                    var broken = purity.Handling.Of(answer, enclosing).Misuses.Where(misuse => ReferenceEquals(misuse.Source, kept)).OrderBy(misuse => misuse.Kind).ToList();
+                    var broken = purity.Handling.Of(answer, enclosing).MisusesOf(kept, isInstanceFollowed: false).OrderBy(misuse => misuse.Kind).ToList();
 
                     if(broken.Exists(misuse => misuse.OnlyIf is null))
                     {

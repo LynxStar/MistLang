@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -23,11 +22,14 @@ internal sealed record HandlingUse(HandlingKind Kind, ImmutableHashSet<Held> Hel
 
     public CalledMember? Called { get; init; }
 
+    public bool IsInOwnInstance { get; init; }
 }
 
 internal sealed class HandlingCheck(object member, HeldValues values, PurityInference purity, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf,
     Func<IMistType, IEnumerable<TypeParameter?>> formattedBy)
 {
+    private readonly ForeignReads foreign = new(changeability);
+
     public IEnumerable<HandlingUse> Of(object root)
     {
         return BodyWalker.DescendantsAndSelf(root).SelectMany(At)
@@ -56,7 +58,7 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
         string? describe(Expression receiver)
         {
             changed = receiver;
-            return values.IsOwnCopy(receiver) || IsNamedReadonly(receiver) || HeldBy(receiver).IsEmpty ? null : "";
+            return receiver is ThisExpression || values.IsOwnCopy(receiver) || IsNamedReadonly(receiver) || HeldBy(receiver).IsEmpty ? null : "";
         }
 
         var call = ReadonlyLocalReceivers.MutableImplicitCall(
@@ -123,42 +125,16 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
             }
             else if(values.OwnStorage(target) is null)
             {
-                yield return Kept(value, PlaceOf(target)) with { Site = target.Node };
+                yield return new HandlingUse(HandlingKind.Kept, HeldBy(value), value.Node, target.Node, value, PlaceOf(target)) { IsInOwnInstance = values.StorageOf(target) is not null };
             }
         }
-
-        if(node is ObjectInitializerAssignment { IsTargetFailed: false, Add: null } entry)
-        {
-            if(entry.Member is PropertyResult { Property: { Setter: { IsAuto: false } setter } property })
-            {
-                var called = new CalledMember(setter, property.Name, TypeSubstitution.Empty, [new HandedArgument(entry.Value, setter.ValueParameter, "value", false)])
-                {
-                    DeclaringType = property.DeclaringType,
-                    IsForeign = ForeignMembers.Is(property),
-                };
-
-                foreach(var passed in Passes(called))
-                {
-                    yield return passed;
-                }
-            }
-            else
-            {
-                yield return Kept(entry.Value, $"'{entry.MemberName}'");
-            }
-        }
-    }
-
-    private HandlingUse Kept(Expression value, string place)
-    {
-        return new HandlingUse(HandlingKind.Kept, HeldBy(value), value.Node, value.Node, value, place);
     }
 
     private HandlingUse? Written(Expression target)
     {
         var location = Operands.Unwrapped(target);
 
-        if(ReadonlyReceiverPath.ReceiverOf(location) is not { } receiver || values.OwnStorage(location) is not null || IsNamedReadonly(receiver))
+        if(ReadonlyReceiverPath.ReceiverOf(location) is not { } receiver || values.StorageOf(location) is not null || IsNamedReadonly(receiver))
         {
             return null;
         }
@@ -199,7 +175,7 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
                 yield return written;
             }
 
-            var held = HeldBy(argument.Value);
+            var held = called.IsForeign ? foreign.Left(HeldBy(argument.Value), argument) : HeldBy(argument.Value);
 
             if(held.IsEmpty || Keeps(called, argument))
             {
@@ -216,19 +192,34 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
                 continue;
             }
 
-            foreach(var misuse in signature.Misuses.Where(misuse => ReferenceEquals(misuse.Source, argument.Parameter)).OrderBy(misuse => misuse.Kind))
+            var home = values.HomeOf(called);
+            var followed = home is not null && (values.IsInstanceFollowed || !ReferenceEquals(home, Held.This));
+
+            foreach(var misuse in signature.MisusesOf(argument.Parameter!, followed).OrderBy(misuse => misuse.Kind))
             {
                 var closed = Closed(misuse, called, held);
 
                 if(!closed.IsEmpty)
                 {
-                    yield return Passed(called, argument, closed, misuse.Kind);
+                    yield return Passed(called, argument, closed, misuse.Kind) with { IsInOwnInstance = home is not null && !signature.Misuses.Contains(misuse) };
                 }
             }
         }
 
-        if(called.RunsOnInstance && OwnCopyOf(called) is { IsEmpty: false } own && (called.Receiver ?? at) is { } receiver)
+        if(called.Member is not Constructor && (called.RunsOnInstance || called.Building is not null) && (called.Receiver ?? at ?? called.Arguments.Select(argument => argument.Value).FirstOrDefault()) is { } receiver)
         {
+            var own = OwnCopyOf(called);
+
+            if(own.IsEmpty)
+            {
+                foreach(var leaked in Leaks(called, receiver))
+                {
+                    yield return leaked;
+                }
+
+                yield break;
+            }
+
             if(signatureOf(called) is not { } signature)
             {
                 if(called.Member is Method method ? !purity.IsReadonly(method) : called.Member is PropertyAccessor { IsAuto: false })
@@ -246,11 +237,21 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
         }
     }
 
+    private IEnumerable<HandlingUse> Leaks(CalledMember called, Expression receiver)
+    {
+        var held = HeldBy(receiver);
+
+        return held.IsEmpty || signatureOf(called) is not { } signature ? []
+            : signature.Misuses.Where(misuse => ReferenceEquals(misuse.Source, Held.This) && misuse.Kind is HandlingKind.Kept or HandlingKind.PassedOn)
+                .Select(misuse => new HandlingUse(HandlingKind.Changed, Closed(misuse, called, held), receiver.Node, receiver.Node, receiver, $"call '{called.Name}'"));
+    }
+
     private ImmutableHashSet<Held> OwnCopyOf(CalledMember called)
     {
         return called.Receiver switch
         {
-            null => values.RunsInStruct ? [new Held(Held.This)] : Held.Nothing,
+            null when called.Building is { } creation => HeldBy(creation),
+            null or ThisExpression => values.Instance,
             var receiver => values.IsOwnCopy(receiver) && !IsNamedReadonly(receiver) ? HeldBy(receiver) : Held.Nothing,
         };
     }

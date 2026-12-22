@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -13,7 +14,8 @@ namespace Mist.ProgramAnalysis.Handling;
 
 /// <summary>
 /// Which variables each value of one member's body may be held by or be reached from. A local holds what the paths to a use of
-/// it may have put there, so reassigning it ends what it held, while a value stored in an object is no longer followed.
+/// it may have put there, so reassigning it ends what it held. What the member stores in its own instance is followed by the name of the field, in any order,
+/// while a value stored in any other object is not followed.
 /// </summary>
 internal sealed partial class HeldValues
 {
@@ -22,25 +24,39 @@ internal sealed partial class HeldValues
     private readonly MistType? enclosing;
     private readonly Dictionary<object, Expression> writtenBy = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Expression> readFrom = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, NewExpression> building = new(ReferenceEqualityComparer.Instance);
 
     public HeldValues(IReadOnlyList<object> roots, object member, MistType? enclosing, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf)
     {
         this.changeability = changeability;
         this.signatureOf = signatureOf;
         this.enclosing = enclosing;
+        IsInstanceFollowed = member is Constructor || enclosing is StructType;
 
         foreach(var root in roots)
         {
             Relate(root, null);
         }
 
-        foreach(var root in roots)
+        foreach(var argument in roots.OfType<Expression>())
+        {
+            Follow(argument, member);
+        }
+
+        if(member is Constructor constructor && CalledMember.Chaining(constructor) is { } chained)
+        {
+            Keep(WholeInstance, StoredBy(chained));
+        }
+
+        foreach(var root in roots.Where(root => root is not Expression))
         {
             Follow(root, member);
         }
     }
 
-    public bool RunsInStruct => enclosing is StructType;
+    public bool IsInstanceFollowed { get; }
+
+    public ImmutableHashSet<Held> Instance => Stored.Add(new Held(Held.This));
 
     public ImmutableHashSet<Held> Of(Expression expression)
     {
@@ -68,18 +84,33 @@ internal sealed partial class HeldValues
 
     public object? OwnStorage(Expression location)
     {
+        return StorageOf(location) is { } storage && (storage is LocalVariable || IsInstanceFollowed) ? storage : null;
+    }
+
+    public object? StorageOf(Expression location)
+    {
         return location switch
         {
             LocalReferenceExpression { Local: { IsRef: true } alias } => aliased.GetValueOrDefault(alias),
             LocalReferenceExpression local => local.Local,
-            SpreadExpression spread => OwnStorage(spread.Operand),
-            ThisExpression or BackingFieldReferenceExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false }
-                or PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, Setter.IsAuto: true } } when RunsInStruct => Held.This,
-            MemberAccessExpression
-            {
-                Member: FieldResult { Field.Modifiers.IsStatic: false } or PropertyResult { Property: { Modifiers.IsStatic: false, Setter.IsAuto: true } },
-                Receiver: var receiver,
-            } when OwnedTypes.IsValueHolder(receiver.Type) => OwnStorage(receiver),
+            SpreadExpression spread => StorageOf(spread.Operand),
+            ThisExpression or BackingFieldReferenceExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false } => Held.This,
+            PropertyReferenceExpression { Property: var property } when IsStored(property) => Held.This,
+            MemberAccessExpression { Member: var member, Receiver: var receiver }
+                when(member is FieldResult { Field.Modifiers.IsStatic: false } || (member is PropertyResult { Property: var property } && IsStored(property)))
+                && (receiver is ThisExpression || OwnedTypes.IsValueHolder(receiver.Type)) => StorageOf(receiver),
+            _ => null,
+        };
+    }
+
+    public object? HomeOf(CalledMember called)
+    {
+        return called switch
+        {
+            { Building: { } creation } => creation,
+            { Receiver: null or ThisExpression } => Held.This,
+            { Receiver: var receiver } when OwnedTypes.IsValueHolder(receiver.Type)
+                => StorageOf(receiver) ?? (StorageLocations.NotALocation(Operands.Unwrapped(receiver)) is not null ? receiver : null),
             _ => null,
         };
     }
@@ -92,7 +123,7 @@ internal sealed partial class HeldValues
 
     public IEnumerable<CalledMember> CallsAt(object node)
     {
-        return CalledMember.Of(node, enclosing, DirectionOf);
+        return CalledMember.Of(node, enclosing, DirectionOf, building.GetValueOrDefault(node));
     }
 
     public CalledMember? SetterAt(Expression target, Expression value)
@@ -107,8 +138,16 @@ internal sealed partial class HeldValues
             case LocalReferenceExpression local:
                 return observed.GetValueOrDefault(local, Held.Nothing);
 
-            case ThisExpression or BackingFieldReferenceExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false }:
-                return [new Held(Held.This)];
+            case ThisExpression or BackingFieldReferenceExpression:
+                return Instance;
+
+            case FieldReferenceExpression { Field.Modifiers.IsStatic: false } or PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, Getter.IsAuto: true } }
+                or MemberAccessExpression
+            {
+                Receiver: ThisExpression,
+                Member: FieldResult { Field.Modifiers.IsStatic: false } or PropertyResult { Property: { Modifiers.IsStatic: false, Getter.IsAuto: true } },
+            }:
+                return InstanceAt(PlaceOf(expression));
 
             case FieldReferenceExpression or LiteralExpression or TypeReferenceExpression:
                 return Held.Nothing;
@@ -125,7 +164,10 @@ internal sealed partial class HeldValues
             case NewExpression when ResultTransfers.Source(expression) is { } payload:
                 return Of(payload);
 
-            case NewExpression or StackallocExpression or DefaultExpression:
+            case NewExpression creation:
+                return Built(creation);
+
+            case StackallocExpression or DefaultExpression:
                 return Held.Nothing;
 
             case ArrayLiteralExpression array:
@@ -211,7 +253,7 @@ internal sealed partial class HeldValues
 
     private ImmutableHashSet<Held> ReceiverOf(CalledMember called)
     {
-        return called.Receiver is { } receiver ? Of(receiver) : called.RunsOnInstance ? [new Held(Held.This)] : Held.Nothing;
+        return called.Receiver is { } receiver ? Of(receiver) : called.RunsOnInstance ? Instance : Held.Nothing;
     }
 
     private ImmutableHashSet<Held> Union(IEnumerable<Expression> values)
@@ -247,6 +289,14 @@ internal sealed partial class HeldValues
                 foreach(var conversion in deconstruction.ElementConversions.OfType<ImplicitConversionExpression>())
                 {
                     ReadFrom(conversion, deconstruction.Initializer);
+                }
+
+                break;
+
+            case NewExpression creation:
+                foreach(var entry in creation.Initializer)
+                {
+                    building[entry] = creation;
                 }
 
                 break;

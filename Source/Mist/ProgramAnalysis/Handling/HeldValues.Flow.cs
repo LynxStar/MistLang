@@ -133,7 +133,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
                 ObserveWithin(assignment.Target, state);
-                return Deconstructions.Pairs(assignment).Aggregate(state, (current, pair) => Assign(current, pair.Target, Of(pair.Value), assignment.IsCoalescing));
+                return Deconstructions.Pairs(assignment).Aggregate(state, (current, pair) => Assign(current, pair.Target, pair.Value, Of(pair.Value), assignment.IsCoalescing));
 
             case { Kind: FlowStepKind.Evaluate, Node: SwapExpression or ReplaceExpression }:
                 foreach(var written in Exchanges.Written(step.Node))
@@ -141,12 +141,15 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
                     ObserveWithin(written, state);
                 }
 
-                return Exchanges.Stores(step.Node).Select(store => (store.Target, Held: Of(store.Value))).ToList()
-                    .Aggregate(state, (current, store) => Assign(current, store.Target, store.Held, mayKeep: false));
+                return Exchanges.Stores(step.Node).Select(store => (store.Target, store.Value, Held: Of(store.Value))).ToList()
+                    .Aggregate(state, (current, store) => Assign(current, store.Target, store.Value, store.Held, mayKeep: false));
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }:
                 ObserveWithin(compound.Target, state);
-                return Assign(state, compound.Target, compound.Operator is null ? Held.Nothing : Of(compound), mayKeep: compound.Operator is null);
+                return Assign(state, compound.Target, compound, compound.Operator is null ? Held.Nothing : Of(compound), mayKeep: compound.Operator is null);
+
+            case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression call }:
+                return CallsAt(call).Aggregate(state, StoreThrough);
 
             case { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement { Local: { } local } rebind }:
                 Alias(local, rebind.Source);
@@ -191,18 +194,26 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
         }
     }
 
-    private Holdings Assign(Holdings state, Expression target, ImmutableHashSet<Held> held, bool mayKeep)
+    private Holdings Assign(Holdings state, Expression target, Expression value, ImmutableHashSet<Held> held, bool mayKeep)
     {
-        return target switch
+        if(target is LocalReferenceExpression { Local: { IsRef: false } assigned })
         {
-            LocalReferenceExpression { Local: { IsRef: false } local } => Set(state, local, held, mayKeep),
-            _ => OwnStorage(target) is LocalVariable local ? Set(state, local, held, mayKeep: true) : state,
-        };
+            return Set(state, assigned, held, mayKeep);
+        }
+
+        return SetterAt(target, value) is { Member: PropertyAccessor { IsAuto: false } } setter
+            ? StoreThrough(state, setter)
+            : Put(state, StorageOf(target), PlaceOf(target), held);
     }
 
     private Holdings Set(Holdings state, LocalVariable local, ImmutableHashSet<Held> held, bool mayKeep)
     {
         held = changeability.Narrowed(held, local.Type);
+
+        if(local.IsReceiver)
+        {
+            Grow(stored, WholeInstance, held.Remove(new Held(Held.This)));
+        }
 
         if(!ReferenceEquals(declaredIn.GetValueOrDefault(local, outermost!), running))
         {
@@ -257,7 +268,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
     private void Alias(LocalVariable local, Expression referent)
     {
-        if(OwnStorage(referent) is { } storage)
+        if(StorageOf(referent) is { } storage)
         {
             aliased[local] = storage;
         }

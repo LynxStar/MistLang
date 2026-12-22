@@ -90,17 +90,22 @@ internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation
         var values = new HeldValues(body.Roots, body.Member, body.Enclosing, Changeability, signatureOf);
         var check = new HandlingCheck(body.Member, values, purity, Changeability, signatureOf, FormattedBy);
         body.Uses = body.Roots.ToDictionary(root => root, IReadOnlyList<HandlingUse> (root) => [.. check.Of(root).Where(use => !use.Held.IsEmpty)], ReferenceEqualityComparer.Instance);
-        ImmutableHashSet<Misuse> misuses = [.. body.Uses.Values.SelectMany(uses => uses).SelectMany(use => use.Held.Select(held => new Misuse(held.Source, use.Kind, held.OnlyIf)))];
+        ImmutableHashSet<Misuse> misuses = [.. body.Uses.Values.SelectMany(uses => uses).Where(use => !use.IsInOwnInstance).SelectMany(use => use.Held.Select(held => new Misuse(held.Source, use.Kind, held.OnlyIf)))];
 
         foreach(var function in body.Functions)
         {
             var own = Captures.OwnNames(function.Parameters, Captures.Inside(function));
-            Publish(function.Function, new HandlingSignature(misuses, [.. values.ReturnedBy(function.Body).Where(held => held.Source is not LocalVariable local || !own.Contains(local))]));
+            Publish(function.Function, new HandlingSignature(misuses, [.. values.ReturnedBy(function.Body).Where(held => held.Source is not LocalVariable local || !own.Contains(local))], values.Stored));
         }
 
         var handed = (body.Member as PropertyAccessor)?.ValueParameter;
-        var results = body.Member is Constructor ? [] : body.Roots.SelectMany(values.ReturnedBy).Where(held => held.Source is not LocalVariable local || ReferenceEquals(local, handed));
-        Publish(body.Member, new HandlingSignature(misuses, [.. results]));
+        var results = body.Member is Constructor ? [] : body.Roots.SelectMany(values.ReturnedBy);
+        Publish(body.Member, new HandlingSignature(misuses, outside(results), outside(values.Stored)));
+
+        ImmutableHashSet<Held> outside(IEnumerable<Held> held)
+        {
+            return [.. values.Passed(held).Where(value => value.Source is not LocalVariable local || ReferenceEquals(local, handed))];
+        }
     }
 
     private void Publish(object member, HandlingSignature proved)

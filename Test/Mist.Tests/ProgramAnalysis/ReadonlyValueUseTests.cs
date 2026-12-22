@@ -1,4 +1,6 @@
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
@@ -28,7 +30,13 @@ public sealed class ReadonlyValueUseTests
     [InlineData("pattern", "MIST0710")]
     [InlineData("static field", "MIST0712")]
     [InlineData("field of another object", "MIST0712")]
-    [InlineData("object initializer", "MIST0712")]
+    [InlineData("field of another object, through its method", "MIST0711")]
+    [InlineData("object initializer", "MIST0710")]
+    [InlineData("constructor", "MIST0710")]
+    [InlineData("struct constructor", "MIST0710")]
+    [InlineData("struct method", "MIST0710")]
+    [InlineData("struct field", "MIST0710")]
+    [InlineData("member that wraps its own object", "MIST0710")]
     public void ReadonlyValueUnderAnotherNameKeepsTheRule(string shape, string expected)
     {
         var refusal = Assert.Single(f.Refusals(f.Box, box => Body(shape, box)));
@@ -51,7 +59,13 @@ public sealed class ReadonlyValueUseTests
     [InlineData("pattern")]
     [InlineData("static field")]
     [InlineData("field of another object")]
+    [InlineData("field of another object, through its method")]
     [InlineData("object initializer")]
+    [InlineData("constructor")]
+    [InlineData("struct constructor")]
+    [InlineData("struct method")]
+    [InlineData("struct field")]
+    [InlineData("member that wraps its own object")]
     public void OrdinaryParameterIsFree(string shape)
     {
         Assert.Empty(f.Refusals(f.Box, box => Body(shape, box), isReadonly: false));
@@ -99,6 +113,71 @@ public sealed class ReadonlyValueUseTests
         var other = Named("other", f.Pair);
 
         Assert.Empty(f.Refusals(f.Pair, pair => [Let(other, pair), Set(Field(Use(other), f.A), f.Number(5))]));
+    }
+
+    [Fact]
+    public void ObjectBuiltAroundAReadonlyValueMayBeReadAndAStructMayMoveOn()
+    {
+        var holder = Named("holder", f.Holder);
+        var slot = Named("slot", f.Slot);
+
+        Assert.Empty(f.Refusals(f.Box, box =>
+        [
+            Let(holder, New(f.BuildHolder, box)),
+            Do(Calling(f.Show, Field(Use(holder), f.Kept))),
+            Let(slot, New(f.BuildSlot, box)),
+            Set(Field(Use(slot), f.At), f.Number(1)),
+            Do(On(Use(slot), f.Step)),
+            Do(Calling(f.Show, Field(Use(slot), f.Held))),
+        ]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MemberMayStoreItsReadonlyParameterInItsInstanceOnlyWhileBuildingIt(bool builds)
+    {
+        Statement[] store(IReadOnlyList<Expression> p)
+        {
+            return [Set(Static(f.Kept), p[0])];
+        }
+
+        _ = builds
+            ? f.Building(f.Holder, [f.Box], store, isReadonly: true)
+            : f.Define(f.Holder, "Take", f.Void, isStatic: false, [f.Box], store, isReadonly: true);
+
+        Assert.Equal(builds ? [] : ["MIST0712"], f.Analyze().Select(refusal => refusal.Number.Value));
+    }
+
+    [Fact]
+    public void ConstructorThatChangesWhatItStoresIsRefused()
+    {
+        var wrecks = f.Building(f.Holder, [f.Box], p => [Set(Static(f.Kept), p[0]), Do(f.Clearing(Static(f.Kept)))]);
+
+        var refusal = Assert.Single(f.Refusals(f.Box, box => [Do(New(wrecks, box))]));
+
+        Assert.Equal("MIST0711", refusal.Number.Value);
+    }
+
+    [Fact]
+    public void ValueALocalFunctionPutsInAnOuterLocalLeavesWithTheResult()
+    {
+        var kept = Named("kept", f.Box);
+        var parameter = new Parameter("x", f.Box);
+        var x = new LocalVariable("x", f.Box) { Parameter = parameter };
+        var take = new Method("Take", f.Void, [parameter], default) { Body = Block(Set(Use(kept), Use(x))) };
+        var leak = f.Define(f.Host, "Leak", f.Box, isStatic: true, [f.Box], p =>
+            [Let(kept, New(f.Box)), new LocalFunctionStatement(take, [x]), Do(Calling(take, p[0])), Give(Use(kept))]);
+
+        var refusal = Assert.Single(f.Refusals(f.Box, box => [Do(f.Clearing(Calling(leak, box)))]));
+
+        Assert.Equal("MIST0710", refusal.Number.Value);
+    }
+
+    [Fact]
+    public void CallThatDoesNotResolveIsNotAFunctionValue()
+    {
+        Assert.Empty(f.Refusals(f.Box, box => [Do(new InvocationExpression(Node(), new ErrorExpression(Node()), [box], ErrorType.Instance, null, []))]));
     }
 
     [Fact]
@@ -154,6 +233,7 @@ public sealed class ReadonlyValueUseTests
     {
         var other = Named("other", f.Box);
         var holder = Named("holder", f.Holder);
+        var slot = Named("slot", f.Slot);
         var tuple = OwnedSlotFragments.Tuple(f.Box, f.Int32);
         var pair = Named("pair", tuple);
         var array = new ConstructedType(new StructType("Array<>", "Standard", new Scope(null), null, null), [f.Box]);
@@ -174,10 +254,13 @@ public sealed class ReadonlyValueUseTests
             "pattern" => [new IfStatement(new IsPatternExpression(Node(), box, new TypeTestPattern(Node(), f.Box, other), f.Int32), Block(Do(f.Clearing(Use(other)))), null)],
             "static field" => [Set(Static(f.Saved), box)],
             "field of another object" => [Let(holder, New(f.Holder)), Set(Field(Use(holder), f.Kept), box)],
-            "object initializer" =>
-            [
-                Do(new NewExpression(Node(), f.Holder, [], null, [new ObjectInitializerAssignment(Node(), "Kept", box, f.Box, member: new FieldResult(f.Kept, f.Holder, []))], null)),
-            ],
+            "field of another object, through its method" => [Let(holder, New(f.BuildHolder, New(f.Box))), Do(On(Use(holder), f.Replace, box))],
+            "object initializer" => [Let(holder, f.NewHolderKeeping(box)), Do(f.Clearing(Field(Use(holder), f.Kept)))],
+            "constructor" => [Let(holder, New(f.BuildHolder, box)), Do(f.Clearing(Field(Use(holder), f.Kept)))],
+            "struct constructor" => [Let(slot, New(f.BuildSlot, box)), Do(f.Clearing(Field(Use(slot), f.Held)))],
+            "struct method" => [Let(slot, New(f.BuildSlot, New(f.Box))), Do(On(Use(slot), f.Put, box)), Do(f.Clearing(Field(Use(slot), f.Held)))],
+            "struct field" => [Let(slot, New(f.BuildSlot, New(f.Box))), Set(Field(Use(slot), f.Held), box), Do(f.Clearing(Field(Use(slot), f.Held)))],
+            "member that wraps its own object" => [Let(holder, On(box, f.Wrap)), Do(f.Clearing(Field(Use(holder), f.Kept)))],
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
     }

@@ -35,6 +35,17 @@ public class Shelf
     }
 }
 
+public class Label
+{
+    public Box Of;
+
+    public Label(Box box)
+    {
+        this.Of = Box.__CreateDefault();
+        this.Of = box;
+    }
+}
+
 public class Program
 {
     public static int Count(Box box)
@@ -60,7 +71,8 @@ public class Program
     {
         Box inner = shelf.Inner;
         Box fuller = Fuller(inner, new Box());
-        int total = Count(inner) + fuller.Items;
+        Label label = new Label(inner);
+        int total = Count(label.Of) + fuller.Items;
         inner = new Box();
         Wipe(inner);
         return total;

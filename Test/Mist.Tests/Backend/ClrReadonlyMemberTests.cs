@@ -5,6 +5,7 @@ using System.Text;
 using Mist.Backends.CSharpTranspiler.AmbientProvider;
 using Mist.Common.Diagnostics;
 using Mist.Driver;
+using Mist.ProgramModel.Model.Enums;
 
 namespace Mist.Tests.Backend;
 
@@ -57,6 +58,37 @@ public sealed class ClrReadonlyMemberTests
 
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData(typeof(List<>), "AddRange(System.Collections.Generic.IEnumerable`1<!0>)", "Elements")]
+    [InlineData(typeof(List<>), ".ctor(System.Collections.Generic.IEnumerable`1<!0>)", "Elements")]
+    [InlineData(typeof(Convert), "ToBase64String(System.Byte[])", "Elements")]
+    [InlineData(typeof(Console), "WriteLine(System.Object)", "Text")]
+    [InlineData(typeof(Console), "WriteLine(System.String,System.Object)", "Unknown")]
+    [InlineData(typeof(List<>), "CopyTo(!0[])", "Unknown")]
+    [InlineData(typeof(List<>), "Add(!0)", "Unknown")]
+    public void OnlyAParameterOfAListedMemberOnlyReads(Type host, string signature, string reading)
+    {
+        var member = Assert.Single(host.GetMembers().OfType<MethodBase>(), member => ClrReadonlyMembers.SignatureOf(member) == signature);
+
+        Assert.Equal(reading, ClrReadonlyMembers.Of(host)!.ReadingOf(member.GetParameters()[0]).ToString());
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(nameof(Open.EnumeratesArgument), "Elements")]
+    [InlineData(nameof(Open.Prints), "Text")]
+    [InlineData(nameof(Open.PrintsUnlessOverridden), "Unknown")]
+    [InlineData(nameof(Open.RunsFunction), "Unknown")]
+    [InlineData(nameof(Open.FillsSpan), "Unknown")]
+    [InlineData(nameof(Open.ChangesArgument), "Unknown")]
+    public void OnlyAPlainParameterCanBeListedAsRead(string name, string reading)
+    {
+        var method = typeof(Open).GetMethod(name)!;
+
+        Assert.Equal(reading, ClrReadonlyMembers.ReadingOf(method, method.GetParameters()[0].ParameterType).ToString());
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
     [InlineData("ThirdParty")]
     [InlineData("System.Runtime")]
     public void ATypeOfTheSameNameFromAnotherPublisherIsNotTrusted(string assembly)
@@ -83,6 +115,13 @@ public sealed class ClrReadonlyMemberTests
 
             Assert.True(ClrReadonlyMembers.CanBeListed(method));
             Assert.True(ClrReadonlyMembers.Of(declared)?.Contains(method));
+        });
+        Assert.All(ClrReadonlyMembers.ReadEntries, entry =>
+        {
+            var declared = context.LoadFromAssemblyName(entry.Reference).GetType(entry.Host.FullName!)!;
+            var member = Assert.Single(declared.GetMembers().OfType<MethodBase>(), member => ClrReadonlyMembers.SignatureOf(member) == entry.Signature);
+
+            Assert.Contains(member.GetParameters(), parameter => ClrReadonlyMembers.Of(declared)!.ReadingOf(parameter) != ArgumentReading.Unknown);
         });
     }
 
@@ -112,6 +151,16 @@ public sealed class ClrReadonlyMemberTests
         public int EnumeratesArgument(IEnumerable<int> values)
         {
             return values.Count() + storage[0];
+        }
+
+        public int Prints(object value)
+        {
+            return value.ToString()!.Length + storage[0];
+        }
+
+        public virtual int PrintsUnlessOverridden(object value)
+        {
+            return Prints(value);
         }
 
         public void FillsArray(int[] target)

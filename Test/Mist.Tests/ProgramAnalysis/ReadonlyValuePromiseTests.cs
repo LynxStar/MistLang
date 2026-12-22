@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -36,13 +37,21 @@ public sealed class ReadonlyValuePromiseTests
     [InlineData(true)]
     public void AbstractMemberIsTrustedOnlyWhereItsParameterIsReadonly(bool isReadonly)
     {
-        Assert.Equal(isReadonly ? [] : ["MIST0711"], ThroughAnAbstractMember(isReadonly, answerChanges: false));
+        Assert.Equal(isReadonly ? [] : ["MIST0711"], ThroughAnAbstractMember(isReadonly, p => Calling(f.Show, p)));
     }
 
     [Fact]
     public void AnswerThatChangesAReadonlySlotParameterIsRefused()
     {
-        Assert.Equal(["MIST0714"], ThroughAnAbstractMember(isReadonly: true, answerChanges: true));
+        Assert.Equal(["MIST0714"], ThroughAnAbstractMember(isReadonly: true, f.Clearing));
+    }
+
+    [Fact]
+    public void AnswerThatStoresAReadonlySlotParameterInItsInstanceIsRefused()
+    {
+        var own = new Field("Own", f.Box, OwnershipKind.Unrestricted, DeclarationFragments.Public);
+
+        Assert.Equal(["MIST0714"], ThroughAnAbstractMember(isReadonly: true, p => OwnedSlotFragments.Assign(Static(own), p)));
     }
 
     [Theory]
@@ -66,14 +75,39 @@ public sealed class ReadonlyValuePromiseTests
         Assert.Equal(changes ? ["MIST0713"] : [], refusals.Select(refusal => refusal.Number.Value));
     }
 
-    private IEnumerable<string> ThroughAnAbstractMember(bool isReadonly, bool answerChanges)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SetterOfAGenericObjectIsJudgedAtTheTypeTheObjectIsBuiltWith(bool changes)
+    {
+        var cell = OwnedSlotFragments.Class("Cell", default);
+        var parameter = DeclarationFragments.Parameter(cell, cell.Scope, "T");
+        var kept = OwnedSlotFragments.Hold(cell, "kept", parameter);
+        var value = new LocalVariable("value", parameter);
+        var setter = new PropertyAccessor { ValueParameter = value, Body = Block(Set(Static(kept), Use(value))) };
+        var via = new Property("Via", parameter, DeclarationFragments.Public) { DeclaringType = cell, Setter = setter };
+        cell.PropertiesList.Add(via);
+        IMistType closed = changes ? f.Box : f.Int32;
+        var built = new ConstructedType(cell, [closed]);
+        var holder = Named("holder", built);
+
+        var refusals = f.Refusals(closed, p =>
+        [
+            Let(holder, new NewExpression(Node(), built, [], null, [new ObjectInitializerAssignment(Node(), "Via", p, closed, member: new PropertyResult(via, built, []))], null)),
+            Set(new MemberAccessExpression(Node(), Use(holder), "kept", closed, member: new FieldResult(kept, built, [])), changes ? New(f.Box) : f.Number(1)),
+        ], also: cell);
+
+        Assert.Equal(changes ? ["MIST0710"] : [], refusals.Select(refusal => refusal.Number.Value));
+    }
+
+    private IEnumerable<string> ThroughAnAbstractMember(bool isReadonly, Func<Expression, Expression> answer)
     {
         var sink = new AbstractType("Sink", "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
         var slot = new Method("Take", f.Void, [new Parameter("box", f.Box, new ParameterModifier(isReadonly, IsRef: false, OwnershipKind.Unrestricted))], DeclarationFragments.Public) { DeclaringType = sink };
         sink.MethodsList.Add(slot);
         var answering = OwnedSlotFragments.Class("Answering", default);
         answering.BaseAbstractTypes.Add(sink);
-        _ = f.Define(answering, "Take", f.Void, isStatic: false, [f.Box], p => [Do(answerChanges ? f.Clearing(p[0]) : Calling(f.Show, p[0]))]);
+        _ = f.Define(answering, "Take", f.Void, isStatic: false, [f.Box], p => [Do(answer(p[0]))]);
         var to = Named("to", sink);
 
         _ = f.Define(f.Host, "Read", f.Void, isStatic: true, [f.Box], p => [Let(to, New(answering)), Do(On(Use(to), slot, p[0]))], isReadonly: true);

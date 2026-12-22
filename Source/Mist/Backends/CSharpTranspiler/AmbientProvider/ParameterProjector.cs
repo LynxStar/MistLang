@@ -24,6 +24,7 @@ internal static class ParameterProjector
     {
         var parameters = new List<Parameter>(clrParams.Length);
         unresolvable = null;
+        var trusted = clrParams is [{ Member.DeclaringType: { } declaring }, ..] ? ClrReadonlyMembers.Of(declaring) : null;
 
         foreach(var param in clrParams)
         {
@@ -52,6 +53,7 @@ internal static class ParameterProjector
                 ClrDeclaresNullable = ClrNullability.ParameterIsNullable(param),
                 ClrLeavesNull = modifier.Direction == ByRefDirection.Out && ClrNullability.OutMayBeNull(param),
                 IsClrProjected = true,
+                Reading = trusted?.ReadingOf(param) ?? ArgumentReading.Unknown,
             };
             AttributeProjector.Project(param, projected.AttributesList, scope, resolver);
             parameters.Add(projected);

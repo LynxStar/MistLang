@@ -128,7 +128,7 @@ To work with a changing value, copy the parameter into a local first.
 
 ## Another Name for a Readonly Value
 
-The promise is about the value, not the name you wrote `readonly` on. Mist follows what a `readonly` parameter or a `readonly` local holds, and everything reached from it, into other locals, tuples, arrays and method results. Each of those names is as readonly as the first while it may hold that value.
+The promise is about the value, not the name you wrote `readonly` on. Mist follows what a `readonly` parameter or a `readonly` local holds, and everything reached from it, into other locals, tuples, arrays, new objects and method results. Each of those names is as readonly as the first while it may hold that value.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -145,7 +145,9 @@ The promise is about the value, not the name you wrote `readonly` on. Mist follo
 
 `Count` and `Fuller` don't write `readonly` on their parameters. `Report` can still call them, because the compiler sees that their bodies neither change nor store what they are given. It also records that `Fuller` may return either argument, so `fuller` is readonly in `Report`. Once `inner` is assigned a new box, it holds nothing readonly and `Wipe` may have it.
 
-Before that assignment, calling `inner.Clear()`, calling `Wipe(inner)` and storing `inner` in a static field `Last` are all refused:
+`label` is built around `inner`, so it is as readonly as `inner` was: `Report` can read `label.Of` but not change it, and not write `label`'s own fields either. A struct is different, because the copy in your local is yours. You can write its fields, and only what it holds stays readonly.
+
+Before that assignment, calling `inner.Clear()` or `label.Of.Clear()`, calling `Wipe(inner)` and storing `inner` in a static field `Last` are all refused:
 
 ```text
 error MIST0710: Cannot call 'Clear' here: it would change what readonly parameter 'shelf' holds. Do it to a copy, or declare 'shelf' without 'readonly'.
@@ -155,7 +157,7 @@ error MIST0712: Cannot store 'inner' in 'Last': readonly parameter 'shelf' holds
 
 A value nothing can change is free to go anywhere: a number, a `string`, a struct holding only such values, or an object of a `readonly` type whose fields hold only such values. A copy of a struct is yours, so `Pair other = pair; other.A = 5;` is fine even where `pair` is readonly.
 
-Some code has no body the compiler can read: an abstract member, a function value, and most .NET methods. A readonly value may be passed there only when the parameter is written `readonly`, the member is `pure`, or the compiler knows that the .NET method only reads. That refuses some calls that would have done no harm. `Console.WriteLine(box)` is one of them; print `box.Items` or a string you made from it.
+Some code has no body the compiler can read: an abstract member, a function value, and most .NET methods. A readonly value may be passed there only when the parameter is written `readonly`, the member is `pure`, or the compiler knows that the .NET method only reads. For example, `ys.AddRange(xs)` and `new List<int>(xs)` accept a `readonly List<int>`, but not a `readonly List<Box>`, whose boxes the new list would share. This refuses some calls that would have done no harm. `Console.WriteLine(box)` is one of them; print `box.Items` or a string you made from it.
 
 ### Abstract Members and Generics
 

@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
+using Mist.ProgramModel.Model.Enums;
 
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
@@ -11,18 +12,40 @@ namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 /// observe, and that it runs no code the program supplies: a lookup runs the element type's equality, hashing or
 /// comparer, which may write, so none is here. Leave a member out if the case for it needs "should" or "probably",
 /// and never add one for resembling another: a missing entry is a refusal someone reports, while a wrong one lets
-/// code change a value through a readonly view and nobody notices.
+/// code change a value through a readonly view and nobody notices. A host's Reads are members that may write to their own
+/// object but only read what they are passed; the analysis decides per argument whether reading it runs the program's code.
 /// </summary>
 internal sealed class ClrReadonlyMembers
 {
     private static readonly Dictionary<string, ClrReadonlyMembers> Hosts = new ClrReadonlyMembers[]
     {
-        new(typeof(Dictionary<,>), "System.Collections", "GetEnumerator()", "get_Count()"),
-        new(typeof(HashSet<>), "System.Collections", "GetEnumerator()", "get_Count()"),
-        new(typeof(List<>), "System.Collections", "GetEnumerator()", "get_Item(System.Int32)", "get_Count()"),
-        new(typeof(Queue<>), "System.Collections", "Peek()", "GetEnumerator()", "get_Count()"),
-        new(typeof(Stack<>), "System.Collections", "Peek()", "GetEnumerator()", "get_Count()"),
-        new(typeof(StringBuilder), "System.Runtime", "get_Length()", "get_Chars(System.Int32)"),
+        new(typeof(Dictionary<,>), "System.Collections", "GetEnumerator()", "get_Count()")
+        {
+            Reads = [".ctor(System.Collections.Generic.IDictionary`2<!0,!1>)"],
+        },
+        new(typeof(HashSet<>), "System.Collections", "GetEnumerator()", "get_Count()")
+        {
+            Reads =
+            [
+                ".ctor(System.Collections.Generic.IEnumerable`1<!0>)", "UnionWith(System.Collections.Generic.IEnumerable`1<!0>)", "ExceptWith(System.Collections.Generic.IEnumerable`1<!0>)", "IntersectWith(System.Collections.Generic.IEnumerable`1<!0>)",
+                "IsSubsetOf(System.Collections.Generic.IEnumerable`1<!0>)", "IsSupersetOf(System.Collections.Generic.IEnumerable`1<!0>)", "Overlaps(System.Collections.Generic.IEnumerable`1<!0>)", "SetEquals(System.Collections.Generic.IEnumerable`1<!0>)",
+            ],
+        },
+        new(typeof(List<>), "System.Collections", "GetEnumerator()", "get_Item(System.Int32)", "get_Count()")
+        {
+            Reads =
+            [
+                ".ctor(System.Collections.Generic.IEnumerable`1<!0>)", "AddRange(System.Collections.Generic.IEnumerable`1<!0>)",
+                "InsertRange(System.Int32,System.Collections.Generic.IEnumerable`1<!0>)",
+            ],
+        },
+        new(typeof(Queue<>), "System.Collections", "Peek()", "GetEnumerator()", "get_Count()") { Reads = [".ctor(System.Collections.Generic.IEnumerable`1<!0>)"] },
+        new(typeof(Stack<>), "System.Collections", "Peek()", "GetEnumerator()", "get_Count()") { Reads = [".ctor(System.Collections.Generic.IEnumerable`1<!0>)"] },
+        new(typeof(StringBuilder), "System.Runtime", "ToString()", "get_Length()", "get_Chars(System.Int32)"),
+        new(typeof(Version), "System.Runtime", "ToString()"),
+        new(typeof(Convert), "System.Runtime") { Reads = ["ToBase64String(System.Byte[])"] },
+        new(typeof(File), "System.Runtime") { Reads = ["WriteAllBytes(System.String,System.Byte[])", "WriteAllLines(System.String,System.Collections.Generic.IEnumerable`1<System.String>)"] },
+        new(typeof(Console), "System.Console") { Reads = ["Write(System.Object)", "WriteLine(System.Object)"] },
         new(typeof(ImmutableList<>), "System.Collections.Immutable", "GetEnumerator()", "get_Item(System.Int32)", "get_Count()"),
         new(typeof(ImmutableDictionary<,>), "System.Collections.Immutable", "GetEnumerator()", "get_Count()"),
         new(typeof(ImmutableHashSet<>), "System.Collections.Immutable", "GetEnumerator()", "get_Count()"),
@@ -41,8 +64,13 @@ internal sealed class ClrReadonlyMembers
         this.signatures = [.. signatures];
     }
 
+    private HashSet<string> Reads { get; init; } = [];
+
     internal static IEnumerable<(Type Host, string Reference, string Signature)> Entries =>
         Hosts.Values.SelectMany(host => host.signatures.Select(signature => (host.runtime, host.reference, signature)));
+
+    internal static IEnumerable<(Type Host, string Reference, string Signature)> ReadEntries =>
+        Hosts.Values.SelectMany(host => host.Reads.Select(signature => (host.runtime, host.reference, signature)));
 
     public static ClrReadonlyMembers? Of(Type? declaring)
     {
@@ -54,18 +82,42 @@ internal sealed class ClrReadonlyMembers
         return method is not null && signatures.Contains(SignatureOf(method)) && CanBeListed(method);
     }
 
+    public ArgumentReading ReadingOf(ParameterInfo parameter)
+    {
+        return parameter.Member is MethodBase method && Reads.Contains(SignatureOf(method)) ? ReadingOf(method, parameter.ParameterType) : ArgumentReading.Unknown;
+    }
+
+    internal static ArgumentReading ReadingOf(MethodBase method, Type type)
+    {
+        return !method.IsPublic || IsOverridable(method) || method.GetParameters().Any(parameter => parameter.ParameterType.IsByRef || IsDelegate(parameter.ParameterType)) ? ArgumentReading.Unknown
+            : type.FullName == typeof(object).FullName ? ArgumentReading.Text
+            : type.IsSZArray || IsSequence(type) ? ArgumentReading.Elements
+            : ArgumentReading.Unknown;
+    }
+
     internal static bool CanBeListed(MethodInfo method)
     {
         return method is { IsPublic: true, IsStatic: false, IsGenericMethod: false }
-            && (!method.IsVirtual || method.IsFinal)
+            && !IsOverridable(method)
             && !(method.ReturnType.IsByRef && !ParameterProjector.IsReadonlyRef(method.ReturnParameter))
             && !IsWritableView(method.ReturnType)
             && method.GetParameters().All(parameter => OnlyReceivesValue(parameter.ParameterType));
     }
 
-    internal static string SignatureOf(MethodInfo method)
+    internal static string SignatureOf(MethodBase method)
     {
         return $"{method.Name}({string.Join(",", method.GetParameters().Select(parameter => ClrSignatureKey.Of(parameter.ParameterType)))})";
+    }
+
+    private static bool IsOverridable(MethodBase method)
+    {
+        return method is { IsVirtual: true, IsFinal: false, DeclaringType.IsSealed: false };
+    }
+
+    private static bool IsSequence(Type type)
+    {
+        return type.IsGenericType && type.GetGenericTypeDefinition().FullName is var name
+            && (name == typeof(IEnumerable<>).FullName || name == typeof(IDictionary<,>).FullName);
     }
 
     private static bool OnlyReceivesValue(Type type)

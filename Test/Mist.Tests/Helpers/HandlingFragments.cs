@@ -38,6 +38,15 @@ internal sealed class HandlingFragments
         Show = Define(Host, "Show", Int32, isStatic: true, [Box], p => [Give(Field(p[0], Items))]);
         Same = Define(Host, "Same", Box, isStatic: true, [Box], p => [Give(p[0])]);
         Keep = Define(Host, "Keep", Void, isStatic: true, [Box], p => [Set(Static(Saved), p[0])]);
+        BuildHolder = Building(Holder, [Box], p => [Set(Static(Kept), p[0])]);
+        Slot = new StructType("Slot", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
+        Held = OwnedSlotFragments.Hold(Slot, "Held", Box);
+        At = OwnedSlotFragments.Hold(Slot, "At", Int32);
+        BuildSlot = Building(Slot, [Box], p => [Set(Static(Held), p[0]), Set(Static(At), Number(0))]);
+        Put = Define(Slot, "Put", Void, isStatic: false, [Box], p => [Set(Static(Held), p[0])]);
+        Step = Define(Slot, "Step", Void, isStatic: false, [], _ => [Set(Static(At), Number(1))]);
+        Replace = Define(Holder, "Replace", Void, isStatic: false, [Box], p => [Set(Static(Kept), p[0])]);
+        Wrap = Define(Box, "Wrap", Holder, isStatic: false, [], _ => [Give(New(BuildHolder, new ThisExpression(Node(), Box)))]);
         Twice = Define(Host, "Twice", Void, isStatic: true, [Box], p => [Do(Calling(Wipe, p[0]))]);
     }
 
@@ -61,6 +70,24 @@ internal sealed class HandlingFragments
 
     public Field A { get; }
 
+    public Constructor BuildHolder { get; }
+
+    public StructType Slot { get; }
+
+    public Field Held { get; }
+
+    public Field At { get; }
+
+    public Constructor BuildSlot { get; }
+
+    public Method Put { get; }
+
+    public Method Step { get; }
+
+    public Method Replace { get; }
+
+    public Method Wrap { get; }
+
     public Method Clear { get; }
 
     public Method Wipe { get; }
@@ -73,16 +100,12 @@ internal sealed class HandlingFragments
 
     public Method Twice { get; }
 
-    public IReadOnlyList<MistType> Types => [Box, Holder, Host, Pair];
+    public IReadOnlyList<MistType> Types => [Box, Holder, Host, Pair, Slot];
 
     public Method Define(
         MemberType owner, string name, IMistType returns, bool isStatic, IReadOnlyList<IMistType> takes, Func<IReadOnlyList<Expression>, Statement[]> body, bool isReadonly = false)
     {
-        IReadOnlyList<LocalVariable> inputs = [.. takes.Select((type, index) =>
-        {
-            var parameter = new Parameter($"p{index}", type, new ParameterModifier(isReadonly, IsRef: false, OwnershipKind.Unrestricted)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(80) };
-            return new LocalVariable(parameter.Name, type) { Parameter = parameter };
-        })];
+        var inputs = Inputs(takes, isReadonly);
         var method = new Method(name, returns, [.. inputs.Select(input => input.Parameter!)], new MemberModifiers { IsStatic = isStatic, Accessibility = Accessibility.Public })
         {
             DeclaringType = owner,
@@ -91,6 +114,28 @@ internal sealed class HandlingFragments
         owner.MethodsList.Add(method);
         methods.Add(method);
         return method;
+    }
+
+    public Constructor Building(ConcreteType owner, IReadOnlyList<IMistType> takes, Func<IReadOnlyList<Expression>, Statement[]> body, bool isReadonly = false)
+    {
+        var inputs = Inputs(takes, isReadonly);
+        var constructor = new Constructor(owner.Name, owner, [.. inputs.Select(input => input.Parameter!)], DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            Body = Block(body([.. inputs.Select(Use)])),
+        };
+        owner.ConstructorsList.Add(constructor);
+        methods.Add(constructor);
+        return constructor;
+    }
+
+    private static IReadOnlyList<LocalVariable> Inputs(IReadOnlyList<IMistType> takes, bool isReadonly)
+    {
+        return [.. takes.Select((type, index) =>
+        {
+            var parameter = new Parameter($"p{index}", type, new ParameterModifier(isReadonly, IsRef: false, OwnershipKind.Unrestricted)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(80) };
+            return new LocalVariable(parameter.Name, type) { Parameter = parameter };
+        })];
     }
 
     public IReadOnlyList<Diagnostic> Refusals(IMistType takes, Func<Expression, Statement[]> body, bool isReadonly = true, params MistType[] also)
@@ -145,6 +190,16 @@ internal sealed class HandlingFragments
     public static Expression New(ClassType type)
     {
         return new NewExpression(Node(), type, [], null, [], null);
+    }
+
+    public static Expression New(Constructor constructor, params Expression[] arguments)
+    {
+        return new NewExpression(Node(), constructor.DeclaringType!, arguments, constructor, [], [.. constructor.ParametersList.Select(parameter => parameter.Type)]);
+    }
+
+    public Expression NewHolderKeeping(Expression value)
+    {
+        return new NewExpression(Node(), Holder, [], null, [new ObjectInitializerAssignment(Node(), "Kept", value, Box, member: new FieldResult(Kept, Holder, []))], null);
     }
 
     public static Statement Do(Expression expression)

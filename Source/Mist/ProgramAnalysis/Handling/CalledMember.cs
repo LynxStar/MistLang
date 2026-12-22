@@ -24,14 +24,19 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
 
     public bool IsForeign { get; init; }
 
+    public NewExpression? Building { get; init; }
+
     public bool IsPure { get; init; }
 
     public bool IsAbstract => RunsOnInstance && !IsForeign && DeclaringType is AbstractType;
 
-    public static IEnumerable<CalledMember> Of(object node, MistType? enclosing, Func<object, AccessDirection> directionOf)
+    public static IEnumerable<CalledMember> Of(object node, MistType? enclosing, Func<object, AccessDirection> directionOf, NewExpression? building = null)
     {
         switch(node)
         {
+            case InvocationExpression { Method: null, Receiver.Type: ErrorType }:
+                break;
+
             case InvocationExpression { Method: null } call:
                 yield return new CalledMember(null, "Invoke", TypeSubstitution.Empty, [.. call.Arguments.Select(argument => new HandedArgument(argument, null, "", false))])
                 {
@@ -48,11 +53,21 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
                 break;
 
             case NewExpression { Constructor: { } constructor } creation:
-                yield return Calling(node, constructor, creation.Arguments, enclosing);
+                yield return Calling(node, constructor, creation.Arguments, enclosing) with { Building = creation };
                 break;
 
             case ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } entry:
-                yield return Calling(node, add, [entry.Value], enclosing);
+                yield return Calling(node, add, [entry.Value], enclosing) with { Building = building, Closing = FormattingCallbacks.Inherited(building?.Type, add.DeclaringType) };
+                break;
+
+            case ObjectInitializerAssignment { IsTargetFailed: false, Member: PropertyResult { Property: { Setter: { IsAuto: false } setter } property } } entry:
+                yield return new CalledMember(
+                    setter, property.Name, FormattingCallbacks.Inherited(building?.Type, property.DeclaringType), [new HandedArgument(entry.Value, setter.ValueParameter, "value", false)])
+                {
+                    DeclaringType = property.DeclaringType,
+                    IsForeign = ForeignMembers.Is(property),
+                    Building = building,
+                };
                 break;
 
             case BinaryExpression { Operator: { Modifiers.IsIntrinsic: false } called } binary:
@@ -136,8 +151,10 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
         }
 
         var stored = new HandedArgument(value, setter.ValueParameter, "value", false);
+        var closing = target is ExtensionPropertyAccessExpression { BlockClosing: { } block } ? block
+            : FormattingCallbacks.Inherited(receiver?.Type ?? enclosing, property?.DeclaringType ?? indexer?.DeclaringType);
 
-        return new CalledMember(setter, property?.Name ?? "this[]", ClosingOf(target, enclosing), target is IndexExpression at ? [Indexing(at, indexer!), stored] : [stored])
+        return new CalledMember(setter, property?.Name ?? "this[]", closing, target is IndexExpression at ? [Indexing(at, indexer!), stored] : [stored])
         {
             Receiver = receiver,
             RunsOnInstance = property is null or { Modifiers.IsStatic: false },
@@ -148,10 +165,16 @@ internal sealed record CalledMember(object? Member, string Name, TypeSubstitutio
 
     public static CalledMember? Chaining(object root, object? member)
     {
-        return member is Constructor { ChainedConstructor: { } chained } constructor && root is Expression argument && constructor.ChainArgumentsList.IndexOf(argument) is >= 0 and var position
+        return member is Constructor constructor && root is Expression argument && Chaining(constructor) is { } chained && chained.Arguments.Any(handed => ReferenceEquals(handed.Value, argument))
+            ? chained with { Arguments = [.. chained.Arguments.Where(handed => ReferenceEquals(handed.Value, argument))] }
+            : null;
+    }
+
+    public static CalledMember? Chaining(Constructor constructor)
+    {
+        return constructor is { ChainedConstructor: { } chained, ChainArgumentsList: { Count: > 0 } arguments }
             ? Declared(chained, TypeSubstitution.ForReceiver((constructor.DeclaringType as ConcreteType)?.BaseType as ConstructedType),
-                [.. constructor.ChainArgumentsList.Select((value, index) => (value, index)).Where(each => each.index == position)
-                    .Select(each => Handed(chained, constructor.ChainArgumentsList.Count, each.index, each.value))])
+                [.. arguments.Select((value, index) => Handed(chained, arguments.Count, index, value))])
             : null;
     }
 

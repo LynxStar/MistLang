@@ -169,9 +169,15 @@ internal static class QualifiedCall
 
     private static bool OnlyMapped(ConcreteType type, QualifiedAnswers.ClosingAnswer? answer, object? selected, TypeSubstitution substitution)
     {
-        return type is StructType && answer is { Qualified: false, Member: Method { DeclaringType: not AbstractType } mapped }
-            && selected is Method slot
-            && !ReferenceEquals(ConformanceAnswers.Method(slot.SourceDeclaration ?? slot, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null)?.Member, mapped);
+        if(answer is not { Qualified: false, Member: Method { DeclaringType: not AbstractType } mapped } || selected is not Method slot)
+        {
+            return false;
+        }
+
+        var plain = ConformanceAnswers.Method(slot.SourceDeclaration ?? slot, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null)?.Member;
+
+        return plain is null || (!ReferenceEquals(plain, mapped) && QualifiedAnswers.SlotOwner(selected) is { } abstractType
+            && ConversionClassifier.ClosingsOf(type, abstractType).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).Skip(1).Any());
     }
 
     public static bool IsHidden(string name, Method method)

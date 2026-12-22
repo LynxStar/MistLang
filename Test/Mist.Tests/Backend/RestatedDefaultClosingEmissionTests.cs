@@ -23,16 +23,21 @@ namespace Mist.Tests.Backend;
 public sealed class RestatedDefaultClosingEmissionTests
 {
     private readonly HandBuiltSlots slots = new();
-    private readonly AbstractType sized;
-    private readonly Method size;
-    private readonly AbstractType atTwo;
-    private readonly AbstractType atOne;
+    private AbstractType sized = null!;
+    private Method size = null!;
+    private AbstractType atTwo = null!;
+    private AbstractType atOne = null!;
 
     public RestatedDefaultClosingEmissionTests()
     {
+        Declare(defaulted: true);
+    }
+
+    private void Declare(bool defaulted)
+    {
         sized = (AbstractType)HandBuiltSlots.Generic(Abstract("ISized<>"), "N", slots.Int);
         TypeParameterDomainResolver.ProjectValues(sized);
-        size = Method(sized, "Size", new LiteralBody(0L));
+        size = Method(sized, "Size", defaulted ? new LiteralBody(0L) : null);
         atTwo = Abstract("IAtTwo");
         atTwo.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(2)));
         _ = Method(atTwo, "Twice", new CallBody(size));
@@ -54,15 +59,18 @@ public sealed class RestatedDefaultClosingEmissionTests
         Assert.Equal("return ((Probe.ISized)this).Size(1);", Returned(lines, "Thrice"));
     }
 
-    [Fact]
-    public void AClassWhoseOwnMemberFitsEveryClosingStillDispatchesTheOneAWithBlockMaps()
+    [Theory]
+    [InlineData(true, "return ((Probe.ISized)this).Size(2);")]
+    [InlineData(false, "return Size();")]
+    public void AClassWhoseOwnMemberFitsEveryClosingStillDispatchesTheOneAWithBlockMaps(bool defaulted, string twice)
     {
+        Declare(defaulted);
         var conformer = Conformer(structure: false, reversed: false);
         MapPrevAtOneBesideAnOwnSize(conformer);
 
         var lines = Routed(conformer);
 
-        Assert.Equal("return ((Probe.ISized)this).Size(2);", Returned(lines, "Twice"));
+        Assert.Equal(twice, Returned(lines, "Twice"));
         Assert.Equal("return ((Probe.ISized)this).Size(1);", Returned(lines, "Thrice"));
     }
 
@@ -90,6 +98,18 @@ public sealed class RestatedDefaultClosingEmissionTests
         Assert.Matches(@"^return __conformance\w+\(\);$", Returned(lines, "Thrice"));
     }
 
+    [Theory]
+    [InlineData(false, "return ((Probe.ISized)this).Size(1);")]
+    [InlineData(true, "return Size();")]
+    public void AtItsOnlyClosingAClassDispatchesAndAStructCallsItsOwnMemberBesideAMapping(bool structure, string call)
+    {
+        var conformer = Conformer(structure, reversed: false);
+        _ = conformer.BaseAbstractTypes.Remove(atTwo);
+        MapPrevAtOneBesideAnOwnSize(conformer);
+
+        Assert.Equal(call, Returned(Routed(conformer), "Thrice"));
+    }
+
     private ConcreteType Conformer(bool structure, bool reversed)
     {
         ConcreteType conformer = structure ? HandBuiltModel.Struct("Conformer") : HandBuiltModel.Class("Conformer");
@@ -106,20 +126,20 @@ public sealed class RestatedDefaultClosingEmissionTests
         conformer.ConformancesList.Add(new ConformanceDeclaration(conformer, closing, "Probe", [new MethodMapping(prev, size, closing)], [], HandBuiltModel.Node()));
     }
 
-    private Method Method(MemberType owner, string name, MethodBody body)
+    private Method Method(MemberType owner, string name, MethodBody? body)
     {
-        Expression returned = body switch
+        Expression? returned = body switch
         {
             CallBody { Callee: var callee } => new InvocationExpression(
                 HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), callee, []), [], slots.Int, callee, []),
             LiteralBody { Value: var value } => HandBuiltModel.Literal(slots.Int, value),
-            _ => throw new ArgumentException("A body is a call or a literal.", nameof(body)),
+            _ => null,
         };
         var method = new Method(name, slots.Int, [], Public())
         {
             DeclaringType = owner,
             Scope = owner.Scope,
-            Body = HandBuiltModel.Block(new ReturnStatement(returned, slots.Int)),
+            Body = returned is null ? null : HandBuiltModel.Block(new ReturnStatement(returned, slots.Int)),
         };
         owner.MethodsList.Add(method);
         return method;

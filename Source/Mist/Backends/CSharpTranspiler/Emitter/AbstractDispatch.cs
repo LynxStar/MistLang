@@ -76,7 +76,9 @@ internal static partial class AbstractDispatch
     public static List<string> Values(Method method, Expression? receiver, IMistType? enclosing, DiagnosticBag? diagnostics, string? bound = null)
     {
         var route = RouteName(method, receiver);
-        if(Closing(method, receiver, enclosing) is not { } closing || (route is null && Answer(method, Held(receiver, enclosing)) is not null))
+        var held = Held(receiver, enclosing);
+        if(Closing(method, receiver, enclosing) is not { } closing
+            || (route is null && Answer(method, held) is not null && (receiver is not (null or ThisExpression) || QualifiedCall.Through(held, method) is null)))
         {
             return [];
         }
@@ -168,12 +170,12 @@ internal static partial class AbstractDispatch
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
         var closings = ConversionClassifier.ClosingsOf(concrete, definition).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
         var answers = closings.Count == 1 && SlotReads.Closing(receiving, definition) is { } only ? [only]
-            : concrete is StructType && AbstractClosingEmitter.Closing(DefaultMemberDuplication.ReachedByWritten(definition)) is { } reached ? [reached]
+            : AbstractClosingEmitter.Closing(DefaultMemberDuplication.ReachedByWritten(definition)) is { } reached ? [reached]
             : closings;
         var found = answers.ConvertAll(closing => ConformanceAnswers.Method(member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, concrete)?.Member);
 
         return found.Count == 0 || Defaults(member, found[0]) || found.Exists(answer => !ReferenceEquals(answer, found[0]))
-            || answers.Exists(closing => MappedAnswer(member, closing, fillers, concrete) is { } mapped && !ReferenceEquals(mapped, found[0])) ? null : found[0];
+            || (closings.Count > 1 && answers.Exists(closing => MappedAnswer(member, closing, fillers, concrete) is { } mapped && !ReferenceEquals(mapped, found[0]))) ? null : found[0];
     }
 
     private static Method? MappedAnswer(Method member, ConstructedType closing, List<ConformanceAnalyzer.Filler> fillers, ConcreteType concrete)

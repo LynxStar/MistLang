@@ -1,0 +1,868 @@
+{
+ "schema": "mist3042-rows-1",
+ "validated_against_raw": true,
+ "attempts": [
+  {
+   "label": "bi-warmup",
+   "trx_files_match": true,
+   "assemblies": [
+    {
+     "trx": "_Kyrios_2026-12-22_03_53_05.trx",
+     "raw_sha256_matches": true,
+     "rows": 46,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 46,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 46
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 46
+     },
+     "duration_ticks_sum": 20782225,
+     "first_start": "2026-12-22T03:53:04.9342880-05:00",
+     "last_end": "2026-12-22T03:53:06.3164330-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_53_05[1].trx",
+     "raw_sha256_matches": true,
+     "rows": 331,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 331,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 331
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 331
+     },
+     "duration_ticks_sum": 65191406,
+     "first_start": "2026-12-22T03:53:04.9743700-05:00",
+     "last_end": "2026-12-22T03:53:09.5498510-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_53_05[2].trx",
+     "raw_sha256_matches": true,
+     "rows": 935,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 918,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 935
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 915,
+      "3": 1,
+      "6": 1,
+      "11": 1
+     },
+     "duration_ticks_sum": 245990398,
+     "first_start": "2026-12-22T03:53:05.0264770-05:00",
+     "last_end": "2026-12-22T03:53:13.2664220-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_53_09.trx",
+     "raw_sha256_matches": true,
+     "rows": 25465,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 25446,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 25465
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 25443,
+      "7": 2,
+      "8": 1
+     },
+     "duration_ticks_sum": 8212150781,
+     "first_start": "2026-12-22T03:53:08.9830500-05:00",
+     "last_end": "2026-12-22T03:54:06.2390640-05:00",
+     "all_stamps_parse": true
+    }
+   ]
+  },
+  {
+   "label": "to-warmup",
+   "trx_files_match": true,
+   "assemblies": [
+    {
+     "trx": "_Kyrios_2026-12-22_03_54_22.trx",
+     "raw_sha256_matches": true,
+     "rows": 46,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 46,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 46
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 46
+     },
+     "duration_ticks_sum": 21721123,
+     "first_start": "2026-12-22T03:54:22.0814750-05:00",
+     "last_end": "2026-12-22T03:54:23.5295200-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_54_22[1].trx",
+     "raw_sha256_matches": true,
+     "rows": 331,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 331,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 331
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 331
+     },
+     "duration_ticks_sum": 63621709,
+     "first_start": "2026-12-22T03:54:22.1203050-05:00",
+     "last_end": "2026-12-22T03:54:26.4947010-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_54_22[2].trx",
+     "raw_sha256_matches": true,
+     "rows": 935,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 918,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 935
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 915,
+      "3": 1,
+      "6": 1,
+      "11": 1
+     },
+     "duration_ticks_sum": 232564797,
+     "first_start": "2026-12-22T03:54:22.1648100-05:00",
+     "last_end": "2026-12-22T03:54:28.7385310-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_54_26.trx",
+     "raw_sha256_matches": true,
+     "rows": 25465,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 25446,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 25465
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 25443,
+      "7": 2,
+      "8": 1
+     },
+     "duration_ticks_sum": 8562039291,
+     "first_start": "2026-12-22T03:54:26.1770710-05:00",
+     "last_end": "2026-12-22T03:55:24.8379940-05:00",
+     "all_stamps_parse": true
+    }
+   ]
+  },
+  {
+   "label": "bi-1",
+   "trx_files_match": true,
+   "assemblies": [
+    {
+     "trx": "_Kyrios_2026-12-22_03_55_37.trx",
+     "raw_sha256_matches": true,
+     "rows": 46,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 46,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 46
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 46
+     },
+     "duration_ticks_sum": 24291136,
+     "first_start": "2026-12-22T03:55:37.4371730-05:00",
+     "last_end": "2026-12-22T03:55:39.1239390-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_55_37[1].trx",
+     "raw_sha256_matches": true,
+     "rows": 331,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 331,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 331
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 331
+     },
+     "duration_ticks_sum": 70781361,
+     "first_start": "2026-12-22T03:55:37.4827140-05:00",
+     "last_end": "2026-12-22T03:55:42.1917310-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_55_37[2].trx",
+     "raw_sha256_matches": true,
+     "rows": 935,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 918,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 935
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 915,
+      "3": 1,
+      "6": 1,
+      "11": 1
+     },
+     "duration_ticks_sum": 251220616,
+     "first_start": "2026-12-22T03:55:37.5384920-05:00",
+     "last_end": "2026-12-22T03:55:44.7677820-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_55_41.trx",
+     "raw_sha256_matches": true,
+     "rows": 25465,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 25446,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 25465
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 25443,
+      "7": 2,
+      "8": 1
+     },
+     "duration_ticks_sum": 8916779859,
+     "first_start": "2026-12-22T03:55:41.7021200-05:00",
+     "last_end": "2026-12-22T03:56:54.8103400-05:00",
+     "all_stamps_parse": true
+    }
+   ]
+  },
+  {
+   "label": "to-1",
+   "trx_files_match": true,
+   "assemblies": [
+    {
+     "trx": "_Kyrios_2026-12-22_03_57_06.trx",
+     "raw_sha256_matches": true,
+     "rows": 46,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 46,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 46
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 46
+     },
+     "duration_ticks_sum": 24243998,
+     "first_start": "2026-12-22T03:57:06.0652650-05:00",
+     "last_end": "2026-12-22T03:57:07.7458490-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_57_06[1].trx",
+     "raw_sha256_matches": true,
+     "rows": 331,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 331,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 331
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 331
+     },
+     "duration_ticks_sum": 67189609,
+     "first_start": "2026-12-22T03:57:06.1078740-05:00",
+     "last_end": "2026-12-22T03:57:10.6848610-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_57_06[2].trx",
+     "raw_sha256_matches": true,
+     "rows": 935,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 918,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 935
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 915,
+      "3": 1,
+      "6": 1,
+      "11": 1
+     },
+     "duration_ticks_sum": 274829492,
+     "first_start": "2026-12-22T03:57:06.1429440-05:00",
+     "last_end": "2026-12-22T03:57:15.2471320-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_57_10.trx",
+     "raw_sha256_matches": true,
+     "rows": 25465,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 25446,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 25465
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 25443,
+      "7": 2,
+      "8": 1
+     },
+     "duration_ticks_sum": 8808910456,
+     "first_start": "2026-12-22T03:57:10.4482570-05:00",
+     "last_end": "2026-12-22T03:58:20.7608050-05:00",
+     "all_stamps_parse": true
+    }
+   ]
+  },
+  {
+   "label": "bi-2",
+   "trx_files_match": true,
+   "assemblies": [
+    {
+     "trx": "_Kyrios_2026-12-22_03_58_33.trx",
+     "raw_sha256_matches": true,
+     "rows": 46,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 46,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 46
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 46
+     },
+     "duration_ticks_sum": 24542326,
+     "first_start": "2026-12-22T03:58:33.3674340-05:00",
+     "last_end": "2026-12-22T03:58:35.0574670-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_58_33[1].trx",
+     "raw_sha256_matches": true,
+     "rows": 331,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 331,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 331
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 331
+     },
+     "duration_ticks_sum": 69371233,
+     "first_start": "2026-12-22T03:58:33.4334310-05:00",
+     "last_end": "2026-12-22T03:58:38.1758730-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_58_33[2].trx",
+     "raw_sha256_matches": true,
+     "rows": 935,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 918,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 935
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 915,
+      "3": 1,
+      "6": 1,
+      "11": 1
+     },
+     "duration_ticks_sum": 266239723,
+     "first_start": "2026-12-22T03:58:33.4994870-05:00",
+     "last_end": "2026-12-22T03:58:42.1254490-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_58_37.trx",
+     "raw_sha256_matches": true,
+     "rows": 25465,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 25446,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 25465
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 25443,
+      "7": 2,
+      "8": 1
+     },
+     "duration_ticks_sum": 8795818724,
+     "first_start": "2026-12-22T03:58:37.8243860-05:00",
+     "last_end": "2026-12-22T03:59:37.9107620-05:00",
+     "all_stamps_parse": true
+    }
+   ]
+  },
+  {
+   "label": "to-2",
+   "trx_files_match": true,
+   "assemblies": [
+    {
+     "trx": "_Kyrios_2026-12-22_03_59_49.trx",
+     "raw_sha256_matches": true,
+     "rows": 46,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 46,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 46
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 46
+     },
+     "duration_ticks_sum": 25116053,
+     "first_start": "2026-12-22T03:59:49.1991650-05:00",
+     "last_end": "2026-12-22T03:59:50.9374370-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_59_49[1].trx",
+     "raw_sha256_matches": true,
+     "rows": 331,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 331,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 331
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 331
+     },
+     "duration_ticks_sum": 68982482,
+     "first_start": "2026-12-22T03:59:49.2413130-05:00",
+     "last_end": "2026-12-22T03:59:54.0440920-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_59_49[2].trx",
+     "raw_sha256_matches": true,
+     "rows": 935,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 918,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 935
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 915,
+      "3": 1,
+      "6": 1,
+      "11": 1
+     },
+     "duration_ticks_sum": 260481796,
+     "first_start": "2026-12-22T03:59:49.3322900-05:00",
+     "last_end": "2026-12-22T03:59:57.6010220-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_03_59_53.trx",
+     "raw_sha256_matches": true,
+     "rows": 25465,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 25446,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 25465
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 25443,
+      "7": 2,
+      "8": 1
+     },
+     "duration_ticks_sum": 8900441693,
+     "first_start": "2026-12-22T03:59:53.7621190-05:00",
+     "last_end": "2026-12-22T04:00:55.5743640-05:00",
+     "all_stamps_parse": true
+    }
+   ]
+  },
+  {
+   "label": "bi-3",
+   "trx_files_match": true,
+   "assemblies": [
+    {
+     "trx": "_Kyrios_2026-12-22_04_01_08.trx",
+     "raw_sha256_matches": true,
+     "rows": 46,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 46,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 46
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 46
+     },
+     "duration_ticks_sum": 24834460,
+     "first_start": "2026-12-22T04:01:08.3025250-05:00",
+     "last_end": "2026-12-22T04:01:10.0226870-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_04_01_08[1].trx",
+     "raw_sha256_matches": true,
+     "rows": 331,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 331,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 331
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 331
+     },
+     "duration_ticks_sum": 67534540,
+     "first_start": "2026-12-22T04:01:08.3543520-05:00",
+     "last_end": "2026-12-22T04:01:13.1470220-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_04_01_08[2].trx",
+     "raw_sha256_matches": true,
+     "rows": 935,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 918,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 935
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 915,
+      "3": 1,
+      "6": 1,
+      "11": 1
+     },
+     "duration_ticks_sum": 266992805,
+     "first_start": "2026-12-22T04:01:08.4236850-05:00",
+     "last_end": "2026-12-22T04:01:16.6544520-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_04_01_12.trx",
+     "raw_sha256_matches": true,
+     "rows": 25465,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 25446,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 25465
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 25443,
+      "7": 2,
+      "8": 1
+     },
+     "duration_ticks_sum": 9121626350,
+     "first_start": "2026-12-22T04:01:12.8960610-05:00",
+     "last_end": "2026-12-22T04:02:14.7029140-05:00",
+     "all_stamps_parse": true
+    }
+   ]
+  },
+  {
+   "label": "to-3",
+   "trx_files_match": true,
+   "assemblies": [
+    {
+     "trx": "_Kyrios_2026-12-22_04_02_26.trx",
+     "raw_sha256_matches": true,
+     "rows": 46,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 46,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 46
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 46
+     },
+     "duration_ticks_sum": 25386280,
+     "first_start": "2026-12-22T04:02:26.0977310-05:00",
+     "last_end": "2026-12-22T04:02:27.8443970-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_04_02_26[1].trx",
+     "raw_sha256_matches": true,
+     "rows": 331,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 331,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 331
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 331
+     },
+     "duration_ticks_sum": 72505603,
+     "first_start": "2026-12-22T04:02:26.1456300-05:00",
+     "last_end": "2026-12-22T04:02:30.9809990-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_04_02_26[2].trx",
+     "raw_sha256_matches": true,
+     "rows": 935,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 918,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 935
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 915,
+      "3": 1,
+      "6": 1,
+      "11": 1
+     },
+     "duration_ticks_sum": 279159247,
+     "first_start": "2026-12-22T04:02:26.2106630-05:00",
+     "last_end": "2026-12-22T04:02:35.4342470-05:00",
+     "all_stamps_parse": true
+    },
+    {
+     "trx": "_Kyrios_2026-12-22_04_02_30.trx",
+     "raw_sha256_matches": true,
+     "rows": 25465,
+     "exact_rows": true,
+     "first_mismatch": null,
+     "definitions": 25446,
+     "exact_definitions": true,
+     "all_definitions_executed": true,
+     "entries_match": true,
+     "outcomes": {
+      "Passed": 25465
+     },
+     "counters_match_rows": true,
+     "counters_exact": true,
+     "times_exact": true,
+     "executions_per_definition": {
+      "1": 25443,
+      "7": 2,
+      "8": 1
+     },
+     "duration_ticks_sum": 9177982261,
+     "first_start": "2026-12-22T04:02:30.7754290-05:00",
+     "last_end": "2026-12-22T04:03:32.7741270-05:00",
+     "all_stamps_parse": true
+    }
+   ]
+  }
+ ],
+ "script_sha256": "9da335cfd75da5d68580ab17a05644e0807cc1e78f531e8bd745068c305e9aee",
+ "codec_sha256": "c5e01cc536678ad2350ed6706c5d6081af964e39a4e980ef0c263bdcaa47d98d",
+ "rows_file": {
+  "bytes": 4549731,
+  "sha256": "895ab6e38884163a2fd23ac3d6390c2447db27b1980316bc982ece5aa9d30e1b"
+ }
+}

@@ -65,12 +65,12 @@ internal static class ConversionRelation
     /// </summary>
     public static bool IsWithin(IMistType from, IMistType to)
     {
-        return IsWithin(from, to, Copying.Unaided);
+        return IsWithin(from, to, Copying.Unaided) || Ascends(from, to, Copying.Unaided);
     }
 
     public static bool IsWithinAsItself(IMistType from, IMistType to)
     {
-        return IsWithin(from, to, Copying.None);
+        return IsWithin(from, to, Copying.None) || Ascends(from, to, Copying.None);
     }
 
     /// <summary>
@@ -92,8 +92,7 @@ internal static class ConversionRelation
             return TypeIdentity.Same(from, to)
                 || WidensIntoUnion(from, to, copying)
                 || WidensElementwise(from, to, copying)
-                || DropsPurity(from, to)
-                || (copying != Copying.Rewrapped && InheritsQualified(from, to));
+                || DropsPurity(from, to);
         }
 
         if(ResultTypes.Of(from) is not null && ResultTypes.Of(to) is not null)
@@ -127,7 +126,7 @@ internal static class ConversionRelation
             || WidensToUnknownArguments(from, to)
             || WidensToBaseDelegate(from, to)
             || DropsPurity(from, to)
-            || (copying is Copying.Unaided or Copying.Chained && LeavesClone(from, to, copying))
+            || (copying != Copying.None && LeavesClone(from, to, copying))
             ;
     }
 
@@ -452,27 +451,13 @@ internal static class ConversionRelation
 
         if(from is UnionType fromUnion)
         {
-            var constituentCopying = OptionalUnion.IsOptional(toUnion) || copying == Copying.Rewrapped ? copying
-                : OptionalUnion.IsOptional(fromUnion) ? Copying.None
-                : Copying.Rewrapped;
+            var constituentCopying = OptionalUnion.IsOptional(toUnion) ? copying : Copying.None;
 
             return fromUnion.Constituents.All(
-                constituent => toUnion.Constituents.Any(target => ReferenceEquals(constituent, target))
-                    || Enters(constituent, toUnion, constituentCopying));
+                constituent => toUnion.Constituents.Any(target => ReferenceEquals(constituent, target) || IsWithin(constituent, target, constituentCopying)));
         }
 
-        return Enters(from, toUnion, copying == Copying.Rewrapped ? copying : Copying.None);
-    }
-
-    private static bool Enters(IMistType from, UnionType union, Copying copying)
-    {
-        if(!TypeIdentity.HasQualification(union))
-        {
-            return union.Constituents.Any(constituent => IsWithin(from, constituent, copying));
-        }
-
-        var claimants = union.Constituents.Where(constituent => IsWithin(from, constituent, copying)).ToList();
-        return claimants.Count == 1 || claimants.Exists(constituent => !InheritsQualified(from, constituent));
+        return toUnion.Constituents.Any(constituent => IsWithin(from, constituent, Copying.None));
     }
 
     /// <summary>
@@ -499,10 +484,58 @@ internal static class ConversionRelation
     }
 
     /// <summary>
-    /// Ranks two targets and never admits a conversion: it also counts the upcasts <see cref="IsWithin"/>
-    /// declines because the value would shed a lease its type states, or because one emitted union carrier
-    /// does not rewrap into another by them (<see cref="Copying.Rewrapped"/>). Ranking converts no value.
+    /// The upcast to a base closed with a lease qualification, only in the shapes the emitted C# converts:
+    /// no carrier is rewrapped as another, and none is entered inside a value that itself enters a union or
+    /// an optional. It is asked beside the private containment and never within it, so an upcast cannot
+    /// make a larger conversion hold there. <see cref="IsNarrower"/> counts the upcasts declined here, since
+    /// ranking converts no value.
     /// </summary>
+    private static bool Ascends(IMistType from, IMistType to, Copying copying)
+    {
+        from = Structural(from);
+        to = Structural(to);
+
+        if(!TypeIdentity.HasQualification(to))
+        {
+            return false;
+        }
+
+        if(from is ITupleType source && to is ITupleType target)
+        {
+            return source.ElementTypes.Count == target.ElementTypes.Count && source.ElementTypes.Zip(target.ElementTypes).All(pair =>
+                IsWithin(pair.First, pair.Second, copying) || Ascends(pair.First, pair.Second, copying));
+        }
+
+        if(to is not UnionType union)
+        {
+            return InheritsQualified(from, to);
+        }
+
+        return from is UnionType
+            ? AscendsWithoutEntry(from, to)
+            : union.Constituents.Count(constituent => AscendsWithoutEntry(from, constituent)) == 1;
+    }
+
+    private static bool AscendsWithoutEntry(IMistType from, IMistType to)
+    {
+        from = Structural(from);
+        to = Structural(to);
+
+        if(from is ITupleType source && to is ITupleType target)
+        {
+            return source.ElementTypes.Count == target.ElementTypes.Count
+                && source.ElementTypes.Zip(target.ElementTypes).All(pair => AscendsWithoutEntry(pair.First, pair.Second));
+        }
+
+        if(to is UnionType)
+        {
+            return TypeIdentity.Same(from, to)
+                || (OptionalUnion.InnerType(to) is { } inner && AscendsWithoutEntry(OptionalUnion.InnerType(from) ?? from, inner));
+        }
+
+        return InheritsQualified(from, to) || IsWithin(from, to, Copying.None);
+    }
+
     public static bool IsNarrower(IMistType from, IMistType to)
     {
         if(IsWithin(from, to))
@@ -600,7 +633,6 @@ internal static class ConversionRelation
     private enum Copying
     {
         None,
-        Rewrapped,
         Unaided,
         Chained,
     }

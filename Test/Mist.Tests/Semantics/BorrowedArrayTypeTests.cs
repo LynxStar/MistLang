@@ -108,11 +108,14 @@ public sealed class BorrowedArrayTypeTests
 
         assertRefused(source, wider);
         assertRefused(source, new UnionType([target, text, f.Int32]));
+        assertRefused(new UnionType([holder, f.Void]), new UnionType([target, text, f.Void]));
         assertRefused(new TupleType([source, f.Int32]), new TupleType([wider, f.Int32]));
         assertRefused(new UnionType([new TupleType([holder, f.Int32]), text]), new UnionType([new TupleType([target, f.Int32]), text]));
         assertRefused(new UnionType([new TupleType([holder, f.Int32]), text]), new UnionType([new TupleType([wider, f.Int32]), text]));
+        assertRefused(new TupleType([holder, f.Int32]), new UnionType([new TupleType([wider, f.Int32]), text]));
+        assertRefused(new UnionType([new TupleType([holder, f.Int32]), f.Void]), new UnionType([new TupleType([wider, f.Int32]), f.Void]));
+        Assert.True(ConversionRelation.IsWithin(new TupleType([holder, f.Int32]), new TupleType([wider, f.Int32])));
         Assert.True(ConversionRelation.IsWithin(new UnionType([holder, f.Void]), new UnionType([target, f.Void])));
-        Assert.True(ConversionRelation.IsWithin(new UnionType([holder, f.Void]), new UnionType([target, text, f.Void])));
         Assert.True(ConversionRelation.IsWithin(new TupleType([holder, f.Int32]), new UnionType([new TupleType([target, f.Int32]), text])));
 
         static void assertRefused(IMistType from, IMistType to)

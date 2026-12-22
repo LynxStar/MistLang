@@ -1,0 +1,180 @@
+using Mist.Common.Diagnostics;
+using Mist.Generated;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using static Mist.Tests.Helpers.HandBuiltModel;
+
+namespace Mist.Tests.Helpers;
+
+internal sealed class HandlingFragments
+{
+    private readonly HandBuiltModel model = new();
+    private readonly List<Method> methods = [];
+
+    public HandlingFragments()
+    {
+        Int32 = new StructType("Int32", "Standard", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsReadonly = true } };
+        Void = new StructType("Void", "Standard", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsReadonly = true } };
+        Box = OwnedSlotFragments.Class("Box", default);
+        Items = OwnedSlotFragments.Hold(Box, "Items", Int32);
+        Holder = OwnedSlotFragments.Class("Holder", default);
+        Kept = OwnedSlotFragments.Hold(Holder, "Kept", Box);
+        Host = OwnedSlotFragments.Class("Host", default);
+        Saved = new Field("Saved", Box, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public }) { DeclaringType = Host };
+        Host.FieldsList.Add(Saved);
+        Pair = new StructType("Pair", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
+        A = OwnedSlotFragments.Hold(Pair, "A", Int32);
+        Clear = Define(Box, "Clear", Void, isStatic: false, [], _ => [Set(Field(new ThisExpression(Node(), Box), Items), Number(0))]);
+        Wipe = Define(Host, "Wipe", Void, isStatic: true, [Box], p => [Do(Clearing(p[0]))]);
+        Show = Define(Host, "Show", Int32, isStatic: true, [Box], p => [Give(Field(p[0], Items))]);
+        Same = Define(Host, "Same", Box, isStatic: true, [Box], p => [Give(p[0])]);
+        Keep = Define(Host, "Keep", Void, isStatic: true, [Box], p => [Set(Static(Saved), p[0])]);
+        Twice = Define(Host, "Twice", Void, isStatic: true, [Box], p => [Do(Calling(Wipe, p[0]))]);
+    }
+
+    public StructType Int32 { get; }
+
+    public StructType Void { get; }
+
+    public ClassType Box { get; }
+
+    public Field Items { get; }
+
+    public ClassType Holder { get; }
+
+    public Field Kept { get; }
+
+    public ClassType Host { get; }
+
+    public Field Saved { get; }
+
+    public StructType Pair { get; }
+
+    public Field A { get; }
+
+    public Method Clear { get; }
+
+    public Method Wipe { get; }
+
+    public Method Show { get; }
+
+    public Method Same { get; }
+
+    public Method Keep { get; }
+
+    public Method Twice { get; }
+
+    public IReadOnlyList<MistType> Types => [Box, Holder, Host, Pair];
+
+    public Method Define(
+        MemberType owner, string name, IMistType returns, bool isStatic, IReadOnlyList<IMistType> takes, Func<IReadOnlyList<Expression>, Statement[]> body, bool isReadonly = false)
+    {
+        IReadOnlyList<LocalVariable> inputs = [.. takes.Select((type, index) =>
+        {
+            var parameter = new Parameter($"p{index}", type, new ParameterModifier(isReadonly, IsRef: false, OwnershipKind.Unrestricted)) { DeclarationNode = DeclarationFragments.At<ParameterNode>(80) };
+            return new LocalVariable(parameter.Name, type) { Parameter = parameter };
+        })];
+        var method = new Method(name, returns, [.. inputs.Select(input => input.Parameter!)], new MemberModifiers { IsStatic = isStatic, Accessibility = Accessibility.Public })
+        {
+            DeclaringType = owner,
+            Body = Block(body([.. inputs.Select(Use)])),
+        };
+        owner.MethodsList.Add(method);
+        methods.Add(method);
+        return method;
+    }
+
+    public IReadOnlyList<Diagnostic> Refusals(IMistType takes, Func<Expression, Statement[]> body, bool isReadonly = true, params MistType[] also)
+    {
+        _ = Define(Host, "Read", Void, isStatic: true, [takes], p => body(p[0]), isReadonly);
+
+        return Analyze(also);
+    }
+
+    public IReadOnlyList<Diagnostic> Analyze(params MistType[] also)
+    {
+        return model.Analyze(new ReadonlyAnalyzer(), [.. methods.Where(method => method.Body is not null)
+            .Select(method => new SourceRoot(method.Body!, method.DeclaringType, MistAssembly.Synthetic, method))], [.. Types, .. also]);
+    }
+
+    public static Expression Use(LocalVariable local)
+    {
+        return new LocalReferenceExpression(Node(), local);
+    }
+
+    public Expression Number(int value)
+    {
+        return Literal(Int32, value);
+    }
+
+    public static Expression Field(Expression receiver, Field field)
+    {
+        return OwnedSlotFragments.Access(receiver, field);
+    }
+
+    public static Expression Static(Field field)
+    {
+        return new FieldReferenceExpression(Node(), field);
+    }
+
+    public Expression Clearing(Expression receiver)
+    {
+        return On(receiver, Clear);
+    }
+
+    public static Expression On(Expression receiver, Method method, params Expression[] arguments)
+    {
+        return new InvocationExpression(
+            Node(), new MemberAccessExpression(Node(), receiver, method.Name, method.ReturnType), arguments, method.ReturnType, method, [.. method.ParametersList.Select(parameter => parameter.Type)]);
+    }
+
+    public static Expression Calling(Method method, params Expression[] arguments)
+    {
+        return OwnedSlotFragments.Call(method, arguments);
+    }
+
+    public static Expression New(ClassType type)
+    {
+        return new NewExpression(Node(), type, [], null, [], null);
+    }
+
+    public static Statement Do(Expression expression)
+    {
+        return new ExpressionStatement(expression);
+    }
+
+    public static Statement Set(Expression target, Expression value)
+    {
+        return Do(OwnedSlotFragments.Assign(target, value));
+    }
+
+    public static Statement Give(Expression value)
+    {
+        return new ReturnStatement(value, value.Type);
+    }
+
+    public static LocalVariable Named(string name, IMistType type, bool isReadonly = false)
+    {
+        return new LocalVariable(name, type) { IsReadonly = isReadonly };
+    }
+
+    public static Statement Let(LocalVariable local, Expression value)
+    {
+        return new LocalDeclarationStatement(local, value);
+    }
+
+    public Expression Either(Expression first, Expression second)
+    {
+        return new SwitchExpression(Node(), Number(2),
+            [new SwitchArm(Node(), new ComparisonPattern(Node(), Int32, ComparisonKind.Equal, Number(2)), null, first), new SwitchArm(Node(), new CatchAllPattern(Node(), Int32, null), null, second)], first.Type);
+    }
+}

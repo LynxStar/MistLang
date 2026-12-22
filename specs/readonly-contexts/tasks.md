@@ -309,6 +309,10 @@ This plan implements readonly contexts for the Mist programming language, spanni
 - [x] 21. Final checkpoint — Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
+- [x] 22. Keep what a readonly variable holds unchanged under every name (MIST-3424)
+  - Follow the value through locals, calls, results, literals, patterns and closures, and refuse where it is changed, passed on or stored
+  - **Validates: Requirements 14.5, 14.6, 22.1–22.12**
+
 ## Notes
 
 - Tasks marked with `*` are optional and can be skipped for faster MVP

@@ -1,0 +1,57 @@
+using Standard;
+
+public class Box
+{
+    public int Items = 3;
+
+    public void Clear()
+    {
+        this.Items = 0;
+    }
+}
+
+public class Shelf
+{
+    public Box Inner = new Box();
+}
+
+public class Program
+{
+    public static int Count(Box box)
+    {
+        return box.Items;
+    }
+
+    public static Box Fuller(Box first, Box second)
+    {
+        if(first.Items >= second.Items)
+        {
+            return first;
+        }
+
+        return second;
+    }
+
+    public static void Wipe(Box box)
+    {
+        box.Clear();
+    }
+
+    public static int Report(readonly Shelf shelf)
+    {
+        var inner = shelf.Inner;
+        var fuller = Fuller(inner, new Box());
+        var total = Count(inner) + fuller.Items;
+
+        inner = new Box();
+        Wipe(inner);
+
+        return total;
+    }
+
+    public static void Main(string[] args)
+    {
+        var shelf = new Shelf();
+        Console.WriteLine($"report={Report(shelf)}, items={shelf.Inner.Items}");
+    }
+}

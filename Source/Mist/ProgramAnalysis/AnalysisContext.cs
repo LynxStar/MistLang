@@ -35,6 +35,8 @@ internal sealed class AnalysisContext(
 
     private readonly DiagnosticBag diagnostics = Announce(diagnostics);
 
+    private readonly HashSet<SyntaxNode> reported = new(ReferenceEqualityComparer.Instance);
+
     public AnalysisModel Model { get; } = scopedModel ?? new AnalysisModel(model, scope, sourcePaths);
 
     public PurityInference Purity => field ??= purity ?? new PurityInference(this);
@@ -152,7 +154,13 @@ internal sealed class AnalysisContext(
             return;
         }
 
+        _ = reported.Add(at);
         diagnostics.ReportAtNodeTyped(descriptor, at, analyzerId, args);
+    }
+
+    public bool HasReported(SyntaxNode at)
+    {
+        return reported.Contains(at);
     }
 
     public void ReportRelated(

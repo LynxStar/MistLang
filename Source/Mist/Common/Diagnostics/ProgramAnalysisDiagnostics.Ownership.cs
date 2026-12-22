@@ -382,6 +382,56 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("reference", SlotKind.Name), new Slot("scope", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic ReadonlyValueChanged = new(
+        DiagnosticNumber.Mint("MIST0710"),
+        Title: "Readonly value changed",
+        Template: "Cannot {action} here: it would change what {holder} holds. Do it to a copy, or declare '{name}' without 'readonly'.",
+        Description: "A readonly parameter or local promises that nothing changes the value it holds, whatever name reaches that value. Change a copy instead, or remove 'readonly' from the variable.",
+        Category: DiagnosticCategory.Eff,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("action", SlotKind.Name), new Slot("holder", SlotKind.Name), new Slot("name", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic ReadonlyValuePassed = new(
+        DiagnosticNumber.Mint("MIST0711"),
+        Title: "Readonly value passed on",
+        Template: "Cannot pass {value} to {callee}, which {reason}: {holder} holds it. To fix this, {remedy}.",
+        Description: "A value a readonly parameter or local holds may be passed only where nothing changes or stores it: to a parameter written 'readonly', or to a Mist method whose body leaves it alone. Pass a copy, write the receiving parameter 'readonly', or remove 'readonly' from the variable.",
+        Category: DiagnosticCategory.Eff,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("value", SlotKind.Name), new Slot("callee", SlotKind.Name), new Slot("reason", SlotKind.Enum), new Slot("holder", SlotKind.Name), new Slot("remedy", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic ReadonlyValueStored = new(
+        DiagnosticNumber.Mint("MIST0712"),
+        Title: "Readonly value stored",
+        Template: "Cannot store {value} in {place}: {holder} holds it, and whoever reads it from there could change it. Store a copy, or declare '{name}' without 'readonly'.",
+        Description: "Once a value a readonly parameter or local holds is stored in a field, a static or an element, any code that reads it from there could change it. Store a copy instead, or remove 'readonly' from the variable.",
+        Category: DiagnosticCategory.Eff,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("value", SlotKind.Name), new Slot("place", SlotKind.Name), new Slot("holder", SlotKind.Name), new Slot("name", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic ReadonlyValueClosed = new(
+        DiagnosticNumber.Mint("MIST0713"),
+        Title: "Changeable type for readonly value",
+        Template: "Cannot use '{argument}' as type argument '{parameter}' here: '{member}' {verb} what {holder} holds, and a value of '{argument}' can be changed. Pass a type nothing can change, or drop 'readonly' from that variable.",
+        Description: "A generic member stores, passes on or formats what one of its readonly variables holds, which is harmless only while the type argument is one whose values nothing can change. Pass a type nothing can change, or remove 'readonly' from the variable.",
+        Category: DiagnosticCategory.Eff,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("argument", SlotKind.Type), new Slot("parameter", SlotKind.Name), new Slot("member", SlotKind.Name), new Slot("verb", SlotKind.Enum), new Slot("holder", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic ReadonlySlotParameterChanged = new(
+        DiagnosticNumber.Mint("MIST0714"),
+        Title: "Readonly slot parameter changed",
+        Template: "Parameter '{parameter}' of '{member}' must be left unchanged: '{abstract}' declares it 'readonly', and the body {verb} what it holds. Use a copy, or drop 'readonly' from '{abstract}'.",
+        Description: "A call through an abstract type trusts the 'readonly' written on the abstract member's parameter, so every type that answers the member has to leave that value alone. Use a copy in the body, or remove 'readonly' from the abstract member's parameter.",
+        Category: DiagnosticCategory.Eff,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name), new Slot("member", SlotKind.Name), new Slot("abstract", SlotKind.Name), new Slot("verb", SlotKind.Enum)]);
+
     public static readonly MistDiagnostic ReadonlyFieldAssigned = new(
         DiagnosticNumber.Mint("MIST0262"),
         Title: "Readonly field assigned",

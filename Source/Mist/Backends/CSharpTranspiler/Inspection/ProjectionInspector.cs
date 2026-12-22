@@ -92,6 +92,7 @@ internal static class ProjectionInspector
             nameof(WithholdingReason.Finalizer) => "HIDDEN: finalizer",
             nameof(WithholdingReason.UnresolvableConstraint) => "HIDDEN: unresolvable generic constraint",
             nameof(WithholdingReason.UnresolvableType) when offending is not null => $"HIDDEN: signature uses {offending.Spelling}",
+            nameof(WithholdingReason.UnresolvableType) => "HIDDEN: signature uses a type that cannot be loaded",
             _ => "HIDDEN: unknown reason",
         };
     }

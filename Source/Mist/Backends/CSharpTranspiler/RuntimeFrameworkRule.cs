@@ -8,6 +8,10 @@ internal static class RuntimeFrameworkRule
 {
     private const string ImpliedFramework = "Microsoft.NETCore.App";
 
+    private const string AspNetCoreFramework = "Microsoft.AspNetCore.App";
+
+    private const string WindowsDesktopFramework = "Microsoft.WindowsDesktop.App";
+
     private static readonly JsonDocumentOptions Lenient = new()
     {
         AllowTrailingCommas = true,
@@ -55,6 +59,23 @@ internal static class RuntimeFrameworkRule
             : declared.Select(reference => reference.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         _ = known.Add(ImpliedFramework);
         return [.. required.Where(name => !known.Contains(name)).Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    public static ImmutableArray<string> Shared(ImmutableArray<string> referencePaths, ImmutableArray<FrameworkReference> declared)
+    {
+        var shared = ImmutableArray.CreateBuilder<string>();
+        shared.Add(ImpliedFramework);
+        if(!referencePaths.IsDefaultOrEmpty && referencePaths.Any(path => path.Contains(AspNetCoreFramework, StringComparison.OrdinalIgnoreCase)))
+        {
+            shared.Add(AspNetCoreFramework);
+        }
+
+        if(!declared.IsDefaultOrEmpty && declared.Any(reference => reference.Name == WindowsDesktopFramework))
+        {
+            shared.Add(WindowsDesktopFramework);
+        }
+
+        return shared.ToImmutable();
     }
 
     private static void Add(JsonElement framework, List<string> names)

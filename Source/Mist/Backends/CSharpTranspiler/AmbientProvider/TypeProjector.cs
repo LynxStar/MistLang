@@ -49,7 +49,7 @@ internal static class TypeProjector
         {
             var declarations = clrType.GetMembers(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
             memberType.UnprojectedMemberNames.UnionWith(declarations
-                .Where(member => member is not PropertyInfo property || property.GetIndexParameters().Length == 0)
+                .Where(member => member is not PropertyInfo property || IndexerProjector.IsIndexer(property) is not true)
                 .Select(member => MistType.StripArity(NameFormatTranslator.ClrNameToMistName(member.Name))));
 
             var isStaticClass = clrType.IsAbstract && clrType.IsSealed;

@@ -145,7 +145,8 @@ internal static class LifetimeLowering
             ? [.. LentValues.Initializing(initializer), .. StructLeases.Held(declared, Active.Tiers, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows)]
             : LentValues.Once(statement, Active.Tiers);
         var initializerReceivers = declared is null ? [] : ScopedInitializerReceivers(declared);
-        var held = once.Where(value => !initializerReceivers.Contains(value)).Select(value => Hold(value, writer)).ToList();
+        var held = once.Where(value => !initializerReceivers.Contains(value)).Concat(LentValues.HeldBy(statement).Where(Active.HoldsOperand))
+            .Select(value => Hold(value, writer)).ToList();
         var repeated = LentValues.Repeated(statement).Select(value => Hold(value, writer)).ToList();
 
         if(repeated.Count > 0)
@@ -158,7 +159,7 @@ internal static class LifetimeLowering
 
     public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer)
     {
-        return lent is null ? [] : [.. LentValues.Within(root).Select(value => Hold(value, writer))];
+        return lent is null ? [] : [.. LentValues.Within(root).Concat(LentValues.HeldWithin([root]).Where(Active.HoldsOperand)).Select(value => Hold(value, writer))];
     }
 
     internal static List<Expression> ScopedInitializerReceivers(LocalDeclarationStatement declaration)

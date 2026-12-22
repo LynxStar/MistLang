@@ -270,6 +270,11 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             plan.Cover(owner, !owners.IsConstructionField(owner) && LifetimeOwners.AutomaticallyDrops(owner));
         }
 
+        foreach(var held in owners.HeldOperands)
+        {
+            plan.HoldOperand(held);
+        }
+
         Settle(graph, plan, entry);
     }
 
@@ -447,7 +452,10 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
             case { Kind: FlowStepKind.Introduce, Variable: { } introduced }
                 when owners.ElementOf(introduced) is { } element && Source(element, state) is { } source:
-                yield return new(source, false, element);
+                var siblings = step.Node is TupleDeconstructionStatement { Initializer: TupleLiteralExpression tuple } ? tuple.Elements : [element];
+                var position = siblings.TakeWhile(sibling => !ReferenceEquals(sibling, element)).Count();
+                var last = position < siblings.Count ? Settled(siblings, position) : position;
+                yield return last == position ? new(source, false, element) : new(source, false, siblings[last], AtArgument: true);
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
@@ -560,7 +568,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         }
     }
 
-    private static bool Hands(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, int i)
+    internal static bool Hands(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, int i)
     {
         return !Lends(parameters, i)
             && (!IsScoped(arguments[i].Type) || (parameters is not null && i < parameters.Count && parameters[i].Modifier.Ownership == OwnershipKind.Owned));
@@ -610,7 +618,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         };
     }
 
-    private static int Settled(IReadOnlyList<Expression> arguments, int handed)
+    internal static int Settled(IReadOnlyList<Expression> arguments, int handed)
     {
         for(var last = arguments.Count - 1; last > handed; last--)
         {

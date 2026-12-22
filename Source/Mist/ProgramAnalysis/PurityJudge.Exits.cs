@@ -122,6 +122,14 @@ internal static partial class PurityJudge
             }
         }
 
+        foreach(var held in nodes.SelectMany(HeldOperands.Of).Where(held => planned().HoldsOperand(held)))
+        {
+            foreach(var (drop, isAwait) in Ending(held.Type, awaitable: false))
+            {
+                yield return new ExitDrop("held operand", drop, held.Node, isAwait);
+            }
+        }
+
         var expressed = start as Expression;
         var heldBody = expressed is not null && (root is LambdaExpression || AccessorBody(member, expressed));
         var ownership = FlowGraphs.Shared.Check();

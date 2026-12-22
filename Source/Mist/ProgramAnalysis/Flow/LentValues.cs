@@ -173,6 +173,16 @@ internal static class LentValues
             && !ForeignMembers.Is(conversion);
     }
 
+    public static IEnumerable<Expression> HeldBy(Statement statement)
+    {
+        return HeldOperands.Of(statement).Concat(HeldWithin([.. Roots(statement), .. RepeatedRoots(statement)]));
+    }
+
+    public static IEnumerable<Expression> HeldWithin(IReadOnlyList<Expression> roots)
+    {
+        return Nodes(roots).SelectMany(HeldOperands.Of);
+    }
+
     public static List<Expression> Within(Expression root)
     {
         return In([root], node => Receiver(node));

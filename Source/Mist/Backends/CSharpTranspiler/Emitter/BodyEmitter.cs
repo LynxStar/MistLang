@@ -1379,7 +1379,8 @@ internal static partial class BodyEmitter
                     ? "new[]"
                     : $"new {TypeNameEmitter.Emit(arrayLiteral.ElementType)}[]");
                 writer.Append(arrayLiteral.Elements.Count == 0 ? " { }" : " { ");
-                EmitList.Separated(arrayLiteral.Elements, ", ", writer, element => EmitEntering(element, arrayLiteral.ElementType, writer, diagnostics));
+                EmitList.Separated(arrayLiteral.Elements, ", ", writer, element => EmitArgumentHandoff(
+                    element, arrayLiteral.ElementType, "", () => EmitEntering(element, arrayLiteral.ElementType, writer, diagnostics), writer));
 
                 if(arrayLiteral.Elements.Count > 0)
                 {

@@ -34,11 +34,12 @@ internal static partial class ReadonlyLocalReceivers
     }
 
     public static ReadonlyCall? MutableCall(
-        Expression expression, Func<Method, bool> isReadonly, bool includeDirectParameters = false, CloneDerivation? clones = null)
+        Expression expression, Func<Method, bool> isReadonly, bool includeDirectParameters = false, CloneDerivation? clones = null,
+        Func<Expression, string?>? describe = null)
     {
         var (method, receiver) = CallOf(expression);
         var throughMember = method is not null || (receiver is not null && Operands.Unwrapped(receiver) is not LocalReferenceExpression);
-        return MutableMember(receiver, method, method => KeepsReceiver(receiver, method, isReadonly), method?.Name ?? "Invoke", expression, includeDirectParameters && throughMember, clones);
+        return MutableMember(receiver, method, method => KeepsReceiver(receiver, method, isReadonly), method?.Name ?? "Invoke", expression, includeDirectParameters && throughMember, clones, describe);
     }
 
     /// <summary>
@@ -73,7 +74,7 @@ internal static partial class ReadonlyLocalReceivers
 
     public static ReadonlyCall? MutableGetter(
         Expression expression, AccessDirection direction, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly,
-        bool includeDirectParameters = false, CloneDerivation? clones = null)
+        bool includeDirectParameters = false, CloneDerivation? clones = null, Func<Expression, string?>? describe = null)
     {
         if(direction != AccessDirection.Read)
         {
@@ -81,7 +82,7 @@ internal static partial class ReadonlyLocalReceivers
         }
 
         var receiver = ReadonlyReceiverPath.ReceiverOf(expression);
-        var receiverName = DescribeReceiver(receiver, expression, includeDirectParameters, clones);
+        var receiverName = DescribeReceiver(receiver, expression, includeDirectParameters, clones, describe);
 
         if(receiverName is null)
         {
@@ -110,10 +111,10 @@ internal static partial class ReadonlyLocalReceivers
 
     private static ReadonlyCall? MutableMember<T>(
         Expression? receiver, T? member, Func<T, bool> isReadonly, string name, Expression? access = null, bool includeDirectParameters = false,
-        CloneDerivation? clones = null)
+        CloneDerivation? clones = null, Func<Expression, string?>? describe = null)
         where T : class
     {
-        var description = DescribeReceiver(receiver, access, includeDirectParameters, clones);
+        var description = DescribeReceiver(receiver, access, includeDirectParameters, clones, describe);
         if(description is null || (member is not null && isReadonly(member)))
         {
             return null;
@@ -123,11 +124,12 @@ internal static partial class ReadonlyLocalReceivers
     }
 
     private static string? DescribeReceiver(
-        Expression? receiver, Expression? access = null, bool includeDirectParameters = false, CloneDerivation? clones = null)
+        Expression? receiver, Expression? access = null, bool includeDirectParameters = false, CloneDerivation? clones = null,
+        Func<Expression, string?>? describe = null)
     {
-        if(receiver is null)
+        if(receiver is null || describe is not null)
         {
-            return null;
+            return receiver is null ? null : describe!(receiver);
         }
 
         if(RootOf(receiver) is { } root)
@@ -147,7 +149,7 @@ internal static partial class ReadonlyLocalReceivers
         return ReadonlyReceiverPath.PathOf(receiver, IsReadonlyLocal)?.Root;
     }
 
-    private static bool IsReadonlyLocal(LocalVariable local)
+    public static bool IsReadonlyLocal(LocalVariable local)
     {
         return local is { IsReadonly: true, IsFailed: false, Parameter: null }
             && (!local.IsIterationVariable || OwnedTypes.IsStructStorage(local.Type));

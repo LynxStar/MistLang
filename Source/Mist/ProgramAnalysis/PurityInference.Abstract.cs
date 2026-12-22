@@ -10,6 +10,11 @@ namespace Mist.ProgramAnalysis;
 
 internal sealed partial class PurityInference
 {
+    public IReadOnlyList<object> AnswersTo(object slot, AbstractType abstractType)
+    {
+        return Settled(() => ImplementationsOf(slot, abstractType));
+    }
+
     private IReadOnlyList<object> ImplementationsOf(object slot, AbstractType abstractType)
     {
         if(implementations.TryGetValue(slot, out var known))

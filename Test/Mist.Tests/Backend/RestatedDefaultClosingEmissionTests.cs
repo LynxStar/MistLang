@@ -165,7 +165,10 @@ public sealed class RestatedDefaultClosingEmissionTests
                 on is null
                     ? new MethodReferenceExpression(HandBuiltModel.Node(), callee, [])
                     : new MemberAccessExpression(HandBuiltModel.Node(), Read(on), callee.Name, slots.Int, member: new MethodGroupResult([callee])),
-                [.. arguments.Select(Read)], slots.Int, callee, [.. arguments.Select(argument => argument.Type)]) { DefaultClosing = closing },
+                [.. arguments.Select(Read)], slots.Int, callee, [.. arguments.Select(argument => argument.Type)])
+            {
+                DefaultClosing = closing
+            },
             LiteralBody { Value: var value } => HandBuiltModel.Literal(slots.Int, value),
             _ => null,
         };

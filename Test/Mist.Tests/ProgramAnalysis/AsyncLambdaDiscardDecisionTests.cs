@@ -1,6 +1,8 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -22,18 +24,42 @@ public sealed class AsyncLambdaDiscardDecisionTests
     [InlineData(true, "task-of-token", false)]
     public void ALambdaReturnsNothingOnlyWhenWhatItsDelegateYieldsIsVoid(bool isAsync, string returned, bool nothing)
     {
-        var returnType = returned switch
-        {
-            "void" => f.Void,
-            "task-of-void" => TaskOf(f.Void),
-            _ => TaskOf(f.Token),
-        };
-        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], f.Call(f.Make), null, false, f.Model.Interner.GetOrCreateFunctionType([], returnType))
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], f.Call(f.Make), null, false, f.Model.Interner.GetOrCreateFunctionType([], Returned(returned)))
         {
             IsAsync = isAsync,
         };
 
         Assert.Equal(nothing, EndedValues.ReturnsNothing(lambda));
+    }
+
+    [Theory]
+    [InlineData(false, "void", true)]
+    [InlineData(true, "task-of-void", true)]
+    [InlineData(false, "task-of-void", false)]
+    [InlineData(true, "task-of-token", false)]
+    public void AnExpressionLambdaDiscardsItsResultExactlyWhenItReturnsNothing(bool isAsync, string returned, bool discards)
+    {
+        var result = f.Call(f.Make);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], result, null, false, f.Model.Interner.GetOrCreateFunctionType([], Returned(returned)))
+        {
+            IsAsync = isAsync,
+        };
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+
+        plan.DiscardAt(lambda);
+
+        Assert.Same(discards ? result : null, EndedValues.DiscardedBy(lambda));
+        Assert.Equal(discards, plan.EndsAtStatement(result));
+    }
+
+    private IMistType Returned(string returned)
+    {
+        return returned switch
+        {
+            "void" => f.Void,
+            "task-of-void" => TaskOf(f.Void),
+            _ => TaskOf(f.Token),
+        };
     }
 
     private IMistType TaskOf(IMistType result)

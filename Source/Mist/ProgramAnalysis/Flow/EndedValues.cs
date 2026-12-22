@@ -26,7 +26,7 @@ internal static class EndedValues
         {
             ExpressionStatement statement => statement.Expression,
             ForStatement loop => loop.Iterator,
-            LambdaExpression { Body: null, Result: { } result, IsAsync: false } lambda when ReturnsNothing(lambda) => result,
+            LambdaExpression { Body: null, Result: { } result } lambda when ReturnsNothing(lambda) => result,
             _ => null,
         };
     }

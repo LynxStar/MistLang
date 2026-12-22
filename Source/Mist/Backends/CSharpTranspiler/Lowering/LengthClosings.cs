@@ -136,9 +136,10 @@ internal sealed class LengthClosings
                 _ => [],
             });
 
-            if(Defaultability.DeclarationOf(next) is ConcreteType { IsIntrinsic: false, Assembly.Kind: not MistAssemblyKind.Ambient } declaration && declared.Add(declaration))
+            for(var declaration = Defaultability.DeclarationOf(next);
+                declaration is { IsIntrinsic: false, Assembly.Kind: not MistAssemblyKind.Ambient } && declared.Add(declaration);
+                declaration = declaration.BaseType is { } parent ? Defaultability.DeclarationOf(parent) : null)
             {
-                held.AddRange(declaration.BaseType is { } parent ? [parent] : []);
                 held.AddRange(declaration.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => field.Type));
                 held.AddRange(declaration.PropertiesList.Where(property => !property.Modifiers.IsStatic).Select(property => property.Type));
             }

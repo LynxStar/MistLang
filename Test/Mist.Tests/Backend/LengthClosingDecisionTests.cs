@@ -149,6 +149,15 @@ public sealed class LengthClosingDecisionTests
         Assert.Empty(Sized(fills, constructedByClr: [root]));
     }
 
+    [Fact]
+    public void ABaseWhoseLengthTheDerivedTypesOwnConstructorPassesKeepsItsSplit()
+    {
+        var lone = HandBuiltModel.Class("Lone");
+        lone.BaseType = slots.Closed(box, Of(3));
+
+        Assert.Equal([t], Sized([(box, [Of(3)]), (box, [Of(5)])], constructedByClr: [lone]));
+    }
+
     private HashSet<TypeParameter> Sized(
         IReadOnlyList<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> fills,
         IReadOnlyList<(Method Slot, Method Answer)>? answers = null, IReadOnlyList<IMistType>? stackAllocated = null,

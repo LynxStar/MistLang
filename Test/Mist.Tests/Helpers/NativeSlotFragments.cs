@@ -82,14 +82,16 @@ internal sealed class NativeSlotFragments
         return property;
     }
 
-    public Property MemberProperty(MemberType owner, string name, IMistType type, bool settable, bool bodied = false)
+    public Property MemberProperty(
+        MemberType owner, string name, IMistType type, bool settable, bool bodied = false,
+        Accessibility getter = Accessibility.Public, Accessibility setter = Accessibility.Public)
     {
         var property = new Property(name, type, DeclarationFragments.Public)
         {
             DeclarationNode = HandBuiltModel.Node(Next()),
             DeclaringType = owner,
-            Getter = new PropertyAccessor { Accessibility = Accessibility.Public, Body = bodied ? HandBuiltModel.Block() : null },
-            Setter = settable ? new PropertyAccessor { Accessibility = Accessibility.Public } : null,
+            Getter = new PropertyAccessor { Accessibility = getter, Body = bodied ? HandBuiltModel.Block() : null },
+            Setter = settable ? new PropertyAccessor { Accessibility = setter } : null,
         };
         owner.PropertiesList.Add(property);
         return property;

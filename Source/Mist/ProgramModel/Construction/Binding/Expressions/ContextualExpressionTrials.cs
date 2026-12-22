@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
@@ -42,18 +43,19 @@ internal sealed class ContextualExpressionTrials(BindingContext ctx, BuilderCont
             return expression is not ErrorExpression;
         }
 
-        if(!ValuePack.AcceptsCount(constructor.ParametersList, creation.Arguments.Count))
+        var interner = context.ProgramModel.TypeInterner;
+        var parameters = ValuePack.Expand(constructor.ParametersList, TypeSubstitution.ForReceiver(creation.Type as ConstructedType), interner);
+        if(!ValuePack.AcceptsCount(parameters, creation.Arguments.Count))
         {
             return false;
         }
 
-        var interner = context.ProgramModel.TypeInterner;
         for(var i = 0; i < creation.Arguments.Count; i++)
         {
-            var slot = ValuePack.SlotOf(constructor.ParametersList, creation.Arguments.Count, i);
-            var target = creation.ParameterTypes?[slot] ?? constructor.ParametersList[slot].Type;
-            var element = ValuePack.ElementOf(constructor.ParametersList[slot]) is null ? null : ParamsCollection.ElementOf(target);
-            var takesWhole = element is null || creation.Arguments.Count == constructor.ParametersList.Count;
+            var parameter = parameters[ValuePack.SlotOf(parameters, creation.Arguments.Count, i)];
+            var target = parameter.Type;
+            var element = ValuePack.ElementOf(parameter);
+            var takesWhole = element is null || creation.Arguments.Count == parameters.Count;
 
             var argument = creation.Arguments[i];
             if(!AcceptsConstruction(argument)

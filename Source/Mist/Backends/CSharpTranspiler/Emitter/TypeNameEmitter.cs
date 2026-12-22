@@ -80,7 +80,7 @@ internal static partial class TypeNameEmitter
     }
 
     internal static string? SpecializedCallName(
-        IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter>? parameters, out int specializedCount)
+        IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter>? parameters, out int specializedCount, string? declaredName = null)
     {
         specializedCount = 0;
         if(UnionSpecialization.MethodDeclaring(parameters) is not { } method)
@@ -95,7 +95,9 @@ internal static partial class TypeNameEmitter
         }
 
         specializedCount = closed.Count;
-        return UnionSpecialization.Name(method, closed);
+        return declaredName is not null && QualifiedCall.IsHidden(declaredName, method)
+            ? UnionSpecialization.Name(declaredName, closed)
+            : UnionSpecialization.Name(method, closed);
     }
 
     public static string Emit(IMistType type, DiagnosticBag diagnostics)

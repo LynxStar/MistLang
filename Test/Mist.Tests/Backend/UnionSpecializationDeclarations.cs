@@ -51,6 +51,7 @@ internal sealed class UnionSpecializationDeclarations
         AddGenericCalls(slot);
         AddOverloads();
         AddPacks(slot);
+        AddDispatch();
     }
 
     public CompilationUnit Unit { get; } = new() { SourcePath = "specializations.mist" };
@@ -123,6 +124,51 @@ internal sealed class UnionSpecializationDeclarations
         built.Model.GenericCalls.Record(pick, [key, Text]);
         built.Model.GenericCalls.Record(useSlot, [integer]);
         built.Model.GenericCalls.Record(maybe, [Pack(integer, Text)]);
+    }
+
+    private void AddDispatch()
+    {
+        var contract = new AbstractType("IRun", "Probe", null, null, null) { Assembly = assembly, Modifiers = Public };
+        _ = built.Model.RegisterType(contract);
+        Unit.Types.Add(contract);
+        var slot = Runs(contract, "Run", null);
+        var fallback = Runs(contract, "Fallback", Returning(Literal(integer, 0L)));
+
+        _ = Runs(Implementing("Runner"), "Run", Returning(Literal(integer, 1L)));
+
+        var overriding = Implementing("Overriding");
+        _ = Runs(overriding, "Run", Returning(Literal(integer, 1L)));
+        _ = Runs(overriding, "Fallback", Returning(Literal(integer, 2L)));
+
+        _ = Runs(Implementing("Qualified"), "Run", Returning(Literal(integer, 1L)), closing: contract);
+
+        var mapped = Declare("Mapped");
+        var go = Runs(mapped, "Go", Returning(Literal(integer, 1L)));
+        mapped.ConformancesList.Add(new ConformanceDeclaration(mapped, contract, "Probe", [new MethodMapping(go, slot, contract)], [], Node()));
+
+        built.Model.GenericCalls.Record(slot, [integer]);
+        built.Model.GenericCalls.Record(fallback, [integer]);
+
+        ClassType Implementing(string name)
+        {
+            var type = Declare(name);
+            type.BaseAbstractTypes.Add(contract);
+            return type;
+        }
+
+        Method Runs(MemberType owner, string name, Block? body, IMistType? closing = null)
+        {
+            var parameter = new TypeParameter("T", 0, owner.Scope, null);
+            var method = new Method(name, integer, [new Parameter("value", Union(parameter, Text))], Public)
+            {
+                DeclaringType = owner,
+                Body = body,
+                ImplementedClosing = closing,
+            };
+            AddParameters(method, parameter);
+            owner.MethodsList.Add(method);
+            return method;
+        }
     }
 
     private void AddOverloads()

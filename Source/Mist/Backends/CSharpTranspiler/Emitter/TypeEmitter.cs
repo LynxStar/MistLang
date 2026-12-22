@@ -354,15 +354,19 @@ internal static partial class TypeEmitter
                 using var qualified = inherited.Explicit ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 using var answering = SlotReach.OfRestated(inherited.Method, inherited.Path, diagnostics);
                 using var restating = DefaultMemberDuplication.Writing(inherited);
-                SeparateMember(writer, ref anyEmitted);
-                if(inherited.RoutedClosing)
+                foreach(var arguments in UnionSpecialization.CopiesOf(inherited.Method))
                 {
-                    EmitClosingRestatedDefault(inherited.Method, inherited.Closing, concrete!, explicitDispatchers, writer, diagnostics);
-                }
-                else
-                {
-                    EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type,
-                        explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName);
+                    using var copy = Copying(inherited.Method, answer: null, arguments);
+                    SeparateMember(writer, ref anyEmitted);
+                    if(inherited.RoutedClosing)
+                    {
+                        EmitClosingRestatedDefault(inherited.Method, inherited.Closing, concrete!, explicitDispatchers, writer, diagnostics);
+                    }
+                    else
+                    {
+                        EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type,
+                            explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName);
+                    }
                 }
             }
 

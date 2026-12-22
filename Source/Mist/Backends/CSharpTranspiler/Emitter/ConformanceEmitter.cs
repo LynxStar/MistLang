@@ -30,17 +30,22 @@ internal static class ConformanceEmitter
                     continue;
                 }
 
-                TypeEmitter.SeparateMember(writer, ref anyEmitted);
-
                 var interfaceName = TypeNameEmitter.Emit(mapping.Declarer);
 
                 switch(mapping)
                 {
                     case MethodMapping method:
-                        EmitMethod(type, method, interfaceName, writer, diagnostics);
+                        foreach(var arguments in UnionSpecialization.CopiesOf(method.Target))
+                        {
+                            using var copy = TypeEmitter.Copying(method.Target, method.Source, arguments);
+                            TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                            EmitMethod(type, method, interfaceName, writer, diagnostics);
+                        }
+
                         break;
 
                     case PropertyMapping property:
+                        TypeEmitter.SeparateMember(writer, ref anyEmitted);
                         EmitProperty(property, interfaceName, writer);
                         break;
                 }

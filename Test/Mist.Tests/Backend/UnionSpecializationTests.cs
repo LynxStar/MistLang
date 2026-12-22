@@ -137,6 +137,35 @@ public sealed class UnionSpecializationTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData("Runner", "Run")]
+    [InlineData("Overriding", "Run")]
+    [InlineData("Overriding", "Fallback")]
+    [InlineData("Qualified", "Run")]
+    [InlineData("Mapped", "Go")]
+    public void ACallThroughAnAbstractAdmitsTheSameInstanceForTheMemberThatAnswersIt(string type, string method)
+    {
+        using var specialization = Declarations.Enter();
+
+        var answer = Declarations.Definition(type).MethodsList.Single(m => m.Name == method);
+
+        Assert.Equal("int", TypeDisplay.Mist(Assert.Single(Assert.Single(UnionSpecialization.InstancesOf(answer)))));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Runner", "public int Fallback__Standard_Int32(Union_Int32_String value)")]
+    [InlineData("Qualified", "int Probe.IRun.Run__Standard_Int32(Union_Int32_String value) => this.__Run_Qualified0__Standard_Int32(value);")]
+    [InlineData("Mapped", "int Probe.IRun.Run__Standard_Int32(Union_Int32_String value) => this.Go__Standard_Int32(value);")]
+    public void AConformerWritesEachInstanceOfAnAbstractsMemberItRestatesOrForwards(string type, string expected)
+    {
+        var lines = Lines(Declarations.EmitType(type)).ToList();
+
+        Assert.Contains(expected, lines);
+        Assert.DoesNotContain(lines, line => line.Contains("<T>", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData("Duo", true)]
     [InlineData("Either", true)]
     [InlineData("Nest", true)]

@@ -34,15 +34,21 @@ internal static class InheritedDefaultBridges
             for(var slot = 0; slot < conformance.Mappings.Count; slot++)
             {
                 var relay = RelayName(type, index, slot);
-                TypeEmitter.SeparateMember(writer, ref anyEmitted);
 
                 switch(conformance.Mappings[slot])
                 {
                     case MethodMapping method:
-                        EmitMapping(type, method, relay, IdentifierSpelling.Of(method.SourceName), writer, diagnostics, isRelay: true);
+                        foreach(var arguments in UnionSpecialization.CopiesOf(method.Target))
+                        {
+                            TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                            EmitMapping(type, method, arguments, UnionSpecialization.Copied(relay, arguments),
+                                UnionSpecialization.Copied(method.SourceName, arguments), writer, diagnostics, isRelay: true);
+                        }
+
                         break;
 
                     case PropertyMapping property:
+                        TypeEmitter.SeparateMember(writer, ref anyEmitted);
                         EmitProperty(property.Target, RelayVisibility([property.Target.Type]), relay, IdentifierSpelling.Of(property.SourceName), writer, property.Source);
                         break;
                 }
@@ -78,9 +84,13 @@ internal static class InheritedDefaultBridges
                 {
                     if(QualifiedAnswers.Method(baseType, closing, method, substitution, interner: null) is { } answer)
                     {
-                        TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                        var name = $"{interfaceName}.{IdentifierSpelling.Of(method.Name)}";
-                        EmitMethod(type, method, answer, name, QualifiedCall.HiddenName(answer), writer, diagnostics);
+                        foreach(var arguments in UnionSpecialization.CopiesOf(method))
+                        {
+                            using var copy = TypeEmitter.Copying(method, answer, arguments);
+                            TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                            var name = $"{interfaceName}.{UnionSpecialization.Copied(method.Name, arguments)}";
+                            EmitMethod(type, method, answer, name, UnionSpecialization.Copied(QualifiedCall.HiddenName(answer), arguments), writer, diagnostics);
+                        }
                     }
                 }
 
@@ -109,17 +119,21 @@ internal static class InheritedDefaultBridges
                     }
 
                     var relay = RelayName(owner.Type, index, slot);
-                    var name = $"{interfaceName}.{IdentifierSpelling.Of(mapping.TargetName)}";
-                    TypeEmitter.SeparateMember(writer, ref anyEmitted);
-
                     switch(mapping)
                     {
                         case MethodMapping method:
-                            EmitMapping(type, method, name, relay, writer, diagnostics, isRelay: false);
+                            foreach(var arguments in UnionSpecialization.CopiesOf(method.Target))
+                            {
+                                TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                                EmitMapping(type, method, arguments, $"{interfaceName}.{UnionSpecialization.Copied(method.TargetName, arguments)}",
+                                    UnionSpecialization.Copied(relay, arguments), writer, diagnostics, isRelay: false);
+                            }
+
                             break;
 
                         case PropertyMapping property:
-                            EmitProperty(property.Target, "", name, relay, writer);
+                            TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                            EmitProperty(property.Target, "", $"{interfaceName}.{IdentifierSpelling.Of(property.TargetName)}", relay, writer);
                             break;
                     }
                 }
@@ -144,9 +158,10 @@ internal static class InheritedDefaultBridges
         return visibility.Contains(Accessibility.Internal) ? "private protected " : "protected ";
     }
 
-    private static void EmitMapping(ConcreteType type, MethodMapping mapping, string name, string target,
+    private static void EmitMapping(ConcreteType type, MethodMapping mapping, IReadOnlyList<IMistType>? arguments, string name, string target,
         CSharpWriter writer, DiagnosticBag diagnostics, bool isRelay)
     {
+        using var copy = TypeEmitter.Copying(mapping.Target, mapping.Source, arguments);
         var (slot, substitution) = MethodEmitter.Contract(mapping.Target, mapping.Declarer);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
         EmitMethod(type, slot, isRelay ? mapping.Source : null, name, target, writer, diagnostics, isRelay,

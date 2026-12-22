@@ -198,10 +198,10 @@ internal sealed partial class UnionSpecialization
         return new Scope(() => current = enclosing);
     }
 
-    public static IDisposable For(Method method, IReadOnlyList<IMistType> arguments)
+    public static IDisposable For(Method method, IReadOnlyList<IMistType> arguments, Method? answer = null)
     {
         var enclosing = currentMethod;
-        currentMethod = new MethodInstance(method, arguments);
+        currentMethod = new MethodInstance(method, arguments, answer);
         return new Scope(() => currentMethod = enclosing);
     }
 
@@ -213,6 +213,11 @@ internal sealed partial class UnionSpecialization
     public static MethodInstance? CurrentMethod()
     {
         return currentMethod;
+    }
+
+    public static IReadOnlyList<IMistType>? CopyOf(Method method)
+    {
+        return currentMethod is { } copy && (ReferenceEquals(copy.Method, method) || ReferenceEquals(copy.Answer, method)) ? copy.Arguments : null;
     }
 
     public static string? NameOf(ConstructedType constructed)
@@ -437,7 +442,9 @@ internal sealed partial class UnionSpecialization
             }
         }
 
-        var calls = AssociatedStorageCalls(model, requiredMethods);
+        var related = DispatchedTogether(model);
+        RequireDispatched(requiredMethods, related);
+        var calls = Calls(model, requiredMethods);
         var requiredTypes = new HashSet<MemberType>();
         foreach(var op in model.TypesByFQN.Values.OfType<MemberType>().SelectMany(type => type.OperatorsList)
             .Where(op => op.TypeParametersList.Count > 0))
@@ -493,6 +500,7 @@ internal sealed partial class UnionSpecialization
         while(requiredTypes.Count + requiredMethods.Count != before)
         {
             before = requiredTypes.Count + requiredMethods.Count;
+            RequireDispatched(requiredMethods, related);
 
             foreach(var constructed in interner.ConstructedTypes.ToList())
             {
@@ -514,6 +522,7 @@ internal sealed partial class UnionSpecialization
             }
         }
 
+        calls = Dispatched(calls, related);
         var types = requiredTypes.ToDictionary(type => type, _ => new List<ConstructedType>());
         var methods = requiredMethods.ToDictionary(method => method, _ => new List<IReadOnlyList<IMistType>>());
         var seenByDeclaration = new Dictionary<object, HashSet<string>>();
@@ -703,7 +712,7 @@ internal sealed partial class UnionSpecialization
         return new string([.. name.Select(character => char.IsLetterOrDigit(character) ? character : '_')]);
     }
 
-    internal sealed record MethodInstance(Method Method, IReadOnlyList<IMistType> Arguments);
+    internal sealed record MethodInstance(Method Method, IReadOnlyList<IMistType> Arguments, Method? Answer = null);
 
     private sealed class Scope(Action restore) : IDisposable
     {

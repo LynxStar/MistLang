@@ -1,6 +1,9 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
@@ -57,6 +60,55 @@ public sealed class RefLocalScopesTests
         Assert.Equal(scoped && !outlives, scopes.RequiresScoped(alias));
     }
 
+    [Theory]
+    [InlineData("field of new")]
+    [InlineData("field of a call")]
+    [InlineData("ref method of new")]
+    [InlineData("ref property of new")]
+    [InlineData("ref indexer of new")]
+    [InlineData("cast")]
+    public void AnElementReachedThroughATemporaryLivesAsLongAsTheStorageItWasBuiltFrom(string form)
+    {
+        var alias = FrameFragments.Local("a", frames.Integer, isRef: true);
+        var stack = FrameFragments.Local("s", frames.Span);
+        var allocation = FrameFragments.Declare(stack, frames.Stackalloc());
+        var rebind = Rebind(alias, Reach(form, FrameFragments.Ref(stack)));
+
+        var shared = RefLocalScopes.Of(HandBuiltModel.Block(AliasOfCallerStorage(alias), allocation, rebind));
+        var nested = RefLocalScopes.Of(HandBuiltModel.Block(AliasOfCallerStorage(alias), HandBuiltModel.Block(allocation, rebind)));
+
+        Assert.False(shared.OutlivesSource(rebind));
+        Assert.True(shared.RequiresScoped(alias));
+        Assert.True(nested.OutlivesSource(rebind));
+    }
+
+    [Theory]
+    [InlineData("initialized")]
+    [InlineData("assigned later")]
+    [InlineData("pattern")]
+    [InlineData("ref local")]
+    public void ATemporaryBuiltFromAnInnerLocalKeepsTheScopeOfWhatThatLocalHolds(string introduction)
+    {
+        var alias = FrameFragments.Local("a", frames.Integer, isRef: true);
+        var held = FrameFragments.Local("h", frames.Holder);
+        var through = FrameFragments.Local("r", frames.Holder, isRef: true);
+        var created = frames.NewHolder(FrameFragments.Ref(FrameFragments.Parameter("d", frames.Span)));
+        var rebind = Rebind(alias, Lent(FrameFragments.Call(Copy(), null, 0, FrameFragments.Ref(introduction == "ref local" ? through : held))));
+        var pattern = new TypeTestPattern(HandBuiltModel.Node(), frames.Holder, held);
+        Statement[] inner = introduction switch
+        {
+            "initialized" => [FrameFragments.Declare(held, created), rebind],
+            "assigned later" => [FrameFragments.Declare(held, null), FrameFragments.Run(FrameFragments.Assign(FrameFragments.Ref(held), created)), rebind],
+            "pattern" => [new IfStatement(new IsPatternExpression(HandBuiltModel.Node(), created, pattern, frames.Model.Type("Boolean")), HandBuiltModel.Block(rebind), null)],
+            _ => [FrameFragments.Declare(held, created), FrameFragments.Declare(through, FrameFragments.Ref(held)), rebind],
+        };
+
+        var scopes = RefLocalScopes.Of(HandBuiltModel.Block(AliasOfCallerStorage(alias), HandBuiltModel.Block(inner)));
+
+        Assert.False(scopes.OutlivesSource(rebind));
+        Assert.False(scopes.RequiresScoped(alias));
+    }
+
     private LocalDeclarationStatement AliasOfCallerStorage(LocalVariable alias)
     {
         return FrameFragments.Declare(alias, FrameFragments.Ref(FrameFragments.Parameter("p", frames.Integer, byRef: true)));
@@ -66,6 +118,35 @@ public sealed class RefLocalScopesTests
     {
         var range = new RangeExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(frames.Integer, 0L), HandBuiltModel.Literal(frames.Integer, 1L), frames.Integer);
         return new IndexExpression(HandBuiltModel.Node(), span, range, frames.Span);
+    }
+
+    private Expression Reach(string form, Expression span)
+    {
+        var byRef = new MemberModifiers { IsRef = true };
+        var created = frames.NewHolder(span);
+        return form switch
+        {
+            "field of new" => Lent(created),
+            "field of a call" => Lent(FrameFragments.Call(Copy(), null, 0, created)),
+            "ref method of new" => FrameFragments.Call(new Method("First", frames.Integer, [], byRef) { DeclaringType = frames.Holder }, created, 0),
+            "ref property of new" => new MemberAccessExpression(HandBuiltModel.Node(), created, "Head", frames.Integer,
+                member: new PropertyResult(new Property("Head", frames.Integer, byRef) { DeclaringType = frames.Holder }, frames.Holder, [])),
+            "ref indexer of new" => new IndexExpression(HandBuiltModel.Node(), created, HandBuiltModel.Literal(frames.Integer, 0L), frames.Integer)
+            {
+                Indexer = new Indexer(frames.Integer, [new Parameter("i", frames.Integer)], byRef) { DeclaringType = frames.Holder },
+            },
+            _ => frames.Element(new CastExpression(HandBuiltModel.Node(), span, frames.Span, [], frames.Span)),
+        };
+    }
+
+    private IndexExpression Lent(Expression holder)
+    {
+        return frames.Element(FrameFragments.Member(holder, frames.Data));
+    }
+
+    private Method Copy()
+    {
+        return new Method("Copy", frames.Holder, [new Parameter("h", frames.Holder)], new MemberModifiers { IsStatic = true });
     }
 
     private static RefRebindStatement Rebind(LocalVariable alias, Expression source)

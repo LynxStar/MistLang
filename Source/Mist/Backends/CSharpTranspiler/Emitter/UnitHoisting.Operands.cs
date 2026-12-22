@@ -24,6 +24,7 @@ internal static partial class UnitHoisting
             MemberAccessExpression { Member: PropertyResult } access => [MemberReceiver(access, [])],
             MemberAccessExpression access => [Receiver(access.Receiver)],
             IndexExpression index => [Receiver(index.Receiver), IndexArgument(index)],
+            ExtensionPropertyAccessExpression located when ExtensionPropertyCalls.Getter(located) is { Method: { } method } getter && StructReceivers.ByLocation(method) => [.. Callee(getter)],
             ExtensionPropertyAccessExpression extension => [Receiver(extension.Receiver)],
             FunctionReferenceExpression { Receiver: { } bound } => [Receiver(bound)],
             BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr } chain => Links(chain),

@@ -122,7 +122,10 @@ internal static partial class PurityJudge
             }
         }
 
+        var lambdaResult = root is LambdaExpression lambda ? EndedValues.DiscardedBy(lambda) : null;
+        var scopeless = EndedValues.Scopeless(root);
         foreach(var pending in nodes.OfType<ExpressionStatement>().Select(statement => statement.Expression)
+            .Concat(lambdaResult is null || scopeless ? [] : [lambdaResult])
             .Where(discarded => EndedValues.Discard(discarded) is DiscardedLifetime.Scope))
         {
             foreach(var (drop, isAwait) in Ending(pending.Type, awaitable: true))
@@ -144,13 +147,12 @@ internal static partial class PurityJudge
             }
         }
 
-        var lambdaResult = root is LambdaExpression lambda ? EndedValues.DiscardedBy(lambda) : null;
         if(lambdaResult is not null || (expressed is not null && EndedValues.DiscardedRoot(member, expressed) is not null)
             || nodes.Any(node => EndedValues.DiscardedBy(node) is not null || node is IsPatternExpression or SwitchArm))
         {
             var scoped = nodes.ToHashSet(ReferenceEqualityComparer.Instance);
             var ended = planned().Discarded.Where(scoped.Contains)
-                .Concat(lambdaResult is null ? [] : EndedValues.Ending(lambdaResult, scopeless: true).Select(end => end.Value));
+                .Concat(lambdaResult is null ? [] : EndedValues.Ending(lambdaResult, scopeless).Select(end => end.Value));
             foreach(var value in ended)
             {
                 foreach(var (drop, isAwait) in Ending(value.Type, awaitable: true))

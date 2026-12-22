@@ -156,9 +156,10 @@ internal static partial class BodyEmitter
             var slot = lambda.IsAsync ? TaskResult.Of(ResultTypeOf(lambda)) : ResultTypeOf(lambda);
 
             var keeps = KeepsWithin(result);
+            var awaited = discarded && lambda.IsAsync && DropInsertion.IsDiscardedTask(result);
 
             if(call is null && localFunction is null && !lambda.Parameters.Any(parameter => CapturedReceivers.Box(parameter) is not null)
-                && !keeps && !NeedsStatements(result, discarded) && !RestoresAfterStatement(result) && LentValues.Within(result).Count == 0 && discard is null && owners.Count == 0 && !(ending && unit))
+                && !keeps && !NeedsStatements(result, discarded) && !RestoresAfterStatement(result) && LentValues.Within(result).Count == 0 && discard is null && owners.Count == 0 && !(ending && unit) && !awaited)
             {
                 writer.Append(" ");
                 EmitEntering(result, slot, writer, diagnostics);
@@ -172,8 +173,17 @@ internal static partial class BodyEmitter
                 EmitLambdaBindings(lambda, call, localFunction is null, writer);
                 DeclareKeptLocals(result, writer);
                 List<(string?, string)> held = [.. LifetimeLowering.Lend(result, writer).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
-                EmitWrapped(held, 0, () => EmitWithPatternOwners(owners, () => EmitSequenced(result, discarded ? discard : "return ", writer, diagnostics, slot: slot,
-                    constructionReturn: !discarded && slot is not null && ConstructionLowering.Carries(slot) ? call : null), writer), writer);
+                EmitWrapped(held, 0, () =>
+                {
+                    if(awaited)
+                    {
+                        EmitDiscardedTask(result, result, () => { }, writer, diagnostics);
+                        return;
+                    }
+
+                    EmitWithPatternOwners(owners, () => EmitSequenced(result, discarded ? discard : "return ", writer, diagnostics, slot: slot,
+                        constructionReturn: !discarded && slot is not null && ConstructionLowering.Carries(slot) ? call : null), writer);
+                }, writer);
                 if(ending && unit)
                 {
                     writer.WriteLine(UnitReturn);

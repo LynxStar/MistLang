@@ -31,6 +31,15 @@ internal static class EndedValues
         };
     }
 
+    /// <summary>
+    /// An async expression lambda is the exception among the scopeless sites: it can await at its end, so a
+    /// task it discards is awaited there as an async block would await it, and never completed by blocking.
+    /// </summary>
+    public static bool Scopeless(object site)
+    {
+        return site is ForStatement or LambdaExpression { IsAsync: false };
+    }
+
     public static Expression? DiscardedRoot(object? member, Expression root)
     {
         var setter = member switch

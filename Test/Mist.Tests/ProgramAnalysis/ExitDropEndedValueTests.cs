@@ -46,6 +46,7 @@ public sealed class ExitDropEndedValueTests
     [InlineData("statement", "discarded task")]
     [InlineData("loop-step", "discarded result")]
     [InlineData("void-lambda", "discarded result")]
+    [InlineData("async-void-lambda", "discarded task")]
     public void ADiscardedValueTasksPayloadDropIsAnExitDropEffect(string site, string end)
     {
         var pending = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(), f.ValueTaskOf(f.Token), isValueTask: true);
@@ -53,7 +54,12 @@ public sealed class ExitDropEndedValueTests
         {
             "statement" => HandBuiltModel.Block(Run(pending)),
             "loop-step" => HandBuiltModel.Block(new ForStatement(null, f.Condition(), pending, HandBuiltModel.Block())),
-            _ => new LambdaExpression(HandBuiltModel.Node(), [], pending, null, false, f.Model.Interner.GetOrCreateFunctionType([], f.Void)),
+            "void-lambda" => new LambdaExpression(HandBuiltModel.Node(), [], pending, null, false, f.Model.Interner.GetOrCreateFunctionType([], f.Void)),
+            _ => new LambdaExpression(HandBuiltModel.Node(), [], pending, null, false,
+                f.Model.Interner.GetOrCreateFunctionType([], f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Task<>"), [f.Void])))
+            {
+                IsAsync = true,
+            },
         };
 
         var exit = Assert.Single(PurityJudge.ExitDropEffects(root, member: null));

@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
 
@@ -50,6 +51,25 @@ public sealed class AsyncLambdaDiscardDecisionTests
 
         Assert.Same(discards ? result : null, EndedValues.DiscardedBy(lambda));
         Assert.Equal(discards, plan.EndsAtStatement(result));
+    }
+
+    [Theory]
+    [InlineData(false, "void", true)]
+    [InlineData(true, "task-of-void", false)]
+    public void OnlyASynchronousLambdaEndsADiscardedTaskWhereItStands(bool isAsync, string returned, bool endsInPlace)
+    {
+        var pending = f.Call(new Method("Later", f.Task, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink });
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], pending, null, false, f.Model.Interner.GetOrCreateFunctionType([], Returned(returned)))
+        {
+            IsAsync = isAsync,
+        };
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+
+        plan.DiscardAt(lambda);
+
+        Assert.Same(pending, EndedValues.DiscardedBy(lambda));
+        Assert.Equal(endsInPlace, EndedValues.Scopeless(lambda));
+        Assert.Equal(endsInPlace, plan.EndsAtStatement(pending));
     }
 
     private IMistType Returned(string returned)

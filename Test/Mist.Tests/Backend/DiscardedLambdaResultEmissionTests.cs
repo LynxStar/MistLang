@@ -59,6 +59,41 @@ public sealed class DiscardedLambdaResultEmissionTests
         Assert.Equal("(int x) => F()", Emit(new LambdaExpression(HandBuiltModel.Node(), [x], Call(f), null, false, new FunctionType([Int], Void))));
     }
 
+    [Theory]
+    [InlineData("task", "await __e1;")]
+    [InlineData("value-task-of-token", "if ((await __e1) is { } __e2) { __e2.Drop(); }")]
+    public void AnAsyncLambdaAwaitsTheTaskItDiscards_AsItsBlockFormDoes(string pending, string release)
+    {
+        var f = new LifetimeFragments();
+        var returned = pending == "task" ? f.Task : f.ValueTaskOf(f.Token);
+        var later = new Method("Later", returned, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var target = f.Model.Interner.GetOrCreateFunctionType([], f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Task<>"), [f.Void]));
+
+        var expressed = Stored(f, new LambdaExpression(HandBuiltModel.Node(), [], f.Call(later), null, false, target) { IsAsync = true });
+        var block = Stored(f, new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(LifetimeFragments.Run(f.Call(later))), false, target) { IsAsync = true });
+
+        Assert.Equal(block, expressed);
+        Assert.Contains($"    var __e1 = Sink.Later();\n    try\n    {{\n    }}\n    finally\n    {{\n        {release}\n    }}", expressed, StringComparison.Ordinal);
+        Assert.DoesNotContain("GetResult", expressed, StringComparison.Ordinal);
+        Assert.DoesNotContain("MistTasks.Complete", expressed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAsyncLambdaDropsARelevantValueItDiscards()
+    {
+        var f = new LifetimeFragments();
+        var target = f.Model.Interner.GetOrCreateFunctionType([], f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Task<>"), [f.Void]));
+
+        var emitted = Stored(f, new LambdaExpression(HandBuiltModel.Node(), [], f.Call(f.Make), null, false, target) { IsAsync = true });
+
+        Assert.Contains("= async () => MistOwnership.Ended(Sink.Make(), static __e1 => { __e1.Drop(); });", emitted, StringComparison.Ordinal);
+    }
+
+    private static string Stored(LifetimeFragments f, LambdaExpression lambda)
+    {
+        return LifetimeFragments.Emitted(HandBuiltModel.Block(LifetimeFragments.Declare(f.Local("run", lambda.Type), lambda)));
+    }
+
     private static LocalReferenceExpression Read(LocalVariable local)
     {
         return new LocalReferenceExpression(HandBuiltModel.Node(), local);

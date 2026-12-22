@@ -70,7 +70,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     {
         if(EndedValues.DiscardedBy(site) is { } expression)
         {
-            DiscardValue(expression, scopeless: site is ForStatement or LambdaExpression);
+            DiscardValue(expression, scopeless: EndedValues.Scopeless(site));
         }
     }
 

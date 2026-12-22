@@ -144,6 +144,8 @@ public sealed class BorrowedArrayTypeTests
 
         assertBeside(false, narrow, wide);
         assertBeside(false, new TupleType([narrow, f.Int32]), new TupleType([wide, f.Int32]));
+        assertBeside(false, narrow, new UnionType([dog, text, f.Int32]));
+        assertBeside(false, narrow, new UnionType([dog, text, f.Void]));
         assertBeside(false, new UnionType([dog, twin]), new UnionType([animal, twin]));
         assertBeside(false, twin, new UnionType([named, odd]));
         assertBeside(false, new TupleType([twin, f.Int32]), new UnionType([new TupleType([entered, f.Int32]), text]));
@@ -154,7 +156,6 @@ public sealed class BorrowedArrayTypeTests
         assertBeside(true, dog, wide);
         assertBeside(true, twin, entered);
         assertBeside(true, narrow, narrow);
-        assertBeside(true, narrow, new UnionType([dog, text, f.Int32]));
         assertBeside(true, new UnionType([dog, f.Void]), new UnionType([animal, f.Void]));
         assertBeside(true, new UnionType([dog, f.Void]), new UnionType([animal, text, f.Void]));
         assertBeside(true, new TupleType([dog, f.Int32]), new UnionType([new TupleType([wide, f.Int32]), text]));

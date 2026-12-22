@@ -564,15 +564,14 @@ internal static class ConversionRelation
             return true;
         }
 
-        if(OptionalUnion.InnerType(to) is { } present)
+        if(from is UnionType && !OptionalUnion.IsOptional(from))
         {
-            return (from is not UnionType || OptionalUnion.IsOptional(from))
-                && ConvertsBesideAnUpcast(OptionalUnion.InnerType(from) ?? from, present, entered: true);
+            return false;
         }
 
-        if(from is UnionType carrier && !OptionalUnion.IsOptional(from))
+        if(OptionalUnion.InnerType(to) is { } present)
         {
-            return !entered && carrier.Constituents.All(constituent => union.Constituents.Any(other => TypeIdentity.Same(constituent, other)));
+            return ConvertsBesideAnUpcast(OptionalUnion.InnerType(from) ?? from, present, entered: true);
         }
 
         var value = OptionalUnion.InnerType(from) ?? from;

@@ -190,6 +190,65 @@ public sealed class ConstraintRefusalTests
     }
 
     [Theory]
+    [InlineData("union with a mutable class", "MIST0178")]
+    [InlineData("optional mutable class", "MIST0178")]
+    [InlineData("tuple with a mutable class", "MIST0178")]
+    [InlineData("named tuple with a mutable class", "MIST0178")]
+    [InlineData("tuple of an optional mutable class", "MIST0178")]
+    [InlineData("refined mutable class", "MIST0178")]
+    [InlineData("optional unconstrained parameter", "MIST0178")]
+    [InlineData("function", "MIST0178")]
+    [InlineData("union of readonly types", null)]
+    [InlineData("optional readonly class", null)]
+    [InlineData("tuple of readonly types", null)]
+    [InlineData("refined readonly class", null)]
+    [InlineData("optional readonly parameter", null)]
+    [InlineData("optional parameter with an invalid clause", null)]
+    [InlineData("optional parameter with an unresolved bound", null)]
+    [InlineData("pure function", null)]
+    [InlineData("unknown", null)]
+    public void AReadonlyConstraintHoldsEveryPartOfTheArgument(string shape, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var mutable = HandBuiltModel.Class("Mutable");
+        var still = HandBuiltModel.Class("Still");
+        still.Modifiers = new MemberModifiers { IsReadonly = true };
+        var absent = built.Type("Void");
+        var forwarded = new TypeParameter("U", 0, new Scope(null), null) { HasInvalidConstraints = shape == "optional parameter with an invalid clause" };
+        if(shape == "optional readonly parameter")
+        {
+            forwarded.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Readonly));
+        }
+        else if(shape == "optional parameter with an unresolved bound")
+        {
+            forwarded.ConstraintsList.Add(new TypeConstraint(ErrorType.Instance));
+        }
+
+        IMistType argument = shape switch
+        {
+            "union with a mutable class" => new UnionType([mutable, still]),
+            "optional mutable class" => new UnionType([mutable, absent]),
+            "tuple with a mutable class" => new TupleType([still, mutable]),
+            "named tuple with a mutable class" => new NamedTupleType(new TupleType([still, mutable]), ["left", "right"]),
+            "tuple of an optional mutable class" => new TupleType([still, new UnionType([mutable, absent])]),
+            "refined mutable class" => HandBuiltModel.Refined(mutable),
+            "function" => new FunctionType([], still),
+            "union of readonly types" => new UnionType([still, HandBuiltModel.Enum("Tone", still)]),
+            "optional readonly class" => new UnionType([still, absent]),
+            "tuple of readonly types" => new TupleType([still, new TupleType([still, still])]),
+            "refined readonly class" => HandBuiltModel.Refined(still),
+            "pure function" => new FunctionType([], still, isPure: true),
+            "unknown" => UnknownType.Instance,
+            _ => new UnionType([forwarded, absent]),
+        };
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var closing = new TypeArgumentClosing(parameter, argument, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, argument));
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(
+            closing, new KeywordConstraint(TypeParameterConstraintKind.Readonly), built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
+    [Theory]
     [InlineData("unconstrained", "MIST0178")]
     [InlineData("interface", "MIST0178")]
     [InlineData("struct", "MIST0178")]

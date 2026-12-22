@@ -48,14 +48,13 @@ internal static class SlotBridgeEmitter
 
                 ReportParameters(method, definition, diagnostics);
 
-                if(SlotLift.Erased(method.ReturnType) is null)
+                if(SlotLift.Erased(method.ReturnType) is null || PackSlotBridgeEmitter.Arguments(method, substitution) is not null)
                 {
                     continue;
                 }
 
                 var interfaceName = TypeNameEmitter.Emit(SlotLift.Base(reached, type) ?? reached);
-                var source = fillers.FirstOrDefault(filler => filler.Method is { } own && own.Name == method.Name
-                    && SlotSignatures.Answers(method, own, substitution, filler.Substitution, interner: null))?.Method;
+                var source = ConformanceAnswers.Forwarded(method, substitution, fillers)?.Method;
 
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
                 var name = $"{interfaceName}.{OverloadNames.Spelled(method)}";

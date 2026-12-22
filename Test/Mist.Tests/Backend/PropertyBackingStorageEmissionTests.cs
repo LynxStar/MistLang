@@ -145,7 +145,7 @@ public sealed class PropertyBackingStorageEmissionTests
             DeclaringType = HandBuiltModel.Struct("Root"),
         };
 
-        Assert.Equal("internal int Count { get; private set; }\n", Emit(StructFlattener.Inheritable(declared), HandBuiltModel.Struct("Leaf")));
+        Assert.Equal("internal int Count { get; private set; }\n", Emit(StructFlattener.Inheritable(declared, HandBuiltModel.Struct("Leaf")), HandBuiltModel.Struct("Leaf")));
     }
 
     [Fact]

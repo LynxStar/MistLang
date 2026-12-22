@@ -190,6 +190,26 @@ public sealed class UnknownViewDecisionTests
         Assert.Same(observe, StorageWriteSummaries.Canonical(observe));
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ADefaultLentALocationOfItsClosingIsJudgedByItsSignatureAtOneOfSeveral(bool lendsElement, bool bySignature)
+    {
+        var sink = new AbstractType("Sink<>", "Probe", new Scope(null), null, null);
+        var element = new TypeParameter("E", 0, sink.Scope, sink);
+        sink.TypeParametersList.Add(element);
+        var lent = new Parameter("lent", lendsElement ? element : Int32, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref));
+        var bump = new Method("Bump", Int32, [new Parameter("item", element), lent], DeclarationFragments.Public)
+        {
+            DeclaringType = sink,
+            Body = HandBuiltModel.Block(),
+        };
+        var copy = bump.AtDefaultClosing(new ConstructedType(sink, [Generic("Box<>", null, "T")]));
+
+        Assert.Same(bySignature ? copy : bump, StorageWriteSummaries.Canonical(copy));
+        Assert.Same(bump, StorageWriteSummaries.Canonical(bump));
+    }
+
     [Fact]
     public void AnIntrinsicElementWriteIsHiddenByTheElementParameter()
     {

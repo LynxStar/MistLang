@@ -57,7 +57,15 @@ internal sealed class StorageWriteSummaries
 
     public static object Canonical(object member)
     {
-        return member is Method method ? method.SourceDeclaration ?? method.DefaultDeclaration ?? method : member;
+        return member is Method method ? method.SourceDeclaration ?? (LendsClosingStorage(method) ? null : method.DefaultDeclaration) ?? method : member;
+    }
+
+    // A location of type `unknown` cannot be lent as the concrete one the object's closing takes, so such a copy keeps its signature's answer.
+    private static bool LendsClosingStorage(Method method)
+    {
+        return method.DefaultDeclaration is not null
+            && method.ParametersList.Exists(parameter => LendingConvention.PassesLocation(parameter)
+                && TypeParameterOccurrences.In(parameter.Type).Any(mentioned => ReferenceEquals(mentioned.DeclaringType, method.DeclaringType)));
     }
 
     /// <summary>

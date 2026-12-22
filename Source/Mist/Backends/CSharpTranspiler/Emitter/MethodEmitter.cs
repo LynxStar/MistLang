@@ -250,17 +250,19 @@ internal static class MethodEmitter
     /// </summary>
     internal static string EmitSignature(
         Method method, DiagnosticBag diagnostics, string? qualifiedName = null, StructType? absorbing = null,
-        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null, bool trackConstruction = false, string? leadingTypeParameter = null)
+        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null, bool trackConstruction = false, string? leadingTypeParameter = null,
+        SignatureErasure? erasure = null)
     {
-        return EmitSignature(method, diagnostics, out _, qualifiedName, absorbing, forwardingReceiver, leadingParameter, receiver, trackConstruction, leadingTypeParameter);
+        return EmitSignature(method, diagnostics, out _, qualifiedName, absorbing, forwardingReceiver, leadingParameter, receiver, trackConstruction, leadingTypeParameter, erasure);
     }
 
     internal static string EmitSignature(
         Method method, DiagnosticBag diagnostics, out string callName, string? qualifiedName = null, StructType? absorbing = null,
-        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null, bool trackConstruction = false, string? leadingTypeParameter = null)
+        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null, bool trackConstruction = false, string? leadingTypeParameter = null,
+        SignatureErasure? erasure = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
-        var returnType = EmitReturnType(method);
+        var returnType = erasure?.Returned == true ? "object" : EmitReturnType(method);
         // A specialization declares the pack's expansion in the pack's place and carries the width
         // in its name, exactly as a specialized TYPE does -- and for the same reason: the widths
         // differ in what they declare, so they cannot be one C# method.
@@ -294,7 +296,7 @@ internal static class MethodEmitter
 
         var typeParams = spelled.Count > 0 ? $"<{string.Join(", ", spelled)}>" : "";
         var parts = HiddenParameters(method, declared, absorbing);
-        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method, trackConstruction: trackConstruction);
+        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method, trackConstruction: trackConstruction, erased: erasure?.Parameters);
 
         if(receiver is not null)
         {

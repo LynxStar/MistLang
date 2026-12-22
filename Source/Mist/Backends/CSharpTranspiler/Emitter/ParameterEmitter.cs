@@ -14,7 +14,8 @@ internal static class ParameterEmitter
     /// </param>
     public static string Emit(
         IReadOnlyList<Parameter> parameters, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null,
-        Method? method = null, bool isIndexer = false, bool trackConstruction = false, bool acceptsNull = false)
+        Method? method = null, bool isIndexer = false, bool trackConstruction = false, bool acceptsNull = false,
+        IReadOnlyCollection<Parameter>? erased = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
         if(parameters.Count == 0)
@@ -25,7 +26,7 @@ internal static class ParameterEmitter
         var parts = new List<string>(parameters.Count);
         foreach(var parameter in parameters)
         {
-            var type = SpelledType(parameter, acceptsNull || NativeSlotNullability.Declares(parameter));
+            var type = erased?.Contains(parameter) == true ? "object" : SpelledType(parameter, acceptsNull || NativeSlotNullability.Declares(parameter));
             var passing = RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly);
             if(AsyncLentLocations.TakesCell(method, parameter))
             {

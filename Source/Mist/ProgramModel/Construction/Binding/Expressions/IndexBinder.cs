@@ -134,7 +134,7 @@ internal static class IndexBinder
             if(Indexability.Count(receiver.Type, ctx.Scope) is { Property: var count } found)
             {
                 Indexability.RecordCount(found, receiver.Type, node, ctx.Scope, context);
-                fromEnd = new CountedIndexer(selected, position, count);
+                fromEnd = new CountedIndexer(selected, position, count) { CountPath = found.BaseConstructions };
             }
             else
             {

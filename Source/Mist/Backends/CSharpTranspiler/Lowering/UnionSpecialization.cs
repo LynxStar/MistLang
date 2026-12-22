@@ -558,6 +558,7 @@ internal sealed partial class UnionSpecialization
             if(closing.Definition is not MemberType definition
                 || !types.TryGetValue(definition, out var list)
                 || !IsClosedInstance(closing, carried.Of)
+                || HoldsUnspelled(closing)
                 || !seen(definition).Add(InstanceKey(closing)))
             {
                 return;
@@ -706,6 +707,13 @@ internal sealed partial class UnionSpecialization
         }
 
         return new UnionSpecialization(types, methods, interner);
+    }
+
+    // A creation naming such a closing routes its declaration by value, so on the carrier route no object is an instance of it.
+    private static bool HoldsUnspelled(ConstructedType closing)
+    {
+        return SlotSensitivity.Constructed(closing).Any(each => SlotBases.Asked(each) is { Definition: MemberType definition }
+            && !definition.TypeParametersList.Exists(SlotRoutes.IsValueRouted));
     }
 
     internal static string InstanceKey(ConstructedType instance)

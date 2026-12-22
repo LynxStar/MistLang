@@ -26,8 +26,9 @@ public sealed class ExtensionProjectorDecisionTests
     {
         var blocks = Project(typeof(ExtensionDecisionFixtures));
 
+        Assert.Equal(2, blocks.Count);
         Assert.All(blocks, block => Assert.Same(context.Aliases["System.Int32"], block.ResolvedReceiverType));
-        Assert.Equal(blocks, Assert.Single(context.Model.Namespaces[typeof(ExtensionDecisionFixtures).Namespace!].Extensions).Value);
+        Assert.Same(context.Aliases["System.Int32"], Assert.Single(context.Model.Namespaces[typeof(ExtensionDecisionFixtures).Namespace!].Extensions).Key);
     }
 
     [Fact]

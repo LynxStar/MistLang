@@ -27,6 +27,17 @@ public sealed class DeclarationShapeNativeRedeclarationTests
         Assert.Equal(add.DeclarationNode!.Span.Start + 1, diagnostic.Position().Start.Column);
     }
 
+    [Fact]
+    public void AMemberMakingANonVirtualClrMembersReferenceOptional_IsARedeclaration()
+    {
+        var f = new NativeSlotFragments();
+        var list = NativeSlotFragments.Projected("List");
+        _ = NativeSlotFragments.Slot(list, "Add", NativeSlotKind.None, f.Void, Accessibility.Public, f.Text);
+        _ = f.Member(f.Source("Quiet", list), "Add", f.Void, parameters: f.Built.Interner.GetOrCreateUnionType([f.Text, f.Void]));
+
+        _ = Assert.Single(f.Run(new DeclarationShapeAnalyzer()), each => each.Number.Value == "MIST0177");
+    }
+
     [Theory]
     [InlineData("None", true)]
     [InlineData("Defaulted", false)]

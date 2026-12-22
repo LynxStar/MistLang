@@ -152,6 +152,13 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
             }
         }
 
+        if(EnumMemberOrder.Circular(enumType) is { } circular)
+        {
+            Report(
+                context, (SyntaxNode?)circular.DeclarationNode ?? enumType.DeclarationNode,
+                ProgramAnalysisDiagnostics.EnumValueCycle, new NameValue(circular.Name), DiagnosticSnapshot.Type(enumType, enumType.Name));
+        }
+
         var seen = new Dictionary<object, string>();
 
         foreach(var variant in enumType.MembersList)

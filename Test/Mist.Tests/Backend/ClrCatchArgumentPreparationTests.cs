@@ -102,6 +102,32 @@ public sealed class ClrCatchArgumentPreparationTests
             input => AssertOrdinary(input, after));
     }
 
+    [Fact]
+    public void AnExpandedSpreadPreparesTheOperandItsSourceEvaluatesOnce()
+    {
+        var number = Struct("Number");
+        var text = Class("Text");
+        var tuple = new TupleType([number, text]);
+        var operation = Local("operation", new FunctionType([number, text], number));
+        var operand = new MemberAccessExpression(Node(), Local("holder", text), "Pair", tuple);
+        var source = new SpreadSourceExpression(Node(), operand);
+
+        var prepared = ClrCatchArguments.Prepare(Call(
+            operation,
+            new MemberAccessExpression(Node(), source, "Item1", number),
+            new MemberAccessExpression(Node(), new SpreadSourceReadExpression(Node(), source), "Item2", text)));
+
+        Assert.Collection(prepared,
+            input => AssertOrdinary(input, operation),
+            input =>
+            {
+                Assert.Same(operand, input.Value);
+                Assert.Same(tuple, input.Type);
+                Assert.Equal(2, input.Width);
+                Assert.True(input.Spread);
+            });
+    }
+
     private static void AssertOrdinary(ClrCatchArguments.Prepared prepared, Expression value)
     {
         Assert.Same(value, prepared.Value);

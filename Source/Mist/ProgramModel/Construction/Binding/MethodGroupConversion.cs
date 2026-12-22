@@ -79,7 +79,7 @@ internal static class MethodGroupConversion
             DefaultClosing = match.Method.DefaultClosing,
             TypeArguments = match.Method.TypeParametersList.ConvertAll(parameter => match.Substitution.Apply(parameter, interner)),
             ContextTypes = ContextBinding.TypesOf(match.Method, type => match.Substitution.Apply(type, interner)),
-            Captures = [.. group.StatedCapturesFor(match.Method), .. ReceiverSlots.Used(group.ReceiverCaptures, [closedReturn, .. closedParameters])],
+            Captures = [.. group.ClosingCaptures, .. group.StatedCapturesFor(match.Method), .. ReceiverSlots.Used(group.ReceiverCaptures, [closedReturn, .. closedParameters])],
             ClosedParameterTypes = closedParameters,
             ClosedReturnType = closedReturn,
         };

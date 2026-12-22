@@ -474,22 +474,25 @@ public sealed class SlotBridgeEmissionTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ABaseStructsQualifiedMember_IsBridgedOnTheDerivedStructWhichHasNoBaseInCSharp(bool spellsBound)
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void ABaseStructsQualifiedMember_IsBridgedOnTheDerivedStructWhichHasNoBaseInCSharp(bool optional, bool spellsBound)
     {
         var (converter, slot) = Converter(declaration: null);
-        _ = Member(converter, "Make", Converted(slot));
+        _ = Member(converter, "Make", optional ? Optional(Converted(slot)) : Converted(slot));
         var closing = new ConstructedType(converter, [built.Type("Int32")]);
         var root = HandBuiltModel.Struct("Root");
         root.BaseAbstractTypes.Add(closing);
-        _ = Member(root, "Make", spellsBound ? Spelling(slot) : new ConstructedType(Nested(root), [built.Type("String")]), closing);
+        IMistType answer = spellsBound ? Spelling(slot) : new ConstructedType(Nested(root), [built.Type("String")]);
+        _ = Member(root, "Make", optional ? Optional(answer) : answer, closing);
         var leaf = HandBuiltModel.Struct("Leaf");
         leaf.BaseType = root;
 
         var (bridge, diagnostics) = Bridge(leaf, everyEmitter: true);
 
-        Assert.Equal("Probe.ITransform<int, string> Probe.IConverter<int>.Make() => this.__Make_Root0();", bridge);
+        Assert.Equal($"Probe.ITransform<int, string>{(optional ? "?" : "")} Probe.IConverter<int>.Make() => this.__Make_Root0();", bridge);
         Assert.Empty(diagnostics.Admitted);
     }
 

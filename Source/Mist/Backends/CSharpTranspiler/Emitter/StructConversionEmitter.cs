@@ -23,7 +23,7 @@ internal static class StructConversionEmitter
     {
         using var inherited = TypeEmitter.Substituting(ancestor.Path);
         var ancestorFlattened = new StructFlattener(diagnostics).Flatten(ancestor.Definition);
-        var members = StructAncestorFactory.Members(ancestorFlattened);
+        var members = StructAncestorFactory.Members(ancestorFlattened, derived);
         var factory = StructAncestorFactory.Name(ancestorFlattened);
 
         // A conversion operator has to name its enclosing type exactly, so both sides carry their

@@ -71,6 +71,16 @@ public sealed class PropertyBackingStorageEmissionTests
     }
 
     [Fact]
+    public void PropertyAWritableStructAbsorbedFromAReadonlyOne_DeclaresAWritableBackingField()
+    {
+        var holder = HandBuiltModel.Struct("Holder");
+        holder.Modifiers = Public with { IsReadonly = true };
+        var property = Declare(holder, autoGetter: false, bodiedSetter: false);
+
+        Assert.StartsWith("private int __Count_field;\n", Emit(property, HandBuiltModel.Struct("Wider")), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void NarrowedSetter_KeepsItsAccessibilityOverTheDeclaredBackingField()
     {
         var property = Declare(HandBuiltModel.Class("Holder"), autoGetter: true, bodiedSetter: true, setterAccess: Accessibility.Private);
@@ -135,7 +145,7 @@ public sealed class PropertyBackingStorageEmissionTests
             DeclaringType = HandBuiltModel.Struct("Root"),
         };
 
-        Assert.Equal("internal int Count { get; private set; }\n", Emit(StructFlattener.Inheritable(declared), HandBuiltModel.Struct("Leaf")));
+        Assert.Equal("internal int Count { get; private set; }\n", Emit(StructFlattener.Inheritable(declared, HandBuiltModel.Struct("Leaf")), HandBuiltModel.Struct("Leaf")));
     }
 
     [Fact]

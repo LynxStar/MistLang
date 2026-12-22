@@ -166,6 +166,12 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 JudgeAssignment(compound.Target, compound, frame, context, inference);
                 break;
 
+            case ObjectInitializerAssignment { IsTargetFailed: false, Member: FieldResult { Field: { Modifiers.IsReadonly: true } initialized } } entry:
+                context.Report(
+                    ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, entry.Node, [],
+                    new NameValue(initialized.Name), initialized.DeclaringType is { } declaring ? DiagnosticSnapshot.Type(declaring, declaring.Name) : new TypeValue("unavailable", "?"));
+                break;
+
             case ObjectInitializerAssignment { IsTargetFailed: false } entry when frame.IsReadonly:
                 JudgeEntry(entry, frame, context, inference);
                 break;

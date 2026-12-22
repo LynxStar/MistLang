@@ -108,7 +108,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         }
 
         if(ReadonlyLocalReceivers.MutableImplicitCall(
-            node, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter, includeDirectParameters: !frame.IsReadonly) is { } implicitCall)
+            node, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter, !frame.IsReadonly, context.Model.Clones) is { } implicitCall)
         {
             var expression = node is ForEachStatement loop ? loop.Collection : node as Expression;
             var at = node switch
@@ -124,11 +124,11 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         }
 
         var memberCall = node is Expression callSite && callSite is InvocationExpression or IndexExpression { Slice.Method: not null }
-            ? ReadonlyLocalReceivers.MutableCall(callSite, inference.IsReadonly, includeDirectParameters: !frame.IsReadonly)
+            ? ReadonlyLocalReceivers.MutableCall(callSite, inference.IsReadonly, !frame.IsReadonly, context.Model.Clones)
             : null;
         var getterCall = node is Expression getterSite && getterSite is MemberAccessExpression { Member: PropertyResult } or ExtensionPropertyAccessExpression or IndexExpression
             ? ReadonlyLocalReceivers.MutableGetter(
-                getterSite, context.DirectionOf(getterSite), inference.IsReadonlyGetter, inference.IsReadonlyGetter, includeDirectParameters: !frame.IsReadonly)
+                getterSite, context.DirectionOf(getterSite), inference.IsReadonlyGetter, inference.IsReadonlyGetter, !frame.IsReadonly, context.Model.Clones)
             : null;
         JudgeCounted(node, frame, context, inference, getterCall?.Member, memberCall is not null);
 
@@ -464,7 +464,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
         foreach(var (target, value) in stores)
         {
-            if(ReadonlyParameterReceivers.WriteThrough(target) is not { } write
+            if(ReadonlyParameterReceivers.WriteThrough(target, context.Model.Clones) is not { } write
                 || write.Diagnostic != ProgramAnalysisDiagnostics.FieldAssignedOnReadonlyParameter || refused.Add(write.Root.Local))
             {
                 JudgeAssignment(target, value, frame, context, inference);
@@ -485,7 +485,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             return;
         }
 
-        if(ReadonlyParameterReceivers.WriteThrough(target) is { } write)
+        if(ReadonlyParameterReceivers.WriteThrough(target, context.Model.Clones) is { } write)
         {
             write.Report(context, target);
             return;

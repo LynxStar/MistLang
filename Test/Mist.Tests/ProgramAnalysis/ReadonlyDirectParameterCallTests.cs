@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -79,6 +80,39 @@ public sealed class ReadonlyDirectParameterCallTests
         Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => false, includeDirectParameters: true));
     }
 
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public void OnlyAReadonlyRefParameterOfAnOwnedTypeIsLeftToTheReferenceRules(bool isRef, bool ownedType, bool held)
+    {
+        var type = ownedType ? f.Engine : f.Counter;
+        var clones = new CloneDerivation(f.Types);
+        var p = Parameter(type, isReadonly: true, isRef);
+        var bump = new Method("Bump", f.Void, [], default) { DeclaringType = type };
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), p, bump.Name, f.Void), [], f.Void, bump, []);
+        var level = new Property("Level", f.Int32, default) { Getter = new PropertyAccessor { IsAuto = true }, Setter = new PropertyAccessor { IsAuto = true }, DeclaringType = type };
+        var set = new MemberAccessExpression(HandBuiltModel.Node(), p, level.Name, f.Int32, member: new PropertyResult(level, type, []));
+
+        Assert.Equal(!held, ReadonlyParameterReceivers.LeftToReferenceRules(p.Local, clones));
+        Assert.Equal(held ? "MIST0253" : null, ReadonlyLocalReceivers.MutableCall(call, _ => false, includeDirectParameters: true, clones)?.Diagnostic.Number.Value);
+        Assert.Equal(held ? "MIST0253" : null, ReadonlyLocalReceivers.MutableGetter(
+            set, AccessDirection.Read, _ => false, _ => false, includeDirectParameters: true, clones)?.Diagnostic.Number.Value);
+        Assert.Equal(held ? "MIST0254" : null, ReadonlyParameterReceivers.WriteThrough(set, clones)?.Diagnostic.Number.Value);
+    }
+
+    [Fact]
+    public void AReadonlyRefParameterIsHeldOnlyWhereDirectParametersAreJudged()
+    {
+        var p = Parameter(f.Counter, isReadonly: true, isRef: true);
+        var bump = new Method("Bump", f.Void, [], default) { DeclaringType = f.Counter };
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), p, bump.Name, f.Void), [], f.Void, bump, []);
+
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => false, includeDirectParameters: false, new CloneDerivation(f.Types)));
+        Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true, includeDirectParameters: true, new CloneDerivation(f.Types)));
+    }
+
     private ReadonlyCall? Judge(string form, LocalReferenceExpression p, bool membersAreReadonly, bool includeDirectParameters)
     {
         var node = HandBuiltModel.Node();
@@ -117,9 +151,9 @@ public sealed class ReadonlyDirectParameterCallTests
         };
     }
 
-    private static LocalReferenceExpression Parameter(IMistType type, bool isReadonly)
+    private static LocalReferenceExpression Parameter(IMistType type, bool isReadonly, bool isRef = false)
     {
-        var modifier = new ParameterModifier(isReadonly, IsRef: false, OwnershipKind.Unrestricted);
-        return Ref(new LocalVariable("p", type) { Parameter = new Parameter("p", type, modifier) });
+        var modifier = new ParameterModifier(isReadonly, isRef, OwnershipKind.Unrestricted, isRef ? ByRefDirection.In : ByRefDirection.None);
+        return Ref(new LocalVariable("p", type) { IsRef = isRef, Parameter = new Parameter("p", type, modifier) });
     }
 }

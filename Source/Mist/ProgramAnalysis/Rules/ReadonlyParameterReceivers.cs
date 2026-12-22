@@ -1,5 +1,7 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 
@@ -26,7 +28,18 @@ internal static class ReadonlyParameterReceivers
         return ReadonlyReceiverPath.Describe(receiver, root, "parameter");
     }
 
-    public static ReadonlyParameterWrite? WriteThrough(Expression target, bool writableReference = false)
+    /// <summary>
+    /// The reference rules judge each use of a value of an owned type by the tier its holder provides, so a call
+    /// or a setter on a <c>readonly ref</c> parameter of such a type is refused there (ownership-system
+    /// Requirement 4.2). A <c>readonly ref</c> parameter of any other type has no tier, so the readonly rule holds
+    /// it as it holds a readonly parameter passed by value (readonly-contexts Requirements 14.2 and 14.4).
+    /// </summary>
+    public static bool LeftToReferenceRules(LocalVariable root, CloneDerivation clones)
+    {
+        return root.Parameter is { Modifier.IsRef: true } && OwnedTypes.IsOwnedType(root.Type, clones);
+    }
+
+    public static ReadonlyParameterWrite? WriteThrough(Expression target, CloneDerivation clones, bool writableReference = false)
     {
         var location = Operands.Unwrapped(target);
         var name = location switch
@@ -67,7 +80,7 @@ internal static class ReadonlyParameterReceivers
             _ => default,
         };
 
-        return root.Local.Parameter!.Modifier.IsRef || ReadonlyInference.Declared(setter, modifiers).IsReadonly
+        return LeftToReferenceRules(root.Local, clones) || ReadonlyInference.Declared(setter, modifiers).IsReadonly
             ? null
             : new ReadonlyParameterWrite(ProgramAnalysisDiagnostics.ReadonlyParameterSetsProperty, root, receiver, name);
     }

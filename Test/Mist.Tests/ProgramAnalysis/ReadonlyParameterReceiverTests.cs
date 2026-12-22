@@ -165,10 +165,29 @@ public sealed class ReadonlyParameterReceiverTests
     }
 
     [Theory]
-    [InlineData("c.Inner.Bump()")]
-    [InlineData("c.Inner.Level = 1")]
-    public void ACallOrSetterThroughAReadonlyRefParameterIsLeftToTheReferenceRules(string shape)
+    [InlineData("c.Bump()", CallsMutable, "Cannot call 'Bump' on readonly parameter 'c': it is not readonly.")]
+    [InlineData("c.Inner.Bump()", CallsMutable, "Cannot call 'Bump' on 'c.Inner', reached through readonly parameter 'c': it is not readonly.")]
+    [InlineData("var read = c.Self", CallsMutable, "Cannot call 'Self' on readonly parameter 'c': it is not readonly.")]
+    [InlineData("c.Level = 1", SetsProperty, "Cannot set 'Level' on readonly parameter 'c': a readonly parameter admits no setter.")]
+    [InlineData("c.Inner.Level = 1", SetsProperty, "Cannot set 'Level' on 'c.Inner', reached through readonly parameter 'c': a readonly parameter admits no setter.")]
+    public void ACallOrSetterThroughAReadonlyRefParameterIsRefusedAsThroughOnePassedByValue(string shape, string expected, string message)
     {
+        var finding = Assert.Single(Analyze(shape, ParameterKind.ReadonlyRef));
+
+        Assert.Equal(expected, finding.Number.Value);
+        Assert.Equal(message, finding.Message);
+    }
+
+    [Theory]
+    [InlineData("c.Bump()")]
+    [InlineData("c.Inner.Bump()")]
+    [InlineData("var read = c.Self")]
+    [InlineData("c.Level = 1")]
+    [InlineData("c.Inner.Level = 1")]
+    public void ACallOrSetterThroughAReadonlyRefParameterOfAnOwnedTypeIsLeftToTheReferenceRules(string shape)
+    {
+        counter.Modifiers = new MemberModifiers { IsOwned = true };
+
         Assert.Empty(Analyze(shape, ParameterKind.ReadonlyRef));
     }
 

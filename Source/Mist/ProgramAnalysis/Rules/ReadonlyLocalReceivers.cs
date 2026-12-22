@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -31,11 +32,12 @@ internal static partial class ReadonlyLocalReceivers
             : null;
     }
 
-    public static ReadonlyCall? MutableCall(Expression expression, Func<Method, bool> isReadonly, bool includeDirectParameters = false)
+    public static ReadonlyCall? MutableCall(
+        Expression expression, Func<Method, bool> isReadonly, bool includeDirectParameters = false, CloneDerivation? clones = null)
     {
         var (method, receiver) = CallOf(expression);
         var throughMember = method is not null || (receiver is not null && Operands.Unwrapped(receiver) is not LocalReferenceExpression);
-        return MutableMember(receiver, method, isReadonly, method?.Name ?? "Invoke", expression, includeDirectParameters && throughMember);
+        return MutableMember(receiver, method, isReadonly, method?.Name ?? "Invoke", expression, includeDirectParameters && throughMember, clones);
     }
 
     private static (Method? Method, Expression? Receiver) CallOf(Expression expression)
@@ -51,7 +53,7 @@ internal static partial class ReadonlyLocalReceivers
 
     public static ReadonlyCall? MutableGetter(
         Expression expression, AccessDirection direction, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly,
-        bool includeDirectParameters = false)
+        bool includeDirectParameters = false, CloneDerivation? clones = null)
     {
         if(direction != AccessDirection.Read)
         {
@@ -59,7 +61,7 @@ internal static partial class ReadonlyLocalReceivers
         }
 
         var receiver = ReadonlyReceiverPath.ReceiverOf(expression);
-        var receiverName = DescribeReceiver(receiver, expression, includeDirectParameters);
+        var receiverName = DescribeReceiver(receiver, expression, includeDirectParameters, clones);
 
         if(receiverName is null)
         {
@@ -87,10 +89,11 @@ internal static partial class ReadonlyLocalReceivers
     }
 
     private static ReadonlyCall? MutableMember<T>(
-        Expression? receiver, T? member, Func<T, bool> isReadonly, string name, Expression? access = null, bool includeDirectParameters = false)
+        Expression? receiver, T? member, Func<T, bool> isReadonly, string name, Expression? access = null, bool includeDirectParameters = false,
+        CloneDerivation? clones = null)
         where T : class
     {
-        var description = DescribeReceiver(receiver, access, includeDirectParameters);
+        var description = DescribeReceiver(receiver, access, includeDirectParameters, clones);
         if(description is null || (member is not null && isReadonly(member)))
         {
             return null;
@@ -99,7 +102,8 @@ internal static partial class ReadonlyLocalReceivers
         return new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, name, description);
     }
 
-    private static string? DescribeReceiver(Expression? receiver, Expression? access = null, bool includeDirectParameters = false)
+    private static string? DescribeReceiver(
+        Expression? receiver, Expression? access = null, bool includeDirectParameters = false, CloneDerivation? clones = null)
     {
         if(receiver is null)
         {
@@ -113,7 +117,7 @@ internal static partial class ReadonlyLocalReceivers
 
         return ReadonlyParameterReceivers.PathOf(receiver) is { } path
             && (path.CrossesViewOrCall || (access is not null && ReadonlyReceiverPath.IsView(access))
-                || (includeDirectParameters && !path.Root.Local.Parameter!.Modifier.IsRef))
+                || (includeDirectParameters && (clones is null || !ReadonlyParameterReceivers.LeftToReferenceRules(path.Root.Local, clones))))
             ? ReadonlyParameterReceivers.Describe(receiver, path.Root)
             : null;
     }

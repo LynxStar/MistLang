@@ -44,6 +44,16 @@ internal static partial class PurityJudge
         }
     }
 
+    public static object? NestedExitScope(object node)
+    {
+        return node switch
+        {
+            LambdaExpression or LocalFunctionStatement => node,
+            AsyncBlockExpression block => block.Body,
+            _ => null,
+        };
+    }
+
     public static IEnumerable<ExitDrop> ExitDropEffects(object root, object? member, IReadOnlyList<object>? nodes = null)
     {
         return ExitDrops(root, member, nodes).Where(exit => !exit.IsAwait);
@@ -178,6 +188,15 @@ internal static partial class PurityJudge
                 foreach(var (drop, isAwait) in Ending(leaf.Type, awaitable: false))
                 {
                     yield return new ExitDrop("matched temporary", drop, leaf.Node, isAwait);
+                }
+            }
+
+            foreach(var choice in nodes.OfType<SwitchExpression>().Where(choice => planned().HoldsScrutinee(choice)
+                && !planned().Handoffs.Any(handoff => ReferenceEquals(handoff.Holder, choice.Scrutinee))))
+            {
+                foreach(var (drop, isAwait) in Ending(choice.Scrutinee.Type, awaitable: false))
+                {
+                    yield return new ExitDrop("matched temporary", drop, choice.Scrutinee.Node, isAwait);
                 }
             }
 

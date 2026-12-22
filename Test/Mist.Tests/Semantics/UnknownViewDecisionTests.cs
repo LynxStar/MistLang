@@ -173,6 +173,44 @@ public sealed class UnknownViewDecisionTests
     }
 
     [Fact]
+    public void ADefaultClosedAtTwoArgumentsKeepsItsDeclarationsClassification()
+    {
+        var sink = new AbstractType("Sink<>", "Probe", new Scope(null), null, null);
+        var element = new TypeParameter("E", 0, sink.Scope, sink);
+        sink.TypeParametersList.Add(element);
+        var observe = new Method("Observe", element, [new Parameter("item", element)], DeclarationFragments.Public)
+        {
+            DeclaringType = sink,
+            Body = HandBuiltModel.Block(),
+        };
+        var box = Generic("Box<>", null, "T");
+
+        Assert.Same(observe, StorageWriteSummaries.Canonical(observe.AtDefaultClosing(new ConstructedType(sink, [box]))));
+        Assert.Same(observe, StorageWriteSummaries.Canonical(observe.AtDefaultClosing(new ConstructedType(sink, [element]))));
+        Assert.Same(observe, StorageWriteSummaries.Canonical(observe));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ADefaultLentALocationOfItsClosingIsJudgedByItsSignatureAtOneOfSeveral(bool lendsElement, bool bySignature)
+    {
+        var sink = new AbstractType("Sink<>", "Probe", new Scope(null), null, null);
+        var element = new TypeParameter("E", 0, sink.Scope, sink);
+        sink.TypeParametersList.Add(element);
+        var lent = new Parameter("lent", lendsElement ? element : Int32, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref));
+        var bump = new Method("Bump", Int32, [new Parameter("item", element), lent], DeclarationFragments.Public)
+        {
+            DeclaringType = sink,
+            Body = HandBuiltModel.Block(),
+        };
+        var copy = bump.AtDefaultClosing(new ConstructedType(sink, [Generic("Box<>", null, "T")]));
+
+        Assert.Same(bySignature ? copy : bump, StorageWriteSummaries.Canonical(copy));
+        Assert.Same(bump, StorageWriteSummaries.Canonical(bump));
+    }
+
+    [Fact]
     public void AnIntrinsicElementWriteIsHiddenByTheElementParameter()
     {
         var array = Array(out var element);

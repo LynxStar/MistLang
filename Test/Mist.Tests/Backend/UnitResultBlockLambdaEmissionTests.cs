@@ -67,6 +67,46 @@ public sealed class UnitResultBlockLambdaEmissionTests
             """.ReplaceLineEndings("\n"), EmitCall(run, body));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAsyncBodyAtAGenericTaskResult_ReturnsTheUnitValueAfterItRuns(bool expressionBody)
+    {
+        var result = new TypeParameter("R", 0, owner.Scope, declaringType: null);
+        var run = CallbackMethod("RunIt", Void, new FunctionType([], TaskOf(result)));
+        result.DeclaringMethod = run;
+        run.TypeParametersList.Add(result);
+        var record = Record();
+
+        Assert.Equal("""
+            RunIt<Void>(async () =>
+            {
+                Record();
+                return Standard.Void.Instance;
+            }
+            )
+            """.ReplaceLineEndings("\n"), EmitCall(run, expressionBody ? null : HandBuiltModel.Block(record), [Void], TaskOf(Void), record.Expression));
+    }
+
+    [Fact]
+    public void AnAsyncBodyAtADeclaredTaskOfVoid_EndsAfterTheLastStatement()
+    {
+        var run = CallbackMethod("RunIt", Void, new FunctionType([], TaskOf(Void)));
+
+        Assert.Equal("""
+            RunIt(async () =>
+            {
+                Record();
+            }
+            )
+            """.ReplaceLineEndings("\n"), EmitCall(run, HandBuiltModel.Block(Record()), asyncResult: TaskOf(Void)));
+    }
+
+    private IMistType TaskOf(IMistType result)
+    {
+        return model.Interner.GetOrCreateConstructedType(model.Type("Task<>"), [result]);
+    }
+
     private Method CallbackMethod(string name, IMistType result, FunctionType slot)
     {
         return new Method(name, result, [new Parameter("callback", slot)], new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
@@ -79,11 +119,11 @@ public sealed class UnitResultBlockLambdaEmissionTests
         return new ExpressionStatement(new InvocationExpression(node, new MethodReferenceExpression(node, record), [], Void, record, []));
     }
 
-    private string EmitCall(Method callee, Block body, IMistType[]? typeArguments = null)
+    private string EmitCall(Method callee, Block? body, IMistType[]? typeArguments = null, IMistType? asyncResult = null, Expression? result = null)
     {
         var node = HandBuiltModel.Node();
-        var closedSlot = new FunctionType([], Void);
-        var lambda = new LambdaExpression(node, [], null, body, false, closedSlot);
+        var closedSlot = new FunctionType([], asyncResult ?? Void);
+        var lambda = new LambdaExpression(node, [], body is null ? result : null, body, false, closedSlot) { IsAsync = asyncResult is not null };
         var call = new InvocationExpression(node, new MethodReferenceExpression(node, callee, typeArguments), [lambda], Void, callee, [closedSlot]);
         var diagnostics = new DiagnosticBag(PipelineStage.Backend);
 

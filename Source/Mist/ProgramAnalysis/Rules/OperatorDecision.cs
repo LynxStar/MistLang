@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -14,9 +15,9 @@ namespace Mist.ProgramAnalysis.Rules;
 internal static class OperatorDecision
 {
     public static MistDiagnostic? Binary(
-        BinaryOperatorKind kind, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown)
+        BinaryOperatorKind kind, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown, TypeInterner? interner = null)
     {
-        if(OperatorAdmissibility.ResultType(kind, left, right, wellKnown) is not null)
+        if(OperatorAdmissibility.ResultType(kind, left, right, wellKnown, interner) is not null)
         {
             return null;
         }

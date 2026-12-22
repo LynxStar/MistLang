@@ -39,6 +39,7 @@ internal static class StructFieldInitializers
             var flag = state is not null && StateKey(slot) is { } key
                 ? $"{ConstructionLowering.Runtime()}.State.Field(ref {state}, {key})"
                 : null;
+            using var constructionScope = ConstructorWitnesses.NativeScope();
             using var stamps = BodyEmitter.RegisterStamps(initializer, writer);
             StatementHost.EmitInPlace(initializer, writer, () => BodyEmitter.EmitSequenced(
                 initializer, $"this.{BackingStorage.Slot(slot)} = ", writer, diagnostics, slot: slot.Type, construction: flag));

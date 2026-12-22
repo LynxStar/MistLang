@@ -134,6 +134,7 @@ internal static class PropertyEmitter
     private static StatementHost.Hosted? EmitInitializer(
         Property property, Expression initializer, bool tracked, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        using var constructionScope = ConstructorWitnesses.NativeScope();
         var instance = tracked && !property.Modifiers.IsStatic;
         var flag = tracked && property.Modifiers.IsStatic ? ConstructionLowering.PropertyState(property) : null;
         if(instance)

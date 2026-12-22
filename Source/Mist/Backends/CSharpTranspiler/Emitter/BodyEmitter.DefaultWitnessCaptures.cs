@@ -20,7 +20,7 @@ internal static partial class BodyEmitter
 
         // A constructor factory emits a lambda even when the call is outside a source closure.
         var reads = SlotReach.StructClosureNodes(body, includeFunctionReferences: true).SelectMany(DefaultReads)
-            .Concat(BodyWalker.DescendantsAndSelf(body).SelectMany(FactoryDefaultReads))
+            .Concat(BodyWalker.DescendantsAndSelf(body).SelectMany(node => FillsInPlace(node) ? DefaultReads(node) : FactoryDefaultReads(node)))
             .ToHashSet(ReferenceEqualityComparer.Instance);
         return [.. stored.Where(reads.Contains)];
     }

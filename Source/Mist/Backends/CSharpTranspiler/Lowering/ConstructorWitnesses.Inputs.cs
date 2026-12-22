@@ -46,6 +46,11 @@ internal static partial class ConstructorWitnesses
         return Factories(CreationInputs(type));
     }
 
+    public static IEnumerable<TypeParameter> DefaultsForCreation(IMistType type)
+    {
+        return CreationInputs(type).Where(input => input.Factory is null).Select(input => input.Parameter);
+    }
+
     public static IEnumerable<ConstructorFactoryWitness> ReadsForDefault(IMistType type)
     {
         return Factories(DefaultInputs(ClosedProduct(type), []));

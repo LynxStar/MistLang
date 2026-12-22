@@ -52,6 +52,12 @@ internal static class UnknownClosings
         return property.Subpatterns.Count > 0 && Of(property.TypeTest?.NarrowedType ?? property.NarrowedType) is not null;
     }
 
+    public static bool IsView(IMistType type)
+    {
+        using var quiet = EmissionDiagnostics.Enter(new DiagnosticBag());
+        return TypeNameEmitter.Emit(type) == TypeNameEmitter.Dynamic;
+    }
+
     public static ConstructedType? Of(IMistType? type)
     {
         if(type is null || Unwrapped(type) is not ConstructedType closing || !TypeParameterOccurrences.BearsUnknown(closing))

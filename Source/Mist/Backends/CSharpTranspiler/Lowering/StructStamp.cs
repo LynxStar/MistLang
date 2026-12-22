@@ -63,8 +63,8 @@ internal static class StructStamp
         return held switch
         {
             ITupleType tuple => tuple.ElementTypes.Any(element => HoldsFactory(element, seen)),
-            StructType or ConstructedType { Definition: StructType } => ConstructorWitnesses.RequiredBy(held).Count > 0
-                || Members(held).Any(member => HoldsFactory(member, seen)),
+            StructType or ConstructedType { Definition: StructType } => !UnknownClosings.IsView(held)
+                && (ConstructorWitnesses.RequiredBy(held).Count > 0 || Members(held).Any(member => HoldsFactory(member, seen))),
             _ => false,
         };
     }
@@ -106,6 +106,7 @@ internal static class StructStamp
             ITupleType tuple => tuple.ElementTypes.SelectMany(element => PartDefaultReads(element, seen)),
             StructType or ConstructedType { Definition: StructType } when Defaultability.DeclarationOf(held) is { } declaration
                 => DefaultWitnesses.InputParameters(held, DefaultWitnesses.Of(declaration))
+                    .Concat(ConstructorWitnesses.DefaultsForCreation(held))
                     .Concat(Members(held).SelectMany(member => PartDefaultReads(member, seen))),
             _ => [],
         };

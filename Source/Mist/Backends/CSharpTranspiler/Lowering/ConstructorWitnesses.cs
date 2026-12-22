@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -155,12 +156,17 @@ internal static partial class ConstructorWitnesses
     private static (IMistType Product, IReadOnlyList<IMistType> Signature, ConstructorFactoryWitness? Forwarded) Bind(
         ConstructorFactoryWitness witness, TypeSubstitution substitution)
     {
-        var product = ClosedProduct(substitution.Apply(witness.Parameter, interner: null));
+        var product = Built(ClosedProduct(substitution.Apply(witness.Parameter, interner: null)));
         var signature = witness.Signature.Select(type => TypeNameEmitter.Closed(substitution.Apply(type, interner: null))).ToList();
         var forwarded = product is TypeParameter parameter && !IsNativeAbstractParameter(parameter) && !IsOutOfStaticReach(parameter)
             ? Of([parameter]).FirstOrDefault(factory => Same(factory.Signature, signature))
             : null;
         return (product, signature, forwarded);
+    }
+
+    private static IMistType Built(IMistType product)
+    {
+        return OptionalUnion.InnerType(product) is { } inner && TypeNameEmitter.IsReferenceKind(inner) ? ClosedProduct(inner) : product;
     }
 
     private static IMistType ClosedProduct(IMistType type)
@@ -238,6 +244,11 @@ internal static partial class ConstructorWitnesses
         if(product is TypeParameter parameter && (IsNativeAbstractParameter(parameter) || IsOutOfStaticReach(parameter)))
         {
             return Native(product, signature, depth);
+        }
+
+        if(product is ITupleType)
+        {
+            return $"({LambdaParameters(signature, depth)}) => default({TypeNameEmitter.Emit(product)})";
         }
 
         var key = FactoryKey(product, signature);

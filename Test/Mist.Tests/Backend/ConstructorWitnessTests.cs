@@ -84,6 +84,18 @@ public sealed class ConstructorWitnessTests
         Assert.Equal(["(__arg0_0) => T.__New(__arg0_0)"], ConstructorWitnesses.Arguments([maker], [owner]));
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AnArgumentCSharpHasNoCreationFor_IsBuiltByAFactoryItAccepts()
+    {
+        var parameter = Constrained([]);
+        var pen = shapes.Type("Pen");
+        var absent = new StructType("Void", "Standard", new Scope(null), null, null);
+
+        Assert.Equal(["() => default((Pen, Pen))"], ConstructorWitnesses.Arguments([parameter], [new TupleType([pen, pen])]));
+        Assert.Equal(["() => new Pen()"], ConstructorWitnesses.Arguments([parameter], [new UnionType([pen, absent])]));
+    }
+
     [Theory]
     [InlineData(false, "__construct_T_0")]
     [InlineData(true, null)]

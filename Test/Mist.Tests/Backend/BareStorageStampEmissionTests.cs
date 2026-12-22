@@ -135,6 +135,96 @@ public sealed class BareStorageStampEmissionTests
             Emit(Creation(Construct(Maker(), forwarded))));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ArrayInAnOperatorOfAGenericStruct_FillsWithoutReadingTheInstanceFactory(bool conversion)
+    {
+        var (owner, parameter) = GenericOwner();
+        var operand = new Parameter("a", Construct(owner, parameter));
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true };
+        var body = HandBuiltModel.Block(new ExpressionStatement(Creation(Construct(Maker(), parameter))));
+        var writer = new CSharpWriter();
+
+        using(StorageStamping.Enter(model))
+        {
+            if(conversion)
+            {
+                CastOperatorEmitter.Emit(new CastOperator(shapes.Integer, operand, isImplicit: true, modifiers) { DeclaringType = owner, Body = body }, writer, new DiagnosticBag());
+            }
+            else
+            {
+                OperatorEmitter.Emit(new Operator(OperatorKind.Minus, shapes.Integer, [operand], modifiers) { DeclaringType = owner, Body = body }, writer, new DiagnosticBag());
+            }
+        }
+
+        Assert.Contains("Probe.Maker<T>.__CreateDefault((__arg0_0) => T.__New(__arg0_0))", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ArrayInAnInstanceInitializer_IsFilledWhereTheInitializerStands(bool property)
+    {
+        var (owner, parameter) = GenericOwner();
+        var creation = Creation(Construct(Maker(), parameter));
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
+        var writer = new CSharpWriter();
+
+        using(StorageStamping.Enter(model))
+        {
+            if(property)
+            {
+                var slot = new Property("Items", creation.Type, modifiers)
+                {
+                    DeclaringType = owner,
+                    Getter = new PropertyAccessor { IsAuto = true },
+                    Setter = new PropertyAccessor { IsAuto = true },
+                    Initializer = creation,
+                };
+                PropertyEmitter.Emit(slot, false, false, writer, new DiagnosticBag());
+            }
+            else
+            {
+                var slot = new Field("Items", creation.Type, OwnershipKind.Unrestricted, modifiers) { DeclaringType = owner, Initializer = creation };
+                FieldEmitter.Emit(slot, false, writer, new DiagnosticBag());
+            }
+        }
+
+        Assert.Contains(
+            "= MistStamp.Array(new Probe.Maker<T>[2], Probe.Maker<T>.__CreateDefault((__arg0_0) => T.__New(__arg0_0)));",
+            writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ArrayWhoseFactoryReadsADefaultWitness_StaysBareInAStaticScope()
+    {
+        var (creation, _) = WitnessedCreation();
+
+        Assert.Equal(
+            "MistStamp.Array(new Probe.Builder<Probe.Holder<T>>[2], "
+            + "Probe.Builder<Probe.Holder<T>>.__CreateDefault(() => new Probe.Holder<T>(__default_T)))",
+            Emit(creation));
+
+        using var native = ConstructorWitnesses.NativeScope();
+
+        Assert.Equal("new Probe.Builder<Probe.Holder<T>>[2]", Emit(creation));
+    }
+
+    [Fact]
+    public void ArrayWhoseFactoryReadsADefaultWitness_CapturesItInAStructBody()
+    {
+        var (creation, owner) = WitnessedCreation();
+
+        Assert.Equal(["T"], BodyEmitter.StructDefaultCaptures(creation, owner).Select(parameter => parameter.Name));
+    }
+
+    [Fact]
+    public void ArrayOfAClosingOverUnknown_KeepsThePlainAllocation()
+    {
+        Assert.Equal("new dynamic[2]", Emit(Creation(Construct(Maker(), UnknownType.Instance))));
+    }
+
     [Fact]
     public void ForwardedConstruction_IsRegisteredThoughNoSourceNamesIt()
     {
@@ -203,6 +293,25 @@ public sealed class BareStorageStampEmissionTests
             BodyEmitter.EmitMethodBody(main, main.Body, writer, new DiagnosticBag(), owner: program);
             return (writer.ToString(), StorageStamping.Used());
         }
+    }
+
+    private (ArrayCreationExpression Creation, StructType Owner) WitnessedCreation()
+    {
+        var owner = shapes.Type("Owner", isStruct: true);
+        var parameter = Parameter(owner, defaultConstrained: true);
+        var holder = shapes.Type("Holder");
+        _ = Slot(holder, "Value", Parameter(holder, defaultConstrained: true));
+        var builder = shapes.Type("Builder", isStruct: true);
+        Parameter(builder).ConstraintsList.Add(new ConstructorConstraint([]));
+        return (Creation(Construct(builder, Construct(holder, parameter))), (StructType)owner);
+    }
+
+    private (ConcreteType Owner, TypeParameter Parameter) GenericOwner()
+    {
+        var owner = shapes.Type("Owner", isStruct: true);
+        var parameter = Parameter(owner);
+        parameter.ConstraintsList.Add(new ConstructorConstraint([shapes.Integer]));
+        return (owner, parameter);
     }
 
     private ConcreteType Maker()

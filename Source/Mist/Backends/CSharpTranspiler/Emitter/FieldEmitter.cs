@@ -81,6 +81,7 @@ internal static class FieldEmitter
             return;
         }
 
+        using var initializerScope = ConstructorWitnesses.NativeScope();
         writer.Write($"{emittedModifiers}{typeName} {IdentifierSpelling.Of(field.Name)} = ");
         var runtime = tracksInstance ? ConstructionLowering.Runtime() : null;
         if(runtime is not null)

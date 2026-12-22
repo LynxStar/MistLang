@@ -233,7 +233,7 @@ internal static partial class DefaultWitnesses
 
     public static bool Deferred(Expression expression)
     {
-        return BodyWalker.DescendantsAndSelf(expression).OfType<Expression>().Any(node => BodyEmitter.DefaultReads(node).Any(IsWitnessed) || node switch
+        return BodyWalker.DescendantsAndSelf(expression).OfType<Expression>().Where(node => !BodyEmitter.FillsInPlace(node)).Any(node => BodyEmitter.DefaultReads(node).Any(IsWitnessed) || node switch
         {
             MethodReferenceExpression reference => reference.TypeArguments.Any(argument => TypeParameterReach.Collect(argument)
                 .Any(parameter => IsWitnessed(parameter) || ConstructorWitnesses.Of([parameter]).Count > 0)),

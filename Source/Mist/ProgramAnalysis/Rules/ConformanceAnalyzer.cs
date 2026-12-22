@@ -183,10 +183,11 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             var mapped = ConformanceAnswers.Mapped(concrete, closing, slot, answer);
             var inherited = mapped is not null && mappings?.Mappings.Contains(mapped) == true
                 && mapped.Source.DeclaringType is ClassType holder && !ReferenceEquals(holder, concrete);
-            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter, reaches))
+            foreach(var accessor in MissingAccessors(
+                slot.Getter, slot.Setter, answer.Getter, answer.Setter, reaches, () => ConformanceAnswers.SetsElsewhere(concrete, closing, slot.Name, answer, mappings)))
             {
                 context.Report(
-                    ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, at, [],
+                    ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, answer.DeclarationNode ?? at, [],
                     DiagnosticSnapshot.Type(concrete), new NameValue(answer.Name), new EnumValue(accessor), DiagnosticSnapshot.Type(abstractType));
             }
 
@@ -226,10 +227,12 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 _ = slotViews.CheckSignature(declared.Type, supplied.Type, substitution, "this[]", location, includeDirectView: true);
             }
 
-            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter, _ => ConformsNatively(answer.DeclaringType, abstractType)))
+            foreach(var accessor in MissingAccessors(
+                slot.Getter, slot.Setter, answer.Getter, answer.Setter, _ => ConformsNatively(answer.DeclaringType, abstractType),
+                () => ConformsNatively(answer.DeclaringType, abstractType)))
             {
                 context.Report(
-                    ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, at, [],
+                    ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, location, [],
                     DiagnosticSnapshot.Type(concrete), new NameValue(SlotSignatures.Name(slot, substitution, interner)), new EnumValue(accessor), DiagnosticSnapshot.Type(abstractType));
             }
 
@@ -475,14 +478,15 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
     }
 
     internal static IEnumerable<string> MissingAccessors(
-        PropertyAccessor? slotGetter, PropertyAccessor? slotSetter, PropertyAccessor? getter, PropertyAccessor? setter, Func<Accessibility, bool> forwards)
+        PropertyAccessor? slotGetter, PropertyAccessor? slotSetter, PropertyAccessor? getter, PropertyAccessor? setter, Func<Accessibility, bool> forwards,
+        Func<bool> setsElsewhere)
     {
         if(slotGetter is not null && !answers(getter))
         {
             yield return "get";
         }
 
-        if(slotSetter is not null && !answers(setter))
+        if(slotSetter is not null && (!answers(setter) || (setter is { IsInit: true } && !slotSetter.IsInit && !setsElsewhere())))
         {
             yield return "set";
         }

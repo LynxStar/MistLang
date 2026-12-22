@@ -60,7 +60,7 @@ internal static class LentValues
                 continue;
             }
 
-            foreach(var leaf in Fresh(arguments[i], byLocation || readonlyTemporary, yieldedOwners: true))
+            foreach(var leaf in Fresh(arguments[i], byLocation || readonlyTemporary, yieldedOwners: true).Concat(PatternBindings.LentTemporaries(arguments[i])))
             {
                 yield return (leaf, parameter);
             }
@@ -73,6 +73,7 @@ internal static class LentValues
         {
             InvocationExpression { Receiver: MemberAccessExpression { Receiver: var called } } call => (called, call.Method),
             MemberAccessExpression { Member: not (null or MethodGroupResult) } access => (access.Receiver, null),
+            CloneExpression copy when FlowGraphs.Shared.Check()?.RunsClone(copy) == true => (copy.Source, null),
             _ => (null, null),
         };
 
@@ -84,7 +85,8 @@ internal static class LentValues
         return Operands.Unwrapped(receiver) switch
         {
             SwitchExpression or CoalesceExpression => Operands.Selected(receiver).SelectMany<Expression, Expression>(leaf =>
-                leaf is not ResultPropagationExpression && PatternBindings.Temporary(leaf) ? [leaf] : PatternBindings.YieldedOwners(receiver, leaf)),
+                leaf is not ResultPropagationExpression && PatternBindings.Temporary(leaf) ? [leaf] : PatternBindings.YieldedOwners(receiver, leaf))
+                .Concat(PatternBindings.LentTemporaries(receiver)),
             var whole => EndedValues.IsTemporary(whole) && LocalLifetimes.IsTracked(receiver.Type) ? [receiver] : [],
         };
     }
@@ -171,6 +173,7 @@ internal static class LentValues
             InvocationExpression { Method.Modifiers.IsRef: false } call when !TaskResult.Awaits(call.Type) => HeldReceiver(call),
             MemberAccessExpression { Member: not PropertyResult { Property.Modifiers.IsRef: true } } read
                 when !TaskResult.Awaits(read.Type) && !kept.Contains(read) => HeldReceiver(read),
+            CloneExpression copy => HeldReceiver(copy),
             _ => [],
         });
     }

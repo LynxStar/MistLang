@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -143,6 +144,25 @@ public sealed class FrameScopeDecisionTests
         };
 
         Assert.Null(FrameScopes.Referent(reference, locals));
+    }
+
+    [Theory]
+    [InlineData(ByRefDirection.Ref, "local", "local 's'")]
+    [InlineData(ByRefDirection.In, "local", "local 's'")]
+    [InlineData(ByRefDirection.In, "temporary", "the result of 'Make'")]
+    [InlineData(ByRefDirection.Ref, "ref-parameter", null)]
+    [InlineData(ByRefDirection.None, "local", null)]
+    [InlineData(ByRefDirection.None, "temporary", null)]
+    public void AClrExtensionsReferenceMayPointIntoAReceiverItTakesByReference(ByRefDirection direction, string shape, string? expected)
+    {
+        Expression receiver = shape switch
+        {
+            "local" => FrameFragments.Ref(FrameFragments.Local("s", f.Point)),
+            "ref-parameter" => FrameFragments.Ref(FrameFragments.Parameter("p", f.Point, byRef: true)),
+            _ => FrameFragments.Call(new Method("Make", f.Point, [], new MemberModifiers { IsStatic = true }), null, 0),
+        };
+
+        Assert.Equal(expected, FrameScopes.Referent(FrameFragments.Call(f.ClrExtension(direction), receiver, 0), locals));
     }
 
     [Theory]

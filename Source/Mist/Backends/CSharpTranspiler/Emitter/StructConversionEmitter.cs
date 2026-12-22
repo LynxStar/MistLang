@@ -35,6 +35,7 @@ internal static class StructConversionEmitter
         writer.WriteLine($"public static implicit operator {ancestorName}({derivedName} value)");
         using(writer.Block())
         {
+            using var operand = SlotReach.OfConverted(derived, "value");
             var arguments = BodyEmitter.SlotValues(ancestor.Reference, diagnostics, "value");
             arguments.AddRange(DefaultWitnesses.Arguments(DefaultWitnesses.Stored(ancestor.Definition), ancestor.Reference, "value") ?? []);
             arguments.AddRange(ConstructorWitnesses.Arguments(ConstructorWitnesses.Stored(ancestor.Definition), ancestor.Reference, "value"));

@@ -1685,6 +1685,10 @@ internal static partial class BodyEmitter
                     ?? $"{TypeNameEmitter.Emit(declaring)}.{IdentifierSpelling.Of(projected.Property.Name)}");
                 break;
 
+            case PropertyReferenceExpression keyedRef when ClosingProperties.Access(keyedRef.Property, null, EnclosingType, diagnostics) is { } keyedAccess:
+                writer.Append(ReceiverSpelling.This + keyedAccess);
+                break;
+
             case PropertyReferenceExpression propertyRef:
                 writer.Append(
                     UnsafeReach.Implicit(propertyRef)
@@ -3082,6 +3086,12 @@ internal static partial class BodyEmitter
         {
             using var inPlace = memberAccess.IsConditional ? null : LocatingValue(memberAccess.Receiver);
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);
+        }
+
+        if(ClosingProperties.Access((memberAccess.Member as PropertyResult)?.Property, memberAccess.Receiver, EnclosingType, diagnostics) is { } keyed)
+        {
+            writer.Append(memberAccess.IsConditional ? "?" + keyed : keyed);
+            return;
         }
 
         writer.Append(memberAccess.IsConditional ? "?." : ".");

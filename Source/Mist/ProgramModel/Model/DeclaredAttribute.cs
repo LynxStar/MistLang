@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.ProgramModel.Model;
 
@@ -18,10 +19,13 @@ namespace Mist.ProgramModel.Model;
 /// </para>
 /// </summary>
 internal sealed class DeclaredAttribute(
+    SyntaxNode node,
     IMistType attributeType,
     IReadOnlyList<Expression> positionalArguments,
     IReadOnlyList<(string Name, Expression Value)> namedArguments)
 {
+    public SyntaxNode Node { get; } = node;
+
     public IMistType AttributeType { get; } = attributeType;
 
     public IReadOnlyList<Expression> PositionalArguments { get; } = positionalArguments;

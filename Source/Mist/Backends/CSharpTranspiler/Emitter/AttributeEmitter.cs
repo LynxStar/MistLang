@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -14,10 +16,11 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class AttributeEmitter
 {
     public static void EmitLines(
-        IReadOnlyList<DeclaredAttribute> attributes, CSharpWriter writer, DiagnosticBag diagnostics)
+        IReadOnlyList<DeclaredAttribute> attributes, CSharpWriter writer, DiagnosticBag diagnostics, bool onEnum = false)
     {
         foreach(var attribute in attributes)
         {
+            RefuseFlags(attribute, onEnum, diagnostics);
             writer.Write("[");
             Render(attribute, writer, diagnostics);
             writer.Append("]");
@@ -36,12 +39,30 @@ internal static class AttributeEmitter
 
         foreach(var attribute in attributes)
         {
+            RefuseFlags(attribute, onEnum: false, diagnostics);
             scratch.Append("[");
             Render(attribute, scratch, diagnostics);
             scratch.Append("] ");
         }
 
         return scratch.ToString();
+    }
+
+    private static void RefuseFlags(DeclaredAttribute attribute, bool onEnum, DiagnosticBag diagnostics)
+    {
+        if(attribute.AttributeType is not ClassType { FullyQualifiedName: "System.FlagsAttribute", Assembly.Kind: MistAssemblyKind.Ambient })
+        {
+            return;
+        }
+
+        // One written attribute is rendered once per C# copy of its declaration.
+        var refusal = DiagnosticFactory.Create(
+            BackendDiagnostics.FlagsOnMistDeclaration, DiagnosticHelper.ResolveLocation(attribute.Node, attribute.Node.Span),
+            diagnostics.Stage, [new EnumValue(onEnum ? "A Mist enum" : "This declaration")]);
+        if(!diagnostics.Admitted.Any(reported => reported.Number == refusal.Occurrence.Number && reported.Location == refusal.Occurrence.Location))
+        {
+            diagnostics.Admit(refusal);
+        }
     }
 
     private static void Render(DeclaredAttribute attribute, CSharpWriter writer, DiagnosticBag diagnostics)

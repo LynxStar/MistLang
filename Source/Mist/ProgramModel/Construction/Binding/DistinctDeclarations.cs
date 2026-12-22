@@ -29,7 +29,7 @@ internal static class DistinctDeclarations
             (ITupleType first, ITupleType second) => AmongAny(first.ElementTypes, second.ElementTypes),
             (FunctionType first, FunctionType second) => Among(first.ReturnType, second.ReturnType)
                 || AmongAny(first.ParameterTypes, second.ParameterTypes),
-            (UnionType first, UnionType second) => AmongAny(first.Constituents, second.Constituents),
+            (UnionType first, UnionType second) => !HoldsEach(first, second) || !HoldsEach(second, first),
             (DeclaredType first, DeclaredType second) => !NamesOneType(first, second),
             _ => false,
         };
@@ -39,6 +39,12 @@ internal static class DistinctDeclarations
     {
         return string.Equals(left.FullyQualifiedName, right.FullyQualifiedName, StringComparison.Ordinal)
             || (left.ClrMetadataName is { } runtime && string.Equals(runtime, right.ClrMetadataName, StringComparison.Ordinal));
+    }
+
+    private static bool HoldsEach(UnionType holder, UnionType held)
+    {
+        return held.Constituents.All(constituent => holder.Constituents.Any(candidate =>
+            string.Equals(candidate.Name, constituent.Name, StringComparison.Ordinal) && !Among(candidate, constituent)));
     }
 
     private static bool AmongAny(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right)

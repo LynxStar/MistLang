@@ -73,6 +73,25 @@ public sealed class RuntimeIdentityTests
     }
 
     [Fact]
+    public void ConstituentsThatShareAQualifiedName_AreOneUnionInEitherOrder()
+    {
+        var list = built.Type("List<>");
+        var number = built.Type("Int32");
+        var left = Runtime("C", "A", null);
+        var right = Runtime("C", "B", null);
+
+        foreach(var over in new Func<IMistType, IMistType>[] { type => TupleOf(type, number), type => Constructed(list, type), type => new FunctionType([type], number) })
+        {
+            var (first, second) = (over(left), over(right));
+            var written = Constructed(list, new UnionType([first, second]));
+
+            Assert.True(ConversionRelation.IsIdentity(written, Constructed(list, new UnionType([second, first]))));
+            AssertDistinct(written, Constructed(list, new UnionType([first, over(left)])));
+            AssertDistinct(Constructed(list, new UnionType([first, over(left)])), written);
+        }
+    }
+
+    [Fact]
     public void TwoDeclarationsOfOneRuntimeType_AreOneType()
     {
         var intrinsic = Runtime("List<>", "Standard", "System.Collections.Generic.List`1");

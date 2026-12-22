@@ -42,6 +42,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         written.JudgeUnplaced();
 
         JudgeSizes(context);
+        JudgeLent(context);
 
         foreach(var (root, graph) in bodies)
         {

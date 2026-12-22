@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -93,7 +94,22 @@ internal static class OverloadPinning
         });
     }
 
-    public static bool Overloaded(Indexer indexer)
+    public static string? CastForIndex(IndexExpression access)
+    {
+        if(access is not { Indexer: { ParametersList: [var slot] } indexer })
+        {
+            return null;
+        }
+
+        var target = access.ParameterType ?? slot.Type;
+        return access.Index is VoidLiteralExpression { Reading: VoidReading.Absence } absence
+            ? OptionalUnion.IsOptional(TypeNameEmitter.Closed(absence.Type)) && OptionalUnion.InnerType(TypeNameEmitter.Closed(target)) is { } inner && !Mentions(inner)
+                ? TypeNameEmitter.Emit(target)
+                : null
+            : CastForArgument(access.Index, slot.Type, target, Overloaded(indexer));
+    }
+
+    private static bool Overloaded(Indexer indexer)
     {
         var count = 0;
 

@@ -20,7 +20,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
     public void Analyze(AnalysisContext context)
     {
         var interner = context.Model.TypeInterner;
-        var abstractArguments = new Lazy<AbstractArgumentValues>(() => new AbstractArgumentValues(context.Nodes));
+        var abstractArguments = new Lazy<AbstractArgumentValues>(() => new AbstractArgumentValues(context));
 
         foreach(var node in context.Nodes)
         {
@@ -70,6 +70,11 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
             {
                 CheckBorrow(context, site);
             }
+
+            foreach(var unwritten in RefArguments.Unwritten(node))
+            {
+                ReportUnwritten(context, unwritten);
+            }
         }
 
         foreach(var type in context.Types)
@@ -94,7 +99,19 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
             {
                 CheckBorrow(context, site);
             }
+
+            if(RefArguments.UnwrittenInChain(root) is { } unwritten)
+            {
+                ReportUnwritten(context, unwritten);
+            }
         }
+    }
+
+    private static void ReportUnwritten(AnalysisContext context, UnwrittenRef unwritten)
+    {
+        context.Report(
+            unwritten.Descriptor, unwritten.Argument.Node, [unwritten.Argument],
+            new NameValue(unwritten.Parameter.Name), new NameValue(Spelled(SlotBorrowArguments.Location(unwritten.Argument)) ?? "argument"));
     }
 
     private static void CheckBorrow(AnalysisContext context, SlotBorrowSite site)

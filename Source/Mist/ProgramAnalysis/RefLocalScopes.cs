@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -19,6 +20,7 @@ internal sealed class RefLocalScopes
     private readonly Dictionary<LocalVariable, int> declarations = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> initializers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<StackallocExpression, int> allocations = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<InvocationExpression, int> temporaries = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> scoped = new(ReferenceEqualityComparer.Instance);
 
     public static RefLocalScopes Of(object root)
@@ -46,6 +48,11 @@ internal sealed class RefLocalScopes
 
                 case StackallocExpression allocation:
                     scopes.allocations[allocation] = stackallocDepth;
+                    break;
+
+                case InvocationExpression { Signature.ClrReceiver.Direction: ByRefDirection.In } call
+                    when Operands.ReceiverOf(call) is { } receiver && StorageLocations.NotALocation(receiver) is not null:
+                    scopes.temporaries[call] = depth;
                     break;
 
                 case TupleDeconstructionStatement deconstruction:
@@ -179,7 +186,9 @@ internal sealed class RefLocalScopes
         var depth = receiver switch
         {
             null => 0,
-            { Type: StructType { IsRef: false } } when call.Signature?.Modifiers.IsRef == true => Depth(receiver),
+            _ when call.Signature is { Modifiers.IsRef: true, ClrReceiver: { IsRef: true } taken }
+                => Math.Max(LentDepth(receiver, taken, MethodScope), temporaries.GetValueOrDefault(call)),
+            { Type: StructType { IsRef: false } } when call.Signature is { Modifiers.IsRef: true, ClrReceiver: null } => Depth(receiver),
             _ => ValueDepth(receiver),
         };
 
@@ -191,11 +200,15 @@ internal sealed class RefLocalScopes
         var depth = 0;
         for(var i = 0; i < arguments.Count; i++)
         {
-            var modifier = parameters is not null && i < parameters.Count ? parameters[i].Modifier : default;
-            var lent = modifier.Direction is ByRefDirection.Ref or ByRefDirection.In ? Depth(arguments[i], modifier.IsScoped ? 0 : receiver) : 0;
-            depth = Math.Max(depth, Math.Max(lent, ValueDepth(arguments[i])));
+            depth = Math.Max(depth, LentDepth(arguments[i], parameters is not null && i < parameters.Count ? parameters[i].Modifier : default, receiver));
         }
 
         return depth;
+    }
+
+    private int LentDepth(Expression argument, ParameterModifier modifier, int receiver)
+    {
+        var lent = modifier.Direction is ByRefDirection.Ref or ByRefDirection.In ? Depth(argument, modifier.IsScoped ? 0 : receiver) : 0;
+        return Math.Max(lent, ValueDepth(argument));
     }
 }

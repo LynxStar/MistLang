@@ -77,15 +77,15 @@ internal static class DependentCarrierNames
         }
 
         var name = DeclaredParameter(parameter);
-        if(parameter.DeclaringType is not MemberType { DeclaringType: MemberType } declaring
-            || !declaring.TypeParametersList.Contains(parameter))
+        var enclosing = parameter.DeclaringType as MemberType;
+        if(parameter.DeclaringMethod is null)
         {
-            return name;
+            enclosing = enclosing?.TypeParametersList.Contains(parameter) == true ? enclosing.DeclaringType as MemberType : null;
         }
 
         var shadowed = false;
         var depth = 0;
-        for(var outer = declaring.DeclaringType as MemberType; outer is not null; outer = outer.DeclaringType as MemberType)
+        for(var outer = enclosing; outer is not null; outer = outer.DeclaringType as MemberType)
         {
             shadowed |= outer.TypeParametersList.Any(ancestor => DeclaredParameter(ancestor) == name);
             depth++;

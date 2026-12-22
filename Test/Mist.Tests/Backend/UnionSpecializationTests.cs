@@ -262,6 +262,71 @@ public sealed class UnionSpecializationTests
         Assert.Equal(joined, UnionSpecialization.Specializes(declarations.Sibling));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true, "with a public type", true)]
+    [InlineData(false, "with a public type", true)]
+    [InlineData(true, "with a type a conformer cannot expose", false)]
+    [InlineData(false, "with a type a conformer cannot expose", false)]
+    [InlineData(true, "with a growing argument", false)]
+    [InlineData(false, "with a growing argument", false)]
+    [InlineData(true, "while its other member takes a type it cannot expose", false)]
+    [InlineData(false, "while its other member takes a type it cannot expose", false)]
+    public void SlotsSharingAMemberJoinTogetherOrNotAtAll(bool defaulted, string called, bool joined)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        var second = declarations.SecondSlotOfSibling(defaulted);
+        declarations.Call(declarations.Splitting, declarations.Integer);
+        declarations.Call(declarations.Slot, declarations.Integer);
+        declarations.Call(second, called == "with a type a conformer cannot expose" ? declarations.Hidden : declarations.Integer);
+        if(called == "with a growing argument")
+        {
+            declarations.CallGrowing(second);
+        }
+        else if(called.StartsWith("while", StringComparison.Ordinal))
+        {
+            declarations.Call(declarations.AnotherAnswering(second), declarations.Hidden);
+        }
+
+        using var specialization = declarations.Enter();
+
+        Assert.Equal(joined, UnionSpecialization.Specializes(declarations.Slot));
+        Assert.Equal(joined, UnionSpecialization.Specializes(declarations.Sibling));
+        Assert.Equal(joined, UnionSpecialization.Specializes(second));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AMemberThatAlsoAnswersAFrameworkSlotKeepsItsGenericForm()
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        _ = declarations.SecondSlotOfSibling(defaulted: false, framework: true);
+        declarations.Call(declarations.Splitting, declarations.Integer);
+        declarations.Call(declarations.Slot, declarations.Integer);
+
+        using var specialization = declarations.Enter();
+
+        Assert.False(UnionSpecialization.Specializes(declarations.Slot));
+        Assert.False(UnionSpecialization.Specializes(declarations.Sibling));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AMemberSpecializedForItsOwnCallsDoesNotTieItsSlotsTogether()
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        var second = declarations.SecondSlotOfSibling(defaulted: true);
+        declarations.Call(declarations.Splitting, declarations.Sibling.TypeParametersList[0]);
+        declarations.Call(declarations.Slot, declarations.Integer);
+        declarations.Call(second, declarations.Hidden);
+
+        using var specialization = declarations.Enter();
+
+        Assert.True(UnionSpecialization.Specializes(declarations.Sibling));
+        Assert.True(UnionSpecialization.Specializes(declarations.Slot));
+        Assert.False(UnionSpecialization.Specializes(second));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AConformerThatWritesNoUnionMayRecurseWithGrowingArgumentsBesideOneThatDoes()

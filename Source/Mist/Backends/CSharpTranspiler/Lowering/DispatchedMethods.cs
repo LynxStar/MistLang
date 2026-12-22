@@ -10,15 +10,16 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// The generic slots of the program's abstracts with the members that answer them. A slot and its answers
 /// have to agree on whether they are written per instance, but a default body lets C# compile the program
-/// either way, so those are joined only when every copy the join asks for can be written.
+/// either way, so those are joined only when every copy the join asks for can be written. A member that
+/// answers several slots loses its generic form for all of them at once, so its slots join together or not at all.
 /// </summary>
 internal sealed class DispatchedMethods
 {
     private readonly List<ConcreteType> concretes;
     private readonly ILookup<Method, (Method Filler, ConcreteType Type)> answers;
+    private readonly ILookup<Method, Method> slots;
     private readonly HashSet<Method> related;
     private readonly IReadOnlyDictionary<TypeParameter, Method> owners;
-    private readonly Dictionary<Method, bool> settled = [];
 
     public DispatchedMethods(ProgramModelClass model, IReadOnlyDictionary<TypeParameter, Method> owners)
     {
@@ -28,6 +29,8 @@ internal sealed class DispatchedMethods
             .SelectMany(type => SlotFillers.Answers(type, method => method.TypeParametersList.Count > 0 && SlotFillers.IsDispatched(method))
                 .Select(pair => (pair.Slot, Filler: Source(pair.Filler), Type: type)))
             .ToLookup(answer => answer.Slot, answer => (answer.Filler, answer.Type));
+        slots = answers.SelectMany(group => group.Select(answer => (Slot: group.Key, answer.Filler)))
+            .Where(pair => !ReferenceEquals(pair.Slot, pair.Filler)).Distinct().ToLookup(pair => pair.Filler, pair => pair.Slot);
         related = [.. answers.Select(group => group.Key), .. answers.SelectMany(group => group.Select(answer => answer.Filler))];
     }
 
@@ -41,8 +44,9 @@ internal sealed class DispatchedMethods
         required.UnionWith(required.Where(SlotFillers.IsSlot).SelectMany(Fillers).ToList());
     }
 
-    public void Require(HashSet<Method> required, ILookup<Method, IReadOnlyList<IMistType>> uses)
+    public bool Require(HashSet<Method> required, ILookup<Method, IReadOnlyList<IMistType>> uses)
     {
+        var before = required.Count;
         foreach(var slot in answers.Select(group => group.Key))
         {
             var fillers = Fillers(slot).ToList();
@@ -56,30 +60,49 @@ internal sealed class DispatchedMethods
                 _ = required.Add(slot);
                 required.UnionWith(uses.Contains(slot) ? fillers : []);
             }
-            else if(fillers.Count > 0 && Settles(slot, uses))
+            else if(uses.Contains(slot) && !(required.Contains(slot) && fillers.TrueForAll(required.Contains))
+                && Joined(slot, required, uses) is { } joined && Settles(joined, uses))
             {
-                _ = required.Add(slot);
-                required.UnionWith(fillers);
+                required.UnionWith(joined);
             }
         }
+
+        return required.Count != before;
     }
 
-    private bool Settles(Method slot, ILookup<Method, IReadOnlyList<IMistType>> uses)
+    private HashSet<Method>? Joined(Method slot, HashSet<Method> required, ILookup<Method, IReadOnlyList<IMistType>> uses)
     {
-        if(!settled.TryGetValue(slot, out var settles))
+        var joined = new HashSet<Method> { slot };
+        var pending = new Queue<Method>(joined);
+
+        while(pending.TryDequeue(out var method))
         {
-            settled[slot] = settles = uses.Contains(slot) && Closings(slot, uses) is var (closings, declaring)
-                && closings.TrueForAll(closing => declaring.All(type => CopyVisibility.Exposes(type, closing)));
+            var answered = required.Contains(method) ? [] : slots[method].ToList();
+            if(answered.Exists(other => other.DeclaringType is DeclaredType { Assembly.HasMistSource: false }))
+            {
+                return null;
+            }
+
+            foreach(var next in answered.Where(uses.Contains).Concat(uses.Contains(method) ? Fillers(method) : []).Where(joined.Add))
+            {
+                pending.Enqueue(next);
+            }
         }
 
-        return settles;
+        return joined;
     }
 
-    private (List<IMistType> Closings, HashSet<MemberType> Declaring)? Closings(Method slot, ILookup<Method, IReadOnlyList<IMistType>> uses)
+    private bool Settles(HashSet<Method> joined, ILookup<Method, IReadOnlyList<IMistType>> uses)
+    {
+        return Closings(joined, uses) is var (closings, declaring)
+            && closings.TrueForAll(closing => declaring.All(type => CopyVisibility.Exposes(type, closing)));
+    }
+
+    private (List<IMistType> Closings, HashSet<MemberType> Declaring)? Closings(HashSet<Method> joined, ILookup<Method, IReadOnlyList<IMistType>> uses)
     {
         var closings = new List<IMistType>();
-        var declaring = answers[slot].Select(answer => (MemberType)answer.Type).ToHashSet();
-        var reached = Fillers(slot).Prepend(slot).ToHashSet();
+        var declaring = joined.SelectMany(method => answers[method]).Select(answer => (MemberType)answer.Type).ToHashSet();
+        var reached = joined.ToHashSet();
         var pending = new Queue<Method>(reached);
 
         while(pending.TryDequeue(out var method))

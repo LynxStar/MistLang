@@ -70,6 +70,25 @@ internal sealed class DispatchedUnionDeclarations
         return Run(contract, writesUnion: false, Returning(Literal(integer, 4L)));
     }
 
+    public Method SecondSlotOfSibling(bool defaulted, bool framework = false)
+    {
+        var contract = new AbstractType("IOther", "Probe", null, null, null)
+        {
+            Assembly = framework ? new MistAssembly("Framework", MistAssemblyKind.Ambient) : assembly,
+            Modifiers = Contract.Modifiers,
+        };
+        _ = built.Model.RegisterType(contract);
+        ((ClassType)Sibling.DeclaringType!).BaseAbstractTypes.Add(contract);
+        return Run(contract, writesUnion: false, defaulted ? Returning(Literal(integer, 4L)) : null);
+    }
+
+    public Method AnotherAnswering(Method slot)
+    {
+        var type = Declare("Another", Accessibility.Public);
+        type.BaseAbstractTypes.Add((AbstractType)slot.DeclaringType!);
+        return Run(type, writesUnion: false, Returning(Literal(integer, 5L)));
+    }
+
     public IDisposable Enter()
     {
         var diagnostics = new DiagnosticBag();

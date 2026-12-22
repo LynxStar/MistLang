@@ -496,32 +496,35 @@ internal sealed partial class UnionSpecialization
             _ = requiredTypes.Add(type);
         }
 
-        var before = -1;
-
-        while(requiredTypes.Count + requiredMethods.Count != before)
+        do
         {
-            before = requiredTypes.Count + requiredMethods.Count;
-            dispatched.Require(requiredMethods, uses);
+            var before = -1;
 
-            foreach(var constructed in interner.ConstructedTypes.ToList())
+            while(requiredTypes.Count + requiredMethods.Count != before)
             {
-                if(constructed.Definition is MemberType definition && requiredTypes.Contains(definition))
-                {
-                    require(constructed);
-                }
-            }
+                before = requiredTypes.Count + requiredMethods.Count;
 
-            foreach(var (method, arguments, _) in calls)
-            {
-                if(requiredMethods.Contains(method))
+                foreach(var constructed in interner.ConstructedTypes.ToList())
                 {
-                    foreach(var argument in arguments)
+                    if(constructed.Definition is MemberType definition && requiredTypes.Contains(definition))
                     {
-                        require(argument, fromCall: true);
+                        require(constructed);
+                    }
+                }
+
+                foreach(var (method, arguments, _) in calls)
+                {
+                    if(requiredMethods.Contains(method))
+                    {
+                        foreach(var argument in arguments)
+                        {
+                            require(argument, fromCall: true);
+                        }
                     }
                 }
             }
         }
+        while(dispatched.Require(requiredMethods, uses));
 
         calls = Dispatched(calls, dispatched);
         var types = requiredTypes.ToDictionary(type => type, _ => new List<ConstructedType>());

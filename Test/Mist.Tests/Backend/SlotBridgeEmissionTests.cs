@@ -70,6 +70,25 @@ public sealed class SlotBridgeEmissionTests
     }
 
     [Fact]
+    public void APackTypedSlotReturn_IsBridgedOnceByTheBridgeThatUnpacksIt()
+    {
+        var (converter, slot) = Converter(declaration: null);
+        var pack = new TypeParameter("TArgs", 1, converter.Scope, converter) { PackKind = TypePackKind.Unbracketed };
+        converter.TypeParametersList.Add(pack);
+        _ = Member(converter, "Convert", Converted(slot), new Parameter("args", new TupleType([new SpreadType(pack)])) { IsFlattened = true });
+        var (implementor, nested) = Implementor(converter);
+        var integer = built.Type("Int32");
+        implementor.BaseAbstractTypes[0] = new ConstructedType(converter,
+            [integer, new LiftedType(built.Type("Type"), new TypePackValue([integer, integer]))]);
+        _ = Member(implementor, "Convert", new ConstructedType(nested, [built.Type("String")]), new Parameter("a", integer), new Parameter("b", integer));
+
+        var (bridge, diagnostics) = Bridge(implementor, packs: true);
+
+        Assert.Equal("Probe.ITransform<int, string> Probe.IConverter_2<int, int, int>.Convert((int, int) args) => this.Convert(args.Item1, args.Item2);", bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Fact]
     public void ASlotTypedParameter_IsRefusedAtTheAbstract_AndLeavesNothingToBridge()
     {
         var (converter, slot) = Converter(Declaration());
@@ -190,7 +209,7 @@ public sealed class SlotBridgeEmissionTests
         return method;
     }
 
-    private (string Bridge, DiagnosticBag Diagnostics) Bridge(ClassType implementor)
+    private (string Bridge, DiagnosticBag Diagnostics) Bridge(ClassType implementor, bool packs = false)
     {
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag(PipelineStage.Backend);
@@ -199,6 +218,10 @@ public sealed class SlotBridgeEmissionTests
         using(AsyncPromotion.Enter(built.Model))
         {
             SlotBridgeEmitter.Emit(implementor, writer, diagnostics, ref any);
+            if(packs)
+            {
+                PackSlotBridgeEmitter.Emit(implementor, writer, diagnostics, ref any);
+            }
         }
 
         return (writer.ToString().Trim(), diagnostics);

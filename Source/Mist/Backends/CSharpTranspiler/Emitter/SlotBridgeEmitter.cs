@@ -48,7 +48,7 @@ internal static class SlotBridgeEmitter
 
                 ReportParameters(method, definition, diagnostics);
 
-                if(SlotLift.Erased(method.ReturnType) is null)
+                if(SlotLift.Erased(method.ReturnType) is null || PackSlotBridgeEmitter.Arguments(method, substitution) is not null)
                 {
                     continue;
                 }

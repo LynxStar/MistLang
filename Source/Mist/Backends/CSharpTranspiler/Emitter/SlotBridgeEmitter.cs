@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -57,7 +58,8 @@ internal static class SlotBridgeEmitter
     /// <summary>
     /// C# reports a required slot whose return type nothing matches, but keeps the interface's default for one that has a
     /// body, so every abstract the type implements is searched here, a base class's that it implements again included. A
-    /// slot that also takes an erased parameter keeps its default: no forwarder can narrow the argument.
+    /// slot that also takes an erased parameter keeps its default: no forwarder can narrow the argument. So does one whose
+    /// closed return type the member does not match exactly, because that member does not fill the slot.
     /// </summary>
     private static void EmitFilledDefaults(
         ConcreteType type, IReadOnlyList<IMistType> reimplemented, IReadOnlyList<ConformanceAnalyzer.Filler> fillers,
@@ -71,7 +73,7 @@ internal static class SlotBridgeEmitter
                     || slot.ParametersList.Exists(parameter => SlotLift.Erased(parameter.Type) is not null)
                     || AbstractDispatch.Dispatched(slot) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
                     || QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is not null
-                    || ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, type) is not { Member: var source }
+                    || ConformanceAnswers.Method(slot, substitution, Returning(type, reached, slot, substitution, fillers), mappings: null, interner: null, type) is not { Member: var source }
                     || ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is not null)
                 {
                     continue;
@@ -86,6 +88,15 @@ internal static class SlotBridgeEmitter
                 }
             }
         }
+    }
+
+    private static List<ConformanceAnalyzer.Filler> Returning(
+        ConcreteType type, IMistType reached, Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
+    {
+        return [.. fillers.Where(filler => filler.Method is { } method && method.Name == slot.Name
+            && SlotSignatures.Agree(
+                TypeSlots.Applied(SlotSignatures.Closing(slot, method, substitution).Apply(slot.ReturnType, interner: null), reached, type),
+                filler.Substitution.Apply(method.ReturnType, interner: null)))];
     }
 
     public static bool Owns(ConcreteType type, IMistType reached, Method slot, TypeSubstitution substitution)

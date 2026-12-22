@@ -93,7 +93,7 @@ internal sealed class SlotReach : IDisposable
         owner ??= source;
         var routed = SlotRoutes.ValueRouted(source);
         var carried = SlotRoutes.Carried(owner);
-        if(routed.Count == 0 && carried.Count == 0)
+        if(routed.Count == 0 && carried.Count == 0 && ClosingWitnesses.Stored(source).Count == 0)
         {
             return [];
         }
@@ -119,7 +119,7 @@ internal sealed class SlotReach : IDisposable
 
         if(StructClosureNodes(body, includeFunctionReferences: true).Any())
         {
-            captures = captures.Union<TypeParameter>(ClosingWitnesses.Stored(owner).Where(ClosingWitnesses.IsPlain), ReferenceEqualityComparer.Instance);
+            captures = captures.Union<TypeParameter>(ClosingWitnesses.Stored(owner).Concat(ClosingWitnesses.Stored(source)).Where(ClosingWitnesses.IsPlain), ReferenceEqualityComparer.Instance);
         }
 
         return [.. captures];
@@ -186,6 +186,12 @@ internal sealed class SlotReach : IDisposable
         };
 
         return new SlotReach(sources, every: false, site);
+    }
+
+    public static IDisposable? OfConverted(StructType derived, string operand)
+    {
+        var sources = ClosingWitnesses.Stored(derived).ToDictionary(slot => slot, string? (slot) => $"{operand}.{SlotRoutes.Hidden(slot)}", (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
+        return sources.Count == 0 ? null : new SlotReach(sources, every: false, "the conversion to an absorbed struct");
     }
 
     public static IDisposable OfAttributeArgument()

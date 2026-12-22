@@ -168,6 +168,52 @@ public sealed class ClosingWitnessConstructionTests
         Assert.Contains(lines[copy..], line => line.Contains("Number(__closing_Tǀcaptured", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStructAbsorbingAStaticOfAStructSplitByLengthDeclaresAndCallsItAtTheClosingItAbsorbs(bool closure)
+    {
+        var structure = MakerStruct();
+        var parameter = structure.TypeParametersList[0];
+        parameter.ConstraintsList.Clear();
+        var number = new Method("Number", slots.Int, [], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = structure,
+            Scope = structure.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 17L), slots.Int)),
+        };
+        structure.MethodsList.Add(number);
+        var call = Call(number, [], [], []);
+        AddFactoryGetter(structure, closure ? new LambdaExpression(HandBuiltModel.Node(), [], call, null, isStatic: false, new FunctionType([], slots.Int)) : call);
+        var absorbing = HandBuiltModel.Struct("Lone");
+        absorbing.BaseType = slots.Closed(structure, slots.Int);
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter([parameter], sizedParameters: [parameter], plainParameters: [parameter]);
+
+        var lines = TypeBody(absorbing);
+
+        Assert.Contains("internal readonly MistClosing<int> __closing_T => MistClosing<int>.Plain;", lines);
+        Assert.True(lines.Exists(line => line.EndsWith("static int Number(MistClosing<int> __closing_T)", StringComparison.Ordinal)), string.Join("\n", lines));
+        Assert.Contains(lines, line => line.Contains(closure ? "Number(__closing_Tǀcaptured)" : "Number(__closing_T)", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, line => line.Contains("MistClosing<T>", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AConversionToAStructSplitByLengthBuildsItsWitnessFromTheConvertedValue()
+    {
+        var ancestor = Unconstrained(HandBuiltModel.Struct("Box<>"));
+        var derived = Unconstrained(HandBuiltModel.Struct("Wide<>"));
+        var parameters = new[] { ancestor.TypeParametersList[0], derived.TypeParametersList[0] };
+        derived.BaseType = slots.Closed(ancestor, slots.Closed(slots.Array, parameters[1], slots.Literal(2)));
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter(parameters, sizedParameters: parameters, plainParameters: parameters);
+
+        var conversion = Assert.Single(TypeBody(derived), line => line.StartsWith("return Probe.Box<T[]>.__FromParts(", StringComparison.Ordinal));
+
+        Assert.Contains("[..value.__closing_T.Lengths, (int)(2)]", conversion, StringComparison.Ordinal);
+        Assert.DoesNotContain("..__closing_T", conversion, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AnObjectMadeWithoutAConstructorReadsTheSharedWitnessAndNoSerializerFindsIt()
     {
@@ -181,7 +227,7 @@ public sealed class ClosingWitnessConstructionTests
             Assert.True(stored > 0, string.Join("\n", lines));
             Assert.Equal("[System.NonSerialized]", lines[stored - 1]);
             Assert.Contains("internal MistClosing<T> __closing_T => __closing_Tǀ ?? MistClosing<T>.Plain;", lines);
-            Assert.Contains("this.__closing_Tǀ = __closing_T;", lines);
+            Assert.Contains("this.__closing_Tǀ = MistClosing<T>.Plain.Equals(__closing_T) ? null : __closing_T;", lines);
         }
 
         using(ClosingWitnesses.Enter([t], sizedParameters: [t]))
@@ -673,6 +719,12 @@ public sealed class ClosingWitnessConstructionTests
     private static NewExpression New(IMistType type, params SlotCapture[] captures)
     {
         return new NewExpression(HandBuiltModel.Node(), type, [], null, [], null) { Captures = captures };
+    }
+
+    private static StructType Unconstrained(StructType structure)
+    {
+        structure.TypeParametersList.Add(new TypeParameter("T", 0, structure.Scope, structure));
+        return structure;
     }
 
     private static StructType MakerStruct(string name = "Maker<>")

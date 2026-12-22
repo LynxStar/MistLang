@@ -17,7 +17,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// them. The field is public
 /// because a test or a read reaches it through any receiver, and readonly because an object's type is
 /// fixed when it is created. A witness taken only on account of array lengths is private behind an internal getter, so
-/// that no serializer finds it, and the getter answers the shared witness for an object CLR code made without a constructor. Two overloads coincide when the parameter lists C# sees are the same, spelled
+/// that no serializer finds it. The getter answers the shared witness for a null field, which CLR code leaves when it skips the
+/// constructor and a constructor stores for a closing without lengths, so that C# finds the two structs equal. Two overloads coincide when the parameter lists C# sees are the same, spelled
 /// here in the order <see cref="MethodEmitter"/> and <see cref="ExtensionBlockEmitter"/> write them: the
 /// receiver an extension method takes, the hidden slot parameters, the witnesses and the declared parameters,
 /// each as its type alone, under the count of type parameters the method keeps.
@@ -58,7 +59,9 @@ internal static class ValueRouteEmitter
 
         foreach(var slot in inherited.Where(slot => slot.Written))
         {
-            writer.WriteLine($"public {SlotRoutes.Keyword(slot.Slot)} {slot.Name} => {slot.Value};");
+            writer.WriteLine(slot.Slot.IsDependent
+                ? $"public {SlotRoutes.Keyword(slot.Slot)} {slot.Name} => {slot.Value};"
+                : $"internal readonly {StaticHolders.SlotTypeIn(slot.Slot, SlotRoutes.ClosingFrom(type, (MemberType)slot.Slot.DeclaringType!))} {slot.Name} => {slot.Value};");
             written = true;
         }
 
@@ -224,9 +227,12 @@ internal static class ValueRouteEmitter
     {
         foreach(var slot in SlotRoutes.Carried(type))
         {
+            var hidden = SlotRoutes.Hidden(slot);
             writer.WriteLine(SlotRoutes.IsAnchored(slot) && ReferenceEquals(slot.DeclaringType, type)
-                ? $"this.{SlotAnchors.Field(slot)} = {SlotAnchors.Encode(slot, SlotRoutes.Hidden(slot), DependentCarrierNames.Parameter(slot))};"
-                : $"this.{(ClosingWitnesses.IsPlain(slot) ? ClosingWitnesses.Field(slot) : SlotRoutes.Hidden(slot))} = {SlotRoutes.Hidden(slot)};");
+                ? $"this.{SlotAnchors.Field(slot)} = {SlotAnchors.Encode(slot, hidden, DependentCarrierNames.Parameter(slot))};"
+                : ClosingWitnesses.IsPlain(slot)
+                    ? $"this.{ClosingWitnesses.Field(slot)} = {SlotRoutes.Keyword(slot)}.Plain.Equals({hidden}) ? null : {hidden};"
+                    : $"this.{hidden} = {hidden};");
         }
 
         StaticHolderEmitter.Touch(type, writer);

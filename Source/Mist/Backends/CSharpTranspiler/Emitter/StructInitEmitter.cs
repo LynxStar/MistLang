@@ -114,7 +114,6 @@ internal static class StructInitEmitter
                     ConstructionLowering.DeclareParameters(constructor, construction, writer);
                 }
 
-                using var writable = FieldReceiver.EnterAbsorbedConstructor();
                 BodyEmitter.EmitBlock(constructor.Body, constructor.ParametersList.Select(parameter => parameter.Name), writer, diagnostics);
             }
         }

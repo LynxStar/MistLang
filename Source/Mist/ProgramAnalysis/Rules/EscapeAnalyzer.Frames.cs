@@ -176,7 +176,7 @@ internal sealed partial class EscapeAnalyzer
         };
     }
 
-    private static string Describe(Expression value)
+    internal static string Describe(Expression value)
     {
         return value switch
         {

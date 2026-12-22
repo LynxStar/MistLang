@@ -2,6 +2,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
@@ -11,7 +12,7 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// <para>
 /// Three walks rather than one, because <see cref="MemberType.EnumerateDelegates"/> reaches only
 /// what is shaped like a method. An initializer is an expression rather than a body, and an
-/// accessor is not a <see cref="Model.Members.Method"/> at all, so each needs finding separately.
+/// accessor is not a <see cref="Method"/> at all, so each needs finding separately.
 /// </para>
 /// <para>
 /// Order is irrelevant, within a type and across them, with one exception. Phase 2 resolved every
@@ -83,7 +84,7 @@ internal static class MemberBinder
         foreach(var boundDelegate in memberType.EnumerateDelegates())
         {
             // Abstract members and intrinsics legitimately have no body to bind.
-            if(boundDelegate is { Body: not null } and not Model.Members.CastOperator { ClonesThrough: not null })
+            if(boundDelegate is { Body: not null } and not CastOperator { ClonesThrough: not null })
             {
                 BodyBinder.BindDelegate(boundDelegate, context);
             }
@@ -129,27 +130,11 @@ internal static class MemberBinder
     /// </summary>
     private static void BindDefaultBlock(ConcreteType concreteType, BuilderContext context)
     {
-        if(concreteType.DefaultBlock is null)
+        foreach(var (entry, field) in DefaultValues(concreteType))
         {
-            return;
-        }
-
-        foreach(var entry in concreteType.DefaultBlock.Entries)
-        {
-            switch(entry)
-            {
-                case DefaultValueEntry value:
-                    BindEntryValue(value, concreteType, concreteType, context);
-                    break;
-
-                case DefaultBindingEntry { BoundType: ConcreteType bound } binding:
-                    foreach(var nested in binding.NestedEntries.OfType<DefaultValueEntry>())
-                    {
-                        BindEntryValue(nested, bound, concreteType, context);
-                    }
-
-                    break;
-            }
+            entry.Value = AtSlot(
+                OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(entry.Value, field.Type, concreteType.DefaultInitializers, context, field.TypeIsFailed), context)!;
+            context.StorageWrites.MarkComplete(entry);
         }
     }
 
@@ -157,12 +142,24 @@ internal static class MemberBinder
     /// The field is looked up on the type that DECLARES it -- the bound type for a nested override --
     /// while the scope stays the enclosing type's, which is where the expression was written.
     /// </summary>
-    private static void BindEntryValue(
-        DefaultValueEntry entry, ConcreteType declaring, ConcreteType enclosing, BuilderContext context)
+    internal static IEnumerable<(DefaultValueEntry Entry, Field Field)> DefaultValues(ConcreteType concreteType)
     {
-        if(declaring.FieldsList.Find(f => f.Name == entry.FieldName) is { } field)
+        foreach(var entry in concreteType.DefaultBlock?.Entries ?? [])
         {
-            entry.Value = AtSlot(OwnedProvenance.IsOwned(field), BodyBinder.BindInitializer(entry.Value, field.Type, enclosing.DefaultInitializers, context, field.TypeIsFailed), context)!;
+            var (declaring, values) = entry switch
+            {
+                DefaultValueEntry value => (concreteType, [value]),
+                DefaultBindingEntry { BoundType: ConcreteType bound } binding => (bound, binding.NestedEntries.OfType<DefaultValueEntry>()),
+                _ => (concreteType, Enumerable.Empty<DefaultValueEntry>()),
+            };
+
+            foreach(var value in values)
+            {
+                if(declaring.FieldsList.Find(field => field.Name == value.FieldName) is { } field)
+                {
+                    yield return (value, field);
+                }
+            }
         }
     }
 

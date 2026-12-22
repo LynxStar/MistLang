@@ -174,7 +174,17 @@ internal sealed class OverloadNames : IDisposable
     public static string? Of(Method? method)
     {
         var declared = method?.SourceDeclaration ?? method;
-        return declared is null ? null : declared.ConstraintOverloadName ?? current?.names.GetValueOrDefault(declared);
+        return declared is null ? null : current?.Distinct(declared) ?? declared.ConstraintOverloadName;
+    }
+
+    // A conformance mapping's slot, closed at the abstract's arguments, is a copy that names no source declaration.
+    private string? Distinct(Method method)
+    {
+        return names.GetValueOrDefault(method)
+            ?? (names.Count > 0 && method is { DeclarationNode: { } node, DeclaringType: { } owner }
+                && owner.MethodsList.Find(member => ReferenceEquals(member.DeclarationNode, node)) is { } declaration
+                ? names.GetValueOrDefault(declaration)
+                : null);
     }
 
     private static IEnumerable<IEnumerable<Method>> Families(MemberType type)
@@ -229,8 +239,13 @@ internal sealed class OverloadNames : IDisposable
             Operator { Kind: OperatorKind.EqualEqual or OperatorKind.NotEqual } => "==",
             Operator { Kind: OperatorKind.LessThan or OperatorKind.GreaterThan } => "<",
             Operator { Kind: OperatorKind.LessThanOrEqual or OperatorKind.GreaterThanOrEqual } => "<=",
-            _ => method.Name,
+            _ => Unslotted(method),
         };
+    }
+
+    private static string Unslotted(Method method)
+    {
+        return method.ConstraintOverloadName ?? method.Name;
     }
 
     private static string Key(Method method)
@@ -243,8 +258,8 @@ internal sealed class OverloadNames : IDisposable
     public static string Named(Method method)
     {
         return method.ParametersList.Count == 0
-            ? $"{method.Name}{Mark}"
-            : string.Join(Mark, [method.Name, .. method.ParametersList.Select(parameter => Encoded(TypeDisplay.Mist(parameter.Type)))]);
+            ? $"{Unslotted(method)}{Mark}"
+            : string.Join(Mark, [Unslotted(method), .. method.ParametersList.Select(parameter => Encoded(TypeDisplay.Mist(parameter.Type)))]);
     }
 
     public static string Encoded(string spelled)

@@ -1,3 +1,4 @@
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -23,6 +24,17 @@ internal static class DelegateShape
         }
 
         return IsClrDelegate(type) ? InvokeShape(type) : null;
+    }
+
+    /// <summary>
+    /// A CLR delegate as the ambient provider projects one a CLR signature takes: its function shape, holding
+    /// the delegate it stands for. An intrinsic member is a CLR member declared in Mist, so it takes the same.
+    /// </summary>
+    public static IMistType Projected(IMistType type, TypeInterner interner)
+    {
+        return type is not IFunctionType && Of(type) is { } shape
+            ? interner.GetOrCreateFunctionType(shape.ParameterTypes, shape.ReturnType, clrDelegateType: type)
+            : type;
     }
 
     public static bool UsesReferences(IMistType type)

@@ -61,11 +61,9 @@ internal static class IndexerEmitter
             return;
         }
 
-        var remaining = asyncGetter ? indexer.Setter : asyncSetter ? indexer.Getter : null;
-        var ownModifiers = remaining is { Accessibility: ProgramModel.Model.Enums.Accessibility.Private }
-            ? indexer.Modifiers with { Accessibility = remaining.Accessibility } : indexer.Modifiers;
+        var access = AccessorAccess.Of(indexer);
         var memberReadonly = emitReadonly || (asyncSetter && readonlyGetter);
-        var modifiers = answering is null ? MemberModifierEmitter.Emit(ownModifiers, memberReadonly, fillsNativeSlot) : "";
+        var modifiers = answering is null ? MemberModifierEmitter.Emit(indexer.Modifiers, memberReadonly, fillsNativeSlot, access.Member) : "";
         var type = RefKeywords.For(indexer.Modifiers.IsRef, indexer.Modifiers.ReturnsReadonlyRef) + TypeNameEmitter.Emit(indexer.Type);
         var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics, isIndexer: true);
 
@@ -80,12 +78,12 @@ internal static class IndexerEmitter
         {
             if(indexer.Getter is { } getter && !asyncGetter && answering is not { Slot.Getter: null })
             {
-                AccessorEmitter.Emit(getter, indexer, isSetter: false, readonlyGetter && !asyncSetter, writer, diagnostics, indexer.Type, sole: asyncSetter, memberReadonly: memberReadonly);
+                AccessorEmitter.Emit(getter, indexer, isSetter: false, readonlyGetter && !asyncSetter, writer, diagnostics, indexer.Type, access.Getter, memberReadonly: memberReadonly);
             }
 
             if(indexer.Setter is { } setter && !asyncSetter && answering is not { Slot.Setter: null })
             {
-                AccessorEmitter.Emit(setter, indexer, isSetter: true, isReadonly: false, writer, diagnostics, sole: asyncGetter, memberReadonly: memberReadonly);
+                AccessorEmitter.Emit(setter, indexer, isSetter: true, isReadonly: false, writer, diagnostics, access: access.Setter, memberReadonly: memberReadonly);
             }
         }
     }

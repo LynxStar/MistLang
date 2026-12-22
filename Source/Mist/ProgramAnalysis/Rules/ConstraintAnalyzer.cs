@@ -334,7 +334,7 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         return constraint switch
         {
             TypeConstraint typed when ClonesByDerivation(argument, typed.ConstraintType) => clones.Judge(argument).Kind != CloneKind.Refused,
-            TypeConstraint typed => Is(argument, typed.ConstraintType, interner),
+            TypeConstraint typed => IsClrEnumBase(argument, typed.ConstraintType) || Is(argument, typed.ConstraintType, interner),
             ConstructorConstraint constructor => HasConstructor(argument, constructor.ParameterTypes, interner),
             KeywordConstraint keyword => Keyword(keyword.Kind, argument, definition, clones),
             _ => true,
@@ -352,6 +352,15 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
         return constraint is ConstructedType { TypeArguments: [var itself] } clonable
             && clonable.Definition.FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName
             && itself.FullyQualifiedName == argument.FullyQualifiedName;
+    }
+
+    /// <summary>
+    /// <see cref="EnumType"/> holds no base type, so the one every CLR enum has is answered here. A Mist enum is
+    /// emitted as a class and has no such base.
+    /// </summary>
+    private static bool IsClrEnumBase(IMistType argument, IMistType constraint)
+    {
+        return argument is EnumType { Assembly.Kind: MistAssemblyKind.Ambient } && constraint.FullyQualifiedName == "System.Enum";
     }
 
     /// <summary>
@@ -416,13 +425,31 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
             TypeParameterConstraintKind.Stampable => argument is TypeParameter { IsPack: true } pack
                 ? pack.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable)
                 : Stampability.IsStampable(argument),
-            TypeParameterConstraintKind.Readonly => definition is not MemberType || Declarations.IsReadonly(definition),
+            TypeParameterConstraintKind.Readonly => IsReadonlyArgument(argument),
             TypeParameterConstraintKind.Mutable => !Declarations.IsReadonly(definition),
             TypeParameterConstraintKind.Owned => Owned(argument, clones) && OwnedTypes.DisciplineOf(argument) == SubstructuralDiscipline.None,
             TypeParameterConstraintKind.Linear => Owned(argument, clones) && !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.AdmitsDiscipline(SubstructuralDiscipline.Linear, OwnedTypes.DisciplineOf(argument)),
             TypeParameterConstraintKind.Affine => Owned(argument, clones) && !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.AdmitsDiscipline(SubstructuralDiscipline.Affine, OwnedTypes.DisciplineOf(argument)),
             TypeParameterConstraintKind.Relevant => !OwnedTypes.UndroppedTuple(argument) && OwnedTypes.AdmitsDiscipline(SubstructuralDiscipline.Relevant, OwnedTypes.DisciplineOf(argument)),
             TypeParameterConstraintKind.Default => Defaultability.HasDefault(argument),
+            _ => true,
+        };
+    }
+
+    private static bool IsReadonlyArgument(IMistType type)
+    {
+        return type switch
+        {
+            MemberType or ConstructedType { Definition: MemberType } => Declarations.IsReadonly(type),
+            RefinedType refined => IsReadonlyArgument(refined.BaseType),
+            TypeAlias { AliasedType: { } aliased } => IsReadonlyArgument(aliased),
+            UnionType union => union.Constituents.All(constituent => OptionalUnion.IsVoid(constituent) || IsReadonlyArgument(constituent)),
+            ITupleType tuple => tuple.ElementTypes.All(IsReadonlyArgument),
+            SpreadType spread => IsReadonlyArgument(spread.Operand),
+            IFunctionType function => function.IsPure,
+            TypeParameter parameter => parameter.HasInvalidConstraints
+                || parameter.ConstraintsList.Exists(constraint => constraint is TypeConstraint bound && Failed(bound.ConstraintType))
+                || ConstraintEntailment.GuaranteesKeyword(parameter, TypeParameterConstraintKind.Readonly),
             _ => true,
         };
     }

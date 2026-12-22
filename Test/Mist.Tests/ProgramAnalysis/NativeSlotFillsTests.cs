@@ -32,6 +32,22 @@ public sealed class NativeSlotFillsTests
         Assert.Empty(NativeSlotFills.Collisions(source, f.Built.Interner));
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public void AnOptionalParameterFillsASlotOverTheSameReferenceAndOverloadsOneOverAValue(bool reference, int fills)
+    {
+        var f = new NativeSlotFragments();
+        var type = reference ? (IMistType)f.Text : HandBuiltModel.Struct("Count");
+        var clr = NativeSlotFragments.Projected("Writer");
+        _ = NativeSlotFragments.Slot(clr, "WriteLine", NativeSlotKind.Defaulted, f.Void, Accessibility.Public, type);
+        var source = f.Source("Counting", clr);
+        _ = f.Member(source, "WriteLine", f.Void, parameters: f.Built.Interner.GetOrCreateUnionType([type, f.Void]));
+
+        Assert.Equal(fills, NativeSlotFills.Of(source, f.Built.Interner).Count());
+        Assert.Empty(NativeSlotFills.Collisions(source, f.Built.Interner));
+    }
+
     [Fact]
     public void Unfilled_NamesARequiredSlotAndNotADefaultedOne()
     {
@@ -100,6 +116,22 @@ public sealed class NativeSlotFillsTests
 
         Assert.Equal((NativeSlotKind.Defaulted, differs), (collision.Kind, collision.Mismatch));
         Assert.Empty(NativeSlotFills.Of(source, f.Built.Interner));
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Private, Accessibility.Public, "get accessibility")]
+    [InlineData(Accessibility.Public, Accessibility.Protected, "set accessibility")]
+    [InlineData(Accessibility.Public, Accessibility.Public, null)]
+    public void APropertyFill_RepeatsItsSlotsAccessorLevels(Accessibility getter, Accessibility setter, string? mismatch)
+    {
+        var f = new NativeSlotFragments();
+        var clr = NativeSlotFragments.Projected("Labeled");
+        _ = NativeSlotFragments.SlotProperty(clr, "Label", NativeSlotKind.Defaulted, f.Text, settable: true);
+        var source = f.Source("Mine", clr);
+        _ = f.MemberProperty(source, "Label", f.Text, settable: true, bodied: true, getter, setter);
+
+        Assert.Equal(mismatch is null ? 1 : 0, NativeSlotFills.Of(source, f.Built.Interner).Count());
+        Assert.Equal(mismatch, NativeSlotFills.Collisions(source, f.Built.Interner).SingleOrDefault()?.Mismatch);
     }
 
     [Theory]

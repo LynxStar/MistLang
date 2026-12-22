@@ -26,6 +26,7 @@ internal static class RespelledGroups
             || declaration.ParametersList.Any(parameter => ArgumentKeywords.BorrowsByRef(parameter, declaration)
                 || ValuePack.PackParameterOf(parameter) is not null)
             || AsyncPromotion.IsPromoted(reference.Method)
+            || (reference is { Receiver: not null, DefaultClosing: { } closing } && TypeParameterOccurrences.BearsUnknown(closing))
             || DefaultWitnesses.StaticParameters(reference.Method).Count > 0
             || reference.Method.TypeParametersList.Any(DefaultConstraintWitness.Constrains)
             || ConstructorWitnesses.Of(reference.Method.TypeParametersList).Count > 0

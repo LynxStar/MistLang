@@ -43,7 +43,8 @@ internal static class QualifiedCall
         if(selectedClosing is not null)
         {
             return SelectedQualified(receiver, selected, selectedClosing, writer)
-                ?? StructRestatement(receiver, selected, selectedClosing)?.GeneratedName;
+                ?? StructRestatement(receiver, selected, selectedClosing)?.GeneratedName
+                ?? UnknownClosingRelays.Name(receiver, selected, selectedClosing);
         }
 
         if(Within(receiver, selected) is { } within)
@@ -106,6 +107,7 @@ internal static class QualifiedCall
         }
 
         return SelectedQualified(receiver, method, closing, writer) is not null || UsesStructRestatement(receiver, method, closing)
+            || UnknownClosingRelays.Name(receiver, method, closing) is not null
             ? null : closing;
     }
 

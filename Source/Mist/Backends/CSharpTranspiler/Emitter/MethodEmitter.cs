@@ -252,17 +252,19 @@ internal static class MethodEmitter
     /// </summary>
     internal static string EmitSignature(
         Method method, DiagnosticBag diagnostics, string? qualifiedName = null, StructType? absorbing = null,
-        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null, bool trackConstruction = false, string? leadingTypeParameter = null)
+        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null, bool trackConstruction = false, string? leadingTypeParameter = null,
+        SignatureErasure? erasure = null)
     {
-        return EmitSignature(method, diagnostics, out _, qualifiedName, absorbing, forwardingReceiver, leadingParameter, receiver, trackConstruction, leadingTypeParameter);
+        return EmitSignature(method, diagnostics, out _, qualifiedName, absorbing, forwardingReceiver, leadingParameter, receiver, trackConstruction, leadingTypeParameter, erasure);
     }
 
     internal static string EmitSignature(
         Method method, DiagnosticBag diagnostics, out string callName, string? qualifiedName = null, StructType? absorbing = null,
-        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null, bool trackConstruction = false, string? leadingTypeParameter = null)
+        bool forwardingReceiver = false, string? leadingParameter = null, IMistType? receiver = null, bool trackConstruction = false, string? leadingTypeParameter = null,
+        SignatureErasure? erasure = null)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics, method.DeclarationNode);
-        var returnType = EmitReturnType(method);
+        var returnType = erasure?.Returned == true ? "object" : EmitReturnType(method);
         // A specialization declares the pack's expansion in the pack's place and carries the width
         // in its name, exactly as a specialized TYPE does -- and for the same reason: the widths
         // differ in what they declare, so they cannot be one C# method.
@@ -296,7 +298,7 @@ internal static class MethodEmitter
 
         var typeParams = spelled.Count > 0 ? $"<{string.Join(", ", spelled)}>" : "";
         var parts = HiddenParameters(method, declared, absorbing);
-        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method, trackConstruction: trackConstruction);
+        var parameters = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method, trackConstruction: trackConstruction, erased: erasure?.Parameters);
 
         if(receiver is not null)
         {
@@ -405,11 +407,11 @@ internal static class MethodEmitter
     }
 
     internal static (string Signature, string Arguments) Forwarder(
-        Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null)
+        Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null, string? unpacked = null)
     {
         var closing = substitution is null || answer is null ? null : SlotSignatures.Closing(slot, answer, substitution);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution, abstractSignature: slot.DeclaringType is AbstractType);
-        return (EmitSignature(slot, diagnostics, name), ForwardingArguments(slot, answer, closing));
+        return (EmitSignature(slot, diagnostics, name), ForwardingArguments(slot, answer, closing, unpacked: unpacked));
     }
 
     internal static string ForwardingTypeArguments(Method slot, Method? answer = null)
@@ -430,7 +432,8 @@ internal static class MethodEmitter
     /// answer without one (a struct promise entails <c>new()</c>); then the declared arguments. An answer
     /// requiring less than its slot leaves the surplus unforwarded, which is the whole point of bridging.
     /// </summary>
-    internal static string ForwardingArguments(Method slot, Method? answer = null, TypeSubstitution? closing = null, Func<Parameter, string?>? spell = null)
+    internal static string ForwardingArguments(
+        Method slot, Method? answer = null, TypeSubstitution? closing = null, Func<Parameter, string?>? spell = null, string? unpacked = null)
     {
         var declared = Declared(slot);
         var answering = answer is null ? declared : Declared(answer);
@@ -467,6 +470,11 @@ internal static class MethodEmitter
                 var index = keys.FindIndex(promisedKey => ContextKeys.Same(promisedKey, key));
                 arguments.Add(index >= 0 ? ContextKeyWitnesses.Name(ordinals[index]) : ContextKeyWitnesses.Spell(key));
             }
+        }
+
+        if(unpacked is not null)
+        {
+            return string.Join(", ", unpacked.Length > 0 ? arguments.Append(unpacked) : arguments);
         }
 
         for(var i = 0; i < slot.ParametersList.Count; i++)

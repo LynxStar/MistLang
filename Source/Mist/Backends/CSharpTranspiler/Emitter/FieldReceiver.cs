@@ -1,4 +1,3 @@
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -15,9 +14,6 @@ internal static class FieldReceiver
     [ThreadStatic]
     private static Frame? holders;
 
-    [ThreadStatic]
-    private static bool initializing;
-
     public static ConcreteType? HoldingType => holders?.Source;
 
     public static IDisposable Holding(ConcreteType source, string spelling, IEnumerable<Field> fields)
@@ -28,25 +24,6 @@ internal static class FieldReceiver
     }
 
     public static ConcreteType? Emitting => holders?.Source;
-
-    public static IDisposable EnterAbsorbedConstructor()
-    {
-        var outer = initializing;
-        initializing = true;
-        return new InitializingScope(outer);
-    }
-
-    /// <summary>
-    /// The writable reference an absorbed constructor reaches a readonly field of its receiver through. C# lets only a
-    /// constructor write one, and <see cref="StructInitEmitter"/> emits that constructor as a method. Reads take it too:
-    /// in a constructor the field is a variable, so a mutating call on it changes the field and not a copy.
-    /// </summary>
-    public static string? Initialized(Field field)
-    {
-        return initializing && !field.Modifiers.IsStatic && FieldEmitter.IsReadonly(field, HoldingType?.IsReadonly == true)
-            ? $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {ReceiverSpelling.This}.{IdentifierSpelling.Of(field.Name)})"
-            : null;
-    }
 
     public static string Of(Field field)
     {
@@ -79,14 +56,6 @@ internal static class FieldReceiver
     }
 
     private sealed record Frame(ConcreteType Source, string Spelling, HashSet<Field> Fields, Frame? Outer);
-
-    private sealed class InitializingScope(bool outer) : IDisposable
-    {
-        public void Dispose()
-        {
-            initializing = outer;
-        }
-    }
 
     private sealed class Scope(Frame? outer) : IDisposable
     {

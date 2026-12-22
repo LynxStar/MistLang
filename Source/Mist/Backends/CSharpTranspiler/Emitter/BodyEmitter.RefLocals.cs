@@ -102,6 +102,22 @@ internal static partial class BodyEmitter
         return true;
     }
 
+    internal static void RefuseSuspendedWrite(Expression expression, DiagnosticBag diagnostics)
+    {
+        var (target, awaits) = expression switch
+        {
+            AssignmentExpression assignment => (assignment.Target, ContainsAwait(assignment.Value)),
+            CompoundAssignmentExpression compound => (compound.Target, CompletesPromoted(compound) || ContainsAwait(compound.Value)),
+            _ => (expression, false),
+        };
+
+        if(awaits && !blockingAwaits && StorageLocations.ReturnedReference(target) is { } name)
+        {
+            diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, target.Node, null,
+                new NameValue(name), new EnumValue("the value written through the reference it returns awaits; store that value in a local first"));
+        }
+    }
+
     private static bool HasRebind(IEnumerable<object> following, LocalVariable local)
     {
         return following.SelectMany(BodyWalker.DescendantsAndSelf).OfType<RefRebindStatement>()
@@ -235,7 +251,7 @@ internal static partial class BodyEmitter
         };
     }
 
-    private static Dictionary<object, object> DeferredAwaits(IEnumerable<object> nodes)
+    internal static Dictionary<object, object> DeferredAwaits(IEnumerable<object> nodes)
     {
         var scopes = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
         foreach(var node in nodes)

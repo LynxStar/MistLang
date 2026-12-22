@@ -77,6 +77,15 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
                         DiagnosticSnapshot.Type(access.Receiver.Type));
                     break;
 
+                case CoalesceExpression coalesce when OperatorDecision.Coalescing(coalesce.Left.Type, assigns: false) is { } descriptor:
+                    context.Refuse(coalesce, descriptor, [coalesce.Left], DiagnosticSnapshot.Type(coalesce.Left.Type));
+                    break;
+
+                case AssignmentExpression { IsCoalescing: true } assignment
+                    when OperatorDecision.Coalescing(assignment.Target.Type, assigns: true) is { } descriptor:
+                    context.Refuse(assignment, descriptor, [assignment.Target], DiagnosticSnapshot.Type(assignment.Target.Type));
+                    break;
+
                 case MemberAccessExpression { Receiver.Type: UnknownType, Member: null or NotFoundResult, Type: ErrorType } access:
                     context.Refuse(access, OperatorDecision.Member(access.Receiver.Type)!, [access.Receiver], new NameValue(access.MemberName));
                     break;
@@ -139,7 +148,7 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
             return;
         }
 
-        if(OperatorDecision.Binary(binary.OperatorKind, binary.Left.Type, binary.Right.Type, wellKnown) is not { } descriptor)
+        if(OperatorDecision.Binary(binary.OperatorKind, binary.Left.Type, binary.Right.Type, wellKnown, context.Model.TypeInterner) is not { } descriptor)
         {
             return;
         }
@@ -167,7 +176,7 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
         }
 
         var descriptor = compound.IncrementForm == IncrementForm.None
-            ? OperatorDecision.Binary(compound.OperatorKind, compound.Target.Type, compound.Value.Type, wellKnown)
+            ? OperatorDecision.Binary(compound.OperatorKind, compound.Target.Type, compound.Value.Type, wellKnown, context.Model.TypeInterner)
             : OperatorDecision.Increment(compound.Target.Type, compound.OperatorKind, wellKnown);
 
         if(descriptor is null || context.HasFailure(compound.Target))

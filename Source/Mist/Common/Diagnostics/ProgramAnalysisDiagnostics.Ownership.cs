@@ -486,7 +486,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0269"),
         Title: "Disciplined binding captured",
         Template: "Cannot capture {discipline} variable '{variable}' in a {closure}: {reason}.",
-        Description: "A lambda or local function captures a binding whose discipline, such as owned or ref, cannot be enforced across the capture. Pass the value as a parameter, clone it, or avoid the capture.",
+        Description: "A lambda, a local function, an async block or the operand of async captures a binding whose discipline, such as owned or ref, cannot be enforced across the capture. Pass the value as a parameter, clone it, or avoid the capture.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

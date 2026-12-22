@@ -33,7 +33,7 @@ internal sealed class StructFlattener
         var methodPaths = new Dictionary<Method, IReadOnlyList<ConstructedType>>(ReferenceEqualityComparer.Instance);
         var propertyPaths = new Dictionary<Property, IReadOnlyList<ConstructedType>>(ReferenceEqualityComparer.Instance);
 
-        CollectInto(structType, [], fields, methods, properties, methodPaths, propertyPaths);
+        CollectInto(structType, structType, [], fields, methods, properties, methodPaths, propertyPaths);
 
         return new FlattenedStruct(fields.ToImmutable(), methods.ToImmutable(), properties.ToImmutable())
         {
@@ -51,6 +51,7 @@ internal sealed class StructFlattener
     /// </summary>
     private void CollectInto(
         StructType structType,
+        StructType absorbing,
         IReadOnlyList<ConstructedType> path,
         ImmutableArray<FlattenedField>.Builder fields,
         ImmutableArray<Method>.Builder methods,
@@ -67,6 +68,7 @@ internal sealed class StructFlattener
 
             CollectInto(
                 baseStruct,
+                absorbing,
                 constructedBase is null ? path : [.. path, constructedBase],
                 inheritedFields, inheritedMethods, inheritedProperties, methodPaths, propertyPaths);
 
@@ -98,7 +100,7 @@ internal sealed class StructFlattener
                     continue;
                 }
 
-                var inheritable = Inheritable(inheritedProperty);
+                var inheritable = Inheritable(inheritedProperty, absorbing);
 
                 if(!ReferenceEquals(inheritable, inheritedProperty)
                     && propertyPaths.TryGetValue(inheritedProperty, out var reached))
@@ -162,17 +164,19 @@ internal sealed class StructFlattener
     /// ordinary initializer METHOD on that struct (see <see cref="Emitter.StructInitEmitter"/>), and
     /// C# allows writing a get-only or init-only auto-property only from a constructor -- so an
     /// inherited one needs a plain setter for that initializer to reach, private because nothing
-    /// outside the struct gained the right to write it.
+    /// outside the struct gained the right to write it. A readonly struct may declare no such setter, so there the
+    /// property stays as written and <see cref="Emitter.AbsorbedStorage"/> reaches its storage.
     /// </summary>
-    internal static Property Inheritable(Property property)
+    internal static Property Inheritable(Property property, StructType? absorbing)
     {
-        if(property.Modifiers.IsStatic || property.ImplementedClosing is not null || property.Setter is { IsInit: false })
+        if(absorbing is { IsReadonly: true } || property.Modifiers.IsStatic || property.ImplementedClosing is not null || property.Setter is { IsInit: false })
         {
             return property;
         }
 
         return new Property(property.Name, property.Type, property.Modifiers)
         {
+            DeclaringType = property.DeclaringType,
             Getter = property.Getter,
             Setter = new PropertyAccessor
             {

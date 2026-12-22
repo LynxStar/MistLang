@@ -1,7 +1,9 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -13,9 +15,9 @@ namespace Mist.ProgramAnalysis.Rules;
 internal static class OperatorDecision
 {
     public static MistDiagnostic? Binary(
-        BinaryOperatorKind kind, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown)
+        BinaryOperatorKind kind, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown, TypeInterner? interner = null)
     {
-        if(OperatorAdmissibility.ResultType(kind, left, right, wellKnown) is not null)
+        if(OperatorAdmissibility.ResultType(kind, left, right, wellKnown, interner) is not null)
         {
             return null;
         }
@@ -61,7 +63,7 @@ internal static class OperatorDecision
 
     public static SequenceValue Signatures(IReadOnlyList<ClosedOperator> tied)
     {
-        return new SequenceValue(SlotKind.Symbol, [.. tied.Select(candidate => DiagnosticSnapshot.Symbol(candidate.Declaration, OperatorSelection.Describe(candidate)))]);
+        return new SequenceValue(SlotKind.Symbol, [.. tied.Zip(OperatorSelection.DescribeTied(tied), (candidate, spelled) => DiagnosticSnapshot.Symbol(candidate.Declaration, spelled))]);
     }
 
     public static MistDiagnostic? Conditional(IMistType receiver)
@@ -69,8 +71,38 @@ internal static class OperatorDecision
         return OptionalUnion.AdmitsConditionalAccess(receiver) ? null : ProgramAnalysisDiagnostics.ConditionalAccessOnNonOptional;
     }
 
+    /// <summary>
+    /// optional-types Requirements 4.4 and 5.7 name every left operand whose type has no <c>void</c>. This judges only a
+    /// struct or a tuple, because banked programs coalesce a reference, and it admits the structs that programs do coalesce:
+    /// the CLR <c>Nullable</c>, which can be absent; a struct closed over <c>unknown</c>, which is a reference view, so one
+    /// with a value-dependent parameter is never judged; and <c>Void</c> under <c>??</c>, though not under <c>??=</c>.
+    /// </summary>
+    public static MistDiagnostic? Coalescing(IMistType left, bool assigns)
+    {
+        var type = Requirement.Unrefined(left);
+
+        if(!IsJudgedValue(type) || (!assigns && OptionalUnion.IsVoid(type)))
+        {
+            return null;
+        }
+
+        return assigns ? ProgramAnalysisDiagnostics.CoalescingAssignmentToNonOptional : ProgramAnalysisDiagnostics.CoalescingNonOptional;
+    }
+
     public static MistDiagnostic? Member(IMistType receiver)
     {
         return receiver is UnknownType ? ProgramAnalysisDiagnostics.UnknownHasNoMembers : null;
+    }
+
+    private static bool IsJudgedValue(IMistType type)
+    {
+        return type switch
+        {
+            ITupleType => true,
+            StructType definition => !definition.TypeParametersList.Exists(parameter => parameter.IsDependent),
+            ConstructedType { Definition: StructType { ClrMetadataName: "System.Nullable`1" } } => false,
+            ConstructedType { Enclosing: null, Definition: StructType definition } => IsJudgedValue(definition) && !TypeParameterOccurrences.BearsUnknown(type),
+            _ => false,
+        };
     }
 }

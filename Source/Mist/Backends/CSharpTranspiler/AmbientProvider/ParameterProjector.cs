@@ -44,11 +44,13 @@ internal static class ParameterProjector
                 return null;
             }
 
-            var projected = new Parameter(param.Name ?? "", paramType, BuildModifier(param))
+            var modifier = BuildModifier(param);
+            var projected = new Parameter(param.Name ?? "", paramType, modifier)
             {
                 IsFlattened = IsParams(param) && ParamsCollection.ElementOf(paramType) is not null,
                 HasNativeDefault = HasDefault(param),
                 ClrDeclaresNullable = ClrNullability.ParameterIsNullable(param),
+                ClrLeavesNull = modifier.Direction == ByRefDirection.Out && ClrNullability.OutMayBeNull(param),
                 IsClrProjected = true,
             };
             AttributeProjector.Project(param, projected.AttributesList, scope, resolver);
@@ -87,7 +89,7 @@ internal static class ParameterProjector
         var direction = DirectionOf(parameter, isRef);
 
         return new ParameterModifier(
-            direction == ByRefDirection.In, isRef, OwnershipKind.Unrestricted, direction);
+            direction == ByRefDirection.In, isRef, OwnershipKind.Unrestricted, direction, IsScopedRef(parameter));
     }
 
     /// <summary>
@@ -150,6 +152,12 @@ internal static class ParameterProjector
         }
 
         return false;
+    }
+
+    internal static bool IsScopedRef(ParameterInfo parameter)
+    {
+        return parameter.ParameterType.IsByRef
+            && parameter.GetCustomAttributesData().Any(attribute => attribute.AttributeType.FullName == "System.Runtime.CompilerServices.ScopedRefAttribute");
     }
 
     private static bool HasPointerType(Type type)

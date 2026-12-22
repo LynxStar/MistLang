@@ -27,6 +27,8 @@ public sealed class PlainConstituentTests
     [InlineData("Int32", "Ratio, Decimal", false, false)]
     [InlineData("Byte", "Ratio, Int32", true, true)]
     [InlineData("Int32", "Pos, String", false, false)]
+    [InlineData("String", "Seat, String", true, false)]
+    [InlineData("String", "Seat, Int32", false, false)]
     [InlineData("Int32", "Pos, Adult", false, false)]
     [InlineData("Int32", "SmallByte, Byte", false, false)]
     [InlineData("50", "SmallByte, Byte", false, false)]
@@ -91,6 +93,7 @@ public sealed class PlainConstituentTests
                 "BigPos" => h.Refine(h.Built.Type("Int64"), ComparisonKind.GreaterThan, h.Literal(0L, h.Built.Type("Int64")), name),
                 "SmallByte" => h.Refine(h.Built.Type("Byte"), ComparisonKind.LessThan, 3L, name),
                 "Ratio" => h.Refine(h.Double, ComparisonKind.LessThanOrEqual, 1.0, name),
+                "Seat" => h.Regex("^[A-Z][1-9]$", name),
                 "Grown" or "Elder" => HandBuiltModel.Refined(person, name),
                 "Coded" => HandBuiltModel.Refined(code, name),
                 "Named" => named,

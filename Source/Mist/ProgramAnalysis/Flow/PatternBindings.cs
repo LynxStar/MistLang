@@ -343,6 +343,20 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
             .SelectMany(choice => Operands.Selected(choice.Scrutinee)).SelectMany(lender => Reached(selection, lender));
     }
 
+    internal static IEnumerable<Expression> LentTemporaries(Expression selection)
+    {
+        return Operands.Selected(selection).SelectMany(leaf => LentTemporaries(selection, leaf)).Distinct();
+    }
+
+    private static IEnumerable<Expression> LentTemporaries(Expression selection, Expression leaf)
+    {
+        return leaf is not LocalReferenceExpression { Local: var local } || OwnedByArmWithin(selection, local) ? []
+            : BodyWalker.DescendantsAndSelf(selection).OfType<SwitchExpression>()
+                .Where(choice => choice.Arms.Any(arm => ReferenceEquals(Binding(arm.Pattern, inArm: true)?.Binding, local)))
+                .SelectMany(choice => Operands.Selected(choice.Scrutinee))
+                .SelectMany(lender => Temporary(lender) ? [lender] : LentTemporaries(selection, lender));
+    }
+
     /// <summary>
     /// <see cref="HoldsSelectedScrutinee"/> as a reader with no lifetime owners can ask it: a leaf that is an
     /// inner arm's binding counts only when that arm owns it by this same rule.

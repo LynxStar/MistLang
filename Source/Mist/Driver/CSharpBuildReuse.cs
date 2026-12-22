@@ -79,8 +79,7 @@ internal sealed class CSharpBuildReuse(Func<string, string?> surroundings)
             IgnoreInaccessible = false,
         }))
         {
-            if(entry is DirectoryInfo && (entry.Name.Equals("bin", StringComparison.OrdinalIgnoreCase)
-                || entry.Name.Equals("obj", StringComparison.OrdinalIgnoreCase)))
+            if(entry is DirectoryInfo { Name: "bin" or "obj" })
             {
                 continue;
             }

@@ -57,15 +57,56 @@ public sealed class BuildSurroundingsTests : IDisposable
     {
         var facts = new List<string>();
 
-        Assert.True(BuildSurroundings.AddEnvironment(facts, new Hashtable { ["Nullable"] = "disable", ["PWD"] = "/work" }));
+        Assert.True(AddVariable(facts, "Nullable", "disable"));
+        Assert.True(AddVariable(facts, "PWD", "/work"));
 
         Assert.Equal(["Nullable=disable"], facts);
     }
 
-    [Fact]
-    public void AVariableThatNamesAnImport_CannotBeChecked()
+    [Theory]
+    [InlineData("CustomBeforeMicrosoftCommonProps")]
+    [InlineData("AfterMicrosoftNETSdkTargets")]
+    [InlineData("AfterMicrosoftNetSdkProps")]
+    [InlineData("NuGetPropsFile")]
+    [InlineData("CSharpCoreTargetsPath")]
+    [InlineData("LanguageTargets")]
+    [InlineData("BaseIntermediateOutputPath")]
+    [InlineData("BaseOutputPath")]
+    [InlineData("UseArtifactsOutput")]
+    public void AVariableThatRedirectsTheBuild_CannotBeChecked(string name)
     {
-        Assert.False(BuildSurroundings.AddEnvironment(
-            [], new Hashtable { ["CustomBeforeMicrosoftCommonProps"] = "/work/extra.props" }));
+        Assert.False(AddVariable([], name, "value"));
+    }
+
+    [Theory]
+    [InlineData("key.snk")]
+    [InlineData("other;key.snk")]
+    [InlineData("missing/key.snk")]
+    public void AVariableTheSdkReads_CannotBeCheckedWhenItNamesAPath(string value)
+    {
+        File.WriteAllText(Path.Combine(project, "key.snk"), "a");
+
+        Assert.False(AddVariable([], "AssemblyOriginatorKeyFile", value));
+    }
+
+    [Fact]
+    public void AFileNamedByAnyOtherVariable_IsAnInput()
+    {
+        var file = Path.Combine(root, "hook.dll");
+        var before = new List<string>();
+        var edited = new List<string>();
+
+        File.WriteAllText(file, "a");
+        Assert.True(AddVariable(before, "SOME_HOOK", file));
+        File.WriteAllText(file, "ab");
+        Assert.True(AddVariable(edited, "SOME_HOOK", file));
+
+        Assert.NotEqual(before, edited);
+    }
+
+    private bool AddVariable(List<string> facts, string name, string value)
+    {
+        var sdkProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ASSEMBLYORIGINATORKEYFILE", "Nullable" };
+        return BuildSurroundings.AddEnvironment(facts, new Hashtable { [name] = value }, sdkProperties, project);
     }
 }

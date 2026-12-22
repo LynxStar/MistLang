@@ -50,7 +50,7 @@ emitted type names, the assembly version and the output directory.
 | `ReferenceKind` | `Source/Mist/Driver/Contracts/ReferenceKind.cs` | `MistProject`, `CSharpProject`, `Assembly`. |
 | `ReferenceClassifier` | `Source/Mist/Driver/ReferenceClassifier.cs` | Pure: `Classify(string path, bool isDirectory, IReadOnlyList<string> directoryFileNames)` returns a kind and resolved path, or a classification failure (`None`, `Ambiguous(candidates)`, `Unsupported`). |
 | `CSharpProjectBuilder` | `Source/Mist/Driver/CSharpProjectBuilder.cs` | Runs `dotnet build`, reads `TargetPath`, returns `ExternalAssembly`. Modelled on `DotnetRestoreProcess`. |
-| `CSharpBuildReuse`, `PlainCSharpProject`, `BuildSurroundings`, `GitRevision` | `Source/Mist/Driver/` | Decide whether the previous build of a C# project still stands. |
+| `CSharpBuildReuse`, `PlainCSharpProject`, `BuildSurroundings`, `SdkPropertyNames`, `GitRevision` | `Source/Mist/Driver/` | Decide whether the previous build of a C# project still stands. |
 | `ExternalAssembly` | `Source/Mist/Driver/Contracts/ExternalAssembly.cs` | `(string Name, string Path, ImmutableArray<string> Closure, string? RuntimeConfigPath, ReferenceKind Kind)`. |
 | `BuildChain` | `Source/Mist/Driver/BuildChain.cs` | Reads and extends `MIST_BUILD_CHAIN`; pure `Contains(chain, manifest)` decision. |
 | `FacadeEmitter` | `Source/Mist/Backends/CSharpTranspiler/FacadeEmitter.cs` | Writes the facade with `MetadataBuilder` and `ManagedPEBuilder`: exported-type forwarder rows, one assembly reference to the primary output, deterministic MVID. |
@@ -146,6 +146,11 @@ properties in a `Microsoft.NET.Sdk` project. An item, import, target, condition 
 `Directory.Build.*`, `Directory.Packages.props` or `global.json` above it, or a `.resx` or `.user` file beside it
 can bring in an input nothing here watches, so each means a build every time. A bridge project is therefore
 always built.
+
+MSBuild takes every environment variable as a property, so a variable can bring in a file too. `SdkPropertyNames`
+collects the names the installed SDKs' own build files read, once per set of installed SDKs, in
+`~/.mist/sdk-properties.cache`. A variable with one of those names whose value names a path means a build every
+time, as does one that names an import or moves the output folders. A file any other variable names is an input.
 
 Order: the driver walks the resolved Mist graph deepest first, as it already does for loading units, and
 builds each manifest's C# references in declaration order, so a library's C# dependency is built before the

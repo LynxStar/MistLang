@@ -17,11 +17,18 @@ internal static class BuildSurroundings
     private static readonly string[] Observed =
         [".editorconfig", ".globalconfig", "nuget.config", "NuGet.config", "NuGet.Config"];
 
-    private static readonly string[] RedirectingVariables =
+    private static readonly string[] RedirectingNames =
     [
-        "CustomBefore", "CustomAfter", "DirectoryBuild", "DirectoryPackages", "AlternateCommonProps",
-        "MSBuildProjectExtensionsPath", "MSBuildUserExtensionsPath", "CodeAnalysisRuleSet", "RestoreConfigFile",
+        "Props", "Targets", "BaseOutputPath", "BaseIntermediateOutputPath", "ArtifactsPath", "UseArtifactsOutput",
+        "MSBuildProjectExtensionsPath", "MSBuildUserExtensionsPath", "PublishProfile", "CodeAnalysisRuleSet", "RestoreConfigFile",
     ];
+
+    private static readonly HashSet<string> MachineVariables = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "PATH", "HOME", "TEMP", "TMP", "TMPDIR", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "ALLUSERSPROFILE", "PUBLIC",
+        "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "CommonProgramFiles(x86)",
+        "CommonProgramW6432", "SystemDrive", "SystemRoot", "windir", "ComSpec", "HOMEDRIVE", "HOMEPATH", "LOGONSERVER",
+    };
 
     private static readonly HashSet<string> ShellVariables = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -33,9 +40,9 @@ internal static class BuildSurroundings
         try
         {
             var facts = new List<string>();
-            return AddEnvironment(facts, Environment.GetEnvironmentVariables())
+            return AddSdk(facts) is { } properties
+                && AddEnvironment(facts, Environment.GetEnvironmentVariables(), properties, directory)
                 && AddAncestors(facts, directory)
-                && AddSdk(facts)
                 && AddUserConfiguration(facts)
                 ? Hash(facts)
                 : null;
@@ -57,21 +64,38 @@ internal static class BuildSurroundings
         return file.Exists ? $"{path}\t{file.Length}\t{file.LastWriteTimeUtc.Ticks}" : $"{path}\t-";
     }
 
-    internal static bool AddEnvironment(List<string> facts, IDictionary variables)
+    internal static bool AddEnvironment(
+        List<string> facts, IDictionary variables, IReadOnlySet<string> sdkProperties, string directory)
     {
         var entries = new List<string>();
         foreach(DictionaryEntry variable in variables)
         {
             var name = (string)variable.Key;
-            if(RedirectingVariables.Any(prefix => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+            if(RedirectingNames.Any(part => name.Contains(part, StringComparison.OrdinalIgnoreCase)))
             {
                 return false;
             }
 
-            if(!ShellVariables.Contains(name))
+            if(ShellVariables.Contains(name))
             {
-                entries.Add($"{name}={variable.Value}");
+                continue;
             }
+
+            entries.Add($"{name}={variable.Value}");
+            if(MachineVariables.Contains(name))
+            {
+                continue;
+            }
+
+            var values = ((string?)variable.Value ?? "")
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if(sdkProperties.Contains(name) && !name.Equals("DOTNET_HOST_PATH", StringComparison.OrdinalIgnoreCase)
+                && values.Any(value => value.AsSpan().ContainsAny('/', '\\') || Path.Exists(Path.Combine(directory, value))))
+            {
+                return false;
+            }
+
+            entries.AddRange(values.Select(value => Path.Combine(directory, value)).Where(File.Exists).Select(Stat));
         }
 
         entries.Sort(StringComparer.Ordinal);
@@ -94,7 +118,7 @@ internal static class BuildSurroundings
         return true;
     }
 
-    private static bool AddSdk(List<string> facts)
+    private static HashSet<string>? AddSdk(List<string> facts)
     {
         var name = OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
         string?[] first = [Path.GetDirectoryName(Environment.ProcessPath), Environment.CurrentDirectory];
@@ -105,14 +129,14 @@ internal static class BuildSurroundings
             .FirstOrDefault(File.Exists);
         if(found is null)
         {
-            return false;
+            return null;
         }
 
         var host = File.ResolveLinkTarget(found, returnFinalTarget: true)?.FullName ?? Path.GetFullPath(found);
         var root = Path.GetDirectoryName(host)!;
         if(!Directory.Exists(Path.Combine(root, "sdk")))
         {
-            return false;
+            return null;
         }
 
         facts.Add(Stat(host));
@@ -125,7 +149,13 @@ internal static class BuildSurroundings
             AddFiles(facts, Path.Combine(installation, "metadata", "workloads"), "*");
         }
 
-        return true;
+        return SdkPropertyNames.Find(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".mist", "sdk-properties.cache"),
+            Hash(facts),
+            [
+                Path.Combine(root, "sdk"), Path.Combine(root, "packs"),
+                Path.Combine(root, "sdk-manifests"), Path.Combine(userRoot, "sdk-manifests"),
+            ]);
     }
 
     private static bool AddUserConfiguration(List<string> facts)

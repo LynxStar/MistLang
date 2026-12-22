@@ -395,7 +395,7 @@ internal sealed class ClosingWitnesses : IDisposable
             {
                 writer.WriteLine($"public object[] Lengths {{ get; private init; }} = {TypeNames.Of("System.Array")}.Empty<object>();");
                 writer.WriteBlankLine();
-                writer.WriteLine($"public {Runtime}<T> At(object[] lengths) => new {Runtime}<T>(Values, test, stamp{(HeldUnions.Enters ? ", enter" : "")}) {{ Lengths = lengths }};");
+                writer.WriteLine($"public {Runtime}<T> At(object[] lengths) => new {Runtime}<T>(Values, test, stamp{(HeldUnions.Reenters ? ", enter" : "")}) {{ Lengths = lengths }};");
                 writer.WriteBlankLine();
             }
 
@@ -403,7 +403,7 @@ internal sealed class ClosingWitnesses : IDisposable
             writer.WriteBlankLine();
             writer.WriteLine($"private readonly {TypeNames.Of("System.Func")}<object[], T> stamp;");
             writer.WriteBlankLine();
-            var enters = HeldUnions.Enters;
+            var enters = HeldUnions.Reenters;
             var enter = $"{TypeNames.Of("System.Func")}<object, object[], object> enter";
             if(enters)
             {

@@ -24,7 +24,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal sealed class HeldUnions : IDisposable
 {
-    private const string Runtime = "MistUnion";
+    internal const string Runtime = "MistUnion";
 
     [ThreadStatic]
     private static HashSet<TypeParameter>? opened;
@@ -32,18 +32,22 @@ internal sealed class HeldUnions : IDisposable
     [ThreadStatic]
     private static HashSet<TypeParameter>? bound;
 
-    private readonly (HashSet<TypeParameter>? Opened, HashSet<TypeParameter>? Bound) previous;
+    [ThreadStatic]
+    private static HashSet<TypeParameter>? filled;
 
-    private HeldUnions(HashSet<TypeParameter> parameters, HashSet<TypeParameter> rebound)
+    private readonly (HashSet<TypeParameter>? Opened, HashSet<TypeParameter>? Bound, HashSet<TypeParameter>? Filled) previous;
+
+    private HeldUnions(HashSet<TypeParameter> parameters, HashSet<TypeParameter> rebound, HashSet<TypeParameter> closed)
     {
-        previous = (opened, bound);
-        opened = parameters;
-        bound = rebound;
+        previous = (opened, bound, filled);
+        (opened, bound, filled) = (parameters, rebound, closed);
     }
 
-    public static bool Used => opened is { Count: > 0 };
+    public static bool Used => opened is { Count: > 0 } || Enters;
 
-    public static bool Enters => bound is { Count: > 0 };
+    public static bool Reenters => bound is { Count: > 0 };
+
+    public static bool Enters => UnknownLocationRelays.Lent.Any(IsFilled);
 
     public static string Contract => TypeNames.Of($"{Runtime}.ICarrier");
 
@@ -62,19 +66,24 @@ internal sealed class HeldUnions : IDisposable
             .Concat(SourceTypes.Of(model).SelectMany(type => ValueTargets.Declared(type, model.TypeInterner)))
             .Concat(SourceTypes.ExtensionsOf(model).SelectMany(ValueTargets.Getters))
             .Select(target => (target.From, target.To));
-
-        return Enter(nodes.SelectMany(Subjects).Select(Parameter)
+        var boxed = nodes.SelectMany(Subjects).Select(Parameter)
             .Concat(targets.Concat(nodes.SelectMany(Conversions)).SelectMany(pair => Boxed(pair.From, pair.To)))
-            .OfType<TypeParameter>().Where(filled.Contains),
-            nodes.OfType<Pattern>().Select(Rebuilt).OfType<TypeParameter>()
-                .Where(parameter => filled.Contains(parameter) && ClosingWitnesses.IsWitnessed(parameter)));
+            .OfType<TypeParameter>().Where(filled.Contains);
+        var rebuilt = nodes.OfType<Pattern>().Select(Rebuilt).OfType<TypeParameter>()
+            .Where(parameter => filled.Contains(parameter) && ClosingWitnesses.IsWitnessed(parameter));
+
+        return new HeldUnions(Set(boxed), Set(rebuilt), filled);
     }
 
     public static IDisposable Enter(IEnumerable<TypeParameter> parameters, IEnumerable<TypeParameter>? rebound = null)
     {
-        return new HeldUnions(
-            new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance),
-            new HashSet<TypeParameter>(rebound ?? [], ReferenceEqualityComparer.Instance));
+        var closed = Set(parameters);
+        return new HeldUnions(closed, Set(rebound ?? []), closed);
+    }
+
+    public static bool IsFilled(IMistType type)
+    {
+        return Parameter(BodyEmitter.Unaliased(TypeNameEmitter.Closed(type))) is { } parameter && filled?.Contains(parameter) == true;
     }
 
     public static HashSet<TypeParameter> Filled(
@@ -165,18 +174,32 @@ internal sealed class HeldUnions : IDisposable
             using(writer.Block())
             {
                 writer.WriteLine("object Payload { get; }");
+                if(Enters)
+                {
+                    writer.WriteLine("object? Enter(object? value);");
+                }
             }
 
             writer.WriteBlankLine();
             writer.WriteLine("public static object? Held(object? value) => value is ICarrier carrier ? carrier.Payload : value;");
             writer.WriteBlankLine();
             writer.WriteLine("public static object? Held<TAsked>(object? value) => value is TAsked ? value : Held(value);");
+            if(Enters)
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine("public static T Enter<T>(object? value) => (T)(default(T) is ICarrier carrier ? carrier.Enter(value) : value)!;");
+            }
         }
     }
 
     public void Dispose()
     {
-        (opened, bound) = previous;
+        (opened, bound, filled) = previous;
+    }
+
+    private static HashSet<TypeParameter> Set(IEnumerable<TypeParameter> parameters)
+    {
+        return new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance);
     }
 
     private static bool HoldsCarrier(IMistType argument, HashSet<TypeParameter> filled)

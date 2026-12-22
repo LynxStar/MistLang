@@ -54,7 +54,7 @@ internal static partial class BodyEmitter
         var stamp = WitnessStamp(closed, layout, diagnostics);
         var modifier = layout.Parts.Any(part => part.Spread is not null) || test.Contains("__closing_", StringComparison.Ordinal) ? "" : "static ";
 
-        var enter = HeldUnions.Enters && UnknownUnions.Carrier(OptionalUnion.InnerType(closed) ?? closed) is { } union
+        var enter = HeldUnions.Reenters && UnknownUnions.Carrier(OptionalUnion.InnerType(closed) ?? closed) is { } union
             ? $", {modifier}(__v, __s) => {WitnessEntry(union, "__v", new WitnessCursor())}" : "";
 
         return $"new {ClosingWitnesses.Of(spelled)}([{string.Join(", ", values)}], {modifier}(__v, __s) => {test}, {stamp ?? "null"}{enter}){lengths}";

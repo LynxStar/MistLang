@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace Mist.Tests.InteropFixtures;
 
 public class HasNullableMembers
@@ -20,6 +22,13 @@ public class HasNullableMembers
     public string ValueOrFallback(string? value, string fallback)
     {
         return value ?? fallback;
+    }
+
+    public bool TryFind(string key, [MaybeNullWhen(false)] out string found, out string searched)
+    {
+        searched = key;
+        found = key.Length > 0 ? key : null;
+        return found is not null;
     }
 
     /// <summary>Control: not projected as T|void.</summary>

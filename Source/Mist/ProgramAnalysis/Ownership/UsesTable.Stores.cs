@@ -32,6 +32,8 @@ internal static partial class UsesTable
             Row.For<ReplaceExpression>((node, view) => node.DisplacesLoan ? Stands.Nothing : Yielded(node, view), (node, _, view) => Replacing(node, view)),
             Row.For<ResultIdentityExpression>((node, view) => Operand(node.Operand, view), (_, _, _) => []),
             Row.For<SpreadExpression>((node, view) => Operand(node.Operand, view), (_, _, _) => []),
+            Row.For<SpreadSourceExpression>((node, view) => Operand(node.Operand, view), (_, _, _) => []),
+            Row.For<SpreadSourceReadExpression>((_, _) => Stands.Copy, (_, _, _) => []),
             Row.For<ResultPropagationExpression>(
                 (node, view) => view.IsOwnedValue(node.Type) ? Operand(node.Operand, view) with { First = [] } : Stands.Copy,
                 (node, _, view) => Testing(view, node.Operand)),

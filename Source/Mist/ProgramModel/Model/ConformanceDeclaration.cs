@@ -33,6 +33,8 @@ internal sealed class ConformanceDeclaration(
 
     internal SyntaxNode DeclarationNode { get; } = declarationNode;
 
+    internal MistAssembly? Assembly { get; init; }
+
     IReadOnlyList<IMemberMapping> IConformanceDeclaration.Mappings => Mappings;
 }
 

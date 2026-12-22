@@ -1421,6 +1421,14 @@ internal static partial class BodyEmitter
                 EmitExpression(spread.Operand, writer, diagnostics);
                 break;
 
+            case SpreadSourceExpression source:
+                writer.Append(KeepSpreadSource(source, source.Operand, diagnostics));
+                break;
+
+            case SpreadSourceReadExpression read:
+                writer.Append(KeptSpreadSource(read.Source));
+                break;
+
             case TypeReferenceExpression typeRef:
                 writer.Append(
                     PackValues.Read(typeRef.ReferencedType)
@@ -2094,6 +2102,7 @@ internal static partial class BodyEmitter
     {
         temporaries = 0;
         captureLocals = 0;
+        spreadSources = null;
     }
 
     /// <summary>
@@ -2941,7 +2950,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(memberAccess.IsConditional ? "?." : ".");
-        writer.Append(CalleeName(memberName ?? TupleMemberNames.For(memberAccess), typeArguments.Arguments, typeArguments.Parameters));
+        writer.Append(EnumMemberSpelling.Of(memberAccess) ?? CalleeName(memberName ?? TupleMemberNames.For(memberAccess), typeArguments.Arguments, typeArguments.Parameters));
         writer.Append(AbstractDispatch.RouteTypeArguments(memberName, EmitTypeArguments(typeArguments.Arguments, typeArguments.Parameters)));
     }
 

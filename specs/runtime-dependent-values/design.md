@@ -274,6 +274,10 @@ initializer, a typed `for` initializer, `new`, a cast, `as`, a type pattern
 with or without a binding, a switch arm, stated method arguments on every call
 form, and a member or a call reached through a closed type.
 
+A static method group named as a value through a closed type, `Holder<n>.Read`,
+binds as well. The function reference it converts to owns the capture, and the
+delegate holds the value the name had where the type is written.
+
 These are still refused as MIST0487 and are to bind. Each needs its node to
 own the capture, a step in the flow so Stage 5 judges it, and the backend to
 evaluate it once where it is written:
@@ -2325,7 +2329,7 @@ collision with main.
   '{parameter}', so it cannot be created, defaulted or have its static field or
   auto-property{member} reached. Name a value instead." (Requirements 1, 10.4),
   where `{member}` is the static member's name in quotes and is absent for
-  `new` and `default`.
+  `new`, `default` and a read of the parameter itself, `Ring<Range>.Capacity`.
 - `StaticThroughRefinement` (MIST0630), Stage 5: "'{member}' is reached through '{type}',
   which names no single value of '{parameter}', and {uses} '{what}'{through}.",
   where `{uses}` is "it reads", "it writes", "its signature names", "it runs

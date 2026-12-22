@@ -49,7 +49,7 @@ internal static class Indexability
             return null;
         }
 
-        var (owner, assembly) = AccessSite(scope);
+        var (owner, assembly) = AccessSite.Of(scope);
         OverloadChoice<Indexer>? intPosition = null;
 
         foreach(var (indexer, path) in Reachable(receiver, includeProjectedRange: false))
@@ -129,24 +129,6 @@ internal static class Indexability
     private static IMistType Written(Indexer indexer, IMistType closed)
     {
         return indexer.Modifiers.IsIntrinsic ? ConversionRelation.Unrefined(closed) : closed;
-    }
-
-    private static (MistType? Owner, MistAssembly? Assembly) AccessSite(Scope scope)
-    {
-        MistType? owner = null;
-        for(var current = scope; current is not null; current = current.Parent)
-        {
-            if(current is TypeScope type)
-            {
-                owner ??= type.Type;
-            }
-            else if(current is AssemblyScope unit)
-            {
-                return (owner, unit.Assembly);
-            }
-        }
-
-        return (owner, owner?.Assembly);
     }
 
     public static IMistType SliceType(IMistType receiverType, BuilderContext context)
@@ -298,7 +280,7 @@ internal static class Indexability
     public static PropertyResult? Count(IMistType receiverType, Scope? scope)
     {
         var receiver = Unwrapped(receiverType);
-        var (owner, assembly) = scope is null ? default : AccessSite(scope);
+        var (owner, assembly) = scope is null ? default : AccessSite.Of(scope);
         foreach(var name in CountNames)
         {
             if(TypeMemberLookup.Find(receiver, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null))

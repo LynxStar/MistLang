@@ -170,6 +170,7 @@ internal static partial class BodyEmitter
 
     private static string RenderSetterLocation(Expression target, DiagnosticBag diagnostics)
     {
+        using var storing = UnsafeReach.Storing(target);
         if(!AsyncAccessors.IsUse(target))
         {
             return RenderLocation(target, diagnostics);

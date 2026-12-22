@@ -253,6 +253,7 @@ internal static class ConditionalLowering
             return null;
         }
 
+        using var storing = UnsafeReach.Storing(assignment.Target);
         var target = assignment.Target is LocalReferenceExpression local
             ? BodyEmitter.LocalSlot(local.Local)
             : BodyEmitter.Render(assignment.Target, diagnostics)
@@ -294,6 +295,7 @@ internal static class ConditionalLowering
                 return;
             }
 
+            using var storing = UnsafeReach.Storing(member);
             var target = BodyEmitter.Render(member, diagnostics);
             var tested = OptionalUnion.InnerType(TypeNameEmitter.Closed(access.Type)) is { } inner && TypeNameEmitter.IsValueKind(inner)
                 ? $"({TypeNameEmitter.EmitInferable(access.Type)}){target}" : target;

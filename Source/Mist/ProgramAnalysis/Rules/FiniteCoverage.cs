@@ -15,7 +15,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// admit anything. A leaf with no domain accepts only a catch-all and renders as `_` in a witness.
 /// A union element some arm looks into is searched once per constituent, each as a leaf of that constituent's
 /// type that <see cref="ConstituentCoverage"/> reads its arms for, and renders as the constituent's name.
-/// A constituent's leaf ranges over the values its refinement admits, and has no domain where that cannot be read.
+/// A constituent's leaf, and each element's leaf of a tuple constituent, ranges over the values its refinement admits,
+/// and has no domain where that cannot be read.
 /// </summary>
 internal static class FiniteCoverage
 {
@@ -238,17 +239,17 @@ internal static class FiniteCoverage
 
     private abstract class Shape
     {
-        public static Shape? Of(IMistType type, IReadOnlyList<Pattern> arms, Selection selection, bool held = false)
+        public static Shape? Of(IMistType type, IReadOnlyList<Pattern> arms, Selection selection, bool held = false, bool element = false)
         {
             return type switch
             {
                 ErrorType => null,
-                TypeAlias { AliasedType: { } aliased } => Of(aliased, arms, selection, held),
-                INamedTupleType named => Of(named.Underlying, arms, selection),
-                ITupleType tuple => new Product(tuple, [.. tuple.ElementTypes.Select((element, index)
-                    => Of(element, [.. At(arms, index, tuple.ElementTypes.Count)], selection) ?? new Leaf(element))]),
+                TypeAlias { AliasedType: { } aliased } => Of(aliased, arms, selection, held, element),
+                INamedTupleType named => Of(named.Underlying, arms, selection, held, element),
+                ITupleType tuple => new Product(tuple, [.. tuple.ElementTypes.Select((part, index)
+                    => Of(part, [.. At(arms, index, tuple.ElementTypes.Count)], selection, held, element: true) ?? new Leaf(part))]),
                 UnionType union when arms.Any(arm => !IsWhole(arm, union)) => new Leaf(selection.Pick(union), selection),
-                _ => new Leaf(type, held ? selection : null),
+                _ => new Leaf(type, held && !element ? selection : null, held),
             };
         }
 
@@ -318,11 +319,11 @@ internal static class FiniteCoverage
         }
     }
 
-    private sealed class Leaf(IMistType type, Selection? selected = null) : Shape
+    private sealed class Leaf(IMistType type, Selection? selected = null, bool held = false) : Shape
     {
         public IMistType Type { get; } = type;
 
-        public Admitted? Domain { get; } = selected is null || Requirement.Refined(type) is null ? MatchedValues.Domain(type) : MatchedValues.Held(type);
+        public Admitted? Domain { get; } = (held || selected is not null) && Requirement.Refined(type) is not null ? MatchedValues.Held(type) : MatchedValues.Domain(type);
 
         public Admitted Everything => Domain ?? Admitted.Everything;
 

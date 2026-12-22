@@ -73,6 +73,23 @@ public sealed class ExhaustivenessConstituentTests
     }
 
     [Theory]
+    [InlineData("tuple-constituent-partitioned-inside-its-element-bounds")]
+    [InlineData("tuple-constituent-with-the-one-value-of-its-refined-element")]
+    [InlineData("nested-tuple-constituent-partitioned-inside-its-element-bounds")]
+    public void ATupleConstituentIsNotReportedForValuesItsRefinedElementsMayNotHold(string caseName)
+    {
+        Assert.Null(ExhaustivenessAnalyzer.Finding(Optional(caseName)));
+    }
+
+    [Theory]
+    [InlineData("tuple-constituent-with-a-gap-inside-its-element-bounds")]
+    [InlineData("tuple-constituent-missing-a-value-of-its-unrefined-element")]
+    public void ATupleConstituentIsReportedForAValueItsElementsHold(string caseName)
+    {
+        Assert.Equal(["(Small, bool)"], ExhaustivenessAnalyzer.Missing(Optional(caseName)));
+    }
+
+    [Theory]
     [InlineData(1, false, "(false, _)")]
     [InlineData(7, false, "(false, _, _, _, _, _, _, _)")]
     [InlineData(7, true, "(false, int, _, _, _, _, _, _), (false, void, _, _, _, _, _, _)")]
@@ -157,6 +174,11 @@ public sealed class ExhaustivenessConstituentTests
         var red = EnumRefinementModel.Member(color, "Red", HandBuiltModel.Literal(integer, 1L));
         var green = EnumRefinementModel.Member(color, "Green", HandBuiltModel.Literal(integer, 2L));
         var blue = EnumRefinementModel.Member(color, "Blue", HandBuiltModel.Literal(integer, 3L));
+        var pair = built.Built.Interner.GetOrCreateTupleType([small, boolean]);
+        var sure = built.Built.Interner.GetOrCreateTupleType([yes, integer]);
+        var outer = built.Built.Interner.GetOrCreateTupleType([pair, integer]);
+        var below = Compare(integer, ComparisonKind.LessThan, 5L);
+        var rest = new ConjunctionPattern(HandBuiltModel.Node(), integer, [Compare(integer, ComparisonKind.GreaterThanOrEqual, 5L), Compare(integer, ComparisonKind.LessThan, 10L)]);
         var cool = HandBuiltRefinements.RefinePattern(color, new NegatedPattern(HandBuiltModel.Node(), color, built.Compare(color, ComparisonKind.Equal, red)), "Cool");
 
         return caseName switch
@@ -197,9 +219,28 @@ public sealed class ExhaustivenessConstituentTests
             ]),
             "refined-enum-constituent-with-every-variant-it-admits" => (cool, [built.Compare(color, ComparisonKind.Equal, green), built.Compare(color, ComparisonKind.Equal, blue)]),
             "refined-enum-constituent-missing-a-variant-it-admits" => (cool, [built.Compare(color, ComparisonKind.Equal, red), built.Compare(color, ComparisonKind.Equal, blue)]),
+            "tuple-constituent-partitioned-inside-its-element-bounds" => (pair, [Tuple(pair, below, Any(boolean)), Tuple(pair, rest, Any(boolean))]),
+            "tuple-constituent-with-the-one-value-of-its-refined-element" => (sure, [Tuple(sure, Compare(boolean, ComparisonKind.Equal, true), Any(integer))]),
+            "nested-tuple-constituent-partitioned-inside-its-element-bounds" => (outer,
+            [
+                Tuple(outer, Tuple(pair, below, Any(boolean)), Any(integer)),
+                Tuple(outer, Tuple(pair, rest, Any(boolean)), Any(integer)),
+            ]),
+            "tuple-constituent-with-a-gap-inside-its-element-bounds" => (pair, [Tuple(pair, below, Any(boolean))]),
+            "tuple-constituent-missing-a-value-of-its-unrefined-element" => (pair, [Tuple(pair, Any(small), Compare(boolean, ComparisonKind.Equal, true))]),
             "constants-over-a-type-parameter" => (parameter, [Compare(parameter, ComparisonKind.Equal, true), Compare(parameter, ComparisonKind.Equal, false)]),
             _ => throw new ArgumentOutOfRangeException(nameof(caseName)),
         };
+    }
+
+    private static TuplePattern Tuple(IMistType type, params Pattern[] elements)
+    {
+        return new TuplePattern(HandBuiltModel.Node(), elements, type, null, null);
+    }
+
+    private static CatchAllPattern Any(IMistType type)
+    {
+        return new CatchAllPattern(HandBuiltModel.Node(), type, null);
     }
 
     private TypeTestPattern Absent()

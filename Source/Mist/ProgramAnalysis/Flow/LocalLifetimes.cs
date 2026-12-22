@@ -133,16 +133,25 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, object? member = null,
         bool handsOn = false)
     {
+        var entering = method is Constructor constructor && ReferenceEquals(constructor.Body, root) ? ChainLifetimes.Of(constructor)?.AtBody : null;
+        return Solved(root, method, holder, graph, tiers, member, handsOn, entering: entering).Plan;
+    }
+
+    internal static (LifetimePlan Plan, Holdings Exit) Solved(
+        object root, Method? method, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, object? member = null,
+        bool handsOn = false, bool lends = false, Holdings? entering = null)
+    {
         var held = tiers ?? LocalTiers.Current;
         var owners = LifetimeOwners.Of(root, method, holder, held, arm => (graph ??= FlowGraphs.Shared.GraphOf(root)).GuardCanFail(arm));
 
         if(handsOn && root is Expression handed)
         {
-            owners.HandOn(handed);
+            owners.HandOn(handed, lends);
         }
 
         var plan = new LifetimePlan(owners.Declarations) { Tiers = held, RefScopes = RefLocalScopes.Of(root) };
         var ownership = FlowGraphs.Shared.Check();
+        var exit = Nothing;
 
         foreach(var node in BodyWalker.DescendantsAndSelf(root))
         {
@@ -176,7 +185,13 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         if(owners.Count > 0 || BodyWalker.DescendantsAndSelf(root).OfType<AssignmentExpression>().Any(ReplacementLifetimes.Applies))
         {
             var lifetimes = new LocalLifetimes(owners, root, plan);
-            var entry = owners.Entered.Aggregate(Nothing, (state, owner) => state.SetItem(owner, Holding.Owned));
+            var entry = Nothing;
+            foreach(var owner in owners.Entered)
+            {
+                plan.Enter(owner, entering?.GetValueOrDefault(owner, Holding.Owned) ?? Holding.Owned);
+                entry = entry.SetItem(owner, plan.EntryOf(owner));
+            }
+
             foreach(var field in owners.ConstructionFields)
             {
                 entry = entry.SetItem(field, field.Initializer is not null || method is Constructor { ChainKind: ConstructorChainKind.This }
@@ -185,11 +200,11 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
             graph ??= FlowGraphs.Shared.GraphOf(root);
             PlanConstruction(root, graph, plan);
-            lifetimes.Solve(graph, plan, entry);
+            exit = lifetimes.Solve(graph, plan, entry);
             plan.Settle();
         }
 
-        return plan;
+        return (plan, exit);
     }
 
     public Holdings Join(Holdings left, Holdings right)
@@ -271,7 +286,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         };
     }
 
-    private void Solve(FlowGraph graph, LifetimePlan plan, Holdings entry)
+    private Holdings Solve(FlowGraph graph, LifetimePlan plan, Holdings entry)
     {
         foreach(var owner in owners.All)
         {
@@ -283,7 +298,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             plan.HoldOperand(held);
         }
 
-        Settle(graph, plan, entry);
+        return Settle(graph, plan, entry);
     }
 
     private static InvocationExpression? CallOf(FlowStep step)
@@ -291,14 +306,17 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         return step.Kind == FlowStepKind.Evaluate ? step.Node as InvocationExpression : null;
     }
 
-    private void Settle(FlowGraph graph, LifetimePlan plan, Holdings entry)
+    private Holdings Settle(FlowGraph graph, LifetimePlan plan, Holdings entry)
     {
-        FlowSolution<Holdings>.Solve(graph, this, entry).Replay((state, step) => Record(state, step, plan));
+        var solution = FlowSolution<Holdings>.Solve(graph, this, entry);
+        solution.Replay((state, step) => Record(state, step, plan));
 
         foreach(var nested in graph.Nested.Values)
         {
-            Settle(nested, plan, Nothing);
+            _ = Settle(nested, plan, Nothing);
         }
+
+        return solution.ReachesExit ? solution.AtExit : Nothing;
     }
 
     private void Record(Holdings state, FlowStep step, LifetimePlan plan)

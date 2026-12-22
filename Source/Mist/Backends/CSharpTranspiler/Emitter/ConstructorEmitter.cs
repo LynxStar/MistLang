@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -167,12 +168,15 @@ internal static class ConstructorEmitter
                     .Concat(inline.Spills.Select(step => step.Expression));
             using var substitutions = new UnitHoisting.Hoisting([], []);
             captured = inline is null ? ChainOperands.Of(constructor) : [];
+            var held = ChainLifetimes.Of(constructor);
+            var clauseFlags = new Dictionary<Parameter, string>(ReferenceEqualityComparer.Instance);
             foreach(var argument in hostedArguments.Distinct<Expression>(ReferenceEqualityComparer.Instance))
             {
-                var operand = captured.Find(held => ReferenceEquals(held.Argument, argument));
+                var operand = captured.Find(kept => ReferenceEquals(kept.Argument, argument));
                 var ending = ChainOperands.EndedBy(argument, constructor, captured);
                 var value = operand?.Value ?? argument;
-                var hosts = ending.Count > 0 || StatementHost.NeedsStatements(value, inlineClones: true)
+                var owing = inline is null ? ChainOperands.OwedBy(argument, value, constructor, held, clauseFlags) : null;
+                var hosts = ending.Count > 0 || owing is not null || StatementHost.NeedsStatements(value, inlineClones: true)
                     || RegistersStamps(argument, constructor);
                 if(!hosts && operand is null)
                 {
@@ -185,12 +189,17 @@ internal static class ConstructorEmitter
                     BodyEmitter.WithInlineArgumentClones(() => BodyEmitter.EmitExpression(value, call, diagnostics));
                 }
                 else if(StatementHost.Emit(value, $"__ChainArgument{argument.Node.Span.Start}", value.Type,
-                    constructor.ParametersList, call, diagnostics, constructor: constructor, ending: ending) is { } host)
+                    constructor.ParametersList, call, diagnostics, constructor: constructor, ending: ending, owing: owing) is { } host)
                 {
                     hosted.Add(host);
                 }
 
                 substitutions.Bind(value, operand is null ? call.ToString() : ChainOperands.Capturing(operand, call.ToString()));
+            }
+
+            foreach(var (parameter, flag) in clauseFlags)
+            {
+                LifetimeLowering.Carry(parameter, flag);
             }
 
             using var trackedArguments = ConstructionLowering.EnterChainArguments(constructor, chainConstruction is null ? null : construction);

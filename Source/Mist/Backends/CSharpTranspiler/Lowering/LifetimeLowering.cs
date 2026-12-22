@@ -25,6 +25,9 @@ internal static class LifetimeLowering
     private static Dictionary<object, string>? flags;
 
     [ThreadStatic]
+    private static Dictionary<Parameter, string>? carried;
+
+    [ThreadStatic]
     private static bool used;
 
     [ThreadStatic]
@@ -88,6 +91,7 @@ internal static class LifetimeLowering
     public static void Reset()
     {
         used = false;
+        carried = null;
         releasesConstruction = false;
     }
 
@@ -262,15 +266,47 @@ internal static class LifetimeLowering
 
     public static string? Flag(object owner, bool owned, CSharpWriter writer)
     {
+        return Flag(owner, owned ? "true" : "false", writer);
+    }
+
+    public static string? EnterFlag(Parameter parameter, CSharpWriter writer)
+    {
+        var clause = "false";
+        _ = carried?.Remove(parameter, out clause);
+        return Flag(parameter, Active.EntryOf(parameter) switch
+        {
+            Holding.Owned => "true",
+            Holding.Unowned => "false",
+            _ => clause ?? "false",
+        }, writer);
+    }
+
+    /// <summary>
+    /// The variable a chain clause leaves saying whether it still holds the parameter, which the body's own flag starts from.
+    /// </summary>
+    public static void Carry(Parameter parameter, string flag)
+    {
+        carried ??= new Dictionary<Parameter, string>(ReferenceEqualityComparer.Instance);
+        carried[parameter] = flag;
+    }
+
+    private static string? Flag(object owner, string initial, CSharpWriter writer)
+    {
         if(flags is null || !Active.NeedsFlag(owner))
         {
             return null;
         }
 
-        used = true;
         var flag = BodyEmitter.TemporaryName();
-        flags[owner] = flag;
-        writer.WriteLine($"var {flag} = {(owned ? "true" : "false")};");
+        writer.WriteLine($"var {flag} = {initial};");
+        Adopt(owner, flag, writer);
+        return flag;
+    }
+
+    public static void Adopt(object owner, string flag, CSharpWriter writer)
+    {
+        used = true;
+        flags![owner] = flag;
         foreach(var selection in Active.ArgumentSelectionsOf(owner))
         {
             if(!choices!.ContainsKey(selection))
@@ -280,8 +316,6 @@ internal static class LifetimeLowering
                 writer.WriteLine($"var {choice} = 0;");
             }
         }
-
-        return flag;
     }
 
     public static string? FlagOf(object owner)

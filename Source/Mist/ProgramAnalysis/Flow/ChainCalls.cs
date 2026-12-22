@@ -16,4 +16,17 @@ internal static class ChainCalls
             ? new NewExpression(first.Node, constructed, arguments, chained, [], constructor.ChainParameterTypes) { WrittenRef = constructor.ChainWrittenRef }
             : null;
     }
+
+    public static bool Holds(Constructor constructor, object root)
+    {
+        return (root is NewExpression call && ReferenceEquals(call.Arguments, constructor.ChainArgumentsList))
+            || (root is Expression argument && constructor.ChainArgumentsList.Exists(passed => ReferenceEquals(Operands.Unwrapped(passed), Operands.Unwrapped(argument))));
+    }
+
+    public static bool HandsOn(Constructor constructor, Func<Expression, bool> isTarget)
+    {
+        var arguments = constructor.ChainArgumentsList;
+        return Enumerable.Range(0, arguments.Count)
+            .Any(i => isTarget(arguments[i]) && LocalLifetimes.Hands(arguments, constructor.ChainedConstructor?.ParametersList, i));
+    }
 }

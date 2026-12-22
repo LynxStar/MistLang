@@ -42,6 +42,8 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
 
     public ImmutableArray<LocalVariable> Parameters { get; init; } = [];
 
+    public (object Owner, IMistType Type)? Receiver { get; init; }
+
     public bool InConstructor { get; init; }
 
     public bool ReturnsWholeLoan { get; init; }

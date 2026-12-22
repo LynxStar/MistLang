@@ -16,6 +16,7 @@ public sealed class YieldedArmBindingTests
 
     [Theory]
     [InlineData("passed")]
+    [InlineData("passed before an argument that may throw")]
     [InlineData("returned")]
     [InlineData("declared")]
     public void AnOnlyArmsBindingLeavesTheSwitchWithWhatTakesIt(string taken)
@@ -24,6 +25,7 @@ public sealed class YieldedArmBindingTests
         Statement statement = taken switch
         {
             "passed" => Run(f.Call(f.Take, choice)),
+            "passed before an argument that may throw" => Run(f.Call(f.Pair, choice, f.Call(f.Risky))),
             "returned" => Return(choice),
             _ => Declare(f.Local("kept", f.Token, OwnershipKind.Owned), choice),
         };

@@ -88,10 +88,7 @@ internal static class MethodProjector
             ClrResultIsNonNull = ClrNullability.ResultIsNonNull(method.ReturnParameter, method),
         };
 
-        if(trusted?.Contains(method) == true)
-        {
-            modifiers = modifiers with { IsReadonly = true };
-        }
+        modifiers = trusted?.Promised(method, modifiers) ?? modifiers;
 
         var newSlot = method.IsVirtual && (method.Attributes & MethodAttributes.NewSlot) != 0;
         var nativeOverride = newSlot ? ResolveClassOverride(method, memberType, resolver) : null;

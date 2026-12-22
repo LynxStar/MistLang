@@ -106,7 +106,7 @@ internal static class PropertyProjector
             {
                 Accessibility = ClrAccessibilityMap.FromMethod(getMethod),
                 IsClrStaticInterfaceSlot = MethodProjector.IsStaticInterfaceSlot(getMethod),
-                OwnModifiers = trusted?.Contains(getMethod) == true ? modifiers with { IsReadonly = true } : null,
+                OwnModifiers = trusted?.Promised(getMethod, modifiers),
             };
         }
 

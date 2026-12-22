@@ -5,6 +5,7 @@ using System.Text;
 using Mist.Backends.CSharpTranspiler.AmbientProvider;
 using Mist.Common.Diagnostics;
 using Mist.Driver;
+using Mist.ProgramModel.Model.Members;
 
 namespace Mist.Tests.Backend;
 
@@ -23,6 +24,8 @@ public sealed class ClrReadonlyMemberTests
     [InlineData(typeof(Dictionary<,>), "Clear()", false)]
     [InlineData(typeof(List<>), "get_Item(System.Int32)", true)]
     [InlineData(typeof(List<>), "IndexOf(!0)", false)]
+    [InlineData(typeof(KeyValuePair<,>), "get_Value()", true)]
+    [InlineData(typeof(KeyValuePair<,>), "ToString()", false)]
     [InlineData(typeof(HashSet<>), "SetEquals(System.Collections.Generic.IEnumerable`1<!0>)", false)]
     [InlineData(typeof(StringBuilder), "get_Length()", true)]
     [InlineData(typeof(StringBuilder), "set_Length(System.Int32)", false)]
@@ -30,7 +33,23 @@ public sealed class ClrReadonlyMemberTests
     {
         var method = Assert.Single(host.GetMethods(), method => ClrReadonlyMembers.SignatureOf(method) == signature);
 
-        Assert.Equal(trusted, ClrReadonlyMembers.Of(host)!.Contains(method));
+        Assert.Equal(trusted ? new MemberModifiers { IsReadonly = true } : null, ClrReadonlyMembers.Of(host)!.Promised(method, default));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(typeof(Dictionary<,>.Enumerator))]
+    [InlineData(typeof(HashSet<>.Enumerator))]
+    [InlineData(typeof(List<>.Enumerator))]
+    [InlineData(typeof(Queue<>.Enumerator))]
+    [InlineData(typeof(Stack<>.Enumerator))]
+    public void AnEnumeratorsMembersPromiseOnlyThatTheyWriteNothingButTheEnumerator(Type enumerator)
+    {
+        string[] called = ["MoveNext", "get_Current", "Dispose"];
+
+        Assert.All(called, name => Assert.Equal(
+            new MemberModifiers { WritesOnlyItsInstance = true },
+            ClrReadonlyMembers.Of(enumerator)!.Promised(enumerator.GetMethod(name)!, default)));
     }
 
     [Theory]
@@ -82,7 +101,9 @@ public sealed class ClrReadonlyMemberTests
             var method = Assert.Single(declared.GetMethods(), method => ClrReadonlyMembers.SignatureOf(method) == entry.Signature);
 
             Assert.True(ClrReadonlyMembers.CanBeListed(method));
-            Assert.True(ClrReadonlyMembers.Of(declared)?.Contains(method));
+            Assert.Equal(
+                new MemberModifiers { IsReadonly = !entry.WritesItsInstance, WritesOnlyItsInstance = entry.WritesItsInstance },
+                ClrReadonlyMembers.Of(declared)?.Promised(method, default));
         });
     }
 

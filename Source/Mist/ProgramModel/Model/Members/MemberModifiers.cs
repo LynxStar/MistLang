@@ -25,6 +25,13 @@ public record struct MemberModifiers
 
     public bool IsLocal { get; init; }
 
+    /// <summary>
+    /// Set where the ambient provider knows a member writes nothing outside the instance it is called on. Unlike
+    /// <see cref="IsLocal"/> it admits reading state others can change, so only the readonly rules may read it: a
+    /// local or pure scope that did would accept a call whose answer differs between identical inputs.
+    /// </summary>
+    public bool WritesOnlyItsInstance { get; init; }
+
     public bool IsStampable { get; init; }
 
     public bool IsAsync { get; init; }

@@ -1,8 +1,8 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
-using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
+using Mist.ProgramModel.Model.Members;
 
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
@@ -11,7 +11,8 @@ namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 /// observe, and that it runs no code the program supplies: a lookup runs the element type's equality, hashing or
 /// comparer, which may write, so none is here. Leave a member out if the case for it needs "should" or "probably",
 /// and never add one for resembling another: a missing entry is a refusal someone reports, while a wrong one lets
-/// code change a value through a readonly view and nobody notices.
+/// code change a value through a readonly view and nobody notices. An enumerator's members are held to the same
+/// test except that they write the enumerator itself, which is stated instead of <c>readonly</c>.
 /// </summary>
 internal sealed class ClrReadonlyMembers
 {
@@ -28,6 +29,12 @@ internal sealed class ClrReadonlyMembers
         new(typeof(ImmutableHashSet<>), "System.Collections.Immutable", "GetEnumerator()", "get_Count()"),
         new(typeof(FrozenDictionary<,>), "System.Collections.Immutable", "GetEnumerator()", "get_Count()"),
         new(typeof(FrozenSet<>), "System.Collections.Immutable", "GetEnumerator()", "get_Count()"),
+        new(typeof(KeyValuePair<,>), "System.Runtime", "get_Key()", "get_Value()"),
+        new(typeof(Dictionary<,>.Enumerator), "System.Collections", "MoveNext()", "get_Current()", "Dispose()") { WritesItsInstance = true },
+        new(typeof(HashSet<>.Enumerator), "System.Collections", "MoveNext()", "get_Current()", "Dispose()") { WritesItsInstance = true },
+        new(typeof(List<>.Enumerator), "System.Collections", "MoveNext()", "get_Current()", "Dispose()") { WritesItsInstance = true },
+        new(typeof(Queue<>.Enumerator), "System.Collections", "MoveNext()", "get_Current()", "Dispose()") { WritesItsInstance = true },
+        new(typeof(Stack<>.Enumerator), "System.Collections", "MoveNext()", "get_Current()", "Dispose()") { WritesItsInstance = true },
     }.ToDictionary(host => host.runtime.FullName!);
 
     private readonly Type runtime;
@@ -41,17 +48,24 @@ internal sealed class ClrReadonlyMembers
         this.signatures = [.. signatures];
     }
 
-    internal static IEnumerable<(Type Host, string Reference, string Signature)> Entries =>
-        Hosts.Values.SelectMany(host => host.signatures.Select(signature => (host.runtime, host.reference, signature)));
+    private bool WritesItsInstance { get; init; }
+
+    internal static IEnumerable<(Type Host, string Reference, string Signature, bool WritesItsInstance)> Entries =>
+        Hosts.Values.SelectMany(host => host.signatures.Select(signature => (host.runtime, host.reference, signature, host.WritesItsInstance)));
 
     public static ClrReadonlyMembers? Of(Type? declaring)
     {
         return declaring?.FullName is { } name && Hosts.TryGetValue(name, out var host) && host.Declares(declaring.Assembly) ? host : null;
     }
 
-    public bool Contains([NotNullWhen(true)] MethodInfo? method)
+    public MemberModifiers? Promised(MethodInfo method, MemberModifiers declared)
     {
-        return method is not null && signatures.Contains(SignatureOf(method)) && CanBeListed(method);
+        if(!signatures.Contains(SignatureOf(method)) || !CanBeListed(method))
+        {
+            return null;
+        }
+
+        return WritesItsInstance ? declared with { WritesOnlyItsInstance = true } : declared with { IsReadonly = true };
     }
 
     internal static bool CanBeListed(MethodInfo method)

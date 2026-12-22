@@ -1,0 +1,207 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using static Mist.Tests.Helpers.HandBuiltModel;
+
+namespace Mist.Tests.Backend;
+
+/// <summary>
+/// Ownership-v3 Requirement 21.7 at the emitter: a named place of an Owned_Value is read when the call or the
+/// store that takes it runs, calls still run in the order written, and a Copyable_Value is read where it is
+/// reached.
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class PlaceOperandOrderTests
+{
+    private readonly ClassType owner = Class("Program");
+    private readonly ClassType gauge = OwnedClass("Gauge");
+    private readonly ClassType holder = OwnedClass("Holder");
+    private readonly StructType number = new("Int32", "Standard", null, null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
+    private readonly Field level;
+    private readonly Field inner;
+    private readonly Field count;
+    private readonly LocalVariable h;
+    private readonly LocalVariable g;
+
+    public PlaceOperandOrderTests()
+    {
+        level = Add(gauge, "V", number);
+        inner = Add(holder, "Inner", gauge);
+        count = Add(holder, "Count", number);
+        h = new LocalVariable("h", holder);
+        g = new LocalVariable("g", gauge);
+    }
+
+    [Fact]
+    public void AnArgumentThatCanReplaceAnEarlierFieldPlaceIsComputedFirst()
+    {
+        var show = Call("Show", number, Member(Ref(h), inner), Call("Tune", number, Ref(h)));
+
+        Assert.Equal("""
+            int __e1 = Tune(h);
+            Show(h.Inner, __e1);
+            """.ReplaceLineEndings("\n"), Emit(show));
+    }
+
+    [Fact]
+    public void ALocalPlaceIsReadAfterTheArgumentThatBorrowsItsSlot()
+    {
+        var show = Call("Show", number, Ref(g), Renew());
+
+        Assert.Equal("""
+            int __e1 = Renew(ref g);
+            Show(g, __e1);
+            """.ReplaceLineEndings("\n"), Emit(show));
+    }
+
+    [Fact]
+    public void AReceiverPlaceIsReadAfterItsArgument()
+    {
+        var set = new Method("Set", number, [new Parameter("value", number)], default) { DeclaringType = gauge };
+        var call = new InvocationExpression(Node(), new MemberAccessExpression(Node(), Member(Ref(h), inner), set.Name, number),
+            [Call("Tune", number, Ref(h))], number, set, [number]);
+
+        Assert.Equal("""
+            int __e1 = Tune(h);
+            h.Inner.Set(__e1);
+            """.ReplaceLineEndings("\n"), Emit(call));
+    }
+
+    [Fact]
+    public void AStoreLooksItsTargetUpAfterItsValueHasRun()
+    {
+        var target = Member(Member(Ref(h), inner), level);
+        var store = new AssignmentExpression(Node(), target, Call("Tune", number, Ref(h)), number);
+
+        Assert.Equal("""
+            int __e1 = Tune(h);
+            h.Inner.V = __e1;
+            """.ReplaceLineEndings("\n"), Emit(store));
+    }
+
+    [Fact]
+    public void ACompoundStoreReadsItsCopyableTargetWhereReachedAndLooksItUpAgain()
+    {
+        var target = Member(Member(Ref(h), inner), level);
+        var update = new CompoundAssignmentExpression(Node(), target, BinaryOperatorKind.Add, Call("Tune", number, Ref(h)), number, null, IncrementForm.None);
+
+        Assert.Equal("""
+            var __e1 = h.Inner.V;
+            int __e2 = Tune(h);
+            h.Inner.V = (__e1 += __e2);
+            """.ReplaceLineEndings("\n"), Emit(update));
+    }
+
+    [Fact]
+    public void CallsStillRunInTheOrderWrittenAndACopyIsReadWhereItIsReached()
+    {
+        var n = new LocalReferenceExpression(Node(), new LocalVariable("n", number));
+        var mix = Call("Mix", number, n, Call("First", number), Ref(g), Renew(), Call("Last", number));
+
+        Assert.Equal("""
+            int __e1 = n;
+            int __e2 = First();
+            int __e3 = Renew(ref g);
+            Mix(__e1, __e2, g, __e3, Last());
+            """.ReplaceLineEndings("\n"), Emit(mix));
+    }
+
+    [Fact]
+    public void APlaceReachedThroughThisWaitsForAnyLaterCall()
+    {
+        var self = new ThisExpression(Node(), holder);
+        var store = new AssignmentExpression(Node(), Member(Member(self, inner), level), Call("Other", number), number);
+
+        Assert.Equal("""
+            int __e1 = Other();
+            this.Inner.V = __e1;
+            """.ReplaceLineEndings("\n"), Emit(store));
+    }
+
+    [Fact]
+    public void APlaceInstalledInContextWaitsForACallThatDoesNotNameIt()
+    {
+        var show = Call("Show", number, Member(Ref(h), inner), Call("Other", number));
+        var body = Block(new WithBlockStatement(Ref(h), Block(new ExpressionStatement(show))));
+
+        using var entered = UnitHoisting.Enter(body);
+        using var plan = UnitHoisting.Plan(show);
+
+        Assert.Same(show.Arguments[1], Assert.Single(plan.Steps).Expression);
+    }
+
+    [Fact]
+    public void ACallThatDoesNotNameTheLocalLeavesItsPlaceWhereWritten()
+    {
+        using var plan = UnitHoisting.Plan(Call("Show", number, Member(Ref(h), inner), Call("Other", number)));
+
+        Assert.True(plan.IsEmpty);
+    }
+
+    [Fact]
+    public void ACopyableValueReadFromAnOwnedValueStaysWhereWritten()
+    {
+        using var plan = UnitHoisting.Plan(Call("Take", number, Member(Ref(h), count), Call("Tune", number, Ref(h))));
+
+        Assert.True(plan.IsEmpty);
+    }
+
+    [Fact]
+    public void ALaterOperandThatRunsNoMemberLeavesThePlaceWhereWritten()
+    {
+        using var plan = UnitHoisting.Plan(Call("Show", number, Member(Ref(h), inner), Member(Ref(h), count)));
+
+        Assert.True(plan.IsEmpty);
+    }
+
+    private InvocationExpression Renew()
+    {
+        var slot = new Parameter("slot", gauge, new ParameterModifier(false, true, default, ByRefDirection.Ref));
+        var renew = new Method("Renew", number, [slot], new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        return new InvocationExpression(Node(), new MethodReferenceExpression(Node(), renew), [Ref(g)], number, renew, [gauge]);
+    }
+
+    private InvocationExpression Call(string name, IMistType result, params Expression[] arguments)
+    {
+        var types = arguments.Select(argument => argument.Type).ToArray();
+        var parameters = types.Select((type, index) => new Parameter($"arg{index}", type)).ToList();
+        var method = new Method(name, result, parameters, new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        return new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method), arguments, result, method, types);
+    }
+
+    private static string Emit(Expression statement)
+    {
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitStatement(new ExpressionStatement(statement), writer, diagnostics);
+
+        Assert.Empty(diagnostics.Admitted);
+        return writer.ToString().ReplaceLineEndings("\n").TrimEnd();
+    }
+
+    private static LocalReferenceExpression Ref(LocalVariable local)
+    {
+        return new LocalReferenceExpression(Node(), local);
+    }
+
+    private static Field Add(ClassType type, string name, IMistType held)
+    {
+        var field = new Field(name, held, default, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = type };
+        type.FieldsList.Add(field);
+        return field;
+    }
+
+    private static MemberAccessExpression Member(Expression receiver, Field field)
+    {
+        return new MemberAccessExpression(Node(), receiver, field.Name, field.Type, member: new FieldResult(field, field.DeclaringType!, []));
+    }
+}

@@ -115,14 +115,15 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
         var methods = definition.EnumerateDelegates().Where(method => included(method.Modifiers.Accessibility));
         var properties = definition.PropertiesList.Where(property => included(property.Modifiers.Accessibility));
         var indexers = definition.IndexersList.Where(indexer => included(indexer.Modifiers.Accessibility));
+        var constraints = definition.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList);
         var derivedClone = (definition as ConcreteType)?.DerivedCloneConformance;
         var types = definition.BaseAbstractTypes.Where(basis => basis.FullyQualifiedName != derivedClone?.FullyQualifiedName).Cast<IMistType>()
             .Concat(methods.SelectMany(method => method is Constructor
                 ? method.ParametersList.Select(parameter => parameter.Type) : MethodEmitter.SignatureTypes(method)))
             .Concat(properties.Select(property => property.Type))
             .Concat(indexers.SelectMany(indexer => indexer.ParametersList.Select(parameter => parameter.Type).Append(indexer.Type)))
-            .Concat(definition.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList)
-                .OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType))
+            .Concat(constraints.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType))
+            .Concat(constraints.OfType<ConstructorConstraint>().SelectMany(constraint => constraint.ParameterTypes))
             .Concat(definition.NestedTypes.OfType<MemberType>()
                 .Where(nested => included(nested.Modifiers.Accessibility)).SelectMany(nested => SignatureTypes(nested, exposedOnly)));
         if(definition is not ConcreteType concrete)

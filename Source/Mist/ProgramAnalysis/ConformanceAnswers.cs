@@ -54,11 +54,7 @@ internal static class ConformanceAnswers
             {
                 if(method.ConstraintOverloadName is not null)
                 {
-                    var family = fillers.Where(other => other.Method is { ConstraintOverloadName: not null } candidate && candidate.Name == method.Name
-                        && ReferenceEquals(candidate.DeclaringType, method.DeclaringType)
-                        && SlotSignatures.Answers(slot, candidate, substitution, other.Substitution, interner)
-                        && (candidate.DeclarationNode is not { } at || !SlotSignatures.Strengthened(slot, candidate, substitution, other.Substitution, at, interner ?? new()).Any())).ToList();
-                    if(family is not [{ Method: { } selected } winner])
+                    if(Admitted(slot, method, substitution, fillers, interner).ToList() is not [{ Method: { } selected } winner])
                     {
                         return null;
                     }
@@ -71,6 +67,26 @@ internal static class ConformanceAnswers
         }
 
         return null;
+    }
+
+    public static ConformanceAnalyzer.Filler? Forwarded(Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
+    {
+        var first = fillers.FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
+            && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner: null));
+
+        return first?.Method is { ConstraintOverloadName: not null } overload
+            ? Admitted(slot, overload, substitution, fillers, interner: null).FirstOrDefault()
+            : first;
+    }
+
+    private static IEnumerable<ConformanceAnalyzer.Filler> Admitted(
+        Method slot, Method overload, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner)
+    {
+        return fillers.Where(other => other.Method is { ConstraintOverloadName: not null } candidate && candidate.Name == overload.Name
+            && ReferenceEquals(candidate.DeclaringType, overload.DeclaringType)
+            && SlotSignatures.Answers(slot, candidate, substitution, other.Substitution, interner)
+            && (candidate.DeclarationNode is not { } at
+                || !SlotSignatures.Strengthened(slot, candidate, substitution, other.Substitution, at, interner ?? new()).Any()));
     }
 
     public static PropertyAnswer? Property(

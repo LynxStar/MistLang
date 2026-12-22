@@ -11,14 +11,13 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal sealed partial class SlotRoutes
 {
-    public static TypeParameter? ReadThroughUnknown(MemberAccessExpression access)
+    public static IEnumerable<TypeParameter> ReadThroughUnknown(object node)
     {
-        return InstanceSlotReads.Through(access) is var (closing, slot)
-            && slot.Ordinal < closing.TypeArguments.Count
-            && closing.TypeArguments.Any(HoldsUnknown)
-            && SlotBases.Asked(closing) is null
-                ? slot
-                : null;
+        return InstanceSlotReads.Of(node)
+            .Where(read => read.Slot.Ordinal < read.Closing.TypeArguments.Count
+                && read.Closing.TypeArguments.Any(HoldsUnknown)
+                && SlotBases.Asked(read.Closing) is null)
+            .Select(read => read.Slot);
     }
 
     // A closing that holds `unknown` is `dynamic` on the carrier route, which a creation and a type value cannot spell, nor a test SlotBases cannot answer.

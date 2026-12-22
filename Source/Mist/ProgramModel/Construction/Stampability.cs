@@ -33,7 +33,8 @@ internal static class Stampability
             ErrorType => null,
             RefinedType => "it is a refinement, whose zero need not satisfy its predicate",
             TypeAlias alias => AliasWhyNot(alias, null, visiting),
-            Newtype => "it is a newtype, neither a primitive nor a struct",
+            Newtype or StructType { CloneSourceType: not null } or ConstructedType { Definition: StructType { CloneSourceType: not null } }
+                => "it is a newtype, neither a primitive nor a struct",
             EnumType => "it is an enum, whose zero need not be a variant",
             ITupleType tuple => tuple.ElementTypes.Select(element => WhyNot(element, visiting)).FirstOrDefault(reason => reason is not null),
             ConstructedType constructed when RefinementClosings.Slot(constructed) is var (parameter, argument)

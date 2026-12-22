@@ -64,7 +64,7 @@ internal static class PropertyEmitter
 
         AttributeEmitter.EmitLines(property.DeclaredAttributesList, writer, diagnostics);
 
-        if(!tracked && AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter))
+        if(!tracked && storage is null && AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter))
         {
             writer.Write($"{declaration} {{ {InlineAccessors(property)} }}");
         }

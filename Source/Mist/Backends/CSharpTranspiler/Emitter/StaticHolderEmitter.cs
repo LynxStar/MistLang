@@ -299,7 +299,7 @@ internal static class StaticHolderEmitter
             writer.WriteLine($"internal {typeName} {storage};");
         }
 
-        if(!tracked && AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter))
+        if(!tracked && storage is null && AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter))
         {
             var accessors = new List<string>(2);
 

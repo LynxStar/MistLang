@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -83,6 +84,33 @@ public sealed class PropertyBackingStorageEmissionTests
         var property = Declare(HandBuiltModel.Class("Holder"), autoGetter: true, bodiedSetter: false);
 
         Assert.Equal("public int Count { get; set; }\n", Emit(property));
+    }
+
+    [Theory]
+    [InlineData(false, false, "private int __Sink_field;\npublic int Sink\n{\n    set => __Sink_field = value;\n}\n")]
+    [InlineData(true, false, "private static int __Sink_field;\npublic static int Sink\n{\n    set => __Sink_field = value;\n}\n")]
+    [InlineData(false, true, "private int __Sink_field;\npublic int Sink\n{\n    init => __Sink_field = value;\n}\n")]
+    public void SetOnlyAutoProperty_WritesADeclaredBackingField(bool isStatic, bool isInit, string expected)
+    {
+        var property = SetOnly(HandBuiltModel.Class("Holder"), isStatic, isInit);
+
+        Assert.Equal(expected, Emit(property));
+        Assert.Equal("__Sink_field", BackingStorage.MetadataName(property));
+    }
+
+    [Fact]
+    public void SetOnlySlotOfAnAbstract_DeclaresNoBackingField()
+    {
+        Assert.Null(BackingStorage.DeclaredField(SetOnly(new AbstractType("Sinks", "Probe", new Scope(null), null, null), isStatic: false, isInit: false)));
+    }
+
+    private Property SetOnly(MemberType owner, bool isStatic, bool isInit)
+    {
+        return new Property("Sink", integer, Public with { IsStatic = isStatic })
+        {
+            Setter = new PropertyAccessor { IsAuto = true, IsInit = isInit },
+            DeclaringType = owner,
+        };
     }
 
     private Property Declare(

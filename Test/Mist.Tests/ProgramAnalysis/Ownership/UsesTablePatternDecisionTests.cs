@@ -1,5 +1,9 @@
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.PatternFragments;
 
@@ -43,5 +47,95 @@ public sealed class UsesTablePatternDecisionTests
 
         Assert.Empty(bind.Uses);
         Assert.Empty(bind.Refused);
+    }
+
+    [Theory]
+    [InlineData("an owned local")]
+    [InlineData("a frozen lease")]
+    [InlineData("a field of an owned value")]
+    [InlineData("an optional")]
+    [InlineData("an owned type parameter")]
+    [InlineData("a temporary")]
+    public void AnOwnedValueBoundUnderAnAbstractTypeIsRefusedAsSharedAndNothingIsTakenFromIt(string scrutinee)
+    {
+        var contract = new AbstractType("IPoke", "Probe", new Scope(null), null, null);
+        var open = LendingConventionTests.Type("owned type parameter");
+        var name = u.Local("p", contract);
+        var pattern = Test(contract, name);
+        (Expression Matched, IMistType Owned) found = scrutinee switch
+        {
+            "an owned local" => (UsesFragments.Ref(u.Local("e", u.F.Engine)), u.F.Engine),
+            "a frozen lease" => (UsesFragments.Ref(u.Local("e", u.F.Engine, Holder.Frozen)), u.F.Engine),
+            "a field of an owned value" => (OwnedSlotFragments.Access(UsesFragments.Ref(u.Local("g", u.Gauge)), u.Inner), u.F.Engine),
+            "an optional" => (UsesFragments.Ref(u.Local("m", new UnionType([u.F.Engine, u.F.Model.Type("Void")]))), u.F.Engine),
+            "an owned type parameter" => (UsesFragments.Ref(u.Local("x", open, Holder.Borrowed)), open),
+            _ => (UsesFragments.Call(u.Static("Make", u.F.Engine), null), u.F.Engine),
+        };
+
+        var bind = Assert.Single(u.At(pattern, p.Is(found.Matched, pattern), FlowStepKind.Bind));
+        var refusal = Assert.Single(bind.Refused);
+
+        Assert.Equal(RowReason.Shared, refusal.Reason);
+        Assert.Same(pattern, refusal.At);
+        Assert.Same(name, refusal.Subject);
+        Assert.Same(found.Owned, refusal.ValueType);
+        Assert.Same(contract, refusal.TargetType);
+        Assert.Empty(bind.Uses);
+        Assert.Equal(new Place(name), Assert.Single(bind.Starts));
+    }
+
+    [Fact]
+    public void ASwitchArmThatBindsItsOwnedScrutineeUnderAnAbstractTypeIsRefusedAtThatArmsPattern()
+    {
+        var contract = new AbstractType("IPoke", "Probe", new Scope(null), null, null);
+        var pattern = Test(contract, u.Local("p", contract));
+        var choice = Switch(
+            UsesFragments.Ref(u.Local("e", u.F.Engine)), u.F.Int32,
+            Arm(pattern, HandBuiltModel.Literal(u.F.Int32, 1L)), Arm(Any(u.F.Engine), HandBuiltModel.Literal(u.F.Int32, 0L)));
+
+        var refusal = Assert.Single(Assert.Single(u.At(pattern, choice, FlowStepKind.Bind)).Refused);
+
+        Assert.Equal(RowReason.Shared, refusal.Reason);
+        Assert.Same(pattern, refusal.At);
+    }
+
+    [Fact]
+    public void TheSharedRefusalOfAPatternNamesTheScrutineeTheOwnedTypeAndTheAbstractTypeAtThePattern()
+    {
+        var contract = new AbstractType("IPoke", "Probe", new Scope(null), null, null);
+        var pattern = Test(contract, u.Local("p", contract));
+        var named = p.Is(UsesFragments.Ref(u.Local("page", u.F.Engine)), pattern);
+        var made = p.Is(UsesFragments.Call(u.Static("Make", u.F.Engine), null), pattern);
+
+        var report = ReportFragments.Single(Assert.Single(Assert.Single(u.At(pattern, named, FlowStepKind.Bind)).Refused), u.View(named));
+        var unnamed = ReportFragments.Single(Assert.Single(Assert.Single(u.At(pattern, made, FlowStepKind.Bind)).Refused), u.View(made));
+
+        Assert.Equal("MIST0621", report.Descriptor.Number.Value);
+        Assert.Same(pattern.Node, report.At);
+        Assert.Equal(["'page'", "Engine", "IPoke"], ReportFragments.Args(report));
+        Assert.Equal(["the matched value", "Engine", "IPoke"], ReportFragments.Args(unnamed));
+    }
+
+    [Fact]
+    public void ANameThatIsNoSharedHolderOfAnOwnedValueIsNotRefused()
+    {
+        var contract = new AbstractType("IPoke", "Probe", new Scope(null), null, null);
+        var engine = u.Local("e", u.F.Engine);
+        var ordinary = Test(contract, u.Local("p", contract));
+        var kept = Test(u.F.Engine, u.Local("n", u.F.Engine, Holder.Borrowed));
+        var member = Test(u.Text, u.Local("s", u.Text));
+        var moving = Test(contract, u.Local("m", contract), moves: true);
+
+        var overOrdinary = u.At(ordinary, p.Is(UsesFragments.Ref(u.Local("q", contract)), ordinary), FlowStepKind.Bind);
+        var lease = u.At(kept, p.Is(UsesFragments.Ref(engine), kept), FlowStepKind.Bind);
+        var ofUnion = u.At(member, p.Is(UsesFragments.Ref(u.Local("x", new UnionType([u.F.Engine, u.Text]))), member), FlowStepKind.Bind);
+        var writtenOwned = u.At(moving, p.Is(UsesFragments.Ref(engine), moving), FlowStepKind.Bind);
+
+        Assert.Empty(UsesFragments.Refused(overOrdinary));
+        Assert.Empty(UsesFragments.Refused(lease));
+        Assert.Equal(["e:Borrow"], UsesFragments.Uses(lease));
+        Assert.Empty(UsesFragments.Refused(ofUnion));
+        Assert.Equal(["x:Read"], UsesFragments.Uses(ofUnion));
+        Assert.Empty(UsesFragments.Refused(writtenOwned));
     }
 }

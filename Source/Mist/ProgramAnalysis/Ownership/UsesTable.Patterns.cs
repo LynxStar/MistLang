@@ -9,6 +9,7 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -87,6 +88,14 @@ internal static partial class UsesTable
         }
 
         var stands = FreshResult(matched, view) ?? matched.Stands;
+
+        if(SharedBy(pattern, name, matched, stands, view) is { } owned)
+        {
+            var handed = ReportOperand.Name(matched.At);
+
+            return [new Call { Starts = [named], Refused = [new RowRefusal(RowReason.Shared, pattern, name, owned, name.Type, handed, ValueRole: handed is null ? "the matched value" : null)] }];
+        }
+
         var uses = Moves(pattern) ? []
             : stands.As is StandsAs.Copy or StandsAs.Places && LentInPlace(name.Type, stands, view)
                 ? For(Takes.Location(stands, LentAs(view.TierOf(name)), matched.At, view, until: name), name)
@@ -104,6 +113,18 @@ internal static partial class UsesTable
             ? Holder.Frozen : (Holder?)null;
 
         return [new Call { Uses = uses, Starts = [named], Handoff = handoff, BindingTierLimit = limit }];
+    }
+
+    // A union's test names one of the union's members, so there the name's own type says whether an Owned_Value is bound;
+    // an optional binds what it holds. A pattern written 'owned' is the Tier rule's to refuse.
+    private static IMistType? SharedBy(Pattern pattern, LocalVariable name, Matched matched, Stands stands, BodyView view)
+    {
+        var bound = Inner(matched.Type);
+
+        return !Moves(pattern) && stands.As is StandsAs.Places or StandsAs.Temporary && bound is not UnionType && view.IsOwnedValue(bound)
+            && name.Type is not ErrorType && !OwnedTypes.IsOwnedType(name.Type, view.Clones)
+                ? bound
+                : null;
     }
 
     private static Stands? FreshResult(Matched matched, BodyView view)

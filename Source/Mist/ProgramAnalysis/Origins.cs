@@ -116,7 +116,7 @@ internal sealed partial class Origins
             ArrayCreationExpression or ArrayLiteralExpression or TupleLiteralExpression
                 or AnonymousObjectExpression or StackallocExpression or LambdaExpression
                 or DefaultExpression or LiteralExpression or RegexLiteralExpression or InterpolatedStringExpression
-                or VoidLiteralExpression or RangeExpression or TypeLiteralExpression
+                or VoidLiteralExpression or RangeExpression or TypeLiteralExpression or FlagsLiteralExpression
                 or UnboundLambdaExpression or UnboundContextualExpression => Origin.Own,
             TypeReferenceExpression or NamespaceReferenceExpression or MethodGroupExpression
                 or MethodReferenceExpression or FunctionReferenceExpression => Origin.External,

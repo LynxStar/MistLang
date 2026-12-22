@@ -163,13 +163,19 @@ internal static partial class UnitHoisting
     private static bool HasSuspendingConditionalCall(Expression expression)
     {
         return Substitution(expression) is null
-            && ((expression is InvocationExpression call && BodyEmitter.SequencesConditionalArguments(call))
+            && (SuspendsFlagChange(expression) || (expression is InvocationExpression call && BodyEmitter.SequencesConditionalArguments(call))
                 || Operands(expression).Any(operand => HasSuspendingConditionalCall(operand.Expression)));
+    }
+
+    // C# reads a location passed by reference before a later argument, which it cannot hold across an await.
+    private static bool SuspendsFlagChange(Expression expression)
+    {
+        return expression is CompoundAssignmentExpression { Value: FlagChangeExpression change } && BodyEmitter.ContainsAwait(change);
     }
 
     private static int SuspensionIndex(List<Operand> operands, Expression? operation = null)
     {
-        if(operation is not null && ReplaysPattern(operation, operands))
+        if(operation is not null && (ReplaysPattern(operation, operands) || SuspendsFlagChange(operation)))
         {
             var awaited = operands.FindLastIndex(operand => !operand.Conditional && BodyEmitter.ContainsAwait(operand.Expression));
             if(awaited >= 0)
@@ -341,7 +347,7 @@ internal static partial class UnitHoisting
                 : null;
             var conditionalSlotCall = slotCall is not null && !taken
                 && expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } };
-            if(replaysPattern && expression is CompoundAssignmentExpression update)
+            if(replaysPattern && expression is CompoundAssignmentExpression { Value: not FlagChangeExpression } update)
             {
                 Steps.Add(new Step(update.Target, StepKind.ReadCompoundTarget));
             }

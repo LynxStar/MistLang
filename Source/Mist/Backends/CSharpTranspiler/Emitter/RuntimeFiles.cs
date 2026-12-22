@@ -32,6 +32,7 @@ internal static class RuntimeFiles
         Write(ConstructionLowering.Used, "__Construction.g.cs", ConstructionLowering.Emit, outputDir, files);
         Write(ExchangeLowering.Used(), "__Exchange.g.cs", ExchangeLowering.Emit, outputDir, files);
         Write(UnknownClosings.Used, "__UnknownClosings.g.cs", UnknownClosings.Emit, outputDir, files);
+        Write(FlagChanges.Used(), "__Flags.g.cs", FlagChanges.Emit, outputDir, files);
         Write(HeldUnions.Used, "__UnionPayloads.g.cs", HeldUnions.Emit, outputDir, files);
         Write(CapturedReceivers.Used, "__Receivers.g.cs", CapturedReceivers.EmitRuntime, outputDir, files);
 

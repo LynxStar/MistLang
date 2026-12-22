@@ -602,6 +602,16 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("parameter", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic AttributeFlagNotMember = new(
+        DiagnosticNumber.Mint("MIST0704"),
+        Title: "Attribute flag is not a member",
+        Template: "An attribute argument is a constant, so only members of '{type}' and array literals of them can be listed here.",
+        Description: "An array literal in an attribute argument builds a value of a .NET flags enum from the enum's own members. The attribute is stored with its declaration before the program runs, so a number, a variable, a call, a cast or a member of another enum cannot be one of the elements. Write each flag as a member, such as 'AttributeTargets.Class', or as another array literal of members.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type)]);
+
     public static readonly MistDiagnostic SlotNotInferable = new(
         DiagnosticNumber.Mint("MIST0490"),
         Title: "Slot not inferable",

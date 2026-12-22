@@ -42,7 +42,7 @@ internal static class EnumEmitter
             foreach(var member in EnumMemberOrder.Of(type, inlined).Where(member => member.Value is not null))
             {
                 writer.Write($"public static readonly {IdentifierSpelling.Of(type.Name)} {EnumMemberSpelling.Of(type, member.Name)} = new {IdentifierSpelling.Of(type.Name)}(");
-                BodyEmitter.EmitEnumValue(member.Value!, inlined, writer, diagnostics);
+                BodyEmitter.EmitEnumValue(member.Value!, type.UnderlyingType, inlined, writer, diagnostics);
                 writer.Append(");");
                 writer.AppendLine();
             }

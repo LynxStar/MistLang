@@ -149,6 +149,9 @@ internal sealed class PurityJudgeFragments
         var p = Input("p", pt);
         var xs = new LocalVariable("xs", integers);
         var handed = Input("xs", integers);
+        var access = HandBuiltModel.Enum("Access", integer);
+        access.IsFlags = true;
+        var combined = Input("a", access);
         var t = new LocalVariable("t", integer);
         var element = new LocalVariable("x", integer);
         var h = new LocalVariable("h", holder);
@@ -237,6 +240,7 @@ internal sealed class PurityJudgeFragments
             "M(string s) { var h = new Holder(); h.Label(s); return 1; }" => ([s], [Declare(h, New(holder, null)), Statement(Call(label, Ref(h), Ref(s))), Return(Lit(1))]),
             "M() { int[] xs = [1, 2]; var t = 0; foreach (var x in xs) { t = t + x; } return t; }" => ([], [Declare(xs, Elements(1, 2)), Declare(t, Lit(0)), Loop(element, xs, t), Return(Ref(t))]),
             "M(int[] xs) { var t = 0; foreach (var x in xs) { t = t + x; } return t; }" => ([handed], [Declare(t, Lit(0)), Loop(element, handed, t), Return(Ref(t))]),
+            "M(Access a) { foreach (var x in a) { } return 1; }" => ([combined], [new ForEachStatement(new LocalVariable("x", access), Ref(combined), HandBuiltModel.Block()), Return(Lit(1))]),
             "M() { with (var r = new Res()) { } return 1; }" => ([], [new WithBlockStatement(New(res, null), HandBuiltModel.Block(), r), Return(Lit(1))]),
             "M() { var s = $\"limit={Globals.Limit}\"; return Globals.Limit; }" => ([], [Declare(greeting, Interpolated("limit=", StaticRead(limit))), Return(StaticRead(limit))]),
             _ => throw new ArgumentOutOfRangeException(nameof(key)),

@@ -54,7 +54,7 @@ public sealed class CloneDiagnosticMemberLocationTests
             ProgramAnalysisDiagnostics.NoImplicitConversion,
             new SourceRange(new SourceIdentity(sourceText), failureOffset, 1),
             bag.Stage,
-            [DiagnosticSnapshot.Type(clone), DiagnosticSnapshot.Type(source)]);
+            [DiagnosticSnapshot.Type(clone), DiagnosticSnapshot.Type(source), new OptionalValue(SlotKind.Text, null)]);
 
         CloneDiagnostics.Run([clone], _ => bag.Admit(failure), bag);
 

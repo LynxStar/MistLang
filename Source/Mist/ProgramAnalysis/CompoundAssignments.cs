@@ -21,6 +21,6 @@ internal static class CompoundAssignments
                 OperatorClosing = written.OperatorClosing,
                 ParameterTypes = written.ParameterTypes,
             },
-            written.Type));
+            written.Target.Type));
     }
 }

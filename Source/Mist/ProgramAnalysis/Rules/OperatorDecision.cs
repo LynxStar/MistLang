@@ -26,6 +26,18 @@ internal static class OperatorDecision
             ? ProgramAnalysisDiagnostics.UnknownHasNoOperators : ProgramAnalysisDiagnostics.OperatorNotApplicable;
     }
 
+    public static OptionalValue Remedy(BinaryOperatorKind kind, IMistType left, IMistType right, TypeInterner interner)
+    {
+        if(kind is not (BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual))
+        {
+            return new OptionalValue(SlotKind.Text, null);
+        }
+
+        var ofLeft = Assignability.OperandRemedy(left, right, interner);
+
+        return ofLeft.Value is null ? Assignability.OperandRemedy(right, left, interner) : ofLeft;
+    }
+
     public static MistDiagnostic? Increment(IMistType target, BinaryOperatorKind kind, Func<WellKnownType, IMistType> wellKnown)
     {
         if(CompoundAssignmentBinder.Increments(target))

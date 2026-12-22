@@ -97,7 +97,7 @@ internal static partial class UnitHoisting
     {
         private static bool ReadsTargetAhead(Expression? owner, List<Operand> operands)
         {
-            return owner is CompoundAssignmentExpression { IncrementForm: IncrementForm.None } compound
+            return owner is CompoundAssignmentExpression { IncrementForm: IncrementForm.None, Value: not FlagChangeExpression } compound
                 && !ReplaysPattern(compound, operands) && !BodyEmitter.ReturnsLocation(compound.Target) && RunsEmptySpread(compound.Value)
                 && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones);
         }

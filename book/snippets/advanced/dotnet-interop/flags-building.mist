@@ -1,0 +1,27 @@
+using Standard;
+using System.IO;
+
+public class Program
+{
+    public static string Describe(FileAccess access)
+    {
+        return $"access {access}";
+    }
+
+    public static void Main(string[] args)
+    {
+        FileAttributes both =
+            [FileAttributes.ReadOnly, FileAttributes.Hidden];
+        FileAttributes more = [both, FileAttributes.System];
+        FileAttributes none = [];
+
+        Console.WriteLine($"{both}");
+        Console.WriteLine($"{more}");
+        Console.WriteLine($"{none == []}");
+        Console.WriteLine(Describe([FileAccess.Read, FileAccess.Write]));
+
+        var typed = (FileAccess)[FileAccess.Read];
+        var array = [FileAccess.Read, FileAccess.Write];
+        Console.WriteLine($"{typed}, {array.Length} elements");
+    }
+}

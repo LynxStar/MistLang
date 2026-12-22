@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
@@ -33,6 +34,7 @@ internal static partial class OperatorBinder
 
             Expression right;
             using(ctx.PushTargetType(portion, portionFailed))
+            using(ctx.PushOperand(!FlagsBinder.IsLiteral(AssignmentTargets.BarePostfix(operand))))
             {
                 right = BindLogicalOr(operand, ctx, context, out rejectedTypeArguments);
                 if(rejectedTypeArguments)
@@ -104,7 +106,8 @@ internal static partial class OperatorBinder
     private static Expression BindEquality(
         EqualityNode node, BindingContext ctx, BuilderContext context, out bool rejectedTypeArguments)
     {
-        var left = BindRelational(node.Left, ctx, context, out rejectedTypeArguments);
+        var compared = node.Group0 is [var beside, ..] && IsLiteral(node.Left) ? FlagsBinder.Compared(beside.Right, ctx, context) : null;
+        var left = BindCompared(node.Left, compared, ctx, context, out rejectedTypeArguments);
         if(rejectedTypeArguments)
         {
             return left;
@@ -113,7 +116,8 @@ internal static partial class OperatorBinder
         foreach(var group in node.Group0)
         {
             var op = MapOperator(group.Operator.Lexeme);
-            var right = BindRelational(group.Right, ctx, context, out rejectedTypeArguments);
+            compared = IsLiteral(group.Right) ? FlagsBinder.Compared(left, context) : null;
+            var right = BindCompared(group.Right, compared, ctx, context, out rejectedTypeArguments);
             if(rejectedTypeArguments)
             {
                 return right;
@@ -125,7 +129,26 @@ internal static partial class OperatorBinder
         return left;
     }
 
-    private static Expression BindRelational(
+    private static bool IsLiteral(RelationalNode operand)
+    {
+        return FlagsBinder.IsLiteral(AssignmentTargets.BarePostfix(operand));
+    }
+
+    private static Expression BindCompared(
+        RelationalNode operand, EnumType? flags, BindingContext ctx, BuilderContext context, out bool rejectedTypeArguments)
+    {
+        if(flags is null)
+        {
+            return BindRelational(operand, ctx, context, out rejectedTypeArguments);
+        }
+
+        using(ctx.PushTargetType(flags))
+        {
+            return BindRelational(operand, ctx, context, out rejectedTypeArguments);
+        }
+    }
+
+    internal static Expression BindRelational(
         RelationalNode node, BindingContext ctx, BuilderContext context, out bool rejectedTypeArguments)
     {
         rejectedTypeArguments = false;

@@ -120,7 +120,7 @@ The implementation touches every stage of the compiler pipeline: new keywords an
 3. WHEN a constant pattern uses a value whose type is incompatible with the scrutinee type (e.g., matching a `string` scrutinee against an `int` constant), THE Type_Checker SHALL emit a diagnostic error indicating the type mismatch.
 4. WHEN a relational pattern is applied to a scrutinee whose type does not support comparison operators, THE Type_Checker SHALL emit a diagnostic error.
 5. WHEN a property pattern references a property name that does not exist on the scrutinee type (or the type specified in the pattern), THE Type_Checker SHALL emit a diagnostic error indicating the property is undefined.
-6. WHEN a list pattern is applied to a scrutinee that is not an array type, THE Type_Checker SHALL emit a diagnostic error indicating that list patterns require an array type.
+6. WHEN a list pattern is applied to a scrutinee that is not an array type, THE Type_Checker SHALL emit a diagnostic error indicating that list patterns require an array type. A value of a .NET flags enum is such a scrutinee, although an array literal can build one.
 7. WHEN a list pattern has more fixed elements than the array could contain (for fixed-length checks), THE Type_Checker SHALL emit a diagnostic warning.
 
 ### Requirement 7: Type Checker Validation for Logical and Relational Patterns
@@ -179,7 +179,7 @@ The implementation touches every stage of the compiler pipeline: new keywords an
 2. WHEN a property pattern references an undefined property, THE Compiler SHALL emit a diagnostic that names the property, the type being matched, and the location.
 3. WHEN a constant pattern has an incompatible type, THE Compiler SHALL emit a diagnostic that names the expected type (from the scrutinee) and the actual constant type.
 4. WHEN a relational pattern is applied to a non-comparable type, THE Compiler SHALL emit a diagnostic that names the type and explains that relational patterns require comparable types.
-5. WHEN a list pattern is applied to a non-array type, THE Compiler SHALL emit a diagnostic that names the type and explains that list patterns require array types.
+5. WHEN a list pattern is applied to a non-array type, THE Compiler SHALL emit a diagnostic that names the type and explains that list patterns require array types. WHERE the type is a .NET flags enum, the diagnostic SHALL also say to compare with `==`, as in `x == [FileAccess.Read]`, or to test the flag, as in `x[FileAccess.Read]`.
 6. WHEN an `or` pattern has inconsistent variable bindings across alternatives, THE Compiler SHALL emit a diagnostic listing the variable names that differ.
 7. WHEN a `not` pattern attempts to introduce a variable, THE Compiler SHALL emit a diagnostic explaining that negated patterns cannot bind variables.
 

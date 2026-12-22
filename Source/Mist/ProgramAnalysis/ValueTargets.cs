@@ -96,11 +96,28 @@ internal static class ValueTargets
 
                 break;
 
+            case FlagsLiteralExpression literal:
+                foreach(var element in literal.Elements)
+                {
+                    yield return ValueTarget.Of(element, literal.Type);
+                }
+
+                break;
+
+            case FlagReadExpression read:
+                yield return ValueTarget.Of(read.Flags, read.FlagsType);
+                break;
+
+            case FlagChangeExpression change:
+                yield return ValueTarget.Of(change.Flags, change.FlagsType);
+                yield return ValueTarget.Of(change.On, change.OnType);
+                break;
+
             case LambdaExpression { Result: { } result } lambda when ResultTarget(lambda) is { } target:
                 yield return ValueTarget.Of(result, target);
                 break;
 
-            case ForEachStatement { ElementConversion: null } loop when EnumerableElement.Of(loop.Collection.Type) is { } element:
+            case ForEachStatement { ElementConversion: null } loop when EnumerableElement.OfLoop(loop.Collection.Type) is { } element:
                 yield return new ValueTarget(null, element, loop.Variable.Type, loop.Collection.Node, [loop.Collection]);
                 break;
 

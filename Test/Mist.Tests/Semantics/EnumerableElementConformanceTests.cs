@@ -1,10 +1,12 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
@@ -113,6 +115,36 @@ public sealed class EnumerableElementConformanceTests
         };
 
         Assert.Null(EnumerableElement.Of(derived));
+    }
+
+    [Theory]
+    [InlineData("itself")]
+    [InlineData("refined")]
+    [InlineData("alias")]
+    public void AFlagsEnumIsItsOwnLoopElementWithoutBecomingASequence(string shape)
+    {
+        var flags = HandBuiltModel.Enum("Access", new ClassType("Int32", "Standard", null, null, null));
+        flags.IsFlags = true;
+        IMistType collection = shape switch
+        {
+            "refined" => HandBuiltModel.Refined(flags),
+            "alias" => new TypeAlias("Named", "Probe", new Scope(null), null, null!) { AliasedType = flags },
+            _ => flags,
+        };
+
+        Assert.Same(flags, EnumerableElement.OfLoop(collection));
+        Assert.Null(EnumerableElement.Of(collection));
+    }
+
+    [Fact]
+    public void TheLoopAnswersForEverythingElseAsTheSequenceQuestionDoes()
+    {
+        var element = new ClassType("Element", "Probe", null, null, null);
+        var array = new ConstructedType(new ClassType("Array<,>", "Standard", null, null, null), [element]);
+        var ordinary = HandBuiltModel.Enum("Day", new ClassType("Int32", "Standard", null, null, null));
+
+        Assert.Same(element, EnumerableElement.OfLoop(array));
+        Assert.Null(EnumerableElement.OfLoop(ordinary));
     }
 
     private static (ClassType Outer, ClassType Keys, ClassType Values) Map()

@@ -20,6 +20,7 @@ public sealed class ImplicitConversionEmissionTests
     private readonly Storm.Runtime.SyntaxNode node = HandBuiltModel.Node();
     private readonly ClassType level = Class("Level");
     private readonly EnumType priority;
+    private readonly EnumType day;
     private readonly IMistType integer;
     private readonly IMistType text;
     private readonly IMistType regex;
@@ -31,6 +32,8 @@ public sealed class ImplicitConversionEmissionTests
         regex = built.Type("Regex");
         priority = HandBuiltModel.Enum("Priority", integer);
         priority.Assembly = Source;
+        day = HandBuiltModel.Enum("Day", integer);
+        day.Assembly = new MistAssembly("Clr", MistAssemblyKind.Ambient);
     }
 
     [Fact]
@@ -187,6 +190,169 @@ public sealed class ImplicitConversionEmissionTests
 
         Assert.Equal("((Probe.Label)((pattern).ToString()))", Emit(toLabel));
         Assert.Equal("(((System.Text.RegularExpressions.Regex)(new Probe.Pattern()))).ToString()", Emit(toRegex));
+    }
+
+    [Theory]
+    [InlineData("initializer", "int number = ((int)day);")]
+    [InlineData("wider", "long number = ((long)day);")]
+    [InlineData("optional", "int? number = ((int?)(((int)day)));")]
+    [InlineData("assignment", "number = ((int)day)")]
+    [InlineData("argument", "Probe.Sink.Take(((int)day))")]
+    [InlineData("return", "return ((int)day);")]
+    [InlineData("array", "new int[] { ((int)day) }")]
+    [InlineData("switch", "=> ((int)day)")]
+    [InlineData("fallback", "maybe ?? ((int)day)")]
+    [InlineData("tuple", "(((int)day), 1)")]
+    [InlineData("index", "panel[((int)day)]")]
+    [InlineData("lambda", "=> ((int)day)")]
+    [InlineData("operator", "new Probe.Panel() + ((int)day)")]
+    public void AClrEnumIsCastWhereItsNumberIsExpected(string site, string expected)
+    {
+        Assert.Contains(expected, EmitNumberSite(site, Local("day", day)), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("initializer", "int number = priority;")]
+    [InlineData("assignment", "number = priority")]
+    [InlineData("argument", "Probe.Sink.Take(priority)")]
+    [InlineData("return", "return priority;")]
+    [InlineData("array", "new int[] { priority }")]
+    [InlineData("switch", "=> priority")]
+    [InlineData("fallback", "maybe ?? priority")]
+    [InlineData("tuple", "(priority, 1)")]
+    public void AMistEnumEntersItsNumberThroughItsOwnConversion(string site, string expected)
+    {
+        Assert.Contains(expected, EmitNumberSite(site, Local("priority", priority)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AClrEnumEnteringAUnionEntersAsItsNumber()
+    {
+        var emitted = Emit(new LocalDeclarationStatement(new LocalVariable("either", new UnionType([integer, text])), Local("day", day)));
+
+        Assert.Contains("((int)day)", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(nameof(BinaryOperatorKind.Equal), "((int)day) == 2", "2 == ((int)day)")]
+    [InlineData(nameof(BinaryOperatorKind.NotEqual), "((int)day) != 2", "2 != ((int)day)")]
+    [InlineData(nameof(BinaryOperatorKind.LessThan), "((int)day) < 2", "2 < ((int)day)")]
+    [InlineData(nameof(BinaryOperatorKind.LessThanOrEqual), "((int)day) <= 2", "2 <= ((int)day)")]
+    [InlineData(nameof(BinaryOperatorKind.GreaterThan), "((int)day) > 2", "2 > ((int)day)")]
+    [InlineData(nameof(BinaryOperatorKind.GreaterThanOrEqual), "((int)day) >= 2", "2 >= ((int)day)")]
+    [InlineData(nameof(BinaryOperatorKind.Add), "day + 2", "2 + day")]
+    [InlineData(nameof(BinaryOperatorKind.Subtract), "day - 2", "2 - day")]
+    public void AClrEnumIsCastBesideANumberInAComparisonAndNotInArithmetic(string operation, string left, string right)
+    {
+        var kind = Enum.Parse<BinaryOperatorKind>(operation);
+        var two = HandBuiltModel.Literal(integer, 2);
+        var result = kind is BinaryOperatorKind.Add or BinaryOperatorKind.Subtract ? integer : built.Type("Boolean");
+
+        Assert.Equal(left, Emit(new BinaryExpression(node, Local("day", day), kind, two, result)));
+        Assert.Equal(right, Emit(new BinaryExpression(node, two, kind, Local("day", day), result)));
+    }
+
+    [Fact]
+    public void AnEnumComparisonThatCSharpAlreadyAcceptsStaysBare()
+    {
+        var boolean = built.Type("Boolean");
+
+        Assert.Equal("day == other", Emit(new BinaryExpression(node, Local("day", day), BinaryOperatorKind.Equal, Local("other", day), boolean)));
+        Assert.Equal("priority == 2", Emit(new BinaryExpression(node, Local("priority", priority), BinaryOperatorKind.Equal, HandBuiltModel.Literal(integer, 2), boolean)));
+    }
+
+    [Fact]
+    public void ANumberCSharpMayStillHoldAsTheEnumIsCastBesideTheEnum()
+    {
+        var sum = new BinaryExpression(node, Local("day", day), BinaryOperatorKind.Add, HandBuiltModel.Literal(integer, 1), integer);
+        var comparison = new BinaryExpression(node, sum, BinaryOperatorKind.Equal, Local("other", day), built.Type("Boolean"));
+        var pattern = new ComparisonPattern(node, integer, ComparisonKind.Equal, Local("other", day));
+
+        Assert.Equal("((int)(day + 1)) == ((int)other)", Emit(comparison));
+        Assert.Equal("((int?)(day + 1) == ((int)other))", Emit(new IsPatternExpression(node, sum, pattern, built.Type("Boolean"))));
+    }
+
+    [Fact]
+    public void AClrEnumStaysAnEnumWhereNoNumberIsExpected()
+    {
+        var sink = Class("Sink");
+        var show = new Method("Show", text, [new Parameter("value", UnknownType.Instance)], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = sink,
+        };
+
+        Assert.Equal("Probe.Sink.Show(day)", Emit(Call(show, [Local("day", day)])));
+        Assert.Equal("Probe.Day same = day;",
+            Emit(new LocalDeclarationStatement(new LocalVariable("same", day), Local("day", day))));
+    }
+
+    [Theory]
+    [InlineData(nameof(ComparisonKind.Equal), "day is (Probe.Day)(2)")]
+    [InlineData(nameof(ComparisonKind.GreaterThan), "day is > (Probe.Day)(2)")]
+    public void ANumberInAPatternOverAClrEnumIsWrittenAsTheEnum(string comparison, string expected)
+    {
+        var pattern = new ComparisonPattern(node, day, Enum.Parse<ComparisonKind>(comparison), HandBuiltModel.Literal(integer, 2));
+
+        Assert.Equal(expected, Emit(new IsPatternExpression(node, Local("day", day), pattern, built.Type("Boolean"))));
+    }
+
+    [Fact]
+    public void AClrEnumMemberInAPatternOverANumberIsComparedAsItsNumber()
+    {
+        var pattern = new ComparisonPattern(node, integer, ComparisonKind.Equal, Local("day", day));
+
+        Assert.Equal("((int?)number == ((int)day))", Emit(new IsPatternExpression(node, Local("number", integer), pattern, built.Type("Boolean"))));
+    }
+
+    [Fact]
+    public void AMistEnumMemberHoldingAClrEnumStoresItsNumber()
+    {
+        var tier = HandBuiltModel.Enum("Tier", integer);
+        tier.Assembly = Source;
+        tier.MembersList.Add(new EnumMember("Low", isDefault: false, Local("day", day)));
+        tier.MembersList.Add(new EnumMember("High", isDefault: false, HandBuiltModel.Literal(integer, 7)));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        EnumEmitter.Emit(tier, writer, diagnostics);
+
+        Assert.Contains("Low = new Tier(((int)day));", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("High = new Tier(7);", writer.ToString(), StringComparison.Ordinal);
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
+    private string EmitNumberSite(string site, Expression value)
+    {
+        var boolean = built.Type("Boolean");
+        var maybe = new UnionType([integer, built.Type("Void")]);
+        var one = HandBuiltModel.Literal(integer, 1);
+        var panel = Class("Panel");
+        var take = new Method("Take", integer, [new Parameter("number", integer)], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = Class("Sink"),
+        };
+        var add = new Operator(OperatorKind.Plus, panel, [new Parameter("left", panel), new Parameter("right", integer)], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = panel,
+        };
+
+        return site switch
+        {
+            "initializer" => Emit(new LocalDeclarationStatement(new LocalVariable("number", integer), value)),
+            "wider" => Emit(new LocalDeclarationStatement(new LocalVariable("number", built.Type("Int64")), value)),
+            "optional" => Emit(new LocalDeclarationStatement(new LocalVariable("number", maybe), value)),
+            "return" => Emit(new ReturnStatement(value, integer)),
+            "assignment" => Emit(new AssignmentExpression(node, Local("number", integer), value, integer)),
+            "argument" => Emit(Call(take, [value])),
+            "array" => Emit(new ArrayLiteralExpression(node, integer, [value], new ConstructedType(built.Type("Array<,>"), [integer, new UnknownValueType(integer)]))),
+            "switch" => Emit(new SwitchExpression(node, Local("flag", boolean), [new SwitchArm(node, new CatchAllPattern(node, boolean, null), null, value)], integer)),
+            "fallback" => Emit(new CoalesceExpression(node, Local("maybe", maybe), value, integer)),
+            "tuple" => Emit(new TupleLiteralExpression(node, [value, one], [null, null], new TupleType([integer, integer]))),
+            "index" => Emit(new IndexExpression(node, Local("panel", panel), value, integer) { ParameterType = integer }),
+            "lambda" => Emit(new LambdaExpression(node, [], value, null, false, new FunctionType([], integer))),
+            "operator" => Emit(new BinaryExpression(node, New(panel), BinaryOperatorKind.Add, value, panel) { Operator = add, ParameterTypes = [panel, integer] }),
+            _ => throw new ArgumentOutOfRangeException(nameof(site)),
+        };
     }
 
     private ImplicitConversionExpression ToLevel(Expression operand)

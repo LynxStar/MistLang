@@ -1,0 +1,17 @@
+using Standard;
+using System;
+
+[AttributeUsage([AttributeTargets.Class, AttributeTargets.Method])]
+public class MarkAttribute : Attribute
+{
+}
+
+[Mark]
+public class Program
+{
+    [Mark]
+    public static void Main(string[] args)
+    {
+        Console.WriteLine("marked");
+    }
+}

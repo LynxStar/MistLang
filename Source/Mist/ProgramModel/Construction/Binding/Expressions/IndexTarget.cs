@@ -12,15 +12,27 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// take different types, an index that has no type of its own and that neither the position nor its own reading
 /// settles is tried against each indexer's parameter, as a call tries such an argument, and is written against the
 /// parameter of the one selected. Each trial declares into a scope of its own, so a pattern's binding is not met a
-/// second time by the binding that follows it.
+/// second time by the binding that follows it. The first choice reads no literal as a flags value, as a call's does not.
 /// </summary>
 internal static class IndexTarget
 {
-    internal sealed record Tried(Expression Deferred, OverloadChoice<Indexer> Choice, IMistType Parameter);
+    internal sealed record Tried(Expression Deferred, OverloadChoice<Indexer> Choice, IMistType Parameter, bool ReadsFlags);
 
     internal static (Expression Index, Tried? Tried) Bind(ExpressionNode expression, IMistType receiverType, BindingContext ctx, BuilderContext context)
     {
-        if(TryEachIndexer(expression, receiverType, ctx, context) is not { } tried)
+        var (tried, wantsFlags) = ctx.Flags.Withhold(() => TryEachIndexer(expression, receiverType, ctx, context));
+
+        if(tried is null || (wantsFlags && FlagsBinder.MisfitsLambda(tried.Choice, [tried.Deferred], ctx, context)))
+        {
+            if(FlagsBinder.BindIndex(expression, index => Choose(receiverType, index, ctx, context), ctx, context) is { } flags)
+            {
+                return (flags, null);
+            }
+
+            tried = wantsFlags ? TryReadingFlags(expression, receiverType, ctx, context) ?? tried : tried;
+        }
+
+        if(tried is null)
         {
             return (ArgumentBinder.BindIndex(expression, ctx, context), null);
         }
@@ -29,6 +41,26 @@ internal static class IndexTarget
         {
             return (ExpressionBinder.BindExpression(expression, ctx, context), tried);
         }
+    }
+
+    private static Tried? TryReadingFlags(ExpressionNode expression, IMistType receiverType, BindingContext ctx, BuilderContext context)
+    {
+        if(ctx.Flags.IsWithheld)
+        {
+            ctx.Flags.WasWanted = true;
+            return null;
+        }
+
+        return ctx.Flags.ChooseAgain(() => TryEachIndexer(expression, receiverType, ctx, context));
+    }
+
+    private static OverloadChoice<Indexer>? Choose(IMistType receiverType, Expression index, BindingContext ctx, BuilderContext context)
+    {
+        var declared = Indexability.Indexers(receiverType);
+        var reachable = ReceiverAccess.Reachable(declared, indexer => indexer.Modifiers, receiverType, ctx.Scope);
+        var indexers = reachable.Count == 0 ? declared : reachable;
+
+        return indexers.Count == 0 ? null : Select(indexers, receiverType, index, ctx, context);
     }
 
     private static Tried? TryEachIndexer(ExpressionNode expression, IMistType receiverType, BindingContext ctx, BuilderContext context)
@@ -58,7 +90,7 @@ internal static class IndexTarget
         {
             return Trial(expression, ctx, context, targeted: true) is NewExpression { Constructor: null, Arguments.Count: > 0 }
                 ? null
-                : new Tried(deferred, choice, parameter);
+                : new Tried(deferred, choice, parameter, ctx.Flags.IsSecondChoice);
         }
 
         bool taken(bool targeted)
@@ -68,7 +100,18 @@ internal static class IndexTarget
         }
     }
 
-    internal static OverloadChoice<Indexer> Select(
+    internal static OverloadChoice<Indexer> Reselect(
+        IReadOnlyList<Indexer> indexers, IMistType receiverType, Tried tried, BindingContext ctx, BuilderContext context)
+    {
+        return tried.ReadsFlags ? ctx.Flags.ChooseAgain(select) : ctx.Flags.Withhold(select).Result;
+
+        OverloadChoice<Indexer> select()
+        {
+            return Select(indexers, receiverType, tried.Deferred, ctx, context);
+        }
+    }
+
+    private static OverloadChoice<Indexer> Select(
         IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression deferred, BindingContext ctx, BuilderContext context)
     {
         return InAScopeOfItsOwn(ctx, () => Indexability.Select(indexers, receiverType, deferred, context, ctx));

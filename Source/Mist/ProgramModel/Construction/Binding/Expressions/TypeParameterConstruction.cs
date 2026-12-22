@@ -36,7 +36,7 @@ internal static class TypeParameterConstruction
 
         if(!ConstructorConstraintSelection.Admits(parameter, arguments, context))
         {
-            if(Retargeted(parameter, arguments, bound.WrittenRef, argumentList, ctx, context) is not { } retargeted)
+            if(FlagsBinder.Retry(ctx, () => Retargeted(parameter, arguments, bound.WrittenRef, argumentList, ctx, context)) is not { } retargeted)
             {
                 choice.FailureExpression = ConstructorConstraintSelection.Refuse(parameter, arguments, node, context.Diagnostics);
                 return (bound, choice);
@@ -262,7 +262,7 @@ internal static class TypeParameterConstruction
         {
             TupleLiteralExpression tuple => EmittedType.Slots(tuple, target, interner) is { } slots ? tuple.Elements.Zip(slots) : [],
             LambdaExpression { Body: { } body } => LambdaBinder.Returns(body).SelectMany(targets),
-            LambdaExpression or ArrayLiteralExpression or SwitchExpression or CoalesceExpression => targets(value),
+            LambdaExpression or ArrayLiteralExpression or FlagsLiteralExpression or SwitchExpression or CoalesceExpression => targets(value),
             _ => [],
         };
 

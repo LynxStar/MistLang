@@ -28,7 +28,9 @@ internal sealed class ContextualExpressionTrials(BindingContext ctx, BuilderCont
             trial.Discard();
             outcome = reports ? Outcome.Refused
                 : PriorFailure.Of(bound) ? Outcome.FailedEarlier
-                : AcceptsConstruction(bound) && ConversionClassifier.IsImplicit(bound.Type, target, context.ProgramModel.TypeInterner) ? Outcome.Fits
+                : bound is not ArrayLiteralExpression { Elements.Count: > 0 }
+                    && !FlagsBinder.HoldsForeignElement(bound, ctx.Flags.IsSecondChoice || bound is SwitchExpression, context.ProgramModel.TypeInterner)
+                    && AcceptsConstruction(bound) && ConversionClassifier.IsImplicit(bound.Type, target, context.ProgramModel.TypeInterner) ? Outcome.Fits
                 : Outcome.Refused;
             outcomes[(expression, target)] = outcome;
         }

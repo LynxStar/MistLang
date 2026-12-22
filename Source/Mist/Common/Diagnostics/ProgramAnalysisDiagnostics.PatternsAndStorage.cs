@@ -72,12 +72,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic OperatorNotApplicable = new(
         DiagnosticNumber.Mint("MIST0200"),
         Title: "Operator not applicable",
-        Template: "Operator '{operator}' cannot be applied to operands of type '{left}' and '{right}'.",
+        Template: "Operator '{operator}' cannot be applied to operands of type '{left}' and '{right}'.{remedy? {remedy}.}",
         Description: "No operator with this symbol is defined for the operand types, either built in or declared on them. Convert an operand to a type that supports it, or declare the operator on one of the operand types.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("operator", SlotKind.Name), new Slot("left", SlotKind.Type), new Slot("right", SlotKind.Type)]);
+        Slots: [new Slot("operator", SlotKind.Name), new Slot("left", SlotKind.Type), new Slot("right", SlotKind.Type), new Slot("remedy", SlotKind.Optional, SlotKind.Text)]);
 
     public static readonly MistDiagnostic UnknownHasNoOperators = new(
         DiagnosticNumber.Mint("MIST0201"),
@@ -205,6 +205,16 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("target", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic IndexNamesNoFlag = new(
+        DiagnosticNumber.Mint("MIST0701"),
+        Title: "Index names no flag",
+        Template: "'{index}' has no flag to test. Write '{receiver} == []' to ask whether nothing is on.",
+        Description: "Brackets after a flags enum value ask whether every flag of the index is on. This index is written as a member with no flag on, or as '[]', so the answer would always be true. Name the flags to test, or compare the value with '[]' to ask whether nothing is on.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("index", SlotKind.Name), new Slot("receiver", SlotKind.Name)]);
 
     public static readonly MistDiagnostic StaticLambdaCapture = new(
         DiagnosticNumber.Mint("MIST0211"),

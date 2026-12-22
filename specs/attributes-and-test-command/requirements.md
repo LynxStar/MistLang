@@ -90,6 +90,7 @@ These features work together: attributes enable decorating methods with `[Fact]`
 4. THE Parser SHALL accept boolean literals (`true`, `false`) as attribute arguments.
 5. THE Parser SHALL accept type literals (primitive types like `int`, qualified names like `System.String`, and generic types like `List<int>`) as attribute arguments.
 6. THE Emitter SHALL emit type literal attribute arguments as `typeof(T)` in C#, including generic type arguments (e.g., `List<int>` emits as `typeof(List<int>)`).
+7. THE Parser SHALL accept array literals as attribute arguments. WHERE the constructors that could take the arguments, or the named property or field, expect a value of a .NET flags enum, an array literal is one value of that enum, as in `[AttributeUsage([AttributeTargets.Class, AttributeTargets.Method])]`. The flags-enums spec's Requirement 11 says when that is and what an element may be; every other array literal is an array.
 
 ### Requirement 5: Test Command CLI Integration
 

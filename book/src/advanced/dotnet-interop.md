@@ -337,6 +337,139 @@ When several overloads could take the same arguments, the compiler picks the one
 
 Arguments to CLR members are checked like arguments to Mist methods. A wrong supplied argument, a `params` element of the wrong type and a dictionary key of the wrong type are reported in your Mist source, not by the C# compiler.
 
+## Flags Enums
+
+Some .NET enums hold several yes-or-no answers in one value: a file can be read-only and hidden at the same time. .NET marks such an enum `[Flags]` and stores each answer as one bit of a number, a *flag*. `FileAttributes`, `FileAccess`, `NumberStyles` and `AttributeTargets` are flags enums. In Mist you list the flags you want in an array literal, and read or change one flag with brackets.
+
+### Building a Value
+
+Where a flags enum is expected, an array literal builds one value with every listed flag on:
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/dotnet-interop/flags-building.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/dotnet-interop/flags-building.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+This prints `ReadOnly, Hidden`, then `ReadOnly, Hidden, System`, `True`, `access ReadWrite` and `Read, 2 elements`.
+
+- An element is any value of the enum: a member, a variable, a call or another literal. Order and repetition make no difference to the result.
+- `[]` is the value with nothing on.
+- The enum has to be expected, as it is by a declared type, a parameter, a return type, a cast or the other side of `==`. With `var` nothing is expected, so `array` above is an ordinary `FileAccess[]`.
+- An array held in a variable does not turn into a flags value. Assigning one is refused with `MIST0157`.
+
+Two values with the same flags on are equal, however they were built. The text of a value is .NET's: the name of the member that has exactly those flags, such as `ReadWrite`, or the names of several members joined by commas.
+
+### Reading a Flag
+
+`value[flag]` is a `bool`. It is true when every flag you name is on:
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/dotnet-interop/flags-reading.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/dotnet-interop/flags-reading.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+This prints `Read: True`, `ReadWrite: False`, `on: True`, `is: False`, `read only` and `can write`.
+
+`is` and the arms of a `switch` compare the whole value, as they do for any enum. `both is FileAccess.Read` is false because `Write` is on as well; `both[FileAccess.Read]` asks about `Read` alone.
+
+An index written as `[]`, or as a member with nothing on such as `FileAttributes.None`, is refused with `MIST0701`, because the answer would always be true. Compare with `value == []` to ask whether nothing is on.
+
+### Changing a Flag
+
+Assign a `bool` to `value[flag]` to turn a flag on or off and leave the others as they were:
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/dotnet-interop/flags-changing.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/dotnet-interop/flags-changing.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+This prints `now: ReadOnly, System`, `before: ReadOnly, Hidden`, `skipped: Hidden, System` and `skipped: System`.
+
+The assignment stores a new value in the variable, so `before` keeps the flags it was given. It works wherever the variable itself could be assigned, including a .NET property with a setter, as `AttributesToSkip` shows. A flag is not a variable of its own: passing one by `ref`, or assigning it with `+=`, is refused with `MIST0703`.
+
+### Looping Over the Flags That Are On
+
+`foreach` visits each flag that is on, from the lowest bit to the highest:
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/dotnet-interop/flags-looping.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/dotnet-interop/flags-looping.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+This prints `Read` and `Write`. A member that stands for several flags, such as `ReadWrite`, is not visited itself. The loop visits the flags that were on when it started, even if its body changes the variable.
+
+### Numbers and Unnamed Flags
+
+A .NET enum converts to its underlying number where one is expected. A cast turns a number back into the enum. Like every cast from a number to an enum it gives an optional, `FileAttributes?` here, so give it a fallback with `??`:
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/dotnet-interop/flags-numbers.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/dotnet-interop/flags-numbers.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+This prints `3: ReadOnly, Hidden`, `1073741826` and `visited Hidden`.
+
+.NET can return a flag that no member names. Your program keeps it when it copies the value, changes another flag or passes the value back to .NET. Such a value prints as its number, and a loop passes over the flag that has no name.
+
+### Attribute Arguments
+
+An array literal also builds a flags value in an attribute argument:
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/dotnet-interop/flags-attribute-arguments.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/dotnet-interop/flags-attribute-arguments.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+An attribute argument is a constant, so each element is a member of the enum or another literal. Anything else is refused with `MIST0704`. Where the attribute takes an array, the literal stays an array.
+
 ## Cross-Assembly Inheritance
 
 CLR inheritance hierarchies that span multiple assemblies are fully resolved. When a class like `MemoryStream` (in `System.IO`) inherits from `Stream` (in `System.Runtime`), the Mist type projector connects the full chain through the Assembly Type Provider's shared cache. This means:
@@ -806,6 +939,7 @@ The Assembly Type Provider gives you access to the full .NET ecosystem from Mist
 - **Inherited members** are callable on derived types
 - **CLR slots** are filled by declaring the matching member, and the emitter writes `override`
 - **CLR calls** take optional parameters, `params` lists and `System.Object` targets the way C# does, and are checked in your Mist source
+- **Flags enums** are built from array literals, read and changed with brackets, and looped over with `foreach`
 - **Per-overload hiding** — only overloads using genuinely unsupported types are hidden
 - **Ref structs** are projected as stack-only structs and remain usable
 - **Unsupported features** are hidden per-overload, not errored — use what works without friction

@@ -269,6 +269,17 @@ public sealed class RefStructPositionSiteTests
         Assert.Empty(model.Analyze(new RefStructPositionAnalyzer(), root));
     }
 
+    [Fact]
+    public void ARefStructInAnInterpolationHoleIsRefusedAtTheHole()
+    {
+        var text = model.Type("String");
+        var root = new InterpolatedStringExpression(
+            HandBuiltModel.Node(), [new InterpolatedStringText("a "), new InterpolatedStringHole(HandBuiltModel.Literal(cursor, offset: 37)),
+                new InterpolatedStringHole(HandBuiltModel.Literal(text, offset: 50))], text);
+
+        AssertSite(model.Analyze(new RefStructPositionAnalyzer(), new ExpressionStatement(root)), "MIST0250");
+    }
+
     [Theory]
     [InlineData("class-property", "MIST0245")]
     [InlineData("ref-struct-static-field", "MIST0246")]

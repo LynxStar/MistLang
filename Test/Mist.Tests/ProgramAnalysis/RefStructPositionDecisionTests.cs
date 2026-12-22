@@ -88,6 +88,26 @@ public sealed class RefStructPositionDecisionTests
     }
 
     [Theory]
+    [InlineData("ref-struct", "MIST0250")]
+    [InlineData("Int32", "MIST0250")]
+    [InlineData("Char", null)]
+    [InlineData("refined-char", null)]
+    [InlineData("plain-struct", null)]
+    public void AHoleBoxesEveryRefStructButASpanOfCharacters(string shape, string? expected)
+    {
+        var span = new StructType("Span<,>", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsRef = true } };
+        IMistType held = shape switch
+        {
+            "ref-struct" => cursor,
+            "plain-struct" => HandBuiltModel.Struct("Point"),
+            "refined-char" => new ConstructedType(span, [HandBuiltModel.Refined(model.Type("Char"), "Letter")]),
+            _ => new ConstructedType(span, [model.Type(shape)]),
+        };
+
+        Assert.Equal(expected, RefStructPositions.Hole(held)?.Number.Value);
+    }
+
+    [Theory]
     [InlineData("abstract")]
     [InlineData("unknown")]
     public void ARefStructConvertedToWhatIsNotOneIsBoxed(string target)

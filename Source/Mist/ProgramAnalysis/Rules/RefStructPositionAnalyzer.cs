@@ -68,6 +68,17 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
                     Report(context, CompositeKind.Array, array.ElementType, array.Node, [array]);
                     break;
 
+                case InterpolatedStringExpression interpolated:
+                    foreach(var held in interpolated.Parts.OfType<InterpolatedStringHole>().Select(hole => hole.Expression))
+                    {
+                        if(RefStructPositions.Hole(held.Type) is { } boxed)
+                        {
+                            context.Report(boxed, held.Node, [held], DiagnosticSnapshot.Type(held.Type), DiagnosticSnapshot.Type(UnknownType.Instance));
+                        }
+                    }
+
+                    break;
+
                 case WithBlockStatement scope when RefStructs.Is(scope.KeyType):
                     context.Report(ProgramAnalysisDiagnostics.RefStructContext, scope.DeclarationNode ?? scope.Value.Node, [scope.Value],
                         DiagnosticSnapshot.Type(scope.KeyType));

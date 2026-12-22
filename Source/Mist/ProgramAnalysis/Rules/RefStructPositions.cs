@@ -1,5 +1,8 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -7,7 +10,8 @@ namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
 /// Ref-structs Requirement 3.6 refuses even computed properties in non-ref classes and structs;
-/// static properties in a ref struct are refused only when backed by storage.
+/// static properties in a ref struct are refused only when backed by storage. A hole formats its value as an
+/// object, except a span of characters, which is appended as text without leaving the stack.
 /// </summary>
 internal static class RefStructPositions
 {
@@ -39,6 +43,19 @@ internal static class RefStructPositions
         }
 
         return property.Modifiers.IsStatic && property.HasBackingStorage ? ProgramAnalysisDiagnostics.RefStructStaticStorage : null;
+    }
+
+    public static MistDiagnostic? Hole(IMistType type)
+    {
+        return RefStructs.Is(type) && !IsText(type) ? ProgramAnalysisDiagnostics.RefStructBoxed : null;
+    }
+
+    private static bool IsText(IMistType type)
+    {
+        return FrameScopes.IsSpan(type)
+            && Requirement.Unrefined(type) is ConstructedType { TypeArguments: [var element, ..] }
+            && Requirement.Unrefined(element) is MistType { FullyQualifiedName: var name }
+            && name == WellKnownTypes.Char.FullyQualifiedName;
     }
 
     public static (string Position, string Reason) Element(CompositeKind kind)

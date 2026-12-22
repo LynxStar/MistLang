@@ -1,5 +1,4 @@
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -61,17 +60,17 @@ public sealed class MixedSelectionEmissionTests
     {
         var source = f.Local("source", type, OwnershipKind.Owned);
         var bound = f.Local("bound", type, OwnershipKind.Borrowed);
-        var make = Static("Make", type);
-        var maybe = Static("Maybe", f.Optional(type));
-        var touch = Static("Touch", f.Int32, new Parameter("g", type, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Borrowed)));
-        Expression scrutinee = selection == "switch"
+        var make = method("Make", type);
+        var maybe = method("Maybe", f.Optional(type));
+        var touch = method("Touch", f.Int32, new Parameter("g", type, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Borrowed)));
+        var scrutinee = selection == "switch"
             ? f.Selected("switch", f.Call(make), Ref(source))
             : new CoalesceExpression(HandBuiltModel.Node(), f.Call(maybe), Ref(source), type);
         var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee,
             [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), type, bound), null, f.Call(touch, Ref(bound)))], f.Int32);
         return HandBuiltModel.Block(Declare(source, f.Call(make)), Declare(f.Local("picked", f.Int32), choice));
 
-        Method Static(string name, IMistType returns, params Parameter[] parameters)
+        Method method(string name, IMistType returns, params Parameter[] parameters)
         {
             return new Method(name, returns, [.. parameters], new MemberModifiers { IsStatic = true, IsOwned = parameters.Length == 0 }) { DeclaringType = f.Sink };
         }

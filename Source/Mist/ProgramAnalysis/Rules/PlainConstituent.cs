@@ -24,7 +24,8 @@ internal enum PlainEntry
 /// position calls for the one plain constituent the value reaches. Otherwise C# converts to the most specific of the
 /// rest. An object stays an instance of its plain class or abstract whichever constituent it entered as. The result of
 /// a declared operator is widened by its own conversion, so it enters the other way from its position. C# may give a
-/// switch's arms one type before any enters the union, so an <see cref="PlainEntry.Arm"/> always has its constituent spelled.
+/// switch's arms one type before any enters the union, so an <see cref="PlainEntry.Arm"/> has its constituent spelled
+/// even where Takes holds. An object that fits several unrelated constituents has none to spell and enters by itself.
 /// </summary>
 internal static class PlainConstituent
 {
@@ -58,13 +59,14 @@ internal static class PlainConstituent
     public static bool Admits(IMistType target, Expression value, PlainEntry entry, out IMistType? spelled)
     {
         spelled = null;
-        if(value is ImplicitConversionExpression { Operator: not null } || Takes(target, value, entry))
+        var taken = Takes(target, value, entry == PlainEntry.Arm ? PlainEntry.Factory : entry);
+        if(value is ImplicitConversionExpression { Operator: not null } || (taken && entry != PlainEntry.Arm))
         {
-            return Takes(target, value, entry == PlainEntry.Arm ? PlainEntry.Factory : entry);
+            return taken;
         }
 
         spelled = entry != PlainEntry.None && target is UnionType union && value.Type is not ErrorType ? Spelled(value, union) : null;
-        return spelled is not null;
+        return spelled is not null || taken;
     }
 
     private static IMistType? Spelled(Expression value, UnionType union)

@@ -15,12 +15,16 @@ public sealed class UnionRefinementDecisionTests
 {
     private readonly HandBuiltRefinements h = new();
     private readonly AbstractType holder = new("Holder<>", "Probe", new Scope(null), null, null);
+    private readonly AbstractType named = new("Named", "Probe", new Scope(null), null, null);
+    private readonly AbstractType titled = new("Titled", "Probe", new Scope(null), null, null);
     private readonly ClassType person = HandBuiltModel.Class("Person");
 
     public UnionRefinementDecisionTests()
     {
         holder.TypeParametersList.Add(new TypeParameter("T", 0, holder.Scope, holder));
         person.BaseAbstractTypes.Add((MistType)Holder(h.Int));
+        person.BaseAbstractTypes.Add(named);
+        person.BaseAbstractTypes.Add(titled);
     }
 
     [Theory]
@@ -64,6 +68,16 @@ public sealed class UnionRefinementDecisionTests
         Assert.Equal((expected, entersAsHolder ? Holder(h.Int).Name : null), Judged("Person", target, PlainEntry.Arm));
     }
 
+    [Theory]
+    [InlineData("Adult, IntHolder, Named", null)]
+    [InlineData("Adult, Named, Titled", null)]
+    [InlineData("Adult, IntHolder, Named, String", null)]
+    [InlineData("Adult, StringHolder, String", "MIST0272")]
+    public void AnArmThatFitsUnrelatedAbstractsEntersWithNoneNamed(string target, string? expected)
+    {
+        Assert.Equal((expected, null), Judged("Person", target, PlainEntry.Arm));
+    }
+
     private (string? Diagnostic, string? Spelled) Judged(string value, string target, PlainEntry entry)
     {
         var union = h.Built.Interner.GetOrCreateUnionType([.. target.Split(", ").Select(Typed)]);
@@ -88,6 +102,8 @@ public sealed class UnionRefinementDecisionTests
             "Person" => person,
             "Adult" => HandBuiltRefinements.RefinePattern(person, new PropertyPattern(HandBuiltModel.Node(), person,
                 [new PropertySubpattern(HandBuiltModel.Node(), "Age", h.Compare(h.Int, ComparisonKind.GreaterThanOrEqual, 18L), h.Int, new NotFoundResult())]), name),
+            "Named" => named,
+            "Titled" => titled,
             "IntHolder" => Holder(h.Int),
             "StringHolder" => Holder(h.String),
             _ => h.Built.Type(name),

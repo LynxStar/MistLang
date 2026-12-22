@@ -15,7 +15,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal sealed class NestedUnionDependencies
 {
     private readonly Dictionary<(IMistType Definition, string Name), NestedUnionPlacement> placements = [];
-    private readonly HashSet<(IMistType Definition, string Name)> protectedDependencies = [];
+    private readonly HashSet<(IMistType Definition, string Name)> granted = [];
 
     public NestedUnionDependencies(ProgramModelClass model, IEnumerable<ConstructedType> instances)
     {
@@ -34,46 +34,47 @@ internal sealed class NestedUnionDependencies
             return;
         }
 
-        var known = nested.Where(instance => ((MemberType)instance.Definition).Modifiers.Accessibility
-            is Accessibility.Private or Accessibility.Protected).ToDictionary(Key);
+        var known = nested.Where(instance => ((MemberType)instance.Definition).Modifiers.Accessibility == Accessibility.Private).ToDictionary(Key);
+        var relocated = new Dictionary<(IMistType Definition, string Name), (ConstructedType Instance, NestedUnionPlacement Placement, List<IMistType> Written)>();
         var bodies = SourceBodies.Of(model).ToLookup(root => root.Owner);
         // A private copy can be shared by several relocated bodies, so its scope can only move outward.
         while(pending.TryDequeue(out var work))
         {
             var placement = Placement(work.Instance) ?? work.Placement;
             var definition = (MemberType)work.Instance.Definition;
-            var sourceSite = new CarrierVisibility.Site((MemberType)definition.DeclaringType!, work.Instance.Enclosing, definition.Modifiers.Accessibility);
-            var destinationSite = new CarrierVisibility.Site(placement.Owner, placement.Construction, placement.Access);
             var substitution = TypeSubstitution.ForReceiver(work.Instance);
             var signatures = NestedUnionPlacement.SignatureTypes(definition, exposedOnly: false)
                 .Select(type => substitution.Apply(type, interner: null));
             var bodyTypes = InPlaceDefinitions(definition).SelectMany(owner => bodies[owner]).SelectMany(root => BodyTypes(root, substitution));
-            var written = signatures.Concat(bodyTypes);
+            var written = signatures.Concat(bodyTypes).ToList();
+            relocated[Key(work.Instance)] = (work.Instance, placement, written);
             foreach(var use in written.SelectMany(SlotSensitivity.Constructed).Select(Key).Distinct())
             {
-                if(!known.TryGetValue(use, out var dependency))
-                {
-                    continue;
-                }
-
-                var member = (MemberType)dependency.Definition;
-                if(member.Modifiers.Accessibility == Accessibility.Protected)
-                {
-                    var original = new CarrierVisibility.Site((MemberType)member.DeclaringType!, dependency.Enclosing, Accessibility.Protected);
-                    if(sourceSite.CanName(original, Accessibility.Protected)
-                        && !original.IsInheritedBy(work.Instance) && !destinationSite.CanName(original, Accessibility.Protected)
-                        && CarrierVisibility.Restrict(Accessibility.Protected, dependency) == Accessibility.Protected)
-                    {
-                        _ = protectedDependencies.Add(use);
-                    }
-                }
-                else if(SkipsOwner(dependency, definition, placement)
+                if(known.TryGetValue(use, out var dependency)
+                    && SkipsOwner(((MemberType)dependency.Definition).DeclaringType, definition, placement)
                     && NestedUnionPlacement.ForDependency(dependency, placement) is { } destination
                     && (Placement(dependency) is not { } previous || !Reaches(destination, previous)))
                 {
                     placements[use] = destination;
                     pending.Enqueue((dependency, destination));
                 }
+            }
+        }
+
+        var widened = new Queue<IMistType>();
+        foreach(var (instance, placement, written) in relocated.Values)
+        {
+            foreach(var type in written.SelectMany(Named).Where(type => !IsNameable(type, instance, placement)))
+            {
+                Grant(type, widened);
+            }
+        }
+
+        while(widened.TryDequeue(out var type))
+        {
+            foreach(var exposed in Exposed(type).SelectMany(Named).Where(exposed => !IsWithin(exposed, Definition(type))))
+            {
+                Grant(exposed, widened);
             }
         }
     }
@@ -83,9 +84,104 @@ internal sealed class NestedUnionDependencies
         return placements.Count == 0 ? null : placements.GetValueOrDefault(Key(instance));
     }
 
-    public bool GrantsAssemblyAccess(ConstructedType instance)
+    public bool GrantsAssemblyAccess(IMistType type)
     {
-        return protectedDependencies.Count != 0 && protectedDependencies.Contains(Key(instance));
+        return granted.Count != 0 && granted.Contains(Key(type));
+    }
+
+    private void Grant(IMistType type, Queue<IMistType> widened)
+    {
+        if(EmittedSite(type) is { Access: Accessibility.Private or Accessibility.Protected } && granted.Add(Key(type)))
+        {
+            widened.Enqueue(type);
+        }
+    }
+
+    private bool IsNameable(IMistType type, ConstructedType caller, NestedUnionPlacement placement)
+    {
+        if(EmittedSite(type) is not { Access: Accessibility.Private or Accessibility.Protected } site)
+        {
+            return true;
+        }
+
+        var definition = (MemberType)caller.Definition;
+        if(site.Access == Accessibility.Private)
+        {
+            return !SkipsOwner(site.Owner, definition, placement);
+        }
+
+        var source = new CarrierVisibility.Site((MemberType)definition.DeclaringType!, caller.Enclosing, definition.Modifiers.Accessibility);
+        var destination = new CarrierVisibility.Site(placement.Owner, placement.Construction, placement.Access);
+        return !source.CanName(site, Accessibility.Protected) || site.IsInheritedBy(caller) || destination.CanName(site, Accessibility.Protected);
+    }
+
+    private CarrierVisibility.Site? EmittedSite(IMistType type)
+    {
+        var specialized = Specialized(type);
+        if(specialized is not null && (Placement(specialized) ?? NestedUnionPlacement.ForPayload(specialized)) is { } placement)
+        {
+            return new(placement.Owner, placement.Construction, placement.Access);
+        }
+
+        return Definition(type) is DeclaredType { DeclaringType: MemberType owner } definition && Declarations.ModifiersOf(definition) is { } modifiers
+            ? new(owner, (type as ConstructedType)?.Enclosing, CarrierVisibility.Restrict(modifiers.Accessibility, specialized))
+            : null;
+    }
+
+    private static IEnumerable<IMistType> Named(IMistType type)
+    {
+        type = BodyEmitter.Unaliased(type);
+        var construction = type as ConstructedType;
+        var definition = Definition(type);
+        if(definition is DeclaredType)
+        {
+            yield return type;
+            if(((IMistType?)construction?.Enclosing ?? definition.DeclaringType) is { } owner)
+            {
+                foreach(var named in Named(owner))
+                {
+                    yield return named;
+                }
+            }
+        }
+
+        foreach(var named in CarrierVisibility.Parts(type).SelectMany(Named))
+        {
+            yield return named;
+        }
+    }
+
+    private static IEnumerable<IMistType> Exposed(IMistType type)
+    {
+        var definition = Definition(type);
+        var source = (definition as Newtype)?.SourceType;
+        var signatures = (source is null ? definition : Definition(source)) is MemberType member
+            ? NestedUnionPlacement.SignatureTypes(member, exposedOnly: true) : [];
+        var substitution = TypeSubstitution.ForReceiver((source ?? type) as ConstructedType);
+        return signatures.Select(signature => substitution.Apply(signature, interner: null)).Concat(source is null ? [] : [source]);
+    }
+
+    private static bool IsWithin(IMistType type, IMistType owner)
+    {
+        for(var current = Definition(type) as MistType; current is not null; current = current.DeclaringType)
+        {
+            if(ReferenceEquals(current, owner))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static ConstructedType? Specialized(IMistType type)
+    {
+        return type is ConstructedType constructed && UnionSpecialization.Specializes(constructed.Definition) ? constructed : null;
+    }
+
+    private static IMistType Definition(IMistType type)
+    {
+        return type is ConstructedType constructed ? constructed.Definition : type;
     }
 
     private static IEnumerable<MemberType> InPlaceDefinitions(MemberType definition)
@@ -97,9 +193,8 @@ internal sealed class NestedUnionDependencies
         }
     }
 
-    private static bool SkipsOwner(ConstructedType dependency, MemberType caller, NestedUnionPlacement placement)
+    private static bool SkipsOwner(MistType? owner, MemberType caller, NestedUnionPlacement placement)
     {
-        var owner = ((MemberType)dependency.Definition).DeclaringType;
         for(var skipped = caller.DeclaringType; skipped is not null && skipped != placement.Owner; skipped = skipped.DeclaringType)
         {
             if(ReferenceEquals(skipped, owner))
@@ -138,6 +233,7 @@ internal sealed class NestedUnionDependencies
         return node switch
         {
             LocalDeclarationStatement local => [local.Local.Type],
+            ForEachStatement each => [each.Variable.Type],
             LocalFunctionStatement local => MethodEmitter.SignatureTypes(local.Function),
             TypeLiteralExpression literal => [literal.ReferencedType],
             MemberAccessExpression access => [access.Type, .. access.TypeArguments],
@@ -149,8 +245,8 @@ internal sealed class NestedUnionDependencies
         };
     }
 
-    private static (IMistType Definition, string Name) Key(ConstructedType instance)
+    private static (IMistType Definition, string Name) Key(IMistType type)
     {
-        return (instance.Definition, UnionSpecialization.InstanceKey(instance));
+        return (Definition(type), Specialized(type) is { } instance ? UnionSpecialization.InstanceKey(instance) : "");
     }
 }

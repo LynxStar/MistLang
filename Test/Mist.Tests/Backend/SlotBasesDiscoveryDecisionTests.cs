@@ -16,8 +16,7 @@ namespace Mist.Tests.Backend;
 /// <summary>
 /// What <see cref="SlotBases.Discover"/> collects from hand-built bodies before slot-base lowering runs
 /// (runtime-dependent-values design, <em>Two routes</em>, Requirements 9.7 and 11.6): a reach of a value-routed
-/// declaration takes no base, a struct binding lent to an object location keeps object storage whatever else it is
-/// lent to, a property forwarder declares a setter when an assignment or a compound assignment writes through the base
+/// declaration takes no base, a binding lent to an object location keeps object storage whatever else it is lent to, a property forwarder declares a setter when an assignment or a compound assignment writes through the base
 /// but not when it is only read, a closing a pattern's member read yields has its declaration based, and a type
 /// implementing an abstract based only that way answers its count. Each test walks a body through discovery alone and
 /// asserts on the discovered sets.
@@ -65,6 +64,25 @@ public sealed class SlotBasesDiscoveryDecisionTests
 
         Assert.Equal([t], discovered.Copied);
         Assert.Equal([t], discovered.Held);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AClassBindingIsHeldAsAnObjectOnlyWhenLentToAnObjectLocation(bool erased)
+    {
+        var box = HandBuiltSlots.Generic(HandBuiltModel.Class("Box<>"), "N", slots.Int);
+        var unknown = slots.Closed(box, UnknownType.Instance);
+        var b = new LocalVariable("b", unknown);
+        Statement[] loans = erased
+            ? [Lend("Keep", b, unknown, ByRefDirection.Ref), Lend("Erase", b, UnknownType.Instance, ByRefDirection.Ref)]
+            : [Lend("Keep", b, unknown, ByRefDirection.Ref)];
+
+        var discovered = SlotBases.Discover(Program([Binding(unknown, b), .. loans]));
+
+        Assert.Equal([b], discovered.Bound);
+        Assert.Empty(discovered.Copied);
+        Assert.Equal(erased ? [b] : [], discovered.Held);
     }
 
     [Fact]

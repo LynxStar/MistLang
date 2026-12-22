@@ -19,9 +19,12 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// body is checked for a report. In the first a level and a context read only rise, which the pass enforces by
 /// keeping the higher of what a signature had and what its body proved, so it ends whatever a body proves from one
 /// round to the next. It runs with "every return is Fresh" at its starting answer, true, which no row reads; the
-/// second fixpoint then lets that answer fall, checking again only the bodies that still hold it. A fact that is no
-/// single body's is summed after each round: what an abstract member's fillers read, what a constructor's field
-/// initializers and unwritten chain read, and what the <c>Clone()</c> members a derived <c>Clone()</c> calls read.
+/// second fixpoint then lets that answer fall, asking again only of the bodies that still hold it. In every round a
+/// body keeps its last check until a signature that check asked for, or the body's own, says something else
+/// (<see cref="MemberSignature.ChecksAs"/>): the check is a function of those alone, so making it again would prove
+/// the same. The last checks are the ones the program is reported from. A fact that is no single body's is summed
+/// after each round: what an abstract member's fillers read, what a constructor's field initializers and unwritten
+/// chain read, and what the <c>Clone()</c> members a derived <c>Clone()</c> calls read.
 /// </summary>
 internal sealed partial class SignaturePass
 {
@@ -84,7 +87,9 @@ internal sealed partial class SignaturePass
 
     public int Falling { get; private set; }
 
-    public IEnumerable<(object Root, CheckedBody Body)> Final => bodies.Select(body => (body.Root, BodyOf(body, Table(body.Slot)[body.Key])));
+    public int Checks { get; private set; }
+
+    public IEnumerable<(object Root, BodyFindings Found, CheckedBody Body)> Final => bodies.Select(body => (body.Root, Refreshed(Current(body)), body.Shape));
 
     public static Signatures Build(ProgramModelClass model, CloneDerivation clones, Func<object, Promise> promises)
     {
@@ -111,10 +116,13 @@ internal sealed partial class SignaturePass
 
             foreach(var body in bodies)
             {
-                var table = Table(body.Slot);
-                var proved = BodyCheck.Check(BodyOf(body, table[body.Key]), Signatures, clones).Proved;
-                body.Fresh = proved.ReturnsFresh;
-                changed |= Raise(table, body.Key, LevelOf(body, proved.Level), proved.Reads, body.Shape.Nesting == Nesting.None ? null : proved.Needs);
+                if(!IsStale(body))
+                {
+                    continue;
+                }
+
+                var proved = Check(body).Proved;
+                changed |= Raise(Table(body.Slot), body.Key, LevelOf(body, proved.Level), proved.Reads, body.Shape.Nesting == Nesting.None ? null : proved.Needs);
             }
 
             foreach(var sum in sums)
@@ -136,13 +144,40 @@ internal sealed partial class SignaturePass
                 var table = Table(body.Slot);
                 var known = table[body.Key];
 
-                if(known.ReturnsFresh && !(Falling == 0 ? body.Fresh : BodyCheck.Check(BodyOf(body, known), Signatures, clones).Proved.ReturnsFresh))
+                if(known.ReturnsFresh && !(Falling == 0 ? body.Last!.Found.Proved.ReturnsFresh : UsesTable.ReturnFreshness(Current(body).View).AllFresh))
                 {
                     table[body.Key] = known with { ReturnsFresh = false };
                     changed = true;
                 }
             }
         }
+    }
+
+    private BodyFindings Current(Checked body)
+    {
+        return IsStale(body) ? Check(body) : body.Last!.Found;
+    }
+
+    private BodyFindings Check(Checked body)
+    {
+        var tried = Table(body.Slot)[body.Key];
+        var (found, asked) = Signatures.Recording(() => BodyCheck.Check(BodyOf(body, tried), Signatures, clones));
+        body.Last = new LastCheck(tried, asked, found);
+        Checks++;
+
+        return found;
+    }
+
+    private bool IsStale(Checked body)
+    {
+        return body.Last is not { } last || !Table(body.Slot)[body.Key].ChecksAs(last.Tried) || last.Asked.Any(asked => !asked.Holds);
+    }
+
+    private static BodyFindings Refreshed(BodyFindings found)
+    {
+        var (allFresh, unfresh) = UsesTable.ReturnFreshness(found.View);
+
+        return found with { UnfreshReturns = unfresh, Proved = found.Proved with { ReturnsFresh = allFresh } };
     }
 
     private static bool Raise(
@@ -206,8 +241,10 @@ internal sealed partial class SignaturePass
 
     private sealed record Checked(object Root, Slot Slot, object Key, object Member, PropertyAccessor? Accessor, CheckedBody Shape, bool HasLevel, Promise Written, Promise Inferred)
     {
-        public bool Fresh { get; set; }
+        public LastCheck? Last { get; set; }
     }
+
+    private sealed record LastCheck(MemberSignature Tried, IReadOnlyList<Asked> Asked, BodyFindings Found);
 
     private readonly record struct Sum(Dictionary<object, MemberSignature> Into, object Key, Dictionary<object, MemberSignature> From, object Source)
     {

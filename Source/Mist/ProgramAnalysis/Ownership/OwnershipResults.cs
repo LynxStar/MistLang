@@ -12,7 +12,7 @@ namespace Mist.ProgramAnalysis.Ownership;
 
 /// <summary>
 /// What the ownership check publishes for one program (ownership-v3 design, "Reports, and what the emitter
-/// reads"): every member's signature, and each body checked once under the signatures the pass ended with. A
+/// reads"): every member's signature, and each body's check under the signatures the pass ended with. A
 /// compile makes it on the first ask and keeps it beside its flow graphs, so the analyzer that reports and
 /// whatever reads a Tier or a clone's answer stand on one check. The bodies are the ones the signature pass
 /// entered, each under the source root it was entered by: a body with a signature is a body checked, a nested
@@ -38,10 +38,8 @@ internal sealed class OwnershipResults
     {
         Signatures = pass.Signatures;
 
-        foreach(var (root, body) in pass.Final)
+        foreach(var (root, found, body) in pass.Final)
         {
-            var found = BodyCheck.Check(body, Signatures, derivation);
-
             if(!bodies.TryGetValue(root, out var under))
             {
                 bodies.Add(root, under = []);

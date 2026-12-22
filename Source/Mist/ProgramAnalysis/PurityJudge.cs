@@ -157,6 +157,11 @@ internal static partial class PurityJudge
 
         private void MarkWritten(Expression target, bool alsoRead)
         {
+            if(StorageLocations.ReturnedReference(target) is not null)
+            {
+                return;
+            }
+
             _ = written.Add(target);
 
             if(alsoRead)
@@ -339,6 +344,12 @@ internal static partial class PurityJudge
 
         private void JudgeAssignment(Expression target, Expression value)
         {
+            if(StorageLocations.ReturnedReference(target) is { } returned)
+            {
+                JudgeReturnedReference(target, returned, value);
+                return;
+            }
+
             switch(target)
             {
                 case LocalReferenceExpression local:
@@ -403,12 +414,16 @@ internal static partial class PurityJudge
                     break;
 
                 case InvocationExpression { Signature: { Modifiers.IsRef: true } method }:
-                    if(JudgeWrite(origins.OfReferent(target), $"through the reference '{method.Name}' returns", target))
-                    {
-                        JudgeStore(value, new Slot(origins.OfReferent(target), Owned: true, OfThis: false));
-                    }
-
+                    JudgeReturnedReference(target, method.Name, value);
                     break;
+            }
+        }
+
+        private void JudgeReturnedReference(Expression target, string name, Expression value)
+        {
+            if(JudgeWrite(origins.OfReferent(target), $"through the reference '{name}' returns", target))
+            {
+                JudgeStore(value, new Slot(origins.OfReferent(target), Owned: true, OfThis: false));
             }
         }
 

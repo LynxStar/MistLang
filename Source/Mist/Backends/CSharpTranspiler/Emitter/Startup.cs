@@ -34,7 +34,7 @@ internal sealed record Startup(CompilationUnit? TopLevelUnit, string? MainTypeNa
                 return new Startup(unit, null);
 
             case EntryPointSelection.Main main:
-                return new Startup(null, main.Class);
+                return new Startup(null, IdentifierSpelling.Namespace(main.Class));
 
             default:
                 return new Startup(null, null);

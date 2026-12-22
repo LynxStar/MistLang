@@ -49,6 +49,7 @@ internal static class CastOperatorEmitter
                 acceptsNull: method && OperatorMethods.HasUnknownSource(castOperator));
         var hidden = method ? SlotRoutes.HiddenParameters(SlotRoutes.ValueRouted(castOperator.DeclaringType)).ToList() : [];
 
+        AttributeEmitter.EmitLines(castOperator.DeclaredAttributesList, writer, diagnostics);
         if(nullableCopy)
         {
             writer.WriteLine($"[return: {TypeNames.Attribute("System.Diagnostics.CodeAnalysis.NotNullIfNotNull")}(\"{source.Name}\")]");

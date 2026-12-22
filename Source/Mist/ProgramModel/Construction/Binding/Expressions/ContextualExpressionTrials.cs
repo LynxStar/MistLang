@@ -7,24 +7,32 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 internal sealed class ContextualExpressionTrials(BindingContext ctx, BuilderContext context) : IContextualExpressionTrials
 {
-    private readonly Dictionary<(UnboundContextualExpression, IMistType), bool> outcomes = [];
+    private readonly Dictionary<(UnboundContextualExpression, IMistType), Outcome> outcomes = [];
+
+    public IContextualExpressionTrials AdmittingPriorFailures => new PriorFailuresAdmitted(this);
 
     public bool Fits(UnboundContextualExpression expression, IMistType target)
     {
-        if(!outcomes.TryGetValue((expression, target), out var fits))
+        return Try(expression, target) == Outcome.Fits;
+    }
+
+    private Outcome Try(UnboundContextualExpression expression, IMistType target)
+    {
+        if(!outcomes.TryGetValue((expression, target), out var outcome))
         {
             Expression bound = null!;
             var trial = context.Diagnostics.Withhold(() => bound = context.ProgramModel.Discarding(
                 () => BindAgainst(expression, target, ctx, context)));
-            fits = !trial.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-                && !PriorFailure.Of(bound)
-                && AcceptsConstruction(bound)
-                && ConversionClassifier.IsImplicit(bound.Type, target, context.ProgramModel.TypeInterner);
+            var reports = trial.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
             trial.Discard();
-            outcomes[(expression, target)] = fits;
+            outcome = reports ? Outcome.Refused
+                : PriorFailure.Of(bound) ? Outcome.FailedEarlier
+                : AcceptsConstruction(bound) && ConversionClassifier.IsImplicit(bound.Type, target, context.ProgramModel.TypeInterner) ? Outcome.Fits
+                : Outcome.Refused;
+            outcomes[(expression, target)] = outcome;
         }
 
-        return fits;
+        return outcome;
     }
 
     private bool AcceptsConstruction(Expression expression)
@@ -71,6 +79,23 @@ internal sealed class ContextualExpressionTrials(BindingContext ctx, BuilderCont
         using(ctx.PushTargetType(target, targetIsFailed))
         {
             return ExpressionBinder.BindExpression(expression.Syntax, ctx, context);
+        }
+    }
+
+    private enum Outcome
+    {
+        Refused,
+        FailedEarlier,
+        Fits,
+    }
+
+    private sealed class PriorFailuresAdmitted(ContextualExpressionTrials trials) : IContextualExpressionTrials
+    {
+        public IContextualExpressionTrials AdmittingPriorFailures => this;
+
+        public bool Fits(UnboundContextualExpression expression, IMistType target)
+        {
+            return trials.Try(expression, target) != Outcome.Refused;
         }
     }
 }

@@ -136,6 +136,39 @@ public sealed class ContextualExpressionTrialsDecisionTests
     }
 
     [Theory]
+    [InlineData("Int32", "String")]
+    [InlineData("Int32", "Int32")]
+    [InlineData("String", "String")]
+    public void AConstructionOnAFailedValueAddsNoComplaintThatNoOverloadMatches(string thingTakes, string otherTakes)
+    {
+        var f = new BindingFragments();
+        _ = f.Local("bad", f.Built.Type("Int32"), failed: true);
+
+        var bound = Pick(f, Taking(f, "Thing", thingTakes), Taking(f, "Other", otherTakes), New(Expression(BindingFragments.Identifier("bad"))));
+
+        Assert.True(Assert.IsType<ErrorExpression>(bound).IsReported);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("missing", false)]
+    [InlineData("value", false)]
+    [InlineData("bad", true)]
+    public void AMistakeOfTheCallsOwnIsStillReportedAsNoMatchingOverload(string argument, bool besideAnUnfitArgument)
+    {
+        var f = new BindingFragments();
+        _ = f.Local("bad", f.Built.Type("Int32"), failed: true);
+        _ = f.Local("value", f.Built.Type("Boolean"));
+        var creation = New(Expression(BindingFragments.Identifier(argument)));
+
+        _ = besideAnUnfitArgument
+            ? Pick(f, Taking(f, "Thing", "Int32"), Taking(f, "Other", "String"), creation, Expression(BindingFragments.Identifier("value")))
+            : Pick(f, Taking(f, "Thing", "Int32"), Taking(f, "Other", "String"), creation);
+
+        Assert.Equal("MIST0390", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Theory]
     [InlineData("x", true)]
     [InlineData("bogus", false)]
     public void AConstructionWhoseLambdaBodyReportsAnErrorDoesNotFitEvenThoughItsTypesDo(string body, bool fits)
@@ -174,16 +207,24 @@ public sealed class ContextualExpressionTrialsDecisionTests
     }
 
     private static Expression Pick(
-        BindingFragments f, ClassType first, ClassType second, UnboundContextualExpression creation)
+        BindingFragments f, ClassType first, ClassType second, UnboundContextualExpression creation, params ExpressionNode[] rest)
     {
         var owner = HandBuiltModel.Class("Api");
-        _ = BindingFragments.Member(owner, "Pick", f.Built.Type("Int32"), first);
-        _ = BindingFragments.Member(owner, "Pick", f.Built.Type("Int32"), second);
+        IMistType[] trailing = [.. rest.Select(_ => f.Built.Type("String"))];
+        _ = BindingFragments.Member(owner, "Pick", f.Built.Type("Int32"), [first, .. trailing]);
+        _ = BindingFragments.Member(owner, "Pick", f.Built.Type("Int32"), [second, .. trailing]);
         _ = f.Local("api", owner);
         var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
         call.Name = BindingFragments.Token("Pick");
-        call.Arguments = BindingFragments.Arguments(creation.Syntax);
+        call.Arguments = BindingFragments.Arguments([creation.Syntax, .. rest]);
         return f.Bind(BindingFragments.Identifier("api"), call);
+    }
+
+    private static ClassType Taking(BindingFragments f, string name, string parameter)
+    {
+        var type = HandBuiltModel.Class(name);
+        type.ConstructorsList.Add(Constructor(type, new Parameter("v", f.Built.Type(parameter))));
+        return type;
     }
 
     private static ClassType Collecting(BindingFragments f, string name, IMistType element)

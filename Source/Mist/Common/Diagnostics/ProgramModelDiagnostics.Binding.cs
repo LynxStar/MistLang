@@ -433,6 +433,16 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("name", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic NestedTypeNamedLikeTypeParameter = new(
+        DiagnosticNumber.Mint("MIST0693"),
+        Title: "Nested type named like type parameter",
+        Template: "Nested type '{name}' has the same name as type parameter '{name}' of '{parent}'. Rename one of them.",
+        Description: "A nested type repeats the name of a type parameter declared on the type that contains it, so the name inside that type could mean either. Rename the nested type or the type parameter.",
+        Category: DiagnosticCategory.Nam,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("name", SlotKind.Name), new Slot("parent", SlotKind.Type)]);
+
     public static readonly MistDiagnostic UnprovenPackIndex = new(
         DiagnosticNumber.Mint("MIST0409"),
         Title: "Unproven pack index",

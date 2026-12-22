@@ -65,7 +65,14 @@ internal static partial class BodyEmitter
         using var receivers = LocalReceiverReach.Enter(block, EnclosingType);
         using var stamps = RegisterStamps(block, writer);
 
-        foreach(var (temp, flag, type) in LifetimeLowering.Renewed(block))
+        EmitRenewed(block, writer);
+        suspendedOptionals?.EnterBlock(block, writer);
+        EmitStatements(block.Statements, 0, writer, diagnostics);
+    }
+
+    private static void EmitRenewed(object scope, CSharpWriter writer)
+    {
+        foreach(var (temp, flag, type) in LifetimeLowering.Renewed(scope))
         {
             writer.WriteLine($"if ({flag})");
 
@@ -75,9 +82,6 @@ internal static partial class BodyEmitter
                 EmitRelease(temp, type, writer);
             }
         }
-
-        suspendedOptionals?.EnterBlock(block, writer);
-        EmitStatements(block.Statements, 0, writer, diagnostics);
     }
 
     /// <summary>
@@ -333,7 +337,7 @@ internal static partial class BodyEmitter
             if(statements[i] is ExpressionStatement discarded
                 && DropInsertion.IsDiscardedTask(discarded.Expression))
             {
-                EmitDiscardedTask(discarded, statements, i, writer, diagnostics);
+                EmitDiscardedTask(discarded, discarded.Expression, () => EmitStatements(statements, i + 1, writer, diagnostics), writer, diagnostics);
                 return;
             }
 
@@ -341,6 +345,10 @@ internal static partial class BodyEmitter
             if(statements[i] is TupleDeconstructionStatement tuple)
             {
                 EndReadonlyArguments(tuple.Initializer, writer);
+            }
+            else if(statements[i] is WithBlockStatement scope)
+            {
+                EndLentValues(LentValues.Receivers(scope.Value), writer);
             }
         }
     }
@@ -351,28 +359,23 @@ internal static partial class BodyEmitter
     /// takes the same shape. Only reachable in an ASYNC context: a sync one awaits the call where it
     /// stands, so the statement is an await by the time it arrives here and never a bare task.
     /// </summary>
-    private static void EmitDiscardedTask(
-        ExpressionStatement discarded,
-        IReadOnlyList<Statement> statements,
-        int index,
-        CSharpWriter writer,
-        DiagnosticBag diagnostics)
+    private static void EmitDiscardedTask(object scope, Expression task, Action rest, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var name = TemporaryName();
 
-        EmitPatternSequenced(discarded, discarded.Expression, $"var {name} = ", writer, diagnostics);
+        EmitPatternSequenced(scope, task, $"var {name} = ", writer, diagnostics);
         writer.WriteLine("try");
 
         using(writer.Block())
         {
-            EmitStatements(statements, index + 1, writer, diagnostics);
+            rest();
         }
 
         writer.WriteLine("finally");
 
         using(writer.Block())
         {
-            EmitRelease(name, discarded.Expression.Type, writer);
+            EmitRelease(name, task.Type, writer);
         }
     }
 
@@ -681,7 +684,8 @@ internal static partial class BodyEmitter
         }
 
         if(ifStmt.ElseBranch is IfStatement bindingElseIf
-            && (bindingElseIf.ConditionBinds || !UnitHoisting.Plan(bindingElseIf.Condition).IsEmpty || LocalNames.RefReplays(bindingElseIf, after: false).Any()))
+            && (bindingElseIf.ConditionBinds || !UnitHoisting.Plan(bindingElseIf.Condition).IsEmpty || LocalNames.RefReplays(bindingElseIf, after: false).Any()
+                || LifetimeLowering.Renewed(bindingElseIf).Count > 0))
         {
             writer.WriteLine("else");
             using(writer.Block())
@@ -1379,7 +1383,8 @@ internal static partial class BodyEmitter
                     ? "new[]"
                     : $"new {TypeNameEmitter.Emit(arrayLiteral.ElementType)}[]");
                 writer.Append(arrayLiteral.Elements.Count == 0 ? " { }" : " { ");
-                EmitList.Separated(arrayLiteral.Elements, ", ", writer, element => EmitEntering(element, arrayLiteral.ElementType, writer, diagnostics));
+                EmitList.Separated(arrayLiteral.Elements, ", ", writer, element => EmitArgumentHandoff(
+                    element, arrayLiteral.ElementType, "", () => EmitEntering(element, arrayLiteral.ElementType, writer, diagnostics), writer));
 
                 if(arrayLiteral.Elements.Count > 0)
                 {
@@ -2346,11 +2351,28 @@ internal static partial class BodyEmitter
 
     private static void ReportUnstatedElements(IMistType type, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
     {
-        if(ErasedShape.UnstatedElements(type, SharesUnionEntry(patternSubject, type)) is { } sequence)
+        var shared = SharesUnionEntry(patternSubject, type);
+
+        if(ErasedShape.UnstatedElements(type, shared) is { } sequence)
         {
-            diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.UnsupportedSizedElementTest, node, null, DiagnosticSnapshot.Type(sequence));
+            ReportSizedElementTest(sequence, node, diagnostics);
+            return;
         }
+
+        ReportUnstatedArguments(type, shared ? null : heldSubject, node, diagnostics);
+    }
+
+    private static void ReportUnstatedArguments(IMistType type, IMistType? subject, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
+    {
+        if(ErasedArguments.Unstated(type, subject) is { } closing)
+        {
+            ReportSizedElementTest(closing, node, diagnostics);
+        }
+    }
+
+    private static void ReportSizedElementTest(IMistType type, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
+    {
+        diagnostics.ReportAtNodeTyped(BackendDiagnostics.UnsupportedSizedElementTest, node, null, DiagnosticSnapshot.Type(type));
     }
 
     /// <summary>
@@ -2926,7 +2948,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(memberAccess.IsConditional ? "?." : ".");
-        writer.Append(CalleeName(memberName ?? TupleMemberNames.For(memberAccess), typeArguments.Arguments, typeArguments.Parameters));
+        writer.Append(EnumMemberSpelling.Of(memberAccess) ?? CalleeName(memberName ?? TupleMemberNames.For(memberAccess), typeArguments.Arguments, typeArguments.Parameters));
         writer.Append(AbstractDispatch.RouteTypeArguments(memberName, EmitTypeArguments(typeArguments.Arguments, typeArguments.Parameters)));
     }
 
@@ -3020,7 +3042,7 @@ internal static partial class BodyEmitter
     private static string CalleeName(
         string declaredName, IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter>? parameters)
     {
-        if(TypeNameEmitter.SpecializedCallName(typeArguments, parameters, out _) is { } specialized)
+        if(TypeNameEmitter.SpecializedCallName(typeArguments, parameters, out _, declaredName) is { } specialized)
         {
             return specialized;
         }

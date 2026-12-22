@@ -17,7 +17,7 @@ internal static class IndexerProjector
 
         foreach(var prop in properties)
         {
-            if(prop.GetIndexParameters().Length == 0)
+            if(IsIndexer(prop) is not true)
             {
                 continue;
             }
@@ -30,6 +30,21 @@ internal static class IndexerProjector
             {
                 memberType.WithheldMembers.Add(reason.Snapshot(prop));
             }
+        }
+    }
+
+    /// <summary>
+    /// Null when the signature names a type the loaded assemblies do not hold, which skips the member.
+    /// </summary>
+    internal static bool? IsIndexer(PropertyInfo property)
+    {
+        try
+        {
+            return property.GetIndexParameters().Length > 0;
+        }
+        catch(Exception exception) when(GenericConstraintProjector.IsMetadataFailure(exception))
+        {
+            return null;
         }
     }
 

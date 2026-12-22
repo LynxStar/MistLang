@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -39,6 +40,12 @@ public sealed class ClosingHasNoValueDecisionTests
     private static Property Property(string name, IMistType type, PropertyAccessor getter)
     {
         return new Property(name, type, new MemberModifiers { IsStatic = true }) { Getter = getter };
+    }
+
+    private static PropertyResult Read(MemberType owner, int ordinal = 0, params ConstructedType[] path)
+    {
+        TypeParameterDomainResolver.ProjectValues(owner);
+        return new PropertyResult(owner.TypeParametersList[ordinal].ValueProperty!, owner, path);
     }
 
     private FieldResult Hits()
@@ -95,6 +102,64 @@ public sealed class ClosingHasNoValueDecisionTests
         Assert.NotNull(RefinementClosings.NoValue(closing, Hits()));
         Assert.NotNull(RefinementClosings.NoValue(closing, new PropertyResult(store, counter, [])));
         Assert.Null(RefinementClosings.NoValue(slots.Closed(counter, slots.Literal(15)), Hits()));
+    }
+
+    [Fact]
+    public void ADependentParameterReadThroughTheTypeHasNoValueWhereItsOwnSlotNamesNone()
+    {
+        var read = Read(counter);
+
+        Assert.Same(counter.TypeParametersList[0], RefinementClosings.NoValue(slots.Closed(counter, refinement), read));
+        Assert.Same(counter.TypeParametersList[0], RefinementClosings.NoValue(slots.Closed(counter, UnknownType.Instance), read));
+        Assert.Null(RefinementClosings.NoValue(slots.Closed(counter, slots.Literal(15)), read));
+        Assert.Null(RefinementClosings.NoValue(slots.Closed(counter, capture.Value), read));
+        Assert.Null(RefinementClosings.NoValue(slots.Closed(counter, slots.Dependent("M")), read));
+    }
+
+    [Fact]
+    public void ADependentParameterKeepsItsValueBesideASlotWrittenWithARefinement()
+    {
+        var pair = HandBuiltModel.Class("Pair<>");
+        pair.TypeParametersList.Add(new TypeParameter("A", 0, pair.Scope, pair) { IsDependent = true, Domain = (MistType)slots.Int });
+        pair.TypeParametersList.Add(new TypeParameter("B", 1, pair.Scope, pair) { IsDependent = true, Domain = (MistType)slots.Int });
+        var closing = slots.Closed(pair, refinement, slots.Literal(5));
+
+        Assert.Same(pair.TypeParametersList[0], RefinementClosings.NoValue(closing, Read(pair)));
+        Assert.Null(RefinementClosings.NoValue(closing, Read(pair, 1)));
+    }
+
+    [Fact]
+    public void AnInheritedDependentParameterIsReadThroughTheBaseItsTypeNames()
+    {
+        var derived = HandBuiltSlots.Generic(HandBuiltModel.Class("Sub<>"), "M", slots.ZeroOrPositive);
+        var forwarded = Read(counter, 0, slots.Closed(counter, derived.TypeParametersList[0]));
+        var pinned = Read(counter, 0, slots.Closed(counter, slots.Literal(4)));
+
+        Assert.Same(counter.TypeParametersList[0], RefinementClosings.NoValue(slots.Closed(derived, refinement), forwarded));
+        Assert.Null(RefinementClosings.NoValue(slots.Closed(derived, slots.Literal(15)), forwarded));
+        Assert.Null(RefinementClosings.NoValue(slots.Closed(derived, refinement), pinned));
+    }
+
+    [Fact]
+    public void AnIntrinsicsSlotFoundAsTheParameterItselfIsRefusedAlike()
+    {
+        var length = new TypeResult(slots.Array.TypeParametersList[1]);
+
+        Assert.Same(slots.Array.TypeParametersList[1], RefinementClosings.NoValue(slots.ArrayOf(refinement), length));
+        Assert.Null(RefinementClosings.NoValue(slots.ArrayOf(slots.Literal(3)), length));
+    }
+
+    [Fact]
+    public void ARefusedSlotReadNamesTheSlotAndCallsItNoFieldOrProperty()
+    {
+        var diagnostics = new DiagnosticBag();
+
+        Assert.True(RefinementClosings.Refuse(slots.Closed(counter, refinement), Read(counter), HandBuiltModel.Node(), diagnostics));
+
+        var refused = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0629", refused.Number.Value);
+        Assert.StartsWith("'Counter<Range>' names no single value of 'N'", refused.Message, StringComparison.Ordinal);
+        Assert.EndsWith("auto-property reached. Name a value instead.", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]

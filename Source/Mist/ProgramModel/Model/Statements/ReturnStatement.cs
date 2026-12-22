@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Statements;
 
@@ -28,4 +29,6 @@ internal sealed class ReturnStatement(Expression? value, IMistType? targetType, 
     /// (top-level-statements Requirement 7), so a bare return or falling off the end still exits with zero.
     /// </summary>
     public bool IsExitCode { get; init; }
+
+    public SyntaxNode? Node { get; init; }
 }

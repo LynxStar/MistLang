@@ -30,7 +30,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal sealed class ClosingSites
 {
-    public readonly record struct Target(IMistType Type, SlotMeeting? Meeting, bool IsPropertyGetter = false);
+    public readonly record struct Target(IMistType Type, SlotMeeting? Meeting, bool OwesRefinement = false);
 
     public static readonly ClosingSites None = new();
 
@@ -58,7 +58,7 @@ internal sealed class ClosingSites
                 case SwitchExpression switched:
                     foreach(var arm in switched.Arms)
                     {
-                        sites.targets[arm.Result] = new Target(switched.Type, null);
+                        sites.targets[arm.Result] = new Target(switched.Type, null, OwesRefinement: true);
                     }
 
                     break;
@@ -70,7 +70,7 @@ internal sealed class ClosingSites
                 case ArrayLiteralExpression literal:
                     foreach(var element in literal.Elements)
                     {
-                        sites.targets[element] = new Target(literal.ElementType, null);
+                        sites.targets[element] = new Target(literal.ElementType, null, OwesRefinement: true);
                     }
 
                     break;
@@ -87,7 +87,7 @@ internal sealed class ClosingSites
                     break;
 
                 case LambdaExpression { Result: { } result } lambda when ResultTarget(lambda) is { } target:
-                    sites.targets[result] = new Target(target, null);
+                    sites.targets[result] = new Target(target, null, OwesRefinement: true);
                     break;
 
                 case NewExpression { Captures.Count: > 0 } creation:
@@ -178,8 +178,7 @@ internal sealed class ClosingSites
             if(root.Root is Expression expression && Declaration(root) is { Type: { } type, Site: var site })
             {
                 var meeting = SlotMeeting.Fit with { Declared = type, TargetSite = site };
-                var getter = root.Member is Property property && ReferenceEquals(expression, property.Getter?.ExpressionBody);
-                sites.targets[expression] = new Target(type, meeting, IsPropertyGetter: getter);
+                sites.targets[expression] = new Target(type, meeting, OwesRefinement: root.Member is Field or Property);
                 if(HasTuple(expression))
                 {
                     sites.MeetTuple(expression, type, meeting, context.Model.TypeInterner);

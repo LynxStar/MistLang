@@ -137,6 +137,212 @@ public sealed class UnionSpecializationTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData("Runner", "Run")]
+    [InlineData("Overriding", "Run")]
+    [InlineData("Overriding", "Fallback")]
+    [InlineData("Qualified", "Run")]
+    [InlineData("Mapped", "Go")]
+    public void ACallThroughAnAbstractAdmitsTheSameInstanceForTheMemberThatAnswersIt(string type, string method)
+    {
+        using var specialization = Declarations.Enter();
+
+        var answer = Declarations.Definition(type).MethodsList.Single(m => m.Name == method);
+
+        Assert.Equal("int", TypeDisplay.Mist(Assert.Single(Assert.Single(UnionSpecialization.InstancesOf(answer)))));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Runner", "public int Fallback__Standard_Int32(Union_Int32_String value)")]
+    [InlineData("Qualified", "int Probe.IRun.Run__Standard_Int32(Union_Int32_String value) => this.__Run_Qualified0__Standard_Int32(value);")]
+    [InlineData("Mapped", "int Probe.IRun.Run__Standard_Int32(Union_Int32_String value) => this.Go__Standard_Int32(value);")]
+    public void AConformerWritesEachInstanceOfAnAbstractsMemberItRestatesOrForwards(string type, string expected)
+    {
+        var lines = Lines(Declarations.EmitType(type)).ToList();
+
+        Assert.Contains(expected, lines);
+        Assert.DoesNotContain(lines, line => line.Contains("<T>", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnInstanceCalledThroughAClassStaysOffTheAbstractAndItsOtherConformers()
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: false);
+        declarations.Call(declarations.Splitting, declarations.Hidden);
+        declarations.Call(declarations.Slot, declarations.Integer);
+
+        using(declarations.Enter())
+        {
+            Assert.Equal(["Hidden", "int"], Instances(declarations.Splitting));
+            Assert.Equal(["int"], Instances(declarations.Slot));
+            Assert.Equal(["int"], Instances(declarations.Sibling));
+        }
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnAbstractDeclaresNoCopyItsSignatureCannotExpose()
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: false);
+        declarations.Call(declarations.Slot, declarations.Hidden);
+        declarations.Call(declarations.Slot, declarations.Integer);
+
+        var emitted = declarations.Emit(declarations.Contract);
+
+        Assert.Contains("Run__Standard_Int32(", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("Run__Probe_Hidden(", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("called", true)]
+    [InlineData("called through a generic helper", true)]
+    [InlineData("not called", false)]
+    [InlineData("called with a type a conformer cannot expose", false)]
+    [InlineData("called through a helper with a type a conformer cannot expose", false)]
+    [InlineData("called with a growing argument", false)]
+    public void ADefaultBodiedSlotJoinsTheMemberThatWritesTheUnionOnlyWhenEveryCopyCanBeWritten(string use, bool joined)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        declarations.Call(declarations.Splitting, declarations.Integer);
+        switch(use)
+        {
+            case "called":
+                declarations.Call(declarations.Slot, declarations.Integer);
+                break;
+            case "called with a type a conformer cannot expose":
+                declarations.Call(declarations.Slot, declarations.Hidden);
+                break;
+            case "called with a growing argument":
+                declarations.Call(declarations.Slot, declarations.Integer);
+                declarations.CallGrowing(declarations.Slot);
+                break;
+            case "not called":
+                break;
+            default:
+                var helper = declarations.Helper();
+                declarations.Call(declarations.Slot, helper.TypeParametersList[0]);
+                declarations.Call(helper, use.EndsWith("expose", StringComparison.Ordinal) ? declarations.Hidden : declarations.Integer);
+                break;
+        }
+
+        using var specialization = declarations.Enter();
+
+        Assert.True(UnionSpecialization.Specializes(declarations.Splitting));
+        Assert.Equal(joined, UnionSpecialization.Specializes(declarations.Slot));
+        Assert.Equal(joined, UnionSpecialization.Specializes(declarations.Sibling));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(Accessibility.Internal, "directly", true)]
+    [InlineData(Accessibility.Public, "directly", false)]
+    [InlineData(Accessibility.Internal, "from another default", true)]
+    [InlineData(Accessibility.Public, "from another default", false)]
+    public void ADefaultBodiedSlotJoinsOnlyWhenEveryConformerTakingADefaultCanExposeTheCopies(Accessibility access, string called, bool joined)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true, Accessibility.Internal);
+        declarations.Call(declarations.Splitting, declarations.Integer);
+        if(called == "directly")
+        {
+            _ = declarations.Implementing("Taking", access);
+            declarations.Call(declarations.Slot, declarations.Hidden);
+        }
+        else
+        {
+            var caller = declarations.DefaultTakenBy("Taking", access);
+            declarations.Call(declarations.Slot, caller.TypeParametersList[0]);
+            declarations.Call(caller, declarations.Hidden);
+        }
+
+        using var specialization = declarations.Enter();
+
+        Assert.Equal(joined, UnionSpecialization.Specializes(declarations.Slot));
+        Assert.Equal(joined, UnionSpecialization.Specializes(declarations.Sibling));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true, "with a public type", true)]
+    [InlineData(false, "with a public type", true)]
+    [InlineData(true, "with a type a conformer cannot expose", false)]
+    [InlineData(false, "with a type a conformer cannot expose", false)]
+    [InlineData(true, "with a growing argument", false)]
+    [InlineData(false, "with a growing argument", false)]
+    [InlineData(true, "while its other member takes a type it cannot expose", false)]
+    [InlineData(false, "while its other member takes a type it cannot expose", false)]
+    public void SlotsSharingAMemberJoinTogetherOrNotAtAll(bool defaulted, string called, bool joined)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        var second = declarations.SecondSlotOfSibling(defaulted);
+        declarations.Call(declarations.Splitting, declarations.Integer);
+        declarations.Call(declarations.Slot, declarations.Integer);
+        declarations.Call(second, called == "with a type a conformer cannot expose" ? declarations.Hidden : declarations.Integer);
+        if(called == "with a growing argument")
+        {
+            declarations.CallGrowing(second);
+        }
+        else if(called.StartsWith("while", StringComparison.Ordinal))
+        {
+            declarations.Call(declarations.AnotherAnswering(second), declarations.Hidden);
+        }
+
+        using var specialization = declarations.Enter();
+
+        Assert.Equal(joined, UnionSpecialization.Specializes(declarations.Slot));
+        Assert.Equal(joined, UnionSpecialization.Specializes(declarations.Sibling));
+        Assert.Equal(joined, UnionSpecialization.Specializes(second));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AMemberThatAlsoAnswersAFrameworkSlotKeepsItsGenericForm()
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        _ = declarations.SecondSlotOfSibling(defaulted: false, framework: true);
+        declarations.Call(declarations.Splitting, declarations.Integer);
+        declarations.Call(declarations.Slot, declarations.Integer);
+
+        using var specialization = declarations.Enter();
+
+        Assert.False(UnionSpecialization.Specializes(declarations.Slot));
+        Assert.False(UnionSpecialization.Specializes(declarations.Sibling));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AMemberSpecializedForItsOwnCallsDoesNotTieItsSlotsTogether()
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        var second = declarations.SecondSlotOfSibling(defaulted: true);
+        declarations.Call(declarations.Splitting, declarations.Sibling.TypeParametersList[0]);
+        declarations.Call(declarations.Slot, declarations.Integer);
+        declarations.Call(second, declarations.Hidden);
+
+        using var specialization = declarations.Enter();
+
+        Assert.True(UnionSpecialization.Specializes(declarations.Sibling));
+        Assert.True(UnionSpecialization.Specializes(declarations.Slot));
+        Assert.False(UnionSpecialization.Specializes(second));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AConformerThatWritesNoUnionMayRecurseWithGrowingArgumentsBesideOneThatDoes()
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        declarations.Call(declarations.Splitting, declarations.Integer);
+        declarations.Call(declarations.Sibling, declarations.Integer);
+        declarations.CallGrowing(declarations.Sibling);
+
+        using var specialization = declarations.Enter();
+
+        Assert.False(UnionSpecialization.Specializes(declarations.Sibling));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData("Duo", true)]
     [InlineData("Either", true)]
     [InlineData("Nest", true)]
@@ -227,6 +433,11 @@ public sealed class UnionSpecializationTests
         Assert.Contains("Duo", written);
         Assert.DoesNotContain("Spread", written);
         Assert.DoesNotContain("ValueDuo", written);
+    }
+
+    private static IEnumerable<string> Instances(Method method)
+    {
+        return UnionSpecialization.InstancesOf(method).Select(instance => TypeDisplay.Mist(Assert.Single(instance))).Order();
     }
 
     private static IEnumerable<string> Lines(string emitted)

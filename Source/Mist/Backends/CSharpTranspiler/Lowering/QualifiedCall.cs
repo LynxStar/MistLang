@@ -141,6 +141,11 @@ internal static class QualifiedCall
         return closing is null ? null : QualifiedAnswers.At(scope.Type, closing, selected!);
     }
 
+    public static bool IsHidden(string name, Method method)
+    {
+        return name.StartsWith($"__{method.Name}_", StringComparison.Ordinal);
+    }
+
     public static string HiddenName(object member)
     {
         var (name, owner, index) = member switch

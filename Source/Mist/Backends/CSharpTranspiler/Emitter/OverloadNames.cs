@@ -189,7 +189,9 @@ internal sealed class OverloadNames : IDisposable
 
     public static string Spelled(Method method)
     {
-        return Of(method) ?? IdentifierSpelling.Of(method.Name);
+        return UnionSpecialization.CopyOf(method) is { } copied
+            ? UnionSpecialization.Name(method, copied)
+            : Of(method) ?? IdentifierSpelling.Of(method.Name);
     }
 
     public static IEnumerable<(Method Method, string Name)> Coinciding(IEnumerable<Method> family)

@@ -41,6 +41,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     private readonly Dictionary<WithBlockStatement, (object Owner, Holding Holding)> scoped = new(ReferenceEqualityComparer.Instance);
 
     private readonly HashSet<Expression> discarded = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Expression> heldOperands = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> selectedEnds = new(ReferenceEqualityComparer.Instance);
 
     public IEnumerable<Expression> Discarded => discarded.Concat(selectedEnds);
@@ -68,15 +69,17 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     internal void DiscardAt(object site)
     {
-        if(EndedValues.DiscardedBy(site) is { } expression)
-        {
-            DiscardValue(expression, scopeless: site is ForStatement or LambdaExpression);
-        }
+        End(EndedValues.EndingAt(site));
     }
 
     internal void DiscardValue(Expression expression, bool scopeless)
     {
-        foreach(var ending in EndedValues.Ending(expression, scopeless))
+        End(EndedValues.Ending(expression, scopeless));
+    }
+
+    private void End(IEnumerable<DiscardedEnd> endings)
+    {
+        foreach(var ending in endings)
         {
             if(ending.WhenSelected)
             {
@@ -126,6 +129,16 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         }
 
         return changing.Contains(owner) ? LifetimeRelease.Guarded : LifetimeRelease.AtExit;
+    }
+
+    public bool HoldsOperand(Expression operand)
+    {
+        return heldOperands.Contains(operand) && ReleaseOf(operand) is LifetimeRelease.Guarded;
+    }
+
+    internal void HoldOperand(Expression operand)
+    {
+        _ = heldOperands.Add(operand);
     }
 
     public bool NeedsFlag(object owner)

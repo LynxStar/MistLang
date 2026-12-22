@@ -104,8 +104,14 @@ internal static class GenericTypeMemberBinder
         if(definition is TypeAlias declared
             && declared.TypeParametersList.Find(parameter => parameter.ValueProperty?.Name == memberName) is { ValueProperty: { } projected })
         {
-            return (new MemberAccessExpression(
-                node, receiver, projected.Name, projected.Type, member: new PropertyResult(projected, declared, [new ConstructedType(declared, typeArgs)]))
+            var closing = new ConstructedType(declared, typeArgs);
+            var read = new PropertyResult(projected, declared, [closing]);
+            if(RefinementClosings.Refuse(closing, read, node, context.Diagnostics))
+            {
+                return (new MemberAccessExpression(node, receiver, projected.Name, ErrorType.Instance, member: read, isFailed: true), []);
+            }
+
+            return (new MemberAccessExpression(node, receiver, projected.Name, projected.Type, member: read)
             {
                 Captures = values.Captures,
             }, []);

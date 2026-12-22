@@ -102,6 +102,54 @@ public sealed class AnonymousObjectBinderDecisionTests
         Assert.Equal("MIST0379", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMemberRepeatingAnEarlierNameIsRefusedAtTheRepeat(bool projected)
+    {
+        var integer = f.Built.Type("Int32");
+        _ = f.Local("first", integer);
+        _ = f.Local("X", integer);
+
+        var refused = Assert.IsType<ErrorExpression>(AnonymousObjectBinder.Bind(
+            Literal(Explicit("X", "first"), projected ? Projected("X", 50) : Explicit("X", "first", 50)), f.Binding, f.Builder));
+
+        Assert.Equal(["first", projected ? "X" : "first"], refused.Children.Select(value => Assert.IsType<LocalReferenceExpression>(value).Local.Name));
+        var refusal = Assert.Single(f.Diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0688", refusal.Number.Value);
+        Assert.Contains("'X'", refusal.Message);
+        Assert.Equal(51, refusal.Position().Start.Column);
+    }
+
+    [Fact]
+    public void MemberNamesDifferingOnlyInCaseAreDistinct()
+    {
+        _ = f.Local("x", f.Built.Type("Int32"));
+
+        var bound = Assert.IsType<AnonymousObjectExpression>(
+            AnonymousObjectBinder.Bind(Literal(Explicit("X", "x"), Projected("x")), f.Binding, f.Builder));
+
+        Assert.Equal(["X", "x"], bound.AnonymousType.MemberNames);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    private static ExplicitAnonymousPropertyAnonymousPropertyNode Explicit(string name, string local, int offset = 30)
+    {
+        var member = BindingFragments.At<ExplicitAnonymousPropertyAnonymousPropertyNode>(offset);
+        member.Name = BindingFragments.Token(name);
+        member.Value = BindingFragments.Expression(BindingFragments.Identifier(local));
+        return member;
+    }
+
+    private static ProjectedAnonymousPropertyAnonymousPropertyNode Projected(string local, int offset = 30)
+    {
+        var projection = BindingFragments.At<PostfixNode>(offset);
+        projection.Target = BindingFragments.Identifier(local);
+        var member = BindingFragments.At<ProjectedAnonymousPropertyAnonymousPropertyNode>(offset);
+        member.Projection = projection;
+        return member;
+    }
+
     private static AnonymousTypeExpressionPrimaryNode Literal(AnonymousPropertyNode first, params AnonymousPropertyNode[] rest)
     {
         var node = BindingFragments.At<AnonymousTypeExpressionPrimaryNode>(10);

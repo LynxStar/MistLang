@@ -245,7 +245,7 @@ Linear and affine types are always owned — the substructural modifier implies 
 
 ### Automatic Recognition
 
-When the compiler projects a CLR type from a .NET assembly, it checks whether the type implements `System.IDisposable` (directly or transitively through an interface chain). If it does, the type is marked as droppable — you can use it in `with` blocks just like a Mist type with `Drop()`.
+When the compiler projects a CLR type from a .NET assembly, it checks whether the type implements `System.IDisposable` (directly, through a base class, or transitively through an interface chain). If it does, the type is marked as droppable — you can use it in `with` blocks just like a Mist type with `Drop()`.
 
 {{#tabs }}
 {{#tab name="Mist" }}

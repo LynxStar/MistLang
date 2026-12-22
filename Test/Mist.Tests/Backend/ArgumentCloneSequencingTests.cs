@@ -78,7 +78,7 @@ public sealed class ArgumentCloneSequencingTests
             int __e2 = First();
             int __e3 = Second();
             Keep(__e1, __e2, source.Clone(), __e3);
-            """, writer.ToString().ReplaceLineEndings("\n").TrimEnd());
+            """.ReplaceLineEndings("\n"), writer.ToString().ReplaceLineEndings("\n").TrimEnd());
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class ArgumentCloneSequencingTests
             int __e1 = First();
             int __e2 = Program.State;
             Keep(__e1, source.Clone(), __e2);
-            """, EmitCall(keep));
+            """.ReplaceLineEndings("\n"), EmitCall(keep));
     }
 
     [Theory]
@@ -129,7 +129,7 @@ public sealed class ArgumentCloneSequencingTests
             {alias} int __e1 = ref Get();
             int __e2 = Bump();
             return ref Keep(source.Clone(), {argument} __e1, __e2);
-            """, writer.ToString().ReplaceLineEndings("\n").TrimEnd());
+            """.ReplaceLineEndings("\n"), writer.ToString().ReplaceLineEndings("\n").TrimEnd());
     }
 
     [Theory]
@@ -159,7 +159,7 @@ public sealed class ArgumentCloneSequencingTests
             {capture}
             int __e2 = Bump();
             __e1.Keep(source.Clone(), __e2);
-            """, writer.ToString().ReplaceLineEndings("\n").TrimEnd());
+            """.ReplaceLineEndings("\n"), writer.ToString().ReplaceLineEndings("\n").TrimEnd());
     }
 
     [Theory]
@@ -186,7 +186,7 @@ public sealed class ArgumentCloneSequencingTests
         var call = new InvocationExpression(Node(), member, [new CloneExpression(Node(), LocalBox()), Call("Bump", number)],
             number, keep, [box, number]);
 
-        Assert.Equal(expected, EmitCall(call));
+        Assert.Equal(expected.ReplaceLineEndings("\n"), EmitCall(call));
     }
 
     [Theory]
@@ -208,7 +208,7 @@ public sealed class ArgumentCloneSequencingTests
             {suspension}
             ref Counter {alias} = ref Get();
             {alias}.Keep(source.Clone(), {argument});
-            """, EmitCall(call));
+            """.ReplaceLineEndings("\n"), EmitCall(call));
     }
 
     [Fact]
@@ -230,7 +230,7 @@ public sealed class ArgumentCloneSequencingTests
             ref Counter __e1 = ref Get();
             int __e2 = Later();
             __e1.Keep(source.Clone(), Standard.Void.Instance, __e2);
-            """, EmitCall(call));
+            """.ReplaceLineEndings("\n"), EmitCall(call));
     }
 
     [Theory]
@@ -258,7 +258,7 @@ public sealed class ArgumentCloneSequencingTests
             After();
             int {later} = Later(__e1, {marker}, Standard.Void.Instance);
             {receiver}.Keep(source.Clone(), {later});
-            """, EmitCall(call));
+            """.ReplaceLineEndings("\n"), EmitCall(call));
     }
 
     [Fact]
@@ -281,7 +281,7 @@ public sealed class ArgumentCloneSequencingTests
             ref Counter __e2 = ref Get();
             int __e3 = Later(__e1);
             __e2.Keep(source.Clone(), __e3);
-            """, EmitCall(call));
+            """.ReplaceLineEndings("\n"), EmitCall(call));
     }
 
     private InvocationExpression Await(string name, IMistType result)

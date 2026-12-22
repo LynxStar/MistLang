@@ -2329,7 +2329,7 @@ collision with main.
   '{parameter}', so it cannot be created, defaulted or have its static field or
   auto-property{member} reached. Name a value instead." (Requirements 1, 10.4),
   where `{member}` is the static member's name in quotes and is absent for
-  `new` and `default`.
+  `new`, `default` and a read of the parameter itself, `Ring<Range>.Capacity`.
 - `StaticThroughRefinement` (MIST0630), Stage 5: "'{member}' is reached through '{type}',
   which names no single value of '{parameter}', and {uses} '{what}'{through}.",
   where `{uses}` is "it reads", "it writes", "its signature names", "it runs

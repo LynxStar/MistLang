@@ -28,6 +28,7 @@ internal sealed class LifetimeOwners
     private readonly Dictionary<object, (WithBlockStatement Scope, object Owner)> scopes = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, object> installs = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Expression> selections = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<Expression> heldOperands = new(ReferenceEqualityComparer.Instance);
     private HashSet<object>? homeNodes;
 
     private readonly LocalTiers locals;
@@ -60,6 +61,8 @@ internal sealed class LifetimeOwners
     public IEnumerable<(WithBlockStatement Scope, object Owner)> Scopes => scopes.Values;
 
     public IEnumerable<Expression> Selections => selections;
+
+    public IEnumerable<Expression> HeldOperands => heldOperands;
 
     public static LifetimeOwners Of(object root, Method? method, ConcreteType? holder, LocalTiers? tiers = null, Func<SwitchArm, bool>? guardCanFail = null)
     {
@@ -96,6 +99,12 @@ internal sealed class LifetimeOwners
             {
                 owners.homes[carrier] = root;
             }
+
+            foreach(var held in Flow.HeldOperands.Of(node))
+            {
+                owners.homes[held] = root;
+                _ = owners.heldOperands.Add(held);
+            }
         }
 
         if(root is Expression expressed)
@@ -116,6 +125,14 @@ internal sealed class LifetimeOwners
             foreach(var site in owners.Bindings.Sites(node))
             {
                 owners.Bind(site);
+            }
+
+            foreach(var (lent, _) in LentValues.Of(node))
+            {
+                if(lent is LocalReferenceExpression { Local: var yielded } && owners.homes.GetValueOrDefault(yielded) is SwitchArm)
+                {
+                    _ = owners.selections.Add(lent);
+                }
             }
 
             switch(node)
@@ -215,6 +232,7 @@ internal sealed class LifetimeOwners
         expression = SelectedPlaces.Resolved(expression);
         return expression switch
         {
+            _ when heldOperands.Contains(expression) => expression,
             LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) => local,
             LocalReferenceExpression { Local: var local } when aliases.TryGetValue(local, out var viewed) => viewed,
             LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) => parameter,

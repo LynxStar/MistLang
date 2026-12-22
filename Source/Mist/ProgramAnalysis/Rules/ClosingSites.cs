@@ -30,7 +30,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal sealed class ClosingSites
 {
-    public readonly record struct Target(IMistType Type, SlotMeeting? Meeting, bool OwesRefinement = false, PlainEntry Plain = PlainEntry.None);
+    public readonly record struct Target(IMistType Type, SlotMeeting? Meeting, bool OwesRefinement = false, PlainEntry Plain = PlainEntry.Factory);
 
     public static readonly ClosingSites None = new();
 
@@ -58,19 +58,19 @@ internal sealed class ClosingSites
                 case SwitchExpression switched:
                     foreach(var arm in switched.Arms)
                     {
-                        sites.targets[arm.Result] = new Target(switched.Type, null, OwesRefinement: true);
+                        sites.targets[arm.Result] = new Target(switched.Type, null, OwesRefinement: true, Plain: PlainEntry.Arm);
                     }
 
                     break;
 
                 case CoalesceExpression coalesce:
-                    sites.targets[coalesce.Right] = new Target(coalesce.Type, null, OwesRefinement: true, Plain: PlainEntry.Factory);
+                    sites.targets[coalesce.Right] = new Target(coalesce.Type, null, OwesRefinement: true);
                     break;
 
                 case ArrayLiteralExpression literal:
                     foreach(var element in literal.Elements)
                     {
-                        sites.targets[element] = new Target(literal.ElementType, null, OwesRefinement: true);
+                        sites.targets[element] = new Target(literal.ElementType, null, OwesRefinement: true, Plain: PlainEntry.Factory);
                     }
 
                     break;
@@ -87,7 +87,7 @@ internal sealed class ClosingSites
                     break;
 
                 case LambdaExpression { Result: { } result } lambda when ResultTarget(lambda) is { } target:
-                    sites.targets[result] = new Target(target, null, OwesRefinement: true);
+                    sites.targets[result] = new Target(target, null, OwesRefinement: true, Plain: PlainEntry.Factory);
                     break;
 
                 case NewExpression { Captures.Count: > 0 } creation:
@@ -178,12 +178,7 @@ internal sealed class ClosingSites
             if(root.Root is Expression expression && Declaration(root) is { Type: { } type, Site: var site })
             {
                 var meeting = SlotMeeting.Fit with { Declared = type, TargetSite = site };
-                sites.targets[expression] = new Target(type, meeting, OwesRefinement: true, root.Member switch
-                {
-                    Indexer => PlainEntry.Factory,
-                    null => PlainEntry.Conversion,
-                    _ => PlainEntry.None,
-                });
+                sites.targets[expression] = new Target(type, meeting, OwesRefinement: true, root.Member is null ? PlainEntry.Conversion : PlainEntry.Factory);
                 if(HasTuple(expression))
                 {
                     sites.MeetTuple(expression, type, meeting, context.Model.TypeInterner);

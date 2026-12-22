@@ -100,6 +100,28 @@ public sealed class StructFlattenerTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnInheritedQualifiedMember_IsDroppedOnlyWhereTheDescendantFillsTheSameClosing(bool sameClosing)
+    {
+        var hold = new AbstractType("IHold<>", "Probe", new Scope(null), null, null);
+        hold.TypeParametersList.Add(new TypeParameter("T", 0, hold.Scope, hold));
+        var root = Struct("Root<>");
+        var closing = new ConstructedType(hold, [AddTypeParameter(root, "T")]);
+        var held = AddMethod(root, "Held", Int32, closing);
+        var size = AddProperty(root, "Size", Int32, setter: null, closing: closing);
+        var leaf = Struct("Leaf", new ConstructedType(root, [Int32]));
+        var own = new ConstructedType(hold, [sameClosing ? Int32 : Int64]);
+        var leafHeld = AddMethod(leaf, "Held", Int32, own);
+        var leafSize = AddProperty(leaf, "Size", Int32, setter: null, closing: own);
+
+        var flattened = Flatten(leaf);
+
+        Assert.Equal<Method>(sameClosing ? [leafHeld] : [held, leafHeld], flattened.Methods);
+        Assert.Equal<Property>(sameClosing ? [leafSize] : [size, leafSize], flattened.Properties);
+    }
+
+    [Theory]
     [InlineData(Accessibility.Public, Accessibility.Public)]
     [InlineData(Accessibility.Private, Accessibility.Private)]
     [InlineData(Accessibility.Internal, Accessibility.Internal)]
@@ -345,18 +367,28 @@ public sealed class StructFlattenerTests
 
     private static Method AddMethod(StructType owner, string name, IMistType returnType, params Parameter[] parameters)
     {
-        var method = new Method(name, returnType, [.. parameters], DeclarationFragments.Public) { DeclaringType = owner };
+        return AddMethod(owner, name, returnType, closing: null, parameters);
+    }
+
+    private static Method AddMethod(StructType owner, string name, IMistType returnType, IMistType? closing, params Parameter[] parameters)
+    {
+        var method = new Method(name, returnType, [.. parameters], DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            ImplementedClosing = closing,
+        };
         owner.MethodsList.Add(method);
         return method;
     }
 
-    private static Property AddProperty(StructType owner, string name, IMistType type, PropertyAccessor? setter, PropertyAccessor? getter = null)
+    private static Property AddProperty(StructType owner, string name, IMistType type, PropertyAccessor? setter, PropertyAccessor? getter = null, IMistType? closing = null)
     {
         var property = new Property(name, type, DeclarationFragments.Public)
         {
             DeclaringType = owner,
             Getter = getter ?? new PropertyAccessor { IsAuto = true, Accessibility = Accessibility.Public },
             Setter = setter,
+            ImplementedClosing = closing,
         };
         owner.PropertiesList.Add(property);
         return property;

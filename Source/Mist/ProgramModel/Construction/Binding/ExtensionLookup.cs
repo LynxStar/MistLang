@@ -428,6 +428,6 @@ internal static class ExtensionLookup
             return true;
         }
 
-        return ConversionRelation.IsWithin(mine, theirs) && !ConversionRelation.IsWithin(theirs, mine);
+        return ConversionRelation.IsNarrower(mine, theirs) && !ConversionRelation.IsNarrower(theirs, mine);
     }
 }

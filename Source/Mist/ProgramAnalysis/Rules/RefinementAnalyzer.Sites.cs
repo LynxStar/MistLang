@@ -76,8 +76,24 @@ internal sealed partial class RefinementAnalyzer
             }
         }
 
+        private static IndexExpression AsWritten(IndexExpression index)
+        {
+            return (index.Receiver, index.Index) is (SpreadSourceExpression, _) or (_, SpreadSourceExpression)
+                ? new IndexExpression(
+                    index.Node, (index.Receiver as SpreadSourceExpression)?.Operand ?? index.Receiver,
+                    (index.Index as SpreadSourceExpression)?.Operand ?? index.Index, index.Type)
+                { ParameterType = index.ParameterType }
+                : index;
+        }
+
         private void NeedIndex(FactState state, IndexExpression index)
         {
+            if(index.IsRepeated)
+            {
+                return;
+            }
+
+            index = AsWritten(index);
             if(FactFlow.Refused(state, index.Receiver, lifted, factReading))
             {
                 return;

@@ -71,7 +71,7 @@ internal static partial class DefaultWitnesses
                 yield return (baseType, true);
             }
 
-            var abstracts = declaration.BaseAbstractTypes.Concat(declaration.ConformancesList.Select(conformance => conformance.AbstractType));
+            var abstracts = SlotLift.Reached(declaration);
             foreach(var (_, definition, closing) in AbstractInheritance.Reached(abstracts, interner: null))
             {
                 if(!definition.MethodsList.Exists(method => method is { Body: not null, Modifiers.IsStatic: false }))

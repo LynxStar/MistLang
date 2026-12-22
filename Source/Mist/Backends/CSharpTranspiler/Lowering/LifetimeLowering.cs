@@ -277,7 +277,7 @@ internal static class LifetimeLowering
     {
         var local = declaration.Local;
 
-        if(release is not LifetimeRelease.Guarded || flags is null)
+        if((release is not LifetimeRelease.Guarded && !Active.FlagsOnlyReplacement(local)) || flags is null)
         {
             BodyEmitter.EmitStatement(declaration, writer, diagnostics, awaitFollows);
             return null;
@@ -294,12 +294,28 @@ internal static class LifetimeLowering
             BodyEmitter.EmitStatement(declaration, writer, diagnostics, awaitFollows);
         }
 
-        return Flag(local, declaration.Initializer is not null, writer);
+        var flag = Flag(local, declaration.Initializer is not null, writer);
+        return release is LifetimeRelease.Guarded ? flag : null;
     }
 
     public static string? Flag(object owner, bool owned, CSharpWriter writer)
     {
         return Flag(owner, owned ? "true" : "false", writer);
+    }
+
+    public static void FlagReplaced(Statement statement, CSharpWriter writer)
+    {
+        IEnumerable<LocalVariable> declared = statement switch
+        {
+            ForStatement { Initializer: LocalDeclarationStatement initializer } => [initializer.Local],
+            TupleDeconstructionStatement deconstruction => deconstruction.Targets,
+            _ => [],
+        };
+
+        foreach(var local in declared.Where(Active.FlagsOnlyReplacement))
+        {
+            _ = Flag(local, owned: true, writer);
+        }
     }
 
     public static string? EnterFlag(Parameter parameter, CSharpWriter writer)

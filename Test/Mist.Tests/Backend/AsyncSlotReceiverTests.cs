@@ -205,6 +205,43 @@ public sealed class AsyncSlotReceiverTests
         }
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ADerivedStruct_AnswersTheAsyncSlotItsBaseFillsWithAWritingMethod()
+    {
+        var f = new LifetimeFragments();
+        var task = new ConstructedType(f.Model.Type("Task<>"), [f.Int32]);
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsAsync = true };
+        var contract = Contract(MistAssemblyKind.Self);
+        contract.MethodsList.Add(new Method("Bump", task, [], modifiers) { DeclaringType = contract });
+        var gauge = HandBuiltModel.Struct("Gauge");
+        gauge.BaseAbstractTypes.Add(contract);
+        var count = new Field("Count", f.Int32, OwnershipKind.Unrestricted, modifiers with { IsAsync = false }) { DeclaringType = gauge };
+        gauge.FieldsList.Add(count);
+        gauge.MethodsList.Add(new Method("Bump", task, [], modifiers)
+        {
+            DeclaringType = gauge,
+            Body = HandBuiltModel.Block(Return(Store(count, HandBuiltModel.Literal(f.Int32, 310L)))),
+        });
+        var dial = HandBuiltModel.Struct("Dial");
+        dial.BaseType = gauge;
+        var unit = new CompilationUnit { SourcePath = "gauge.mist" };
+        unit.Types.AddRange([gauge, dial]);
+        f.Model.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
+        var (writer, diagnostics, anyEmitted) = (new CSharpWriter(), new DiagnosticBag(), false);
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
+        using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
+
+        TypeEmitter.Emit(dial, ConstraintClosureMap.Build(f.Model.Model, diagnostics), f.Model.Model.VariadicUses,
+            writer, diagnostics, ref anyEmitted);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains("struct Dial : Probe.IBump", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("public System.Threading.Tasks.Task<int> Bump()", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("=> Dial.Bump(new System.Runtime.CompilerServices.StrongBox<Dial>(this));", writer.ToString(), StringComparison.Ordinal);
+    }
+
     private static AbstractType Contract(MistAssemblyKind kind, string name = "IBump")
     {
         return new AbstractType(name, "Probe", new Scope(null), null, null) { Assembly = new MistAssembly("Probe", kind) };

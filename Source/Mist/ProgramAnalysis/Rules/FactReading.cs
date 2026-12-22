@@ -255,7 +255,7 @@ internal sealed class FactReading(LiftedReturns lifted)
     private static Field? StableTupleSlot(FactState state, MemberAccessExpression access)
     {
         return TupleStorage.Projection(access) is { } field && !state.Unseen.Contains(field)
-            && (SlotReads.HasSlots(access.Type) || SlotReads.HasTupleSlots(access.Type))
+            && (SlotReads.HasSlots(access.Type) || IntegralTypes.Range(access.Type) is not null || Requirement.Unrefined(access.Type) is ITupleType)
             && StableTupleReceiver(state, access.Receiver) ? field : null;
     }
 

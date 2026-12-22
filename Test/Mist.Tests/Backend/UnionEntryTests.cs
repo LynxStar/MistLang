@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
@@ -110,10 +112,68 @@ public sealed class UnionEntryTests
         Assert.Equal("Union_Int32Array_Int32Array3.FromInt32Array", UnionEntry.Factory(Unsized, either));
     }
 
+    [Theory]
+    [InlineData("Standard")]
+    [InlineData("System.Text.RegularExpressions")]
+    public void AValueWhoseTypeIsNamedInBothSpellings_EntersItRatherThanAnotherTypeItReaches(string spelling)
+    {
+        static FunctionType reading(string @namespace, bool isPure)
+        {
+            var regex = new ClassType("Regex", @namespace, new Scope(null), null, null)
+            {
+                ClrMetadataName = "System.Text.RegularExpressions.Regex",
+                Assembly = new MistAssembly("System.Text.RegularExpressions", MistAssemblyKind.Ambient),
+            };
+            return new FunctionType([regex], IntegerType, isPure);
+        }
+
+        var impure = reading(spelling, isPure: false);
+        var union = new UnionType([impure, reading("Standard", isPure: true), reading("System.Text.RegularExpressions", isPure: true)]);
+
+        Assert.EndsWith(".FromPureFunc_2_Regex_Int32", UnionEntry.Factory(reading(spelling, isPure: true), union));
+        Assert.EndsWith(".FromFunc_2_Regex_Int32", UnionEntry.Factory(impure, union));
+    }
+
     [Fact]
     public void AValueNoSingleConstituentClaims_IsLeftUnlowered()
     {
         Assert.Null(UnionEntry.Factory(Unsized, Sized));
+    }
+
+    [Fact]
+    public void AValueALeaseQualifiedBaseAlsoClaims_EntersThroughTheOnlyUnqualifiedOne()
+    {
+        var page = HandBuiltModel.OwnedClass("Page");
+        var definition = new AbstractType("IHolder<>", "Probe", new Scope(null), null, null);
+        definition.TypeParametersList.Add(new TypeParameter("T", 0, definition.Scope, definition));
+        var borrowed = new ConstructedType(definition, [ArrayOf(new QualifiedType(page, OwnershipKind.Borrowed), 1)]);
+        var frozen = new ConstructedType(definition, [ArrayOf(new QualifiedType(page, OwnershipKind.Frozen), 1)]);
+        var named = new AbstractType("INamed", "Probe", new Scope(null), null, null);
+        var tagged = new AbstractType("ITagged", "Probe", new Scope(null), null, null);
+        var holder = HandBuiltModel.Class("Holder");
+        holder.BaseAbstractTypes.AddRange([borrowed, frozen, named, tagged]);
+
+        Assert.Same(named, UnionEntry.Entered(holder, new UnionType([borrowed, named])));
+        Assert.Same(borrowed, UnionEntry.Entered(holder, new UnionType([borrowed, StringType])));
+        Assert.Null(UnionEntry.Entered(holder, new UnionType([borrowed, frozen])));
+        Assert.Null(UnionEntry.Entered(holder, new UnionType([borrowed, named, tagged])));
+        Assert.Null(UnionEntry.Entered(holder, new UnionType([named, tagged])));
+    }
+
+    [Fact]
+    public void AQualifiedValueWhoseLengthIsUnproven_IsGivenNoLengthItCouldEnter()
+    {
+        var slots = new HandBuiltSlots();
+        var row = HandBuiltModel.Class("Row<,>");
+        var length = new TypeParameter("N", 1, row.Scope, row) { IsDependent = true, Domain = (MistType)slots.Int };
+        row.TypeParametersList.AddRange([new TypeParameter("T", 0, row.Scope, row), length]);
+        var lent = new QualifiedType(HandBuiltModel.OwnedClass("Page"), OwnershipKind.Borrowed);
+        var three = new ConstructedType(row, [lent, slots.Literal(3)]);
+        var five = new ConstructedType(row, [lent, slots.Literal(5)]);
+        var counted = new ConstructedType(row, [lent, slots.Dependent("n")]);
+
+        Assert.Same(three, UnionEntry.Entered(counted, new UnionType([three, StringType])));
+        Assert.Null(UnionEntry.Entered(counted, new UnionType([three, five])));
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -236,6 +237,20 @@ internal static partial class TypeEmitter
 
             SpreadProjectionEmitter.Emit(type, flattened, writer, ref anyEmitted);
 
+            foreach(var (indexer, path) in flattened is null ? [] : AbsorbedIndexers.Of((StructType)type, flattened))
+            {
+                using var inherited = Substituting(path);
+                SeparateMember(writer, ref anyEmitted);
+                IndexerEmitter.Emit(
+                    indexer, readonlyMembers.OnIndexer(indexer), readonlyMembers.OnGetterOf(indexer),
+                    writer, diagnostics, absorbing: (StructType)type);
+            }
+
+            if(flattened is not null)
+            {
+                AbsorbedIndexers.EmitContestedAnswers((StructType)type, flattened, writer, diagnostics, ref anyEmitted);
+            }
+
             foreach(var indexer in type.IndexersList)
             {
                 SeparateMember(writer, ref anyEmitted);
@@ -313,6 +328,11 @@ internal static partial class TypeEmitter
                 }
             }
 
+            if(concrete is StructType { BaseType: not null } deriving)
+            {
+                AbsorbedOperators.EmitAnswers(deriving, writer, diagnostics, ref anyEmitted);
+            }
+
             if(concrete is not null && DefaultSynthesis.IsDefaultable(type))
             {
                 DefaultEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
@@ -375,8 +395,13 @@ internal static partial class TypeEmitter
                     }
                     else
                     {
+                        if(inherited is { AnswersClosing: true, GeneratedName: { } generated })
+                        {
+                            EmitClosingForwarder(inherited.Method, inherited.Closing, concrete!, generated, explicitDispatchers, writer, diagnostics);
+                        }
+
                         EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type,
-                            explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName);
+                            explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName, yields: inherited.Yields);
                     }
                 }
             }
@@ -403,7 +428,7 @@ internal static partial class TypeEmitter
                 DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 TupleNameBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 IteratorBoilerplateEmitter.Emit(
-                    concrete, [.. methods, .. restated.Where(entry => !entry.Explicit && !entry.RoutedClosing && entry.GeneratedName is null).Select(entry => entry.Method)],
+                    concrete, [.. methods, .. restated.Where(entry => !entry.Explicit && !entry.RoutedClosing && entry.GeneratedName is null && !entry.Yields).Select(entry => entry.Method)],
                     writer, ref anyEmitted);
             }
 
@@ -499,7 +524,7 @@ internal static partial class TypeEmitter
 
     internal static void EmitRestatedDefault(
         Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null,
-        IMistType? explicitClosing = null, string? generatedName = null, string? routedName = null)
+        IMistType? explicitClosing = null, string? generatedName = null, string? routedName = null, bool yields = false)
     {
         if(method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, owner))
         {
@@ -508,10 +533,16 @@ internal static partial class TypeEmitter
         }
 
         var accessibility = explicitClosing is null ? "public " : "";
-        if(generatedName is not null)
+        if(generatedName is not null || yields)
         {
             var access = MethodEmitter.ClosedSignatureAccessibility(method);
-            accessibility = MemberModifierEmitter.Spell(access == Accessibility.Protected ? Accessibility.Private : access);
+            accessibility = MemberModifierEmitter.Spell(access == Accessibility.Protected ? Accessibility.Private
+                : yields && access == Accessibility.Public ? Accessibility.Internal : access);
+        }
+
+        if(yields)
+        {
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.OverloadResolutionPriority")}(-1)]");
         }
 
         var interfaceName = explicitClosing is null ? null : TypeNameEmitter.Emit(
@@ -533,6 +564,13 @@ internal static partial class TypeEmitter
         HashSet<(Method Slot, string Signature)> explicitDispatchers, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var name = AbstractDispatch.ClosingRestatedName(method, closing);
+        EmitClosingForwarder(method, closing, owner, name, explicitDispatchers, writer, diagnostics);
+        EmitRestatedDefault(method, writer, diagnostics, owner, routedName: name);
+    }
+
+    private static void EmitClosingForwarder(Method method, IMistType closing, ConcreteType owner, string name,
+        HashSet<(Method Slot, string Signature)> explicitDispatchers, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         var spelled = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
         string signature;
         using(TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true))
@@ -540,13 +578,11 @@ internal static partial class TypeEmitter
             signature = MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{OverloadNames.Spelled(method)}");
         }
 
-        if(!explicitDispatchers.Contains((method, signature)))
+        if(!explicitDispatchers.Contains((method, signature)) && InheritedAbstracts.Holds(owner, closing))
         {
             writer.WriteLine($"{signature} => {GenericReadonlyLoan.RefPrefix(method)}this.{name}{MethodEmitter.ForwardingTypeArguments(method)}({MethodEmitter.ForwardingArguments(method)});");
             writer.WriteBlankLine();
         }
-
-        EmitRestatedDefault(method, writer, diagnostics, owner, routedName: name);
     }
 
     /// <summary>

@@ -11,7 +11,7 @@ internal static class UnionStorage
 
     public static IReadOnlyList<Entry> Members(UnionType union)
     {
-        return [.. union.Constituents.GroupBy(member => UnionTypeKey.Of(member), StringComparer.Ordinal)
+        return [.. UnionTypeKey.Ordered(union).GroupBy(member => UnionTypeKey.Of(member), StringComparer.Ordinal)
             .Select((members, index) => new Entry(members.First(), index + 1, [.. members]))];
     }
 
@@ -19,6 +19,18 @@ internal static class UnionStorage
     {
         var key = UnionTypeKey.Of(constituent);
         return union.Constituents.Count(member => UnionTypeKey.Of(member) == key) > 1;
+    }
+
+    /// <summary>
+    /// Which of the union's spellings of one type the constituent is, as a Standard type beside its CLR twin: zero for the first.
+    /// Each is tested through an accessor of its own, because C# refuses a switch arm an earlier one on the same accessor covers.
+    /// </summary>
+    public static int SpellingIndex(UnionType union, IMistType constituent)
+    {
+        var key = UnionTypeKey.Of(constituent, keepsRoutedSlots: true);
+        var spellings = union.Constituents.Where(member => UnionTypeKey.Of(member, keepsRoutedSlots: true) == key)
+            .Select(UnionTypeKey.Spelling).Distinct(StringComparer.Ordinal).ToList();
+        return Math.Max(0, spellings.IndexOf(UnionTypeKey.Spelling(constituent)));
     }
 
     public static bool DistinguishesPurity(UnionType union)

@@ -575,7 +575,7 @@ internal static partial class OverloadResolution
     /// <paramref name="left"/>, positive for <paramref name="right"/>, zero when neither is better.
     /// <para>
     /// Exact beats converted. Otherwise the narrower target wins, established by asking which CONTAINS
-    /// the other rather than which is reachable from it -- see <see cref="ConversionRelation.IsWithin"/>.
+    /// the other rather than which is reachable from it -- see <see cref="ConversionRelation.IsNarrower"/>.
     /// Two mutually uncontained targets tie, which is what an ambiguous call is made of, and DIVERGES
     /// FROM CLASSIC where a user-declared operator between them resolves the call instead. A signed and
     /// an unsigned integral target tie too, with no preference between them, as classic reports them
@@ -597,8 +597,8 @@ internal static partial class OverloadResolution
             return leftIsExact ? -1 : 1;
         }
 
-        var leftToRight = ConversionRelation.IsWithin(left, right);
-        var rightToLeft = ConversionRelation.IsWithin(right, left);
+        var leftToRight = ConversionRelation.IsNarrower(left, right);
+        var rightToLeft = ConversionRelation.IsNarrower(right, left);
 
         return leftToRight == rightToLeft ? 0 : leftToRight ? -1 : 1;
     }

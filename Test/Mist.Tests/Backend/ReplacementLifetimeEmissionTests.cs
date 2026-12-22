@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
@@ -16,6 +17,21 @@ namespace Mist.Tests.Backend;
 public sealed class ReplacementLifetimeEmissionTests
 {
     private readonly LifetimeFragments f = new();
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnInheritedDropFollowsALocalFirstAssignedOnOnePath()
+    {
+        var type = f.Inheriting(isStruct: true);
+        var local = f.Local("slot", type);
+
+        var emitted = Emitted(HandBuiltModel.Block(
+            Declare(local, null), f.If(HandBuiltModel.Block(Run(Assign(local, Made(type))))), Run(Assign(local, Made(type)))));
+
+        var held = Assert.Single(Regex.Matches(emitted, @"Derived slot = default!;\s*var (?<held>__e\d+) = false;")).Groups["held"].Value;
+        _ = Assert.Single(Regex.Matches(emitted, @"\.Drop\(\);"));
+        Assert.Matches($@"MistExchange\.Assign<Derived>\(ref slot, new Derived\(\), .*\.Drop\(\); \}}, ref {held}\)", emitted);
+    }
 
     [Theory]
     [Trait("Tier", "2")]

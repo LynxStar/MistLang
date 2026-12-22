@@ -17,7 +17,7 @@ internal sealed partial class FlowGraphBuilder
             scopes.Push(End(arm));
             var (matched, unmatched) = Pattern(arm.Pattern, current, new BindingInput(choice.Scrutinee));
             matched.Steps.Add(new FlowStep(FlowStepKind.Match, arm, SelectionTarget: choice));
-            unmatched.Steps.Add(End(arm) with { Holds = false });
+            unmatched.Steps.Add(End(arm) with { Holds = false, SelectionTarget = choice });
 
             if(arm.Guard is { } guard)
             {

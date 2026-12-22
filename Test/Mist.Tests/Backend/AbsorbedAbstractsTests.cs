@@ -1,0 +1,605 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+/// <summary>
+/// A derived struct converts to an abstract its base implements (specs/struct-inheritance 1.2, 3.4 and 6.4), so the C#
+/// struct lists that interface itself: C# structs inherit none.
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class AbsorbedAbstractsTests
+{
+    private readonly HandBuiltModel model = new();
+
+    [Fact]
+    public void ADerivedStruct_AnswersItsOwnAbstractsThenEachAncestors_AndASharedOneOnce()
+    {
+        var (first, second, own) = (Abstract("IFirst"), Abstract("ISecond"), Abstract("IOwn"));
+        var root = Struct("Root", null, first, second);
+        var middle = Struct("Middle", root, second);
+        var leaf = Struct("Leaf", middle, own, first);
+
+        Assert.Equal(["Probe.IOwn", "Probe.IFirst", "Probe.ISecond"], Names(AbsorbedAbstracts.Declared(leaf)));
+    }
+
+    [Fact]
+    public void AnAbstractOfAGenericAncestor_IsClosedByEveryBaseClauseOnTheWay()
+    {
+        var hold = Abstract("IHold<>");
+        hold.TypeParametersList.Add(new TypeParameter("T", 0, hold.Scope, hold));
+        var root = Generic("Root<>");
+        root.BaseAbstractTypes.Add(new ConstructedType(hold, [root.TypeParametersList[0]]));
+        var middle = Generic("Middle<>");
+        middle.BaseType = new ConstructedType(root, [middle.TypeParametersList[0]]);
+        var leaf = Struct("Leaf", new ConstructedType(middle, [model.Type("Int32")]));
+
+        var reached = Assert.IsType<ConstructedType>(Assert.Single(SlotLift.Reached(leaf)));
+
+        Assert.Same(hold, reached.Definition);
+        Assert.Same(model.Type("Int32"), Assert.Single(reached.TypeArguments));
+    }
+
+    [Fact]
+    public void AWithBlockOnTheBase_ReachesTheDerivedStruct()
+    {
+        var shown = Abstract("IShow");
+        var root = Struct("Root");
+        var conformance = new ConformanceDeclaration(root, shown, "Probe", [], [], HandBuiltModel.Node());
+        root.ConformancesList.Add(conformance);
+        var leaf = Struct("Leaf", root);
+
+        Assert.Same(conformance, Assert.Single(AbsorbedAbstracts.Conformances(leaf)));
+        Assert.Same(shown, Assert.Single(SlotLift.Reached(leaf)));
+    }
+
+    [Fact]
+    public void TheCopyAnAncestorPromisesOfItself_IsNotPromisedByTheDerivedStruct()
+    {
+        var (clone, shown) = (Abstract("ICopy"), Abstract("IShow"));
+        var root = Struct("Root", null, clone, shown);
+        root.DerivedCloneConformance = clone;
+
+        Assert.Equal(["Probe.IShow"], Names(AbsorbedAbstracts.Declared(Struct("Leaf", root))));
+        Assert.Equal(["Probe.ICopy", "Probe.IShow"], Names(AbsorbedAbstracts.Declared(root)));
+    }
+
+    [Fact]
+    public void ADerivedClass_AnswersOnlyItsOwnAbstracts()
+    {
+        var root = HandBuiltModel.Class("Root");
+        root.BaseAbstractTypes.Add(Abstract("IFirst"));
+        var leaf = HandBuiltModel.Class("Leaf", root);
+
+        Assert.Empty(AbsorbedAbstracts.Declared(leaf));
+        Assert.Empty(SlotLift.Reached(leaf));
+    }
+
+    [Fact]
+    public void TheEmittedDerivedStruct_ListsTheBasesInterfaceAndCarriesTheMemberThatFillsIt()
+    {
+        var hold = Abstract("IHold");
+        hold.MethodsList.Add(new Method("Held", model.Type("Int32"), [], DeclarationFragments.Public) { DeclaringType = hold });
+        var root = Struct("Root", null, hold);
+        root.MethodsList.Add(new Method("Held", model.Type("Int32"), [], DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 4L), model.Type("Int32"))),
+        });
+
+        var text = Emit(Struct("Leaf", root));
+
+        Assert.Contains("struct Leaf : IHold", text, StringComparison.Ordinal);
+        Assert.Contains("public readonly int Held()", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnOperatorSlotOfTheBasesAbstract_IsFilledThroughTheBasesOperator()
+    {
+        var sums = Abstract("ISums");
+        var root = Struct("Root", null, sums);
+        sums.OperatorsList.AddRange([slot(OperatorKind.Plus, "left", "right"), slot(OperatorKind.Minus, "value")]);
+        root.OperatorsList.AddRange([declared(OperatorKind.Plus, "a", "b"), declared(OperatorKind.Minus, "a")]);
+
+        var text = Emit(Struct("Leaf", Struct("Middle", root)));
+
+        Assert.Contains("static Root ISums.operator +(Root a, Root b) => a + b;", text, StringComparison.Ordinal);
+        Assert.Contains("static Root ISums.operator -(Root a) => -a;", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("ISums.operator", Emit(root), StringComparison.Ordinal);
+
+        Operator slot(OperatorKind kind, params string[] names)
+        {
+            return new Operator(kind, root, operands(names), new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public }) { DeclaringType = sums, IsClrStaticInterfaceSlot = true };
+        }
+
+        Operator declared(OperatorKind kind, params string[] names)
+        {
+            return new Operator(kind, root, operands(names), new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public }) { DeclaringType = root, Body = HandBuiltModel.Block() };
+        }
+
+        List<Parameter> operands(string[] names)
+        {
+            return [.. names.Select(name => new Parameter(name, root))];
+        }
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Public, true)]
+    [InlineData(Accessibility.Private, false)]
+    public void AQualifiedMemberOfTheBase_ImplementsItsClosingOnlyWhereTheDerivedStructListsIt(Accessibility access, bool listed)
+    {
+        var outer = HandBuiltModel.Class("Outer");
+        var hidden = new AbstractType("IHidden", "Probe", new Scope(null), outer, null) { Modifiers = new MemberModifiers { Accessibility = access } };
+        hidden.MethodsList.Add(new Method("Held", model.Type("Int32"), [], DeclarationFragments.Public) { DeclaringType = hidden });
+        var root = Struct("Root", null, hidden);
+        root.MethodsList.Add(new Method("Held", model.Type("Int32"), [], DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            ImplementedClosing = hidden,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 4L), model.Type("Int32"))),
+        });
+
+        var text = Emit(Struct("Leaf", root));
+
+        Assert.Contains("int __Held_Root0()", text, StringComparison.Ordinal);
+        Assert.Equal(listed, text.Contains("struct Leaf :", StringComparison.Ordinal));
+        Assert.Equal(listed, text.Contains("IHidden.Held()", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    public void AQualifiedMemberOfTheBase_YieldsToTheMemberOfAStructThatListsTheClosingAgain(bool lists, bool declares, bool implements)
+    {
+        var hold = Contract("IHold");
+        var child = Abstract("IChild");
+        child.BaseAbstractTypes.Add(hold);
+        var root = Struct("Root", null, hold);
+        _ = Held(root, hold);
+        _ = Size(root, hold);
+        var again = Struct("Again", root, lists ? [child] : []);
+        if(declares)
+        {
+            _ = Held(again);
+            _ = Size(again);
+        }
+
+        foreach(var text in new[] { Emit(again), Emit(Struct("Leaf", again)) })
+        {
+            Assert.Equal(implements, text.Contains("IHold.Held()", StringComparison.Ordinal));
+            Assert.Equal(implements, text.Contains("IHold.Size", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void AClosingListedAgain_IsAnsweredByTheNearestStructThatFillsIt()
+    {
+        var hold = Contract("IHold");
+        var root = Struct("Root", null, hold);
+        var qualified = Held(root, hold);
+        var middle = Struct("Middle", root);
+        _ = Held(middle);
+
+        Assert.Same(qualified, answer(middle));
+        Assert.Null(answer(Struct("Leaf", middle, hold)));
+        Assert.Same(qualified, answer(Struct("Other", root, hold)));
+
+        Method? answer(StructType type)
+        {
+            return QualifiedAnswers.Method(type, hold, hold.MethodsList[0], TypeSubstitution.Empty, interner: null);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWithBlockOnTheDerivedStruct_AnswersAheadOfTheBaseThatListsTheAbstract(bool qualified)
+    {
+        var hold = Contract("IHold");
+        var root = Struct("Root", null, hold);
+        _ = Held(root, qualified ? hold : null);
+        _ = Size(root, qualified ? hold : null);
+        var middle = Struct("Middle", root);
+        var own = Map(middle, hold);
+
+        foreach(var type in new[] { middle, Struct("Leaf", middle) })
+        {
+            var text = Emit(type);
+            Assert.Contains("int IHold.Held() => this.Own();", text, StringComparison.Ordinal);
+            Assert.Contains("int IHold.Size { get => this.Wide; }", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("this.__", text, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(qualified ? own.Name : null, QualifiedCall.Name(middle, hold.MethodsList[0]));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AWithBlockOnTheBase_AnswersUnlessANearerStructListsTheClosingAgain(bool lists, bool implements)
+    {
+        var hold = Contract("IHold");
+        var child = Abstract("IChild");
+        child.BaseAbstractTypes.Add(hold);
+        var root = Struct("Root");
+        _ = Map(root, hold);
+        var again = Struct("Again", root, lists ? [child] : []);
+        _ = Held(again);
+        _ = Size(again);
+
+        Assert.Equal(implements ? 2 : 0, AbsorbedAbstracts.Mappings(again).Count);
+        Assert.Equal(implements, Emit(again).Contains("IHold.Held()", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("listed", "__Held_Root0", "__Size_Root0")]
+    [InlineData("mapped", "__Held_Root0", "__Size_Root0")]
+    [InlineData("qualified", "__Held_Again0", "__Size_Again0")]
+    public void ABodyOfTheBase_CallsTheSlotsQualifiedMemberWhateverTheDerivedStructAnswers(string answer, string held, string size)
+    {
+        var hold = Contract("IHold");
+        var root = Struct("Root", null, hold);
+        _ = Held(root, hold);
+        _ = Size(root, hold);
+        Calls(root, hold);
+        var again = Struct("Again", root, answer == "mapped" ? [] : [hold]);
+        if(answer == "mapped")
+        {
+            _ = Map(again, hold);
+        }
+        else
+        {
+            _ = Held(again, answer == "qualified" ? hold : null);
+            _ = Size(again, answer == "qualified" ? hold : null);
+        }
+
+        foreach(var text in new[] { Emit(again), Emit(Struct("Leaf", again)) })
+        {
+            Assert.Contains($"return {held}();", text, StringComparison.Ordinal);
+            Assert.Contains($"return this.{size};", text, StringComparison.Ordinal);
+            Assert.Contains($"return {held};", text, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void ABodyOfAStructWithAWithBlock_CallsThatBlocksMemberWhereAFurtherStructMapsTheSlotAgain()
+    {
+        var hold = Contract("IHold");
+        var root = Struct("Root", null, hold);
+        _ = Held(root, hold);
+        _ = Size(root, hold);
+        var middle = Struct("Middle", root);
+        _ = Map(middle, hold);
+        Calls(middle, hold);
+        var leaf = Struct("Leaf", middle);
+        _ = Map(leaf, hold, "Other", "Broad");
+
+        var text = Emit(leaf);
+
+        Assert.Contains("return Own();", text, StringComparison.Ordinal);
+        Assert.Contains("return this.Wide;", text, StringComparison.Ordinal);
+        Assert.Contains("int IHold.Held() => this.Other();", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACallAnAncestorWrote_CountsTheAncestorsAnswerBesideTheDerivedStructsOtherClosing()
+    {
+        var shape = new QualifiedFixture();
+        var root = Struct("Root", null, shape.OfInt);
+        var kept = QualifiedFixture.Qualified(root, shape.OfInt, "Pick", shape.Integer);
+        var more = Struct("More", root, shape.OfInt, shape.OfText);
+        var other = QualifiedFixture.Qualified(more, shape.OfText, "Pick", shape.Text);
+        _ = DeclarationFragments.Method(more, "Pick", shape.Integer);
+
+        Assert.Equal(QualifiedCall.HiddenName(kept), QualifiedCall.Name(root, shape.Slot, writer: root));
+        Assert.Null(QualifiedCall.Name(more, shape.Slot, writer: root));
+        Assert.Equal(QualifiedCall.HiddenName(other), QualifiedCall.Name(more, shape.Slot, writer: more));
+        Assert.Equal(QualifiedCall.HiddenName(kept), QualifiedCall.Name(more, shape.Slot, shape.OfInt, writer: root));
+    }
+
+    [Fact]
+    public void ADefaultOfAWithheldAbstract_IsStillRestatedOnTheDerivedStruct()
+    {
+        var hidden = new AbstractType("IHidden", "Probe", new Scope(null), HandBuiltModel.Class("Outer"), null)
+        {
+            Modifiers = new MemberModifiers { Accessibility = Accessibility.Private },
+        };
+        var label = new Method("Label", model.Type("Int32"), [], DeclarationFragments.Public) { DeclaringType = hidden, Body = HandBuiltModel.Block() };
+        hidden.MethodsList.Add(label);
+        var leaf = Struct("Leaf", Struct("Root", null, hidden));
+
+        Assert.Empty(AbsorbedAbstracts.Declared(leaf));
+        Assert.Same(label, Assert.Single(DefaultMemberDuplication.For(leaf, [])).Method);
+    }
+
+    [Fact]
+    public void ADefaultOfTheBasesAbstract_IsRestatedOnTheDerivedStruct()
+    {
+        var shown = Abstract("IShow");
+        var label = new Method("Label", model.Type("Int32"), [], DeclarationFragments.Public)
+        {
+            DeclaringType = shown,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 4L), model.Type("Int32"))),
+        };
+        shown.MethodsList.Add(label);
+
+        Assert.Same(label, Assert.Single(DefaultMemberDuplication.For(Struct("Leaf", Struct("Root", null, shown)), [])).Method);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("field")]
+    [InlineData("property")]
+    [InlineData("type")]
+    public void ADefaultOfTheBasesAbstract_LeavesItsNameToTheDerivedStruct(string? taken)
+    {
+        var shown = Abstract("IShow");
+        var label = Default(shown, "Label");
+        var leaf = Struct(taken == "type" ? "Label" : "Leaf", Struct("Root", null, shown));
+        if(taken == "field")
+        {
+            leaf.FieldsList.Add(new Field("Label", model.Type("Int32"), OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = leaf });
+        }
+        else if(taken == "property")
+        {
+            _ = Size(leaf, name: "Label");
+        }
+
+        var called = QualifiedCall.Name(leaf, label);
+
+        Assert.StartsWith("__mistDefault", called, StringComparison.Ordinal);
+        var text = Emit(leaf);
+        Assert.Contains($"int {called}()", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("int Label()", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Byte")]
+    [InlineData("String")]
+    public void AnOverloadOfTheDerivedStruct_IsOfferedACallOfTheBasesDefaultAheadOfALowerPriorityCopy(string parameter)
+    {
+        var shown = Abstract("IShow");
+        var label = Default(shown, "Label", new Parameter("value", model.Type("Int32")));
+        var root = Struct("Root", null, shown);
+        var middle = Struct("Middle", root);
+        middle.MethodsList.Add(Overload(middle, new Parameter("value", model.Type(parameter))));
+
+        foreach(var type in new[] { middle, Struct("Leaf", middle) })
+        {
+            Assert.Null(QualifiedCall.Name(type, label));
+            var text = Emit(type);
+            Assert.Matches(@"OverloadResolutionPriority\(-1\)\]\s+internal int Label\(int value\)", text);
+            Assert.DoesNotContain("public int Label(int value)", text, StringComparison.Ordinal);
+            using var restating = QualifiedCall.Restating(type, label, []);
+            Assert.StartsWith("__mistDefault", QualifiedCall.Name(type, label), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void AnOverloadOfTheStructThatListsTheAbstract_LeavesACallOfTheDefaultToItsGeneratedName()
+    {
+        var shown = Abstract("IShow");
+        var label = Default(shown, "Label", new Parameter("value", model.Type("Int32")));
+        var root = Struct("Root", null, shown);
+        root.MethodsList.Add(Overload(root, new Parameter("value", model.Type("Byte"))));
+        var leaf = Struct("Leaf", root);
+
+        Assert.StartsWith("__mistDefault", QualifiedCall.Name(leaf, label), StringComparison.Ordinal);
+        Assert.DoesNotContain("OverloadResolutionPriority", Emit(leaf), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("field")]
+    [InlineData("property")]
+    public void ADefaultWithTheSignatureOfAnObjectMember_AnswersItsClosingAndLeavesItsNameToTheDerivedStruct(string? taken)
+    {
+        var shown = Abstract("IShow");
+        var hash = Default(shown, "GetHashCode");
+        var leaf = Struct("Leaf", Struct("Root", null, shown));
+        if(taken == "field")
+        {
+            leaf.FieldsList.Add(new Field("GetHashCode", model.Type("Int32"), OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = leaf });
+        }
+        else if(taken == "property")
+        {
+            _ = Size(leaf, name: "GetHashCode");
+        }
+
+        var (called, text) = (QualifiedCall.Name(leaf, hash), Emit(leaf));
+
+        Assert.StartsWith("__mistDefault", called, StringComparison.Ordinal);
+        Assert.Contains($"int IShow.GetHashCode() => this.{called}();", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("public int GetHashCode()", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADefaultWithTheSignatureOfAnObjectMember_IsNotRestatedWhereAWithBlockAnswersItsClosing()
+    {
+        var hold = Contract("IHold");
+        var hash = Default(hold, "GetHashCode");
+        var root = Struct("Root", null, hold);
+        _ = Held(root);
+        _ = Size(root);
+        var leaf = Struct("Leaf", root);
+        _ = Map(leaf, hold);
+
+        Assert.DoesNotContain("GetHashCode", Emit(leaf), StringComparison.Ordinal);
+        Assert.Null(QualifiedCall.Name(leaf, hash));
+    }
+
+    [Theory]
+    [InlineData("mapped")]
+    [InlineData("below")]
+    [InlineData("child")]
+    public void ADefaultOfTheBasesAbstract_CallsTheMemberTheDerivedStructsWithBlockNames(string shape)
+    {
+        var hold = Contract("IHold");
+        var child = Abstract("IChild");
+        child.BaseAbstractTypes.Add(hold);
+        var root = Struct("Root", null, shape == "child" ? child : hold);
+        _ = Held(root);
+        _ = Size(root);
+        var both = Default(shape == "child" ? child : hold, "Both");
+        var middle = Struct("Middle", root);
+        _ = Map(middle, hold);
+        var type = shape == "below" ? Struct("Leaf", middle) : middle;
+
+        Assert.DoesNotContain("int Both()", Emit(type), StringComparison.Ordinal);
+        using var restating = QualifiedCall.Restating(type, both, []);
+        var relay = QualifiedCall.Name(type, hold.MethodsList[0]);
+        Assert.NotNull(relay);
+        Assert.Contains($"int {relay}() => this.Own();", Emit(type), StringComparison.Ordinal);
+        Assert.Equal("Wide", QualifiedCall.Name(type, hold.PropertiesList[0]));
+    }
+
+    [Fact]
+    public void ADefaultOfAnAbstractTheDerivedStructListsAgain_KeepsItsNameAndCallsThePlainMember()
+    {
+        var hold = Contract("IHold");
+        var both = Default(hold, "Both");
+        var root = Struct("Root", null, hold);
+        _ = Held(root);
+        _ = Size(root);
+        var middle = Struct("Middle", root);
+        _ = Map(middle, hold);
+        var leaf = Struct("Leaf", middle, hold);
+
+        Assert.Null(Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList)).GeneratedName);
+        using var restating = QualifiedCall.Restating(leaf, both, []);
+        Assert.Null(QualifiedCall.Name(leaf, hold.MethodsList[0]));
+    }
+
+    private Method Default(AbstractType owner, string name, params Parameter[] parameters)
+    {
+        var method = new Method(name, model.Type("Int32"), [.. parameters], DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 4L), model.Type("Int32"))),
+        };
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
+    private Method Overload(StructType owner, Parameter parameter)
+    {
+        return new Method("Label", model.Type("Int32"), [parameter], DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 5L), model.Type("Int32"))),
+        };
+    }
+
+    private AbstractType Contract(string name)
+    {
+        var contract = Abstract(name);
+        contract.MethodsList.Add(new Method("Held", model.Type("Int32"), [], DeclarationFragments.Public) { DeclaringType = contract });
+        contract.PropertiesList.Add(new Property("Size", model.Type("Int32"), DeclarationFragments.Public)
+        {
+            DeclaringType = contract,
+            Getter = new PropertyAccessor { IsAuto = true, Accessibility = Accessibility.Public },
+        });
+        return contract;
+    }
+
+    private Method Held(StructType owner, IMistType? closing = null, string name = "Held")
+    {
+        var method = new Method(name, model.Type("Int32"), [], DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            ImplementedClosing = closing,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 4L), model.Type("Int32"))),
+        };
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
+    private Property Size(StructType owner, IMistType? closing = null, string name = "Size")
+    {
+        var property = new Property(name, model.Type("Int32"), DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            ImplementedClosing = closing,
+            Getter = new PropertyAccessor
+            {
+                Accessibility = Accessibility.Public,
+                Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 5L), model.Type("Int32"))),
+            },
+        };
+        owner.PropertiesList.Add(property);
+        return property;
+    }
+
+    private void Calls(StructType owner, AbstractType contract)
+    {
+        var (held, integer) = (contract.MethodsList[0], model.Type("Int32"));
+        add("Call", CloneFragments.Call(held, receiver: null, 40));
+        add("Read", new PropertyReferenceExpression(HandBuiltModel.Node(), contract.PropertiesList[0]));
+        add("Group", new FunctionReferenceExpression(HandBuiltModel.Node(), null, held, new FunctionType([], integer)));
+
+        void add(string name, Expression value)
+        {
+            owner.MethodsList.Add(new Method(name, value.Type, [], DeclarationFragments.Public)
+            {
+                DeclaringType = owner,
+                Body = HandBuiltModel.Block(new ReturnStatement(value, value.Type)),
+            });
+        }
+    }
+
+    private Method Map(StructType owner, AbstractType contract, string heldName = "Own", string sizeName = "Wide")
+    {
+        var (held, size) = (Held(owner, name: heldName), Size(owner, name: sizeName));
+        owner.ConformancesList.Add(new ConformanceDeclaration(owner, contract, "Probe",
+            [new MethodMapping(held, contract.MethodsList[0], contract), new PropertyMapping(size, contract.PropertiesList[0], contract)], [], HandBuiltModel.Node()));
+        return held;
+    }
+
+    private string Emit(StructType type)
+    {
+        var (writer, diagnostics, anyEmitted) = (new CSharpWriter(), new DiagnosticBag(), false);
+        TypeEmitter.Emit(type, ConstraintClosureMap.Build(model.Model, diagnostics), model.Model.VariadicUses,
+            writer, diagnostics, ref anyEmitted);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
+    }
+
+    private static IEnumerable<string> Names(IEnumerable<IMistType> types)
+    {
+        return types.Select(type => type.FullyQualifiedName);
+    }
+
+    private static AbstractType Abstract(string name)
+    {
+        return new AbstractType(name, "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
+    }
+
+    private static StructType Struct(string name, MistType? baseType = null, params MistType[] abstracts)
+    {
+        var type = HandBuiltModel.Struct(name);
+        type.BaseType = baseType;
+        type.BaseAbstractTypes.AddRange(abstracts);
+        return type;
+    }
+
+    private static StructType Generic(string name)
+    {
+        var type = new StructType(name, "Probe", new Scope(null), null, null);
+        type.TypeParametersList.Add(new TypeParameter("T", 0, type.Scope, type));
+        return type;
+    }
+}

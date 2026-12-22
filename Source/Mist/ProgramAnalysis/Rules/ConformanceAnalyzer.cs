@@ -172,8 +172,8 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             }
 
             _ = slotViews.CheckSignature(slot.Type, answer.Type, substitution, answer.Name, answer.DeclarationNode ?? at);
-            var forwarded = ReferenceEquals(answer.DeclaringType, concrete)
-                && mappings?.Mappings.OfType<PropertyMapping>().Any(mapping => ReferenceEquals(mapping.Source, answer)) == true;
+            var forwarded = ConformanceAnswers.Mapped(concrete, closing, slot, answer) is { } mapped
+                && (mappings?.Mappings.Contains(mapped) != true || ReferenceEquals(mapped.Source.DeclaringType, concrete));
             foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter, forwarded || ConformsNatively(answer.DeclaringType, abstractType)))
             {
                 context.Report(

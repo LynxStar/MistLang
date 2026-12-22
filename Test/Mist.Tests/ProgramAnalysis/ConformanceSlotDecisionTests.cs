@@ -226,6 +226,46 @@ public sealed class ConformanceSlotDecisionTests
     }
 
     [Theory]
+    [InlineData("a base", false, false, "")]
+    [InlineData("a base", true, false, "")]
+    [InlineData("a base", false, true, "MIST0188")]
+    [InlineData("the conformer", true, true, "")]
+    public void APrivateSetterAMappingAlreadyReachesFillsTheSlotOfAnAbstractListedAgain(
+        string mapper, bool throughChild, bool declares, string expected)
+    {
+        var contract = Contract();
+        var slot = new Property("Label", Text, DeclarationFragments.Public) { DeclaringType = contract, Getter = new PropertyAccessor(), Setter = new PropertyAccessor() };
+        contract.PropertiesList.Add(slot);
+        var child = Contract("IChild");
+        child.BaseAbstractTypes.Add(contract);
+        var parent = fragment.Class("Base");
+        parent.PropertiesList.Add(label(parent));
+        var concrete = Conformer();
+        concrete.BaseType = parent;
+        concrete.BaseAbstractTypes.Add(throughChild ? child : contract);
+        if(declares)
+        {
+            concrete.PropertiesList.Add(label(concrete));
+        }
+
+        var mapped = mapper == "a base" ? parent : concrete;
+        mapped.ConformancesList.Add(new ConformanceDeclaration(mapped, contract, "Refusal",
+            [new PropertyMapping(mapped.PropertiesList[0], slot, contract)], [], HandBuiltModel.Node(40)));
+
+        Assert.Equal(expected, string.Join(", ", fragment.Run(new ConformanceAnalyzer()).Select(finding => finding.Number.Value)));
+
+        Property label(ClassType declarer)
+        {
+            return new Property("Label", Text, DeclarationFragments.Public)
+            {
+                DeclaringType = declarer,
+                Getter = new PropertyAccessor { IsAuto = true },
+                Setter = new PropertyAccessor { IsAuto = true, Accessibility = Accessibility.Private },
+            };
+        }
+    }
+
+    [Theory]
     [InlineData(true, "MIST0188")]
     [InlineData(false, "")]
     public void APrivateIndexerSetterFillsNoSetSlot(bool slotSets, string expected)

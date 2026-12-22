@@ -156,7 +156,7 @@ internal static partial class UnitHoisting
             || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression).Any()
             || BodyEmitter.SavesHeldCompoundTarget(expression)
             || SuspensionIndex(operands, expression) >= 0 || (!inlineClones && ArgumentCloneBoundary(expression, operands) >= 0)
-            || (!inlineClones && PlaceDeferral(operands) >= 0)
+            || (!inlineClones && (PlaceDeferral(operands, expression) >= 0 || DefersOnItsPath(expression, operands)))
             || operands.Where((operand, index) => NeedsSequencing(operand.Expression, inlineClones || IsInitializer(expression, index), includeRelevantBindings)).Any();
     }
 
@@ -343,6 +343,7 @@ internal static partial class UnitHoisting
                     && LifetimeLowering.Active.ReleaseOfSelection(expression) == SelectedRelease.Conditional)
                 || conditionalSlotCall || conditionalClones
                 || sequencesConditionalArguments
+                || (!taken && !inlineClones && DefersOnItsPath(expression, operands))
                 || operands.Exists(operand => operand.Conditional && (NeedsSequencing(operand.Expression, inlineClones) || (suspension >= 0 && operand.Reading == Reading.Location)));
             if(lower && !taken && expression is InvocationExpression lending && BodyEmitter.LendsConditionalReceiver(lending))
             {
@@ -388,7 +389,7 @@ internal static partial class UnitHoisting
             var resumeAfter = cloneBoundary >= 0 && HasRefReturningReceiver(operands[0])
                 ? operands.FindLastIndex(operand => BodyEmitter.ContainsAwait(operand.Expression))
                 : -1;
-            var deferral = inlineClones ? -1 : PlaceDeferral(operands);
+            var deferral = inlineClones ? -1 : PlaceDeferral(operands, owner);
             var starts = new int[operands.Count + 1];
             var last = -1;
 
@@ -426,8 +427,14 @@ internal static partial class UnitHoisting
             for(var i = spillThrough; i >= 0; i--)
             {
                 var operand = operands[i];
-                if((i == 0 && resumeAfter > 0) || (i < deferral && PlaceRoot(operand) is not null))
+                if(i == 0 && resumeAfter > 0)
                 {
+                    continue;
+                }
+
+                if(i < deferral && IsPlace(operand, owner))
+                {
+                    Steps.InsertRange(starts[i + 1], TestsReadWhereWritten(operand.Expression).SelectMany(test => Spills(new Operand(test), captureLocal: true)));
                     continue;
                 }
 
@@ -540,14 +547,15 @@ internal static partial class UnitHoisting
 
             if(expression is InvocationExpression or AssignmentExpression or CompoundAssignmentExpression)
             {
-                var captureLocal = conditionalClones
+                var defers = DefersOnItsPath(expression, operands);
+                var captureLocal = defers || conditionalClones
                     || expression is AssignmentExpression { IsCoalescing: false, Target: MemberAccessExpression { IsConditional: true } }
                     || (expression is AssignmentExpression { IsCoalescing: true } assignment
                         && (TaggedOptional.VoidArm(assignment.Target.Type) is not null
                             || (assignment.Target is not MemberAccessExpression { IsConditional: true }
                                 && BodyEmitter.CoalescingSetter(assignment.Target) is not null)))
                     || SuspensionIndex(operands, expression) >= 0;
-                foreach(var operand in operands.Where(operand => !operand.Conditional))
+                foreach(var operand in operands.Where(operand => !operand.Conditional && !(defers && IsPlace(operand, expression))))
                 {
                     if(conditionalSlotCall is null)
                     {

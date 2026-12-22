@@ -25,6 +25,24 @@ internal static class StructReceivers
         return Signature(method).Level;
     }
 
+    public static bool KeepsReceiver(Method method)
+    {
+        var declared = method.SourceDeclaration ?? method;
+        return KeepsReceiver(Signature(method), declared.Modifiers, declared.DeclaringType);
+    }
+
+    public static bool KeepsReceiver(Indexer indexer)
+    {
+        var signature = (stipulated ?? FlowGraphs.Shared.Check()?.Signatures)?.OfGetter(indexer) ?? MemberSignature.Nothing;
+        return KeepsReceiver(signature, indexer.Modifiers, indexer.DeclaringType);
+    }
+
+    private static bool KeepsReceiver(MemberSignature signature, MemberModifiers modifiers, MemberType? declaring)
+    {
+        return signature.Readonly || signature.Level is ThisTier.ReadonlyRef or ThisTier.Frozen
+            || modifiers.IsReadonly || declaring is { Modifiers.IsReadonly: true };
+    }
+
     private static MemberSignature Signature(Method method)
     {
         return (stipulated ?? FlowGraphs.Shared.Check()?.Signatures)?.Of(method) ?? MemberSignature.Nothing;

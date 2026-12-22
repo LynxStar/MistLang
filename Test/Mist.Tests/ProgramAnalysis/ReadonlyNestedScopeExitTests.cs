@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -63,14 +64,23 @@ public sealed class ReadonlyNestedScopeExitTests
     }
 
     [Theory]
-    [InlineData("lambda-result")]
-    [InlineData("lambda-body")]
-    [InlineData("local-function")]
-    [InlineData("async-block")]
-    public void AMemberWithANestedScopeThatEndsAValueIsNotInferredReadonly(string scope)
+    [InlineData("async-block", false)]
+    [InlineData("lambda-result", true)]
+    [InlineData("lambda-body", true)]
+    [InlineData("local-function", true)]
+    public void InferenceCountsTheExitsOfANestedScopeThatRunsAndNotOfAFunctionNothingCalls(string scope, bool expectedReadonly)
     {
-        Assert.False(new ReadonlyInference().IsReadonly(Peek(Nested(scope), isReadonly: false)));
-        Assert.True(new ReadonlyInference().IsReadonly(Peek(Run(f.Lambda(HandBuiltModel.Block())), isReadonly: false)));
+        Assert.Equal(expectedReadonly, new ReadonlyInference().IsReadonly(Peek(Nested(scope), isReadonly: false)));
+    }
+
+    [Fact]
+    public void AMemberThatCallsALambdaDiscardingALinearResultIsNotInferredReadonly()
+    {
+        var lambda = Discarding();
+        var held = new LocalVariable("held", lambda.Type);
+        var call = new InvocationExpression(HandBuiltModel.Node(), Ref(held), [], f.Void, method: null, []);
+
+        Assert.False(new ReadonlyInference().IsReadonly(Peek(HandBuiltModel.Block(Declare(held, lambda), Run(call)), isReadonly: false)));
     }
 
     [Fact]

@@ -177,7 +177,7 @@ internal sealed partial class ReadonlyInference(
                     || !ReferenceEquals(node, assignment.Target)
                     || AnalysisContext.AssignmentDirection(assignment).HasFlag(AccessDirection.Read);
                 if(Writes(node, readsTarget, origins, member, callees)
-                    || (PurityJudge.NestedExitScope(node) is { } nested && ExitWrites(nested, member, callees)))
+                    || (node is AsyncBlockExpression block && ExitWrites(block.Body, member, callees)))
                 {
                     return true;
                 }

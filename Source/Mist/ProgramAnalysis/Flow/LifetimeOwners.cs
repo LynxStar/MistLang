@@ -147,9 +147,10 @@ internal sealed class LifetimeOwners
                 ? LentValues.HeldReceivers(node is LambdaExpression { Result: { } result } ? result : node) : [];
             foreach(var lent in LentValues.Of(node).Select(found => found.Value).Concat(receivers))
             {
-                if(lent is LocalReferenceExpression { Local: var yielded } && owners.homes.GetValueOrDefault(yielded) is SwitchArm)
+                var leaf = Operands.Unwrapped(lent);
+                if(leaf is ResultPropagationExpression || (leaf is LocalReferenceExpression { Local: var yielded } && owners.homes.GetValueOrDefault(yielded) is SwitchArm))
                 {
-                    _ = owners.selections.Add(lent);
+                    _ = owners.selections.Add(leaf);
                 }
             }
 

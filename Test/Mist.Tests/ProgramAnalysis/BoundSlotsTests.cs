@@ -3,8 +3,10 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Backend;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -125,6 +127,83 @@ public sealed class BoundSlotsTests
         bound.BaseAbstractTypes.Add(left);
 
         Assert.Empty(BoundSlots.CompetingBounds(Bounded(bound, right), slot));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TwoGenericAbstractsClosedAlike_AreAmbiguousAtTheClosingTheCallSelects(bool text)
+    {
+        var shape = new QualifiedFixture();
+        var read = DeclarationFragments.Method(shape.Contract, "Read", shape.Text, shape.Contract.TypeParametersList[0]);
+        var rival = Generic(shape, "IH");
+        _ = DeclarationFragments.Method(rival, "Read", shape.Text, rival.TypeParametersList[0]);
+        var rivalOfInt = Closed(shape, rival);
+        var selected = (ConstructedType)(text ? shape.OfText : shape.OfInt);
+        var receiver = HandBuiltModel.Literal(Bounded(shape.OfInt, shape.OfText, rivalOfInt));
+        var call = new InvocationExpression(
+            HandBuiltModel.Node(40), new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Read", shape.Text),
+            [HandBuiltModel.Literal(text ? shape.Text : shape.Integer)], shape.Text, read, [])
+        {
+            ReceiverPath = [selected],
+        };
+
+        var refused = QualifiedMemberAnalyzer.Ambiguity(
+            shape.Fragment.Built.Context(new QualifiedMemberAnalyzer(), new DiagnosticBag(), root: call), call);
+
+        Assert.Equal(text ? null : "MIST0638", refused?.Descriptor.Number.Value);
+        Assert.Equal([shape.OfInt, rivalOfInt], BoundSlots.CompetingBounds(Bounded(shape.OfInt, rivalOfInt), read));
+    }
+
+    [Fact]
+    public void AParameterFixedAtTheDeclaration_IsPreferredToOneTheBoundSupplies()
+    {
+        var shape = new QualifiedFixture();
+        var open = DeclarationFragments.Method(shape.Contract, "Read", shape.Text, shape.Contract.TypeParametersList[0]);
+        var fixedBound = shape.Fragment.Abstract("IFixed");
+        var closed = DeclarationFragments.Method(fixedBound, "Read", shape.Text, shape.Integer);
+        var receiver = Bounded(shape.OfInt, fixedBound);
+
+        Assert.Empty(BoundSlots.CompetingBounds(receiver, closed));
+        Assert.Empty(BoundSlots.CompetingBounds(receiver, open));
+    }
+
+    [Fact]
+    public void AGenericSlotAnInheritingBoundDeclaresAgain_IsHidden()
+    {
+        var shape = new QualifiedFixture();
+        _ = DeclarationFragments.Method(shape.Contract, "Read", shape.Text, shape.Contract.TypeParametersList[0]);
+        var child = Generic(shape, "IChild");
+        var nearer = DeclarationFragments.Method(child, "Read", shape.Text, child.TypeParametersList[0]);
+        child.BaseAbstractTypes.Add(shape.Interner.GetOrCreateConstructedType(shape.Contract, [child.TypeParametersList[0]]));
+
+        Assert.Empty(BoundSlots.CompetingBounds(Bounded(shape.OfInt, Closed(shape, child)), nearer));
+    }
+
+    [Fact]
+    public void ASlotThatCannotTakeTheArgumentsInTheSameForm_DoesNotCompete()
+    {
+        var array = SizedSequenceTypes.ArrayOf(number, null);
+        var slot = DeclarationFragments.Method(left, "Read", number, array);
+        slot.ParametersList[0].IsFlattened = true;
+        _ = DeclarationFragments.Method(right, "Read", number, array);
+        var receiver = Bounded(left, right);
+
+        Assert.Empty(BoundSlots.CompetingBounds(receiver, slot, arguments: [HandBuiltModel.Literal(number), HandBuiltModel.Literal(number)]));
+        Assert.Empty(BoundSlots.CompetingBounds(receiver, slot, arguments: [HandBuiltModel.Literal(number)]));
+        Assert.Equal([left, right], BoundSlots.CompetingBounds(receiver, slot, arguments: [HandBuiltModel.Literal(array)]));
+    }
+
+    private static AbstractType Generic(QualifiedFixture shape, string name)
+    {
+        var type = shape.Fragment.Abstract(name);
+        type.TypeParametersList.Add(new TypeParameter("T", 0, type.Scope, type));
+        return type;
+    }
+
+    private static MistType Closed(QualifiedFixture shape, AbstractType definition)
+    {
+        return shape.Interner.GetOrCreateConstructedType(definition, [shape.Integer]);
     }
 
     private Method Slot(AbstractType owner, bool defaults = false)

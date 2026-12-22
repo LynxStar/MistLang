@@ -3,60 +3,90 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
 
 /// <summary>
-/// The abstract bounds of a type parameter that answer one call on it alike. Lookup keeps one of several
-/// slots with one open signature, so the call names a single slot however many bounds declare it. A slot an
-/// inheriting abstract declares again is hidden, and a class bound that answers the call settles it.
+/// The abstract bounds of a type parameter that answer one call on it alike. The bound call names a single slot
+/// however many bounds declare it: lookup keeps one of several slots with one open signature, and overload
+/// resolution binds the first of a tie whose signatures read the same, as those of two generic abstracts do.
+/// Slots are therefore compared closed, at the closing the call's path reaches. A slot an inheriting abstract
+/// declares again is hidden, a class bound that answers the call settles it, and a slot the arguments cannot
+/// take in the same form, or that method-overloading Requirement 3.8 ranks apart, is no rival.
 /// </summary>
 internal static class BoundSlots
 {
-    public static List<IMistType> CompetingBounds(IMistType receiver, object? selected)
+    public static List<IMistType> CompetingBounds(
+        IMistType receiver, object? selected, IReadOnlyList<ConstructedType>? path = null, IReadOnlyList<Expression>? arguments = null)
     {
         if(Ancestry.Unwrap(OptionalUnion.InnerType(receiver) ?? receiver) is not TypeParameter parameter
-            || selected is not Method method || QualifiedAnswers.SlotOwner(method) is null)
+            || selected is not Method method || QualifiedAnswers.SlotOwner(method) is not { } owner)
         {
             return [];
         }
 
         var slot = method.SourceDeclaration ?? method;
-        var answers = Answers(parameter, slot);
+        var answers = Answers(parameter, slot.Name);
+        var origins = answers.FindAll(answer => ReferenceEquals(answer.Slot, slot));
+        var reached = path is { Count: > 0 } && ReferenceEquals(path[^1].Definition, owner)
+            ? TypeSubstitution.ForPath(null, path, interner: null).Apply(path[^1], interner: null)
+            : owner;
 
-        if(answers.Count < 2 || AnsweredByClass(receiver, slot.Name, answers))
+        if(origins.Find(origin => ContextKeys.Same(origin.Closing, reached)) is { } chosen)
         {
-            return [];
+            origins = [chosen];
         }
 
-        var visible = answers.Where(answer => !answers.Exists(other => Hides(other, answer))).ToList();
-        var tied = answers.Where(answer => ReferenceEquals(answer.Slot, slot))
-            .Select(origin => visible.Where(answer => answer.Signature == origin.Signature).Select(answer => answer.Closing).ToList())
-            .ToList();
+        var tied = origins.ConvertAll(origin => Tied(receiver, origin, answers, arguments));
 
         return tied.Count > 0 && tied.TrueForAll(closings => closings.Count > 1) ? tied[0] : [];
     }
 
-    private static List<Answer> Answers(TypeParameter parameter, Method slot)
+    private static List<IMistType> Tied(IMistType receiver, Answer origin, List<Answer> answers, IReadOnlyList<Expression>? arguments)
     {
-        var answers = new List<Answer>();
+        var alike = answers.FindAll(answer => answer.Signature == origin.Signature);
 
-        if(OverloadSignature.Of(slot, TypeSubstitution.Empty, interner: null) is not { } open)
+        if(alike.Count < 2 || AnsweredByClass(receiver, origin.Slot.Name, alike))
         {
-            return answers;
+            return [];
         }
+
+        var closings = new List<IMistType>();
+
+        foreach(var answer in alike.Where(answer => !alike.Exists(other => Hides(other, answer)) && Rivals(origin, answer, arguments)))
+        {
+            if(!closings.Exists(closing => ContextKeys.Same(closing, answer.Closing)))
+            {
+                closings.Add(answer.Closing);
+            }
+        }
+
+        return closings;
+    }
+
+    private static List<Answer> Answers(TypeParameter parameter, string name)
+    {
+        var closings = new List<IMistType>();
+        var answers = new List<Answer>();
 
         foreach(var (closing, definition, substitution) in AbstractInheritance.Reached(Bounds(parameter, []), interner: null))
         {
-            var candidate = definition.MethodsList.Find(each => !each.Modifiers.IsStatic && each.Name == slot.Name
-                && OverloadSignature.Of(each, TypeSubstitution.Empty, interner: null) == open);
-
-            if(candidate is not null && !answers.Exists(answer => ContextKeys.Same(answer.Closing, closing))
-                && OverloadSignature.Of(candidate, substitution, interner: null) is { } signature)
+            if(closings.Exists(seen => ContextKeys.Same(seen, closing)))
             {
-                answers.Add(new Answer(closing, candidate, signature));
+                continue;
+            }
+
+            closings.Add(closing);
+
+            foreach(var candidate in definition.MethodsList.Where(each => !each.Modifiers.IsStatic && each.Name == name))
+            {
+                if(OverloadSignature.Of(candidate, substitution, interner: null) is { } signature)
+                {
+                    answers.Add(new Answer(closing, candidate, signature, ValuePack.Expand(candidate.ParametersList, substitution, interner: null)));
+                }
             }
         }
 
@@ -85,5 +115,19 @@ internal static class BoundSlots
             && AbstractInheritance.Reached([nearer.Closing], interner: null).Skip(1).Any(reached => ContextKeys.Same(reached.Type, inherited.Closing));
     }
 
-    private sealed record Answer(IMistType Closing, Method Slot, string Signature);
+    private static bool Rivals(Answer origin, Answer other, IReadOnlyList<Expression>? arguments)
+    {
+        if(arguments is not null && (!ValuePack.AcceptsCount(other.Parameters, arguments.Count)
+            || CallForm.Prefer(CallForm.Of(origin.Parameters, arguments), CallForm.Of(other.Parameters, arguments)) != 0))
+        {
+            return false;
+        }
+
+        var count = arguments?.Count ?? origin.Parameters.Count;
+
+        return !OverloadResolution.MoreSpecificSignature(origin.Slot, other.Slot, count)
+            && !OverloadResolution.MoreSpecificSignature(other.Slot, origin.Slot, count);
+    }
+
+    private sealed record Answer(IMistType Closing, Method Slot, string Signature, IReadOnlyList<Parameter> Parameters);
 }

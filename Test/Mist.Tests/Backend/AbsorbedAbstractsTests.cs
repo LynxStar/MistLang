@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
@@ -94,15 +95,79 @@ public sealed class AbsorbedAbstractsTests
             DeclaringType = root,
             Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 4L), model.Type("Int32"))),
         });
-        var leaf = Struct("Leaf", root);
-        var (writer, diagnostics, anyEmitted) = (new CSharpWriter(), new DiagnosticBag(), false);
 
-        TypeEmitter.Emit(leaf, ConstraintClosureMap.Build(model.Model, diagnostics), model.Model.VariadicUses,
-            writer, diagnostics, ref anyEmitted);
+        var text = Emit(Struct("Leaf", root));
 
-        Assert.Empty(diagnostics.ToImmutableArray());
-        Assert.Contains("struct Leaf : IHold", writer.ToString(), StringComparison.Ordinal);
-        Assert.Contains("public readonly int Held()", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("struct Leaf : IHold", text, StringComparison.Ordinal);
+        Assert.Contains("public readonly int Held()", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnOperatorSlotOfTheBasesAbstract_IsFilledThroughTheBasesOperator()
+    {
+        var sums = Abstract("ISums");
+        var root = Struct("Root", null, sums);
+        sums.OperatorsList.AddRange([slot(OperatorKind.Plus, "left", "right"), slot(OperatorKind.Minus, "value")]);
+        root.OperatorsList.AddRange([declared(OperatorKind.Plus, "a", "b"), declared(OperatorKind.Minus, "a")]);
+
+        var text = Emit(Struct("Leaf", Struct("Middle", root)));
+
+        Assert.Contains("static Root ISums.operator +(Root a, Root b) => a + b;", text, StringComparison.Ordinal);
+        Assert.Contains("static Root ISums.operator -(Root a) => -a;", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("ISums.operator", Emit(root), StringComparison.Ordinal);
+
+        Operator slot(OperatorKind kind, params string[] names)
+        {
+            return new Operator(kind, root, operands(names), new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public }) { DeclaringType = sums, IsClrStaticInterfaceSlot = true };
+        }
+
+        Operator declared(OperatorKind kind, params string[] names)
+        {
+            return new Operator(kind, root, operands(names), new MemberModifiers { IsStatic = true, Accessibility = Accessibility.Public }) { DeclaringType = root, Body = HandBuiltModel.Block() };
+        }
+
+        List<Parameter> operands(string[] names)
+        {
+            return [.. names.Select(name => new Parameter(name, root))];
+        }
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Public, true)]
+    [InlineData(Accessibility.Private, false)]
+    public void AQualifiedMemberOfTheBase_ImplementsItsClosingOnlyWhereTheDerivedStructListsIt(Accessibility access, bool listed)
+    {
+        var outer = HandBuiltModel.Class("Outer");
+        var hidden = new AbstractType("IHidden", "Probe", new Scope(null), outer, null) { Modifiers = new MemberModifiers { Accessibility = access } };
+        hidden.MethodsList.Add(new Method("Held", model.Type("Int32"), [], DeclarationFragments.Public) { DeclaringType = hidden });
+        var root = Struct("Root", null, hidden);
+        root.MethodsList.Add(new Method("Held", model.Type("Int32"), [], DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            ImplementedClosing = hidden,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 4L), model.Type("Int32"))),
+        });
+
+        var text = Emit(Struct("Leaf", root));
+
+        Assert.Contains("int __Held_Root0()", text, StringComparison.Ordinal);
+        Assert.Equal(listed, text.Contains("struct Leaf :", StringComparison.Ordinal));
+        Assert.Equal(listed, text.Contains("IHidden.Held()", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ADefaultOfAWithheldAbstract_IsStillRestatedOnTheDerivedStruct()
+    {
+        var hidden = new AbstractType("IHidden", "Probe", new Scope(null), HandBuiltModel.Class("Outer"), null)
+        {
+            Modifiers = new MemberModifiers { Accessibility = Accessibility.Private },
+        };
+        var label = new Method("Label", model.Type("Int32"), [], DeclarationFragments.Public) { DeclaringType = hidden, Body = HandBuiltModel.Block() };
+        hidden.MethodsList.Add(label);
+        var leaf = Struct("Leaf", Struct("Root", null, hidden));
+
+        Assert.Empty(AbsorbedAbstracts.Declared(leaf));
+        Assert.Same(label, Assert.Single(DefaultMemberDuplication.For(leaf, [])).Method);
     }
 
     [Fact]
@@ -117,6 +182,15 @@ public sealed class AbsorbedAbstractsTests
         shown.MethodsList.Add(label);
 
         Assert.Same(label, Assert.Single(DefaultMemberDuplication.For(Struct("Leaf", Struct("Root", null, shown)), [])).Method);
+    }
+
+    private string Emit(StructType type)
+    {
+        var (writer, diagnostics, anyEmitted) = (new CSharpWriter(), new DiagnosticBag(), false);
+        TypeEmitter.Emit(type, ConstraintClosureMap.Build(model.Model, diagnostics), model.Model.VariadicUses,
+            writer, diagnostics, ref anyEmitted);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
     }
 
     private static IEnumerable<string> Names(IEnumerable<IMistType> types)

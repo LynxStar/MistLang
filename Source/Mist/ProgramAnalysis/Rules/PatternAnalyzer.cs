@@ -29,7 +29,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             switch(node)
             {
                 case IsPatternExpression test:
-                    Judge(context, test.Pattern, test.Scrutinee.Type, test.Scrutinee, tests);
+                    Judge(context, test.Pattern, test.Scrutinee.Type, test.Scrutinee, tests, asks: true);
                     break;
 
                 case SwitchExpression switchExpression:
@@ -54,7 +54,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         JudgeClosings(context, tests);
     }
 
-    private static void Judge(AnalysisContext context, Pattern root, IMistType input, Expression about, ErasedTests tests)
+    private static void Judge(AnalysisContext context, Pattern root, IMistType input, Expression about, ErasedTests tests, bool asks = false)
     {
         foreach(var (pattern, flowing) in Flatten(root, input, context.Model.TypeInterner))
         {
@@ -62,7 +62,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             {
                 case TypeTestPattern test:
                     Note(tests, flowing, test.NarrowedType);
-                    JudgeTypeTest(context, test, flowing, about);
+                    JudgeTypeTest(context, test, flowing, about, asksOnly: asks && test.Binding is null && ReferenceEquals(test, root));
                     break;
 
                 case ComparisonPattern comparison:
@@ -215,10 +215,10 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         return extension?.Name ?? parameter.Name;
     }
 
-    private static void JudgeTypeTest(AnalysisContext context, TypeTestPattern test, IMistType input, Expression about)
+    private static void JudgeTypeTest(AnalysisContext context, TypeTestPattern test, IMistType input, Expression about, bool asksOnly)
     {
         var tested = test.Constituent ?? test.NarrowedType;
-        var finding = TypeFinding(test, input, context.Model.TypeInterner);
+        var finding = TypeFinding(test, input, context.Model.TypeInterner, asksOnly);
 
         if(finding is { } descriptor)
         {
@@ -228,7 +228,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         }
     }
 
-    internal static MistDiagnostic? TypeFinding(TypeTestPattern test, IMistType input, TypeInterner interner)
+    internal static MistDiagnostic? TypeFinding(TypeTestPattern test, IMistType input, TypeInterner interner, bool asksOnly = false)
     {
         var tested = test.Constituent ?? test.NarrowedType;
 
@@ -254,7 +254,8 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
         var held = OptionalLifting.NonVoidPortion(input, interner);
 
-        if(ConversionRelation.CopiesAClone(held, tested) || ConversionRelation.CopiesAClone(tested, held))
+        if(ConversionRelation.CopiesAClone(held, tested) || ConversionRelation.CopiesAClone(tested, held)
+            || (!asksOnly && !ContextKeys.IsOpen(held) && InheritedAbstracts.Withholds(held, tested)))
         {
             return ProgramAnalysisDiagnostics.PatternNeverMatches;
         }

@@ -74,6 +74,30 @@ public sealed class AbsorbedIndexerEmissionTests
         Assert.Equal(root.IndexersList, Absorbed(apart).Select(each => each.Indexer));
     }
 
+    [Fact]
+    public void AnIndexerLeftOutForItsSignature_StillFillsTheSlotItAnswersInItsOwnStruct()
+    {
+        var grid = new AbstractType("IGrid<>", "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
+        grid.TypeParametersList.Add(new TypeParameter("T", 0, grid.Scope, grid));
+        grid.IndexersList.Add(new Indexer(model.Type("Int32"), [new Parameter("index", grid.TypeParametersList[0])], DeclarationFragments.Public)
+        {
+            DeclaringType = grid,
+            Getter = new PropertyAccessor(),
+        });
+        var root = Generic("Root<>");
+        root.BaseAbstractTypes.Add(new ConstructedType(grid, [root.TypeParametersList[0]]));
+        _ = AddIndexer(root, model.Type("Int32"), "other");
+        _ = AddIndexer(root, root.TypeParametersList[0], "answer");
+
+        var closing = Emit(Struct("Closing", new ConstructedType(root, [model.Type("Int32")])));
+        var apart = Emit(Struct("Apart", new ConstructedType(root, [model.Type("Int64")])));
+
+        Assert.Contains("int Probe.IGrid<int>.this[int answer]", closing, StringComparison.Ordinal);
+        Assert.DoesNotContain("other", closing, StringComparison.Ordinal);
+        Assert.Contains("this[long answer]", apart, StringComparison.Ordinal);
+        Assert.DoesNotContain("IGrid<long>.this", apart, StringComparison.Ordinal);
+    }
+
     private static IReadOnlyList<(Indexer Indexer, IReadOnlyList<ConstructedType> Path)> Absorbed(StructType type)
     {
         return AbsorbedIndexers.Of(type, new StructFlattener(new DiagnosticBag()).Flatten(type));
@@ -102,9 +126,9 @@ public sealed class AbsorbedIndexerEmissionTests
         return type;
     }
 
-    private Indexer AddIndexer(StructType owner, IMistType parameter)
+    private Indexer AddIndexer(StructType owner, IMistType parameter, string name = "index")
     {
-        var indexer = new Indexer(model.Type("Int32"), [new Parameter("index", parameter)], DeclarationFragments.Public)
+        var indexer = new Indexer(model.Type("Int32"), [new Parameter(name, parameter)], DeclarationFragments.Public)
         {
             DeclaringType = owner,
             Getter = new PropertyAccessor { Accessibility = Accessibility.Public, Body = HandBuiltModel.Block() },

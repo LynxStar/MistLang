@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -234,6 +235,11 @@ internal static partial class TypeEmitter
                     writer, diagnostics, absorbing: (StructType)type);
             }
 
+            if(flattened is not null)
+            {
+                AbsorbedIndexers.EmitContestedAnswers((StructType)type, flattened, writer, diagnostics, ref anyEmitted);
+            }
+
             foreach(var indexer in type.IndexersList)
             {
                 SeparateMember(writer, ref anyEmitted);
@@ -309,6 +315,11 @@ internal static partial class TypeEmitter
                     SeparateMember(writer, ref anyEmitted);
                     OperatorEmitter.Emit(op, writer, diagnostics);
                 }
+            }
+
+            if(concrete is StructType { BaseType: not null } deriving)
+            {
+                AbsorbedOperators.EmitAnswers(deriving, writer, diagnostics, ref anyEmitted);
             }
 
             if(concrete is not null && DefaultSynthesis.IsDefaultable(type))
@@ -536,7 +547,7 @@ internal static partial class TypeEmitter
             signature = MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{OverloadNames.Spelled(method)}");
         }
 
-        if(!explicitDispatchers.Contains((method, signature)))
+        if(!explicitDispatchers.Contains((method, signature)) && InheritedAbstracts.Holds(owner, closing))
         {
             writer.WriteLine($"{signature} => {GenericReadonlyLoan.RefPrefix(method)}this.{name}{MethodEmitter.ForwardingTypeArguments(method)}({MethodEmitter.ForwardingArguments(method)});");
             writer.WriteBlankLine();

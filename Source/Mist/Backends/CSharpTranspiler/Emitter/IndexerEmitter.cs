@@ -11,7 +11,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class IndexerEmitter
 {
     public static void Emit(
-        Indexer indexer, bool emitReadonly, bool readonlyGetter, CSharpWriter writer, DiagnosticBag diagnostics, StructType? absorbing = null)
+        Indexer indexer, bool emitReadonly, bool readonlyGetter, CSharpWriter writer, DiagnosticBag diagnostics, StructType? absorbing = null,
+        (string Interface, Indexer Slot)? answering = null)
     {
         foreach(var parameter in indexer.ParametersList)
         {
@@ -49,7 +50,7 @@ internal static class IndexerEmitter
         }
 
         var metadataName = IndexerMetadataName.Of(absorbing ?? indexer.DeclaringType);
-        if(metadataName != "Item")
+        if(metadataName != "Item" && answering is null)
         {
             writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.IndexerName")}(\"{metadataName}\")]");
         }
@@ -64,7 +65,7 @@ internal static class IndexerEmitter
         var ownModifiers = remaining is { Accessibility: ProgramModel.Model.Enums.Accessibility.Private }
             ? indexer.Modifiers with { Accessibility = remaining.Accessibility } : indexer.Modifiers;
         var memberReadonly = emitReadonly || (asyncSetter && readonlyGetter);
-        var modifiers = MemberModifierEmitter.Emit(ownModifiers, memberReadonly, fillsNativeSlot);
+        var modifiers = answering is null ? MemberModifierEmitter.Emit(ownModifiers, memberReadonly, fillsNativeSlot) : "";
         var type = RefKeywords.For(indexer.Modifiers.IsRef, indexer.Modifiers.ReturnsReadonlyRef) + TypeNameEmitter.Emit(indexer.Type);
         var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics, isIndexer: true);
 
@@ -74,15 +75,15 @@ internal static class IndexerEmitter
         }
 
         AttributeEmitter.EmitLines(indexer.DeclaredAttributesList, writer, diagnostics);
-        writer.WriteLine($"{modifiers}{type} this[{parameters}]");
+        writer.WriteLine($"{modifiers}{type} {(answering is { } named ? $"{named.Interface}." : "")}this[{parameters}]");
         using(writer.Block())
         {
-            if(indexer.Getter is { } getter && !asyncGetter)
+            if(indexer.Getter is { } getter && !asyncGetter && answering is not { Slot.Getter: null })
             {
                 AccessorEmitter.Emit(getter, indexer, isSetter: false, readonlyGetter && !asyncSetter, writer, diagnostics, indexer.Type, sole: asyncSetter, memberReadonly: memberReadonly);
             }
 
-            if(indexer.Setter is { } setter && !asyncSetter)
+            if(indexer.Setter is { } setter && !asyncSetter && answering is not { Slot.Setter: null })
             {
                 AccessorEmitter.Emit(setter, indexer, isSetter: true, isReadonly: false, writer, diagnostics, sole: asyncGetter, memberReadonly: memberReadonly);
             }

@@ -56,7 +56,7 @@ internal static class AsyncSlotReceiver
         var fillers = ConformanceAnalyzer.Fillers(owner).ToList();
         var written = new HashSet<string>(StringComparer.Ordinal);
         var receiver = TypeNameEmitter.Emit(RespelledGroups.OpenOwner(owner));
-        foreach(var (closing, definition, substitution, conformance) in QualifiedAnswers.Reached(owner))
+        foreach(var (closing, definition, substitution, conformance) in QualifiedAnswers.Reached(owner).Where(each => InheritedAbstracts.Holds(owner, each.Closing)))
         {
             var interfaceName = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
             foreach(var slot in definition.MethodsList)

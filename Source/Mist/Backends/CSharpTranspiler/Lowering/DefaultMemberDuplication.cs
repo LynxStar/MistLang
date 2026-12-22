@@ -35,7 +35,7 @@ internal static class DefaultMemberDuplication
 
     public static List<RestatedDefault> For(ConcreteType type, IReadOnlyList<Method> declared)
     {
-        return Select(type, declared, includeExplicit: true);
+        return Select(type, declared, includeExplicit: true).FindAll(entry => !entry.Explicit || InheritedAbstracts.Holds(type, entry.Closing));
     }
 
     private static List<RestatedDefault> Select(ConcreteType type, IReadOnlyList<Method> declared, bool includeExplicit)
@@ -48,7 +48,7 @@ internal static class DefaultMemberDuplication
             ? fillers.Where(filler => filler.Method is { ImplementedClosing: null } method && !ReferenceEquals(method.DeclaringType, type)).ToList()
             : [];
         var seen = new List<IMistType>();
-        var reached = AbstractInheritance.ReachedWithPath(AbsorbedAbstracts.Declared(type), interner: null)
+        var reached = AbstractInheritance.ReachedWithPath(AbsorbedAbstracts.WithWithheld(type), interner: null)
             .Select(entry => (entry, ThroughWith: false));
         var seenDefinitions = new HashSet<AbstractType>();
         var mappings = AbsorbedAbstracts.Conformances(type).SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>().ToList();

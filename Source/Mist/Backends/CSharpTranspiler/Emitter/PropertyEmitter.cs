@@ -105,7 +105,7 @@ internal static class PropertyEmitter
             TrackedPropertyEmitter.EmitStore(property, name, property.Modifiers.IsStatic, writer);
         }
 
-        if(closing is not null)
+        if(closing is not null && (self is null || InheritedAbstracts.Holds(self, TypeNameEmitter.Closed(closing))))
         {
             var forwarded = (property.Getter is null ? "" : $"get => this.{name}; ") + (property.Setter is null ? "" : $"set => this.{name} = value; ");
             writer.WriteLine($"{typeName} {MethodEmitter.ExplicitName(closing, property.Name)} {{ {forwarded}}}");

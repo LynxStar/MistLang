@@ -71,6 +71,21 @@ public sealed class ConstraintSlotBridgeEmissionTests
         Assert.Equal("string? Probe.IBox<string?>.Read(System.Type __context_0) => this.Read();", Bridge(box));
     }
 
+    [Theory]
+    [InlineData("", "IShow", "", "")]
+    [InlineData("IShow", "class", "", "string Probe.IPicker.Pick<T>(T value) => this.Pick\u02b91<T>(value);")]
+    public void AnOverloadRequiringMoreThanTheSlot_IsPassedOverForTheOneThatAnswersIt(string promised, string strict, string open, string expected)
+    {
+        var (_, picker) = Declare(promised, strict);
+        _ = Generic(picker, "V", open);
+        for(var i = 0; i < picker.MethodsList.Count; i++)
+        {
+            picker.MethodsList[i].ConstraintOverloadName = $"Pick\u02b9{i}";
+        }
+
+        Assert.Equal(expected, Bridge(picker));
+    }
+
     [Fact]
     public void AnInterfaceSlotDeclaresItsMethodTypeParametersConstraints()
     {
@@ -95,7 +110,11 @@ public sealed class ConstraintSlotBridgeEmissionTests
     private Method Generic(MemberType owner, string name, string constraints)
     {
         var parameter = new TypeParameter(name, 0, new Scope(owner.Scope), declaringType: null);
-        var method = new Method("Pick", built.Type("String"), [new Parameter("value", parameter)], Public) { DeclaringType = owner };
+        var method = new Method("Pick", built.Type("String"), [new Parameter("value", parameter)], Public)
+        {
+            DeclaringType = owner,
+            DeclarationNode = HandBuiltModel.Node(),
+        };
         method.TypeParametersList.Add(parameter);
         owner.MethodsList.Add(method);
 

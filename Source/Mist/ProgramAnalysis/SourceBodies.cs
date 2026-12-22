@@ -132,7 +132,7 @@ internal static class SourceBodies
         }
     }
 
-    private static IEnumerable<(object Root, object? Member)> OfExtension(ExtensionBlock block)
+    internal static IEnumerable<(object Root, object? Member)> OfExtension(ExtensionBlock block)
     {
         foreach(var method in block.MethodsList)
         {

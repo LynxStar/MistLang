@@ -20,14 +20,44 @@ internal static class StructReceivers
             && SlotBases.Answered(type) is null;
     }
 
+    public static bool ByLocation(Property property)
+    {
+        return property.Getter is not null && ByLocation(new ExtensionGetter(property, property.Type) { DeclaringBlock = property.DeclaringBlock });
+    }
+
     public static ThisTier Level(Method method)
     {
         return Signature(method).Level;
     }
 
+    public static bool KeepsReceiver(Method method)
+    {
+        var declared = method.SourceDeclaration ?? method;
+        return KeepsReceiver(Signature(method), declared.Modifiers, declared.DeclaringType);
+    }
+
+    public static bool KeepsReceiver(Indexer indexer)
+    {
+        var signature = (stipulated ?? FlowGraphs.Shared.Check()?.Signatures)?.OfGetter(indexer) ?? MemberSignature.Nothing;
+        return KeepsReceiver(signature, indexer.Modifiers, indexer.DeclaringType);
+    }
+
+    private static bool KeepsReceiver(MemberSignature signature, MemberModifiers modifiers, MemberType? declaring)
+    {
+        return signature.Readonly || signature.Level is ThisTier.ReadonlyRef or ThisTier.Frozen
+            || modifiers.IsReadonly || declaring is { Modifiers.IsReadonly: true };
+    }
+
+    public static ThisTier GetterLevel(object member)
+    {
+        return Known?.OfGetter(member).Level ?? ThisTier.None;
+    }
+
+    private static Signatures? Known => stipulated ?? FlowGraphs.Shared.Check()?.Signatures;
+
     private static MemberSignature Signature(Method method)
     {
-        return (stipulated ?? FlowGraphs.Shared.Check()?.Signatures)?.Of(method) ?? MemberSignature.Nothing;
+        return (method is ExtensionGetter getter ? Known?.OfGetter(getter.Property) : Known?.Of(method)) ?? MemberSignature.Nothing;
     }
 
     public static string? LocalPassing(Method? function, IMistType? enclosing)

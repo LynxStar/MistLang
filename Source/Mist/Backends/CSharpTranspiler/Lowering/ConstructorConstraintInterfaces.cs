@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Contracts.Types;
@@ -30,6 +29,40 @@ internal static class ConstructorConstraintInterfaces
     /// </summary>
     public const string MemberName = "__New";
 
+    /// <summary>
+    /// The signatures whose interface some emitted clause or base list names, by interface name. Recorded as
+    /// <see cref="Closed"/> spells one rather than collected from the declared constraints: a constraint
+    /// <see cref="ClosingWitnesses"/> factors names no interface, and its signature may name a type that only the
+    /// declaring type can see.
+    /// </summary>
+    [ThreadStatic]
+    private static SortedDictionary<string, IReadOnlyList<IMistType>>? named;
+
+    public static void Reset()
+    {
+        named = null;
+    }
+
+    public static bool Used()
+    {
+        return named is not null;
+    }
+
+    public static void Emit(CSharpWriter writer)
+    {
+        writer.WriteLine($"namespace {Namespace};");
+
+        foreach(var (name, signature) in named ?? [])
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine($"public interface {name}<{TypeParameters(signature)}>");
+            using(writer.Block())
+            {
+                writer.WriteLine($"static abstract T {MemberName}({DeclaredParameters(signature)});");
+            }
+        }
+    }
+
     public static string InterfaceName(IReadOnlyList<IMistType> signature)
     {
         return $"__IConstruct_{Suffix(signature)}";
@@ -43,8 +76,11 @@ internal static class ConstructorConstraintInterfaces
     public static string Closed(IReadOnlyList<IMistType> signature, IReadOnlyList<IMistType> closedSignature, string product)
     {
         var open = OpenPositions(signature).Select(i => TypeNameEmitter.Emit(closedSignature[i]));
+        var name = InterfaceName(signature);
+        named ??= new SortedDictionary<string, IReadOnlyList<IMistType>>(StringComparer.Ordinal);
+        named[name] = signature;
 
-        return $"{TypeNames.Of(Namespace, InterfaceName(signature))}<{string.Join(", ", open.Prepend(product))}>";
+        return $"{TypeNames.Of(Namespace, name)}<{string.Join(", ", open.Prepend(product))}>";
     }
 
     /// <summary>
@@ -111,17 +147,8 @@ internal static class ConstructorConstraintInterfaces
 
     private static string Identifier(IMistType type)
     {
-        var name = TypeNameEmitter.Emit(type);
-        var identifier = new StringBuilder(name.Length);
-
-        foreach(var character in name)
-        {
-            if(char.IsLetterOrDigit(character) || character == '_')
-            {
-                _ = identifier.Append(character);
-            }
-        }
-
-        return identifier.ToString();
+        using var unannotated = TypeNameEmitter.Oblivious();
+        var spelled = TypeNameEmitter.Emit(type).Replace(TypeReference.Separator, '.');
+        return OverloadNames.Encoded(string.Concat(spelled.Where(character => !TypeReference.IsMarker(character))));
     }
 }

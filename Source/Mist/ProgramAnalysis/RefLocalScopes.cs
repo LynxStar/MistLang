@@ -14,6 +14,8 @@ internal sealed class RefLocalScopes
 {
     public static RefLocalScopes Empty { get; } = new();
 
+    private const int MethodScope = 1;
+
     private readonly Dictionary<LocalVariable, int> declarations = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> initializers = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<StackallocExpression, int> allocations = new(ReferenceEqualityComparer.Instance);
@@ -77,7 +79,7 @@ internal sealed class RefLocalScopes
             {
                 var local = rebind.Local!;
                 if(scopes.initializers.TryGetValue(local, out var initializer) && !scopes.OutlivesSource(rebind)
-                    && scopes.Depth(rebind.Source) > scopes.Depth(initializer))
+                    && scopes.Depth(rebind.Source, MethodScope) > scopes.Depth(initializer, MethodScope))
                 {
                     _ = scopes.scoped.Add(local);
                 }
@@ -94,7 +96,7 @@ internal sealed class RefLocalScopes
 
     public bool OutlivesSource(RefRebindStatement rebind)
     {
-        return rebind.Local is { } local && declarations.TryGetValue(local, out var depth) && Depth(rebind.Source) > depth;
+        return rebind.Local is { } local && declarations.TryGetValue(local, out var depth) && Depth(rebind.Source, MethodScope) > depth;
     }
 
     private void Declare(LocalVariable local, int depth, Expression? source)
@@ -106,22 +108,32 @@ internal sealed class RefLocalScopes
         }
     }
 
-    private int Depth(Expression expression)
+    /// <summary>
+    /// C# scopes a struct's <c>this</c> to the method, so only a reference to the receiver's own storage passes
+    /// <paramref name="receiver"/> as <see cref="MethodScope"/>. What a ref-returning member or a span held by the
+    /// receiver refers to may outlive the call and keeps the caller's scope.
+    /// </summary>
+    private int Depth(Expression expression, int receiver = 0)
     {
         return expression switch
         {
             LocalReferenceExpression { Local.Parameter.Modifier.IsRef: true } => 0,
             LocalReferenceExpression { Local: var local } when local.IsRef && !RequiresScoped(local)
-                => initializers.TryGetValue(local, out var initializer) ? Depth(initializer) : 0,
-            LocalReferenceExpression { Local: var local } => declarations.GetValueOrDefault(local, 1),
+                => initializers.TryGetValue(local, out var initializer) ? Depth(initializer, receiver) : 0,
+            LocalReferenceExpression { Local: var local } => declarations.GetValueOrDefault(local, MethodScope),
+            ThisExpression self when OwnedTypes.IsValue(self.Type) => receiver,
+            FieldReferenceExpression { Field: { Modifiers.IsStatic: false, DeclaringType: { } owner } } when OwnedTypes.IsValue(owner) => receiver,
+            BackingFieldReferenceExpression { Property: { Modifiers.IsStatic: false, DeclaringType: { } owner } } when OwnedTypes.IsValue(owner) => receiver,
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsStatic: false } } access when RefStructs.Is(access.Receiver.Type)
                 => ValueDepth(access.Receiver),
-            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } or PropertyResult { Property.Modifiers.IsStatic: false } } access
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false } } access
+                when OwnedTypes.IsValueHolder(access.Receiver.Type) => Depth(access.Receiver, receiver),
+            MemberAccessExpression { Member: PropertyResult { Property.Modifiers.IsStatic: false } } access
                 when OwnedTypes.IsValueHolder(access.Receiver.Type) => Depth(access.Receiver),
             IndexExpression index when RefStructs.Is(index.Receiver.Type) => IndexedDepth(index),
             IndexExpression { Indexer.Modifiers.IsRef: true } index when OwnedTypes.IsValueHolder(index.Receiver.Type) => Depth(index.Receiver),
             InvocationExpression { Signature.Modifiers.IsRef: true } call => CallDepth(call),
-            ImplicitConversionExpression { Operator: null } converted => Depth(converted.Operand),
+            ImplicitConversionExpression { Operator: null } converted => Depth(converted.Operand, receiver),
             _ => 0,
         };
     }
@@ -171,16 +183,17 @@ internal sealed class RefLocalScopes
             _ => ValueDepth(receiver),
         };
 
-        return Math.Max(depth, LentDepth(call.Arguments, call.Parameters));
+        return Math.Max(depth, LentDepth(call.Arguments, call.Parameters, MethodScope));
     }
 
-    private int LentDepth(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters)
+    private int LentDepth(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, int receiver = 0)
     {
         var depth = 0;
         for(var i = 0; i < arguments.Count; i++)
         {
-            var byRef = parameters is not null && i < parameters.Count && parameters[i].Modifier.Direction is ByRefDirection.Ref or ByRefDirection.In;
-            depth = Math.Max(depth, Math.Max(byRef ? Depth(arguments[i]) : 0, ValueDepth(arguments[i])));
+            var modifier = parameters is not null && i < parameters.Count ? parameters[i].Modifier : default;
+            var lent = modifier.Direction is ByRefDirection.Ref or ByRefDirection.In ? Depth(arguments[i], modifier.IsScoped ? 0 : receiver) : 0;
+            depth = Math.Max(depth, Math.Max(lent, ValueDepth(arguments[i])));
         }
 
         return depth;

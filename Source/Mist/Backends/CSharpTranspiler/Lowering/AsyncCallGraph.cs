@@ -73,6 +73,11 @@ internal sealed class AsyncCallGraph
             {
                 Scan(function.Body, function.Function);
             }
+
+            foreach(var block in BodyWalker.DescendantsAndSelf(source.Root).OfType<AsyncBlockExpression>())
+            {
+                Scan(block.Body, block);
+            }
         }
 
         Close(Promoted);
@@ -110,7 +115,9 @@ internal sealed class AsyncCallGraph
 
     private static bool ReleasesTask(Block body)
     {
-        return DropInsertion.ReleasedBindings(body).Any(binding => DropInsertion.IsAwaitable(binding.Local.Type));
+        return DropInsertion.ReleasedBindings(body).Any(binding => DropInsertion.IsAwaitable(binding.Local.Type))
+            || OwnNodes(body).Any(node => node is ExpressionStatement { Expression: not InvocationExpression { InAsyncContext: false } and var discarded }
+                && DropInsertion.IsDiscardedTask(discarded));
     }
 
     private bool DropWritesReceiver(Method drop)
@@ -131,7 +138,7 @@ internal sealed class AsyncCallGraph
             Register(AsyncConstruction.Chained(constructor), caller);
         }
 
-        if(root is Block body && AsyncPromotion.CanPromote(caller) && (IsSpecial(caller) || caller is Method { DeclaringType: null }) && ReleasesTask(body))
+        if(root is Block body && AsyncPromotion.CanPromote(caller) && (IsSpecial(caller) || caller is Method { DeclaringType: null } or AsyncBlockExpression) && ReleasesTask(body))
         {
             _ = Promoted.Add(caller);
         }
@@ -167,7 +174,7 @@ internal sealed class AsyncCallGraph
                     break;
                 case InvocationExpression call:
                     Register(call.Method, caller);
-                    if(IsSpecial(caller) && TaskResult.Dropped(call) is not null)
+                    if((IsSpecial(caller) || caller is AsyncBlockExpression) && TaskResult.Dropped(call) is not null)
                     {
                         _ = Promoted.Add(caller);
                     }

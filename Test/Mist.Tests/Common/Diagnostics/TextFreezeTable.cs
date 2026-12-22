@@ -531,6 +531,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.ResultErrorIsNotIdentity"] = "A proven error alternative is not a successful plain value. Return it explicitly as a failure or map it.",
         ["ProgramAnalysisDiagnostics.TupleCorrelationUnproven"] = "This pattern does not establish one correlated tuple alternative before binding its payload.",
         ["ProgramModelDiagnostics.InvalidArithmetic"] = "This operation is statically proven to violate its panic-prevention conditions, so it is refused rather than emitted.",
+        ["ProgramModelDiagnostics.NoMatchingConstructorConstraint"] = "No constructor constraint on type parameter 'arg0' matches arguments '(arg1)'. Available constructor constraints: arg2.",
         ["ProgramModelDiagnostics.InvalidStorageCondition"] = "An indexed void precondition requires an instance array field with optional elements and a by-value integer index parameter.",
         ["ProgramModelDiagnostics.InvalidDisciplineProjection"] = "Cannot project @discipline here: arg0.",
         ["ProgramModelDiagnostics.InvalidReceiverCapture"] = "Declare a supported lease capture for 'arg0' once on a synchronous instance method. The parameter must grant the access the capture requires.",

@@ -217,7 +217,7 @@ internal sealed partial class UnionSpecialization
 
     public static string? NameOf(ConstructedType constructed)
     {
-        return Specializes(constructed.Definition) && IsClosedInstance(constructed)
+        return Specializes(constructed.Definition) && IsClosedInstance(constructed, TypeParameterReach.Carried)
             ? Name(constructed)
             : null
             ;
@@ -387,15 +387,16 @@ internal sealed partial class UnionSpecialization
         return arguments.All(argument => TypeParameterReach.Carried(argument).Count == 0);
     }
 
-    private static bool IsClosedInstance(ConstructedType instance)
+    private static bool IsClosedInstance(ConstructedType instance, Func<IMistType, IReadOnlyList<TypeParameter>> carried)
     {
         // A construction of a nested generic can carry its enclosing arguments before it has any of its own.
-        return instance.TypeArguments.Count > 0 && TypeParameterReach.Carried(instance).Count == 0;
+        return instance.TypeArguments.Count > 0 && carried(instance).Count == 0;
     }
 
     private static UnionSpecialization Discover(ProgramModelClass model, DiagnosticBag diagnostics)
     {
         var interner = model.TypeInterner;
+        var carried = new CarriedParameters();
         var typeOwners = new Dictionary<TypeParameter, MemberType>();
         var methodOwners = new Dictionary<TypeParameter, Method>();
         var requiredMethods = new HashSet<Method>();
@@ -451,9 +452,9 @@ internal sealed partial class UnionSpecialization
 
         void require(IMistType type, bool fromCall = false)
         {
-            foreach(var parameter in TypeParameterReach.Carried(type))
+            foreach(var parameter in carried.Of(type))
             {
-                var declared = Declared(parameter);
+                var declared = TypeParameterReach.Declared(parameter);
                 if(typeOwners.TryGetValue(declared, out var owner))
                 {
                     _ = requiredTypes.Add(owner);
@@ -519,6 +520,14 @@ internal sealed partial class UnionSpecialization
         var seenByDeclaration = new Dictionary<object, HashSet<string>>();
         var units = new Queue<(TypeSubstitution Substitution, IHasTypeParameters Owner, Method? Method)>();
         var growth = new SpecializationGrowth(model, diagnostics);
+        var unions = new InternedMentions<UnionType>(interner.UnionTypes, carried, _ => false);
+        var constructions = new InternedMentions<ConstructedType>(interner.ConstructedTypes, carried,
+            constructed => constructed.Enclosing is null && constructed.Definition is MemberType { DeclaringType: not null } nested && types.ContainsKey(nested));
+
+        bool mentionsAny(IMistType type, Dictionary<TypeParameter, string> widths)
+        {
+            return carried.Of(type).Any(parameter => widths.ContainsKey(TypeParameterReach.Declared(parameter)));
+        }
 
         HashSet<string> seen(object declaration)
         {
@@ -535,7 +544,7 @@ internal sealed partial class UnionSpecialization
         {
             if(closing.Definition is not MemberType definition
                 || !types.TryGetValue(definition, out var list)
-                || !IsClosedInstance(closing)
+                || !IsClosedInstance(closing, carried.Of)
                 || !seen(definition).Add(InstanceKey(closing)))
             {
                 return;
@@ -611,17 +620,14 @@ internal sealed partial class UnionSpecialization
                 }
             }
 
-            foreach(var union in interner.UnionTypes.ToList())
+            foreach(var union in unions.Of(sourceWidths.Keys))
             {
-                if(Mentions(union, sourceWidths))
-                {
-                    _ = substitution.Apply(union, interner);
-                }
+                _ = substitution.Apply(union, interner);
             }
 
-            foreach(var constructed in interner.ConstructedTypes.ToList())
+            foreach(var constructed in constructions.Of(sourceWidths.Keys))
             {
-                var mentions = Mentions(constructed, sourceWidths);
+                var mentions = mentionsAny(constructed, sourceWidths);
                 var gainsEnclosing = constructed.Enclosing is null
                     && constructed.Definition is MemberType { DeclaringType: { } declaring } nested
                     && types.ContainsKey(nested)
@@ -629,7 +635,7 @@ internal sealed partial class UnionSpecialization
                 if((mentions || gainsEnclosing) && substitution.Apply(constructed, interner) is ConstructedType closed)
                 {
                     if(mentions && closed.Definition is MemberType definition && types.ContainsKey(definition)
-                        && IsClosedInstance(closed) && growth.Reaches(definition, constructed.TypeArguments, closed.TypeArguments, substitution, sourceWidths))
+                        && IsClosedInstance(closed, carried.Of) && growth.Reaches(definition, constructed.TypeArguments, closed.TypeArguments, substitution, sourceWidths))
                     {
                         break;
                     }
@@ -645,7 +651,7 @@ internal sealed partial class UnionSpecialization
 
             foreach(var (method, arguments) in calls)
             {
-                if(methods.ContainsKey(method) && arguments.Any(argument => Mentions(argument, sourceWidths)))
+                if(methods.ContainsKey(method) && arguments.Any(argument => mentionsAny(argument, sourceWidths)))
                 {
                     var closed = arguments.Select(argument => substitution.Apply(argument, interner)).ToList();
 
@@ -683,19 +689,9 @@ internal sealed partial class UnionSpecialization
         return new UnionSpecialization(types, methods, interner);
     }
 
-    private static bool Mentions(IMistType type, IReadOnlyDictionary<TypeParameter, string> widths)
-    {
-        return TypeParameterReach.Carried(type).Any(parameter => widths.ContainsKey(Declared(parameter)));
-    }
-
     internal static string InstanceKey(ConstructedType instance)
     {
         return instance.Enclosing is { } enclosing ? $"{InstanceKey(enclosing)}.{Name(instance)}" : Name(instance);
-    }
-
-    private static TypeParameter Declared(TypeParameter parameter)
-    {
-        return parameter is PackElementType element ? element.Pack : parameter;
     }
 
     private static string Identifier(string name)

@@ -121,6 +121,7 @@ internal static class ConstructorEmitter
         writer.Write($"{modifiers}{name}({string.Join(", ", parts)})");
 
         var hosted = new List<StatementHost.Hosted>();
+        List<ChainOperands.Captured> captured = [];
 
         if(!loweredToCall && constructor.ChainKind != ConstructorChainKind.None)
         {
@@ -165,21 +166,30 @@ internal static class ConstructorEmitter
                 : constructor.ChainArgumentsList.Where(argument => !inline.DelayedClones.Contains(argument))
                     .Concat(inline.Spills.Select(step => step.Expression));
             using var substitutions = new UnitHoisting.Hoisting([], []);
+            captured = inline is null ? ChainOperands.Of(constructor) : [];
             foreach(var argument in hostedArguments.Distinct<Expression>(ReferenceEqualityComparer.Instance))
             {
-                if(!StatementHost.NeedsStatements(argument, inlineClones: true))
+                var operand = captured.Find(held => ReferenceEquals(held.Argument, argument));
+                var ending = ChainOperands.EndedBy(argument, constructor, captured);
+                var value = operand?.Value ?? argument;
+                var hosts = ending.Count > 0 || StatementHost.NeedsStatements(value, inlineClones: true);
+                if(!hosts && operand is null)
                 {
                     continue;
                 }
 
                 var call = new CSharpWriter();
-                if(StatementHost.Emit(argument, $"__ChainArgument{argument.Node.Span.Start}", argument.Type,
-                    constructor.ParametersList, call, diagnostics, constructor: constructor) is { } host)
+                if(!hosts)
+                {
+                    BodyEmitter.WithInlineArgumentClones(() => BodyEmitter.EmitExpression(value, call, diagnostics));
+                }
+                else if(StatementHost.Emit(value, $"__ChainArgument{argument.Node.Span.Start}", value.Type,
+                    constructor.ParametersList, call, diagnostics, constructor: constructor, ending: ending) is { } host)
                 {
                     hosted.Add(host);
                 }
 
-                substitutions.Bind(argument, call.ToString());
+                substitutions.Bind(value, operand is null ? call.ToString() : ChainOperands.Capturing(operand, call.ToString()));
             }
 
             using var trackedArguments = ConstructionLowering.EnterChainArguments(constructor, chainConstruction is null ? null : construction);
@@ -199,6 +209,7 @@ internal static class ConstructorEmitter
         var deferInstanceInitializers = nameOverride is null && StructFieldInitializers.Deferred(concrete);
         using(writer.Block())
         {
+            ChainOperands.EmitEnds(captured.Where(operand => operand.Lent), writer);
             if(trackedReceiver)
             {
                 var initial = chainConstruction is not null ? $"{chainConstruction}.ReturnConstructed"

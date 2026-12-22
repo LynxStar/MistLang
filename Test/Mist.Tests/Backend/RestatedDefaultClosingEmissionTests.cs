@@ -110,6 +110,36 @@ public sealed class RestatedDefaultClosingEmissionTests
         Assert.Equal(call, Returned(Routed(conformer), "Thrice"));
     }
 
+    [Fact]
+    public void ACallOnAnotherValueOfTheStructIsNotSentToTheMappedMembersRelay()
+    {
+        var conformer = Conformer(structure: true, reversed: false);
+        MapPrevAtOneBesideAnOwnSize(conformer);
+        var other = new Parameter("d", conformer);
+        _ = Method(atOne, "Of", new CallBody(size, other), other);
+
+        Assert.Equal("return d.Size();", Returned(Routed(conformer), "Of"));
+        Assert.Equal("return d.Size();", Returned(TypeBody(conformer), "Of"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACallOnAnotherTypePassesTheValueOfThatTypesClosing(bool structure)
+    {
+        var ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "N", slots.Int);
+        var tick = Method(sized, "Tick", new LiteralBody(0L), new Parameter("v", slots.Closed(ring, sized.TypeParametersList[0])));
+        var holder = HandBuiltModel.Class("Holder");
+        holder.Modifiers = Public();
+        holder.BaseAbstractTypes.AddRange([slots.Closed(sized, slots.Literal(2)), slots.Closed(sized, slots.Literal(1))]);
+        _ = Method(holder, "Tick", new LiteralBody(1L), new Parameter("v", slots.Closed(ring, slots.Literal(1))));
+        var other = new Parameter("d", holder);
+        var atTwoRing = new Parameter("v", slots.Closed(ring, slots.Literal(2)));
+        _ = Method(atOne, "Use", new CallBody(tick, other, atTwoRing) { DefaultClosing = slots.Closed(sized, slots.Literal(2)) }, other, atTwoRing);
+
+        Assert.Equal("return ((Probe.ISized)d).Tick(2, v);", Returned(Routed(Conformer(structure, reversed: false), ring), "Use"));
+    }
+
     private ConcreteType Conformer(bool structure, bool reversed)
     {
         ConcreteType conformer = structure ? HandBuiltModel.Struct("Conformer") : HandBuiltModel.Class("Conformer");
@@ -126,16 +156,20 @@ public sealed class RestatedDefaultClosingEmissionTests
         conformer.ConformancesList.Add(new ConformanceDeclaration(conformer, closing, "Probe", [new MethodMapping(prev, size, closing)], [], HandBuiltModel.Node()));
     }
 
-    private Method Method(MemberType owner, string name, MethodBody? body)
+    private Method Method(MemberType owner, string name, MethodBody? body, params Parameter[] parameters)
     {
         Expression? returned = body switch
         {
-            CallBody { Callee: var callee } => new InvocationExpression(
-                HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), callee, []), [], slots.Int, callee, []),
+            CallBody { Callee: var callee, On: var on, Arguments: var arguments, DefaultClosing: var closing } => new InvocationExpression(
+                HandBuiltModel.Node(),
+                on is null
+                    ? new MethodReferenceExpression(HandBuiltModel.Node(), callee, [])
+                    : new MemberAccessExpression(HandBuiltModel.Node(), Read(on), callee.Name, slots.Int, member: new MethodGroupResult([callee])),
+                [.. arguments.Select(Read)], slots.Int, callee, [.. arguments.Select(argument => argument.Type)]) { DefaultClosing = closing },
             LiteralBody { Value: var value } => HandBuiltModel.Literal(slots.Int, value),
             _ => null,
         };
-        var method = new Method(name, slots.Int, [], Public())
+        var method = new Method(name, slots.Int, [.. parameters], Public())
         {
             DeclaringType = owner,
             Scope = owner.Scope,
@@ -145,9 +179,14 @@ public sealed class RestatedDefaultClosingEmissionTests
         return method;
     }
 
-    private List<string> Routed(ConcreteType conformer)
+    private static LocalReferenceExpression Read(Parameter parameter)
     {
-        using var routes = SlotRoutes.Enter([sized.TypeParametersList[0]]);
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable(parameter.Name, parameter.Type) { Parameter = parameter });
+    }
+
+    private List<string> Routed(ConcreteType conformer, params MemberType[] alsoRouted)
+    {
+        using var routes = SlotRoutes.Enter([.. alsoRouted.Prepend(sized).Select(type => type.TypeParametersList[0])]);
         using var store = SlotPredicates.Enter(new SlotRefinements());
         return TypeBody(conformer);
     }
@@ -164,7 +203,7 @@ public sealed class RestatedDefaultClosingEmissionTests
 
     private static string Returned(List<string> lines, string method)
     {
-        var declared = Assert.Single(Enumerable.Range(0, lines.Count), index => lines[index].EndsWith($"public int {method}()", StringComparison.Ordinal));
+        var declared = Assert.Single(Enumerable.Range(0, lines.Count), index => lines[index].Contains($"public int {method}(", StringComparison.Ordinal));
         return lines[declared + 2];
     }
 
@@ -182,5 +221,8 @@ public sealed class RestatedDefaultClosingEmissionTests
 
     private sealed record LiteralBody(long Value) : MethodBody;
 
-    private sealed record CallBody(Method Callee) : MethodBody;
+    private sealed record CallBody(Method Callee, Parameter? On = null, params Parameter[] Arguments) : MethodBody
+    {
+        public ConstructedType? DefaultClosing { get; init; }
+    }
 }

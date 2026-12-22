@@ -78,7 +78,7 @@ internal static partial class AbstractDispatch
         var route = RouteName(method, receiver);
         var held = Held(receiver, enclosing);
         if(Closing(method, receiver, enclosing) is not { } closing
-            || (route is null && Answer(method, held) is not null && (receiver is not (null or ThisExpression) || QualifiedCall.Through(held, method) is null)))
+            || (route is null && Answer(method, held, receiver) is not null && (!QualifiedCall.OnSelf(receiver) || QualifiedCall.Through(held, method, receiver) is null)))
         {
             return [];
         }
@@ -92,7 +92,7 @@ internal static partial class AbstractDispatch
 
     public static bool ReadsReceiver(Method method, Expression receiver)
     {
-        return Closing(method, receiver, enclosing: null) is { } closing && Answer(method, receiver.Type) is null
+        return Closing(method, receiver, enclosing: null) is { } closing && Answer(method, receiver.Type, receiver) is null
             && AbstractClosingEmitter.Slots(closing.Definition).Any(slot => AbstractClosingEmitter.OneValue(closing, slot, diagnostics: null) is null);
     }
 
@@ -153,10 +153,10 @@ internal static partial class AbstractDispatch
 
     public static IMistType? Held(Expression? receiver, IMistType? enclosing)
     {
-        return receiver is null or ThisExpression ? enclosing ?? receiver?.Type : receiver.Type;
+        return QualifiedCall.OnSelf(receiver) ? enclosing ?? receiver?.Type : receiver!.Type;
     }
 
-    public static Method? Answer(Method? method, IMistType? held)
+    public static Method? Answer(Method? method, IMistType? held, Expression? receiver)
     {
         var member = method?.SourceDeclaration ?? method;
 
@@ -167,15 +167,16 @@ internal static partial class AbstractDispatch
             return null;
         }
 
+        var onSelf = QualifiedCall.OnSelf(receiver);
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
         var closings = ConversionClassifier.ClosingsOf(concrete, definition).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
         var answers = closings.Count == 1 && SlotReads.Closing(receiving, definition) is { } only ? [only]
-            : AbstractClosingEmitter.Closing(DefaultMemberDuplication.ReachedByWritten(definition)) is { } reached ? [reached]
+            : onSelf && AbstractClosingEmitter.Closing(DefaultMemberDuplication.ReachedByWritten(definition)) is { } reached ? [reached]
             : closings;
         var found = answers.ConvertAll(closing => ConformanceAnswers.Method(member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, concrete)?.Member);
 
         return found.Count == 0 || Defaults(member, found[0]) || found.Exists(answer => !ReferenceEquals(answer, found[0]))
-            || (closings.Count > 1 && answers.Exists(closing => MappedAnswer(member, closing, fillers, concrete) is { } mapped && !ReferenceEquals(mapped, found[0]))) ? null : found[0];
+            || (onSelf && closings.Count > 1 && answers.Exists(closing => MappedAnswer(member, closing, fillers, concrete) is { } mapped && !ReferenceEquals(mapped, found[0]))) ? null : found[0];
     }
 
     private static Method? MappedAnswer(Method member, ConstructedType closing, List<ConformanceAnalyzer.Filler> fillers, ConcreteType concrete)
@@ -185,9 +186,9 @@ internal static partial class AbstractDispatch
             : null;
     }
 
-    public static string? AnswerName(Method? method, IMistType? held)
+    public static string? AnswerName(Method? method, IMistType? held, Expression? receiver)
     {
-        return Answer(method, held) is { } answer ? DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name) : null;
+        return Answer(method, held, receiver) is { } answer ? DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name) : null;
     }
 
     /// <summary>

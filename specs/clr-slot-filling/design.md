@@ -45,7 +45,8 @@ language fact Stage 5 judges, so it belongs in the model.
 |---|---|
 | `IsAbstract` | `Required` |
 | `IsVirtual && IsFinal`, not `NewSlot` (a `sealed override`) | `Sealed` |
-| `IsVirtual && IsFinal && NewSlot` (a non-virtual implementation of an interface member) | `None` |
+| `IsVirtual && IsFinal && NewSlot`, with a `MethodImpl` row naming a base-class slot (a covariant `sealed override`) | `Sealed` |
+| `IsVirtual && IsFinal && NewSlot` otherwise (a non-virtual implementation of an interface member) | `None` |
 | `IsVirtual` otherwise (new slot or non-final override) | `Defaulted` |
 | not virtual, or declaring type is an interface | `None` |
 

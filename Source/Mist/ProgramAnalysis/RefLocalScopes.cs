@@ -50,8 +50,7 @@ internal sealed class RefLocalScopes
                     scopes.allocations[allocation] = stackallocDepth;
                     break;
 
-                case InvocationExpression { Signature.ClrReceiver.Direction: ByRefDirection.In } call
-                    when Operands.ReceiverOf(call) is { } receiver && StorageLocations.NotALocation(receiver) is not null:
+                case InvocationExpression { Signature.ClrReceiver.IsRef: true } call:
                     scopes.temporaries[call] = depth;
                     break;
 
@@ -187,7 +186,7 @@ internal sealed class RefLocalScopes
         {
             null => 0,
             _ when call.Signature is { Modifiers.IsRef: true, ClrReceiver: { IsRef: true } taken }
-                => Math.Max(LentDepth(receiver, taken, MethodScope), temporaries.GetValueOrDefault(call)),
+                => Math.Max(LentDepth(receiver, taken, MethodScope), StorageLocations.NotALocation(receiver) is null ? 0 : temporaries.GetValueOrDefault(call, MethodScope)),
             { Type: StructType { IsRef: false } } when call.Signature is { Modifiers.IsRef: true, ClrReceiver: null } => Depth(receiver),
             _ => ValueDepth(receiver),
         };

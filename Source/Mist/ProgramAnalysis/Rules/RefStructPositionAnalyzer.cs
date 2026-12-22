@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -24,6 +25,7 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
         foreach(var type in context.Types.OfType<MemberType>())
         {
             JudgeStorage(context, type);
+            JudgeSlots(context, type);
         }
 
         foreach(var closing in context.Model.ConstructorConstraintClosures.Closings)
@@ -159,6 +161,23 @@ internal sealed class RefStructPositionAnalyzer : IProgramAnalyzer
             if(RefStructPositions.Property(container, property) is { } refusal && (property.DeclarationNode ?? Declarations.NodeOf(container)) is { } at)
             {
                 context.Report(refusal, at, [], DiagnosticSnapshot.Type(property.Type), DiagnosticSnapshot.Type(container, container.Name));
+            }
+        }
+    }
+
+    private static void JudgeSlots(AnalysisContext context, MemberType conformer)
+    {
+        if(conformer is not ConcreteType { DeclarationNode: { } at })
+        {
+            return;
+        }
+
+        var reached = ConformanceAnalyzer.Reached(TypeSlots.Reached(conformer), context.Model.TypeInterner, conformer);
+        foreach(var slot in reached.SelectMany(each => each.Abstract.TypeSlotsList).Distinct())
+        {
+            if(TypeSlots.Filler(slot, conformer) is { } filler && RefStructPositions.Slot(slot, filler) is { } refusal)
+            {
+                context.Report(refusal, at, [], DiagnosticSnapshot.Type(filler));
             }
         }
     }

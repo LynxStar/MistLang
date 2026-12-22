@@ -281,6 +281,57 @@ public sealed class RefStructPositionSiteTests
     }
 
     [Theory]
+    [InlineData("nested")]
+    [InlineData("alias")]
+    [InlineData("inherited")]
+    [InlineData("derived-abstract")]
+    public void ARefStructFillingAConformersTypeSlotIsRefusedOnce(string shape)
+    {
+        var fragment = new DeclarationFragments();
+        var sequence = fragment.Abstract("ISequence");
+        sequence.TypeSlotsList.Add(new TypeSlot("Cursor", 0, sequence.Scope, sequence));
+        var derived = fragment.Abstract("IDerived");
+        derived.BaseAbstractTypes.Add(sequence);
+        var parent = fragment.Class("Parent");
+        var conformer = fragment.Class("Numbers");
+        conformer.BaseAbstractTypes.Add(sequence);
+        if(shape == "derived-abstract")
+        {
+            conformer.BaseAbstractTypes.Add(derived);
+        }
+
+        if(shape == "alias")
+        {
+            _ = fragment.Alias("Cursor", cursor, conformer);
+        }
+        else if(shape == "inherited")
+        {
+            conformer.BaseType = parent;
+            parent.NestedTypes.Add(cursor);
+        }
+        else
+        {
+            conformer.NestedTypes.Add(cursor);
+        }
+
+        var diagnostic = Assert.Single(fragment.Run(new RefStructPositionAnalyzer()));
+
+        Assert.Equal("MIST0244", diagnostic.Number.Value);
+        Assert.Equal(11, diagnostic.Position().Start.Column);
+    }
+
+    [Fact]
+    public void ARefStructNestedInATypeWithNoSlotToFillIsAdmitted()
+    {
+        var fragment = new DeclarationFragments();
+        var numbers = fragment.Class("Numbers");
+        numbers.BaseAbstractTypes.Add(fragment.Abstract("ISequence"));
+        numbers.NestedTypes.Add(cursor);
+
+        Assert.Empty(fragment.Run(new RefStructPositionAnalyzer()));
+    }
+
+    [Theory]
     [InlineData("class-property", "MIST0245")]
     [InlineData("ref-struct-static-field", "MIST0246")]
     [InlineData("ref-struct-static-auto-property", "MIST0246")]

@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -105,6 +106,22 @@ public sealed class RefStructPositionDecisionTests
         };
 
         Assert.Equal(expected, RefStructPositions.Hole(held)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(true, false, "MIST0244")]
+    [InlineData(true, true, null)]
+    [InlineData(false, false, null)]
+    public void ARefStructCannotFillASlotThatTakesItAsATypeArgument(bool isRef, bool parameterized, string? expected)
+    {
+        var sequence = new AbstractType("ISequence", "Probe", new Scope(null), null, null);
+        var slot = new TypeSlot("Enumerator", 0, sequence.Scope, sequence);
+        if(parameterized)
+        {
+            _ = DeclarationFragments.Parameter(slot, sequence.Scope, "T");
+        }
+
+        Assert.Equal(expected, RefStructPositions.Slot(slot, isRef ? cursor : HandBuiltModel.Struct("Point"))?.Number.Value);
     }
 
     [Theory]

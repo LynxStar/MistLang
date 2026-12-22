@@ -216,6 +216,32 @@ public sealed class AsyncCallGraphDecisionTests
         Assert.Matches(@"finally\s*\{\s*await __e\d+;", LifetimeFragments.EmittedMethod(peek, peek.DeclaringType));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("discarded", "async () =>")]
+    [InlineData("awaited", "async () =>")]
+    [InlineData("none", "() =>")]
+    public void AnAsyncBlockIsAnAsyncLambdaOnlyWhereItsOwnBodyAwaits(string kind, string lambda)
+    {
+        var f = new LifetimeFragments();
+        var seven = HandBuiltModel.Literal(f.Int32, 7);
+        Statement[] first = kind switch
+        {
+            "discarded" => [LifetimeFragments.Run(new AsyncExpression(HandBuiltModel.Node(), f.Call(f.Peek), f.Task, isLift: true))],
+            "awaited" => [LifetimeFragments.Run(LifetimeFragments.Drop(new LocalVariable("pending", f.Task)))],
+            _ => [],
+        };
+        var block = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block([.. first, LifetimeFragments.Return(seven)]), f.Task, isValueTask: false);
+        var start = Host(f, LifetimeFragments.Return(block));
+
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        var emitted = LifetimeFragments.EmittedMethod(start, start.DeclaringType);
+
+        Assert.False(AsyncPromotion.IsPromoted(start));
+        Assert.Contains($"Task.Run({lambda}", emitted);
+        Assert.Equal(kind != "none", emitted.Contains("await ", StringComparison.Ordinal));
+    }
+
     private static Method Host(LifetimeFragments f, params Statement[] statements)
     {
         var host = HandBuiltModel.Class("Host");

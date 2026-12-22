@@ -62,6 +62,8 @@ internal static class PriorFailure
             CompoundAssignmentExpression compound => Of(compound.Target) || Of(compound.Value),
             NewExpression creation => creation.Arguments.Any(Of) || creation.Initializer.Any(entry => entry.IsTargetFailed || Of(entry.Value)),
             ImplicitConversionExpression conversion => Of(conversion.Operand),
+            SpreadSourceExpression source => Of(source.Operand),
+            SpreadSourceReadExpression read => Of(read.Source),
             ArrayLiteralExpression array => array.Elements.Any(Of),
             SwitchExpression selection => Of(selection.Scrutinee)
                 || selection.Arms.Any(arm => Of(arm.Result) || (arm.Guard is { } guard && Of(guard))),

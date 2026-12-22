@@ -342,12 +342,16 @@ internal static class ArgumentBinder
             return;
         }
 
+        var tuple = elements.Count > 1 && spread.Operand is not LocalReferenceExpression { Local.IsRef: false }
+            ? new SpreadSourceExpression(spread.Node, spread.Operand)
+            : spread.Operand;
+
         // Named positionally, which is how a tuple's elements are reachable and therefore what the
         // expansion emits as.
         for(var i = 0; i < elements.Count; i++)
         {
-            bound.Add(new MemberAccessExpression(
-                spread.Node, spread.Operand, $"Item{i + 1}", elements[i]));
+            var receiver = i > 0 && tuple is SpreadSourceExpression source ? new SpreadSourceReadExpression(spread.Node, source) : tuple;
+            bound.Add(new MemberAccessExpression(spread.Node, receiver, $"Item{i + 1}", elements[i]));
         }
     }
 

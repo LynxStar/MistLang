@@ -70,6 +70,29 @@ public sealed class ChainParameterLifetimeTests
         Assert.Equal(releases, PurityJudge.ExitDrops(source.Body!, source).Count());
     }
 
+    [Theory]
+    [InlineData("class", "call")]
+    [InlineData("class", "construction")]
+    [InlineData("struct", "call")]
+    [InlineData("struct", "construction")]
+    public void ARelevantParameterAnArgumentPassesOnOnlyOnePathStillEndsInTheBody(string kind, string passing)
+    {
+        var parameter = LifetimeFragments.Owned("r", f.Shared, OwnershipKind.Unrestricted);
+        var taken = new Parameter("t", f.Shared);
+        Expression passed = passing == "call"
+            ? f.Call(new Method("Use", f.Int32, [taken], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink }, LifetimeFragments.Ref(parameter))
+            : new NewExpression(HandBuiltModel.Node(), f.Box, [LifetimeFragments.Ref(parameter)], new Constructor("Box", f.Box, [taken], default) { DeclaringType = f.Box }, [], [f.Shared]);
+        Expression kept = passing == "call" ? HandBuiltModel.Literal(f.Int32, 7) : LifetimeFragments.Fresh(f.Box);
+        MemberType derived = kind == "class" ? HandBuiltModel.Class("Derived") : HandBuiltModel.Struct("Derived");
+        MemberType parent = kind == "class" ? HandBuiltModel.Class("Parent") : HandBuiltModel.Struct("Parent");
+        var source = Chaining(derived, parent, [parameter], [new Parameter("n", passed.Type)], [f.Selected("switch", kept, passed)]);
+
+        var emitted = kind == "class" ? Native(source) : Lowered(source, (StructType)derived, (StructType)parent);
+
+        Assert.Matches(@"finally\s*\{\s*r\.Drop\(\);", emitted);
+        Assert.Equal("r", Assert.Single(PurityJudge.ExitDrops(source.Body!, source)).Name);
+    }
+
     [Fact]
     public void AChainClauseEndsItsParametersWhereAnArgumentThrowsAndTheBodyEndsOnlyTheOneItKept()
     {
@@ -101,19 +124,24 @@ public sealed class ChainParameterLifetimeTests
     {
         var parent = HandBuiltModel.Struct("Parent");
         var derived = HandBuiltModel.Struct("Derived");
-        derived.BaseType = parent;
         var source = Chaining(derived, parent, "forwarded before an argument that may throw");
-        var writer = new CSharpWriter();
-        var diagnostics = new DiagnosticBag();
+        var emitted = Lowered(source, derived, parent);
 
-        ConstructorEmitter.Emit(source, derived, writer, diagnostics, new Dictionary<StructType, string> { [parent] = "__Parent_ctor" });
-
-        Assert.Empty(diagnostics.ToImmutableArray());
-        var emitted = writer.ToString();
         Assert.Matches(@"var (?<held>__e\d+) = true;\s*try\s*\{\s*__Parent_ctor\(a, MistOwnership\.Handed<int>\(Sink\.Risky\(\), ref \k<held>\)\);\s*\}\s*"
             + @"catch\s*\{\s*b\.Drop\(\);\s*if \(\k<held>\)\s*\{\s*a\.Drop\(\);\s*\}\s*throw;", emitted);
         _ = Assert.Single(Regex.Matches(emitted, @"\ba\.Drop\(\);"));
         Assert.Equal(2, Regex.Matches(emitted, @"\bb\.Drop\(\);").Count);
+    }
+
+    private static string Lowered(Constructor source, StructType derived, StructType parent)
+    {
+        derived.BaseType = parent;
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        ConstructorEmitter.Emit(source, derived, writer, diagnostics, new Dictionary<StructType, string> { [parent] = "__Parent_ctor" });
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
     }
 
     private static string Native(Constructor source)

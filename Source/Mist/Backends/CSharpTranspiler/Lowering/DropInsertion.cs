@@ -506,7 +506,7 @@ internal static partial class DropInsertion
                 : parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
                     && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null
                     && body?.Statements.Any(statement => Moves(statement, Passing(parameter))) != true
-                    && !(method is Constructor constructor && ChainMoves(constructor, Passing(parameter)))
+                    && !(method is Constructor constructor && ChainCalls.HandsOn(constructor, Passing(parameter)))
                     ? LifetimeRelease.AtExit
                     : LifetimeRelease.None;
 
@@ -517,12 +517,6 @@ internal static partial class DropInsertion
         }
 
         return released;
-    }
-
-    private static bool ChainMoves(Constructor constructor, Func<Expression, bool> isTarget)
-    {
-        return ChainCalls.HandsOn(constructor, argument => IsReference(argument, isTarget))
-            || constructor.ChainArgumentsList.Any(argument => Moves(argument, isTarget));
     }
 
     private static Func<Expression, bool> Same(LocalVariable local)

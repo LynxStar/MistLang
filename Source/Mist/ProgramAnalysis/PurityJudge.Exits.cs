@@ -266,7 +266,7 @@ internal static partial class PurityJudge
             var released = LocalLifetimes.IsTracked(type)
                 ? planned().ReleaseOf(identity) != LifetimeRelease.None || (chained is not null && chained.ReleaseOf(identity) != LifetimeRelease.None)
                 : !byRef && DropsAtScopeExit(type) && !Moved(nodes, passes)
-                    && !(chaining is not null && (ChainCalls.HandsOn(chaining, passes) || Moved([.. chaining.ChainArgumentsList.SelectMany(BodyWalker.DescendantsAndSelf)], passes)));
+                    && !(chaining is not null && ChainCalls.HandsOn(chaining, passes));
 
             if(released)
             {

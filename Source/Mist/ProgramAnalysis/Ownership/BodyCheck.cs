@@ -82,6 +82,7 @@ internal static class BodyCheck
             Body = body.Body,
             SlotIndex = SlotIndices.Resolve(flows, steps, body.Enclosing),
             Parameters = body.Parameters,
+            Receiver = body is { This: Holder.Owner, Nesting: Nesting.None, Member: Method taking } ? OwnedReceivers.Declared(taking) : null,
             InConstructor = body.Member is Constructor,
             ReturnsWholeLoan = body.Member is Method { ReturnsWholeLoan: true },
             ReturnedLoan = body.Member is Method { ReturnedLoanParameter: { } source } ? body.Parameters[source] : null,

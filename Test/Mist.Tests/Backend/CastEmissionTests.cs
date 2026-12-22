@@ -50,6 +50,24 @@ public sealed class CastEmissionTests
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
+    [Theory]
+    [InlineData(MistAssemblyKind.Ambient, "(((Probe.Day)(99)) switch { var __e1 when System.Enum.IsDefined(__e1) => __e1, _ => (Probe.Day?)null })")]
+    [InlineData(MistAssemblyKind.Self, "((Probe.Day?)(99))")]
+    public void AnEnumLookupKeepsOnlyAValueAMemberHolds(MistAssemblyKind assembly, string expected)
+    {
+        var integer = model.Type("Int32");
+        var day = HandBuiltModel.Enum("Day", integer);
+        day.Assembly = new MistAssembly("Probe", assembly);
+        var optional = model.Interner.GetOrCreateUnionType([day, model.Type("Void")]);
+        var cast = new CastExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(integer, 99), day, [], optional);
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.ResetTemporaries();
+
+        Assert.Equal(expected, BodyEmitter.Render(cast, diagnostics));
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
     [Fact]
     public void ANewtypeConversionEntersTheSelectedUnionCarrier()
     {

@@ -52,7 +52,7 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static void WithCleanupAwaits(bool asynchronous, object? body, Action emit)
+    internal static void WithCleanupAwaits(bool asynchronous, object? body, Action emit)
     {
         var outer = awaitsCleanup;
         var holds = asynchronous && body is not null && HoldsLocations(body);

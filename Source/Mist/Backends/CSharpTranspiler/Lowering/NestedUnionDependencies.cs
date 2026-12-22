@@ -12,7 +12,7 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
-internal sealed class NestedUnionDependencies
+internal sealed partial class NestedUnionDependencies
 {
     private readonly Dictionary<(IMistType Definition, string Name), NestedUnionPlacement> placements = [];
     private readonly HashSet<(IMistType Definition, string Name)> granted = [];
@@ -29,11 +29,29 @@ internal sealed class NestedUnionDependencies
             }
         }
 
-        if(pending.Count == 0)
+        var widened = new Queue<IMistType>();
+        if(pending.Count > 0)
         {
-            return;
+            Relocate(model, nested, pending, widened);
         }
 
+        foreach(var type in RespelledExposures(model))
+        {
+            Grant(type, widened);
+        }
+
+        while(widened.TryDequeue(out var type))
+        {
+            foreach(var exposed in Exposed(type).SelectMany(Named).Where(exposed => !IsWithin(exposed, Definition(type))))
+            {
+                Grant(exposed, widened);
+            }
+        }
+    }
+
+    private void Relocate(
+        ProgramModelClass model, List<ConstructedType> nested, Queue<(ConstructedType Instance, NestedUnionPlacement Placement)> pending, Queue<IMistType> widened)
+    {
         var known = nested.Where(instance => ((MemberType)instance.Definition).Modifiers.Accessibility == Accessibility.Private).ToDictionary(Key);
         var relocated = new Dictionary<(IMistType Definition, string Name), (ConstructedType Instance, NestedUnionPlacement Placement, List<IMistType> Written)>();
         var bodies = SourceBodies.Of(model).ToLookup(root => root.Owner);
@@ -61,20 +79,11 @@ internal sealed class NestedUnionDependencies
             }
         }
 
-        var widened = new Queue<IMistType>();
         foreach(var (instance, placement, written) in relocated.Values)
         {
             foreach(var type in written.SelectMany(Named).Where(type => !IsNameable(type, instance, placement)))
             {
                 Grant(type, widened);
-            }
-        }
-
-        while(widened.TryDequeue(out var type))
-        {
-            foreach(var exposed in Exposed(type).SelectMany(Named).Where(exposed => !IsWithin(exposed, Definition(type))))
-            {
-                Grant(exposed, widened);
             }
         }
     }
@@ -215,8 +224,12 @@ internal sealed class NestedUnionDependencies
 
     private static IEnumerable<IMistType> BodyTypes(SourceRoot root, TypeSubstitution receiver)
     {
-        var types = BodyWalker.DescendantsAndSelf(root.Root).SelectMany(NamedTypes).ToList();
-        if(root.Member is Method method && UnionSpecialization.Specializes(method))
+        return Closed(BodyWalker.DescendantsAndSelf(root.Root).SelectMany(NamedTypes).ToList(), root.Member as Method, receiver);
+    }
+
+    private static IEnumerable<IMistType> Closed(IReadOnlyCollection<IMistType> types, Method? method, TypeSubstitution receiver)
+    {
+        if(method is not null && UnionSpecialization.Specializes(method))
         {
             return UnionSpecialization.InstancesOf(method).SelectMany(arguments =>
             {

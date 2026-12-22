@@ -55,7 +55,7 @@ internal sealed record ReadonlyConstruction(Field Field, Expression Value)
         }
 
         var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
-        var accessibility = MemberModifierEmitter.Spell(constructor.Modifiers.Accessibility);
+        var accessibility = MemberModifierEmitter.Spell(StructAccessibility.Of(constructor.Modifiers.Accessibility, owner, constructor));
         writer.WriteLine($"{accessibility}static async {TypeNames.Of("System.Threading.Tasks.Task")}<{type}> {AsyncConstruction.Factory(constructor)}({parameters})");
         using(writer.Block())
         {

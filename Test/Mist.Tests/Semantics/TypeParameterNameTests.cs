@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -53,6 +54,39 @@ public sealed class TypeParameterNameTests
             box, box.Scope, box, new TypeParameterListNode { TypeParameter = Dependent("N", 10), TypeParameters = [Dependent("N", 40)] }, diagnostics);
 
         Assert.Equal(41, Assert.Single(diagnostics.ToImmutableArray()).Position().Start.Column);
+    }
+
+    [Theory]
+    [InlineData("class", true)]
+    [InlineData("generic-class", true)]
+    [InlineData("enum", true)]
+    [InlineData("newtype", true)]
+    [InlineData("class-beside-a-pack", true)]
+    [InlineData("alias", false)]
+    [InlineData("class-beside-a-dependent-parameter", false)]
+    [InlineData("other-name", false)]
+    [InlineData("other-case", false)]
+    public void ANestedTypeRepeatingItsParentsParameterConflictsWithIt(string shape, bool conflicts)
+    {
+        var holder = new ClassType("Holder<>", "Probe", new Scope(null), null, null);
+        var parameter = new TypeParameter("T", 0, holder.Scope, holder)
+        {
+            IsDependent = shape.StartsWith("class-beside", StringComparison.Ordinal),
+            PackKind = shape == "class-beside-a-pack" ? TypePackKind.Unbracketed : TypePackKind.None,
+        };
+        holder.TypeParametersList.Add(parameter);
+        DeclaredType nested = shape switch
+        {
+            "generic-class" => new ClassType("T<>", "Probe", holder.Scope, holder, null),
+            "enum" => new EnumType("T", "Probe", holder.Scope, holder, null),
+            "newtype" => new Newtype("T", "Probe", holder.Scope, holder, new NewtypeDeclarationNode()),
+            "alias" => new TypeAlias("T", "Probe", holder.Scope, holder, new TypeAliasDeclarationNode()),
+            "other-name" => new ClassType("U", "Probe", holder.Scope, holder, null),
+            "other-case" => new ClassType("t", "Probe", holder.Scope, holder, null),
+            _ => new ClassType("T", "Probe", holder.Scope, holder, null),
+        };
+
+        Assert.Equal(conflicts ? parameter : null, TypeParameterPopulator.NamedLike(nested, holder));
     }
 
     private static TypeParameterNode Dependent(string name, int offset)

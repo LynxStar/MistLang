@@ -34,7 +34,7 @@ internal static partial class UnitHoisting
     private static Block? body;
 
     internal readonly record struct Replacement(string? StoredText, bool IsLocation, bool Entered, bool IsLoan, string? SelectedRelease,
-        string? CompoundRead = null, string? Construction = null, Func<string>? Render = null)
+        string? CompoundRead = null, string? Construction = null, Func<string>? Render = null, bool IsPosition = false)
     {
         public string Text => Render?.Invoke() ?? StoredText!;
 
@@ -57,6 +57,11 @@ internal static partial class UnitHoisting
     internal static string? EnteredArgument(Expression expression)
     {
         return ReplacementOf(expression) is { Entered: true } value ? value.Text : null;
+    }
+
+    internal static bool HoldsPosition(IndexExpression index)
+    {
+        return ReplacementOf(index.Index) is { IsPosition: true };
     }
 
     internal static string? CompoundRead(Expression target)
@@ -262,6 +267,12 @@ internal static partial class UnitHoisting
         return expression is MemberAccessExpression { Member: FieldResult } or IndexExpression;
     }
 
+    private static bool ReadsElementValue(Operand operand)
+    {
+        return operand is { Reading: Reading.Receiver, Expression: IndexExpression index }
+            && !Indexability.IsRange(index.Index.Type) && StorageLocations.NotALocation(index) is not null;
+    }
+
     private static bool IsLocationReading(Reading reading)
     {
         return reading is Reading.Location or Reading.ExplicitLocation or Reading.ReadonlyLocation;
@@ -459,6 +470,11 @@ internal static partial class UnitHoisting
                 {
                     Steps.InsertRange(starts[i + 1], TestsReadWhereWritten(operand.Expression).SelectMany(test => Spills(new Operand(test), captureLocal: true)));
                     continue;
+                }
+
+                if(i > 0 && i < deferral && operand.Counted is not null && IsPlace(operands[i - 1], owner))
+                {
+                    operand = operand with { Counted = null };
                 }
 
                 var sequencesClones = i <= cloneBoundary;
@@ -709,6 +725,12 @@ internal static partial class UnitHoisting
                 return [];
             }
 
+            if(operand.Counted is { } counted)
+            {
+                _ = spilled.Add(expression);
+                return [new Step(expression, StepKind.SpillPosition, Counted: counted)];
+            }
+
             if(operand.Reading == Reading.Location && operand.ResumableLocation is null)
             {
                 var source = BodyEmitter.LocationOperand(expression);
@@ -747,7 +769,7 @@ internal static partial class UnitHoisting
                 return [new Step(expression, StepKind.SpillLocation, ReadOnly: result.ReturnsReadonlyRef, ScopedLocation: false)];
             }
 
-            if(operand.Reading is Reading.Receiver or Reading.Reference && IsLocation(expression))
+            if(operand.Reading is Reading.Receiver or Reading.Reference && IsLocation(expression) && !ReadsElementValue(operand))
             {
                 return [.. Operands(expression).SelectMany(operand => Spills(operand, captureLocal, acrossAwait, scopedLocation))];
             }
@@ -765,6 +787,7 @@ internal static partial class UnitHoisting
     internal enum StepKind
     {
         Spill,
+        SpillPosition,
         ReadCompoundTarget,
         Propagate,
         Hoist,
@@ -792,7 +815,8 @@ internal static partial class UnitHoisting
 
     internal sealed record Step(
         Expression Expression, StepKind Kind, bool Valued = true, bool ReadOnly = false,
-        ArgumentBinding? Argument = null, Expression? ResumableLocation = null, bool InferType = false, bool ScopedLocation = true, IReadOnlyList<Expression>? LaterOperands = null);
+        ArgumentBinding? Argument = null, Expression? ResumableLocation = null, bool InferType = false, bool ScopedLocation = true, IReadOnlyList<Expression>? LaterOperands = null,
+        IndexExpression? Counted = null);
 
     internal sealed record ArgumentBinding(IMistType Type, Parameter? Parameter, Method? Method);
 
@@ -802,7 +826,8 @@ internal static partial class UnitHoisting
 
     private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value,
         Expression? ResumableLocation = null, bool CaptureValue = false, ArgumentBinding? Loan = null, bool CopiesOnEntry = false,
-        bool Initializer = false, ArgumentBinding? CarrierSelection = null, int Argument = -1, bool FillsNoSlot = false)
+        bool Initializer = false, ArgumentBinding? CarrierSelection = null, int Argument = -1, bool FillsNoSlot = false,
+        IndexExpression? Counted = null)
     {
         public bool WrapsLoan => Loan is not null;
     }
@@ -836,6 +861,11 @@ internal static partial class UnitHoisting
             string? selectedRelease = null, string? construction = null)
         {
             Bind(expression, new Replacement(text, isLocation || isLoan, entered, isLoan, selectedRelease, Construction: construction));
+        }
+
+        public void BindPosition(Expression index, string text)
+        {
+            Bind(index, new Replacement(text, true, false, false, null, IsPosition: true));
         }
 
         public void BindCompoundRead(Expression target, string text)

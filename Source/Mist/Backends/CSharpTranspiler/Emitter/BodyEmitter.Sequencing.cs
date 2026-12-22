@@ -326,6 +326,13 @@ internal static partial class BodyEmitter
                 continue;
             }
 
+            if(step.Counted is { } counted)
+            {
+                writer.WriteLine($"var {temporary} = {CountedPosition(counted, diagnostics)};");
+                hoisting.BindPosition(step.Expression, temporary);
+                continue;
+            }
+
             if(step.Argument is { } argument)
             {
                 var type = argument is { Parameter: { } parameter, Type: IFunctionType function } && UnitResultSlots.Yields(step.Expression, parameter.Type, function)
@@ -401,6 +408,13 @@ internal static partial class BodyEmitter
             writer.Append(step.ReadOnly ? $")) is var {local}" : $") is var {local}");
             var read = step.ReadOnly ? "ReadonlyReference" : "Reference";
             bindings.Bind(expression, $"{carrier}.{read}({local})", isLocation: true);
+            return;
+        }
+
+        if(step.Counted is { } counted)
+        {
+            writer.Append($"({CountedPosition(counted, diagnostics)}) is var {local}");
+            bindings.BindPosition(expression, local);
             return;
         }
 

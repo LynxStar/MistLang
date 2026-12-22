@@ -345,7 +345,7 @@ internal static partial class UnitHoisting
 
     private static Operand IndexArgument(IndexExpression index)
     {
-        return new Operand(index.Index, Reading: ArgumentReading(index.Indexer?.ParametersList, 0));
+        return new Operand(index.Index, Reading: ArgumentReading(index.Indexer?.ParametersList, 0), Counted: BodyEmitter.CountOf(index) is null ? null : index);
     }
 
     private static IEnumerable<Operand> Target(Expression target)

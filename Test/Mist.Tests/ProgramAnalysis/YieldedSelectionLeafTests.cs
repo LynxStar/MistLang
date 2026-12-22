@@ -275,6 +275,90 @@ public sealed class YieldedSelectionLeafTests
         _ = Assert.Single(Regex.Matches(emitted, @"Sink\.Slot\(\)"));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("struct", "distance", false)]
+    [InlineData("class", "distance", false)]
+    [InlineData("struct", "distance", true)]
+    [InlineData("class", "distance", true)]
+    [InlineData("struct", "stored index", false)]
+    [InlineData("struct", "stored index", true)]
+    [InlineData("struct", "declared indexer", false)]
+    [InlineData("struct", "declared indexer", true)]
+    public void AFromEndTargetIsCountedOnceBeforeAYieldedSelectionInItsValue(string shape, string form, bool compound)
+    {
+        var type = f.DisciplinedValue(shape, SubstructuralDiscipline.Linear);
+        var n = f.Local("n", f.Int32);
+        var (value, source) = Writing(type, n);
+        var (row, element) = FromEnd(form);
+        var stored = f.Call(Touch(type, returns: f.Int32), value);
+        Expression store = compound
+            ? new CompoundAssignmentExpression(HandBuiltModel.Node(), element, BinaryOperatorKind.Add, stored, f.Int32, null, IncrementForm.None)
+            : new AssignmentExpression(HandBuiltModel.Node(), element, stored, f.Int32);
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(source, f.Call(Make(type))), Declare(n, f.Call(Count())), Run(store)));
+
+        var counted = Regex.Match(emitted, $@"var (?<at>__e\d+) = .*{row}\.Count.*;");
+        Assert.True(counted.Success, emitted);
+        Assert.True(counted.Index < emitted.LastIndexOf("Sink.Make(", StringComparison.Ordinal), emitted);
+        _ = Assert.Single(Regex.Matches(emitted, @"\.Count\b(?!\()"));
+        var place = $"{row}[{counted.Groups["at"].Value}]";
+        Assert.Matches($@"{Regex.Escape(place)} = {(compound ? @"\(__e\d+ \+= " : "")}Sink\.Touch\(", emitted);
+        Assert.Equal(compound ? 2 : 1, Regex.Count(emitted, Regex.Escape($"{row}[")));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnElementAnIndexerReturnsIsReadBeforeAYieldedSelectionPassedToItsMember(bool declared)
+    {
+        var type = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
+        var n = f.Local("n", f.Int32);
+        var (value, source) = Writing(type, n);
+        var cell = HandBuiltModel.Struct("Cell");
+        var row = HandBuiltModel.Class("Row");
+        var element = new IndexExpression(HandBuiltModel.Node(), Ref(f.Local("row", row)), HandBuiltModel.Literal(f.Int32, 0), cell)
+        {
+            Indexer = declared ? Declared(row, cell) : null,
+        };
+        var sum = new Method("Sum", f.Int32, [.. Touch(type).ParametersList], default) { DeclaringType = cell };
+        var call = new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), element, sum.Name, f.Int32),
+            [value], f.Int32, sum, [type]);
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(source, f.Call(Make(type))), Declare(n, f.Call(Count())), Run(call)));
+
+        var read = Regex.Match(emitted, @"\S+ (?<cell>__e\d+) = row\[0\];");
+        Assert.True(read.Success, emitted);
+        Assert.True(read.Index < emitted.LastIndexOf("Sink.Make(", StringComparison.Ordinal), emitted);
+        Assert.Contains($"{read.Groups["cell"].Value}.Sum(", emitted, StringComparison.Ordinal);
+        _ = Assert.Single(Regex.Matches(emitted, @"row\["));
+    }
+
+    private (string Row, IndexExpression Element) FromEnd(string form)
+    {
+        var row = HandBuiltModel.Class("Row");
+        var count = new Property("Count", f.Int32, default) { DeclaringType = row, Getter = new PropertyAccessor() };
+        row.PropertiesList.Add(count);
+        var position = f.Model.Type("Index");
+        Expression index = form == "stored index"
+            ? Ref(f.Local("at", position))
+            : new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.FromEnd, HandBuiltModel.Literal(f.Int32, 1), position);
+        var indexer = form == "declared indexer" ? Declared(row, f.Int32) : null;
+        return ("row", new IndexExpression(HandBuiltModel.Node(), Ref(f.Local("row", row)), index, f.Int32)
+        {
+            Indexer = indexer,
+            FromEnd = indexer is null ? null : new CountedIndexer(indexer, f.Int32, count),
+        });
+    }
+
+    private Indexer Declared(ClassType owner, IMistType element)
+    {
+        var indexer = new Indexer(element, [new Parameter("i", f.Int32)], default) { DeclaringType = owner, Getter = new PropertyAccessor(), Setter = new PropertyAccessor() };
+        owner.IndexersList.Add(indexer);
+        return indexer;
+    }
+
     private (Expression Written, string Location) Target(string target, LocalVariable n)
     {
         var field = new Field("Total", f.Int32, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };

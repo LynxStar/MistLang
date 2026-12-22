@@ -1,7 +1,5 @@
-using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
@@ -26,7 +24,6 @@ internal static class AsyncReceiverWrites
     private sealed class Writes(Parameter? parameter, HashSet<(object, Parameter?, StructType?)> visited, StructType? conformer = null)
     {
         private readonly HashSet<LocalVariable> aliases = [];
-        private readonly HashSet<LocalReferenceExpression> rebound = new(ReferenceEqualityComparer.Instance);
 
         public bool In(object root)
         {
@@ -35,12 +32,17 @@ internal static class AsyncReceiverWrites
                 return false;
             }
 
-            var nodes = PurityJudge.ScopeNodes(root).ToList();
-            FindAliases(root, nodes);
-            foreach(var node in nodes)
+            foreach(var node in PurityJudge.ScopeNodes(root))
             {
                 switch(node)
                 {
+                    case LocalDeclarationStatement { Local: var local, Initializer: { } initial } when Location(initial)
+                        && (local.IsRef || (LocalTiers.Current.Located(local) && LocalTiers.Current.IsLoan(local))):
+                        _ = aliases.Add(local);
+                        break;
+                    case WithBlockStatement { Binding: { } binding, Value: var value } when Location(value) && LendingConvention.LocatedStruct(binding.Type):
+                        _ = aliases.Add(binding);
+                        break;
                     case LambdaExpression lambda when(lambda.Body ?? (object?)lambda.Result) is { } body && In(body):
                     case AsyncBlockExpression block when In(block.Body):
                     case InvocationExpression { Method: { DeclaringType: null, DeclaringBlock: null, Modifiers.IsStatic: false, Body: { } localBody } } when In(localBody):
@@ -64,52 +66,13 @@ internal static class AsyncReceiverWrites
             return false;
         }
 
-        private void FindAliases(object root, List<object> nodes)
-        {
-            var rebinds = nodes.OfType<RefRebindStatement>().Where(rebind => rebind.Local is { IsReadonly: false }).ToList();
-            int known;
-            do
-            {
-                known = rebound.Count;
-                foreach(var node in nodes)
-                {
-                    switch(node)
-                    {
-                        case LocalDeclarationStatement { Local: var local, Initializer: { } initial } when Location(initial)
-                            && (local.IsRef || (LocalTiers.Current.Located(local) && LocalTiers.Current.IsLoan(local))):
-                            _ = aliases.Add(local);
-                            break;
-                        case WithBlockStatement { Binding: { } binding, Value: var value } when Location(value) && LendingConvention.LocatedStruct(binding.Type):
-                            _ = aliases.Add(binding);
-                            break;
-                    }
-                }
-
-                var reaching = rebinds.Where(rebind => Location(rebind.Source)).ToHashSet();
-                if(reaching.Count == 0)
-                {
-                    return;
-                }
-
-                FlowSolution<ImmutableHashSet<LocalVariable>>.Solve(FlowGraphs.Shared.GraphOf(root), new Rebinding(reaching), []).Replay((bound, step) =>
-                {
-                    if(!bound.IsEmpty && step.Node is Expression expression)
-                    {
-                        rebound.UnionWith(BodyWalker.DescendantsAndSelf(expression).OfType<LocalReferenceExpression>().Where(use => bound.Contains(use.Local)));
-                    }
-                });
-            }
-            while(rebound.Count != known);
-        }
-
         private bool Location(Expression value)
         {
             return Operands.Unwrapped(value) switch
             {
                 ThisExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false }
                     or BackingFieldReferenceExpression { Property.Modifiers.IsStatic: false } => parameter is null,
-                LocalReferenceExpression { Local: var local } use =>
-                    (parameter is not null && ReferenceEquals(local.Parameter, parameter)) || aliases.Contains(local) || rebound.Contains(use),
+                LocalReferenceExpression { Local: var local } => (parameter is not null && ReferenceEquals(local.Parameter, parameter)) || aliases.Contains(local),
                 MemberAccessExpression { Receiver: var receiver, Member: not PropertyResult } => Through(receiver),
                 InvocationExpression { Signature.Modifiers.IsRef: true } call => OnReceiver(call) || call.Arguments.Any(Location),
                 PropertyReferenceExpression { Property.Modifiers: { IsStatic: false, IsRef: true } } => parameter is null,
@@ -263,29 +226,6 @@ internal static class AsyncReceiverWrites
             }
 
             return false;
-        }
-    }
-
-    private sealed class Rebinding(HashSet<RefRebindStatement> reaching) : IFlowLattice<ImmutableHashSet<LocalVariable>>
-    {
-        public ImmutableHashSet<LocalVariable> Join(ImmutableHashSet<LocalVariable> left, ImmutableHashSet<LocalVariable> right)
-        {
-            return left.Union(right);
-        }
-
-        public bool Same(ImmutableHashSet<LocalVariable> left, ImmutableHashSet<LocalVariable> right)
-        {
-            return left.SetEquals(right);
-        }
-
-        public ImmutableHashSet<LocalVariable> Transfer(ImmutableHashSet<LocalVariable> state, FlowStep step)
-        {
-            return step switch
-            {
-                { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement { Local: { } local } rebind } => reaching.Contains(rebind) ? state.Add(local) : state.Remove(local),
-                { Kind: FlowStepKind.Declare, Variable: { } declared } => state.Remove(declared),
-                _ => state,
-            };
         }
     }
 }

@@ -240,8 +240,14 @@ internal sealed class StorageEffects(ProgramModelClass model)
         else if(method.DeclaringType is { } declaring)
         {
             var receiverType = ReceiverTypeOf(invocation.Receiver) ?? owner;
-            var substitution = receiverType is null ? null : Ancestry.SubstitutionTo(receiverType, declaring, interner);
+            var slotOwner = DefaultAnswers.SlotOwner(method);
+            var substitution = ReceiverClosing(invocation, receiverType, declaring, slotOwner is not null);
             into.Edges.Add(new StorageEdge(method, StorageAccess.Read, (substitution ?? TypeSubstitution.Empty).Extend(TypeSubstitution.ForMethod(method, typeArguments))));
+
+            if(slotOwner is not null)
+            {
+                Default(invocation, method, slotOwner, receiverType, typeArguments, into);
+            }
         }
 
         for(var i = 0; i < method.ParametersList.Count && i < invocation.Arguments.Count; i++)
@@ -250,6 +256,34 @@ internal sealed class StorageEffects(ProgramModelClass model)
             {
                 Direct(invocation.Arguments[i].Type, into);
             }
+        }
+    }
+
+    private TypeSubstitution? ReceiverClosing(InvocationExpression invocation, IMistType? receiverType, MemberType declaring, bool selectsDefault)
+    {
+        if(receiverType is null)
+        {
+            return null;
+        }
+
+        return selectsDefault && invocation.ReceiverPath is { Count: > 0 } path
+            ? TypeSubstitution.ForPath(Ancestry.Unwrap(receiverType) as ConstructedType, path, interner)
+            : Ancestry.SubstitutionTo(receiverType, declaring, interner);
+    }
+
+    private void Default(
+        InvocationExpression invocation, Method slot, AbstractType slotOwner, IMistType? receiverType, IReadOnlyList<IMistType> typeArguments, StorageEffect into)
+    {
+        if(receiverType is null || DefaultAnswers.ClassAnswering(receiverType, slotOwner, interner) is not { } answering
+            || DefaultAnswers.Reimplementable(answering, slot, invocation.DefaultClosing))
+        {
+            Foreign(invocation.Arguments.Select(argument => argument.Type).ToList(), into);
+            return;
+        }
+
+        foreach(var (filler, closing) in DefaultAnswers.Qualified(answering, slot, invocation.DefaultClosing, interner))
+        {
+            into.Edges.Add(new StorageEdge(filler, StorageAccess.Read, closing.Extend(TypeSubstitution.ForMethod(filler, typeArguments))));
         }
     }
 

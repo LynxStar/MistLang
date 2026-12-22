@@ -15,15 +15,26 @@ internal sealed class AbstractArgumentValues
     private readonly Dictionary<LocalVariable, List<Expression>> sources = new(ReferenceEqualityComparer.Instance);
     // No local write history can prove what a separately held reference stores.
     private readonly HashSet<LocalVariable> exposed = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LocalVariable> declared = new(ReferenceEqualityComparer.Instance);
+    private readonly Lazy<StartingValues> starts;
 
-    public AbstractArgumentValues(IReadOnlyList<object> nodes)
+    public AbstractArgumentValues(AnalysisContext context)
     {
-        foreach(var node in nodes)
+        starts = new(() => new StartingValues(context, sources.Keys.Where(local => !declared.Contains(local))));
+        foreach(var node in context.Nodes)
         {
+            if(node is LocalDeclarationStatement declaration)
+            {
+                _ = declared.Add(declaration.Local);
+            }
+
             switch(node)
             {
                 case LocalDeclarationStatement { Local: { IsRef: true } or { Ownership: OwnershipKind.Borrowed }, Initializer: { } aliased }:
                     Expose(aliased);
+                    break;
+                case RefRebindStatement { Local: not { IsReadonly: true }, Source: var rebound }:
+                    Expose(rebound);
                     break;
                 case LocalDeclarationStatement { Local: var local, Initializer: { } initializer }:
                     Add(local, initializer);
@@ -62,17 +73,12 @@ internal sealed class AbstractArgumentValues
     private bool ProvesExact(Expression value, IMistType target, HashSet<LocalVariable> checking)
     {
         value = Operands.Unwrapped(value);
-        if(Assignability.RequiresUnknownView(value.Type, target))
+        if(JudgeType(value.Type, target) is { } settled)
         {
-            return false;
+            return settled;
         }
 
-        if(!AbstractCallTypes.IsConstructedView(value.Type))
-        {
-            return ConversionRelation.IsWithinAsItself(ConversionRelation.Unrefined(value.Type), ConversionRelation.Unrefined(target));
-        }
-
-        if(value is not LocalReferenceExpression { Local: { IsRef: false, Parameter: null, Ownership: not OwnershipKind.Borrowed } local })
+        if(value is not LocalReferenceExpression { Local: { IsRef: false, Parameter: null, Ownership: not OwnershipKind.Borrowed } local } read)
         {
             return value is InvocationExpression call && HasExactReturn(call);
         }
@@ -82,9 +88,41 @@ internal sealed class AbstractArgumentValues
             return false;
         }
 
-        var exact = values.TrueForAll(source => ProvesExact(source, target, checking));
+        var exact = values.TrueForAll(source => ProvesExact(source, target, checking))
+            && (declared.Contains(local) || starts.Value.HeldBy(read) is not { } start || ProvesStart(start, target, checking));
         _ = checking.Remove(local);
         return exact;
+    }
+
+    private bool ProvesStart(StartingValue start, IMistType target, HashSet<LocalVariable> checking)
+    {
+        var source = start.Source is { } written ? Operands.Unwrapped(written) : null;
+        var depth = 0;
+        while(depth < start.Path.Count && source is TupleLiteralExpression tuple)
+        {
+            source = Operands.Unwrapped(tuple.Elements[start.Path[depth]]);
+            depth++;
+        }
+
+        if(source is null || depth == start.Path.Count)
+        {
+            return source is not null && ProvesExact(source, target, checking);
+        }
+
+        var element = start.Path.Skip(depth).Aggregate((IMistType?)source.Type, (type, index) => (type as ITupleType)?.ElementTypes[index]);
+        return element is not null && (JudgeType(element, target) ?? (source is InvocationExpression call && HasExactReturn(call)));
+    }
+
+    private static bool? JudgeType(IMistType type, IMistType target)
+    {
+        if(Assignability.RequiresUnknownView(type, target))
+        {
+            return false;
+        }
+
+        return AbstractCallTypes.IsConstructedView(type)
+            ? null
+            : ConversionRelation.IsWithinAsItself(ConversionRelation.Unrefined(type), ConversionRelation.Unrefined(target));
     }
 
     public bool ProvesComposite(Expression? value, IMistType declared, IMistType target)

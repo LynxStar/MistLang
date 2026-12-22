@@ -144,6 +144,35 @@ public sealed class StructImplicitBaseEmissionTests
         Assert.Contains("__Meter_ctor(params int[] readings)", text, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AReadonlyFieldOfTheBase_IsWrittenByReferenceOnlyInTheConstructorTheDerivedStructAbsorbs()
+    {
+        var meter = Struct("Meter");
+        var reading = Field(meter, "reading", Public with { IsReadonly = true });
+        var constructor = Declare(meter, reading, HandBuiltModel.Literal(reading.Type, 7L));
+        var dial = Struct("Dial", meter);
+        var face = Field(dial, "face", Public with { IsReadonly = true });
+        Declare(dial, face, HandBuiltModel.Literal(face.Type, 3L), chain: ConstructorChainKind.Base).ChainedConstructor = constructor;
+
+        var text = Emit(dial);
+
+        Assert.Contains("System.Runtime.CompilerServices.Unsafe.AsRef(in this.reading) = 7;", text, StringComparison.Ordinal);
+        Assert.Contains("__Meter_ctor();\n        this.face = 3;", text, StringComparison.Ordinal);
+        Assert.Contains("this.reading = 7;", Emit(meter), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AReadonlyFieldNamedThroughThis_IsWrittenByReferenceInTheAbsorbedConstructor()
+    {
+        var meter = Struct("Meter");
+        var reading = Field(meter, "reading", Public with { IsReadonly = true });
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), meter), reading.Name, reading.Type,
+            member: new FieldResult(reading, meter, []));
+        _ = Declare(meter, target, HandBuiltModel.Literal(reading.Type, 7L));
+
+        Assert.Contains("System.Runtime.CompilerServices.Unsafe.AsRef(in this.reading) = 7;", Emit(Struct("Dial", meter)), StringComparison.Ordinal);
+    }
+
     private static StructType Struct(string name, MistType? baseType = null)
     {
         var type = HandBuiltModel.Struct(name);
@@ -151,9 +180,9 @@ public sealed class StructImplicitBaseEmissionTests
         return type;
     }
 
-    private Field Field(StructType owner, string name)
+    private Field Field(StructType owner, string name, MemberModifiers? modifiers = null)
     {
-        var field = new Field(name, model.Type("Int32"), OwnershipKind.Unrestricted, Public) { DeclaringType = owner };
+        var field = new Field(name, model.Type("Int32"), OwnershipKind.Unrestricted, modifiers ?? Public) { DeclaringType = owner };
         owner.FieldsList.Add(field);
         return field;
     }
@@ -166,10 +195,20 @@ public sealed class StructImplicitBaseEmissionTests
         List<Parameter>? parameters = null,
         MemberModifiers? modifiers = null)
     {
-        var statements = field is null || value is null
+        return Declare(owner, field is null ? null : new FieldReferenceExpression(HandBuiltModel.Node(), field), value, chain, parameters, modifiers);
+    }
+
+    private static Constructor Declare(
+        StructType owner,
+        Expression? target,
+        Expression? value,
+        ConstructorChainKind chain = ConstructorChainKind.None,
+        List<Parameter>? parameters = null,
+        MemberModifiers? modifiers = null)
+    {
+        var statements = target is null || value is null
             ? Array.Empty<Statement>()
-            : [new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(),
-                new FieldReferenceExpression(HandBuiltModel.Node(), field), value, field.Type))];
+            : [new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), target, value, target.Type))];
         var constructor = new Constructor(owner.Name, owner, parameters ?? [], modifiers ?? Public)
         {
             DeclaringType = owner,

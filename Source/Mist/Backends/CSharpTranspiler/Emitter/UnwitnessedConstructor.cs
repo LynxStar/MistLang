@@ -26,6 +26,8 @@ internal static class UnwitnessedConstructor
         "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute",
     ];
 
+    public static string LowerPriority => $"[{TypeNames.Attribute("System.Runtime.CompilerServices.OverloadResolutionPriority")}(-1)]";
+
     public static string Hidden(ConcreteType? type, string modifiers)
     {
         return !ClosingWitnesses.ConstructsPlain(type) ? modifiers : modifiers switch
@@ -54,7 +56,7 @@ internal static class UnwitnessedConstructor
         var witnesses = ClosingWitnesses.Stored(type).Select(parameter => $"{ClosingWitnesses.Type(parameter)}.Plain");
         var supplied = marker is null ? witnesses : witnesses.Prepend(marker);
 
-        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.OverloadResolutionPriority")}(-1)]");
+        writer.WriteLine(LowerPriority);
         writer.WriteLine($"{modifiers}{name}({string.Join(", ", parameters)}) : this({string.Join(", ", supplied.Concat(arguments))})");
 
         using(writer.Block())

@@ -69,7 +69,7 @@ internal static class SlotBridgeEmitter
     /// </summary>
     private static bool IsLeftToBaseClass(ConcreteType type, IMistType reached, Method slot, Method qualified, TypeSubstitution substitution)
     {
-        return !ReferenceEquals(qualified.DeclaringType, type)
+        return type is ClassType && !ReferenceEquals(qualified.DeclaringType, type)
             && (slot.Body is not null || SlotLift.Erased(slot.ReturnType) is null || !ListsQualifiedClosing(qualified))
             && SlotLift.Lifted(reached).Count == 0
             && Spelled(slot.ReturnType, SlotSignatures.Closing(slot, qualified, substitution))

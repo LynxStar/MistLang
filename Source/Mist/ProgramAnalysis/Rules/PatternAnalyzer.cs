@@ -282,21 +282,23 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
     internal static MistDiagnostic? ComparisonFinding(ComparisonPattern comparison, IMistType input, TypeInterner interner)
     {
         var held = OptionalLifting.NonVoidPortion(input, interner);
+        var isNewtype = ConversionRelation.CloneSourceOf(Requirement.Unrefined(held)) is not null;
 
-        if(Comparability.IsIndeterminate(held) || held is UnionType || comparison.Bound.Type is ErrorType)
+        // C# compares constants with optionals Comparability does not list, such as System.IComparable?,
+        // so a newtype is the only held type that settles the answer here.
+        if(Comparability.IsIndeterminate(held) || (input is UnionType && !isNewtype) || comparison.Bound.Type is ErrorType)
         {
             return null;
         }
 
         if(!Comparability.IsConstant(comparison.Bound))
         {
-            // An optional's bound can be a CLR constant, which C# compares and IsConstant does not recognise.
-            return input is UnionType ? null : ProgramAnalysisDiagnostics.PatternBoundNotConstant;
+            return ProgramAnalysisDiagnostics.PatternBoundNotConstant;
         }
 
         if(comparison.Kind == ComparisonKind.Equal)
         {
-            return ConversionRelation.CloneSourceOf(Requirement.Unrefined(held)) is null && Comparability.HoldsConstant(held, comparison.Bound, interner)
+            return !isNewtype && Comparability.HoldsConstant(held, comparison.Bound, interner)
                 ? null
                 : ProgramAnalysisDiagnostics.PatternConstantMismatch;
         }

@@ -72,23 +72,34 @@ public sealed class PatternRefusalTests
 
     [Theory]
     [Trait("Tier", "1")]
-    [InlineData("Int32", nameof(ComparisonKind.Equal), "x", "MIST0197")]
-    [InlineData("String", nameof(ComparisonKind.GreaterThan), 3, "MIST0196")]
-    [InlineData("Int32", nameof(ComparisonKind.GreaterThan), "x", "MIST0197")]
-    [InlineData("Int64", nameof(ComparisonKind.Equal), 3, null)]
-    [InlineData("Byte", nameof(ComparisonKind.Equal), 3, null)]
-    [InlineData("Int32", nameof(ComparisonKind.Equal), 'c', null)]
-    [InlineData("String", nameof(ComparisonKind.Equal), "x", null)]
-    [InlineData("Double", nameof(ComparisonKind.GreaterThan), 2, null)]
-    public void AnOptionalIsComparedAsTheValueItHolds(string held, string comparison, object constant, string? expected)
+    [InlineData("IComparable", nameof(ComparisonKind.Equal), 5)]
+    [InlineData("IComparable", nameof(ComparisonKind.GreaterThan), 3)]
+    [InlineData("IConvertible", nameof(ComparisonKind.Equal), "a")]
+    [InlineData("ValueType", nameof(ComparisonKind.Equal), 5)]
+    [InlineData("Object", nameof(ComparisonKind.GreaterThan), 3)]
+    [InlineData("IntPtr", nameof(ComparisonKind.GreaterThan), 3)]
+    [InlineData("UIntPtr", nameof(ComparisonKind.Equal), 0)]
+    [InlineData("UIntPtr", nameof(ComparisonKind.GreaterThan), 0)]
+    [InlineData("Int64", nameof(ComparisonKind.Equal), 3)]
+    [InlineData("Double", nameof(ComparisonKind.GreaterThan), 2)]
+    public void AnOptionalOverNoNewtypeStaysSilent(string held, string comparison, object constant)
     {
         var h = new HandBuiltRefinements();
-        var kind = Enum.Parse<ComparisonKind>(comparison);
-        var type = h.Built.Type(held);
-        var optional = new UnionType([type, h.Built.Type("Void")]);
+        var optional = new UnionType([h.Built.Type(held), h.Built.Type("Void")]);
+        var pattern = h.Compare(optional, Enum.Parse<ComparisonKind>(comparison), constant);
 
-        Assert.Equal(expected, PatternAnalyzer.ComparisonFinding(h.Compare(type, kind, constant), type, h.Built.Interner)?.Number.Value);
-        Assert.Equal(expected, PatternAnalyzer.ComparisonFinding(h.Compare(optional, kind, constant), optional, h.Built.Interner)?.Number.Value);
+        Assert.Null(PatternAnalyzer.ComparisonFinding(pattern, optional, h.Built.Interner));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void ABoundThatIsNoLiteralIsNoValueOfAnOptionalNewtype()
+    {
+        var h = new HandBuiltRefinements();
+        var optional = new UnionType([Wrapping(h.Built.Type("Int32")), h.Built.Type("Void")]);
+        var limit = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(h.Int), "MaxValue", h.Int);
+
+        Assert.Equal("MIST0198", PatternAnalyzer.ComparisonFinding(h.Compare(optional, ComparisonKind.Equal, limit), optional, h.Built.Interner)?.Number.Value);
     }
 
     [Theory]

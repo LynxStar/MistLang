@@ -254,7 +254,7 @@ internal static class Chain
     private static IEnumerable<List<Fact>> Expand(IEnumerable<Fact> source, ProofBudget meter)
     {
         var pending = new Stack<(List<Fact> Facts, int Interval)>();
-        pending.Push((source.ToList(), 0));
+        pending.Push((Folded(source), 0));
         while(pending.TryPop(out var current) && !meter.Expired)
         {
             var membership = current.Facts.FirstOrDefault(fact => fact.Values is not null);
@@ -291,6 +291,31 @@ internal static class Chain
 
             pending.Push((bounds, 0));
         }
+    }
+
+    // Memberships of one value expand to the product of their intervals, and their intersection states the same in the sum.
+    private static List<Fact> Folded(IEnumerable<Fact> source)
+    {
+        var facts = new List<Fact>();
+        var memberships = new Dictionary<(Value Subject, bool Merged), int>();
+        foreach(var fact in source)
+        {
+            if(fact.Subject is not { } subject || fact.Values is not { } values)
+            {
+                facts.Add(fact);
+            }
+            else if(memberships.TryGetValue((subject, fact.IsMerged), out var position))
+            {
+                facts[position] = Fact.In(subject, facts[position].Values!.And(values), fact.IsMerged);
+            }
+            else
+            {
+                memberships.Add((subject, fact.IsMerged), facts.Count);
+                facts.Add(fact);
+            }
+        }
+
+        return facts;
     }
 
     private static Fact Integral(Fact fact)

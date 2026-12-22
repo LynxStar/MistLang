@@ -328,7 +328,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     internal static MistDiagnostic? ArmFinding(IReadOnlyList<Pattern> earlier, Pattern later, IMistType input, TypeInterner interner)
     {
-        return earlier.Any(pattern => Covers(pattern, later, interner)) || MatchedValues.Covered(earlier, later, input)
+        return earlier.Any(pattern => Covers(pattern, later, interner) || HoldsConstant(pattern, later, input)) || MatchedValues.Covered(earlier, later, input)
             ? ProgramAnalysisDiagnostics.SwitchArmUnreachable
             : null;
     }
@@ -347,6 +347,14 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
                 => SameConstant(first, second),
             _ => false,
         };
+    }
+
+    private static bool HoldsConstant(Pattern earlier, Pattern later, IMistType input)
+    {
+        return input is UnknownType or TypeParameter
+            && earlier is TypeTestPattern
+            && later is ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression literal }
+            && MatchedValues.Covered([earlier], later, literal.Type);
     }
 
     /// <summary>

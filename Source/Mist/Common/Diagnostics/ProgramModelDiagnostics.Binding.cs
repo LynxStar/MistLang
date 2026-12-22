@@ -606,7 +606,7 @@ public static partial class ProgramModelDiagnostics
         DiagnosticNumber.Mint("MIST0629"),
         Title: "Closing has no value",
         Template: "'{type}' names no single value of '{parameter}', so it cannot be created, defaulted or have its static field or auto-property{member} reached. Name a value instead.",
-        Description: "A dependent slot written with a refinement type, as in 'Cell<Range>', stands for every value the refinement admits and names none of them. An object is created with exactly one value, and each value has its own static storage, so 'new', 'default' and a static field or auto-property need the value itself. Write a literal, or the name of a variable that holds the value, in the slot.",
+        Description: "A dependent slot written with a refinement type, as in 'Cell<Range>', or with 'unknown' stands for every value it admits and names none of them. An object is created with exactly one value, and each value has its own static storage, so 'new', 'default' and a static field or auto-property need the value itself. Write a literal, or the name of a variable that holds the value, in the slot.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

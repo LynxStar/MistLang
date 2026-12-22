@@ -13,7 +13,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// on unbounded inputs only guarded, constant or narrower-type arms prove a gap, since finitely many cannot cover it.
 /// For unions, a guarded arm covers no constituent (switch-expressions Requirement 6.5), and each constituent is
 /// judged as a scrutinee of its own over the arms <see cref="ConstituentCoverage"/> finds reaching it.
-/// Type tests must cover the constituent's type.
+/// A type test covers the constituent's type, or is read for the part its refinement admits; one that
+/// does neither covers nothing.
 /// <para>
 /// A type test that differs from the type it meets only in a dependent slot compares the slot when the
 /// program runs, and is emitted as a `when` (runtime-dependent-values Requirement 9.2), so it is read as a
@@ -87,7 +88,6 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
         {
             var reach = pattern switch
             {
-                TypeTestPattern test => ConstituentCoverage.Covers(constituent, test) ? ConstituentReach.Whole : ConstituentReach.None,
                 TuplePattern { Constituent: { } selected }
                     => ReferenceEquals(selected, constituent) || ConversionRelation.IsIdentity(selected, constituent) ? ConstituentReach.Whole : ConstituentReach.None,
                 _ => ConstituentCoverage.Of(pattern, constituent, interner),
@@ -104,7 +104,10 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
             }
         }
 
-        return FiniteCoverage.Missing(constituent, reading, interner) is { } missing ? missing.Count > 0 : reading.TrueForAll(IsConstant);
+        var untested = reading.Where(pattern => pattern is not TypeTestPattern).ToList();
+        var missing = FiniteCoverage.Missing(constituent, reading, interner) ?? FiniteCoverage.Missing(constituent, untested, interner);
+
+        return missing is null ? untested.TrueForAll(IsConstant) : missing.Count > 0;
     }
 
     private static bool CoversAll(Pattern pattern, IMistType scrutinee)

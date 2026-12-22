@@ -12,6 +12,11 @@ internal static partial class BodyEmitter
 {
     internal static bool SwitchNeedsHandoff(SwitchExpression choice)
     {
+        return SwitchHoldsScrutinee(choice) || LifetimeLowering.Active.LentLeaves(choice).Count > 0;
+    }
+
+    private static bool SwitchHoldsScrutinee(SwitchExpression choice)
+    {
         var plan = LifetimeLowering.Active;
         return plan.HoldsScrutinee(choice) || plan.HeldLeaves(choice).Count > 0 || plan.SwitchFieldOwner(choice) is not null
             || choice.Arms.SelectMany(plan.Bound).Any(lifetime => lifetime is PatternHandoff);
@@ -26,16 +31,46 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// The failed guard of a binding arm ends the leaves the switch holds when no later arm can test them.
+    /// The failed guard of a binding arm ends the leaves held for the switch when no later arm can test them.
     /// </summary>
-    private static void EndSelectedLeaves(SwitchExpression choice, SwitchArm arm, Action release)
+    private static void EndSelectedLeaves(SwitchExpression choice, SwitchArm arm, List<(string? Flag, string Release)> held, CSharpWriter writer)
     {
         var plan = LifetimeLowering.Active;
-        if(plan.HeldLeaves(choice).Count > 0 && plan.BindingAt(arm) is null && PatternBindings.BindsScrutinee(arm)
+        if(plan.HeldLeaves(choice).Count + plan.LentLeaves(choice).Count > 0 && plan.BindingAt(arm) is null && PatternBindings.BindsScrutinee(arm)
             && !PatternBindings.TestsSwitchResultAfter(choice, arm))
         {
-            release();
+            CompleteArmReleases([.. held, .. LentLeafReleases(choice)], writer);
         }
+    }
+
+    private static List<(string? Flag, string Release)> LentLeafReleases(SwitchExpression choice)
+    {
+        var releases = new List<(string? Flag, string Release)>();
+        foreach(var leaf in LifetimeLowering.Active.LentLeaves(choice))
+        {
+            if(LifetimeLowering.LentAt(leaf) is var (temp, flag))
+            {
+                releases.Add((flag, Released(temp, leaf.Type)));
+            }
+        }
+
+        return releases;
+    }
+
+    private static void CompleteArmReleases(List<(string? Flag, string Release)> held, CSharpWriter writer)
+    {
+        for(var index = held.Count - 1; index >= 0; index--)
+        {
+            var (flag, release) = held[index];
+            EmitGuarded(flag, flag is null ? release : $"{flag} = false; {release}", writer);
+        }
+    }
+
+    private static void EmitEndingUnyieldedLeaves(SwitchExpression choice, SwitchArm arm, Action<Action> emit, CSharpWriter writer)
+    {
+        var ending = PatternBindings.YieldsOwnedBinding(arm) ? [] : LentLeafReleases(choice);
+        EmitWrapped([.. ending.Select(leaf => (leaf.Flag, $"{leaf.Flag} = false; {leaf.Release}"))], 0,
+            () => emit(() => CompleteArmReleases(ending, writer)), writer);
     }
 
     internal static void EmitSwitchArms(SwitchExpression choice, Action<SwitchArm> emitResult, CSharpWriter writer, DiagnosticBag diagnostics)

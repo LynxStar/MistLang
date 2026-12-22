@@ -146,7 +146,7 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static bool BindingsOutliveSelection(SwitchExpression choice, SwitchArm arm)
+    private static bool BindingsOutliveSelection(SwitchExpression choice, SwitchArm arm, bool located = false)
     {
         var bound = BodyWalker.DescendantsAndSelf(arm.Pattern).OfType<Pattern>().Select(pattern => pattern.Binding).OfType<LocalVariable>().ToHashSet();
         if(bound.Count == 0)
@@ -154,7 +154,7 @@ internal static partial class BodyEmitter
             return true;
         }
 
-        if(RepeatableLocation(choice.Scrutinee))
+        if(located || RepeatableLocation(choice.Scrutinee))
         {
             bound.ExceptWith(LocationBindings(arm.Pattern, choice.Scrutinee, arm, held: false).Select(binding => binding.Local));
         }

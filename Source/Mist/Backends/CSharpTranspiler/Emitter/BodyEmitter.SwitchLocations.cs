@@ -14,20 +14,35 @@ internal static partial class BodyEmitter
             arm => EmitLocation(arm.Result, writer, diagnostics, readOnly));
     }
 
-    private static PatternStorage? HeldSelectionStorage(SwitchExpression choice, CSharpWriter writer, DiagnosticBag diagnostics)
+    /// <summary>
+    /// A selection with held leaves is evaluated here and not ahead of its switch, because the temporaries that
+    /// hold the leaves are declared only as the switch begins.
+    /// </summary>
+    private static UnitHoisting.Hoisting? PrepareHeldSelection(SwitchExpression choice, CSharpWriter writer, DiagnosticBag diagnostics, out PatternStorage? storage)
     {
+        storage = null;
         var plan = LifetimeLowering.Active;
-        return plan.HeldLeaves(choice).Count > 0 && LeavesOutliveSelection(choice.Scrutinee)
-            && choice.Arms.Any(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held: false).Any())
-                ? new PatternStorage(PrepareSelectedLocation(choice.Scrutinee, writer, diagnostics))
-                : null;
+        if(plan.HeldLeaves(choice).Count + plan.LentLeaves(choice).Count == 0)
+        {
+            return null;
+        }
+
+        if(LeavesOutliveSelection(choice.Scrutinee)
+            && choice.Arms.Any(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held: false).Any()))
+        {
+            storage = new PatternStorage(PrepareSelectedLocation(choice.Scrutinee, writer, diagnostics, choice));
+            return null;
+        }
+
+        return EmitHoisted(choice.Scrutinee, writer, diagnostics);
     }
 
     private static bool LeavesOutliveSelection(Expression source)
     {
         return LocationOperand(source) switch
         {
-            SwitchExpression choice => choice.Arms.All(arm => BindingsOutliveSelection(choice, arm) && LeavesOutliveSelection(arm.Result)),
+            SwitchExpression choice => (LifetimeLowering.Active.LentLeaves(choice).Count > 0 && LeavesOutliveSelection(choice.Scrutinee)) is var located
+                && choice.Arms.All(arm => BindingsOutliveSelection(choice, arm, located) && LeavesOutliveSelection(arm.Result)),
             CoalesceExpression coalesce => LeavesOutliveSelection(coalesce.Left) && LeavesOutliveSelection(coalesce.Right),
             _ => true,
         };

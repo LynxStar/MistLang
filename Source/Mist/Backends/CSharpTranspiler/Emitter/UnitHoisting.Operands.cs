@@ -53,7 +53,9 @@ internal static partial class UnitHoisting
             AnonymousObjectExpression anonymous => [.. anonymous.Values.Select(value => new Operand(value))],
             ArrayCreationExpression creation => [new Operand(creation.Size)],
             StackallocExpression allocation => [new Operand(allocation.Size)],
-            SwitchExpression switchExpression => [new Operand(switchExpression.Scrutinee), .. switchExpression.Arms.SelectMany(Arm)],
+            SwitchExpression switchExpression =>
+                [new Operand(switchExpression.Scrutinee, Conditional: LifetimeLowering.Active.HeldLeaves(switchExpression).Count > 0),
+                    .. switchExpression.Arms.SelectMany(Arm)],
             RangeExpression range => [.. new[] { range.Start, range.End }.OfType<Expression>().Select(bound => new Operand(bound))],
             _ => [],
         };

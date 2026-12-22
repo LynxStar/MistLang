@@ -175,7 +175,7 @@ internal static class ContractImplication
                 || (Requirement.ValuesOf(pair.Value) is { } supplied && Lengths.Exact(supplied) is not null && supplied.Equals(Requirement.ValuesOf(other)))));
     }
 
-    private static bool HasRefinement(IMistType type)
+    internal static bool HasRefinement(IMistType type)
     {
         return type switch
         {

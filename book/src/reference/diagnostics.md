@@ -55,6 +55,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0638 | Call ambiguous across closings | The type conforms to one abstract at more than one closing and has no member of its own that answers the name, so each closing answers the call with its own qualified member, 'with' mapping or default, and a call on the type does not say which. Hold the value as the closing whose answer is wanted, for example 'IA&lt;1&gt; one = value; one.Size()'. | Error | Fixed | member: Name, type: Type, closings: Sequence&lt;Type&gt; | None |
 | MIST0648 | Ambiguous inherited type name | Two or more equally near bases contribute a nested type with the same name. Qualify the name with the declaring type and namespace to select the intended type. | Error | Fixed | name: Name, candidates: Sequence&lt;Type&gt; | None |
 | MIST0676 | Unresolved associated type | A two-part type reference through a constrained type parameter must name an associated type declared by one of its constraining interfaces or traits. | Error | Fixed | parameter: Name, name: Name | None |
+| MIST0688 | Duplicate anonymous type member | Each member of an anonymous type needs its own name, whether the name is written or taken from the value it projects. Remove the repeated member or give it another name with 'Name = '. | Error | Fixed | name: Name | None |
 
 ## TYP
 
@@ -206,7 +207,8 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0674 | Refinement on a plain type parameter | A plain type parameter has no value domain for a refinement predicate. | Error | Fixed | name: Name | None |
 | MIST0675 | Value type as base constraint | A base class constraint must name a class. Use the struct keyword for a value type requirement. | Error | Fixed | type: Type | None |
 | MIST0682 | Unsupported lease-qualified type argument | Borrowed, frozen and readonly ref element storage require a holder that tracks the lease. | Error | Fixed | None | None |
-| MIST0688 | No matching constructor constraint | A type parameter can be constructed only through a signature its 'new(...)' constraints promise, because nothing else is known about the type argument's constructors. Declare the constraint, or construct with arguments a declared one accepts. | Error | Fixed | parameter: Name, arguments: Sequence&lt;Type&gt;, constraints: Sequence&lt;Text&gt; | None |
+| MIST0689 | Return needs a value | Only a body whose result is void may return without a value. Return a value of the body's result type; a lambda with no declared result takes its type from its other returns. | Error | Fixed | type: Type | None |
+| MIST0690 | No matching constructor constraint | A type parameter can be constructed only through a signature its 'new(...)' constraints promise, because nothing else is known about the type argument's constructors. Declare the constraint, or construct with arguments a declared one accepts. | Error | Fixed | parameter: Name, arguments: Sequence&lt;Type&gt;, constraints: Sequence&lt;Text&gt; | None |
 
 ## DEC
 

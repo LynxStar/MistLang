@@ -3,7 +3,7 @@ namespace Mist.Common.Diagnostics;
 public static partial class ProgramModelDiagnostics
 {
     public static readonly MistDiagnostic NoMatchingConstructorConstraint = new(
-        DiagnosticNumber.Mint("MIST0688"),
+        DiagnosticNumber.Mint("MIST0690"),
         Title: "No matching constructor constraint",
         Template: "No constructor constraint on type parameter '{parameter}' matches arguments '({arguments})'. Available constructor constraints: {constraints}.",
         Description: "A type parameter can be constructed only through a signature its 'new(...)' constraints promise, because nothing else is known about the type argument's constructors. Declare the constraint, or construct with arguments a declared one accepts.",
@@ -512,6 +512,16 @@ public static partial class ProgramModelDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic DuplicateAnonymousMember = new(
+        DiagnosticNumber.Mint("MIST0688"),
+        Title: "Duplicate anonymous type member",
+        Template: "This anonymous type already has a member named '{name}'.",
+        Description: "Each member of an anonymous type needs its own name, whether the name is written or taken from the value it projects. Remove the repeated member or give it another name with 'Name = '.",
+        Category: DiagnosticCategory.Nam,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("name", SlotKind.Name)]);
 
     public static readonly MistDiagnostic AnonymousMemberNotNameable = new(
         DiagnosticNumber.Mint("MIST0416"),

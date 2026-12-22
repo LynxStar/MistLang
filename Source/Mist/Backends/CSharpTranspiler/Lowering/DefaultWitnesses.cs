@@ -263,6 +263,7 @@ internal static partial class DefaultWitnesses
             if(assignment.Storage.Initializer is { } initializer && Deferred(initializer, Declaring(assignment.Storage)))
             {
                 using var lifetimes = LifetimeLowering.EnterSwitchFields([initializer]);
+                using var stamps = BodyEmitter.RegisterStamps(initializer, writer);
                 var state = ConstructionLowering.InstanceInitializerState(assignment.Storage);
                 BodyEmitter.EmitSequenced(initializer, $"this.{slot} = ", writer, diagnostics,
                     slot: state is null ? null : assignment.Storage.Type, construction: state);

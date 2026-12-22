@@ -35,6 +35,12 @@ internal sealed class OverloadChoice<T>
     public IReadOnlyList<T> Unresolvable { get; init; } = [];
 
     /// <summary>
+    /// Some <see cref="Unresolvable"/> candidate is refused by nothing but a target-dependent argument
+    /// built on a value that already failed, which the argument, still unbound, cannot itself say.
+    /// </summary>
+    public bool FailedEarlier { get; init; }
+
+    /// <summary>
     /// The arity matches, empty unless every one of them is generic and left a type parameter
     /// undetermined.
     /// </summary>

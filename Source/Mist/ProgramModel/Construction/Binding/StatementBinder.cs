@@ -466,7 +466,7 @@ internal static class StatementBinder
     {
         if(returnStatement.Value is null)
         {
-            return new ReturnStatement(value: null, targetType: ctx.ReturnType);
+            return new ReturnStatement(value: null, targetType: ctx.ReturnType) { Node = returnStatement };
         }
 
         var target = ctx.ExitCodeType ?? ctx.ReturnType;
@@ -484,7 +484,7 @@ internal static class StatementBinder
 
         value = ImplicitConversions.At(value, target, context.ProgramModel.TypeInterner, (ctx.Scope, context));
 
-        return new ReturnStatement(value, target, returnStatement.RefKeyword is not null) { IsExitCode = ctx.ExitCodeType is not null };
+        return new ReturnStatement(value, target, returnStatement.RefKeyword is not null) { IsExitCode = ctx.ExitCodeType is not null, Node = returnStatement };
     }
 
     private static IfStatement BindIf(IfStatementNode node, BindingContext ctx, BuilderContext context)

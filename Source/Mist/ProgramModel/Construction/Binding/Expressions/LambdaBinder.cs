@@ -319,7 +319,10 @@ internal static class LambdaBinder
                 var returnTarget = returned.TargetType ?? target;
                 return new ReturnStatement(
                     returned.Value is { } value ? ImplicitConversions.At(value, returnTarget, context.ProgramModel.TypeInterner, scope is null ? null : (scope, context)) : null,
-                    returnTarget, returned.IsRef);
+                    returnTarget, returned.IsRef)
+                {
+                    Node = returned.Node,
+                };
 
             case Block block:
                 block.Statements = block.Statements.Select(nested => SettleReturns(nested, target, context, scope)).ToList();

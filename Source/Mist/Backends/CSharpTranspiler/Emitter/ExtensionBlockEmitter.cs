@@ -169,6 +169,7 @@ internal static class ExtensionBlockEmitter
             else if(getter.ExpressionBody is { } expression)
             {
                 using var lifetimes = LifetimeLowering.Enter(expression, property);
+                using var stamps = BodyEmitter.RegisterStamps(expression, writer);
                 BodyEmitter.EmitOwnedSequenced(expression, "return ", property.Type, writer, diagnostics);
             }
         }

@@ -89,13 +89,23 @@ internal sealed class SlotFillers
         return Definition(method) is { Body: null, Modifiers.IsStatic: false, DeclaringType: AbstractType };
     }
 
+    public static bool IsDispatched(Method method)
+    {
+        return Definition(method) is { Modifiers.IsStatic: false, DeclaringType: AbstractType };
+    }
+
     public static IEnumerable<(Method Slot, Method Filler)> Answers(ConcreteType type)
+    {
+        return Answers(type, IsSlot);
+    }
+
+    public static IEnumerable<(Method Slot, Method Filler)> Answers(ConcreteType type, Func<Method, bool> slots)
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
 
         foreach(var (closing, abstractType, substitution, mappings) in Conformances(type))
         {
-            foreach(var slot in abstractType.MethodsList.Where(IsSlot))
+            foreach(var slot in abstractType.MethodsList.Where(slots))
             {
                 if(ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner: null, type, closing)?.Member is { } filler)
                 {

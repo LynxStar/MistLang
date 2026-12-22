@@ -19,12 +19,19 @@ internal static class AnonymousObjectBinder
         var names = new List<string>();
         var types = new List<IMistType>();
         var values = new List<Expression>();
+        var repeats = false;
 
         foreach(var member in Members(node.Properties))
         {
             if(Name(member, context) is not { } name)
             {
                 return new ErrorExpression(node);
+            }
+
+            if(names.Contains(name))
+            {
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.DuplicateAnonymousMember, member, null, new NameValue(name));
+                repeats = true;
             }
 
             // Nothing targets a member: the literal has no declared shape to read one off, which is
@@ -37,6 +44,11 @@ internal static class AnonymousObjectBinder
                 types.Add(value.Type);
                 values.Add(value);
             }
+        }
+
+        if(repeats)
+        {
+            return new ErrorExpression(node, values);
         }
 
         return new AnonymousObjectExpression(

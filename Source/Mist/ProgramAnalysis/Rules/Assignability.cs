@@ -67,6 +67,13 @@ internal static class Assignability
                 : null;
     }
 
+    public static MistDiagnostic? JudgeBareReturn(IMistType result)
+    {
+        return ConversionRelation.Unrefined(result) is var produced && (produced is ErrorType or NotProjectedType || OptionalUnion.IsVoid(produced))
+            ? null
+            : ProgramAnalysisDiagnostics.ReturnNeedsValue;
+    }
+
     public static bool Identical(IMistType left, IMistType right)
     {
         return ReferenceEquals(left, right) || ConversionRelation.IsIdentity(left, right);

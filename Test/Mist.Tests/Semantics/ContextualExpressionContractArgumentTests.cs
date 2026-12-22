@@ -342,6 +342,8 @@ public sealed class ContextualExpressionContractSelectionTests
 
     private sealed class AcceptsContexts : IContextualExpressionTrials
     {
+        public IContextualExpressionTrials AdmittingPriorFailures => this;
+
         public bool Fits(UnboundContextualExpression expression, IMistType target)
         {
             return true;

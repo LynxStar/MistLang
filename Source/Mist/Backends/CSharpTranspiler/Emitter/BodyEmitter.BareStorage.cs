@@ -3,7 +3,6 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -58,11 +57,16 @@ internal static partial class BodyEmitter
     }
 
     /// <summary>
-    /// Registered once, at the outermost block of a body, ahead of every statement nested in it: the
-    /// registration only stores a factory, so making it early is harmless and covers lambdas and local
-    /// functions that run later.
+    /// Registered once, at the outermost block of a body or ahead of the lone value a member holds in place of
+    /// one, before every statement nested in it: the registration only stores a factory, so making it early is
+    /// harmless and covers lambdas and local functions that run later.
     /// </summary>
-    private static StampRegistration? RegisterStamps(Block block, CSharpWriter writer)
+    internal static IDisposable? RegisterStamps(object body, CSharpWriter writer)
+    {
+        return RegisterStamps(StampRegistrations(body), writer);
+    }
+
+    internal static IDisposable? RegisterStamps(IReadOnlyList<string>? registrations, CSharpWriter writer)
     {
         if(registeringStamps)
         {
@@ -71,12 +75,17 @@ internal static partial class BodyEmitter
 
         registeringStamps = true;
 
-        foreach(var registration in StorageStamping.Registrations(block, EnclosingType))
+        foreach(var registration in registrations ?? [])
         {
             writer.WriteLine(registration);
         }
 
         return new StampRegistration();
+    }
+
+    internal static IReadOnlyList<string> StampRegistrations(object body)
+    {
+        return registeringStamps ? [] : [.. StorageStamping.Registrations(body, EnclosingType ?? (body is Expression ? FieldReceiver.Emitting : null))];
     }
 
     private sealed class StampRegistration : IDisposable

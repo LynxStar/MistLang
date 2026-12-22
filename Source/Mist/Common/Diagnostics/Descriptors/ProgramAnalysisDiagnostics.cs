@@ -144,6 +144,16 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic ReturnNeedsValue = new(
+        DiagnosticNumber.Mint("MIST0689"),
+        Title: "Return needs a value",
+        Template: "This 'return' gives no value, but the body it leaves must return a value of type '{type}'.",
+        Description: "Only a body whose result is void may return without a value. Return a value of the body's result type; a lambda with no declared result takes its type from its other returns.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type)]);
+
     public static readonly MistDiagnostic CastRequired = new(
         DiagnosticNumber.Mint("MIST0158"),
         Title: "Explicit cast required",

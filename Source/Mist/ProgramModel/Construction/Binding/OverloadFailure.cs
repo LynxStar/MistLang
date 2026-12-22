@@ -20,8 +20,11 @@ internal static class OverloadFailure
         ImmutableArray<Frame> frames = default)
         where T : class, IOverload
     {
-        return Retain(
-            children ?? arguments, node, diagnostics, () => Report(choice, candidates, arguments, description, node, diagnostics, frames));
+        var retained = children ?? arguments;
+
+        return choice.FailedEarlier
+            ? new ErrorExpression(node, retained)
+            : Retain(retained, node, diagnostics, () => Report(choice, candidates, arguments, description, node, diagnostics, frames));
     }
 
     public static ErrorExpression Retain(

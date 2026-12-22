@@ -73,6 +73,7 @@ internal static class AccessorEmitter
             var factories = BodyEmitter.StructFactoryCaptures(expression, receiving);
             var defaultsToCapture = BodyEmitter.StructDefaultCaptures(expression, receiving);
             if(returnsRef || constructedGetter is not null || constructedSetter is not null || factories.Count > 0 || captured.Count > 0 || defaultsToCapture.Count > 0
+                || BodyEmitter.StampRegistrations(expression).Count > 0
                 || BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
             {
                 writer.WriteLine(header);
@@ -84,6 +85,7 @@ internal static class AccessorEmitter
                     using var slots = SlotReach.OfStructClosures(captured, writer);
                     using var factoryScope = BodyEmitter.EnterFactoryCaptures(factories, writer);
                     using var defaultCaptures = BodyEmitter.CaptureDefaults(defaultsToCapture, writer);
+                    using var stamps = BodyEmitter.RegisterStamps(expression, writer);
                     var lead = isSetter ? null : returnsRef ? "return ref " : "return ";
                     BodyEmitter.EmitOwnedSequenced(expression, lead, result, writer, diagnostics,
                         constructionReturn: constructedGetter is not null && !returnsRef ? ConstructionLowering.CallParameter : null,

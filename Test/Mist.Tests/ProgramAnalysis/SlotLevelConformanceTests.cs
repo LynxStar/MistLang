@@ -24,10 +24,10 @@ public sealed class SlotLevelConformanceTests
     }
 
     [Theory]
-    [InlineData("move", "plain", "MIST0690")]
-    [InlineData("write", "readonly ref", "MIST0690")]
-    [InlineData("lend", "readonly ref", "MIST0690")]
-    [InlineData("lend", "readonly", "MIST0690")]
+    [InlineData("move", "plain", "MIST0695")]
+    [InlineData("write", "readonly ref", "MIST0695")]
+    [InlineData("lend", "readonly ref", "MIST0695")]
+    [InlineData("lend", "readonly", "MIST0695")]
     [InlineData("write", "plain", null)]
     [InlineData("lend", "plain", null)]
     [InlineData("read", "readonly ref", null)]
@@ -53,7 +53,7 @@ public sealed class SlotLevelConformanceTests
     }
 
     [Theory]
-    [InlineData("lend", "MIST0690")]
+    [InlineData("lend", "MIST0695")]
     [InlineData("read", null)]
     [InlineData("write", "MIST0187")]
     public void AGetterThatFillsAReadonlySlotIsHeldToReadonlyRef(string use, string? expected)

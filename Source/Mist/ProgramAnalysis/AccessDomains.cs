@@ -7,14 +7,31 @@ namespace Mist.ProgramAnalysis;
 
 internal static class AccessDomains
 {
-    public static bool Admits(AnalysisContext context, object use, Accessibility accessibility, MistType declaring)
-    {
-        return Admits(context.OwnerOf(use), context.AssemblyOf(use), accessibility, declaring);
-    }
-
     public static bool Admits(MistType? owner, MistAssembly? assembly, Accessibility accessibility, MistType declaring)
     {
         return MemberAccess.Admits(owner, assembly, accessibility, declaring);
+    }
+
+    /// <summary>
+    /// Where the member is accessible, when this use is outside it, or null where the use is admitted.
+    /// </summary>
+    public static string? Refusal(MistType? owner, MistAssembly? assembly, Accessibility accessibility, MistType declaring, IMistType? receiver)
+    {
+        if(!Admits(owner, assembly, accessibility, declaring))
+        {
+            return Where(accessibility);
+        }
+
+        return MemberAccess.ReceiverRefuses(owner, assembly, accessibility, declaring, receiver)
+            ? "within the declaring type, or within a type derived from it through a value of that derived type"
+            : null;
+    }
+
+    public static string? CreationRefusal(MistType? owner, MistAssembly? assembly, Accessibility accessibility, MistType declaring)
+    {
+        return MemberAccess.CreationRefuses(owner, assembly, accessibility, declaring)
+            ? "within the declaring type or through the constructor chain of a type derived from it"
+            : Refusal(owner, assembly, accessibility, declaring, receiver: null);
     }
 
     public static bool Reaches(AnalysisContext context, object use, IMistType type)

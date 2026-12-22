@@ -406,6 +406,38 @@ public sealed class SuspendedLocationEmissionTests
         Assert.Equal("box?.Show(ref (new int[] { x = Sink.Risky() })[0], await pending);", writer.ToString().Trim());
     }
 
+    [Theory]
+    [InlineData("property", "assigned", true, true)]
+    [InlineData("property", "compounded", true, true)]
+    [InlineData("property", "coalesced", true, true)]
+    [InlineData("indexer", "assigned", true, true)]
+    [InlineData("property", "assigned", false, false)]
+    [InlineData("a property with a setter", "assigned", true, false)]
+    public void AnAwaitedValueIsNotWrittenThroughAReferenceAMemberReturns(string member, string form, bool awaited, bool refused)
+    {
+        var node = HandBuiltModel.Node();
+        IMistType type = form == "coalesced" ? f.Optional(f.Int32) : f.Int32;
+        var modifiers = new MemberModifiers { IsRef = member != "a property with a setter" };
+        var getter = new PropertyAccessor { IsAuto = true };
+        var box = Ref(f.Local("box", f.Box));
+        var property = new Property("Slot", type, modifiers) { DeclaringType = f.Box, Getter = getter, Setter = modifiers.IsRef ? null : getter };
+        Expression target = member == "indexer"
+            ? new IndexExpression(HandBuiltModel.Node(37), box, HandBuiltModel.Literal(f.Int32, 0L), type) { Indexer = new Indexer(type, [new Parameter("i", f.Int32)], modifiers) { DeclaringType = f.Box, Getter = getter } }
+            : new MemberAccessExpression(HandBuiltModel.Node(37), box, property.Name, type, member: new PropertyResult(property, f.Box, []));
+        Expression value = awaited ? Drop(f.Local("pending", f.ValueTaskOf(f.Int32))) : HandBuiltModel.Literal(f.Int32, 7L);
+        Expression write = form == "compounded"
+            ? new CompoundAssignmentExpression(node, target, BinaryOperatorKind.Add, value, type, null, IncrementForm.None)
+            : new AssignmentExpression(node, target, value, type, form == "coalesced");
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitSequenced(write, null, new CSharpWriter(), diagnostics);
+
+        var findings = diagnostics.ToImmutableArray();
+        Assert.Equal(refused ? [BackendDiagnostics.LentLocationInAsync.Number] : [], findings.Select(finding => finding.Number));
+        Assert.All(findings, finding => Assert.Equal(37, Assert.IsType<SourceRange>(finding.Location).Offset));
+    }
+
     private InvocationExpression Check(Expression argument)
     {
         var node = HandBuiltModel.Node();

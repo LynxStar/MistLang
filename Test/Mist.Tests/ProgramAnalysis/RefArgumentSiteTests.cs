@@ -16,7 +16,7 @@ public sealed class RefArgumentSiteTests
 
     [Theory]
     [InlineData(OwnershipKind.Borrowed, false, "MIST0578", "'borrowed ref' parameter 'slot'")]
-    [InlineData(OwnershipKind.Unrestricted, false, "MIST0691", "'ref' parameter 'slot'")]
+    [InlineData(OwnershipKind.Unrestricted, false, "MIST0696", "'ref' parameter 'slot'")]
     [InlineData(OwnershipKind.Borrowed, true, null, null)]
     [InlineData(OwnershipKind.Unrestricted, true, null, null)]
     public void ACallReportsAWritableByRefArgumentWrittenWithoutRefAtTheArgument(OwnershipKind ownership, bool written, string? expected, string? names)
@@ -49,7 +49,7 @@ public sealed class RefArgumentSiteTests
 
         var findings = input.Analyze(new AssignabilityAnalyzer(), [new SourceRoot(argument, counter, MistAssembly.Synthetic, constructor)]);
 
-        Assert.Equal([("MIST0691", 21)], findings.Select(finding => (finding.Number.Value, finding.Position().Start.Column)));
+        Assert.Equal([("MIST0696", 21)], findings.Select(finding => (finding.Number.Value, finding.Position().Start.Column)));
     }
 
     private InvocationExpression Call(OwnershipKind ownership, IReadOnlyList<bool> written)

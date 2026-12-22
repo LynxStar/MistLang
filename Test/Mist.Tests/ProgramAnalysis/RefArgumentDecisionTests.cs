@@ -20,9 +20,9 @@ public sealed class RefArgumentDecisionTests
     private readonly ClassType engine = HandBuiltModel.OwnedClass("Engine");
 
     [Theory]
-    [InlineData(false, true, false, OwnershipKind.Unrestricted, ByRefDirection.Ref, "MIST0691")]
-    [InlineData(false, true, false, OwnershipKind.Unrestricted, ByRefDirection.Out, "MIST0691")]
-    [InlineData(false, true, false, OwnershipKind.Frozen, ByRefDirection.Ref, "MIST0691")]
+    [InlineData(false, true, false, OwnershipKind.Unrestricted, ByRefDirection.Ref, "MIST0696")]
+    [InlineData(false, true, false, OwnershipKind.Unrestricted, ByRefDirection.Out, "MIST0696")]
+    [InlineData(false, true, false, OwnershipKind.Frozen, ByRefDirection.Ref, "MIST0696")]
     [InlineData(false, true, false, OwnershipKind.Borrowed, ByRefDirection.Ref, "MIST0578")]
     [InlineData(true, true, false, OwnershipKind.Unrestricted, ByRefDirection.Ref, null)]
     [InlineData(true, true, false, OwnershipKind.Borrowed, ByRefDirection.Ref, null)]
@@ -68,7 +68,7 @@ public sealed class RefArgumentDecisionTests
     }
 
     [Theory]
-    [InlineData(false, "MIST0691")]
+    [InlineData(false, "MIST0696")]
     [InlineData(true, null)]
     public void AConstructorChainIsJudgedAtTheArgumentThatIsItsRoot(bool written, string? expected)
     {

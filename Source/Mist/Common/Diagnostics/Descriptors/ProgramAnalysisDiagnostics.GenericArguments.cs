@@ -33,4 +33,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type), new Slot("position", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic AnonymousTypeArgument = new(
+        DiagnosticNumber.Mint("MIST0690"),
+        Title: "Anonymous type as a type argument",
+        Template: "Cannot close type parameter '{parameter}' with '{type}': an anonymous type has no denotable name, so it cannot be a generic type argument.",
+        Description: "An anonymous type has no name outside the scope that creates it, so a generic call or an extension over a type parameter cannot be closed with one, or with a type built from one. Declare a class or struct with the same members and create that instead, or read the members the call needs before making it.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type), new Slot("parameter", SlotKind.Name)]);
 }

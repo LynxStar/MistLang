@@ -416,6 +416,7 @@ internal static class ExpressionBinder
             ContextTypes = ContextBinding.TypesOf(choice.Selected, contextType => choice.Substitution.Apply(contextType, interner)),
             Captures = captures ?? [],
             WrittenRef = writtenRef,
+            IsLeftToCSharp = choice.IsLeftToCSharp,
         };
 
         return choice.FailureExpression is { } failure
@@ -453,6 +454,11 @@ internal static class ExpressionBinder
         BuilderContext context,
         IReadOnlyList<Constructor>? candidates = null)
     {
+        if(type is TypeParameter parameter)
+        {
+            return TypeParameterConstruction.Bind(parameter, argumentList, node, ctx, context);
+        }
+
         candidates ??= ConstructorsOf(type);
 
         var (arguments, writtenRef) = ArgumentBinder.Bind(
@@ -476,8 +482,8 @@ internal static class ExpressionBinder
     }
 
     /// <summary>
-    /// Nothing selected and no diagnostic when the type is not a concrete one to declare any, because a
-    /// construction that reaches none is already being reported elsewhere.
+    /// Nothing selected when the type is not a concrete one to declare any. A type parameter goes to
+    /// <see cref="TypeParameterConstruction"/>; any other construction that reaches none is already being reported elsewhere.
     /// </summary>
     private static OverloadChoice<Constructor> SelectConstructor(
         IMistType type,
@@ -630,6 +636,8 @@ internal static class ExpressionBinder
                 funcRef.TypeArgs, ctx.Scope, funcRef),
             ResultlessFuncElementTypeRefElementTypeRefNode resultless => context.Resolver.ResolveResultlessFunction(
                 resultless.ResultlessFunctionType, ctx.Scope),
+            TupleElementTypeRefElementTypeRefNode tupleRef => context.Resolver.Resolve(tupleRef.Tuple, ctx.Scope),
+            UnionElementTypeRefElementTypeRefNode unionRef => context.Resolver.Resolve(unionRef.Union, ctx.Scope),
             _ => ErrorType.Instance,
         };
 

@@ -7,7 +7,7 @@ public class Program
     public static int Spread()
     {
         System.Collections.Generic.List<int> readings = new System.Collections.Generic.List<int>();
-        System.Action<int> record = (int value) => readings.Add(value);
+        System.Action<int> @record = (int value) => readings.Add(value);
         int Widest()
         {
             int lo = readings[0];
@@ -25,9 +25,9 @@ public class Program
             }
             return hi - lo;
         }
-        record(3);
-        record(9);
-        record(4);
+        @record(3);
+        @record(9);
+        @record(4);
         return Widest();
     }
 

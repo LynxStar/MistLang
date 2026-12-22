@@ -135,14 +135,14 @@ internal static partial class ConstructorWitnesses
 
     public static ConstructorFactoryWitness? ForCreation(NewExpression creation)
     {
-        return ClosedProduct(creation.Type) is TypeParameter parameter
+        return !creation.IsLeftToCSharp && ClosedProduct(creation.Type) is TypeParameter parameter
             ? For(parameter, creation.ParameterTypes ?? creation.Arguments.Select(argument => argument.Type).ToList())
             : null;
     }
 
     public static Constructor? ClosedConstructor(NewExpression creation, IMistType product, ConcreteType? declaration)
     {
-        if(creation.Type is not TypeParameter || declaration is null)
+        if(creation.Type is not TypeParameter || creation.IsLeftToCSharp || declaration is null)
         {
             return null;
         }

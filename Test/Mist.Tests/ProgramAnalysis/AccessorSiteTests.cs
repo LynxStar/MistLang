@@ -1,4 +1,6 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -42,6 +44,31 @@ public sealed class AccessorSiteTests
         Assert.Equal(expected.Number.Value, diagnostic.Number.Value);
         Assert.Equal("hand-built.mist", diagnostic.Location.Path);
         Assert.Equal(38, diagnostic.Position().Start.Column);
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void AProtectedGetterReadInADerivedTypeIsJudgedByItsReceiversType(bool throughDerived, int refusals)
+    {
+        var model = new HandBuiltModel();
+        var declaring = HandBuiltModel.Class("Counter");
+        var derived = HandBuiltModel.Class("Derived", declaring);
+        var integer = model.Type("Int32");
+        var property = new Property("Count", integer, new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = declaring,
+            Getter = new PropertyAccessor { Accessibility = Accessibility.Protected },
+            Setter = new PropertyAccessor(),
+        };
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", throughDerived ? derived : declaring));
+        var read = new MemberAccessExpression(HandBuiltModel.Node(37), receiver, "Count", integer, member: new PropertyResult(property, declaring, []));
+        var body = HandBuiltModel.Block(new ExpressionStatement(read));
+        var method = new Method("Probe", integer, [], default) { Body = body, DeclaringType = derived };
+
+        var findings = model.Analyze(new AccessorAnalyzer(), body, owner: derived, member: method);
+
+        Assert.Equal(Enumerable.Repeat("MIST0216", refusals), findings.Select(finding => finding.Number.Value));
     }
 
     [Theory]

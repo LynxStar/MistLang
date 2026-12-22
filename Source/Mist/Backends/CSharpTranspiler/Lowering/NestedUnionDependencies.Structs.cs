@@ -22,12 +22,67 @@ internal sealed partial class NestedUnionDependencies
         {
             foreach(var named in Receivers(type).SelectMany(receiver => Respelled(type, receiver)).SelectMany(Named))
             {
-                if(Definition(named) is DeclaredType { DeclaringType: not StructType } && !IsWithin(named, type) && !CopyVisibility.Exposes(type, named))
+                if(IsRestricted(named) && !IsRespelled(named) && !CopyVisibility.Exposes(type, named) && !IsConfined(named, type))
                 {
                     yield return named;
                 }
             }
         }
+    }
+
+    internal static bool IsConfined(IMistType type, StructType holder)
+    {
+        var pending = new Queue<IMistType>(Named(type).Where(named => !CopyVisibility.Exposes(holder, named)));
+        var seen = new HashSet<(IMistType Definition, string Name)>();
+        while(pending.TryDequeue(out var named))
+        {
+            if(!IsRestricted(named) || !seen.Add(Key(named)))
+            {
+                continue;
+            }
+
+            var definition = (DeclaredType)Definition(named);
+            if(definition.Assembly.Kind == MistAssemblyKind.Ambient)
+            {
+                return true;
+            }
+
+            var reach = IsRespelled(named) ? (StructType)definition.DeclaringType! : null;
+            foreach(var exposed in Exposed(named).SelectMany(Named).Where(exposed => !IsWithin(exposed, definition)))
+            {
+                if(reach is null || !CopyVisibility.Exposes(reach, exposed))
+                {
+                    pending.Enqueue(exposed);
+                }
+            }
+        }
+
+        return false;
+    }
+
+    internal static IEnumerable<IMistType> Written(object member)
+    {
+        return member switch
+        {
+            Constructor constructor => constructor.ParametersList.Select(parameter => parameter.Type),
+            Method method => MethodEmitter.SignatureTypes(method),
+            Indexer indexer => indexer.ParametersList.Select(parameter => parameter.Type).Append(indexer.Type),
+            Property property => [property.Type],
+            Field field => [field.Type],
+            IMistType type => [type],
+            _ => throw new InvalidOperationException($"ICE: '{member.GetType().Name}' is not a member a struct declares"),
+        };
+    }
+
+    private static bool IsRestricted(IMistType type)
+    {
+        return Definition(type) is DeclaredType { DeclaringType: not null } definition
+            && Declarations.ModifiersOf(definition)?.Accessibility is Accessibility.Private or Accessibility.Protected;
+    }
+
+    private static bool IsRespelled(IMistType type)
+    {
+        return Definition(type) is DeclaredType { DeclaringType: StructType } definition && IsRespelled(Declarations.ModifiersOf(definition));
     }
 
     private static IEnumerable<TypeSubstitution> Receivers(StructType type)
@@ -45,12 +100,10 @@ internal sealed partial class NestedUnionDependencies
 
     private static IEnumerable<IMistType> Respelled(StructType type, TypeSubstitution receiver)
     {
-        var methods = type.EnumerateDelegates().Where(method => IsRespelled(method.Modifiers)).SelectMany(method => Closed(
-            [.. method is Constructor ? method.ParametersList.Select(parameter => parameter.Type) : MethodEmitter.SignatureTypes(method)], method, receiver));
-        var storage = type.FieldsList.Where(field => IsRespelled(field.Modifiers)).Select(field => field.Type)
-            .Concat(type.PropertiesList.Where(property => IsRespelled(property.Modifiers)).Select(property => property.Type));
-        var indexers = type.IndexersList.Where(indexer => IsRespelled(indexer.Modifiers))
-            .SelectMany(indexer => indexer.ParametersList.Select(parameter => parameter.Type).Append(indexer.Type));
+        var methods = type.EnumerateDelegates().Where(method => IsRespelled(method.Modifiers)).SelectMany(method => Closed([.. Written(method)], method, receiver));
+        var storage = type.FieldsList.Where(field => IsRespelled(field.Modifiers)).SelectMany(Written)
+            .Concat(type.PropertiesList.Where(property => IsRespelled(property.Modifiers)).SelectMany(Written));
+        var indexers = type.IndexersList.Where(indexer => IsRespelled(indexer.Modifiers)).SelectMany(Written);
         var nested = type.NestedTypes.Where(nested => IsRespelled(Declarations.ModifiersOf(nested))).SelectMany(Exposed);
         return methods.Concat(storage.Concat(indexers).Concat(nested).Select(named => receiver.Apply(named, interner: null)));
     }

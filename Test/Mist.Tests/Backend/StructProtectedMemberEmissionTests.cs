@@ -30,7 +30,7 @@ public sealed class StructProtectedMemberEmissionTests
     {
         IMistType holder = inStruct ? HandBuiltModel.Struct("Account") : HandBuiltModel.Class("Account");
 
-        Assert.Equal(emitted, StructAccessibility.Of(declared, holder));
+        Assert.Equal(emitted, StructAccessibility.Of(declared, holder, new Field("held", model.Type("Int32"), OwnershipKind.Unrestricted, Protected)));
     }
 
     [Fact]

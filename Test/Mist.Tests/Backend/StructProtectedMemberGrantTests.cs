@@ -83,6 +83,51 @@ public sealed class StructProtectedMemberGrantTests
         Assert.False(UnionSpecialization.GrantsAssemblyAccess(note));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(Accessibility.Private, true)]
+    [InlineData(Accessibility.Protected, false)]
+    public void ATypeOfAnOuterStructIsGrantedWhereNothingElseWidensIt(Accessibility access, bool granted)
+    {
+        var outer = Account(Accessibility.Public);
+        var named = Register(new ClassType("Named", "Probe", new Scope(outer.Scope), outer, null), access);
+        var inner = Register(new StructType("Inner", "Probe", new Scope(outer.Scope), outer, null), Accessibility.Internal);
+        outer.NestedTypes.Add(named);
+        outer.NestedTypes.Add(inner);
+        _ = Hold(inner, named);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(granted, UnionSpecialization.GrantsAssemblyAccess(named));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMemberIsPrivateWhereTheTypeItNamesCannotBeWidened(bool throughNote)
+    {
+        var converter = new ClassType("Converter", "Clr", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        var descriptor = new ClassType("Descriptor", "Clr", new Scope(converter.Scope), converter, null)
+        {
+            Assembly = MistAssembly.Ambient,
+            Modifiers = Modifiers(Accessibility.Protected),
+        };
+        converter.NestedTypes.Add(descriptor);
+        bank.BaseType = converter;
+        note.FieldsList.Add(new Field("source", descriptor, OwnershipKind.Unrestricted, Modifiers(Accessibility.Public)) { DeclaringType = note });
+        var account = Account(Accessibility.Public);
+        var confined = Hold(account, throughNote ? note : descriptor);
+        var reachable = Hold(account, other);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(Accessibility.Private, StructAccessibility.Of(Accessibility.Protected, account, confined));
+        Assert.False(UnionSpecialization.GrantsAssemblyAccess(note));
+        Assert.Equal(Accessibility.Internal, StructAccessibility.Of(Accessibility.Protected, account, reachable));
+        Assert.True(UnionSpecialization.GrantsAssemblyAccess(other));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void TheTypeIsEmittedAsFarAsTheMemberThatNamesIt()
@@ -109,6 +154,13 @@ public sealed class StructProtectedMemberGrantTests
         Assert.Contains("protected internal struct Pair", code, StringComparison.Ordinal);
         Assert.Contains("protected class Other", code, StringComparison.Ordinal);
         Assert.Contains("internal Probe.Bank.Note held", code, StringComparison.Ordinal);
+    }
+
+    private static Field Hold(StructType holder, ClassType type)
+    {
+        var field = new Field($"held{holder.FieldsList.Count}", type, OwnershipKind.Unrestricted, Modifiers(Accessibility.Protected)) { DeclaringType = holder };
+        holder.FieldsList.Add(field);
+        return field;
     }
 
     private void Declare(ConcreteType account, string member, Accessibility access)

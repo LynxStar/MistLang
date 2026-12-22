@@ -46,7 +46,7 @@ internal static class AsyncConstructorEmitter
         var task = TypeNames.Of("System.Threading.Tasks.Task");
         var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
         var arguments = string.Join(", ", constructor.ParametersList.Select(parameter => IdentifierSpelling.Of(parameter.Name)));
-        var accessibility = MemberModifierEmitter.Spell(StructAccessibility.Of(constructor.Modifiers.Accessibility, owner));
+        var accessibility = MemberModifierEmitter.Spell(StructAccessibility.Of(constructor.Modifiers.Accessibility, owner, constructor));
         if(AsyncStructReceiver.NeedsCell(constructor))
         {
             writer.WriteLine($"{accessibility}static async {task}<{type}> {AsyncConstruction.Factory(constructor)}({parameters})");

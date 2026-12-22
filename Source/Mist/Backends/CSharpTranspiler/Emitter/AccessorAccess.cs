@@ -17,24 +17,24 @@ internal readonly record struct AccessorAccess(string Member, string Getter, str
     public static AccessorAccess Of(Property property, bool holder = false, StructType? self = null)
     {
         var declared = property.ImplementedClosing is null ? property.Modifiers.Accessibility : Accessibility.Public;
-        return Of(declared, Kept(property.Getter), Kept(property.Setter), self ?? property.DeclaringType, holder);
+        return Of(declared, Kept(property.Getter), Kept(property.Setter), self ?? property.DeclaringType, holder, property);
     }
 
     public static AccessorAccess Of(Indexer indexer)
     {
-        return Of(indexer.Modifiers.Accessibility, Kept(indexer.Getter), Kept(indexer.Setter), indexer.DeclaringType, holder: false);
+        return Of(indexer.Modifiers.Accessibility, Kept(indexer.Getter), Kept(indexer.Setter), indexer.DeclaringType, holder: false, indexer);
     }
 
-    public static Accessibility Level(PropertyAccessor accessor, Accessibility declared, MemberType? declaring)
+    public static Accessibility Level(PropertyAccessor accessor, Accessibility declared, MemberType? declaring, object member)
     {
-        return StructAccessibility.Of(accessor.Accessibility == Accessibility.Public ? declared : accessor.Accessibility, declaring);
+        return StructAccessibility.Of(accessor.Accessibility == Accessibility.Public ? declared : accessor.Accessibility, declaring, member);
     }
 
-    private static AccessorAccess Of(Accessibility declared, PropertyAccessor? getter, PropertyAccessor? setter, MemberType? declaring, bool holder)
+    private static AccessorAccess Of(Accessibility declared, PropertyAccessor? getter, PropertyAccessor? setter, MemberType? declaring, bool holder, object member)
     {
         if((getter ?? setter) is not { } first || (setter ?? getter) is not { } second)
         {
-            return new AccessorAccess(Spelled(StructAccessibility.Of(declared, declaring)), "", "");
+            return new AccessorAccess(Spelled(StructAccessibility.Of(declared, declaring, member)), "", "");
         }
 
         var (read, write) = (reached(first), reached(second));
@@ -50,7 +50,7 @@ internal readonly record struct AccessorAccess(string Member, string Getter, str
 
         Accessibility reached(PropertyAccessor accessor)
         {
-            var level = Level(accessor, declared, declaring);
+            var level = Level(accessor, declared, declaring, member);
             return holder ? StaticHolders.Reach(level) : level;
         }
     }

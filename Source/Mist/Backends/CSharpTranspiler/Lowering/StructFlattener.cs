@@ -113,7 +113,7 @@ internal sealed class StructFlattener
         {
             ReportIfCollides(field, structType, fields);
 
-            fields.Add(new FlattenedField(field, field.Type, StructAccessibility.Of(field.Modifiers.Accessibility, structType))
+            fields.Add(new FlattenedField(field, field.Type, StructAccessibility.Of(field.Modifiers.Accessibility, structType, field))
             {
                 DeclaringStruct = structType,
                 Path = path,

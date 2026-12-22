@@ -80,7 +80,7 @@ internal static partial class TypeEmitter
                 EmitDeclaration(type, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
             }
 
-            var accessibility = CarrierVisibility.Spell(member.Modifiers.Accessibility, UnionSpecialization.GrantsAssemblyAccess(member), member.DeclaringType);
+            var accessibility = CarrierVisibility.Spell(member.Modifiers.Accessibility, UnionSpecialization.GrantsAssemblyAccess(member), member.DeclaringType, member);
             SlotBaseEmitter.EmitDeclaration(member, accessibility, writer, diagnostics);
             return;
         }

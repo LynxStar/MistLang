@@ -10,9 +10,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 // Generated carriers cannot expose a payload more widely than its declaration permits.
 internal static class CarrierVisibility
 {
-    public static string Spell(Accessibility access, bool assemblyAccess, IMistType? holder)
+    public static string Spell(Accessibility access, bool assemblyAccess, IMistType? holder, IMistType type)
     {
-        access = StructAccessibility.Of(access, holder);
+        access = StructAccessibility.Of(access, holder, type);
 
         // Relocated code and derived types must both reach the same generated declaration.
         return (access, assemblyAccess) switch

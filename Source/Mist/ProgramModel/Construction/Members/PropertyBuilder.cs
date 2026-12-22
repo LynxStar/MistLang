@@ -102,7 +102,7 @@ internal sealed class PropertyBuilder
             IntrinsicMemberValidation.Validate(host.IsIntrinsic, host.Name, modifiers.Accessibility == Accessibility.Public, blockProp, context.Diagnostics);
         }
 
-        var site = new AccessorSite(name, modifiers, host as MemberType, isAbstract);
+        var site = new AccessorSite(name, modifiers, host as MemberType, isAbstract, isExtension);
         PropertyAccessor? getter = null;
         PropertyAccessor? setter = null;
 

@@ -13,11 +13,39 @@ public sealed class AccessorConstructionDecisionTests
     private readonly BindingFragments f = new();
 
     [Theory]
-    [InlineData("private")]
-    [InlineData("static")]
-    public void AModifierOnAConcretePropertysGetterIsRefused(string written)
+    [InlineData("private", Accessibility.Public, Accessibility.Private)]
+    [InlineData("protected", Accessibility.Public, Accessibility.Protected)]
+    [InlineData("internal", Accessibility.Public, Accessibility.Internal)]
+    [InlineData("private", Accessibility.Protected, Accessibility.Private)]
+    [InlineData("private", Accessibility.Internal, Accessibility.Private)]
+    public void AnAccessorModifierNarrowerThanThePropertyIsAdmitted(string written, Accessibility declared, Accessibility expected)
     {
-        _ = Getter(Modifier(written), Site());
+        var site = Site(owner: new MemberModifiers { Accessibility = declared });
+
+        Assert.Equal(expected, Getter(Modifier(written), site).Accessibility);
+        Assert.Equal(expected, Setter(Modifier(written), site).Accessibility);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("static", Accessibility.Public)]
+    [InlineData("public", Accessibility.Public)]
+    [InlineData("private", Accessibility.Private)]
+    [InlineData("public", Accessibility.Private)]
+    [InlineData("protected", Accessibility.Internal)]
+    [InlineData("internal", Accessibility.Protected)]
+    public void AGetterModifierThatNarrowsNothingIsRefusedAndLeavesThePropertysAccess(string written, Accessibility declared)
+    {
+        var getter = Getter(Modifier(written), Site(owner: new MemberModifiers { Accessibility = declared }));
+
+        _ = AssertSingle("MIST0309");
+        Assert.Equal(Accessibility.Public, getter.Accessibility);
+    }
+
+    [Fact]
+    public void AGetterModifierInAnExtensionBlockIsRefused()
+    {
+        _ = Getter(Modifier("private"), Site() with { IsExtension = true });
 
         _ = AssertSingle("MIST0309");
     }
@@ -35,12 +63,14 @@ public sealed class AccessorConstructionDecisionTests
     }
 
     [Theory]
-    [InlineData("public")]
-    [InlineData("internal")]
-    [InlineData("protected")]
-    public void ASetterModifierOtherThanPrivateIsRefusedAndLeavesTheSetterPublic(string written)
+    [InlineData("static", Accessibility.Public)]
+    [InlineData("public", Accessibility.Public)]
+    [InlineData("private", Accessibility.Private)]
+    [InlineData("protected", Accessibility.Internal)]
+    [InlineData("internal", Accessibility.Protected)]
+    public void ASetterModifierThatNarrowsNothingIsRefusedAndLeavesThePropertysAccess(string written, Accessibility declared)
     {
-        var setter = Setter(Modifier(written), Site());
+        var setter = Setter(Modifier(written), Site(owner: new MemberModifiers { Accessibility = declared }));
 
         _ = AssertSingle("MIST0310");
         Assert.Equal(Accessibility.Public, setter.Accessibility);

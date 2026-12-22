@@ -103,6 +103,22 @@ public sealed class NativeSlotFillsTests
     }
 
     [Theory]
+    [InlineData(Accessibility.Private, Accessibility.Public, "get accessibility")]
+    [InlineData(Accessibility.Public, Accessibility.Protected, "set accessibility")]
+    [InlineData(Accessibility.Public, Accessibility.Public, null)]
+    public void APropertyFill_RepeatsItsSlotsAccessorLevels(Accessibility getter, Accessibility setter, string? mismatch)
+    {
+        var f = new NativeSlotFragments();
+        var clr = NativeSlotFragments.Projected("Labeled");
+        _ = NativeSlotFragments.SlotProperty(clr, "Label", NativeSlotKind.Defaulted, f.Text, settable: true);
+        var source = f.Source("Mine", clr);
+        _ = f.MemberProperty(source, "Label", f.Text, settable: true, bodied: true, getter, setter);
+
+        Assert.Equal(mismatch is null ? 1 : 0, NativeSlotFills.Of(source, f.Built.Interner).Count());
+        Assert.Equal(mismatch, NativeSlotFills.Collisions(source, f.Built.Interner).SingleOrDefault()?.Mismatch);
+    }
+
+    [Theory]
     [InlineData(true, false, true, null)]
     [InlineData(true, false, false, "set accessor")]
     [InlineData(true, true, false, null)]

@@ -1,4 +1,6 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -24,6 +26,7 @@ internal sealed class AccessorAnalyzer : IProgramAnalyzer
     public void Analyze(AnalysisContext context)
     {
         var nested = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var receivers = new Dictionary<object, IMistType>(ReferenceEqualityComparer.Instance);
 
         foreach(var node in context.Nodes)
         {
@@ -36,6 +39,22 @@ internal sealed class AccessorAnalyzer : IProgramAnalyzer
                 case LocalFunctionStatement function:
                     nested.UnionWith(Captures.Inside(function));
                     break;
+
+                case NewExpression creation:
+                    foreach(var entry in creation.Initializer)
+                    {
+                        receivers[entry] = creation.Type;
+                    }
+
+                    break;
+
+                case PropertyPattern pattern:
+                    foreach(var subpattern in pattern.Subpatterns)
+                    {
+                        receivers[subpattern] = pattern.NarrowedType;
+                    }
+
+                    break;
             }
         }
 
@@ -44,7 +63,7 @@ internal sealed class AccessorAnalyzer : IProgramAnalyzer
             switch(node)
             {
                 case IndexExpression { Indexer: { } indexer } index:
-                    Judge(context, Use.Of(context, index), Slot.Of(indexer), Construction.None);
+                    Judge(context, Use.Of(context, index), Slot.Of(indexer), Construction.None, Through(index.Receiver));
                     JudgeCounted(context, new Use(index, index.Node, [index], AccessDirection.Read), index.FromEnd is { Count: var count } ? [count] : []);
                     break;
 
@@ -59,7 +78,8 @@ internal sealed class AccessorAnalyzer : IProgramAnalyzer
                 case MemberAccessExpression { Member: PropertyResult { Property: var property } } access:
                     Judge(
                         context, Use.Of(context, access), Slot.Of(property),
-                        access.Receiver is ThisExpression ? ConstructionAt(context, access, property, nested) : Construction.None);
+                        access.Receiver is ThisExpression ? ConstructionAt(context, access, property, nested) : Construction.None,
+                        property.Modifiers.IsStatic ? null : access.BoundReceiverType is { } bound ? Nominal(bound) : Through(access.Receiver));
                     break;
 
                 case PropertyReferenceExpression reference:
@@ -73,23 +93,23 @@ internal sealed class AccessorAnalyzer : IProgramAnalyzer
                     break;
 
                 case ObjectInitializerAssignment { IsTargetFailed: false, Member: PropertyResult { Property: var property } } entry:
-                    Judge(context, new Use(entry, entry.Node, [], AccessDirection.Write), Slot.Of(property), Construction.Init);
+                    Judge(context, new Use(entry, entry.Node, [], AccessDirection.Write), Slot.Of(property), Construction.Init, Nominal(receivers.GetValueOrDefault(entry)));
                     break;
 
                 case PropertySubpattern { IsMemberFailed: false, Member: PropertyResult { Property: var property } } subpattern:
-                    Judge(context, new Use(subpattern, subpattern.Node, [], AccessDirection.Read), Slot.Of(property), Construction.None);
+                    Judge(context, new Use(subpattern, subpattern.Node, [], AccessDirection.Read), Slot.Of(property), Construction.None, Nominal(receivers.GetValueOrDefault(subpattern)));
                     break;
             }
         }
     }
 
-    private static void Judge(AnalysisContext context, Use use, Slot slot, Construction construction)
+    private static void Judge(AnalysisContext context, Use use, Slot slot, Construction construction, IMistType? receiver = null)
     {
         var owner = context.OwnerOf(use.Site);
         var assembly = context.AssemblyOf(use.Site);
         if(use.Direction.HasFlag(AccessDirection.Read))
         {
-            if(AccessorDecision.Read(slot.Getter, owner, assembly, slot.Accessibility, slot.Declaring) is { } descriptor)
+            if(AccessorDecision.Read(slot.Getter, owner, assembly, slot.Accessibility, slot.Declaring, receiver) is { } descriptor)
             {
                 Report(context, use, slot, descriptor, slot.Getter, "get");
             }
@@ -97,10 +117,31 @@ internal sealed class AccessorAnalyzer : IProgramAnalyzer
 
         if(use.Direction.HasFlag(AccessDirection.Write)
             && AccessorDecision.Write(slot.Setter, construction.HasFlag(Construction.BackingField), construction.HasFlag(Construction.Init),
-                owner, assembly, slot.Accessibility, slot.Declaring) is { } written)
+                owner, assembly, slot.Accessibility, slot.Declaring, receiver) is { } written)
         {
             Report(context, use, slot, written, slot.Setter, slot.Setter is { IsInit: true } ? "init" : "set");
         }
+    }
+
+    private static IMistType? Through(Expression receiver)
+    {
+        return receiver is ThisExpression ? null : Nominal(receiver.Type);
+    }
+
+    private static IMistType? Nominal(IMistType? type)
+    {
+        if(type is null)
+        {
+            return null;
+        }
+
+        var bare = Ancestry.Unwrap(OptionalUnion.InnerType(type) ?? type);
+        return bare switch
+        {
+            IQualifiedType qualified => Nominal(qualified.ReferentType),
+            ConcreteType or ConstructedType { Definition: ConcreteType } or TypeParameter => bare,
+            _ => null,
+        };
     }
 
     private static void JudgeCounted(AnalysisContext context, Use use, IReadOnlyList<object> called)

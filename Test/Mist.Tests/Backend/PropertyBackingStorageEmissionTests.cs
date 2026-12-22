@@ -104,11 +104,50 @@ public sealed class PropertyBackingStorageEmissionTests
         Assert.Null(BackingStorage.DeclaredField(SetOnly(new AbstractType("Sinks", "Probe", new Scope(null), null, null), isStatic: false, isInit: false)));
     }
 
-    private Property SetOnly(MemberType owner, bool isStatic, bool isInit)
+    [Theory]
+    [InlineData(Accessibility.Public, Accessibility.Private, Accessibility.Public, "public int Count { private get; set; }\n")]
+    [InlineData(Accessibility.Public, Accessibility.Public, Accessibility.Protected, "public int Count { get; protected set; }\n")]
+    [InlineData(Accessibility.Public, Accessibility.Public, Accessibility.Internal, "public int Count { get; internal set; }\n")]
+    [InlineData(Accessibility.Protected, Accessibility.Private, Accessibility.Public, "protected int Count { private get; set; }\n")]
+    [InlineData(Accessibility.Public, Accessibility.Private, Accessibility.Private, "private int Count { get; set; }\n")]
+    [InlineData(Accessibility.Public, Accessibility.Internal, Accessibility.Private, "internal int Count { get; private set; }\n")]
+    [InlineData(Accessibility.Public, Accessibility.Protected, Accessibility.Internal, "protected internal int Count { get; internal set; }\n")]
+    public void NarrowedAccessors_SpellAtMostOneModifierBesideTheMembers(
+        Accessibility declared, Accessibility getter, Accessibility setter, string expected)
+    {
+        Assert.Equal(expected, Emit(Narrowed(HandBuiltModel.Class("Holder"), declared, getter, setter)));
+    }
+
+    [Fact]
+    public void ProtectedAccessorOfAStruct_IsSpelledInternal()
+    {
+        Assert.Equal("public int Count { get; internal set; }\n",
+            Emit(Narrowed(HandBuiltModel.Struct("Pair"), Accessibility.Public, Accessibility.Public, Accessibility.Protected)));
+    }
+
+    [Fact]
+    public void NarrowedAccessorWithoutAPartner_GivesTheMemberItsAccess()
+    {
+        var property = SetOnly(HandBuiltModel.Class("Holder"), isStatic: false, isInit: false, Accessibility.Private);
+
+        Assert.Contains("\nprivate int Sink\n{\n    set => ", Emit(property), StringComparison.Ordinal);
+    }
+
+    private Property SetOnly(MemberType owner, bool isStatic, bool isInit, Accessibility access = Accessibility.Public)
     {
         return new Property("Sink", integer, Public with { IsStatic = isStatic })
         {
-            Setter = new PropertyAccessor { IsAuto = true, IsInit = isInit },
+            Setter = new PropertyAccessor { IsAuto = true, IsInit = isInit, Accessibility = access },
+            DeclaringType = owner,
+        };
+    }
+
+    private Property Narrowed(MemberType owner, Accessibility declared, Accessibility getter, Accessibility setter)
+    {
+        return new Property("Count", integer, new MemberModifiers { Accessibility = declared })
+        {
+            Getter = new PropertyAccessor { IsAuto = true, Accessibility = getter },
+            Setter = new PropertyAccessor { IsAuto = true, Accessibility = setter },
             DeclaringType = owner,
         };
     }

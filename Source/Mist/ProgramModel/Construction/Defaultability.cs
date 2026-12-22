@@ -227,7 +227,7 @@ internal static class Defaultability
         return type.BaseType is not (MemberType or ConstructedType) || Synthesizes(arguments.Apply(type.BaseType, interner: null), assumed);
     }
 
-    private static IEnumerable<IMistType> ZeroSources(ConcreteType type)
+    public static IEnumerable<IMistType> ZeroSources(ConcreteType type)
     {
         foreach(var slot in InstanceStorage.Of(type))
         {

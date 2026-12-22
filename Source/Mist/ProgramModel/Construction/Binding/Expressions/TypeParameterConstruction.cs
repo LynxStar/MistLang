@@ -12,10 +12,11 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
-/// The choice names no constructor: a constraint promises a signature, and which constructor answers it is each
-/// type argument's. C# makes that choice from the arguments as they are emitted, and binding one again can emit it
-/// differently: an array literal takes another element type, and <c>void</c> turns from a type into absence. So
-/// arguments C# may already take for some signature are passed as first bound, even where only C# can tell. Only when
+/// A constraint promises a signature, and which constructor answers it is each type argument's. Arguments that fit
+/// some constraint as first bound select among the constraints as an ordinary call selects among constructors.
+/// Any others leave the choice to C#, which makes it from the arguments as they are emitted, and binding one again
+/// can emit it differently: an array literal takes another element type, and <c>void</c> turns from a type into
+/// absence. So those C# may take for some signature are passed as first bound, even where only C# can tell. Only when
 /// it can take them for none are they bound again, each against the best signature's type or, where none is proven
 /// best, against a type every candidate gives it. A call that holds an array literal is refused where no candidate
 /// can be best.
@@ -43,8 +44,23 @@ internal static class TypeParameterConstruction
             arguments = retargeted;
             choice = new OverloadChoice<Constructor> { Selected = null, IsLeftToCSharp = true };
         }
+        else if(Selection(parameter, arguments, writtenRef, context) is { Selected: not null } selection)
+        {
+            choice = selection;
+        }
 
-        return (ArgumentBinder.Settle(arguments, null, choice.Substitution, ctx, context), writtenRef, choice);
+        return (ArgumentBinder.Settle(arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context), writtenRef, choice);
+    }
+
+    private static OverloadChoice<Constructor>? Selection(
+        TypeParameter parameter, IReadOnlyList<Expression> arguments, IReadOnlyList<bool> writtenRef, BuilderContext context)
+    {
+        return arguments.Count == 0 || parameter.HasInvalidConstraints || writtenRef.Contains(true)
+            || arguments.Any(argument => argument is SpreadExpression || PriorFailure.Of(argument))
+                ? null
+                : OverloadResolution.Select(
+                    ConstructorConstraintSelection.Overloads(parameter), arguments, receiver: null, typeArguments: null,
+                    context.ProgramModel.TypeInterner, constructTask: context.Resolver.ConstructTask);
     }
 
     private static IReadOnlyList<Expression>? Retargeted(

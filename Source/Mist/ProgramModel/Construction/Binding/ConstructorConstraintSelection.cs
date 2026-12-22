@@ -61,6 +61,14 @@ internal static class ConstructorConstraintSelection
         return signatures;
     }
 
+    public static List<Constructor> Overloads(TypeParameter parameter)
+    {
+        return [.. Signatures(parameter).Select(signature => new Constructor(
+            parameter.Name, parameter,
+            [.. signature.Select((type, i) => new Parameter($"p{i}", type))],
+            new MemberModifiers { Accessibility = Accessibility.Public }))];
+    }
+
     public static Constructor? Find(ConcreteType type, TypeSubstitution closing, IReadOnlyList<IMistType> signature, TypeInterner? interner)
     {
         return type.ConstructorsList.Find(constructor =>

@@ -47,6 +47,24 @@ public sealed class SlotBridgeEmissionTests
     }
 
     [Fact]
+    public void ASlotReturnAStructsBaseAnswers_IsBridgedOnTheDerivedStruct()
+    {
+        var (converter, slot) = Converter(declaration: null);
+        _ = Member(converter, "ConvertToString", Converted(slot), new Parameter("input", converter.TypeParametersList[0]));
+        var root = HandBuiltModel.Struct("IntConverter");
+        root.BaseAbstractTypes.Add(new ConstructedType(converter, [built.Type("Int32")]));
+        var nested = Nested(root);
+        _ = Member(root, "ConvertToString", new ConstructedType(nested, [built.Type("String")]), new Parameter("input", built.Type("Int32")));
+        var leaf = HandBuiltModel.Struct("TaggedConverter");
+        leaf.BaseType = root;
+
+        var (bridge, diagnostics) = Bridge(leaf);
+
+        Assert.Equal("Probe.ITransform<int, string> Probe.IConverter<int>.ConvertToString(int input) => this.ConvertToString(input);", bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Fact]
     public void AGenericSlotReturn_DeclaresAndForwardsTheSlotsMethodTypeParameters()
     {
         var (converter, slot) = Converter(declaration: null);
@@ -456,6 +474,29 @@ public sealed class SlotBridgeEmissionTests
     }
 
     [Theory]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void ABaseStructsQualifiedMember_IsBridgedOnTheDerivedStructWhichHasNoBaseInCSharp(bool optional, bool spellsBound)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        _ = Member(converter, "Make", optional ? Optional(Converted(slot)) : Converted(slot));
+        var closing = new ConstructedType(converter, [built.Type("Int32")]);
+        var root = HandBuiltModel.Struct("Root");
+        root.BaseAbstractTypes.Add(closing);
+        IMistType answer = spellsBound ? Spelling(slot) : new ConstructedType(Nested(root), [built.Type("String")]);
+        _ = Member(root, "Make", optional ? Optional(answer) : answer, closing);
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.BaseType = root;
+
+        var (bridge, diagnostics) = Bridge(leaf, everyEmitter: true);
+
+        Assert.Equal($"Probe.ITransform<int, string>{(optional ? "?" : "")} Probe.IConverter<int>.Make() => this.__Make_Root0();", bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Theory]
     [InlineData("bound", true, "")]
     [InlineData("bound", false, "")]
     [InlineData("narrowed", true, "this.Make()")]
@@ -614,10 +655,15 @@ public sealed class SlotBridgeEmissionTests
     {
         var implementor = HandBuiltModel.Class("IntConverter");
         implementor.BaseAbstractTypes.Add(new ConstructedType(converter, [built.Type("Int32")]));
+        return (implementor, Nested(implementor));
+    }
+
+    private static ClassType Nested(ConcreteType implementor)
+    {
         var nested = new ClassType("Converted<>", "Probe", new Scope(implementor.Scope), implementor, null);
         nested.TypeParametersList.Add(new TypeParameter("TOut", 0, nested.Scope, nested));
         implementor.NestedTypes.Add(nested);
-        return (implementor, nested);
+        return nested;
     }
 
     private static Method Member(MemberType owner, string name, IMistType result, params Parameter[] parameters)
@@ -641,7 +687,7 @@ public sealed class SlotBridgeEmissionTests
         return method;
     }
 
-    private (string Bridge, DiagnosticBag Diagnostics) Bridge(ClassType implementor, bool everyEmitter = false, bool packs = false)
+    private (string Bridge, DiagnosticBag Diagnostics) Bridge(ConcreteType implementor, bool everyEmitter = false, bool packs = false)
     {
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag(PipelineStage.Backend);

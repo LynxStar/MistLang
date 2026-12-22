@@ -308,6 +308,46 @@ public sealed class StructAccessorLocalFunctionEmissionTests
         Assert.DoesNotContain("Task.Run", text);
     }
 
+    [Fact]
+    public void AnInheritedGetterCallsTheQualifiedMemberOfTheStructThatWroteIt()
+    {
+        var hold = new AbstractType("IHold", "Probe", null, null, null) { Modifiers = CloneFragments.Public };
+        var slot = held(hold);
+        var root = HandBuiltModel.Struct("Root");
+        root.BaseAbstractTypes.Add(hold);
+        var kept = held(root, hold);
+        var again = HandBuiltModel.Struct("Again");
+        again.BaseType = root;
+        again.BaseAbstractTypes.Add(hold);
+        _ = held(again);
+        var read = Local("Peek", Integer, CloneFragments.Return(FieldOf(root)));
+        var property = new Property("Value", Integer, CloneFragments.Public)
+        {
+            DeclaringType = root,
+            Getter = new PropertyAccessor
+            {
+                Body = HandBuiltModel.Block(new LocalFunctionStatement(read, []), new ExpressionStatement(Call(read)), CloneFragments.Return(Call(slot))),
+            },
+        };
+
+        using var signatures = NoSignatures();
+        PropertyEmitter.Emit(property, true, false, writer, diagnostics, self: again);
+
+        Assert.Contains($"return {QualifiedCall.HiddenName(kept)}();", Emitted());
+
+        Method held(MemberType owner, IMistType? closing = null)
+        {
+            var method = new Method("Held", Integer, [], CloneFragments.Public)
+            {
+                DeclaringType = owner,
+                ImplementedClosing = closing,
+                Body = owner is AbstractType ? null : HandBuiltModel.Block(CloneFragments.Return(HandBuiltModel.Literal(Integer, 4L))),
+            };
+            owner.MethodsList.Add(method);
+            return method;
+        }
+    }
+
     private IMistType TaskOfInteger()
     {
         var task = model.Type("Task<>");

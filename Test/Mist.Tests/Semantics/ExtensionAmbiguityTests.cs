@@ -1,4 +1,6 @@
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -24,6 +26,40 @@ public sealed class ExtensionAmbiguityTests
 
         Assert.Same(refused ? null : tied[0], choice.Selected);
         Assert.Equal(refused ? tied : [], choice.Ambiguous);
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void ARivalPairAfterTheFirstTiedCandidateIsRefused()
+    {
+        var wide = f.Binding.Built.Type("Int64");
+        var (one, two) = (f.Block("One", dog, "one"), f.Block("Two", dog, "two"));
+        Method[] tied = [f.Method(one, "F", f.Int, wide), f.Method(one, "F", wide, f.Int), f.Method(two, "F", wide, f.Int)];
+
+        var choice = Select(tied, f.Int, f.Int);
+
+        Assert.Null(choice.Selected);
+        Assert.Equal(tied, choice.Ambiguous);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void AConstraintSettlesARivalOnlyWhereTheArgumentBreaksIt(bool constrainedFirst, bool satisfied)
+    {
+        var animal = HandBuiltModel.Class("Animal");
+        dog.BaseType = animal;
+        var constrained = Generic(f.Block("One", dog, "one"), new TypeConstraint(animal));
+        var free = Generic(f.Block("Two", dog, "two"));
+        Method[] tied = constrainedFirst ? [constrained, free] : [free, constrained];
+
+        var choice = Select(tied, satisfied ? dog : HandBuiltModel.Class("Rock"));
+
+        Assert.Same(satisfied ? null : free, choice.Selected);
+        Assert.Equal(satisfied ? tied : [], choice.Ambiguous);
     }
 
     [Fact]
@@ -81,6 +117,18 @@ public sealed class ExtensionAmbiguityTests
 
     [Fact]
     [Trait("Tier", "2")]
+    public void TheEnclosingNamespaceAnswersBeforeAnImportedOneOfOtherConstraints()
+    {
+        Import("One");
+        _ = Generic(f.Block("One", dog, "one"));
+        var expected = Generic(f.Block("App", dog, "app"), new TypeConstraint(dog));
+        var callSite = new BodyScope(new NamespaceScope(f.Binding.Types, "App", f.Binding.Built.Model));
+
+        Assert.Same(expected, Assert.Single(Assert.IsType<MethodGroupResult>(Find("F", callSite)).Methods));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
     public void AMoreSpecificReceiverSettlesTwoImportedNamespaces()
     {
         Import("One", "Two");
@@ -105,6 +153,20 @@ public sealed class ExtensionAmbiguityTests
         _ = MethodGroupConversion.Convert(group, f.Binding.Built.Interner.GetOrCreateFunctionType([], f.Text), f.Binding.Built.Interner, out var ambiguous);
 
         Assert.True(ambiguous);
+    }
+
+    private Method Generic(ExtensionBlock block, params TypeParameterConstraint[] constraints)
+    {
+        var item = new TypeParameter("T", 0, new Scope(null), null);
+        item.ConstraintsList.AddRange(constraints);
+        var method = f.Method(block, "F", item);
+        method.TypeParametersList.Add(item);
+        return method;
+    }
+
+    private OverloadChoice<Method> Select(IReadOnlyList<Method> candidates, params IMistType[] arguments)
+    {
+        return OverloadResolution.Select(candidates, [.. arguments.Select(type => HandBuiltModel.Literal(type))], null, null, f.Binding.Built.Interner);
     }
 
     private void Import(params string[] namespaces)

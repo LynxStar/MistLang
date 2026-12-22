@@ -55,9 +55,14 @@ internal static class ExtensionRanking
 
     public static bool SameSignature(IOverload left, IOverload right, TypeInterner interner)
     {
-        return OverloadSignature.Of(left, TypeSubstitution.Empty, interner) is { } signature
-            && signature == OverloadSignature.Of(right, TypeSubstitution.Empty, interner)
+        return SameParameters(left, right, interner)
             && OverloadSignature.Conditions(left).SequenceEqual(OverloadSignature.Conditions(right));
+    }
+
+    public static bool SameParameters(IOverload left, IOverload right, TypeInterner interner)
+    {
+        return OverloadSignature.Of(left, TypeSubstitution.Empty, interner) is { } signature
+            && signature == OverloadSignature.Of(right, TypeSubstitution.Empty, interner);
     }
 
     public static bool InDifferentNamespaces(IOverload left, IOverload right)
@@ -69,7 +74,7 @@ internal static class ExtensionRanking
     public static bool HasRival<T>(List<T> tied, TypeInterner interner)
         where T : class, IOverload
     {
-        return tied.Skip(1).Any(other => InDifferentNamespaces(tied[0], other) && SameSignature(tied[0], other, interner));
+        return tied.Exists(left => tied.Exists(right => InDifferentNamespaces(left, right) && SameParameters(left, right, interner)));
     }
 
     private static bool IsInstance(IMistType pattern, ExtensionBlock general, TypeInterner interner)

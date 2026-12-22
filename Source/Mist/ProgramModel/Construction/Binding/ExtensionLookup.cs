@@ -133,13 +133,19 @@ internal static class ExtensionLookup
     {
         bool outranks(Method other, Method method)
         {
-            return ExtensionRanking.Beats(other, method, interner)
-                || (ExtensionRanking.InDifferentNamespaces(other, method) && enclosing.Contains(other.ReceiverBlock!.NamespaceName)
-                    && methods.IndexOf(other) < methods.IndexOf(method) && !ExtensionRanking.Beats(method, other, interner));
+            var closer = encloses(other, method);
+            return (closer || ExtensionRanking.Beats(other, method, interner))
+                && (ExtensionRanking.SameSignature(other, method, interner)
+                    || (closer && other is { ConstraintOverloadName: null, EnclosingConditions.Count: 0 } && ExtensionRanking.SameParameters(other, method, interner)));
         }
 
-        return methods.FindAll(method => !methods.Exists(other =>
-            outranks(other, method) && ExtensionRanking.SameSignature(other, method, interner)));
+        bool encloses(Method other, Method method)
+        {
+            return ExtensionRanking.InDifferentNamespaces(other, method) && enclosing.Contains(other.ReceiverBlock!.NamespaceName)
+                && methods.IndexOf(other) < methods.IndexOf(method) && !ExtensionRanking.Beats(method, other, interner);
+        }
+
+        return methods.FindAll(method => !methods.Exists(other => outranks(other, method)));
     }
 
     private static bool Beats(ExtensionPropertyResult candidate, ExtensionPropertyResult incumbent, TypeInterner interner)

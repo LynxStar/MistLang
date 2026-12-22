@@ -504,6 +504,31 @@ public sealed class SlotBaseDecisionTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFromEndIndexReachesItsIndexerAndTheCountItIsTakenFrom(bool inherited)
+    {
+        var parent = HandBuiltModel.Class("Parent");
+        MemberType owner = inherited ? parent : pair;
+        IReadOnlyList<ConstructedType> path = inherited ? [new ConstructedType(parent, [])] : [];
+        var unknown = slots.Closed(pair, UnknownType.Instance, UnknownType.Instance);
+        var receiver = HandBuiltRefinements.Local(unknown, "t");
+        var indexer = new Indexer(slots.Int, [new Parameter("i", slots.Int)], default) { DeclaringType = pair };
+        var count = new Property("Count", slots.Int, default) { DeclaringType = owner };
+        var index = new IndexExpression(HandBuiltModel.Node(), receiver, HandBuiltModel.Literal(slots.Int, 1), slots.Int)
+        {
+            Indexer = indexer,
+            FromEnd = new CountedIndexer(indexer, slots.Int, count) { CountPath = path },
+        };
+
+        var counted = BaseMembers.Of(BaseMembers.CountRead(index, receiver)!)!;
+
+        Assert.Same(indexer, BaseMembers.Of(index)!.Member);
+        Assert.Same(count, counted.Member);
+        Assert.Equal(inherited ? parent.FullyQualifiedName : null, BaseMembers.Owner(counted)?.FullyQualifiedName);
+    }
+
     [Fact]
     public void AStructForwardsEveryMemberItInheritsSinceItsBoxIsNoAncestorStruct()
     {

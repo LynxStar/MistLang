@@ -39,11 +39,18 @@ internal static class BaseMembers
                 when InstanceSlotReads.Through(access) is null
                 => Reached(found.Property, Present(access), found.BaseConstructions),
 
-            IndexExpression { Indexer: { Modifiers.IsStatic: false } indexer, Slice: null, FromEnd: null } index
+            IndexExpression { Indexer: { Modifiers.IsStatic: false } indexer, Slice: null } index
                 => Reached(indexer, index.Receiver.Type, index.ReceiverPath),
 
             _ => null,
         };
+    }
+
+    public static MemberAccessExpression? CountRead(IndexExpression index, Expression receiver)
+    {
+        return index.FromEnd is { Count: { DeclaringType: { } owner } count } counted
+            ? new MemberAccessExpression(index.Node, receiver, count.Name, count.Type, member: new PropertyResult(count, owner, counted.CountPath))
+            : null;
     }
 
     public static Reach? PatternRead(IMistType matched, PropertySubpattern subpattern)

@@ -141,7 +141,7 @@ public sealed class ExtensionSpecializationTests
     {
         var fixture = new Fixture();
         var attribute = new AttributeData(HandBuiltModel.Class("Marker"), [], []);
-        var written = new DeclaredAttribute(attribute.AttributeType, [], []);
+        var written = new DeclaredAttribute(HandBuiltModel.Node(), attribute.AttributeType, [], []);
         var parameter = new Parameter("values", fixture.T, new ParameterModifier(true, true, OwnershipKind.Frozen)) { IsFlattened = true };
         parameter.AttributesList.Add(attribute);
         parameter.DeclaredAttributesList.Add(written);

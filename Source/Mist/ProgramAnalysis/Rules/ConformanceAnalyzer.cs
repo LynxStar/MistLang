@@ -179,11 +179,11 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             }
 
             _ = slotViews.CheckSignature(slot.Type, answer.Type, substitution, answer.Name, answer.DeclarationNode ?? at);
-            var forwarded = answer.ImplementedClosing is not null
-                || (ConformanceAnswers.Mapped(concrete, closing, slot, answer) is { } mapped
-                    && (mappings?.Mappings.Contains(mapped) != true || ReferenceEquals(mapped.Source.DeclaringType, concrete)))
-                || ConformsNatively(answer.DeclaringType, abstractType);
-            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter, forwarded))
+            var forwarded = answer.ImplementedClosing is not null || ConformsNatively(answer.DeclaringType, abstractType);
+            var mapped = ConformanceAnswers.Mapped(concrete, closing, slot, answer);
+            var inherited = mapped is not null && mappings?.Mappings.Contains(mapped) == true
+                && mapped.Source.DeclaringType is ClassType holder && !ReferenceEquals(holder, concrete);
+            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter, reaches))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, at, [],
@@ -200,6 +200,12 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 && slot.Getter is not null && answer.Getter is not null)
             {
                 CheckLevel(context, concrete, abstractType, (slot.Name, answer.Name), signatures.Value.OfGetter(slot).Level, signatures.Value.OfGetter(answer).Level, answer.DeclarationNode ?? at);
+            }
+
+            // A derived struct holds its own copy of an inherited property, so only a class keeps a private accessor from the forwarder.
+            bool reaches(Accessibility accessibility)
+            {
+                return forwarded || (mapped is not null && !(inherited && accessibility == Accessibility.Private));
             }
         }
 
@@ -220,7 +226,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 _ = slotViews.CheckSignature(declared.Type, supplied.Type, substitution, "this[]", location, includeDirectView: true);
             }
 
-            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter, ConformsNatively(answer.DeclaringType, abstractType)))
+            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter, _ => ConformsNatively(answer.DeclaringType, abstractType)))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, at, [],
@@ -469,7 +475,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
     }
 
     internal static IEnumerable<string> MissingAccessors(
-        PropertyAccessor? slotGetter, PropertyAccessor? slotSetter, PropertyAccessor? getter, PropertyAccessor? setter, bool forwarded)
+        PropertyAccessor? slotGetter, PropertyAccessor? slotSetter, PropertyAccessor? getter, PropertyAccessor? setter, Func<Accessibility, bool> forwards)
     {
         if(slotGetter is not null && !answers(getter))
         {
@@ -483,7 +489,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
 
         bool answers(PropertyAccessor? accessor)
         {
-            return accessor is not null && (forwarded || accessor.Accessibility == Accessibility.Public);
+            return accessor is not null && (accessor.Accessibility == Accessibility.Public || forwards(accessor.Accessibility));
         }
     }
 

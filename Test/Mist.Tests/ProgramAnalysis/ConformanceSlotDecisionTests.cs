@@ -226,6 +226,34 @@ public sealed class ConformanceSlotDecisionTests
     }
 
     [Theory]
+    [InlineData(false, Accessibility.Protected, Accessibility.Public, "")]
+    [InlineData(false, Accessibility.Public, Accessibility.Protected, "")]
+    [InlineData(false, Accessibility.Public, Accessibility.Internal, "")]
+    [InlineData(false, Accessibility.Public, Accessibility.Private, "MIST0188")]
+    [InlineData(false, Accessibility.Private, Accessibility.Public, "MIST0188")]
+    [InlineData(true, Accessibility.Public, Accessibility.Private, "")]
+    public void AMappedInheritedAccessorIsMissingOnlyWhenABaseClassKeepsItPrivate(
+        bool structs, Accessibility getter, Accessibility setter, string expected)
+    {
+        var contract = Contract();
+        var slot = new Property("Label", Text, DeclarationFragments.Public) { DeclaringType = contract, Getter = new PropertyAccessor(), Setter = new PropertyAccessor() };
+        contract.PropertiesList.Add(slot);
+        ConcreteType parent = structs ? fragment.Struct("Base") : fragment.Class("Base");
+        ConcreteType concrete = structs ? fragment.Struct("Thing") : Conformer();
+        concrete.BaseType = parent;
+        var source = new Property("Title", Text, DeclarationFragments.Public)
+        {
+            DeclaringType = parent,
+            Getter = new PropertyAccessor { IsAuto = true, Accessibility = getter },
+            Setter = new PropertyAccessor { IsAuto = true, Accessibility = setter },
+        };
+        parent.PropertiesList.Add(source);
+        concrete.ConformancesList.Add(new ConformanceDeclaration(concrete, contract, "Refusal", [new PropertyMapping(source, slot, contract)], [], HandBuiltModel.Node(40)));
+
+        Assert.Equal(expected, string.Join(", ", fragment.Run(new ConformanceAnalyzer()).Select(finding => finding.Number.Value)));
+    }
+
+    [Theory]
     [InlineData("a base", false, false, "")]
     [InlineData("a base", true, false, "")]
     [InlineData("a base", false, true, "MIST0188")]
@@ -298,7 +326,7 @@ public sealed class ConformanceSlotDecisionTests
     {
         Assert.Equal(missing, ConformanceAnalyzer.MissingAccessors(
             new PropertyAccessor(), new PropertyAccessor(),
-            new PropertyAccessor { Accessibility = getter }, new PropertyAccessor { Accessibility = setter }, forwarded));
+            new PropertyAccessor { Accessibility = getter }, new PropertyAccessor { Accessibility = setter }, _ => forwarded));
     }
 
     [Theory]

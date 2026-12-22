@@ -70,6 +70,71 @@ public sealed class AccessibilityReachTests
         Expect(fragment, refused ? "MIST0159" : null);
     }
 
+    [Theory]
+    [InlineData("field", "sibling", true)]
+    [InlineData("field", "declaring", true)]
+    [InlineData("field", "own", false)]
+    [InlineData("field", "derived", false)]
+    [InlineData("field", "constrained", false)]
+    [InlineData("property", "sibling", true)]
+    [InlineData("method", "sibling", true)]
+    [InlineData("method", "own", false)]
+    [InlineData("indexer", "sibling", true)]
+    [InlineData("indexer", "own", false)]
+    [InlineData("initializer", "sibling", true)]
+    [InlineData("initializer", "own", false)]
+    [InlineData("pattern", "sibling", true)]
+    [InlineData("pattern", "own", false)]
+    [InlineData("method group", "sibling", true)]
+    [InlineData("method group", "own", false)]
+    [InlineData("static field", "sibling", false)]
+    public void AProtectedMemberIsReachedThroughTheDerivedTypeAlone(string use, string through, bool refused)
+    {
+        var fragment = new DeclarationFragments();
+        var account = fragment.Class("Account");
+        var thief = Derived(fragment, "Thief", account);
+        fragment.Owner = thief;
+        IMistType receiver = through switch
+        {
+            "sibling" => Derived(fragment, "Vault", account),
+            "declaring" => account,
+            "derived" => Derived(fragment, "Pupil", thief),
+            "constrained" => Constrained(thief),
+            _ => thief,
+        };
+        fragment.Root = ProtectedUse(fragment, use, account, receiver);
+
+        Expect(fragment, refused ? "MIST0159" : null);
+    }
+
+    [Theory]
+    [InlineData("sibling", true)]
+    [InlineData("own", false)]
+    public void ARefinementReadsAProtectedMemberThroughTheDerivedTypeAlone(string through, bool refused)
+    {
+        var fragment = new DeclarationFragments();
+        var account = fragment.Class("Account");
+        var thief = Derived(fragment, "Thief", account);
+        var refines = through == "own" ? thief : Derived(fragment, "Vault", account);
+        var refined = HandBuiltModel.Refined(refines, "Rich");
+        refined.Predicate = (PropertyPattern)ProtectedUse(fragment, "pattern", account, refines);
+        _ = fragment.Alias("Rich", refined, thief, Accessibility.Private);
+
+        Expect(fragment, refused ? "MIST0159" : null);
+    }
+
+    [Fact]
+    public void ANestedTypeReachesAProtectedMemberThroughItsEnclosingDerivation()
+    {
+        var fragment = new DeclarationFragments();
+        var account = fragment.Class("Account");
+        var vault = Derived(fragment, "Vault", account);
+        fragment.Owner = fragment.Class("Key", vault);
+        fragment.Root = ProtectedUse(fragment, "field", account, vault);
+
+        Expect(fragment, null);
+    }
+
     private static void Expect(DeclarationFragments fragment, string? number)
     {
         Assert.Equal(number is null ? [] : [number], fragment.Run(new AccessibilityAnalyzer()).Select(found => found.Number.Value));
@@ -80,5 +145,50 @@ public sealed class AccessibilityReachTests
         var type = fragment.Abstract(name);
         type.Modifiers = type.Modifiers with { Accessibility = access };
         return type;
+    }
+
+    private static ClassType Derived(DeclarationFragments fragment, string name, ClassType parent)
+    {
+        var type = fragment.Class(name);
+        type.BaseType = parent;
+        return type;
+    }
+
+    private static TypeParameter Constrained(ClassType bound)
+    {
+        var parameter = new TypeParameter("T", 0, bound.Scope, null);
+        parameter.ConstraintsList.Add(new TypeConstraint(bound));
+        return parameter;
+    }
+
+    private static object ProtectedUse(DeclarationFragments fragment, string use, ClassType declaring, IMistType through)
+    {
+        var integer = fragment.Built.Type("Int32");
+        var isStatic = use == "static field";
+        var modifiers = DeclarationFragments.Public with { Accessibility = Accessibility.Protected, IsStatic = isStatic };
+        Expression receiver = isStatic
+            ? new TypeReferenceExpression(HandBuiltModel.Node(), through)
+            : new ThisExpression(HandBuiltModel.Node(), through);
+        var field = new FieldResult(new Field("balance", integer, OwnershipKind.Unrestricted, modifiers) { DeclaringType = declaring }, declaring, []);
+        var method = new Method("Peek", integer, [], modifiers) { DeclaringType = declaring };
+        var at = HandBuiltModel.Node(30);
+
+        return use switch
+        {
+            "method" => new InvocationExpression(HandBuiltModel.Node(),
+                new MemberAccessExpression(at, receiver, "Peek", integer), [], integer, method, []),
+            "method group" => new FunctionReferenceExpression(at, receiver, method, integer),
+            "indexer" => new IndexExpression(at, receiver, HandBuiltModel.Literal(integer, 1L), integer)
+            {
+                Indexer = new Indexer(integer, [new Parameter("slot", integer)], modifiers) { DeclaringType = declaring },
+            },
+            "initializer" => new NewExpression(HandBuiltModel.Node(), through, [], null,
+                [new ObjectInitializerAssignment(at, "balance", HandBuiltModel.Literal(integer, 5L), integer, member: field)], []),
+            "pattern" => new PropertyPattern(HandBuiltModel.Node(), through,
+                [new PropertySubpattern(at, "balance", new CatchAllPattern(HandBuiltModel.Node(), integer, null), integer, field)]),
+            "property" => new MemberAccessExpression(at, receiver, "Limit", integer, member: new PropertyResult(
+                new Property("Limit", integer, modifiers) { DeclaringType = declaring, Getter = new PropertyAccessor { IsAuto = true } }, declaring, [])),
+            _ => new MemberAccessExpression(at, receiver, "balance", integer, member: field),
+        };
     }
 }

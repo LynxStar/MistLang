@@ -22,53 +22,55 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
+        var receivers = new UseReceivers(context.Nodes);
+
         foreach(var node in context.Nodes)
         {
             switch(node)
             {
                 case MemberAccessExpression { Member: { } member } access:
-                    JudgeStorage(context, access, access.Node, [access], access.MemberName, member);
+                    JudgeStorage(context, receivers, access, access.Node, [access], access.MemberName, member);
                     break;
 
                 case IndexExpression { Indexer: { DeclaringType: { } declaring } indexer } index:
-                    Judge(context, index, index.Node, [index], "this[]", indexer.Modifiers, declaring);
-                    JudgeCounted(context, index, index.Node, [index], index.FromEnd is { Count: var count } ? [count] : []);
+                    Judge(context, receivers, index, index.Node, [index], "this[]", indexer.Modifiers, declaring);
+                    JudgeCounted(context, receivers, index, index.Node, [index], index.FromEnd is { Count: var count } ? [count] : []);
                     break;
 
                 case IndexExpression { Slice: { } slice } sliced:
-                    JudgeCounted(context, sliced, sliced.Node, [sliced], CountedReads.Of(null, slice));
+                    JudgeCounted(context, receivers, sliced, sliced.Node, [sliced], CountedReads.Of(null, slice));
                     break;
 
                 case ListPattern list:
-                    JudgeCounted(context, list, list.Node, [], CountedReads.Of(list.Reads, list.Slice));
+                    JudgeCounted(context, receivers, list, list.Node, [], CountedReads.Of(list.Reads, list.Slice));
                     break;
 
                 case ObjectInitializerAssignment { IsTargetFailed: false, MemberName: { } name, Member: { } member } entry:
-                    JudgeStorage(context, entry, entry.Node, [], name, member);
+                    JudgeStorage(context, receivers, entry, entry.Node, [], name, member);
                     break;
 
                 case PropertySubpattern { IsMemberFailed: false } subpattern:
-                    JudgeStorage(context, subpattern, subpattern.Node, [], subpattern.MemberName, subpattern.Member);
+                    JudgeStorage(context, receivers, subpattern, subpattern.Node, [], subpattern.MemberName, subpattern.Member);
                     break;
 
                 case InvocationExpression { Method: { DeclaringType: { } declaring } method } call:
-                    Judge(context, call, call.Node, [call], method.Name, method.Modifiers, declaring);
+                    Judge(context, receivers, call, call.Node, [call], method.Name, method.Modifiers, declaring);
                     break;
 
                 case NewExpression { Constructor: { DeclaringType: { } declaring } constructor } creation:
-                    Judge(context, creation, creation.Node, [creation], constructor.Name, constructor.Modifiers, declaring);
+                    Judge(context, receivers, creation, creation.Node, [creation], constructor.Name, constructor.Modifiers, declaring);
                     break;
 
                 case FunctionReferenceExpression { Method: { DeclaringType: { } declaring } method } reference:
-                    Judge(context, reference, reference.Node, [reference], method.Name, method.Modifiers, declaring);
+                    Judge(context, receivers, reference, reference.Node, [reference], method.Name, method.Modifiers, declaring);
                     break;
 
                 case FieldReferenceExpression { Field: var field } named:
-                    Judge(context, named, named.Node, [named], field.Name, field.Modifiers, field.DeclaringType);
+                    Judge(context, receivers, named, named.Node, [named], field.Name, field.Modifiers, field.DeclaringType);
                     break;
 
                 case PropertyReferenceExpression { Property: var property } named:
-                    Judge(context, named, named.Node, [named], property.Name, property.Modifiers, property.DeclaringType);
+                    Judge(context, receivers, named, named.Node, [named], property.Name, property.Modifiers, property.DeclaringType);
                     break;
             }
         }
@@ -181,17 +183,20 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
     }
 
     private static void JudgeStorage(
-        AnalysisContext context, object use, SyntaxNode at, IReadOnlyList<Expression> about, string name, LookupResult member)
+        AnalysisContext context, UseReceivers receivers, object use, SyntaxNode at, IReadOnlyList<Expression> about, string name, LookupResult member)
     {
         if(Storage(member) is { } storage)
         {
-            Judge(context, use, at, about, name, storage.Modifiers, storage.Declaring);
+            Judge(context, receivers, use, at, about, name, storage.Modifiers, storage.Declaring);
         }
     }
 
     private static void CheckPredicate(AnalysisContext context, Pattern predicate, PredicateSite site)
     {
-        foreach(var node in BodyWalker.DescendantsAndSelf(predicate))
+        var nodes = BodyWalker.DescendantsAndSelf(predicate).ToList();
+        var receivers = new UseReceivers(nodes);
+
+        foreach(var node in nodes)
         {
             var (at, name, member) = node switch
             {
@@ -208,11 +213,9 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
 
             var accessibility = storage.Modifiers.Accessibility;
 
-            if(!AccessDomains.Admits(site.Owner, site.Assembly, accessibility, declaring))
+            if(AccessDomains.Refusal(site.Owner, site.Assembly, accessibility, declaring, receivers.Of(node)) is { } scope)
             {
-                context.Report(
-                    ProgramAnalysisDiagnostics.InaccessibleMember, at, [],
-                    new NameValue(name), new EnumValue(accessibility.ToString().ToLowerInvariant()), new NameValue(AccessDomains.Where(accessibility)));
+                ReportMember(context, at, [], name, accessibility, scope);
             }
             else if(!Declarations.IsAtLeast(accessibility, site.Reach))
             {
@@ -242,36 +245,35 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static void JudgeCounted(AnalysisContext context, object use, SyntaxNode at, IReadOnlyList<Expression> about, IReadOnlyList<object> called)
+    private static void JudgeCounted(
+        AnalysisContext context, UseReceivers receivers, object use, SyntaxNode at, IReadOnlyList<Expression> about, IReadOnlyList<object> called)
     {
         foreach(var member in called)
         {
             switch(member)
             {
                 case Property property:
-                    Judge(context, use, at, about, property.Name, property.Modifiers, property.DeclaringType);
+                    Judge(context, receivers, use, at, about, property.Name, property.Modifiers, property.DeclaringType);
                     break;
 
                 case Indexer indexer:
-                    Judge(context, use, at, about, "this[]", indexer.Modifiers, indexer.DeclaringType);
+                    Judge(context, receivers, use, at, about, "this[]", indexer.Modifiers, indexer.DeclaringType);
                     break;
 
                 case Method method:
-                    Judge(context, use, at, about, method.Name, method.Modifiers, method.DeclaringType);
+                    Judge(context, receivers, use, at, about, method.Name, method.Modifiers, method.DeclaringType);
                     break;
             }
         }
     }
 
     private static void Judge(
-        AnalysisContext context, object use, SyntaxNode at, IReadOnlyList<Expression> about, string name, MemberModifiers modifiers, MistType? declaring)
+        AnalysisContext context, UseReceivers receivers, object use, SyntaxNode at, IReadOnlyList<Expression> about, string name, MemberModifiers modifiers, MistType? declaring)
     {
         if(declaring is not null && AccessDomains.Reaches(context, use, declaring)
-            && !AccessDomains.Admits(context, use, modifiers.Accessibility, declaring))
+            && AccessDomains.Refusal(context.OwnerOf(use), context.AssemblyOf(use), modifiers.Accessibility, declaring, receivers.Of(use)) is { } scope)
         {
-            context.Report(
-                ProgramAnalysisDiagnostics.InaccessibleMember, at, about,
-                new NameValue(name), new EnumValue(modifiers.Accessibility.ToString().ToLowerInvariant()), new NameValue(AccessDomains.Where(modifiers.Accessibility)));
+            ReportMember(context, at, about, name, modifiers.Accessibility, scope);
         }
     }
 

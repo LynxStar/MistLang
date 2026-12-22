@@ -349,7 +349,7 @@ public sealed class DeclarationShapeDecisionTests : ProgramModelProbe
 
         public class Wider : Gauge
         {
-            protected type Low = Gauge ({ level: < 3 });
+            protected type Low = Wider ({ level: < 3 });
         }
 
         internal type Shared = Gauge ({ shared: < 3 });

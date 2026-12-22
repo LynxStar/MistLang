@@ -76,24 +76,14 @@ public sealed class IntrinsicCloneTests
     [InlineData("long wide = age;")]
     [InlineData("string plain = label;")]
     [InlineData("Meters crossed = (Meters)feet;")]
-    public void AnIntrinsicCloneLeavesFreelyAndCrossesByCast(string statement)
+    [InlineData("var distances = new Meters[3];")]
+    public void AnIntrinsicCloneLeavesFreelyCrossesByCastAndStamps(string statement)
     {
         var model = Build(statement, out var buildDiagnostics);
         var findings = new DiagnosticBag();
         ProgramAnalysisRunner.Run(model, findings);
 
         Assert.Empty(Errors(buildDiagnostics.AddRange(findings.ToImmutableArray())));
-    }
-
-    [Fact]
-    [Trait("Tier", "3")]
-    public void ABareArrayOfAnIntrinsicClone_IsRefusedThoughItsSourceStamps()
-    {
-        var model = Build("var raw = new double[3];\nvar distances = new Meters[3];", out var buildDiagnostics);
-        var findings = new DiagnosticBag();
-        ProgramAnalysisRunner.Run(model, findings);
-
-        Assert.Equal(ProgramAnalysisDiagnostics.ArrayRequiresInitializer.Number, Assert.Single(Errors(buildDiagnostics.AddRange(findings.ToImmutableArray()))).Number);
     }
 
     [Theory]

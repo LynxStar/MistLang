@@ -42,23 +42,6 @@ public sealed class ConstructedStampabilityTests
         Assert.Contains("Owner", reason, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [Trait("Tier", "1")]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AStructNewtypeIsRefusedThoughItsStorageIsStampable(bool generic)
-    {
-        var meters = generic ? Generic("Tagged<>") : Struct("Meters");
-        AddField(meters, "item", Primitive());
-        var type = generic ? (IMistType)new ConstructedType(meters, [Primitive()]) : meters;
-
-        Assert.True(Stampability.IsStampable(type));
-
-        meters.CloneSourceType = Primitive();
-
-        Assert.Equal("it is a newtype, neither a primitive nor a struct", Stampability.WhyNotStampable(type));
-    }
-
     [Fact]
     public void UnusedReferenceArgumentsDoNotAffectStampability()
     {

@@ -70,3 +70,13 @@ public enum WideFlags : ulong
     High = 1UL << 63,
     LowAndHigh = Low | High,
 }
+
+[Flags]
+public enum PartlyNamedFlags
+{
+    Second = 2,
+    First = 1,
+    AliasOfFirst = First,
+    Mask = First | 4 | 8,
+    All = -1,
+}

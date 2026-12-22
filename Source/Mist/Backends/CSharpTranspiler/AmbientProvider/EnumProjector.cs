@@ -14,6 +14,7 @@ internal static class EnumProjector
         var underlyingClrType = clrType.GetEnumUnderlyingType();
         var underlying = resolver.Resolve(underlyingClrType, enumType.Scope);
         enumType.UnderlyingType = underlying;
+        enumType.IsFlags = clrType.GetCustomAttributesData().Any(attribute => attribute.AttributeType.FullName == "System.FlagsAttribute");
 
         var fields = clrType.GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
         foreach(var field in fields)

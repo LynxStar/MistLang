@@ -1245,8 +1245,7 @@ internal static partial class BodyEmitter
                     () => $"{opening}{RenderAt(cast.Operand, PrefixPrecedence, diagnostics)}{closing}", diagnostics));
                 break;
 
-            case CastExpression { LookupParameterType: not null, TargetType: EnumType { Assembly.Kind: MistAssemblyKind.Ambient } looked } lookup
-                when !looked.AttributesList.Exists(attribute => HasName(attribute, "System.FlagsAttribute")):
+            case CastExpression { LookupParameterType: not null, TargetType: EnumType { Assembly.Kind: MistAssemblyKind.Ambient, IsFlags: false } } lookup:
                 writer.Append(Evaluating([.. lookup.Captures.Where(Evaluates)], lookup, lookup.Operand,
                     () => CastLowering.ClrEnumLookup(lookup, LentOperand(lookup.Operator, lookup.Operand, diagnostics)), diagnostics));
                 break;

@@ -231,6 +231,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.OwnedValueTypeArgument"] = "Cannot close type parameter 'arg1' with the owned type 'arg0': 'arg1' is not constrained 'owned', 'linear' or 'affine', so the generic code treats its values as shared references.",
         ["ProgramAnalysisDiagnostics.TypeArgumentNotHoldable"] = "Cannot close type parameter 'arg1' of 'arg2' with 'arg0': 'arg2' holds what 'arg1' stands for, so the argument must be an owned type, an unchangeable type or a type parameter constrained 'owned', 'linear' or 'affine'.",
         ["ProgramAnalysisDiagnostics.OwnedValueElement"] = "arg1 cannot be of the owned type 'arg0': this position treats its value as a shared reference.",
+        ["ProgramAnalysisDiagnostics.AnonymousTypeArgument"] = "Cannot close type parameter 'arg1' with 'arg0': an anonymous type has no denotable name, so it cannot be a generic type argument.",
         ["ProgramAnalysisDiagnostics.WriteThroughReadingLease"] = "Cannot arg0 'arg1': it is reached through arg2, and a arg3 lease lends its value only to be read.",
         ["ProgramAnalysisDiagnostics.OwnedLocationAliasedByRef"] = "Cannot alias 'arg0' by reference because the alias carries no ownership tier to keep the owned value in place.",
         ["ProgramAnalysisDiagnostics.RefResultOutlivesFieldGrant"] = "Cannot give 'arg0' reference access to 'arg1' because its result could alias the field after the call's grant ends.",

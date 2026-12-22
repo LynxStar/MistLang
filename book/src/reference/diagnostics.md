@@ -208,6 +208,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0675 | Value type as base constraint | A base class constraint must name a class. Use the struct keyword for a value type requirement. | Error | Fixed | type: Type | None |
 | MIST0682 | Unsupported lease-qualified type argument | Borrowed, frozen and readonly ref element storage require a holder that tracks the lease. | Error | Fixed | None | None |
 | MIST0689 | Return needs a value | Only a body whose result is void may return without a value. Return a value of the body's result type; a lambda with no declared result takes its type from its other returns. | Error | Fixed | type: Type | None |
+| MIST0690 | Anonymous type as a type argument | An anonymous type has no name outside the scope that creates it, so a generic call or an extension over a type parameter cannot be closed with one, or with a type built from one. Declare a class or struct with the same members and create that instead, or read the members the call needs before making it. | Error | Fixed | type: Type, parameter: Name | None |
 
 ## DEC
 

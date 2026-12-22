@@ -98,8 +98,8 @@ internal static partial class UnitHoisting
         return expression switch
         {
             InvocationExpression call when !ClrCatch.Is(call.Method)
-                => ArgumentCloneBoundary(operands, operands.Count - call.Arguments.Count, operands.Count),
-            NewExpression creation => ArgumentCloneBoundary(operands, 0, creation.Arguments.Count),
+                => ArgumentCloneBoundary(operands, FirstArgument(operands), operands.Count),
+            NewExpression => ArgumentCloneBoundary(operands, 0, operands.Count(operand => !operand.Initializer)),
             _ => -1,
         };
     }

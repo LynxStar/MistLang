@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -54,6 +55,26 @@ public sealed class PuritySpreadArgumentTests
         AssertRefused("MIST0140", ["'h.R.Item1'", "'h.R.Item2'"], findings);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASpreadFieldReadInPlace_IsJudgedAsOneReadOfThatField(bool stable)
+    {
+        var numbers = new TupleType([integer, integer]);
+        var field = new Field("N", numbers, OwnershipKind.Unrestricted, Public with { IsReadonly = stable }) { DeclaringType = hold };
+        hold.FieldsList.Add(field);
+        var add = new Method("Add", integer, [new Parameter("a", integer), new Parameter("b", integer)], Pure with { IsStatic = true }) { DeclaringType = hold };
+        var spread = BindingFragments.At<SpreadSuffixPostfixSuffixNode>();
+        var operand = new FieldReferenceExpression(HandBuiltModel.Node(), field);
+        var elements = numbers.PositionalFields.Select(element =>
+            new MemberAccessExpression(spread, operand, element.Name, element.Type, member: new FieldResult(element, numbers, []))).ToList();
+
+        var findings = Analyze(new InvocationExpression(
+            HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), add), elements, integer, add, [integer, integer]), Pure);
+
+        AssertRefused("MIST0138", stable ? [] : ["'N'"], findings);
+    }
+
     private static void AssertRefused(string number, string[] named, IReadOnlyList<Diagnostic> findings)
     {
         Assert.Equal(named.Length, findings.Count);
@@ -79,6 +100,12 @@ public sealed class PuritySpreadArgumentTests
                 new MemberAccessExpression(HandBuiltModel.Node(), new SpreadSourceReadExpression(HandBuiltModel.Node(), source), "Item2", item),
             ],
             integer, read, [item, item]);
+
+        return Analyze(call, scope, parameters);
+    }
+
+    private IReadOnlyList<Diagnostic> Analyze(InvocationExpression call, MemberModifiers scope, params Parameter[] parameters)
+    {
         var method = new Method("M", integer, [.. parameters], scope)
         {
             DeclaringType = hold,

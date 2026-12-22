@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -81,7 +82,8 @@ internal static class StructInitEmitter
         IReadOnlyDictionary<StructType, string> names,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        ref bool anyEmitted)
+        ref bool anyEmitted,
+        StructType? owner = null)
     {
         using var inherited = TypeEmitter.Substituting(ancestor.Path);
 
@@ -109,12 +111,7 @@ internal static class StructInitEmitter
             using(writer.Block())
             {
                 EmitChainCall(constructor, ancestor.Definition, names, writer, diagnostics, construction);
-                if(construction is not null)
-                {
-                    ConstructionLowering.DeclareParameters(constructor, construction, writer);
-                }
-
-                BodyEmitter.EmitBlock(constructor.Body, constructor.ParametersList.Select(parameter => parameter.Name), writer, diagnostics);
+                BodyEmitter.EmitMethodBody(constructor, constructor.Body, writer, diagnostics, owner: owner, construction: construction);
             }
         }
     }
@@ -181,7 +178,7 @@ internal static class StructInitEmitter
         }
         else
         {
-            StatementHost.EmitInPlace(arguments, writer, emitCall);
+            EmitHolding(constructor, arguments, writer, emitCall);
         }
 
         void emitCall()
@@ -203,6 +200,32 @@ internal static class StructInitEmitter
                 writer.AppendLine();
             }
         }
+    }
+
+    private static void EmitHolding(Constructor constructor, NewExpression call, CSharpWriter writer, Action emitCall)
+    {
+        var plan = ChainLifetimes.Of(constructor)?.OfCall(call);
+        var released = ChainOperands.Released(constructor, plan, mayThrow: true).ToList();
+        if(released.Count == 0 || !ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty))
+        {
+            StatementHost.EmitInPlace(call, writer, emitCall);
+            return;
+        }
+
+        using var lifetimes = LifetimeLowering.Enter(plan ?? LocalLifetimes.Plan(call, handsOn: true));
+        var owed = new List<ChainOperands.Owed>();
+        foreach(var (parameter, release) in released)
+        {
+            var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(parameter, owned: true, writer) : null;
+            if(flag is not null)
+            {
+                LifetimeLowering.Carry(parameter, flag);
+            }
+
+            owed.Add(new ChainOperands.Owed(parameter, flag, Declares: false));
+        }
+
+        ChainOperands.EmitAbandoned([], owed, writer, () => BodyEmitter.EmitOwning(call, writer, emitCall));
     }
 
     private static StructType? UnwrapBaseStruct(MistType? baseType)

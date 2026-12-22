@@ -57,6 +57,9 @@ internal static partial class PatternBinder
             var memberName = subpattern.Name.Lexeme;
             var lookup = MemberResolution.ResolveStorage(matched, memberName, subpattern, ctx.Scope, context);
             var (resolved, found) = lookup;
+            found = found is TypeResult slot
+                ? InstanceSlotRead.ThroughReceiver(slot, MemberResolution.Answering(matched) as ConstructedType, context.ProgramModel.TypeInterner)
+                : found;
             var memberFailed = lookup.Reported;
 
             var memberType = resolved ?? DependentValue(found, alias => context.Resolver.ExpandAlias(alias, typeArgs: null)) ?? (matched is UnknownType ? UnknownType.Instance : matched is ErrorType ? ErrorType.Instance : null);

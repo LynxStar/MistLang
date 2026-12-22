@@ -25,7 +25,7 @@ internal static class UnionCarrierEmitter
         var modifier = inline ? "" : "readonly ";
         var entries = UnionStorage.Members(union);
         writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
-        var access = CarrierVisibility.Spell(carrier.Access(), site?.AssemblyAccess == true);
+        var access = CarrierVisibility.Spell(carrier.Access(), site?.AssemblyAccess == true, site?.Owner, union);
         writer.WriteLine($"{access}{modifier}struct {name}{(HeldUnions.Used ? $" : {HeldUnions.Contract}" : "")}");
 
         using(writer.Block())
@@ -90,11 +90,13 @@ internal static class UnionCarrierEmitter
 
     /// <summary>
     /// C# takes <c>dynamic</c> in neither a conversion operator nor a pattern, so no program can name the carrier of a
-    /// union whose constituent is spelled so and entered or tested by its type.
+    /// union whose constituent is spelled so and entered or tested by its type. A closing <see cref="UnknownClosings"/>
+    /// answers for is entered by a factory and tested by asking the object.
     /// </summary>
     public static bool IsDeclarable(UnionType union)
     {
-        return !union.Constituents.Any(constituent => TypeNameEmitter.EmitErased(constituent) == "dynamic"
+        return !union.Constituents.Any(constituent => TypeNameEmitter.EmitErased(constituent) == TypeNameEmitter.Dynamic
+            && UnknownClosings.Of(constituent) is null
             && (!UnionEntry.NeedsFactory(union, constituent) || TestsPayload(union, constituent)));
     }
 
@@ -261,6 +263,11 @@ internal static class UnionCarrierEmitter
     {
         var payload = $"({TypeNameEmitter.EmitErased(constituent)})_value";
         var absent = Absent(constituent);
+        if(UnknownClosings.Of(constituent) is { } unknown)
+        {
+            return $"{UnknownClosings.Test(unknown, "_value")} ? {payload} : {absent}";
+        }
+
         return TestsPayload(union, constituent)
             ? $"_value is {PayloadPattern(union, constituent)} matched ? {ReadForPattern(constituent, "matched")} : {absent}"
             : $"_tag == {tag} ? {ReadForPattern(constituent, payload)} : {absent}";

@@ -257,6 +257,7 @@ internal static partial class BodyEmitter
 
         private void EmitBody((LocalVariable Local, string Name)[] names, CSharpWriter writer, DiagnosticBag diagnostics)
         {
+            using var position = WithinHelper(awaits);
             using var locals = LocalNames.RenamePatternBindings(names);
             using var carry = receiver is null ? null : ReceiverSpelling.Enter(receiver.Type, qualifiesEveryMember: true, hasCell: false, name: receiver.Name);
             using var substitutions = new UnitHoisting.Hoisting([], []);

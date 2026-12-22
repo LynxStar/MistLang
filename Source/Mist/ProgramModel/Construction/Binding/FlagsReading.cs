@@ -32,6 +32,27 @@ internal sealed class FlagsReading
         }
     }
 
+    /// <summary>
+    /// For a place that takes a flags value whichever overload is chosen around it, so a literal there is no
+    /// part of that choice.
+    /// </summary>
+    public T Settle<T>(Func<T> attempt)
+    {
+        var (withheld, second) = (IsWithheld, IsSecondChoice);
+        IsWithheld = false;
+        IsSecondChoice = false;
+
+        try
+        {
+            return attempt();
+        }
+        finally
+        {
+            IsWithheld = withheld;
+            IsSecondChoice = second;
+        }
+    }
+
     public T ChooseAgain<T>(Func<T> attempt)
     {
         var second = IsSecondChoice;

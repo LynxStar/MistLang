@@ -306,7 +306,11 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
     private static void JudgeReference(AnalysisContext context, Expression source, string position, bool writable, StorageCheck storage)
     {
-        if(StorageLocations.NotALocation(source) is { } what)
+        if(source is FlagReadExpression read)
+        {
+            context.Report(ProgramModelDiagnostics.FlagIsNotAVariable, read.Node, [read], new NameValue(FlagReadDecision.Spelled(read.Receiver)));
+        }
+        else if(StorageLocations.NotALocation(source) is { } what)
         {
             context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, source.Node, [source], new NameValue(what), new EnumValue(position));
         }

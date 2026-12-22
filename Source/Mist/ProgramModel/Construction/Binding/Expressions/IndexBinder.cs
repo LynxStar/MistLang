@@ -20,6 +20,11 @@ internal static class IndexBinder
     internal static Expression Bind(
         IndexSuffixPostfixSuffixNode node, Expression receiver, BindingContext ctx, BuilderContext context)
     {
+        if(FlagsBinder.Indexed(receiver, context) is { } flags)
+        {
+            return FlagsBinder.BindRead(node, receiver, flags, ctx, context);
+        }
+
         var index = FlagsBinder.BindIndex(node.Index, tried => Choose(receiver, tried, ctx, context), ctx, context)
             ?? ArgumentBinder.BindIndex(node.Index, ctx, context);
 

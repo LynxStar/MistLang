@@ -105,6 +105,12 @@ internal sealed class FlagsFragments
         return Expression(cast);
     }
 
+    public static ExpressionNode Assign(ExpressionNode target, string written, ExpressionNode value)
+    {
+        target.AsAssignmentOrNull()!.Group0 = new() { Operator = Token(written), Value = value };
+        return target;
+    }
+
     public static IndexSuffixPostfixSuffixNode Index(ExpressionNode index)
     {
         var suffix = At<IndexSuffixPostfixSuffixNode>();

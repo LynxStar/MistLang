@@ -120,6 +120,16 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic FlagIsNotAVariable = new(
+        DiagnosticNumber.Mint("MIST0700"),
+        Title: "Flag used as a variable",
+        Template: "A flag is not a variable of its own. Assign it with '=', or pass '{receiver}'.",
+        Description: "A flag read out of a flags enum value with brackets is a bool computed from that value, so it cannot be passed or bound by 'ref', stepped, exchanged, or assigned with an operator such as '+='. Pass the variable that holds the whole value instead.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("receiver", SlotKind.Name)]);
+
     public static readonly MistDiagnostic ReceiverNotCountable = new(
         DiagnosticNumber.Mint("MIST0355"),
         Title: "Receiver not countable",
@@ -133,7 +143,7 @@ public static partial class ProgramModelDiagnostics
     public static readonly MistDiagnostic ListPatternScrutineeNotIndexable = new(
         DiagnosticNumber.Mint("MIST0356"),
         Title: "List pattern on non-indexable",
-        Template: "'{type}' cannot be indexed, so a list pattern has no elements to match against it.{comparison? Write '{comparison}'.}",
+        Template: "'{type}' cannot be indexed, so a list pattern has no elements to match against it.{comparison? Write {comparison}.}",
         Description: "A list pattern is applied to a value that cannot be indexed, and Mist has no user-declared deconstruction, so the pattern has no elements to read and nothing for its arity to constrain. Match an array or an indexable type with a count.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,

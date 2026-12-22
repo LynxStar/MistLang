@@ -54,6 +54,7 @@ internal static partial class UnitHoisting
             TupleLiteralExpression tuple => [.. tuple.Elements.Select(element => new Operand(element))],
             ArrayLiteralExpression array => [.. array.Elements.Select(element => new Operand(element))],
             FlagsLiteralExpression flags => [.. flags.Elements.Select(element => new Operand(element))],
+            FlagReadExpression read => [new Operand(read.Receiver), new Operand(read.Flags)],
             AnonymousObjectExpression anonymous => [.. anonymous.Values.Select(value => new Operand(value))],
             ArrayCreationExpression creation => [new Operand(creation.Size)],
             StackallocExpression allocation => [new Operand(allocation.Size)],

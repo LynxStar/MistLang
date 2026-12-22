@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -46,6 +47,37 @@ internal static class FlagsBinder
         }
 
         return new FlagsLiteralExpression(node, elements, flags);
+    }
+
+    internal static EnumType? Indexed(Expression receiver, BuilderContext context)
+    {
+        return receiver is TypeReferenceExpression { ReferencedType: not TypeParameter }
+            ? null
+            : FlagsTarget.Enum(receiver.Type, context.ProgramModel.TypeInterner);
+    }
+
+    internal static Expression BindRead(IndexSuffixPostfixSuffixNode node, Expression receiver, EnumType type, BindingContext ctx, BuilderContext context)
+    {
+        Expression flags;
+        using(ctx.PushTargetType(type))
+        {
+            flags = ctx.Flags.Settle(() => ExpressionBinder.BindExpression(node.Index, ctx, context));
+        }
+
+        flags = ImplicitConversions.At(flags, type, context.ProgramModel.TypeInterner, (ctx.Scope, context));
+
+        if(PriorFailure.Of(receiver) || PriorFailure.Of(flags))
+        {
+            return new ErrorExpression(node, [receiver, flags]);
+        }
+
+        if(ctx.AccessAt(node) == StorageAccess.ReadWrite)
+        {
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.FlagIsNotAVariable, node, null, new NameValue(FlagReadDecision.Spelled(receiver)));
+            return new ErrorExpression(node, [receiver, flags]);
+        }
+
+        return new FlagReadExpression(node, receiver, flags, type, context.Resolver.LookupWellKnown(WellKnownTypes.Boolean));
     }
 
     internal static bool IsLiteral(ExpressionNode expression)
@@ -96,9 +128,14 @@ internal static class FlagsBinder
 
     internal static string? Comparison(IMistType type, BuilderContext context)
     {
-        return FlagsTarget.Enum(type, context.ProgramModel.TypeInterner) is { } flags
-            ? $"x == [{(FlagSet.FlagMembers(flags) is [var member, ..] ? $"{flags.Name}.{member.Name}" : "")}]"
-            : null;
+        if(FlagsTarget.Enum(type, context.ProgramModel.TypeInterner) is not { } flags)
+        {
+            return null;
+        }
+
+        return FlagSet.FlagMembers(flags) is [var member, ..]
+            ? $"'x == [{flags.Name}.{member.Name}]' or 'x[{flags.Name}.{member.Name}]'"
+            : "'x == []'";
     }
 
     internal static EnumType? Target(IMistType? type, BuilderContext context)

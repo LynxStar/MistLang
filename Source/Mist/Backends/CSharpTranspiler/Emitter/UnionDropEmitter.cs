@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
 
@@ -9,12 +10,15 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// <summary>
 /// A union carrier's own release, which asks the tag which member it holds and releases that one as the
 /// member would be released alone. The carrier's <c>Drop</c> releases every member that has a drop, as a
-/// <c>with</c> block and a container's drop do; <see cref="ScopeExit"/> is the narrower release a scope's
-/// end owes, which leaves an affine member to be forgotten.
+/// <c>with</c> block does; <see cref="ScopeExit"/> is the narrower release a scope's end owes, which leaves an
+/// affine member to be forgotten, and <see cref="Held"/> a container's, which leaves
+/// <see cref="DropSynthesis.InheritsDisposal"/>'s.
 /// </summary>
 internal static class UnionDropEmitter
 {
     public const string ScopeExit = "DropAtScopeExit";
+
+    public const string Held = "DropHeld";
 
     public const string AwaitAtScopeExit = "AwaitAtScopeExit";
 
@@ -31,6 +35,11 @@ internal static class UnionDropEmitter
         return union.Constituents.Any(member => DropInsertion.ExitAction(member) is not null && !DropInsertion.DropsAtScopeExit(member));
     }
 
+    public static bool NarrowsWhenHeld(UnionType union)
+    {
+        return union.Constituents.Any(DropSynthesis.InheritsDisposal);
+    }
+
     public static void Emit(UnionType union, CSharpWriter writer)
     {
         if(Carrier(union) is null)
@@ -43,6 +52,11 @@ internal static class UnionDropEmitter
         if(NarrowsAtScopeExit(union))
         {
             EmitRelease(ScopeExit, union, DropInsertion.DropsAtScopeExit, writer);
+        }
+
+        if(NarrowsWhenHeld(union))
+        {
+            EmitRelease(Held, union, member => !DropSynthesis.InheritsDisposal(member), writer);
         }
 
         if(union.Constituents.Any(TaskResult.IsTask))

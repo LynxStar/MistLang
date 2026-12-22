@@ -16,6 +16,29 @@ public struct DirectlyDisposableStruct : System.IDisposable
     }
 }
 
+public class DisposableThroughBaseClass : DirectlyDisposable
+{
+}
+
+public class DisposableThroughGenericBase<T> : DirectlyDisposable
+{
+}
+
+public class DisposableThroughBaseClasses : DisposableThroughGenericBase<int>
+{
+}
+
+public class DisposableBaseWithDrop : DirectlyDisposable
+{
+    public void Drop()
+    {
+    }
+}
+
+public class DisposableInheritingDrop : DisposableBaseWithDrop
+{
+}
+
 public class NeverDisposable
 {
     public void Close()

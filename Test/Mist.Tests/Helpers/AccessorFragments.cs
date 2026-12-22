@@ -128,7 +128,7 @@ internal sealed class AccessorFragments
             }
 
             Expression receiver = anotherInstance || Owner != Declaring
-                ? new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", Declaring))
+                ? new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", Name.Contains("derived", StringComparison.Ordinal) ? Owner : Declaring))
                 : new ThisExpression(HandBuiltModel.Node(), Declaring);
             return new MemberAccessExpression(HandBuiltModel.Node(37), receiver, "Count", integer, member: new PropertyResult(property, Declaring, []));
         }

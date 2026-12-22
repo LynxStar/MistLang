@@ -85,6 +85,20 @@ public sealed class ReceiverReleaseEmissionTests
         }
     }
 
+    [Fact]
+    public void AForInitializersReceiverEndsBeforeTheFirstTest()
+    {
+        var loop = new ForStatement(Run(Ready(1)), HandBuiltModel.Literal(f.Boolean, false), null, Branch("body"));
+
+        var emitted = Emit(loop);
+
+        var made = emitted.IndexOf("MistOwnership.Taken(__e1 = new Token(1), ref __e2).Ready();", StringComparison.Ordinal);
+        var ended = emitted.IndexOf("__e1.Drop();", StringComparison.Ordinal);
+        var test = emitted.IndexOf("for (; false; )", StringComparison.Ordinal);
+        Assert.True(made >= 0 && made < ended && ended < test, emitted);
+        Assert.Equal(ended, emitted.LastIndexOf("__e1.Drop();", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

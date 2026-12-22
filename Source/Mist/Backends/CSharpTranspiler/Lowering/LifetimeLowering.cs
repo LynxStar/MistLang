@@ -181,6 +181,11 @@ internal static class LifetimeLowering
         return [.. held, .. repeated];
     }
 
+    public static bool Lends(ExpressionStatement statement)
+    {
+        return lent is not null && (LentValues.Once(statement, Active.Tiers).Count > 0 || LentValues.HeldBy(statement).Any(Active.HoldsOperand));
+    }
+
     public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer, bool awaitFollows = false)
     {
         if(lent is null)

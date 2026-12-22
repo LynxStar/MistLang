@@ -5,6 +5,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -134,18 +135,23 @@ internal sealed class SlotAnchors : IDisposable
         }
     }
 
-    public static IEnumerable<(Property Property, IReadOnlyList<string> Carriers)> NestedProperties(MemberType type)
+    public static IEnumerable<(Property Property, IMistType Type, IReadOnlyList<string> Carriers)> NestedProperties(MemberType type, DiagnosticBag diagnostics)
     {
         if(type is not StructType definition)
         {
             yield break;
         }
 
-        foreach(var property in definition.PropertiesList.Where(property => property is { HasBackingStorage: true, Modifiers.IsStatic: false, Modifiers.IsIntrinsic: false }))
+        var flattened = new StructFlattener(diagnostics).Flatten(definition);
+
+        foreach(var property in flattened.Properties.Where(property => !property.Modifiers.IsIntrinsic && StructAncestorFactory.HoldsState(property)))
         {
-            if(NestedCarriers(property.Type, type) is { } carriers)
+            var stored = TypeSubstitution.ForPath(receiver: null, flattened.PropertyPaths.GetValueOrDefault(property) ?? [], interner: null)
+                .Apply(property.Type, interner: null);
+
+            if(NestedCarriers(stored, type) is { } carriers)
             {
-                yield return (property, carriers);
+                yield return (property, stored, carriers);
             }
         }
     }

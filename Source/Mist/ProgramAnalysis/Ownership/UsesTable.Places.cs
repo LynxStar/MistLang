@@ -147,7 +147,7 @@ internal static partial class UsesTable
         return view.Taker(node) switch
         {
             MemberAccessExpression { Member: FieldResult } => HeldInPlace(node.Type),
-            MemberAccessExpression or ExtensionPropertyAccessExpression => RunsInPlace(node.Type),
+            MemberAccessExpression or ExtensionPropertyAccessExpression or SpreadSourceExpression => RunsInPlace(node.Type),
             IndexExpression index => ReferenceEquals(index.Receiver, node) && RunsInPlace(node.Type),
             LocalDeclarationStatement { Local.IsRef: true } or RefRebindStatement or ReturnStatement { IsRef: true } => true,
             _ => SlotOf(node, view) is { Parameter.Modifier.IsRef: true },

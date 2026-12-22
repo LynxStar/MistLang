@@ -62,6 +62,7 @@ internal static class FailureDependency
             TupleLiteralExpression tuple => tuple.Elements,
             AnonymousObjectExpression anonymous => anonymous.Values,
             SpreadExpression spread => [spread.Operand],
+            SpreadSourceExpression source => [source.Operand],
             StackallocExpression allocated => [allocated.Size],
             RangeExpression range => new[] { range.Start, range.End }.OfType<Expression>(),
             InterpolatedStringExpression text => text.Parts.OfType<InterpolatedStringHole>().Select(hole => hole.Expression),

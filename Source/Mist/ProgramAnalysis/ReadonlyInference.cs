@@ -330,15 +330,15 @@ internal sealed partial class ReadonlyInference(
             return true;
         }
 
-        foreach(var method in new[] { loop.GetEnumerator, loop.MoveNext, ClrCallbacks.DisposeOf(loop) })
+        foreach(var method in LoopEnumerators.CallsReachingPastTheEnumerator(loop))
         {
-            if(method is not null && !(holder is Origin.Own && IsLocalMember(method, method.Modifiers)) && Unproven(method, callees))
+            if(!(holder is Origin.Own && IsLocalMember(method, method.Modifiers)) && Unproven(method, callees))
             {
                 return true;
             }
         }
 
-        return loop.Current is { } current
+        return LoopEnumerators.CurrentReachingPastTheEnumerator(loop) is { } current
             && !OwnLocalCallee(current.Getter, current.Modifiers, holder)
             && UnprovenGetter(current.Getter, current.Modifiers, current.DeclaringType, callees);
     }

@@ -444,16 +444,16 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             return;
         }
 
-        foreach(var method in new[] { loop.GetEnumerator, loop.MoveNext, ClrCallbacks.DisposeOf(loop) })
+        foreach(var method in LoopEnumerators.CallsReachingPastTheEnumerator(loop))
         {
-            if(method is not null && !inference.IsReadonly(method) && !frame.LocalOn(collection, method, inference))
+            if(!inference.IsReadonly(method) && !frame.LocalOn(collection, method, inference))
             {
                 context.Report(ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, collection.Node, [collection], new NameValue(method.Name), new NameValue(frame.Describe()));
                 return;
             }
         }
 
-        if(loop.Current is { } current
+        if(LoopEnumerators.CurrentReachingPastTheEnumerator(loop) is { } current
             && !inference.IsReadonlyGetter(current)
             && !(frame.Origins.Of(collection) is Origin.Own && current.Getter is { } getter && inference.Of(getter).Local))
         {

@@ -86,9 +86,8 @@ internal static class IndexerProjector
             IsClrProjected = true,
             ClrResultIsNonNull = ClrNullability.ResultIsNonNull(prop, prop),
         };
-        var getterModifiers = trusted?.Contains(prop.GetMethod) == true ? modifiers with { IsReadonly = true } : (MemberModifiers?)null;
         var getter = IsVisibleMethod(prop.GetMethod)
-            ? new PropertyAccessor { Accessibility = ClrAccessibilityMap.FromMethod(prop.GetMethod!), OwnModifiers = getterModifiers }
+            ? new PropertyAccessor { Accessibility = ClrAccessibilityMap.FromMethod(prop.GetMethod!), OwnModifiers = trusted?.Promised(prop.GetMethod!, modifiers) }
             : null;
         var setter = IsVisibleMethod(prop.SetMethod) ? new PropertyAccessor { Accessibility = ClrAccessibilityMap.FromMethod(prop.SetMethod!) } : null;
 

@@ -113,6 +113,43 @@ internal static class ConformanceAnswers
             && SlotSignatures.Answers(slot, indexer, substitution, filler.Substitution, interner))?.Indexer;
     }
 
+    /// <summary>
+    /// The mapping that answers <paramref name="slot"/> where a class reaches the abstract again: the nearest class
+    /// on the base chain answers, by its mapping before its own member, because that is how C# finds an
+    /// implementation. A mapping on a base of the class declaring <paramref name="answer"/> therefore yields to it.
+    /// </summary>
+    public static MethodMapping? Mapped(
+        IMistType receiver, IMistType closing, Method slot, TypeSubstitution substitution, Method answer, TypeInterner? interner)
+    {
+        var signature = OverloadSignature.Of(slot, substitution, interner);
+        return Mappings<MethodMapping>(receiver, closing, slot.Name, answer.DeclaringType)
+            .FirstOrDefault(mapping => OverloadSignature.Of(mapping.Target, substitution, interner) == signature);
+    }
+
+    public static PropertyMapping? Mapped(IMistType receiver, IMistType closing, Property slot, Property answer)
+    {
+        return Mappings<PropertyMapping>(receiver, closing, slot.Name, answer.DeclaringType).FirstOrDefault();
+    }
+
+    private static IEnumerable<T> Mappings<T>(IMistType receiver, IMistType closing, string slot, MemberType? last) where T : MemberMapping
+    {
+        foreach(var (owner, _, _) in ConformanceAnalyzer.ReceiverChain(receiver))
+        {
+            foreach(var mapping in owner.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<T>())
+            {
+                if(mapping.TargetName == slot && ContextKeys.Same(mapping.Declarer, closing))
+                {
+                    yield return mapping;
+                }
+            }
+
+            if(ReferenceEquals(owner, last))
+            {
+                yield break;
+            }
+        }
+    }
+
     public static TypeSubstitution SourceClosing(object member, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, IMistType? receiver = null)
     {
         var declaring = member switch { Method method => method.DeclaringType, Property property => property.DeclaringType, _ => null };

@@ -5,7 +5,6 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -31,9 +30,9 @@ internal static class TupleNameBridgeEmitter
 
             foreach(var slot in definition.PropertiesList.Where(slot => !slot.Modifiers.IsStatic && SlotLift.Erased(slot.Type) is null))
             {
-                if(IsMapped(type, reached, slot.Name, parameters: null)
-                    || QualifiedAnswers.Property(type, reached, slot, substitution, interner: null) is not null
+                if(QualifiedAnswers.Property(type, reached, slot, substitution, interner: null) is not null
                     || ConformanceAnswers.Property(slot, substitution, fillers, mappings: null, interner: null) is not { Member: { } answer } filled
+                    || ConformanceAnswers.Mapped(type, reached, slot, answer) is not null
                     || AsyncPromotion.IsPromoted(answer.Getter) || AsyncPromotion.IsPromoted(answer.Setter)
                     || !Differ([(slot.Type, answer.Type)], closing, filled.Source))
                 {
@@ -72,13 +71,6 @@ internal static class TupleNameBridgeEmitter
     public static TypeSubstitution Closing(MemberType conformer, AbstractType definition, TypeSubstitution substitution)
     {
         return substitution.Extend(TypeSlots.Closing(conformer, [definition]));
-    }
-
-    public static bool IsMapped(ConcreteType type, IMistType closing, string slot, int? parameters)
-    {
-        return type.ConformancesList.Exists(conformance => conformance.Mappings.Any(mapping =>
-            mapping.TargetName == slot && (mapping as MethodMapping)?.Target.ParametersList.Count == parameters
-            && ContextKeys.Same(mapping.Declarer, closing)));
     }
 
     public static (Method Slot, TypeSubstitution Substitution)? Qualified(Method answer, IMistType closing)

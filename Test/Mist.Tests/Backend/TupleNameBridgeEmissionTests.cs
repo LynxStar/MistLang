@@ -84,6 +84,58 @@ public sealed class TupleNameBridgeEmissionTests
     }
 
     [Fact]
+    public void AnOverloadOfAsManyParametersAsAMappedOneIsStillBridged()
+    {
+        Method(contract, Tuple("a", "b"), built.Type("Int32"));
+        Method(contract, Tuple("a", "b"), built.Type("String"));
+        Method(conformer, Tuple("x", "y"), built.Type("Int32"));
+        Method(conformer, Tuple("x", "y"), built.Type("String"));
+        conformer.BaseAbstractTypes.Clear();
+        Map(conformer, new MethodMapping(conformer.MethodsList[0], contract.MethodsList[0], contract));
+
+        Assert.Equal("(int a, int b) Probe.IPair.Read(string pair) => this.Read(pair);", Methods());
+    }
+
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(true, "(int a, int b) Probe.IPair.Read() => this.Read();")]
+    public void AMethodMappedByABaseClassIsBridgedOnlyToTheConformersOwnMember(bool declares, string expected)
+    {
+        var parent = HandBuiltModel.Class("Beside");
+        conformer.BaseType = parent;
+        Method(contract, Tuple("a", "b"));
+        Method(parent, Tuple("x", "y"));
+        var swapped = new Method("Swapped", Tuple("u", "v"), [], Public) { DeclaringType = parent };
+        parent.MethodsList.Add(swapped);
+        Map(parent, new MethodMapping(swapped, contract.MethodsList[0], contract));
+        if(declares)
+        {
+            Method(conformer, Tuple("x", "y"));
+        }
+
+        Assert.Equal(expected, Methods());
+    }
+
+    [Theory]
+    [InlineData(false, "")]
+    [InlineData(true, "(int a, int b) Probe.IPair.Both { get => this.Both; }")]
+    public void APropertyMappedByABaseClassIsBridgedOnlyToTheConformersOwnMember(bool declares, string expected)
+    {
+        var parent = HandBuiltModel.Class("Beside");
+        conformer.BaseType = parent;
+        var slot = Property(contract, Tuple("a", "b"), sets: false);
+        contract.PropertiesList.Add(slot);
+        parent.PropertiesList.Add(Property(parent, Tuple("x", "y"), sets: false));
+        Map(parent, new PropertyMapping(new Property("Kept", Tuple("u", "v"), Public) { DeclaringType = parent }, slot, contract));
+        if(declares)
+        {
+            conformer.PropertiesList.Add(Property(conformer, Tuple("x", "y"), sets: false));
+        }
+
+        Assert.Equal(expected, Members());
+    }
+
+    [Fact]
     public void AMappedPropertyLeavesNothingToBridge()
     {
         var slot = Property(contract, Tuple("a", "b"), sets: false);
@@ -103,6 +155,11 @@ public sealed class TupleNameBridgeEmissionTests
 
         Assert.Equal("(int a, int b)", TupleNameBridgeEmitter.QualifiedType(Property(conformer, Tuple("x", "y"), sets: false), contract));
         Assert.Null(TupleNameBridgeEmitter.QualifiedType(Property(conformer, Tuple("a", "b"), sets: false), contract));
+    }
+
+    private void Map(ClassType type, MemberMapping mapping)
+    {
+        type.ConformancesList.Add(new ConformanceDeclaration(type, contract, "Probe", [mapping], [], HandBuiltModel.Node(40)));
     }
 
     private string Methods()

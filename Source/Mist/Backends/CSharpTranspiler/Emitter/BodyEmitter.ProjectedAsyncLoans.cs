@@ -43,10 +43,10 @@ internal static partial class BodyEmitter
         }
     }
 
-    internal static string AsyncReceiverLoanType(IMistType receiver)
+    internal static string AsyncReceiverLoanType(IMistType receiver, object member)
     {
         var type = TypeNameEmitter.Emit(receiver);
-        return UsesAsyncReceiverLoan(receiver) ? AsyncLoanRuntime.PlainType(type) : AsyncLentLocations.CellType(type);
+        return UsesAsyncReceiverLoan(receiver) || AsyncReceiverSignatures.TakesLoan(member) ? AsyncLoanRuntime.PlainType(type) : AsyncLentLocations.CellType(type);
     }
 
     internal static bool UsesAsyncReceiverLoan(IMistType receiver)

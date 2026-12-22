@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -19,6 +20,7 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class SelectedReceiverTests
 {
     private readonly LifetimeFragments f = new();
+    private readonly ResultModel shapes = new();
 
     [Theory]
     [Trait("Tier", "1")]
@@ -33,21 +35,48 @@ public sealed class SelectedReceiverTests
         Assert.Same(made, Assert.Single(LentValues.HeldReceivers(Run(call))));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AResultHandsThePropagatedValueToTheHoldOfItsReceiver(bool selected)
+    {
+        var carrier = f.Call(GetsResult(f.Token));
+        var propagated = shapes.Propagate(carrier, null);
+        var call = f.CallOn(selected ? f.Selected("switch", f.New(1), propagated) : propagated, conditional: false);
+
+        var held = LentValues.Once(Run(call));
+        var handed = Assert.Single(LocalLifetimes.Plan(HandBuiltModel.Block([Run(call)])).MarksAfter(propagated));
+
+        Assert.Contains(propagated, held);
+        Assert.Contains(carrier, held);
+        Assert.Same(carrier, handed.Owner);
+        Assert.False(handed.Owned);
+    }
+
     [Fact]
     [Trait("Tier", "1")]
-    public void ASelectedReceiverLeavesAPropagatedLeafToTheResultThatCarriesIt()
+    public void AValuePropagatedOutOfAPlaceStaysWithThePlacesOwner()
     {
-        var shapes = new ResultModel();
-        var get = new Method("Get", shapes.Result(f.Token, f.Int32), [], new MemberModifiers { IsStatic = true, IsOwned = true }) { DeclaringType = f.Sink };
-        var made = f.New(1);
-        var carrier = f.Call(get);
-        var propagated = shapes.Propagate(carrier, null);
+        var place = Ref(f.Local("result", shapes.Result(f.Token, f.Int32), OwnershipKind.Owned));
 
-        var held = LentValues.Once(Run(f.CallOn(f.Selected("switch", made, propagated), conditional: false)));
+        Assert.Empty(LentValues.HeldReceiver(f.CallOn(shapes.Propagate(place, null), conditional: false)));
+    }
 
-        Assert.Contains(made, held);
-        Assert.Contains(carrier, held);
-        Assert.DoesNotContain(propagated, held);
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("class", @"Taken\((__e\d+) = MistOwnership\.Handed\(__e\d+\.Value\.AsValue, ref (__e\d+)\), ref __e\d+\)\.Bump\(\)")]
+    [InlineData("struct", @"Lent\(ref (__e\d+), MistOwnership\.Handed\(__e\d+\.Value\.AsValue, ref (__e\d+)\), ref __e\d+\)\.Bump\(\)")]
+    public void TheLoweringRunsTheMemberOnThePropagatedValueItTookFromTheResult(string shape, string call)
+    {
+        var carrier = f.Call(GetsResult(f.DisciplinedValue(shape, SubstructuralDiscipline.Linear)));
+
+        var emitted = Emitted(HandBuiltModel.Block([Run(Bump(shapes.Propagate(carrier, null)))]));
+
+        var called = Regex.Match(emitted, call);
+        Assert.True(called.Success, emitted);
+        Assert.Contains($"= Sink.Get(), ref {called.Groups[2].Value})", emitted, StringComparison.Ordinal);
+        Assert.True(emitted.IndexOf($"{called.Groups[1].Value}.Drop();", StringComparison.Ordinal) > called.Index, emitted);
     }
 
     [Theory]
@@ -159,6 +188,11 @@ public sealed class SelectedReceiverTests
 
         Assert.Same(owner, Assert.Single(LentValues.InitializerReceivers(f.Call(f.Peek, field))));
         Assert.Empty(LentValues.InitializerReceivers(f.Call(f.Peek, whole)));
+    }
+
+    private Method GetsResult(IMistType success)
+    {
+        return new Method("Get", shapes.Result(success, f.Int32), [], new MemberModifiers { IsStatic = true, IsOwned = true }) { DeclaringType = f.Sink };
     }
 
     private MemberAccessExpression First(Expression holder)

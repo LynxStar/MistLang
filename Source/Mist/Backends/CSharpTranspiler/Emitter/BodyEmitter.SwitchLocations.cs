@@ -14,12 +14,56 @@ internal static partial class BodyEmitter
             arm => EmitLocation(arm.Result, writer, diagnostics, readOnly));
     }
 
+    internal static bool SwitchPreparesScrutinee(SwitchExpression choice)
+    {
+        var plan = LifetimeLowering.Active;
+        return plan.HeldLeaves(choice).Count + plan.LentLeaves(choice).Count > 0;
+    }
+
+    private static UnitHoisting.Hoisting? EmitHoistedScrutinee(SwitchExpression choice, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        return SwitchPreparesScrutinee(choice) ? null : EmitHoisted(choice.Scrutinee, writer, diagnostics);
+    }
+
+    /// <summary>
+    /// A selection with held leaves is evaluated here and not ahead of its switch, because the temporaries that
+    /// hold the leaves are declared only as the switch begins.
+    /// </summary>
+    private static UnitHoisting.Hoisting? PrepareHeldSelection(SwitchExpression choice, CSharpWriter writer, DiagnosticBag diagnostics, out PatternStorage? storage)
+    {
+        storage = null;
+        if(!SwitchPreparesScrutinee(choice))
+        {
+            return null;
+        }
+
+        if(LeavesOutliveSelection(choice.Scrutinee)
+            && choice.Arms.Any(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held: false).Any()))
+        {
+            storage = new PatternStorage(PrepareSelectedLocation(choice.Scrutinee, writer, diagnostics, choice));
+            return null;
+        }
+
+        return EmitHoisted(choice.Scrutinee, writer, diagnostics);
+    }
+
+    private static bool LeavesOutliveSelection(Expression source)
+    {
+        return LocationOperand(source) switch
+        {
+            SwitchExpression choice => (LifetimeLowering.Active.LentLeaves(choice).Count > 0 && LeavesOutliveSelection(choice.Scrutinee)) is var located
+                && choice.Arms.All(arm => BindingsOutliveSelection(choice, arm, located) && LeavesOutliveSelection(arm.Result)),
+            CoalesceExpression coalesce => LeavesOutliveSelection(coalesce.Left) && LeavesOutliveSelection(coalesce.Right),
+            _ => true,
+        };
+    }
+
     private static void EmitLocationSelection(SwitchExpression selection, CSharpWriter writer, DiagnosticBag diagnostics,
         bool byRef, Action<SwitchArm> emitResult)
     {
         var storage = SwitchPatternStorage(selection, diagnostics);
         var live = storage?.Selection is not null || RetestsLocation(selection, storage)
-            || (storage is not null && selection.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern)));
+            || (storage is not null && selection.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, selection.Scrutinee.Type)));
         var subject = live ? storage!.Location : TemporaryName();
         var arms = PackTuplePatterns.Reached(selection.Arms).ToArray();
         var (_, _, copyOptional, retainOptional) = SwitchPatternReceiver(selection);

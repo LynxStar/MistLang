@@ -205,6 +205,19 @@ public sealed class HeldUnionTests
         Assert.Equal("MistClosing<int>.Plain", BodyEmitter.Witness(model.Type("Int32"), new DiagnosticBag()));
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AWitnessCopiedForItsLengths_KeepsTheWayBackIntoItsUnion()
+    {
+        using var witnesses = ClosingWitnesses.Enter([open], sizedParameters: [open]);
+        using var held = HeldUnions.Enter([open], [open]);
+        var writer = new CSharpWriter();
+
+        ClosingWitnesses.Emit(writer);
+
+        Assert.Contains("(Values, test, stamp, enter) { Lengths = lengths };", writer.ToString());
+    }
+
     private static ImplicitConversionExpression ToUnknown(IMistType from)
     {
         var node = HandBuiltModel.Node();

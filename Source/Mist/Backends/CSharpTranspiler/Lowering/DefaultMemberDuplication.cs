@@ -84,7 +84,7 @@ internal static class DefaultMemberDuplication
                 }
 
                 // The generated name preserves each interface's own dispatch and keeps direct struct calls unboxed.
-                if(type is StructType && split)
+                if(type is StructType && split && !AbstractDispatch.Dispatched(method))
                 {
                     var needsStorage = method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, type);
                     var name = needsStorage ? null : IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}");
@@ -202,7 +202,7 @@ internal static class DefaultMemberDuplication
         return For(type, Emitted(type)).Exists(entry => ReferenceEquals(entry.Method, member));
     }
 
-    private static IReadOnlyList<Method> Emitted(ConcreteType type)
+    internal static IReadOnlyList<Method> Emitted(ConcreteType type)
     {
         return type is StructType structure
             ? new StructFlattener(new DiagnosticBag()).Flatten(structure).Methods

@@ -10,10 +10,10 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// A member access on a value of a type parameter declared <c>readonly</c> is judged as though its receiver were in a
-/// readonly context (readonly-contexts Requirement 12.3). Unlike a readonly parameter's, the promise is the type's
-/// and stops at the value itself: what a field of it refers to has a type of its own, as it does on any closed
-/// readonly type. A struct or tuple stored in a field is part of the value.
+/// The type parameter declared <c>readonly</c> whose value a receiver is. A generic body cannot change such a value
+/// (readonly-contexts Requirement 12.3). Unlike a readonly parameter's, the promise is the type's and stops at the
+/// value itself: what a field of it refers to has a type of its own, as it does on any closed readonly type. A struct
+/// or tuple stored in a field is part of the value.
 /// </summary>
 internal static partial class ReadonlyConstrainedReceivers
 {
@@ -38,6 +38,13 @@ internal static partial class ReadonlyConstrainedReceivers
             : null;
     }
 
+    public static TypeParameter? LentBy(Expression access)
+    {
+        return ReadonlyReceiverPath.IsReference(access)
+            ? new ValueNames(new ValueBody(access, ValueBody.Constrained, false)).ReturnedBy(access) as TypeParameter
+            : null;
+    }
+
     public static string Describe(TypeParameter parameter)
     {
         return $"a value of readonly type parameter '{parameter.Name}'";
@@ -45,9 +52,8 @@ internal static partial class ReadonlyConstrainedReceivers
 
     private static TypeParameter? OfSelected(Expression selected)
     {
-        return Constrained(selected.Type)
-            ?? (selected is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } && OwnedTypes.IsValueHolder(selected.Type)
-                ? ParameterOf(holder)
-                : null);
+        return Constrained(selected.Type) ?? (!OwnedTypes.IsValueHolder(selected.Type) ? null
+            : selected is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } ? ParameterOf(holder)
+            : LentBy(selected));
     }
 }

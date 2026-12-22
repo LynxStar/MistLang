@@ -128,7 +128,7 @@ internal sealed class AttributeBuilder(BuilderContext context)
             }
         }
 
-        return new DeclaredAttribute(attributeType, positional, named);
+        return new DeclaredAttribute(node, attributeType, positional, named);
     }
 
     private IMistType ResolveAttributeType(AttributeNode node, Scope scope, IMistType? definition)

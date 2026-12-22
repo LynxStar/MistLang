@@ -225,15 +225,43 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
     /// </summary>
     internal IReadOnlyList<Expression> HeldLeaves(SwitchExpression choice)
     {
-        if(!IsTrackedSelection(choice.Scrutinee) || SelectsTemporary(choice.Scrutinee) || choice.Arms.Any(arm => Moving(arm.Pattern) is not null || YieldsBinding(arm)))
-        {
-            return [];
-        }
-
-        return [.. Operands.Selected(choice.Scrutinee).Where(leaf => EndedValues.IsTemporary(leaf) && LocalLifetimes.IsTracked(leaf.Type))];
+        return !IsTrackedSelection(choice.Scrutinee) || SelectsTemporary(choice.Scrutinee)
+            || choice.Arms.Any(arm => Moving(arm.Pattern) is not null || YieldsBinding(arm, ownedValue))
+                ? [] : [.. TemporaryLeaves(choice.Scrutinee)];
     }
 
-    private bool YieldsBinding(SwitchArm arm)
+    /// <summary>
+    /// The temporaries of a mixed selection that outlive the switch over it, because an arm yields its binding.
+    /// Only a reader that lends the switch's result can hold them; one that moves it takes the value itself.
+    /// </summary>
+    internal static IReadOnlyList<Expression> YieldedLeaves(SwitchExpression choice)
+    {
+        return !IsTrackedSelection(choice.Scrutinee) || HoldsOwnedSelection(choice.Scrutinee)
+            || choice.Arms.Any(arm => Moving(arm.Pattern) is not null) || !choice.Arms.Any(YieldsOwnedBinding)
+                ? [] : [.. TemporaryLeaves(choice.Scrutinee)];
+    }
+
+    internal static IEnumerable<Expression> YieldedBy(Expression selection)
+    {
+        return Operands.Unwrapped(selection) switch
+        {
+            SwitchExpression choice => YieldedLeaves(choice).Concat(choice.Arms.SelectMany(arm => YieldedBy(arm.Result))),
+            CoalesceExpression coalesce => YieldedBy(coalesce.Left).Concat(YieldedBy(coalesce.Right)),
+            _ => [],
+        };
+    }
+
+    private static IEnumerable<Expression> TemporaryLeaves(Expression selection)
+    {
+        return YieldedBy(selection).Concat(Operands.Selected(selection).Where(leaf => EndedValues.IsTemporary(leaf) && LocalLifetimes.IsTracked(leaf.Type)));
+    }
+
+    internal static bool YieldsOwnedBinding(SwitchArm arm)
+    {
+        return YieldsBinding(arm, type => OwnedTypes.IsOwnedValue(type, FlowGraphs.Shared.Clones));
+    }
+
+    private static bool YieldsBinding(SwitchArm arm, Func<IMistType, bool> ownedValue)
     {
         var type = arm.Result.Type;
         var views = RefStructs.Is(type) || TaskResult.Awaits(type);
@@ -341,6 +369,20 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         return BodyWalker.DescendantsAndSelf(selection).OfType<SwitchExpression>()
             .Where(choice => choice.Arms.Any(arm => ReferenceEquals(Binding(arm.Pattern, inArm: true)?.Binding, local)))
             .SelectMany(choice => Operands.Selected(choice.Scrutinee)).SelectMany(lender => Reached(selection, lender));
+    }
+
+    internal static IEnumerable<Expression> LentTemporaries(Expression selection)
+    {
+        return Operands.Selected(selection).SelectMany(leaf => LentTemporaries(selection, leaf)).Distinct();
+    }
+
+    private static IEnumerable<Expression> LentTemporaries(Expression selection, Expression leaf)
+    {
+        return leaf is not LocalReferenceExpression { Local: var local } || OwnedByArmWithin(selection, local) ? []
+            : BodyWalker.DescendantsAndSelf(selection).OfType<SwitchExpression>()
+                .Where(choice => choice.Arms.Any(arm => ReferenceEquals(Binding(arm.Pattern, inArm: true)?.Binding, local)))
+                .SelectMany(choice => Operands.Selected(choice.Scrutinee))
+                .SelectMany(lender => Temporary(lender) ? [lender] : LentTemporaries(selection, lender));
     }
 
     /// <summary>

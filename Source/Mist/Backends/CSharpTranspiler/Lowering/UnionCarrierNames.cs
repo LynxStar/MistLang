@@ -63,9 +63,10 @@ internal static class UnionCarrierNames
     public static string TestAccessor(IMistType constituent, UnionType union)
     {
         var accessor = NarrowingAccessor(constituent, union);
-        return UnionStorage.AdmittedPurityVariants(union, constituent).Count > 0 || UnionStorage.SiblingClosings(union, constituent).Count > 0
+        var tested = UnionStorage.AdmittedPurityVariants(union, constituent).Count > 0 || UnionStorage.SiblingClosings(union, constituent).Count > 0
             ? $"{accessor}ForTest"
             : accessor;
+        return UnionStorage.SpellingIndex(union, constituent) is > 0 and var spelling ? $"{tested}ǀ{spelling}" : tested;
     }
 
     public static string CarrierName(UnionType union)
@@ -153,7 +154,7 @@ internal static class UnionCarrierNames
             LiftedType lifted => DependentCarrierNames.Carrier(lifted.Value) ?? spelled(lifted.Type),
             UnknownValueType unknownValue => spelled(unknownValue.Domain),
             CapturedValue captured => spelled(captured.Domain),
-            UnionType union => "Choice_" + string.Join("_", union.Constituents.Select(part => ConstituentName(part, union))),
+            UnionType union => "Choice_" + string.Join("_", UnionTypeKey.Ordered(union).Select(part => ConstituentName(part, union))),
             ITupleType tuple => $"Tuple_{tuple.ElementTypes.Count}_" + string.Join("_", tuple.ElementTypes.Select(spelled)),
             IFunctionType function
                 => $"{(keepsPurity && function.IsPure ? "PureFunc" : "Func")}_{function.ParameterTypes.Count + 1}_"
@@ -165,7 +166,7 @@ internal static class UnionCarrierNames
 
     private static string Declaration(IMistType type, bool qualifies)
     {
-        return MistType.StripArity(qualifies ? type.FullyQualifiedName : type.Name).Replace('.', '_');
+        return MistType.StripArity(qualifies ? ClrSpelling.DeclaredName(type) : type.Name).Replace('.', '_');
     }
 
     private static IMistType? Erased(ConstructedType constructed, int ordinal)

@@ -16,12 +16,15 @@ internal sealed partial class NestedUnionDependencies
 {
     private readonly Dictionary<(IMistType Definition, string Name), NestedUnionPlacement> placements = [];
     private readonly HashSet<(IMistType Definition, string Name)> granted = [];
+    private readonly HashSet<(IMistType Definition, string Name)> moving;
 
-    public NestedUnionDependencies(ProgramModelClass model, IReadOnlyCollection<ConstructedType> instances, IReadOnlyCollection<Method> methods)
+    public NestedUnionDependencies(ProgramModelClass model, IReadOnlyCollection<ConstructedType> instances, IReadOnlyCollection<Method> methods,
+        IReadOnlyCollection<ConstructedType> moving)
     {
+        this.moving = [.. moving.Select(Key)];
         var bodies = new Lazy<ILookup<MistType?, SourceRoot>>(() => SourceBodies.Of(model).ToLookup(root => root.Owner));
         var relocated = Relocate(instances, bodies);
-        var widened = new Queue<IMistType>();
+        var widened = new Queue<IMistType>(moving.Count == 0 ? [] : instances.Where(instance => !MovesFurther(instance) && CanMoveFurther(instance)));
         foreach(var (instance, placement, written) in relocated)
         {
             foreach(var type in written.SelectMany(Named).Where(type => !IsNameable(type, instance, placement)))
@@ -51,7 +54,7 @@ internal sealed partial class NestedUnionDependencies
         var pending = new Queue<(ConstructedType Instance, NestedUnionPlacement Placement)>();
         foreach(var instance in nested)
         {
-            if(NestedUnionPlacement.ForPayload(instance) is { } placement)
+            if(ForPayload(instance) is { } placement)
             {
                 pending.Enqueue((instance, placement));
             }
@@ -69,7 +72,8 @@ internal sealed partial class NestedUnionDependencies
         {
             var placement = Placement(work.Instance) ?? work.Placement;
             var definition = (MemberType)work.Instance.Definition;
-            var written = Written(work.Instance, bodies.Value);
+            var written = nested.Where(instance => IsEmittedWithin(instance, work.Instance)).SelectMany(instance => Written(instance, bodies.Value, new(instance)))
+                .Concat(Written(work.Instance, bodies.Value, copy: null)).ToList();
             relocated[Key(work.Instance)] = (work.Instance, placement, written);
             foreach(var use in written.SelectMany(SlotSensitivity.Constructed).Select(Key).Distinct())
             {
@@ -97,22 +101,29 @@ internal sealed partial class NestedUnionDependencies
         return granted.Count != 0 && granted.Contains(Key(type));
     }
 
-    private static List<IMistType> Written(ConstructedType instance, ILookup<MistType?, SourceRoot> bodies)
-    {
-        var definition = (MemberType)instance.Definition;
-        var substitution = TypeSubstitution.ForReceiver(instance);
-        var signatures = NestedUnionPlacement.SignatureTypes(definition, exposedOnly: false)
-            .Select(type => substitution.Apply(type, interner: null));
-        var bodyTypes = InPlaceDefinitions(definition).SelectMany(owner => bodies[owner]).SelectMany(root => BodyTypes(root, substitution));
-        return [.. signatures, .. bodyTypes];
-    }
-
     private void Grant(IMistType type, Queue<IMistType> widened)
     {
         if(EmittedSite(type) is { Access: Accessibility.Private or Accessibility.Protected } && granted.Add(Key(type)))
         {
             widened.Enqueue(type);
         }
+    }
+
+    private bool IsEmittedWithin(ConstructedType instance, ConstructedType copy)
+    {
+        if(instance.Enclosing is null)
+        {
+            return false;
+        }
+
+        var placement = Placement(instance) ?? ForPayload(instance);
+        var container = placement is null ? instance.Enclosing : placement.Construction;
+        while(container is not null && Specialized(container) is null)
+        {
+            container = container.Enclosing;
+        }
+
+        return container is not null && (Key(container) == Key(copy) || IsEmittedWithin(container, copy));
     }
 
     private bool IsNameable(IMistType type, ConstructedType caller, NestedUnionPlacement placement)
@@ -136,13 +147,13 @@ internal sealed partial class NestedUnionDependencies
     private CarrierVisibility.Site? EmittedSite(IMistType type)
     {
         var specialized = Specialized(type);
-        if(specialized is not null && (Placement(specialized) ?? NestedUnionPlacement.ForPayload(specialized)) is { } placement)
+        if(specialized is not null && (Placement(specialized) ?? ForPayload(specialized)) is { } placement)
         {
             return new(placement.Owner, placement.Construction, placement.Access);
         }
 
         return Definition(type) is DeclaredType { DeclaringType: MemberType owner } definition && Declarations.ModifiersOf(definition) is { } modifiers
-            ? new(owner, (type as ConstructedType)?.Enclosing, CarrierVisibility.Restrict(modifiers.Accessibility, specialized))
+            ? new(owner, (type as ConstructedType)?.Enclosing, CarrierVisibility.RestrictInPlace(modifiers.Accessibility, specialized))
             : null;
     }
 
@@ -229,6 +240,17 @@ internal sealed partial class NestedUnionDependencies
         var source = new CarrierVisibility.Site(from.Owner, from.Construction, from.Access);
         var destination = new CarrierVisibility.Site(target.Owner, target.Construction, target.Access);
         return source.CanName(destination, target.Access);
+    }
+
+    private static IEnumerable<IMistType> Written(ConstructedType instance, ILookup<MistType?, SourceRoot> bodies, NestedUnionPlacement.EmittedCopy? copy)
+    {
+        var definition = (MemberType)instance.Definition;
+        var substitution = TypeSubstitution.ForReceiver(instance);
+        var signatures = NestedUnionPlacement.SignatureTypes(definition, exposedOnly: false, copy)
+            .Select(type => substitution.Apply(type, interner: null));
+        return signatures.Concat(InPlaceDefinitions(definition).SelectMany(owner => bodies[owner])
+            .Where(root => copy is null || root.Member is not Method method || NestedUnionPlacement.IsEmitted(method, substitution))
+            .SelectMany(root => BodyTypes(root, substitution)));
     }
 
     private static IEnumerable<IMistType> BodyTypes(SourceRoot root, TypeSubstitution receiver)

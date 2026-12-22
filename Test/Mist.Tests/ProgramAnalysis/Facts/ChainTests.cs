@@ -193,6 +193,16 @@ public sealed class ChainTests
     }
 
     [Fact]
+    public void MembershipsOfOneValueExpandAsTheirIntersection()
+    {
+        var n = new FactModel().Value("n");
+        var bag = Enumerable.Range(1, 18).Aggregate(MakeBag(), (known, arm) => known.Add(Fact.In(n, new IntegralSet([new(null, arm * 10 - 1), new(arm * 10 + 1, null)]))));
+
+        _ = Assert.IsType<Proven>(Prove(bag, Eq(-90, (n, 1)), n));
+        _ = Assert.IsType<Refuted>(Prove(bag, Eq(-95, (n, 1)), n));
+    }
+
+    [Fact]
     public void DerivedFactBudgetStopsAChainWithoutClaimingARefutation()
     {
         var model = new FactModel();

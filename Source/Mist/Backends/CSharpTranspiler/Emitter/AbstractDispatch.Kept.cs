@@ -119,7 +119,7 @@ internal static partial class AbstractDispatch
     {
         var arguments = MethodEmitter.ForwardingArguments(member, answer,
             spell: kept.Count == 0 ? null : parameter => ForwardClosedArgument(member, answer, parameter, closing, kept));
-        var call = $"this.{DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name)}{MethodEmitter.ForwardingTypeArguments(member, answer)}({arguments})"
+        var call = $"this.{AnsweringName(answer)}{MethodEmitter.ForwardingTypeArguments(member, answer)}({arguments})"
             + (AsyncPromotion.IsPromoted(answer) ? ".GetAwaiter().GetResult()" : "");
         if(kept.Count == 0)
         {

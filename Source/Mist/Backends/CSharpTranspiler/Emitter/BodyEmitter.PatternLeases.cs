@@ -243,7 +243,7 @@ internal static partial class BodyEmitter
         var owner = LifetimeLowering.Active.SwitchFieldOwner(choice);
         var heldField = owner is not null || ReplaysHeldPatternLocation(choice.Scrutinee);
         var bindings = choice.Arms.SelectMany(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held, heldField)).ToArray();
-        if(bindings.Length == 0 && !choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern)))
+        if(bindings.Length == 0 && !choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type)))
         {
             return null;
         }
@@ -257,7 +257,7 @@ internal static partial class BodyEmitter
         }
 
         return held && LifetimeLowering.LentAt(choice.Scrutinee) is { } holder
-            ? new PatternStorage(holder.Temp) : LocatePatternSource(choice.Scrutinee, diagnostics, bindings);
+            ? new PatternStorage(holder.Temp) : LocateTestedSource(choice.Arms.Select(arm => arm.Pattern), choice.Scrutinee, diagnostics, bindings);
     }
 
     private static string EmitSwitchStorage(SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -306,7 +306,7 @@ internal static partial class BodyEmitter
     {
         var storage = SwitchPatternStorage(choice, diagnostics);
         live = storage?.Selection is not null || RetestsLocation(choice, storage)
-            || (storage is not null && choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern)));
+            || (storage is not null && choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type)));
         if(live)
         {
             writer.Append(storage!.Selection is { } selection ? $"({selection})" : "true");
@@ -324,7 +324,7 @@ internal static partial class BodyEmitter
         bool live = false, string guardLead = " when ", bool includeGuard = true, Action<string>? emitGuard = null, bool forceGuard = false)
     {
         BindPatternLocations(arm.Pattern, choice.Scrutinee, arm, storage, LifetimeLowering.Active.HoldsScrutinee(choice));
-        if(storage is not null && BorrowsPatternReceiver(arm.Pattern))
+        if(storage is not null && BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type))
         {
             var condition = RenderLocatedPattern(arm.Pattern, storage.Location, choice.Scrutinee.Type, diagnostics);
             writer.Append($"var _{guardLead}{condition}");

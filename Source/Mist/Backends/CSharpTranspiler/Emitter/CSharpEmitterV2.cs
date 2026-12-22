@@ -172,7 +172,7 @@ internal sealed partial class CSharpEmitterV2
         using var ceiling = DelegateCeiling.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var fills = NativeSlotFills.Enter((ProgramModel.Model.ProgramModel)programModel);
         ConstructionLowering.DiscoverCalls((ProgramModel.Model.ProgramModel)programModel);
-        if(AsyncMemberUses.Refused((ProgramModel.Model.ProgramModel)programModel, diagnostics))
+        if(AsyncMemberUses.Refused(model, diagnostics) || StackSuspensions.Refused(model, diagnostics))
         {
             return null;
         }
@@ -190,6 +190,7 @@ internal sealed partial class CSharpEmitterV2
         using var unionCarriers = UnionCarriers.Enter(unions);
         using var overloads = OverloadNames.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var staticCopyReach = StaticCopyReach.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var closingRelays = UnknownClosingRelays.Enter((ProgramModel.Model.ProgramModel)programModel);
 
         if(model.TypeInterner.ConstructedTypes.Count != constructionCount && !DiscoverMonomorphs(model))
         {

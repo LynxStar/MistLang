@@ -47,7 +47,7 @@ internal static class PropertyEmitter
             TrackedPropertyEmitter.EmitState(property, property.Modifiers.IsStatic, writer);
         }
 
-        var hosted = storage is null ? null : EmitDeclaredField(property, storage, typeName, writer, diagnostics, deferInitializer);
+        var hosted = storage is null ? null : EmitDeclaredField(property, storage, typeName, writer, diagnostics, deferInitializer, self);
 
         if(asyncGetter || asyncSetter)
         {
@@ -112,10 +112,10 @@ internal static class PropertyEmitter
     }
 
     private static StatementHost.Hosted? EmitDeclaredField(
-        Property property, string name, string typeName, CSharpWriter writer, DiagnosticBag diagnostics, bool deferInitializer)
+        Property property, string name, string typeName, CSharpWriter writer, DiagnosticBag diagnostics, bool deferInitializer, StructType? self)
     {
         var isStatic = property.Modifiers.IsStatic;
-        var modifiers = isStatic ? "private static " : property.DeclaringType is { IsReadonly: true } ? "private readonly " : "private ";
+        var modifiers = isStatic ? "private static " : (self ?? property.DeclaringType) is { IsReadonly: true } ? "private readonly " : "private ";
 
         if(deferInitializer || property.Initializer is null || (!isStatic && DefaultWitnesses.Deferred(property.Initializer, property.DeclaringType)))
         {

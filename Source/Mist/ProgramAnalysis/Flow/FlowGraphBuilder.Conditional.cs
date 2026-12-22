@@ -102,7 +102,7 @@ internal sealed partial class FlowGraphBuilder
     private FlowBlock CallArguments(InvocationExpression call, FlowBlock current)
     {
         current = Captured(call, current, call.Arguments);
-        foreach(var argument in call.Arguments)
+        foreach(var argument in EmptySpread.InOrder(call.Arguments, call.EmptySpreads))
         {
             current = Expression(argument, current);
             foreach(var capture in call.Captures.Where(capture => ReferenceEquals(capture.Initializer, argument)))

@@ -77,6 +77,66 @@ public sealed class SpreadEvaluationBindingTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void AnEmptySpreadFillsNoSlotAndStaysOnTheCallWhereItIsWritten(int position)
+    {
+        Declare(f.Function("none", new TupleType([])));
+        Declare(f.Function("one", f.Built.Type("Int32"), f.Built.Type("Int32")));
+        _ = f.Local("n", f.Built.Type("Int32"));
+        var written = new List<ExpressionNode> { BindingFragments.Expression(BindingFragments.Identifier("n")) };
+        written.Insert(position, None());
+
+        var call = Bind("one", [.. written]);
+
+        _ = Assert.IsType<LocalReferenceExpression>(Assert.Single(call.Arguments));
+        var empty = Assert.Single(call.EmptySpreads);
+        Assert.Equal(position, empty.Before);
+        Assert.Equal("none", Assert.IsType<InvocationExpression>(empty.Spread.Operand).Method?.Name);
+        var walked = BodyWalker.ChildrenOf(call).ToList();
+        Assert.Same(empty.Spread, walked[walked.Count - 2 + position]);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void AnEmptySpreadStaysOnTheConstructionItIsWrittenIn()
+    {
+        Declare(f.Function("none", new TupleType([])));
+        var bag = HandBuiltModel.Class("Bag");
+        bag.ConstructorsList.Add(new Constructor("Bag", bag, [], DeclarationFragments.Public) { DeclaringType = bag });
+        var creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>();
+        creation.Arguments = BindingFragments.Arguments(None());
+
+        Expression bound;
+        using(f.Binding.PushTargetType(bag))
+        {
+            bound = f.Bind(creation);
+        }
+
+        var made = Assert.IsType<NewExpression>(bound);
+        Assert.Empty(made.Arguments);
+        Assert.Contains(Assert.Single(made.EmptySpreads).Spread, BodyWalker.ChildrenOf(made));
+    }
+
+    [Fact]
+    public void AnEmptyLocalSpread_LeavesNothingToEvaluate()
+    {
+        Declare(f.Function("zero", f.Built.Type("Int32")));
+        _ = f.Local("t", new TupleType([]));
+
+        var call = Bind("zero", BindingFragments.Expression(BindingFragments.Identifier("t"), new SpreadSuffixPostfixSuffixNode()));
+
+        Assert.Empty(call.Arguments);
+        Assert.Empty(call.EmptySpreads);
+    }
+
+    private static ExpressionNode None()
+    {
+        return BindingFragments.Expression(
+            BindingFragments.Identifier("none"), new InvocationSuffixPostfixSuffixNode(), new SpreadSuffixPostfixSuffixNode());
+    }
+
     private void Declare(Method function)
     {
         var node = BindingFragments.At<LocalFunctionDeclarationNode>();
@@ -86,7 +146,12 @@ public sealed class SpreadEvaluationBindingTests
 
     private InvocationExpression BindTake(ExpressionNode argument)
     {
+        return Bind("take", argument);
+    }
+
+    private InvocationExpression Bind(string name, params ExpressionNode[] arguments)
+    {
         return Assert.IsType<InvocationExpression>(f.Bind(
-            BindingFragments.Identifier("take"), new InvocationSuffixPostfixSuffixNode { Arguments = BindingFragments.Arguments(argument) }));
+            BindingFragments.Identifier(name), new InvocationSuffixPostfixSuffixNode { Arguments = BindingFragments.Arguments(arguments) }));
     }
 }

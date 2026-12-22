@@ -25,6 +25,28 @@ internal static partial class BodyEmitter
         return $"({(type == "var" ? $"({value})" : $"({type})({value})")} is var {local} ? {local} : default!)";
     }
 
+    private static bool EmitAfterEmptySpreads(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(UnitHoisting.RunInline(expression) is not { Count: > 0 } operands)
+        {
+            return false;
+        }
+
+        var evaluated = new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance);
+        foreach(var operand in operands)
+        {
+            writer.Append(evaluated.Count == 0 ? "(" : " && ");
+            evaluated[operand] = TemporaryName();
+            writer.Append($"{RenderAt(operand, RelationalPrecedence, diagnostics)} is var {evaluated[operand]}");
+        }
+
+        using var scope = new BoundCallScope(evaluated);
+        writer.Append(" ? ");
+        EmitUnmarked(expression, writer, diagnostics);
+        writer.Append(" : default!)");
+        return true;
+    }
+
     private static string KeptSpreadSource(Expression source)
     {
         return spreadSources?.GetValueOrDefault(source)

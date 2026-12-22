@@ -19,7 +19,7 @@ internal static partial class UnitHoisting
         {
             InvocationExpression caught when ClrCatch.Is(caught.Method) => [.. ClrCatchArguments.Prepare(caught).Select(input => new Operand(input.Value))],
             InvocationExpression invocation => [.. Callee(invocation), .. CallArguments(invocation)],
-            NewExpression creation => [.. Arguments(creation.Arguments, creation.Constructor?.ParametersList, conditional: false, creation.Constructor),
+            NewExpression creation => [.. Arguments(creation.Arguments, creation.Constructor?.ParametersList, conditional: false, creation.Constructor, emptySpreads: creation.EmptySpreads),
                 .. creation.Initializer.Select(entry => new Operand(entry.Value, Initializer: true))],
             MemberAccessExpression access => [Receiver(access.Receiver)],
             IndexExpression index => [Receiver(index.Receiver), IndexArgument(index)],
@@ -238,16 +238,29 @@ internal static partial class UnitHoisting
     }
 
     private static IEnumerable<Operand> Arguments(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters,
-        bool conditional, Method? method = null, IReadOnlyList<IMistType>? targets = null)
+        bool conditional, Method? method = null, IReadOnlyList<IMistType>? targets = null, IReadOnlyList<EmptySpread>? emptySpreads = null)
     {
         if(method?.SourceDeclaration is not null)
         {
             parameters = AsyncPromotion.Declaration(method).ParametersList;
         }
 
-        return arguments.Select((argument, i) =>
+        var packed = parameters is null ? null : BodyEmitter.FlattenedTupleSlot(parameters);
+        var filling = 0;
+        return EmptySpread.InOrder(arguments, emptySpreads ?? []).Select(argument =>
         {
+            if(emptySpreads?.Any(empty => ReferenceEquals(empty.Spread, argument)) == true)
+            {
+                return new Operand(((SpreadExpression)argument).Operand, conditional, FillsNoSlot: true);
+            }
+
+            var i = filling++;
             var slot = parameters is null ? i : ValuePack.SlotOf(parameters, arguments.Count, i);
+            if(argument is SpreadExpression spread && slot != packed && BodyEmitter.TupleWidth(spread.Operand.Type) == 0)
+            {
+                return new Operand(spread.Operand, conditional, Argument: i, FillsNoSlot: true);
+            }
+
             var reading = ArgumentReading(parameters, slot, method, argument);
             var parameter = parameters is not null && slot < parameters.Count ? parameters[slot] : null;
             var target = targets is not null && slot < targets.Count ? targets[slot] : parameter?.Type;
@@ -259,17 +272,18 @@ internal static partial class UnitHoisting
                 && !AsyncLentLocations.TakesCell(method, parameter)
                 && BodyEmitter.ClonesLentArgument(argument, parameter);
             return reading == Reading.Location && !LendingConvention.LendsStorage(argument.Type)
-                ? new Operand(argument, conditional, CaptureValue: true, WrapsLoan: wrapsLoan, CarrierSelection: carrierSelection)
-                : new Operand(argument, conditional, reading, WrapsLoan: wrapsLoan, CopiesOnEntry: copiesOnEntry, CarrierSelection: carrierSelection);
+                ? new Operand(argument, conditional, CaptureValue: true, WrapsLoan: wrapsLoan, CarrierSelection: carrierSelection, Argument: i)
+                : new Operand(argument, conditional, reading, WrapsLoan: wrapsLoan, CopiesOnEntry: copiesOnEntry, CarrierSelection: carrierSelection, Argument: i);
         });
     }
 
     private static IEnumerable<Operand> CallArguments(InvocationExpression call)
     {
         var conditional = call.Receiver is MemberAccessExpression { IsConditional: true };
-        var arguments = Arguments(call.Arguments, call.Parameters, conditional, call.Method, call.ParameterTypes);
-        return arguments.Select((operand, index) =>
+        var arguments = Arguments(call.Arguments, call.Parameters, conditional, call.Method, call.ParameterTypes, call.EmptySpreads);
+        return arguments.Select(operand =>
         {
+            var index = operand.Argument;
             if(!conditional && (operand.Reading == Reading.Reference || IsLocationReading(operand.Reading))
                 && BodyEmitter.ResumableCallLocation(operand.Expression, call.Arguments.Skip(index + 1)) is { } location
                 && (BodyEmitter.ReadsSlotsFromOperands(call) || (operand.Reading == Reading.Location

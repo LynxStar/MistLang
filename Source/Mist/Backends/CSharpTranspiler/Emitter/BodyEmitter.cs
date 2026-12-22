@@ -849,6 +849,11 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(EmitAfterEmptySpreads(expression, writer, diagnostics))
+        {
+            return;
+        }
+
         if(blockingAwaits && AsyncPromotion.RequiresSpecialAwait(expression))
         {
             AsyncMemberPosition.Refuse(expression.Node, "a synchronous delegate or contract", diagnostics);
@@ -3009,7 +3014,7 @@ internal static partial class BodyEmitter
     /// The parameter a flat argument list collapses into, when it is a value PACK -- the
     /// homogeneous `params T[]` form collects into an array instead and is not this.
     /// </summary>
-    private static int? FlattenedTupleSlot(IReadOnlyList<Parameter> parameters)
+    internal static int? FlattenedTupleSlot(IReadOnlyList<Parameter> parameters)
     {
         for(var i = 0; i < parameters.Count; i++)
         {

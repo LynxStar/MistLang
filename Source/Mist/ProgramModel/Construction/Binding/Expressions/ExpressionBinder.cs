@@ -374,7 +374,7 @@ internal static class ExpressionBinder
         BuilderContext context,
         IReadOnlyList<SlotCapture>? captures = null)
     {
-        var (settled, writtenRef, choice) = BindConstructorCall(
+        var ((settled, writtenRef, emptySpreads), choice) = BindConstructorCall(
             type, argumentList, node, ctx, context, ReceiverAccess.Creatable(ConstructorsOf(type), ctx.Scope));
 
         if(initializer is null && settled is [var only] && LiteralBinder.AsRegexLiteral(only, type) is { } pattern)
@@ -399,6 +399,7 @@ internal static class ExpressionBinder
             ContextTypes = ContextBinding.TypesOf(choice.Selected, contextType => choice.Substitution.Apply(contextType, interner)),
             Captures = captures ?? [],
             WrittenRef = writtenRef,
+            EmptySpreads = emptySpreads,
         };
 
         return choice.FailureExpression is { } failure
@@ -428,7 +429,7 @@ internal static class ExpressionBinder
         return definition;
     }
 
-    internal static (IReadOnlyList<Expression> Arguments, IReadOnlyList<bool> WrittenRef, OverloadChoice<Constructor> Choice) BindConstructorCall(
+    internal static (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice) BindConstructorCall(
         IMistType type,
         ArgumentListNode? argumentList,
         Storm.Runtime.SyntaxNode node,
@@ -438,17 +439,17 @@ internal static class ExpressionBinder
     {
         candidates ??= ConstructorsOf(type);
 
-        var (arguments, writtenRef) = ArgumentBinder.Bind(
+        var bound = ArgumentBinder.Bind(
             argumentList, candidates, ctx, context, type as ConstructedType);
 
         var choice = SelectConstructor(
-            type, candidates, arguments, writtenRef, node, new LambdaTrials(ctx, context), new ContextualExpressionTrials(ctx, context), context);
+            type, candidates, bound.Arguments, bound.WrittenRef, node, new LambdaTrials(ctx, context), new ContextualExpressionTrials(ctx, context), context);
 
         var settled = choice.FailureExpression is not null
-            ? arguments
-            : ArgumentBinder.Settle(arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context);
+            ? bound.Arguments
+            : ArgumentBinder.Settle(bound.Arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context);
 
-        return (settled, writtenRef, choice);
+        return (bound with { Arguments = settled }, choice);
     }
 
     private static List<Constructor> ConstructorsOf(IMistType type)

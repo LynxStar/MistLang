@@ -109,6 +109,24 @@ public sealed class YieldedArmOwnerTests
         Assert.Equal(released, emitted.LastIndexOf("__e1.Drop();", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("switch")]
+    [InlineData("coalesce")]
+    public void ASelectionOfAStructNestedInAnotherAssignsTheEnclosingReference(string enclosing)
+    {
+        var (_, _, _, body) = Lending(f.DisciplinedValue("struct", SubstructuralDiscipline.Linear), "owned-arm", "borrowed", enclosing: enclosing);
+
+        var emitted = Emitted(body);
+
+        var declared = emitted.IndexOf("scoped ref Value __e4 = ", StringComparison.Ordinal);
+        Assert.True(declared >= 0, emitted);
+        Assert.Equal(declared, emitted.LastIndexOf("scoped ref", StringComparison.Ordinal));
+        Assert.Contains("__e4 = ref MistOwnership.Lent(ref __e2, selected, ref __e3);", emitted, StringComparison.Ordinal);
+        Assert.Contains("__e4 = ref fallback;", emitted, StringComparison.Ordinal);
+        Assert.Contains("Sink.Touch(ref __e4);", emitted, StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AnAwaitInALaterArgumentReselectsTheHeldStructByTag()
@@ -127,7 +145,7 @@ public sealed class YieldedArmOwnerTests
     }
 
     private (InvocationExpression Call, Expression Yielded, LocalVariable Binding, Block Body) Lending(
-        IMistType type, string arm, string tier, bool awaited = false)
+        IMistType type, string arm, string tier, bool awaited = false, string? enclosing = null)
     {
         var maybe = f.Local("maybe", f.Optional(type), OwnershipKind.Owned);
         var fallback = f.Local("fallback", type, OwnershipKind.Owned);
@@ -165,8 +183,16 @@ public sealed class YieldedArmOwnerTests
         {
             DeclaringType = f.Sink,
         };
-        var call = awaited ? f.Call(touch, choice, Drop(f.Local("pending", f.Task))) : f.Call(touch, choice);
-        var body = HandBuiltModel.Block(Declare(maybe, f.Call(make)), Declare(fallback, Fresh(type)), Run(call));
+        var other = f.Local("other", f.Optional(type), OwnershipKind.Owned);
+        var lent = enclosing switch
+        {
+            "switch" => f.Selected("switch", choice, Ref(fallback)),
+            "coalesce" => new CoalesceExpression(HandBuiltModel.Node(), Ref(other), choice, type),
+            _ => choice,
+        };
+        var call = awaited ? f.Call(touch, lent, Drop(f.Local("pending", f.Task))) : f.Call(touch, lent);
+        Statement[] declared = enclosing == "coalesce" ? [Declare(other, f.Call(make))] : [];
+        var body = HandBuiltModel.Block([Declare(maybe, f.Call(make)), .. declared, Declare(fallback, Fresh(type)), Run(call)]);
         return (call, yielded, binding, body);
     }
 }

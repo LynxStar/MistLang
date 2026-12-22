@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
@@ -47,5 +48,17 @@ public sealed class RefinementDisplayTests
         var sum = h.Binary(HandBuiltRefinements.Local(h.Int, "x"), BinaryOperatorKind.Add, h.Literal(1L), h.Int);
 
         Assert.Equal("(x + 1) / 4", RefinementFindings.Display(h.Binary(sum, BinaryOperatorKind.Divide, h.Literal(4L), h.Int)));
+    }
+
+    [Fact]
+    public void AnExpandedSpreadReadsAsTheTupleItSpreads()
+    {
+        var h = new HandBuiltRefinements();
+        var pair = new TupleType([h.Int, h.Int]);
+        var source = new SpreadSourceExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(pair, "p"));
+        var read = new SpreadSourceReadExpression(HandBuiltModel.Node(), source);
+
+        Assert.Equal("p.Item1", RefinementFindings.Display(new MemberAccessExpression(HandBuiltModel.Node(), source, "Item1", h.Int)));
+        Assert.Equal("p.Item2", RefinementFindings.Display(new MemberAccessExpression(HandBuiltModel.Node(), read, "Item2", h.Int)));
     }
 }

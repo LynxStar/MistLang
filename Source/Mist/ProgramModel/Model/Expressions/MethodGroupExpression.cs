@@ -89,6 +89,23 @@ internal sealed class MethodGroupExpression : Expression
 
     public IReadOnlyList<SlotCapture> ReceiverCaptures { get; init; } = [];
 
+    public IReadOnlyList<SlotCapture> ClosingCaptures { get; init; } = [];
+
+    public MethodGroupExpression ThroughClosing(IReadOnlyList<SlotCapture> captures)
+    {
+        return new MethodGroupExpression(Node, Receiver, MemberName, Candidates, ReceiverConstructed, IsConditional)
+        {
+            Paths = Paths,
+            BoundReceiverType = BoundReceiverType,
+            StatedTypeArguments = StatedTypeArguments,
+            StatedPerCandidate = StatedPerCandidate,
+            StatedShared = StatedShared,
+            StatedSharedCaptures = StatedSharedCaptures,
+            ReceiverCaptures = ReceiverCaptures,
+            ClosingCaptures = captures,
+        };
+    }
+
     public IReadOnlyList<IMistType>? StatedArgumentsFor(Method candidate)
     {
         return StatedPerCandidate is { } own && own.TryGetValue(candidate, out var resolved) ? resolved.Arguments : StatedTypeArguments;

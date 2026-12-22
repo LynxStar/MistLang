@@ -121,14 +121,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         {
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression met } && sites.TargetOf(met) is { } closing)
             {
-                if(closing.IsPropertyGetter)
-                {
-                    Need(state, met, closing.Type, met, meeting: closing.Meeting);
-                }
-                else
-                {
-                    NeedClosing(state, met, closing.Type, closing.Meeting);
-                }
+                NeedClosing(state, met, closing.Type, closing.Meeting);
             }
 
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression evaluated })
@@ -162,9 +155,8 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                         meeting: SlotMeeting.Fit with { Alike = true, Declared = local.Type, TargetSite = local.DeclarationNode });
                     break;
 
-                case { Kind: FlowStepKind.Introduce, Node: ForEachStatement { ElementConversion: null } loop } when EnumerableElement.Of(loop.Collection.Type) is { } element:
-                    NeedClosing(state, element, loop.Variable.Type, loop.Collection.Node, [loop.Collection],
-                        SlotMeeting.Fit with { TargetSite = loop.Variable.DeclarationNode });
+                case { Kind: FlowStepKind.Introduce, Node: ForEachStatement loop } when Iterated(loop) is { } read:
+                    NeedElement(state, read);
                     break;
 
                 case { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction, Variable: { } introduced }:

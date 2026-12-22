@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -127,7 +128,7 @@ internal sealed partial class RefinementAnalyzer
         private static bool OwesRefinement(ElementRead read)
         {
             return read is { Source: not TupleLiteralExpression, Element: not ErrorType } && Refined(read.Variable.Type) && !ReferenceEquals(read.Element, read.Variable.Type)
-                && !PlainConstituent.Takes(read.Variable.Type, read.Value, PlainEntry.Conversion);
+                && !PlainConstituent.Takes(read.Variable.Type, read.Value, read.Plain);
         }
 
         private void NeedSignature(FactState state, FunctionReferenceExpression reference, IFunctionType target)
@@ -208,6 +209,11 @@ internal sealed partial class RefinementAnalyzer
             return holding.Explain(call, written.Spelling, site, taker);
         }
 
+        private static ElementRead? Iterated(ForEachStatement loop)
+        {
+            return EnumerableElement.Of(loop.Collection.Type) is { } element ? new ElementRead(loop.Collection, element, loop.ElementConversion, loop.Variable) : null;
+        }
+
         private static IEnumerable<ElementRead> Deconstructed(TupleDeconstructionStatement deconstruction)
         {
             var elements = deconstruction.Initializer.Type switch
@@ -219,12 +225,12 @@ internal sealed partial class RefinementAnalyzer
 
             return elements is null || elements.Count != deconstruction.Targets.Count
                 ? []
-                : elements.Select((element, i) => new ElementRead(deconstruction.Initializer, element, deconstruction.ElementConversions[i], deconstruction.Targets[i]));
+                : elements.Select((element, i) => new ElementRead(deconstruction.Initializer, element, deconstruction.ElementConversions[i], deconstruction.Targets[i], PlainEntry.Conversion));
         }
 
         // A tuple literal's elements are values of their own, proven where each is evaluated (TupleRefinementSites).
         private sealed record ElementRead(
-            Expression Source, IMistType Element, ImplicitConversionExpression? Conversion, LocalVariable Variable)
+            Expression Source, IMistType Element, ImplicitConversionExpression? Conversion, LocalVariable Variable, PlainEntry Plain = PlainEntry.None)
         {
             public Expression Value => (Expression?)Conversion ?? new ElementReadExpression(Source.Node, Element);
         }

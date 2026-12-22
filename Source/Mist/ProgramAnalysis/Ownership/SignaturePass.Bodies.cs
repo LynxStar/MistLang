@@ -107,31 +107,31 @@ internal sealed partial class SignaturePass
         switch(root.Member)
         {
             case Method method when ReferenceEquals(method.Body, root.Root):
-                Add(root.Root, Slot.Member, method, method, null, Leveled(method.Modifiers, (IMistType?)method.DeclaringType ?? method.DeclaringBlock?.ResolvedReceiverType), default);
+                Add(root, Slot.Member, method, method, null, Leveled(method.Modifiers, (IMistType?)method.DeclaringType ?? method.DeclaringBlock?.ResolvedReceiverType), default);
                 break;
 
             case Method:
                 break;
 
             case Property property when PurityInference.AccessorOf(property.Getter, property.Setter, root.Root) is { } accessor:
-                Add(root.Root, SlotOf(accessor, property.Getter), property, property, accessor, Leveled(property.Modifiers, (IMistType?)property.DeclaringType ?? property.DeclaringBlock?.ResolvedReceiverType), Stated(property.Modifiers, accessor));
+                Add(root, SlotOf(accessor, property.Getter), property, property, accessor, Leveled(property.Modifiers, (IMistType?)property.DeclaringType ?? property.DeclaringBlock?.ResolvedReceiverType), Stated(property.Modifiers, accessor));
                 break;
 
             case Indexer indexer when PurityInference.AccessorOf(indexer.Getter, indexer.Setter, root.Root) is { } accessor:
-                Add(root.Root, SlotOf(accessor, indexer.Getter), indexer, indexer, accessor, Leveled(indexer.Modifiers, indexer.DeclaringType), Stated(indexer.Modifiers, accessor));
+                Add(root, SlotOf(accessor, indexer.Getter), indexer, indexer, accessor, Leveled(indexer.Modifiers, indexer.DeclaringType), Stated(indexer.Modifiers, accessor));
                 break;
 
             case Property or Field:
-                Add(root.Root, Slot.Initializer, root.Root, root.Member, null, leveled: false, default);
+                Add(root, Slot.Initializer, root.Root, root.Member, null, leveled: false, default);
                 break;
 
             default:
-                Add(root.Root, Slot.Initializer, root.Root, root, null, leveled: false, default);
+                Add(root, Slot.Initializer, root.Root, root, null, leveled: false, default);
                 break;
         }
     }
 
-    private void Add(object root, Slot slot, object key, object member, PropertyAccessor? accessor, bool leveled, Promise written, bool nested = false)
+    private void Add(SourceRoot root, Slot slot, object key, object member, PropertyAccessor? accessor, bool leveled, Promise written, bool nested = false)
     {
         var table = Table(slot);
 
@@ -147,7 +147,7 @@ internal sealed partial class SignaturePass
             _ => null,
         };
         var inferred = slot == Slot.Initializer || member is AsyncBlockExpression ? Promise.None : promises((object?)accessor ?? declared ?? member);
-        var body = new Checked(root, slot, key, member, accessor, Shape(member, accessor), leveled, written, inferred);
+        var body = new Checked(root.Root, slot, key, member, accessor, Shape(member, accessor) with { Enclosing = root.Owner }, leveled, written, inferred);
 
         bodies.Add(body);
         table[key] = new MemberSignature(LevelOf(body, ThisTier.None), declared is null ? [] : Clauses(declared), ReturnsFresh: slot != Slot.Initializer, []) { Readonly = inferred.Readonly || written.Readonly };

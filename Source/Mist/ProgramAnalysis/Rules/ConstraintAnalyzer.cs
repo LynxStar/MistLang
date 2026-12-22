@@ -327,6 +327,12 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
             : ProgramAnalysisDiagnostics.ConstraintNotSatisfied;
     }
 
+    internal static bool Admits(IMistType filler, TypeParameterConstraint declared, TypeSubstitution closing, TypeInterner interner, CloneDerivation clones)
+    {
+        return Failed(filler) || Closed(declared, closing, interner) is not { } constraint
+            || (filler is TypeParameter offered ? ConstraintEntailment.Entails(offered, constraint, interner) : Satisfies(filler, constraint, interner, clones));
+    }
+
     internal static bool Satisfies(IMistType argument, TypeParameterConstraint constraint, TypeInterner? interner, CloneDerivation clones)
     {
         var definition = argument is ConstructedType constructed ? constructed.Definition : argument;

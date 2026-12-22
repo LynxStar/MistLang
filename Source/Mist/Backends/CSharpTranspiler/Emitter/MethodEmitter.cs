@@ -400,7 +400,7 @@ internal static class MethodEmitter
             }
         }
 
-        return (member, null);
+        return TupleNameBridgeEmitter.Qualified(member, declarer) is var (named, closed) ? (named, closed) : (member, null);
     }
 
     internal static (string Signature, string Arguments) Forwarder(MethodMapping mapping, string name, DiagnosticBag diagnostics)

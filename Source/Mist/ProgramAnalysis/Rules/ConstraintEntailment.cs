@@ -37,16 +37,7 @@ internal static class ConstraintEntailment
             return null;
         }
 
-        var entailed = required switch
-        {
-            TypeConstraint typed => Guarantees(
-                offered, ConversionClassifier.Normalized(typed.ConstraintType, interner), interner),
-            ConstructorConstraint constructor => GuaranteesConstructor(offered, constructor.ParameterTypes, interner),
-            KeywordConstraint keyword => GuaranteesKeyword(offered, keyword.Kind),
-            _ => true,
-        };
-
-        if(entailed)
+        if(Entails(offered, required, interner))
         {
             return null;
         }
@@ -54,6 +45,18 @@ internal static class ConstraintEntailment
         return required is ConstructorConstraint
             ? ProgramAnalysisDiagnostics.ConstructorConstraintNotSatisfied
             : ProgramAnalysisDiagnostics.ConstraintNotSatisfied;
+    }
+
+    internal static bool Entails(TypeParameter offered, TypeParameterConstraint required, TypeInterner interner)
+    {
+        return offered.HasInvalidConstraints || required switch
+        {
+            TypeConstraint typed => Guarantees(
+                offered, ConversionClassifier.Normalized(typed.ConstraintType, interner), interner),
+            ConstructorConstraint constructor => GuaranteesConstructor(offered, constructor.ParameterTypes, interner),
+            KeywordConstraint keyword => GuaranteesKeyword(offered, keyword.Kind),
+            _ => true,
+        };
     }
 
     private static bool Guarantees(TypeParameter offered, IMistType required, TypeInterner interner)

@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -40,7 +41,8 @@ internal static class MethodEmitter
         var hasStorageForm = AsyncStructReceiver.HasStorageForm(method);
         var receiver = hasStorageForm || AsyncStructReceiver.NeedsCell(method) ? RespelledGroups.OpenOwner(self!) : null;
         if(receiver is not null && !hasStorageForm && self is StructType structure && AsyncPromotion.Interner is { } interner
-            && ContextCalls.Answers(structure, interner).Any(answer => ReferenceEquals(answer.Answer.Member, method)))
+            && ConformanceAnalyzer.ReceiverChain(structure).Any(link =>
+                ContextCalls.Answers(link.Type, interner).Any(answer => ReferenceEquals(answer.Answer.Member, method))))
         {
             EmitSlotReceiver(method, receiver, writer, diagnostics);
         }
@@ -136,7 +138,7 @@ internal static class MethodEmitter
         }
 
         if(closing is not null && AbstractClosingEmitter.Closing(closing) is null && !SlotBridgeEmitter.Implements(method)
-            && UnionSpecialization.Bridges(closing, method, copy))
+            && (self is null || AbsorbedAbstracts.Implements(self, TypeNameEmitter.Closed(closing), method)) && UnionSpecialization.Bridges(closing, method, copy))
         {
             var (slot, substitution) = Contract(method, closing);
             using var bridging = TypeEmitter.Copying(slot, method, copy);

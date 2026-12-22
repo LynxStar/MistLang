@@ -24,7 +24,7 @@ internal static partial class BodyEmitter
         var tupleType = contextualSlots is null ? deconstruction.Initializer.Type : new TupleType(contextualSlots);
         var elements = TypeNameEmitter.TupleSlots(tupleType);
         var based = deconstruction.Targets
-            .Select((target, i) => deconstruction.ElementConversions[i] is null && elements is not null && i < elements.Count ? EnteringBase(elements[i], target.Type) : null)
+            .Select((target, i) => deconstruction.ElementConversions[i] is null && elements is not null && i < elements.Count ? SlotPredicates.Entering(target, elements[i]) ?? EnteringBase(elements[i], target.Type) : null)
             .ToList();
 
         if(!deconstruction.Targets.Any(HasSuspendedStorage)

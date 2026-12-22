@@ -1,0 +1,74 @@
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Lowering;
+
+/// <summary>
+/// The abstracts a type answers in C#, which for a derived struct are its own and its ancestors', each closed as the
+/// struct reaches it: flattening leaves C# no base to inherit an interface from, so the struct lists it and its absorbed
+/// members fill it, unless <see cref="InheritedAbstracts"/> withholds it. An ancestor's derived <c>IClonable</c> is left
+/// out, since it promises a copy of the ancestor where the struct's own <c>Clone</c> returns the struct. A class answers
+/// only its own, C# inheriting the rest. An ancestor's <c>with</c> mapping answers only a closing no nearer struct lists
+/// again.
+/// </summary>
+internal static class AbsorbedAbstracts
+{
+    public static IReadOnlyList<IMistType> Declared(MemberType type)
+    {
+        return type is StructType { BaseType: not null } derived ? With(derived, InheritedAbstracts.HeldBy(derived)) : type.BaseAbstractTypes;
+    }
+
+    public static IReadOnlyList<ConformanceDeclaration> Conformances(ConcreteType type)
+    {
+        return type is StructType { BaseType: not null } derived
+            ? [.. derived.ConformancesList, .. InheritedAbstracts.HeldBy(derived).Select(each => each.Conformance).OfType<ConformanceDeclaration>()]
+            : type.ConformancesList;
+    }
+
+    public static IReadOnlyList<MemberMapping> Mappings(ConcreteType type)
+    {
+        return [.. type.ConformancesList.SelectMany(conformance => conformance.Mappings), .. InheritedMappings(type)];
+    }
+
+    public static IReadOnlyList<MemberMapping> InheritedMappings(ConcreteType type)
+    {
+        if(type is not StructType { BaseType: not null } derived)
+        {
+            return [];
+        }
+
+        var held = InheritedAbstracts.HeldBy(derived).Select(each => each.Conformance).OfType<ConformanceDeclaration>().ToList();
+        var nearer = new List<(ConcreteType Type, TypeSubstitution Chain)>();
+        var mappings = new List<MemberMapping>();
+        foreach(var (ancestor, _, chain) in ConformanceAnalyzer.ReceiverChain(derived))
+        {
+            mappings.AddRange(ancestor.ConformancesList
+                .Where(conformance => held.Contains(conformance) && !ancestor.BaseAbstractTypes.Exists(listed => ContextKeys.Same(listed, conformance.AbstractType)))
+                .SelectMany(conformance => conformance.Mappings)
+                .Where(mapping => !nearer.Exists(link => QualifiedAnswers.Lists(link.Type, link.Chain, chain.Apply(mapping.Declarer, interner: null)))));
+            nearer.Add((ancestor, chain));
+        }
+
+        return mappings;
+    }
+
+    public static bool Implements(MemberType type, IMistType closing, object member)
+    {
+        return InheritedAbstracts.Holds(type, closing) && QualifiedAnswers.IsAnswer(type, closing, member);
+    }
+
+    public static IReadOnlyList<IMistType> WithWithheld(MemberType type)
+    {
+        return type is StructType { BaseType: not null } derived ? With(derived, InheritedAbstracts.Of(derived)) : type.BaseAbstractTypes;
+    }
+
+    private static IReadOnlyList<IMistType> With(StructType derived, IReadOnlyList<InheritedAbstracts.Inherited> inherited)
+    {
+        return [.. derived.BaseAbstractTypes.Concat(inherited.Where(each => each.Conformance is null).Select(each => each.Closing))
+            .DistinctBy(declared => declared.FullyQualifiedName, StringComparer.Ordinal)];
+    }
+}

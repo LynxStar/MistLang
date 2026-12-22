@@ -53,6 +53,18 @@ internal sealed class SlotPredicates : IDisposable
         return current?.refinements?.Of(argument, slot);
     }
 
+    public static (string Opening, string Closing)? Entering(object position, IMistType from)
+    {
+        if(current?.refinements?.EnteredAs(position) is not var (constituent, slot))
+        {
+            return null;
+        }
+
+        var factory = UnionEntry.Factory(constituent, slot);
+        var spelled = TypeNameEmitter.EmitUnannotated(constituent);
+        return (factory is not null && TypeNameEmitter.EmitUnannotated(from) == spelled ? $"{factory}(" : $"{factory}(({spelled})", ")");
+    }
+
     public static string? Condition(string read, TypeParameter slot, IMistType argument)
     {
         if(SlotReads.IsStamped(slot))

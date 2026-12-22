@@ -93,7 +93,7 @@ internal static class ConversionRelation
                 || WidensIntoUnion(from, to, copying)
                 || WidensElementwise(from, to, copying)
                 || DropsPurity(from, to)
-                || InheritsQualified(from, to);
+                || (copying != Copying.Rewrapped && InheritsQualified(from, to));
         }
 
         if(ResultTypes.Of(from) is not null && ResultTypes.Of(to) is not null)
@@ -127,7 +127,7 @@ internal static class ConversionRelation
             || WidensToUnknownArguments(from, to)
             || WidensToBaseDelegate(from, to)
             || DropsPurity(from, to)
-            || (copying != Copying.None && LeavesClone(from, to, copying))
+            || (copying is Copying.Unaided or Copying.Chained && LeavesClone(from, to, copying))
             ;
     }
 
@@ -441,8 +441,7 @@ internal static class ConversionRelation
     /// Containment into a union: a value of a constituent is already a value of the union, and
     /// a union is within another whose constituents cover its own. Each arm recurses through
     /// <see cref="IsWithin"/> so numeric widening and inheritance reach INTO the constituent
-    /// test -- a byte is within <c>int | string</c>. A value that only several lease-qualified bases would
-    /// take is within none, since nothing says which of them it enters by.
+    /// test -- a byte is within <c>int | string</c>.
     /// </summary>
     private static bool WidensIntoUnion(IMistType from, IMistType to, Copying copying)
     {
@@ -453,14 +452,16 @@ internal static class ConversionRelation
 
         if(from is UnionType fromUnion)
         {
-            var constituentCopying = OptionalUnion.IsOptional(toUnion) ? copying : Copying.None;
+            var constituentCopying = OptionalUnion.IsOptional(toUnion) || copying == Copying.Rewrapped ? copying
+                : OptionalUnion.IsOptional(fromUnion) ? Copying.None
+                : Copying.Rewrapped;
 
             return fromUnion.Constituents.All(
                 constituent => toUnion.Constituents.Any(target => ReferenceEquals(constituent, target))
                     || Enters(constituent, toUnion, constituentCopying));
         }
 
-        return Enters(from, toUnion, Copying.None);
+        return Enters(from, toUnion, copying == Copying.Rewrapped ? copying : Copying.None);
     }
 
     private static bool Enters(IMistType from, UnionType union, Copying copying)
@@ -498,9 +499,9 @@ internal static class ConversionRelation
     }
 
     /// <summary>
-    /// Ranks two targets and never admits a conversion: it also counts the ancestors
-    /// <see cref="InheritsQualified"/> declines because a value converted to them would shed a lease its
-    /// type states, and ranking converts no value.
+    /// Ranks two targets and never admits a conversion: it also counts the upcasts <see cref="IsWithin"/>
+    /// declines because the value would shed a lease its type states, or because one emitted union carrier
+    /// does not rewrap into another by them (<see cref="Copying.Rewrapped"/>). Ranking converts no value.
     /// </summary>
     public static bool IsNarrower(IMistType from, IMistType to)
     {
@@ -509,7 +510,7 @@ internal static class ConversionRelation
             return true;
         }
 
-        if(!TypeIdentity.HasQualification(from))
+        if(!TypeIdentity.HasQualification(from) && !TypeIdentity.HasQualification(to))
         {
             return false;
         }
@@ -599,6 +600,7 @@ internal static class ConversionRelation
     private enum Copying
     {
         None,
+        Rewrapped,
         Unaided,
         Chained,
     }

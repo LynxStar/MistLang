@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -91,23 +92,62 @@ public sealed class BorrowedArrayTypeTests
         var text = f.Model.Type("String");
 
         Assert.True(ConversionRelation.IsWithin(holder, new UnionType([borrowed, text])));
-        Assert.True(ConversionRelation.IsWithin(new UnionType([holder, text]), new UnionType([borrowed, text])));
         Assert.True(ConversionRelation.IsWithin(holder, new UnionType([borrowed, frozen, root])));
         Assert.False(ConversionRelation.IsWithin(holder, new UnionType([borrowed, frozen])));
-        Assert.False(ConversionRelation.IsWithin(new UnionType([holder, text]), new UnionType([borrowed, frozen, text])));
         Assert.Equal(ConversionKind.None, ConversionClassifier.Classify(holder, new UnionType([borrowed, frozen])));
+    }
+
+    [Fact]
+    public void AUnionDoesNotReachAnotherByAQualifiedUpcast_AtAnyDepth()
+    {
+        var f = new OwnedSlotFragments();
+        var (holder, target, _) = Upcast(f);
+        var text = f.Model.Type("String");
+        var source = new UnionType([holder, text]);
+        var wider = new UnionType([target, text]);
+
+        assertRefused(source, wider);
+        assertRefused(source, new UnionType([target, text, f.Int32]));
+        assertRefused(new TupleType([source, f.Int32]), new TupleType([wider, f.Int32]));
+        assertRefused(new UnionType([new TupleType([holder, f.Int32]), text]), new UnionType([new TupleType([target, f.Int32]), text]));
+        assertRefused(new UnionType([new TupleType([holder, f.Int32]), text]), new UnionType([new TupleType([wider, f.Int32]), text]));
+        Assert.True(ConversionRelation.IsWithin(new UnionType([holder, f.Void]), new UnionType([target, f.Void])));
+        Assert.True(ConversionRelation.IsWithin(new UnionType([holder, f.Void]), new UnionType([target, text, f.Void])));
+        Assert.True(ConversionRelation.IsWithin(new TupleType([holder, f.Int32]), new UnionType([new TupleType([target, f.Int32]), text])));
+
+        static void assertRefused(IMistType from, IMistType to)
+        {
+            Assert.False(ConversionRelation.IsWithin(from, to));
+            Assert.Equal(ConversionKind.None, ConversionClassifier.Classify(from, to));
+        }
+    }
+
+    [Fact]
+    public void AnOverloadAUnionCouldOnlyReachByAQualifiedUpcastIsNotChosen()
+    {
+        var f = new OwnedSlotFragments();
+        var (holder, target, _) = Upcast(f);
+        var text = f.Model.Type("String");
+        var narrow = new UnionType([holder, text]);
+        var qualified = Over(new UnionType([target, text]));
+        var top = Over(UnknownType.Instance);
+        var exact = Over(narrow);
+
+        Assert.Same(top, selected([qualified, top], narrow));
+        Assert.Same(qualified, selected([qualified, top], holder));
+        Assert.Same(exact, selected([qualified, exact], holder));
+
+        Method? selected(IReadOnlyList<Method> candidates, IMistType argument)
+        {
+            return OverloadResolution.Select(candidates, [HandBuiltModel.Literal(argument)], null, null, f.Model.Interner).Selected;
+        }
     }
 
     [Fact]
     public void AQualifiedBaseOutranksTheWiderTargetsItCannotConvertTo()
     {
         var f = new OwnedSlotFragments();
-        var root = HandBuiltModel.Class("IRoot");
-        var definition = Generic("IHolder<>", "T");
-        definition.BaseAbstractTypes.Add(root);
-        var target = new ConstructedType(definition, [Array(f, f.Model.Interner.GetOrCreateQualifiedType(f.Ticket, OwnershipKind.Borrowed))]);
-        var holder = HandBuiltModel.Class("Holder");
-        holder.BaseAbstractTypes.Add(target);
+        var (holder, target, root) = Upcast(f);
         var text = f.Model.Type("String");
 
         assertOutranks(target, UnknownType.Instance);
@@ -115,6 +155,7 @@ public sealed class BorrowedArrayTypeTests
         assertOutranks(new UnionType([target, text]), UnknownType.Instance);
         assertOutranks(new UnionType([target, text]), new UnionType([root, text]));
         assertOutranks(new TupleType([target, text]), new TupleType([root, text]));
+        assertOutranks(new UnionType([holder, text]), new UnionType([target, text]));
         Assert.Equal(0, OverloadResolution.CompareConversions(holder, new UnionType([target, text]), root));
 
         void assertOutranks(IMistType narrower, IMistType wider)
@@ -137,6 +178,23 @@ public sealed class BorrowedArrayTypeTests
             PatternAnalyzer.TypeFinding(test, UnknownType.Instance, f.Model.Interner));
         Assert.Null(PatternAnalyzer.TypeFinding(test, holder, f.Model.Interner));
     }
+
+    private static (ClassType Holder, ConstructedType Target, ClassType Root) Upcast(OwnedSlotFragments f)
+    {
+        var root = HandBuiltModel.Class("IRoot");
+        var definition = Generic("IHolder<>", "T");
+        definition.BaseAbstractTypes.Add(root);
+        var target = new ConstructedType(definition, [Array(f, f.Model.Interner.GetOrCreateQualifiedType(f.Ticket, OwnershipKind.Borrowed))]);
+        var holder = HandBuiltModel.Class("Holder");
+        holder.BaseAbstractTypes.Add(target);
+        return (holder, target, root);
+    }
+
+    private static Method Over(IMistType parameter)
+    {
+        return new Method("Over", UnknownType.Instance, [new Parameter("value", parameter)], new MemberModifiers());
+    }
+
     private static ConstructedType Array(OwnedSlotFragments f, IMistType element)
     {
         return new ConstructedType(f.Model.Type("Array<,>"), [element, new LiftedType(f.Int32, 1)]);

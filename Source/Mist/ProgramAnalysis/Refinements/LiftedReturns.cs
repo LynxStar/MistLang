@@ -23,7 +23,7 @@ internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null)
     {
         return value switch
         {
-            InvocationExpression { Method: { Modifiers.IsAsync: false } method } => Lift(method, method.Body, method.ReturnType),
+            InvocationExpression { Method: { Modifiers.IsAsync: false } method } call when !ReachesReplacement(call, method) => Lift(method, method.Body, method.ReturnType),
             MemberAccessExpression { Member: PropertyResult { Property: var property } } => Of(property),
             PropertyReferenceExpression { Property: var property } => Of(property),
             ExtensionPropertyAccessExpression { Property: var property } => Of(property),
@@ -40,6 +40,15 @@ internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null)
     public Admitted? Of(Method method)
     {
         return method.Modifiers.IsAsync ? null : Lift(method, method.Body, method.ReturnType);
+    }
+
+    // Requirement 18 lifts a body no use can reach past. A concrete receiver runs its own copy of a default body;
+    // a call through the abstract, or through a type parameter, may run whatever a conforming type put in its place.
+    private static bool ReachesReplacement(InvocationExpression call, Method method)
+    {
+        return (method.SourceDeclaration ?? method) is { DeclaringType: AbstractType, DeclaringBlock: null, Modifiers.IsStatic: false }
+            && (Operands.ReceiverOf(call) is not { } receiver
+                || Rules.SlotReads.Receiving(receiver.Type) is not (ConcreteType or ConstructedType { Definition: ConcreteType }));
     }
 
     private static object? Root(PropertyAccessor? getter)

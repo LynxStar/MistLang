@@ -12,11 +12,13 @@ namespace Mist.ProgramAnalysis.Rules;
 /// <summary>
 /// Each arm is a box of <see cref="Admitted"/> sets over scrutinee leaves, including nested tuple elements.
 /// A witness lies outside every box. An unreadable arm ends the search with no verdict because it may
-/// admit anything. A leaf with no domain accepts only a catch-all and renders as `_` in a witness.
+/// admit anything. A leaf with no domain accepts only a catch-all and renders as `_` in a witness; constants cover
+/// nothing of one that has more values than any switch has arms, but leave a constituent of a union wider than an
+/// optional unjudged.
 /// A union element some arm looks into is searched once per constituent, each as a leaf of that constituent's
 /// type that <see cref="ConstituentCoverage"/> reads its arms for, and renders as the constituent's name.
-/// A constituent's leaf, and each element's leaf of a tuple constituent, ranges over the values its refinement admits,
-/// and has no domain where that cannot be read.
+/// A leaf ranges over the values its refinement admits. Where that cannot be read, a constituent's leaf, and each
+/// element's leaf of a tuple constituent, has no domain, and any other ranges over its unrefined type.
 /// </summary>
 internal static class FiniteCoverage
 {
@@ -85,6 +87,22 @@ internal static class FiniteCoverage
             && IsOpen(type)
             && ConstituentCoverage.Of(test, type, null) == ConstituentReach.None
             && (Unaliased(type) is UnknownType || PatternAnalyzer.IsAlways(test.NarrowedType, type));
+    }
+
+    internal static bool IsUnbounded(IMistType type)
+    {
+        return Requirement.Refined(type) is null && MatchedValues.Domain(type) is null && !Comparability.IsIndeterminate(type)
+            && (MatchedValues.Scalar(type) is not null || Requirement.Unrefined(type).FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName);
+    }
+
+    internal static bool IsConstant(Pattern pattern)
+    {
+        return pattern is ComparisonPattern { Kind: ComparisonKind.Equal };
+    }
+
+    private static bool OnlyConstants(Pattern pattern)
+    {
+        return IsConstant(pattern) || (pattern is DisjunctionPattern disjunction && disjunction.Operands.All(OnlyConstants));
     }
 
     private static IMistType Unaliased(IMistType type)
@@ -248,7 +266,7 @@ internal static class FiniteCoverage
                 INamedTupleType named => Of(named.Underlying, arms, selection, held, element),
                 ITupleType tuple => new Product(tuple, [.. tuple.ElementTypes.Select((part, index)
                     => Of(part, [.. At(arms, index, tuple.ElementTypes.Count)], selection, held, element: true) ?? new Leaf(part))]),
-                UnionType union when arms.Any(arm => !IsWhole(arm, union)) => new Leaf(selection.Pick(union), selection),
+                UnionType union when arms.Any(arm => !IsWhole(arm, union)) => new Leaf(selection.Pick(union), selection, optional: OptionalUnion.IsOptional(union)),
                 _ => new Leaf(type, held && !element ? selection : null, held),
             };
         }
@@ -319,11 +337,12 @@ internal static class FiniteCoverage
         }
     }
 
-    private sealed class Leaf(IMistType type, Selection? selected = null, bool held = false) : Shape
+    private sealed class Leaf(IMistType type, Selection? selected = null, bool held = false, bool optional = false) : Shape
     {
         public IMistType Type { get; } = type;
 
-        public Admitted? Domain { get; } = (held || selected is not null) && Requirement.Refined(type) is not null ? MatchedValues.Held(type) : MatchedValues.Domain(type);
+        public Admitted? Domain { get; } = MatchedValues.Held(type)
+            ?? ((held || selected is not null) && Requirement.Refined(type) is not null ? null : MatchedValues.Domain(type));
 
         public Admitted Everything => Domain ?? Admitted.Everything;
 
@@ -368,6 +387,11 @@ internal static class FiniteCoverage
             if(IsWhole(pattern, Type))
             {
                 return Admitted.Everything;
+            }
+
+            if((selected is null || optional) && OnlyConstants(pattern) && (IsUnbounded(Type) || Unaliased(Type) is UnknownType))
+            {
+                return Admitted.Nothing;
             }
 
             return TestsNarrower(Type, pattern) ? Admitted.Nothing : null;

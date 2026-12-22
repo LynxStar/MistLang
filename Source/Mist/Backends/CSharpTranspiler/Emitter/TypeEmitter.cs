@@ -49,7 +49,7 @@ internal static partial class TypeEmitter
         var instance = ReferenceEquals(current?.Definition, type) ? current : null;
         var placement = instance is null ? null : NestedUnionPlacement.For(instance);
         var access = CarrierVisibility.Restrict(type.Modifiers.Accessibility, instance);
-        var accessibility = CarrierVisibility.Spell(access, UnionSpecialization.GrantsAssemblyAccess((IMistType?)instance ?? type));
+        var accessibility = CarrierVisibility.Spell(access, UnionSpecialization.GrantsAssemblyAccess((IMistType?)instance ?? type), placement?.Owner ?? type.DeclaringType, (IMistType?)instance ?? type);
         var sealedModifier = type is ClassType && type.Modifiers.IsSealed ? "sealed " : "";
         var readonlyModifier = type.IsReadonly && type is StructType ? "readonly " : "";
 
@@ -381,6 +381,7 @@ internal static partial class TypeEmitter
                 if(concrete is ClassType conformer)
                 {
                     InheritedDefaultBridges.EmitRelays(conformer, writer, diagnostics, ref anyEmitted);
+                    UnknownClosingRelays.Emit(conformer, writer, diagnostics, ref anyEmitted);
                     InheritedDefaultBridges.EmitInherited(conformer, reimplemented, writer, diagnostics, ref anyEmitted);
                 }
 

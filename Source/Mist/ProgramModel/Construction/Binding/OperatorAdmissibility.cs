@@ -1,3 +1,5 @@
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -18,9 +20,9 @@ namespace Mist.ProgramModel.Construction.Binding;
 internal static class OperatorAdmissibility
 {
     public static IMistType? ResultType(
-        BinaryOperatorKind op, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown)
+        BinaryOperatorKind op, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown, TypeInterner? interner = null)
     {
-        return Binary(op, left, right, wellKnown).Type;
+        return Binary(op, left, right, wellKnown, constants: null, interner).Type;
     }
 
     public static OperatorChoice Binary(
@@ -45,11 +47,11 @@ internal static class OperatorAdmissibility
             return new OperatorChoice(selected?.ReturnType, selected, tied);
         }
 
-        return OperatorChoice.Typed(Builtin(op, left, right, wellKnown));
+        return OperatorChoice.Typed(Builtin(op, left, right, wellKnown, interner));
     }
 
     private static IMistType? Builtin(
-        BinaryOperatorKind op, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown)
+        BinaryOperatorKind op, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown, TypeInterner? interner)
     {
         var leftBase = Underlying(left);
         var rightBase = Underlying(right);
@@ -75,9 +77,33 @@ internal static class OperatorAdmissibility
                     : null,
             BinaryOperatorKind.Concatenate => wellKnown(WellKnownTypes.String),
             BinaryOperatorKind.Add when Is(leftBase, WellKnownTypes.String) || Is(rightBase, WellKnownTypes.String)
-                => wellKnown(WellKnownTypes.String),
+                => HasText(leftBase, interner) && HasText(rightBase, interner) ? wellKnown(WellKnownTypes.String) : null,
             _ => Promoted(leftBase, rightBase) is { } promoted ? wellKnown(promoted) : null,
         };
+    }
+
+    /// <summary>
+    /// Any operand joined to a string has text but a ref struct, which cannot be boxed to be asked for it. C# reads
+    /// one only through an implicit conversion the ref struct declares itself, never an inherited one. It takes the
+    /// conversion to a string whatever else is declared, and otherwise the one whose target every other target
+    /// converts to; closing a generic ref struct can declare either twice, which leaves C# none to take.
+    /// </summary>
+    private static bool HasText(IMistType operand, TypeInterner? interner)
+    {
+        if(!RefStructs.Is(operand))
+        {
+            return true;
+        }
+
+        var targets = ConversionRelation.DeclaredOn(operand)
+            .Where(function => function.Operator.IsImplicit && ConversionRelation.IsIdentity(function.Parameter, operand) && !RefStructs.Is(function.Result))
+            .Select(function => EmittedType.Stored(function.Result, interner))
+            .ToList();
+        var strings = targets.Count(target => Is(target, WellKnownTypes.String));
+
+        return strings > 0
+            ? strings == 1
+            : targets.Count(target => targets.TrueForAll(other => ReferenceEquals(other, target) || StandardConversion.Exists(other, target, interner))) == 1;
     }
 
     public static IMistType? UnaryResultType(UnaryOperatorKind op, IMistType operand)

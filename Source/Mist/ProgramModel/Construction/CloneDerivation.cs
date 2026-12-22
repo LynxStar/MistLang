@@ -345,8 +345,9 @@ internal sealed class CloneDerivation
         {
             var current = (ConcreteType)DefinitionOf(type)!;
             var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
+            var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
 
-            while(true)
+            while(visited.Add(current))
             {
                 if(current.FieldsList.Exists(field => field.Name == "Clone") || current.PropertiesList.Exists(property => property.Name == "Clone"))
                 {
@@ -383,6 +384,8 @@ internal sealed class CloneDerivation
                 substitution = TypeSubstitution.ForReceiver(baseType as ConstructedType);
                 current = next;
             }
+
+            return null;
         }
 
         private CloneRefusal? Subclasses(IMistType type)
@@ -601,8 +604,9 @@ internal sealed class CloneDerivation
             }
 
             var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
+            var bases = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
 
-            for(var current = definition; current is not null;)
+            for(var current = definition; current is not null && bases.Add(current);)
             {
                 if(InstanceStorage.Of(current).Any(slot => !Unchangeable(substitution.Apply(slot.Type, interner: null), visiting)))
                 {
@@ -651,12 +655,17 @@ internal sealed class CloneDerivation
 
         public static bool ConformsToClonable(MistType? definition)
         {
-            return definition is not null
+            return ConformsToClonable(definition, new HashSet<MistType>(ReferenceEqualityComparer.Instance));
+        }
+
+        private static bool ConformsToClonable(MistType? definition, HashSet<MistType> visited)
+        {
+            return definition is not null && visited.Add(definition)
                 && (definition.FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName
-                    || (definition is MemberType member && member.BaseAbstractTypes.Exists(abstractType => ConformsToClonable(DefinitionOf(abstractType))))
+                    || (definition is MemberType member && member.BaseAbstractTypes.Exists(abstractType => ConformsToClonable(DefinitionOf(abstractType), visited)))
                     || (definition is ConcreteType concrete
-                        && (concrete.ConformancesList.Exists(conformance => ConformsToClonable(DefinitionOf(conformance.AbstractType)))
-                            || ConformsToClonable(DefinitionOf(concrete.BaseType)))));
+                        && (concrete.ConformancesList.Exists(conformance => ConformsToClonable(DefinitionOf(conformance.AbstractType), visited))
+                            || ConformsToClonable(DefinitionOf(concrete.BaseType), visited))));
         }
     }
 }

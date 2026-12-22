@@ -20,7 +20,7 @@ internal static class IndexBinder
     internal static Expression Bind(
         IndexSuffixPostfixSuffixNode node, Expression receiver, BindingContext ctx, BuilderContext context)
     {
-        var index = ArgumentBinder.BindIndex(node.Index, ctx, context);
+        var (index, tried) = IndexTarget.Bind(node.Index, receiver.Type, ctx, context);
 
         var isRange = Indexability.IsRange(index.Type);
         var receiverType = AssignmentTargets.ContextualTypeOf(receiver);
@@ -45,7 +45,7 @@ internal static class IndexBinder
         var reachable = ReceiverAccess.Reachable(declared, indexer => indexer.Modifiers, receiver.Type, ctx.Scope);
         var indexers = reachable.Count == 0 ? declared : reachable;
         var paths = indexers.Count == 0 ? null : Indexability.Paths(receiver.Type, includeProjectedRange: isRange);
-        var choice = indexers.Count == 0 ? null : Indexability.Select(indexers, receiver.Type, index, context, ctx, paths);
+        var choice = indexers.Count == 0 ? null : tried?.Choice ?? Indexability.Select(indexers, receiver.Type, index, context, ctx, paths);
         var indexerTakesRange = choice is { Ambiguous.Count: > 0 } || Indexability.Takes(choice, index.Type, context);
         var access = ctx.AccessAt(node);
         var arrayElement = Indexability.ArrayElement(Indexability.Unwrapped(receiver.Type));
@@ -107,7 +107,7 @@ internal static class IndexBinder
             (owned, slots) = ReceiverSlots.Own(receiver, selected, interner);
         }
 
-        if(slots.Count > 0 && Indexability.Select(indexers, owned!, index, context) is { Selected: { } reselected } through && ReferenceEquals(reselected, selected))
+        if(slots.Count > 0 && Selected(indexers, owned!, index, tried, ctx, context) is { Selected: { } reselected } through && ReferenceEquals(reselected, selected))
         {
             choice = through;
         }
@@ -168,6 +168,14 @@ internal static class IndexBinder
             FromEnd = fromEnd,
             Captures = ReceiverSlots.Used(slots, [type, .. parameterTypes]),
         };
+    }
+
+    private static OverloadChoice<Indexer> Selected(
+        IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, IndexTarget.Tried? tried, BindingContext ctx, BuilderContext context)
+    {
+        return tried is null
+            ? Indexability.Select(indexers, receiverType, index, context)
+            : IndexTarget.Select(indexers, receiverType, tried.Deferred, ctx, context);
     }
 
     private static void ReportNotIndexable(IMistType receiverType, IndexSuffixPostfixSuffixNode node, BuilderContext context)

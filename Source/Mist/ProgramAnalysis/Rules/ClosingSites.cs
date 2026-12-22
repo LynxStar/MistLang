@@ -18,8 +18,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// Where a value meets a closing that no proof site of its own visits, judged at the step the flow
 /// evaluates the value: a switch arm's result, the right of <c>??</c>, an array literal's element, a tuple
 /// literal's element typed by the tuple it initializes (<see cref="TupleLiteralSlots"/>), an
-/// expression-bodied lambda's result, a with block's value, and a field or property initializer or a
-/// getter's expression body, each of which is a body root. Also which closing each capture fills, so a
+/// expression-bodied lambda's result, a with block's value, and a field or property initializer, a default
+/// block's entry or a getter's expression body, each of which is a body root. Also which closing each capture fills, so a
 /// contract naming a sibling slot reads the sibling from the closing's own argument for it, and which
 /// creation an initializer entry belongs to, whose captures the entry meets by equality. And which captures stand
 /// for one value wherever they are nested (<see cref="Values"/>): a call's, a method group's or a receiver's own,
@@ -30,7 +30,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal sealed class ClosingSites
 {
-    public readonly record struct Target(IMistType Type, SlotMeeting? Meeting, bool IsPropertyGetter = false);
+    public readonly record struct Target(IMistType Type, SlotMeeting? Meeting, bool IsPropertyGetter = false, bool OwesRefinement = false, PlainEntry Plain = PlainEntry.None);
 
     public static readonly ClosingSites None = new();
 
@@ -64,7 +64,7 @@ internal sealed class ClosingSites
                     break;
 
                 case CoalesceExpression coalesce:
-                    sites.targets[coalesce.Right] = new Target(coalesce.Type, null);
+                    sites.targets[coalesce.Right] = new Target(coalesce.Type, null, OwesRefinement: true, Plain: PlainEntry.Factory);
                     break;
 
                 case ArrayLiteralExpression literal:
@@ -179,7 +179,12 @@ internal sealed class ClosingSites
             {
                 var meeting = SlotMeeting.Fit with { Declared = type, TargetSite = site };
                 var getter = root.Member is Property property && ReferenceEquals(expression, property.Getter?.ExpressionBody);
-                sites.targets[expression] = new Target(type, meeting, IsPropertyGetter: getter);
+                sites.targets[expression] = new Target(type, meeting, IsPropertyGetter: getter, OwesRefinement: root.Member is Indexer or null, root.Member switch
+                {
+                    Indexer => PlainEntry.Factory,
+                    null => PlainEntry.Conversion,
+                    _ => PlainEntry.None,
+                });
                 if(HasTuple(expression))
                 {
                     sites.MeetTuple(expression, type, meeting, context.Model.TypeInterner);
@@ -422,6 +427,7 @@ internal sealed class ClosingSites
             Property property when ReferenceEquals(root.Root, property.Initializer) || ReferenceEquals(root.Root, property.Getter?.ExpressionBody)
                 => (property.Type, property.DeclarationNode),
             Indexer indexer when ReferenceEquals(root.Root, indexer.Getter?.ExpressionBody) => (indexer.Type, indexer.DeclarationNode),
+            null when root.Initializes is { } field => (field.Type, field.DeclarationNode),
             _ => default,
         };
     }

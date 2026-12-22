@@ -2,6 +2,8 @@ using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -87,6 +89,74 @@ public sealed class ContextualExpressionIndexContractTests
         var choice = OverloadResolution.Select(new[] { first, second }, [bound], null, null, f.Built.Interner);
         _ = OverloadFailure.Retain(choice, new[] { first, second }, [bound], "method 'Take'", HandBuiltModel.Node(), f.Diagnostics);
         Assert.Equal("MIST0390", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Theory]
+    [InlineData("lambda", false)]
+    [InlineData("lambda", true)]
+    [InlineData("parenthesized lambda", false)]
+    [InlineData("empty array", false)]
+    [InlineData("empty array", true)]
+    [InlineData("new", false)]
+    [InlineData("new", true)]
+    public void AnIndexThatNeedsATargetSelectsTheOneIndexerItFits(string form, bool targeted)
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        var function = f.Built.Interner.GetOrCreateFunctionType([integer], integer);
+        var array = f.Built.Interner.GetOrCreateConstructedType(f.Built.Type("Array<,>"), [integer, f.Built.Interner.GetOrCreateUnknownValue(integer)]);
+        var key = HandBuiltModel.Class("Key");
+        key.ConstructorsList.Add(new Constructor("Key", key, [], DeclarationFragments.Public) { DeclaringType = key });
+        var (wanted, other) = form switch
+        {
+            "empty array" => ((IMistType)array, (IMistType)text),
+            "new" => (key, function),
+            _ => (function, text),
+        };
+        var widget = HandBuiltModel.Class("Widget");
+        var taking = new Indexer(integer, [new Parameter("wanted", wanted)], DeclarationFragments.Public) { DeclaringType = widget };
+        widget.IndexersList.Add(new Indexer(text, [new Parameter("other", other)], DeclarationFragments.Public) { DeclaringType = widget });
+        widget.IndexersList.Add(taking);
+        var lambda = new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) };
+        var written = form switch
+        {
+            "lambda" => lambda,
+            "parenthesized lambda" => BindingFragments.Expression(new ParenthesizedExpressionPrimaryNode { Inner = lambda }),
+            "empty array" => BindingFragments.Expression(BindingFragments.At<ArrayLiteralExpressionPrimaryNode>()),
+            _ => BindingFragments.Expression(BindingFragments.At<TargetTypedNewExpressionNoArgsPrimaryNode>()),
+        };
+
+        Expression bound;
+        using(f.Binding.PushTargetType(targeted ? integer : null))
+        {
+            bound = IndexBinder.Bind(Index(written), HandBuiltModel.Literal(widget), f.Binding, f.Builder);
+        }
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        var index = Assert.IsType<IndexExpression>(bound);
+        Assert.Same(taking, index.Indexer);
+        Assert.Same(integer, index.Type);
+        Assert.Same(wanted, index.ParameterType);
+    }
+
+    [Fact]
+    public void AConstructionSelectsNoIndexerWhoseKeyHasNoKnownConstructorForItsArguments()
+    {
+        var f = new BindingFragments();
+        var text = f.Built.Type("String");
+        var key = HandBuiltModel.Class("Key");
+        key.Assembly = MistAssembly.Ambient;
+        var widget = HandBuiltModel.Class("Widget");
+        widget.IndexersList.Add(new Indexer(text, [new Parameter("key", key)], DeclarationFragments.Public) { DeclaringType = widget });
+        widget.IndexersList.Add(new Indexer(text, [new Parameter("other", HandBuiltModel.Class("Other"))], DeclarationFragments.Public) { DeclaringType = widget });
+        var written = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>();
+        written.Arguments = BindingFragments.Arguments(BindingFragments.Expression(Integer("5")));
+
+        var bound = IndexBinder.Bind(Index(BindingFragments.Expression(written)), HandBuiltModel.Literal(widget), f.Binding, f.Builder);
+
+        _ = Assert.IsType<ErrorExpression>(bound);
+        Assert.Equal("MIST0378", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
     [Theory]

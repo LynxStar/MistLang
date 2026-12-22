@@ -107,6 +107,16 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             }
         }
 
+        private void JudgeOwedRefinement(FactState state, FlowStep step)
+        {
+            // What an assignment or an increment yields is known only once its own step has run.
+            if(step is { Kind: FlowStepKind.Evaluate, Node: Expression { Type: not ErrorType } met }
+                && sites.TargetOf(met) is { OwesRefinement: true } owed && !EntersPlain(met, owed) && !refused.Contains(met))
+            {
+                NeedRefinement(state, met, owed.Type, met, onConstraint: null, measured: null, Reading.None);
+            }
+        }
+
         private void Judge(FactState state, FlowStep step, Lazy<ReplacementFacts> replacements)
         {
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression met } && sites.TargetOf(met) is { } closing)
@@ -158,10 +168,9 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     break;
 
                 case { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction, Variable: { } introduced }:
-                    foreach(var (element, declared) in Deconstructed(deconstruction).Where(pair => ReferenceEquals(pair.Target, introduced)))
+                    foreach(var read in Deconstructed(deconstruction).Where(read => ReferenceEquals(read.Variable, introduced)))
                     {
-                        NeedClosing(state, element, declared.Type, deconstruction.Initializer.Node, [deconstruction.Initializer],
-                            SlotMeeting.Fit with { TargetSite = declared.DeclarationNode });
+                        NeedElement(state, read);
                     }
 
                     break;
@@ -313,6 +322,12 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 return;
             }
 
+            NeedRefinement(state, value, target, at, onConstraint, measured, reading);
+        }
+
+        private void NeedRefinement(
+            FactState state, Expression value, IMistType target, Expression at, string? onConstraint, Expression? measured, Reading reading)
+        {
             var considered = Considered(target, value.Type, value);
 
             if(considered.Count == 0)

@@ -196,7 +196,8 @@ internal static class Indexability
         var constructed = Unwrapped(receiverType) as ConstructedType;
         var interner = context.ProgramModel.TypeInterner;
         var declared = isRange ? indexers.Where(candidate => candidate.ProjectedSlice is null).ToList() : indexers;
-        var choice = index is TupleLiteralExpression && binding is not null && TupleArgumentConversion.IsDeferred(index)
+        var choice = binding is not null && TupleArgumentConversion.IsDeferred(index)
+            && index is TupleLiteralExpression or UnboundLambdaExpression or UnboundContextualExpression
             ? OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths,
                 new LambdaTrials(binding, context), new ContextualExpressionTrials(binding, context), context.Resolver.ConstructTask, sourceReceiver: receiverType)
             : OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths, sourceReceiver: receiverType);

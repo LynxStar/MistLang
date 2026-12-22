@@ -21,8 +21,8 @@ namespace Mist.ProgramAnalysis;
 /// with anything because missing arguments/fillers belong to <see cref="ConformanceAnalyzer"/>;
 /// errors also suppress disagreement. <see cref="Strengthened"/> judges constraints separately.
 /// Refinements are transparent at the top and in constructed arguments; the refinement rule
-/// judges stronger restrictions. Tuple, union and function components remain nominal. Ownership
-/// is separate from passing; <see cref="ReturnsOwned"/> judges owned returns.
+/// judges stronger restrictions. Tuple, union and function components remain nominal, except that
+/// tuple element names never count (assembly-type-provider 7.7). Ownership is separate from passing; <see cref="ReturnsOwned"/> judges owned returns.
 /// </summary>
 internal static class SlotSignatures
 {
@@ -192,7 +192,7 @@ internal static class SlotSignatures
 
     private static bool Agree(IMistType slot, IMistType filler, TypeComparison comparison)
     {
-        if(comparison == TypeComparison.Nominal && (IsNamed(slot) || IsNamed(filler)))
+        if(comparison == TypeComparison.Nominal && (slot, filler) is not (ITupleType, ITupleType) && (IsNamed(slot) || IsNamed(filler)))
         {
             return slot.FullyQualifiedName == filler.FullyQualifiedName;
         }

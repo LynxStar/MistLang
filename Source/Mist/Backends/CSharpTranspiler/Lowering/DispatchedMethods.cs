@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -13,6 +14,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal sealed class DispatchedMethods
 {
+    private readonly List<ConcreteType> concretes;
     private readonly ILookup<Method, (Method Filler, ConcreteType Type)> answers;
     private readonly HashSet<Method> related;
     private readonly IReadOnlyDictionary<TypeParameter, Method> owners;
@@ -21,7 +23,8 @@ internal sealed class DispatchedMethods
     public DispatchedMethods(ProgramModelClass model, IReadOnlyDictionary<TypeParameter, Method> owners)
     {
         this.owners = owners;
-        answers = SourceTypes.Of(model).OfType<ConcreteType>()
+        concretes = [.. SourceTypes.Of(model).OfType<ConcreteType>()];
+        answers = concretes
             .SelectMany(type => SlotFillers.Answers(type, method => method.TypeParametersList.Count > 0 && SlotFillers.IsDispatched(method))
                 .Select(pair => (pair.Slot, Filler: Source(pair.Filler), Type: type)))
             .ToLookup(answer => answer.Slot, answer => (answer.Filler, answer.Type));
@@ -87,6 +90,7 @@ internal sealed class DispatchedMethods
             }
 
             _ = declaring.Add(type);
+            declaring.UnionWith(SlotFillers.IsDispatched(method) ? Conformers(type) : []);
             foreach(var argument in uses[method].SelectMany(arguments => arguments))
             {
                 if(TypeParameterReach.Carried(argument).Count == 0)
@@ -110,6 +114,12 @@ internal sealed class DispatchedMethods
         }
 
         return (closings, declaring);
+    }
+
+    private IEnumerable<ConcreteType> Conformers(MemberType contract)
+    {
+        return concretes.Where(type => AbstractInheritance.Reached(type.BaseAbstractTypes, interner: null)
+            .Any(reached => ReferenceEquals(reached.Definition, contract)));
     }
 
     private static Method Source(Method method)

@@ -38,6 +38,21 @@ public sealed class CopyVisibilityTests
     }
 
     [Theory]
+    [InlineData(Accessibility.Public, Accessibility.Protected, false)]
+    [InlineData(Accessibility.Public, Accessibility.Internal, true)]
+    [InlineData(Accessibility.Public, Accessibility.Private, true)]
+    [InlineData(Accessibility.Internal, Accessibility.Protected, true)]
+    public void ANestedDeclarationExposesAnInternalTypeOnlyUnderALevelConfinedToTheAssembly(
+        Accessibility outer, Accessibility declaring, bool expected)
+    {
+        var fragments = new DeclarationFragments();
+
+        Assert.Equal(expected, CopyVisibility.Exposes(
+            fragments.Class("Holder", fragments.Class("Outer", access: outer), declaring),
+            fragments.Class("Held", access: Accessibility.Internal)));
+    }
+
+    [Theory]
     [InlineData("internal, signature", false)]
     [InlineData("internal, body", true)]
     [InlineData("private, body", false)]

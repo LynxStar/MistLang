@@ -234,6 +234,34 @@ public sealed class UnionSpecializationTests
         Assert.Equal(joined, UnionSpecialization.Specializes(declarations.Sibling));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(Accessibility.Internal, "directly", true)]
+    [InlineData(Accessibility.Public, "directly", false)]
+    [InlineData(Accessibility.Internal, "from another default", true)]
+    [InlineData(Accessibility.Public, "from another default", false)]
+    public void ADefaultBodiedSlotJoinsOnlyWhenEveryConformerTakingADefaultCanExposeTheCopies(Accessibility access, string called, bool joined)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true, Accessibility.Internal);
+        declarations.Call(declarations.Splitting, declarations.Integer);
+        if(called == "directly")
+        {
+            _ = declarations.Implementing("Taking", access);
+            declarations.Call(declarations.Slot, declarations.Hidden);
+        }
+        else
+        {
+            var caller = declarations.DefaultTakenBy("Taking", access);
+            declarations.Call(declarations.Slot, caller.TypeParametersList[0]);
+            declarations.Call(caller, declarations.Hidden);
+        }
+
+        using var specialization = declarations.Enter();
+
+        Assert.Equal(joined, UnionSpecialization.Specializes(declarations.Slot));
+        Assert.Equal(joined, UnionSpecialization.Specializes(declarations.Sibling));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AConformerThatWritesNoUnionMayRecurseWithGrowingArgumentsBesideOneThatDoes()

@@ -20,17 +20,17 @@ internal sealed class DispatchedUnionDeclarations
     private readonly MistAssembly assembly;
     private readonly StructType integer = new("Int32", "Standard", null, null, null) { Modifiers = Public };
 
-    public DispatchedUnionDeclarations(bool defaulted)
+    public DispatchedUnionDeclarations(bool defaulted, Accessibility access = Accessibility.Public)
     {
         assembly = built.Model.AddSelfAssembly("Probe");
         assembly.CompilationUnits.Add(unit);
         built.Type("String").Modifiers = Public;
         Hidden = Declare("Hidden", Accessibility.Internal);
-        Contract = new AbstractType("IRun", "Probe", null, null, null) { Assembly = assembly, Modifiers = Public };
+        Contract = new AbstractType("IRun", "Probe", null, null, null) { Assembly = assembly, Modifiers = Public with { Accessibility = access } };
         Register(Contract);
         Slot = Run(Contract, writesUnion: !defaulted, defaulted ? Returning(Literal(integer, 0L)) : null);
         Splitting = Run(Implementing("Splitting", Accessibility.Internal), writesUnion: true, Returning(Literal(integer, 1L)), inBody: defaulted);
-        Sibling = Run(Implementing("Sibling", Accessibility.Public), writesUnion: !defaulted, Returning(Literal(integer, 2L)));
+        Sibling = Run(Implementing("Sibling", access), writesUnion: !defaulted, Returning(Literal(integer, 2L)));
     }
 
     public IMistType Integer => integer;
@@ -62,6 +62,14 @@ internal sealed class DispatchedUnionDeclarations
         return Run(Declare("Helper", Accessibility.Public), writesUnion: false, Returning(Literal(integer, 3L)));
     }
 
+    public Method DefaultTakenBy(string name, Accessibility access)
+    {
+        var contract = new AbstractType("IOther", "Probe", null, null, null) { Assembly = assembly, Modifiers = Contract.Modifiers };
+        Register(contract);
+        Declare(name, access).BaseAbstractTypes.Add(contract);
+        return Run(contract, writesUnion: false, Returning(Literal(integer, 4L)));
+    }
+
     public IDisposable Enter()
     {
         var diagnostics = new DiagnosticBag();
@@ -80,6 +88,13 @@ internal sealed class DispatchedUnionDeclarations
         return writer.ToString();
     }
 
+    public ClassType Implementing(string name, Accessibility access)
+    {
+        var type = Declare(name, access);
+        type.BaseAbstractTypes.Add(Contract);
+        return type;
+    }
+
     private Method Run(MemberType owner, bool writesUnion, Block? body, bool inBody = false)
     {
         var parameter = new TypeParameter("T", 0, owner.Scope, null);
@@ -93,13 +108,6 @@ internal sealed class DispatchedUnionDeclarations
         method.TypeParametersList.Add(parameter);
         owner.MethodsList.Add(method);
         return method;
-    }
-
-    private ClassType Implementing(string name, Accessibility access)
-    {
-        var type = Declare(name, access);
-        type.BaseAbstractTypes.Add(Contract);
-        return type;
     }
 
     private ClassType Declare(string name, Accessibility access)

@@ -25,7 +25,7 @@ internal static class CopyVisibility
         return Sites(type).All(site => site.Access switch
         {
             Accessibility.Public => true,
-            Accessibility.Internal => Levels(declaring).Any(level => level.Access != Accessibility.Public),
+            Accessibility.Internal => Levels(declaring).Any(level => level.Access is Accessibility.Internal or Accessibility.Private),
             Accessibility.Private => Levels(declaring).Any(level => level.Access == Accessibility.Private
                 && level.Owner is { } owner && Levels(owner).Any(outer => ReferenceEquals(outer.Type, site.Owner))),
             _ => Levels(declaring).Any(level => level.Access is Accessibility.Private or Accessibility.Protected

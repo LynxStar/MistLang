@@ -291,6 +291,51 @@ public sealed class NestedUnionSpecializationTests
         Assert.StartsWith(prefix, TypeNameEmitter.Emit(helper), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(Accessibility.Public, "Probe.Outer.__MistUnion")]
+    [InlineData(Accessibility.Private, "Probe.Outer.Middle.Inner__")]
+    public void ACopysConstructorConstraintMovesItOnlyWhenAnExposedConstructorTakesTheFactory(Accessibility access, string prefix)
+    {
+        var (_, inner, token) = DeclareStoring(Accessibility.Private);
+        var made = AddParameter(inner, "K", ordinal: 1);
+        made.ConstraintsList.Add(new ConstructorConstraint([inner.TypeParametersList[0]]));
+        inner.ConstructorsList.Add(new Constructor(".ctor", inner, [], Public with { Accessibility = access }) { DeclaringType = inner });
+        var copy = built.Interner.GetOrCreateConstructedType(inner, [token, integer]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.StartsWith(prefix, TypeNameEmitter.Emit(copy), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AConstructorConstraintOfASeparatelySpecializedNestedTypeMovesNeitherTheCopyNorAHelper()
+    {
+        var (middle, inner, token) = DeclareStoring(Accessibility.Private);
+        var text = built.Type("String");
+        var leaf = Declare("Leaf<>", middle);
+        leaf.Modifiers = Public with { Accessibility = Accessibility.Private };
+        AddUnionField(leaf, AddParameter(leaf, "P"), text);
+        var helper = built.Interner.GetOrCreateConstructedType(leaf, [integer]);
+        var moving = Declare("Moving<>", middle);
+        AddUnionField(moving, AddParameter(moving, "M"), text);
+        foreach(var (owner, input) in new (ClassType, IMistType)[] { (inner, inner.TypeParametersList[0]), (moving, helper) })
+        {
+            var nested = Declare("Nested<>", owner);
+            var parameter = AddParameter(nested, "U");
+            parameter.ConstraintsList.Add(new ConstructorConstraint([input]));
+            AddUnionField(nested, parameter, text);
+        }
+
+        var copy = built.Interner.GetOrCreateConstructedType(inner, [token]);
+        var moved = built.Interner.GetOrCreateConstructedType(moving, [token]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.StartsWith("Probe.Outer.Middle.Inner__", TypeNameEmitter.Emit(copy), StringComparison.Ordinal);
+        Assert.StartsWith("Probe.Outer.__MistUnion", TypeNameEmitter.Emit(moved), StringComparison.Ordinal);
+        Assert.StartsWith("Probe.Outer.Middle.Leaf__", TypeNameEmitter.Emit(helper), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ARelocatedBodyRetainsProtectedAccessInheritedThroughAClosedBase()
     {
@@ -410,9 +455,21 @@ public sealed class NestedUnionSpecializationTests
         return type;
     }
 
-    private static TypeParameter AddParameter(ClassType owner, string name)
+    private (ClassType Middle, ClassType Inner, ClassType Token) DeclareStoring(Accessibility access)
     {
-        var parameter = new TypeParameter(name, 0, owner.Scope, owner);
+        var outer = Declare("Outer");
+        var token = Declare("Token", outer);
+        token.Modifiers = Public with { Accessibility = Accessibility.Private };
+        var middle = Declare("Middle", outer);
+        var inner = Declare("Inner<>", middle);
+        var union = built.Interner.GetOrCreateUnionType([AddParameter(inner, "T"), built.Type("String")]);
+        inner.FieldsList.Add(new Field("Value", union, OwnershipKind.Unrestricted, Public with { Accessibility = access }) { DeclaringType = inner });
+        return (middle, inner, token);
+    }
+
+    private static TypeParameter AddParameter(ClassType owner, string name, int ordinal = 0)
+    {
+        var parameter = new TypeParameter(name, ordinal, owner.Scope, owner);
         owner.TypeParametersList.Add(parameter);
         return parameter;
     }

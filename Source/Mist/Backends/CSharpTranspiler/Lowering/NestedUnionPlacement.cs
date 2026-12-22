@@ -112,6 +112,11 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
 
     internal static IEnumerable<IMistType> SignatureTypes(MemberType definition, bool exposedOnly)
     {
+        return DeclaredTypes(definition, exposedOnly).Concat(ConstructorInputs(definition, exposedOnly));
+    }
+
+    private static IEnumerable<IMistType> DeclaredTypes(MemberType definition, bool exposedOnly)
+    {
         bool included(Accessibility access)
         {
             return !exposedOnly || access != Accessibility.Private;
@@ -128,9 +133,8 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
             .Concat(properties.Select(property => property.Type))
             .Concat(indexers.SelectMany(indexer => indexer.ParametersList.Select(parameter => parameter.Type).Append(indexer.Type)))
             .Concat(constraints.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType))
-            .Concat(constraints.OfType<ConstructorConstraint>().SelectMany(constraint => constraint.ParameterTypes))
             .Concat(definition.NestedTypes.OfType<MemberType>()
-                .Where(nested => included(nested.Modifiers.Accessibility)).SelectMany(nested => SignatureTypes(nested, exposedOnly)));
+                .Where(nested => included(nested.Modifiers.Accessibility)).SelectMany(nested => DeclaredTypes(nested, exposedOnly)));
         if(definition is not ConcreteType concrete)
         {
             return types;
@@ -138,6 +142,31 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
 
         var fields = concrete.FieldsList.Where(field => included(field.Modifiers.Accessibility));
         return types.Concat(fields.Select(field => field.Type)).Concat(concrete.BaseType is { } basis ? [basis] : []);
+    }
+
+    private static IEnumerable<IMistType> ConstructorInputs(MemberType definition, bool exposedOnly)
+    {
+        // A copy has no parameters left to constrain, so only the factories its members take write the types of its constraints.
+        var constraints = UnionSpecialization.Specializes(definition) ? []
+            : definition.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList).OfType<ConstructorConstraint>();
+        var factories = definition is ConcreteType concrete && TakesFactories(concrete, exposedOnly) ? ConstructorWitnesses.Stored(concrete) : [];
+        return constraints.SelectMany(constraint => constraint.ParameterTypes).Concat(factories.SelectMany(factory => factory.Signature))
+            .Concat(definition.NestedTypes.OfType<MemberType>()
+                .Where(nested => !(exposedOnly && nested.Modifiers.Accessibility == Accessibility.Private) && !UnionSpecialization.Specializes(nested))
+                .SelectMany(nested => ConstructorInputs(nested, exposedOnly)));
+    }
+
+    private static bool TakesFactories(ConcreteType definition, bool exposedOnly)
+    {
+        return !definition.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic)
+            || definition.EnumerateDelegates().Any(method => method is Constructor != method.Modifiers.IsStatic && IsEmitted(method)
+                && !(exposedOnly && method.Modifiers.Accessibility == Accessibility.Private));
+    }
+
+    private static bool IsEmitted(Method method)
+    {
+        return method.EnclosingConditions.Count == 0
+            && (!UnionSpecialization.Specializes(method) || UnionSpecialization.InstancesOf(method).Count > 0);
     }
 
     private static string Segment(MemberType owner, ConstructedType? enclosing)

@@ -86,6 +86,13 @@ internal sealed class PatternFragments
         return new SwitchArm(HandBuiltModel.Node(), pattern, guard, result);
     }
 
+    public SwitchExpression Mixed(IMistType type, Expression owned)
+    {
+        return Switch(
+            UsesFragments.Ref(U.Local("first", Boolean)), type,
+            Arm(Any(Boolean), owned), Arm(Any(Boolean), UsesFragments.Ref(U.Local("other", type))));
+    }
+
     public (List<Refusal> Uses, List<RowRefusal> Rows, OwnershipState Exit) Walk(Expression root)
     {
         var view = U.View(root);

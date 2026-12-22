@@ -25,6 +25,25 @@ public sealed class BagTests
         Assert.Equal(2, bag.Alternatives.Length);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PathsPastTheCapThatDifferInOneValueOnlyStayExact(bool related)
+    {
+        var model = new FactModel();
+        var n = model.Value("n");
+        var i = model.Value("i");
+        var j = model.Value("j");
+        var either = new Bag([], [new Alternative([Eq(0, (i, 1), (j, -1))]), new Alternative([Eq(-7, (i, 1))])]);
+        var arms = Enumerable.Range(1, Bag.AlternativeCap + 1).Select(arm => either.Add(Eq(-arm * 10, (n, 1))).Add(Eq(related ? -arm : 0, (j, 1)))).ToList();
+
+        var met = arms.Aggregate((left, right) => left.Join(right));
+
+        Assert.Equal(related ? Bag.AlternativeCap : 2, met.Alternatives.Length);
+        Assert.Equal(related, met.Alternatives.SelectMany(alternative => alternative.Facts).Any(fact => fact.IsMerged));
+        Assert.Equal(Bag.AlternativeCap + 1, met.Intervals(n).Intervals.Length);
+    }
+
     [Fact]
     public void CapMergesTheOldestPathsIntoSingleValueIntervalSets()
     {

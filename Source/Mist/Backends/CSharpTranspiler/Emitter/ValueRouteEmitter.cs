@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -218,7 +217,7 @@ internal static class ValueRouteEmitter
 
     private static IEnumerable<ConstructedType> Answered(MemberType type)
     {
-        var reached = type is AbstractType abstractType ? abstractType.BaseAbstractTypes : TypeSlots.Reached(type);
+        var reached = type is AbstractType abstractType ? abstractType.BaseAbstractTypes : SlotLift.Reached(type);
 
         return reached.Select(SlotRoutes.Closing).OfType<ConstructedType>().Where(closing => SlotRoutes.Carried(closing.Definition).Count > 0);
     }

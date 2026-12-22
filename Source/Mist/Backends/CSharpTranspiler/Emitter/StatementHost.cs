@@ -51,7 +51,7 @@ internal static class StatementHost
         BodyEmitter.EmitOwning(value, writer, emit);
     }
 
-    public static void EmitTelling(Expression value, ChainOperands.Owing owing, CSharpWriter writer, DiagnosticBag diagnostics)
+    public static void EmitTelling(Expression value, ChainOperands.Owing owing, Constructor constructor, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         LifetimeLowering.RequireRuntime();
         using var lifetimes = LifetimeLowering.Enter(owing.Plan ?? LocalLifetimes.Plan(value, handsOn: true));
@@ -61,9 +61,22 @@ internal static class StatementHost
             LifetimeLowering.Adopt(held.Parameter, held.Flag!, choice => declared.Add(Declaring("0", choice)));
         }
 
-        writer.Append(declared.Count == 0 ? "" : $"({string.Join(" && ", declared)} ? ");
-        BodyEmitter.WithInlineArgumentClones(() => BodyEmitter.EmitExpression(value, writer, diagnostics));
-        writer.Append(declared.Count == 0 ? "" : " : default!)");
+        var target = owing.Location is { } located ? constructor.ChainParameterTypes?.ElementAtOrDefault(located.Index) : null;
+        var byLocation = owing.Location is { Parameter: var taking } && ArgumentKeywords.Passing(taking, constructor.ChainedConstructor, target).Length > 0;
+        writer.Append(declared.Count == 0 ? "" : $"({string.Join(" && ", declared)} ? {(byLocation ? "ref " : "")}");
+        BodyEmitter.WithInlineArgumentClones(() =>
+        {
+            if(owing.Location is { } passed)
+            {
+                BodyEmitter.EmitArgument(value, passed.Parameter, target, writer, diagnostics, constructor.ChainedConstructor, constructor.ChainArgumentsList, passed.Index);
+            }
+            else
+            {
+                BodyEmitter.EmitExpression(value, writer, diagnostics);
+            }
+        });
+        writer.Append(declared.Count == 0 ? "" : byLocation
+            ? $" : ref {TypeNames.Of("MistOwnership")}.NoMatchingLocation<{TypeNameEmitter.EmitInferable(target ?? value.Type)}>())" : " : default!)");
     }
 
     private static string Declaring(string initial, string name)

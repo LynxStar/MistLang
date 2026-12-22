@@ -41,9 +41,9 @@ public sealed class InferredBindingOperandFlowTests
         return slots.Create(slots.Capture(length));
     }
 
-    private SwitchExpression Switched(Expression first, Expression second)
+    private SwitchExpression Switched(Expression first, Expression second, LocalVariable? tested = null)
     {
-        return new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(n),
+        return new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Read(tested ?? n),
             [
                 new SwitchArm(HandBuiltModel.Node(), slots.Refinements.Compare(slots.Int, ComparisonKind.Equal, 1L), null, first),
                 new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), slots.Int, null), null, second),
@@ -89,7 +89,7 @@ public sealed class InferredBindingOperandFlowTests
     [Fact]
     public void ANestedSwitchMeetsTheInferredBindingThroughEveryArm()
     {
-        Assert.Empty(Blitted(_ => Switched(Switched(Created(n), Created(n)), Created(n))));
+        Assert.Empty(Blitted(_ => Switched(Switched(Created(n), Created(n), m), Created(n))));
     }
 
     [Fact]
@@ -107,7 +107,7 @@ public sealed class InferredBindingOperandFlowTests
     [Fact]
     public void AnArmOfANestedSwitchCreatedWithAnotherLengthIsRefusedAgainstTheInferredBinding()
     {
-        AssertRefusedAgainstTheBinding(Blitted(_ => Switched(Switched(Created(n), Created(m)), Created(n))));
+        AssertRefusedAgainstTheBinding(Blitted(_ => Switched(Switched(Created(n), Created(m), m), Created(n))));
     }
 
     [Fact]

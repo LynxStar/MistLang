@@ -11,8 +11,17 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static string PrepareSelectedLocation(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    [ThreadStatic]
+    private static (SwitchExpression Choice, SuspendedSelection Selection)? capturing;
+
+    private static string PrepareSelectedLocation(
+        Expression expression, CSharpWriter writer, DiagnosticBag diagnostics, SwitchExpression? selecting = null)
     {
+        if(capturing is var (captured, enclosing) && ReferenceEquals(captured, selecting))
+        {
+            return enclosing.Capture(expression, expression.Type, writer);
+        }
+
         using var patterns = LocalNames.EnterPatterns();
         var selection = new SuspendedSelection(diagnostics);
         var statements = writer.Fork();
@@ -62,8 +71,17 @@ internal static partial class BodyEmitter
             else
             {
                 var choice = (SwitchExpression)source;
-                using var subject = EmitHoisted(choice.Scrutinee, writer, diagnostics);
-                ConditionalLowering.EmitArms(choice, (arm, _) => choose(Capture(arm.Result, choice.Type, writer)), writer, diagnostics);
+                using var subject = EmitHoistedScrutinee(choice, writer, diagnostics);
+                var outer = capturing;
+                capturing = (choice, this);
+                try
+                {
+                    ConditionalLowering.EmitArms(choice, (arm, _) => choose(Capture(arm.Result, choice.Type, writer)), writer, diagnostics);
+                }
+                finally
+                {
+                    capturing = outer;
+                }
             }
 
             return tag is null ? locations[0] : SelectedLocation(tag, locations);

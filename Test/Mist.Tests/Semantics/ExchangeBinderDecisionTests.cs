@@ -105,6 +105,19 @@ public sealed class ExchangeBinderDecisionTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ATakeDeclarationDeclaresAFailedLocalExactlyWhenItsSourceFailed(bool failed)
+    {
+        _ = f.Local("source", f.Built.Type("Int32"), failed);
+
+        var statement = ExchangeBinder.BindDeclaration(Declaration(null, "made", "source"), f.Binding, f.Builder);
+
+        Assert.Equal(failed, statement.Local.IsFailed);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
     [InlineData("readonly", null, "made")]
     [InlineData(null, "owned", "made")]
     [InlineData(null, "ref", "made")]

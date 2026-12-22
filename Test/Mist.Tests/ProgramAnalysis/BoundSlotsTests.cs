@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Backend;
 using Mist.Tests.Helpers;
@@ -251,6 +252,37 @@ public sealed class BoundSlotsTests
         Assert.Equal(competing, BoundSlots.CompetingBounds(Bounded(left, right), slot, typeArguments: [pack]).Count);
     }
 
+    [Theory]
+    [InlineData(2, 3, 0)]
+    [InlineData(null, 3, 0)]
+    [InlineData(3, 2, 0)]
+    [InlineData(2, 2, 2)]
+    [InlineData(null, 2, 2)]
+    public void APackWhoseDeclaredLengthTheCallDoesNotFill_DoesNotCompete(int? selected, int rival, int competing)
+    {
+        var word = fragment.Class("Word");
+        var slot = Constrained(left, TypeParameterConstraintKind.Class, isPack: true);
+        slot.TypeParametersList[0].PackLength = selected;
+        Constrained(right, TypeParameterConstraintKind.Class, isPack: true).TypeParametersList[0].PackLength = rival;
+        var pack = new LiftedType(word, new TypePackValue([word, word]));
+
+        Assert.Equal(competing, BoundSlots.CompetingBounds(Bounded(left, right), slot, typeArguments: [pack]).Count);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AParameterlessConstructorConstraintBesideStruct_RulesNoStructOut(bool selected, bool rival)
+    {
+        var point = new StructType("Point", "Refusal", new Scope(null), null, null);
+        point.ConstructorsList.Add(new Constructor("Point", point, [], new MemberModifiers { Accessibility = Accessibility.Private }));
+        var slot = Creatable(left, selected);
+        _ = Creatable(right, rival);
+
+        Assert.Equal([left, right], BoundSlots.CompetingBounds(Bounded(left, right), slot, typeArguments: [point]));
+    }
+
     private string? Refusal(Expression node)
     {
         return QualifiedMemberAnalyzer.Ambiguity(
@@ -264,6 +296,18 @@ public sealed class BoundSlotsTests
         method.TypeParametersList.Add(parameter);
         parameter.ConstraintsList.Add(new KeywordConstraint(constraint));
         method.ParametersList.Add(new Parameter("u", parameter));
+        return method;
+    }
+
+    private Method Creatable(AbstractType owner, bool restated)
+    {
+        var method = Constrained(owner, TypeParameterConstraintKind.Struct);
+
+        if(restated)
+        {
+            method.TypeParametersList[0].ConstraintsList.Add(new ConstructorConstraint([]));
+        }
+
         return method;
     }
 

@@ -257,8 +257,9 @@ internal sealed class ConstraintAnalyzer : IProgramAnalyzer
 
     internal static bool Admits(TypeArgumentClosing closing, TypeInterner interner, CloneDerivation clones)
     {
-        return closing.Parameter.ConstraintsList.TrueForAll(constraint => Arguments(closing, constraint)
-            .All(argument => DecideArgument(At(closing, argument), constraint, interner, clones) is null));
+        return FillsDeclaredLength(closing.Parameter, closing.Argument)
+            && CheckedConstraints(closing.Parameter).All(constraint => Arguments(closing, constraint)
+                .All(argument => DecideArgument(At(closing, argument), constraint, interner, clones) is null));
     }
 
     private static TypeArgumentClosing At(TypeArgumentClosing closing, IMistType argument)

@@ -125,7 +125,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                 case RefRebindStatement rebind when rebind.Local is { } rebound:
                     JudgeReference(
                         context, rebind.Source, $"bound to ref local '{rebound.Name}'", writable: !rebound.IsReadonly, storage,
-                        () => ValueWrites.ThroughReference(context.RootOf(rebind), rebound));
+                        () => ValueWrites.ThroughReference(context.RootOf(rebind), rebind.Source));
                     break;
 
                 case RefRebindStatement rebind when !context.HasFailure(rebind.Target):
@@ -135,7 +135,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                 case LocalDeclarationStatement { Local: { IsRef: true } local, Initializer: { } aliased }:
                     JudgeReference(
                         context, aliased, $"bound to ref local '{local.Name}'", writable: !local.IsReadonly, storage,
-                        () => ValueWrites.ThroughReference(context.RootOf(node), local));
+                        () => ValueWrites.ThroughReference(context.RootOf(node), aliased));
                     break;
 
                 case LocalDeclarationStatement { Local: { IsRef: false } lease, Initializer: { } lent }
@@ -144,7 +144,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case ReturnStatement { IsRef: true, Value: { } value } returned:
-                    JudgeReference(context, value, "returned by ref", writable: !readonlyReturns.Contains(returned), storage);
+                    JudgeReference(context, value, "returned by ref", writable: !readonlyReturns.Contains(returned), storage, static () => false);
                     break;
 
                 case InvocationExpression { Parameters: { } parameters } call:

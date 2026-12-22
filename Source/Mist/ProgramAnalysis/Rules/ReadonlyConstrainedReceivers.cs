@@ -38,6 +38,13 @@ internal static partial class ReadonlyConstrainedReceivers
             : null;
     }
 
+    public static TypeParameter? LentBy(Expression access)
+    {
+        return ReadonlyReceiverPath.IsReference(access)
+            ? new ValueNames(new ValueBody(access, ValueBody.Constrained, false)).ReturnedBy(access) as TypeParameter
+            : null;
+    }
+
     public static string Describe(TypeParameter parameter)
     {
         return $"a value of readonly type parameter '{parameter.Name}'";
@@ -45,9 +52,8 @@ internal static partial class ReadonlyConstrainedReceivers
 
     private static TypeParameter? OfSelected(Expression selected)
     {
-        return Constrained(selected.Type)
-            ?? (selected is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } && OwnedTypes.IsValueHolder(selected.Type)
-                ? ParameterOf(holder)
-                : null);
+        return Constrained(selected.Type) ?? (!OwnedTypes.IsValueHolder(selected.Type) ? null
+            : selected is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var holder } ? ParameterOf(holder)
+            : LentBy(selected));
     }
 }

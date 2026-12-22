@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -70,6 +71,19 @@ public sealed class ValueWritesTests
     [InlineData("field lent to a method not seen")]
     [InlineData("ref local")]
     [InlineData("local function")]
+    [InlineData("ref member that lends its field")]
+    [InlineData("ref property that lends its field")]
+    [InlineData("ref property that lends a static and writes")]
+    [InlineData("ref member that lends what another lends")]
+    [InlineData("ref member that lends the field it is handed")]
+    [InlineData("ref member that lends a field of the argument it is")]
+    [InlineData("field of the stored struct a ref member lends")]
+    [InlineData("local given another object on one path")]
+    [InlineData("local given another object after the write")]
+    [InlineData("local given it back")]
+    [InlineData("local a function writes after it is given it")]
+    [InlineData("local a function gives it")]
+    [InlineData("ref local bound to its field last")]
     public void AMemberThatChangesTheValueItRunsOnWritesIt(string form)
     {
         Assert.True(ValueWrites.By(Member("Probe", counter, Body(form))));
@@ -87,6 +101,17 @@ public sealed class ValueWritesTests
     [InlineData("field lent to a method that only reads it")]
     [InlineData("ref local only read")]
     [InlineData("member of object")]
+    [InlineData("ref member that lends a static")]
+    [InlineData("ref property that lends a static")]
+    [InlineData("ref member that lends a field of another object")]
+    [InlineData("ref member that lends a field of the other argument")]
+    [InlineData("ref members that lend each other")]
+    [InlineData("local given another object first")]
+    [InlineData("local that refers to the other object")]
+    [InlineData("local exchanged for another object")]
+    [InlineData("local a function reads after it is given another object")]
+    [InlineData("parameter given another object first")]
+    [InlineData("ref local bound to another object's field last")]
     public void AMemberThatChangesSomethingElseDoesNotWriteItsValue(string form)
     {
         Assert.False(ValueWrites.By(Member("Probe", counter, Body(form))));
@@ -131,9 +156,7 @@ public sealed class ValueWritesTests
     [InlineData("ref local", false)]
     public void AFieldOfAReadonlyConstrainedValueIsLentToARefThatOnlyReadsIt(string site, bool writes)
     {
-        var type = new TypeParameter("T", 0, new Scope(null), null);
-        type.ConstraintsList.AddRange([new TypeConstraint(counter), new KeywordConstraint(TypeParameterConstraintKind.Readonly)]);
-        var lent = Read(Name(new LocalVariable("t", type)), count);
+        var lent = Read(Name(new LocalVariable("t", Constrained())), count);
         var alias = new LocalVariable("r", integer) { IsRef = true };
         Statement use = writes ? Set(Name(alias)) : new ExpressionStatement(Name(alias));
         Statement[] body = site == "argument" ? [Lend(lent, writes)] : [new LocalDeclarationStatement(alias, lent), use];
@@ -143,17 +166,95 @@ public sealed class ValueWritesTests
         Assert.Equal(writes ? ["MIST0252"] : [], findings.Select(finding => finding.Number.Value));
     }
 
+    [Theory]
+    [InlineData("field")]
+    [InlineData("ref member")]
+    [InlineData("ref local")]
+    [InlineData("another generic method")]
+    public void AFieldOfAReadonlyConstrainedValueIsReturnedByRefAndRefusedWhereItIsWritten(string form)
+    {
+        var type = Constrained();
+        var parameter = new Parameter("t", type);
+        var value = Name(new LocalVariable("t", type) { Parameter = parameter });
+        var reference = new LocalVariable("r", integer) { IsRef = true };
+        Statement[] body = form switch
+        {
+            "field" => [Return(Read(value, count))],
+            "ref member" => [Return(Call(value, Lending("Slot", Own(count))))],
+            "ref local" => [new LocalDeclarationStatement(reference, Read(value, count)), Return(Name(reference))],
+            _ => [Return(CallStatic(LendingArgument(), value))],
+        };
+        var at = new Method("At", integer, [parameter], new MemberModifiers { IsStatic = true, IsRef = true }) { Body = HandBuiltModel.Block(body), DeclaringType = counter };
+        var call = CallStatic(at, Name(new LocalVariable("made", counter)));
+
+        Assert.Empty(model.Analyze(new PositionAnalyzer(), at.Body));
+        Assert.Equal("MIST0252", ReadonlyParameterReceivers.WriteThrough(call, new CloneDerivation([]))?.Diagnostic.Number.Value);
+        Assert.Equal(["MIST0252"], model.Analyze(new PositionAnalyzer(), HandBuiltModel.Block(new LocalDeclarationStatement(reference, call), Set(Name(reference))))
+            .Select(finding => finding.Number.Value));
+        Assert.Empty(model.Analyze(new PositionAnalyzer(), HandBuiltModel.Block(new LocalDeclarationStatement(reference, call), new ExpressionStatement(Name(reference)))));
+    }
+
+    [Theory]
+    [InlineData("its field", true)]
+    [InlineData("a static", false)]
+    [InlineData("a field of another object", false)]
+    public void WritingThroughARefMemberOfAReadonlyConstrainedValueIsRefusedWhenItLendsItsStorage(string lends, bool refused)
+    {
+        var slot = Lending("Slot", lends switch { "its field" => Own(count), "a static" => Own(calls), _ => Read(Own(other), count) });
+        var target = Call(Name(new LocalVariable("t", Constrained())), slot);
+
+        Assert.Equal(refused, ReadonlyParameterReceivers.WriteThrough(target, new CloneDerivation([])) is not null);
+    }
+
+    private TypeParameter Constrained()
+    {
+        var type = new TypeParameter("T", 0, new Scope(null), null);
+        type.ConstraintsList.AddRange([new TypeConstraint(counter), new KeywordConstraint(TypeParameterConstraintKind.Readonly)]);
+        return type;
+    }
+
     private Statement[] Body(string form)
     {
         var node = HandBuiltModel.Node();
         var self = new ThisExpression(node, counter);
         var alias = new LocalVariable("me", counter);
         var made = new LocalVariable("made", counter);
+        var copied = new LocalVariable("copied", counter);
         var copy = new LocalVariable("copy", point);
         var reference = new LocalVariable("r", integer) { IsRef = true };
+        var given = new Parameter("given", counter);
+        var passed = new LocalVariable("given", counter) { Parameter = given };
 
         return form switch
         {
+            "ref member that lends its field" => [Set(Call(self, Lending("Slot", Own(count))))],
+            "ref member that lends a static" => [Set(Call(self, Lending("Slot", Own(calls))))],
+            "ref member that lends a field of another object" => [Set(Call(self, Lending("Slot", Read(Own(other), count))))],
+            "ref property that lends its field" => [Set(Get(self, LendingProperty(Own(count))))],
+            "ref property that lends a static and writes" => [Set(Get(self, LendingProperty(Own(calls), Set(Own(count)))))],
+            "ref property that lends a static" => [Set(Get(self, LendingProperty(Own(calls))))],
+            "ref member that lends what another lends" => [Set(Call(self, Lending("Outer", Call(self, Lending("Slot", Own(count))))))],
+            "ref members that lend each other" => [Set(Call(self, Cycle()))],
+            "ref member that lends the field it is handed" => [Set(Forward(Own(count)))],
+            "ref member that lends a field of the argument it is" => [Set(CallStatic(LendingArgument(), self))],
+            "ref member that lends a field of the other argument" => [Set(CallStatic(LendingArgument(), Name(made)))],
+            "field of the stored struct a ref member lends" => [Set(Read(Call(self, Lending("Place", Own(spot))), x))],
+            "local given another object first" => [new LocalDeclarationStatement(alias, self), Give(alias, Name(made)), Set(Read(Name(alias), count))],
+            "local that refers to the other object" => [new LocalDeclarationStatement(alias, self), Give(alias, Name(made)), new LocalDeclarationStatement(copied, Name(alias)), Set(Read(Name(copied), count))],
+            "local exchanged for another object" => [new LocalDeclarationStatement(alias, self), new ExpressionStatement(new SwapExpression(node, Name(alias), Name(made), model.Type("Void"))), Set(Read(Name(alias), count))],
+            "local given another object on one path" => [new LocalDeclarationStatement(alias, self), new IfStatement(Name(new LocalVariable("b", model.Type("Boolean"))), HandBuiltModel.Block(Give(alias, Name(made))), null), Set(Read(Name(alias), count))],
+            "local given another object after the write" => [new LocalDeclarationStatement(alias, self), Set(Read(Name(alias), count)), Give(alias, Name(made))],
+            "local given it back" => [new LocalDeclarationStatement(alias, self), Give(alias, Name(made)), Give(alias, self), Set(Read(Name(alias), count))],
+            "local a function writes after it is given it" => [new LocalDeclarationStatement(alias, Name(made)), Make(Set(Read(Name(alias), count))), Give(alias, self)],
+            "local a function gives it" => [new LocalDeclarationStatement(alias, Name(made)), Make(Give(alias, self)), Set(Read(Name(alias), count))],
+            "local a function reads after it is given another object" => [new LocalDeclarationStatement(alias, self), Give(alias, Name(made)), Make(Set(Read(Name(alias), count)))],
+            "parameter given another object first" => [new ExpressionStatement(CallStatic(new Method("Fill", integer, [given], new MemberModifiers { IsStatic = true })
+            {
+                Body = HandBuiltModel.Block(Give(passed, Name(made)), Set(Read(Name(passed), count))),
+                DeclaringType = counter,
+            }, self))],
+            "ref local bound to another object's field last" => [new LocalDeclarationStatement(reference, Own(count)), new RefRebindStatement(node, Name(reference), Read(Name(made), count)), Set(Name(reference))],
+            "ref local bound to its field last" => [new LocalDeclarationStatement(reference, Read(Name(made), count)), new RefRebindStatement(node, Name(reference), Own(count)), Set(Name(reference))],
             "own field" => [Set(Own(count))],
             "compound assignment" => [new ExpressionStatement(new CompoundAssignmentExpression(node, Own(count), BinaryOperatorKind.Add, HandBuiltModel.Literal(integer, 1L), integer, null, IncrementForm.None))],
             "exchange" => [new ExpressionStatement(new SwapExpression(node, Own(count), Name(new LocalVariable("n", integer)), model.Type("Void")))],
@@ -185,6 +286,65 @@ public sealed class ValueWritesTests
             "member of object" => [new ExpressionStatement(Call(self, new Method("GetHashCode", integer, [], default) { DeclaringType = model.Type("Object") }))],
             _ => throw new ArgumentOutOfRangeException(nameof(form)),
         };
+    }
+
+    private static Method Lending(string name, Expression place)
+    {
+        return new Method(name, place.Type, [], new MemberModifiers { IsRef = true }) { Body = HandBuiltModel.Block(Return(place)), DeclaringType = HandBuiltModel.Class("Counter") };
+    }
+
+    private Method LendingArgument()
+    {
+        var given = new Parameter("given", counter);
+        return new Method("Of", integer, [given], new MemberModifiers { IsStatic = true, IsRef = true })
+        {
+            Body = HandBuiltModel.Block(Return(Read(Name(new LocalVariable("given", counter) { Parameter = given }), count))),
+            DeclaringType = counter,
+        };
+    }
+
+    private Property LendingProperty(Expression place, params Statement[] before)
+    {
+        return new Property("Top", integer, new MemberModifiers { IsRef = true }) { Getter = new PropertyAccessor { Body = HandBuiltModel.Block([.. before, Return(place)]) }, DeclaringType = counter };
+    }
+
+    private Method Cycle()
+    {
+        var body = HandBuiltModel.Block();
+        var first = new Method("First", integer, [], new MemberModifiers { IsRef = true }) { Body = body, DeclaringType = counter };
+        body.Statements = [Return(Call(new ThisExpression(HandBuiltModel.Node(), counter), Lending("Second", Call(new ThisExpression(HandBuiltModel.Node(), counter), first))))];
+        return first;
+    }
+
+    private InvocationExpression Forward(Expression place)
+    {
+        var parameter = new Parameter("given", integer, new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref));
+        return CallStatic(new Method("Same", integer, [parameter], new MemberModifiers { IsStatic = true, IsRef = true })
+        {
+            Body = HandBuiltModel.Block(Return(Name(new LocalVariable("given", integer) { Parameter = parameter, IsRef = true }))),
+            DeclaringType = counter,
+        }, place);
+    }
+
+    private static ReturnStatement Return(Expression place)
+    {
+        return new ReturnStatement(place, place.Type, isRef: true);
+    }
+
+    private static ExpressionStatement Give(LocalVariable local, Expression value)
+    {
+        return new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), Name(local), value, local.Type));
+    }
+
+    private ExpressionStatement Make(Statement inside)
+    {
+        return new ExpressionStatement(new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(inside), false, new FunctionType([], integer)));
+    }
+
+    private static InvocationExpression CallStatic(Method callee, Expression argument)
+    {
+        var named = new MethodGroupExpression(HandBuiltModel.Node(), null, callee.Name, [callee], null);
+        return new InvocationExpression(HandBuiltModel.Node(), named, [argument], callee.ReturnType, callee, [argument.Type]) { WrittenRef = [callee.ParametersList[0].Modifier.IsRef] };
     }
 
     private Operator Negation()

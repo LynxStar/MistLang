@@ -112,10 +112,10 @@ internal static class UnionEntry
     }
 
     /// <summary>
-    /// The refined constituents a value of no constituent's type may satisfy, as Stage 5 reads them, in the
-    /// order C# would prefer their base types. The value selects the first whose predicate it satisfies
-    /// (type-unions spec Requirement 10.5), and Stage 5 has proved there is one. Empty where fewer than two
-    /// could take the value, since the type alone selects there.
+    /// The refined constituents a value of no constituent's type may satisfy, as Stage 5 reads them. The value
+    /// selects the first whose predicate it satisfies (type-unions spec Requirement 10.5), and Stage 5 has proved
+    /// there is one. The constituent C#'s own operators would select comes first, so a value it places rightly stays
+    /// there. Empty where that one is unrefined, since it holds every value, and where fewer than two could take it.
     /// </summary>
     public static IReadOnlyList<(IMistType Constituent, string Entry)> Refinements(Expression value, IMistType? slot)
     {
@@ -127,13 +127,21 @@ internal static class UnionEntry
         }
 
         var plain = Requirement.Unrefined(from);
+        var placed = Placed(value, Unwrapped(from, slot) ?? plain, union);
+
+        if(placed is not null && Requirement.Refined(placed) is null)
+        {
+            return [];
+        }
+
         var admitting = union.Constituents.Where(constituent => Requirement.Refined(constituent) is not null
             && (ConversionClassifier.Classify(plain, Requirement.Unrefined(constituent)) is ConversionKind.Identity or ConversionKind.Implicit
                 || ConstantConversion.Fits(value, constituent))).ToList();
 
         return admitting.Count < 2
             ? []
-            : [.. admitting.OrderBy(constituent => Distance(plain, Requirement.Unrefined(constituent), admitting))
+            : [.. admitting.OrderByDescending(constituent => ReferenceEquals(constituent, placed))
+                .ThenBy(constituent => Distance(plain, Requirement.Unrefined(constituent), admitting))
                 .Select(constituent => (constituent, Entry(constituent, union, slot)))];
     }
 
@@ -142,6 +150,18 @@ internal static class UnionEntry
         var known = Requirement.Constant(value) is { } constant ? Admitted.Exactly(constant) : Requirement.ValuesOf(value.Type) ?? Admitted.Everything;
 
         return RefinementDecision.Judge(value, refinement, known, LiteralValue.Of(value)) is null;
+    }
+
+    private static IMistType? Placed(Expression value, IMistType from, UnionType union)
+    {
+        var constant = ConstantArithmetic.Value(value);
+        var applicable = union.Constituents.Where(constituent => !NeedsFactory(union, constituent)
+            && (ConversionRelation.IsWithinAsItself(from, Requirement.Unrefined(constituent))
+                || (constant is { } folded && ConstantConversion.Fits(folded, from, constituent)))).ToList();
+
+        return applicable.Find(constituent => ConversionRelation.IsIdentity(from, Requirement.Unrefined(constituent)))
+            ?? applicable.Find(constituent => applicable.All(other =>
+                ConversionRelation.IsWithinAsItself(Requirement.Unrefined(constituent), Requirement.Unrefined(other))));
     }
 
     private static int Distance(IMistType from, IMistType to, IReadOnlyList<IMistType> among)

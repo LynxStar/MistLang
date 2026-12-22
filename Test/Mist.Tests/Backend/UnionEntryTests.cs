@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -194,7 +195,61 @@ public sealed class UnionEntryTests
         var fitting = UnionEntry.Refinements(h.Literal(3L), new UnionType([tiny, high]));
 
         Assert.Equal([small, high], refinements.Select(refinement => refinement.Constituent));
-        Assert.Equal([high, tiny], fitting.Select(refinement => refinement.Constituent));
+        Assert.Equal([tiny, high], fitting.Select(refinement => refinement.Constituent));
+    }
+
+    [Fact]
+    public void AValueCSharpPlacesInAnUnrefinedConstituent_StaysThere()
+    {
+        var h = new HandBuiltRefinements();
+        var (small, big) = Refinements();
+        var (wide, real, narrow) = (h.Built.Type("Int64"), h.Built.Type("Double"), h.Built.Type("Byte"));
+        var three = h.Literal(3L, IntegerType);
+        var number = CloneFragments.Ref(new LocalVariable("n", IntegerType));
+        var color = CloneFragments.Ref(new LocalVariable("c", HandBuiltModel.Enum("Color", IntegerType)));
+        var placing = new UnionType([wide, real, small, big]);
+
+        Assert.Empty(UnionEntry.Refinements(three, placing));
+        Assert.Empty(UnionEntry.Refinements(number, placing));
+        Assert.Empty(UnionEntry.Refinements(color, placing));
+        Assert.Empty(UnionEntry.Refinements(three, new UnionType([narrow, small, big])));
+        Assert.Equal(2, UnionEntry.Refinements(number, new UnionType([narrow, small, big])).Count);
+    }
+
+    [Theory]
+    [InlineData(1, 2, true)]
+    [InlineData('d', 'a', true)]
+    [InlineData(200, 100, false)]
+    public void ASumCSharpFolds_IsPlacedAsTheConstantItComesTo(object left, object right, bool fitsAByte)
+    {
+        var h = new HandBuiltRefinements();
+        var (small, big) = Refinements();
+        var operand = left is char ? h.Built.Type("Char") : IntegerType;
+        var sum = new BinaryExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(operand, left), BinaryOperatorKind.Add, HandBuiltModel.Literal(operand, right), IntegerType);
+
+        Assert.Equal(fitsAByte, UnionEntry.Refinements(sum, new UnionType([h.Built.Type("Byte"), small, big])).Count == 0);
+    }
+
+    [Fact]
+    public void ARefinementCSharpWouldChoose_IsAskedBeforeOneOfTheValuesOwnType()
+    {
+        var h = new HandBuiltRefinements();
+        var (small, big) = Refinements();
+        var low = h.Refine(h.Built.Type("Int64"), ComparisonKind.LessThan, 100L, "Low");
+        var refinements = UnionEntry.Refinements(h.Literal(3L, IntegerType), new UnionType([small, big, low]));
+
+        Assert.Equal([low, small, big], refinements.Select(refinement => refinement.Constituent));
+    }
+
+    [Fact]
+    public void UnrefinedConstituentsOutrankedByARefinementOfTheValuesType_DoNotHoldIt()
+    {
+        var h = new HandBuiltRefinements();
+        var (small, _) = Refinements();
+        var high = h.Refine(h.Built.Type("Int64"), ComparisonKind.GreaterThan, 1000L, "High");
+        var union = new UnionType([h.Built.Type("Single"), h.Built.Type("Double"), small, high]);
+
+        Assert.Equal([small, high], UnionEntry.Refinements(h.Literal(3L, IntegerType), union).Select(refinement => refinement.Constituent));
     }
 
     [Fact]

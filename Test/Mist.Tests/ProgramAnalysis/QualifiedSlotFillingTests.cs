@@ -156,10 +156,10 @@ public sealed class QualifiedSlotFillingTests
     {
         var shape = new QualifiedFixture();
         var parameter = shape.Contract.TypeParametersList[0];
-        var slot = new ProgramModel.Model.Members.Property("Count", parameter, DeclarationFragments.Public)
+        var slot = new Property("Count", parameter, DeclarationFragments.Public)
         {
             DeclaringType = shape.Contract,
-            Getter = new ProgramModel.Model.Members.PropertyAccessor(),
+            Getter = new PropertyAccessor(),
         };
         shape.Contract.PropertiesList.Add(slot);
         shape.Contract.MethodsList.Clear();

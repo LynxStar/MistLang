@@ -74,7 +74,7 @@ internal readonly record struct ScopeDescription(string Text)
 /// <summary>
 /// Nested closures are separate scopes; calls use their captures as the receiver. A bare
 /// lambda initializer creates the scope's value (Requirement 7.4); its body is judged at
-/// conversion. Judge struct storage reads at the outermost hop, since fields belong to the
+/// conversion. Judge struct and tuple storage reads at the outermost hop, since fields belong to the
 /// copy; a refusal silences its receiver chain to avoid duplicate findings.
 /// Requirement 5.2 lets a local scope retain inputs only in unowned slots of its own instance:
 /// other owned storage would falsely give shared objects Own provenance on the next read.
@@ -88,6 +88,13 @@ internal static partial class PurityJudge
         var walk = new Walk(kind, scope, origins, promiseOf, refusingImplementation);
         walk.Run(root);
         return walk.Findings;
+    }
+
+    internal static bool IsValueStorage(Expression expression)
+    {
+        return expression is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
+            or BackingFieldReferenceExpression or IndexExpression { Indexer: null }
+            && OwnedTypes.IsValueHolder(expression.Type);
     }
 
     private sealed partial class Walk(
@@ -609,13 +616,6 @@ internal static partial class PurityJudge
                 ExtensionPropertyAccessExpression extension => extension.Receiver,
                 _ => null,
             };
-        }
-
-        private static bool IsValueStorage(Expression expression)
-        {
-            return expression is FieldReferenceExpression or MemberAccessExpression { Member: FieldResult }
-                or BackingFieldReferenceExpression or IndexExpression { Indexer: null }
-                && OwnedTypes.IsValue(expression.Type);
         }
 
         private static Expression Unwrapped(Expression expression)

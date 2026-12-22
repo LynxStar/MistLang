@@ -1,5 +1,4 @@
 using Mist.ProgramAnalysis.Ownership;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;

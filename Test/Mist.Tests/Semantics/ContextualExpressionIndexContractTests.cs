@@ -119,6 +119,42 @@ public sealed class ContextualExpressionIndexContractTests
         }
     }
 
+    [Theory]
+    [InlineData("declared", "Int32")]
+    [InlineData("declared twice over", null)]
+    [InlineData("intrinsic", null)]
+    public void AnIndexIsWrittenAgainstItsParameterAndNeverTheEnclosingTarget(string shape, string? written)
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        var widget = HandBuiltModel.Class("Widget");
+        widget.IndexersList.Add(new Indexer(text, [new Parameter("position", integer)], DeclarationFragments.Public with { IsIntrinsic = shape == "intrinsic" })
+        { DeclaringType = widget });
+        if(shape == "declared twice over")
+        {
+            widget.IndexersList.Add(new Indexer(text, [new Parameter("key", text)], DeclarationFragments.Public) { DeclaringType = widget });
+        }
+
+        Expression bound;
+        using(f.Binding.PushTargetType(text))
+        {
+            bound = IndexBinder.Bind(
+                Index(BindingFragments.Expression(BindingFragments.At<DefaultLiteralExpressionPrimaryNode>())),
+                HandBuiltModel.Literal(widget), f.Binding, f.Builder);
+        }
+
+        if(written is null)
+        {
+            _ = Assert.IsType<ErrorExpression>(bound);
+            Assert.Equal("MIST0379", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+            return;
+        }
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Same(f.Built.Type(written), Assert.IsType<IndexExpression>(bound).Index.Type);
+    }
+
     private static IndexSuffixPostfixSuffixNode Index(ExpressionNode? value = null)
     {
         var node = BindingFragments.At<IndexSuffixPostfixSuffixNode>(45);

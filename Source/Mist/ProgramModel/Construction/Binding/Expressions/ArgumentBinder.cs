@@ -207,16 +207,13 @@ internal static class ArgumentBinder
         return value;
     }
 
-    internal static Expression BindIndex(ExpressionNode expression, BindingContext ctx, BuilderContext context)
+    internal static Expression BindIndex(ExpressionNode expression, IMistType? parameterType, BindingContext ctx, BuilderContext context)
     {
-        if(PrimaryOf(Unparenthesized(expression)) is not TupleLiteralExpressionPrimaryNode tuple)
-        {
-            return ExpressionBinder.BindExpression(expression, ctx, context);
-        }
+        var tuple = PrimaryOf(Unparenthesized(expression)) as TupleLiteralExpressionPrimaryNode;
 
-        using(ctx.PushTargetType(null))
+        using(ctx.PushTargetType(tuple is null ? parameterType : null))
         {
-            return BindUnsettledTuple(tuple, ctx, context);
+            return tuple is null ? ExpressionBinder.BindExpression(expression, ctx, context) : BindUnsettledTuple(tuple, ctx, context);
         }
     }
 

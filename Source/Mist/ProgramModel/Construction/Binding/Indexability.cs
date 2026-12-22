@@ -83,6 +83,36 @@ internal static class Indexability
             getter.Accessibility == Accessibility.Public ? memberAccess : getter.Accessibility, declaring, receiver);
     }
 
+    /// <summary>
+    /// The type an index is written against, as an argument is written against its parameter: the one every
+    /// indexer the receiver reaches takes. An intrinsic indexer gives none, its parameter being refined over the
+    /// receiver's own length: the range proof judges that where the index meets the receiver, and a switch typed
+    /// as the refinement would have each arm owe it instead.
+    /// </summary>
+    public static IMistType? SoleParameterType(IMistType receiverType, TypeInterner interner)
+    {
+        var receiver = Unwrapped(receiverType);
+        IMistType? sole = null;
+
+        foreach(var (indexer, path) in Reachable(receiver, includeProjectedRange: false))
+        {
+            if(indexer.Modifiers.IsIntrinsic || indexer.ParametersList is not [var parameter])
+            {
+                return null;
+            }
+
+            var type = TypeSubstitution.ForPath(receiver as ConstructedType, path, interner).Apply(parameter.Type, interner);
+            if(sole is not null && !ReferenceEquals(sole, type))
+            {
+                return null;
+            }
+
+            sole = type;
+        }
+
+        return sole;
+    }
+
     private static (MistType? Owner, MistAssembly? Assembly) AccessSite(Scope scope)
     {
         MistType? owner = null;

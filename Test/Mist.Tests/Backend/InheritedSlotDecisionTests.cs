@@ -142,6 +142,27 @@ public sealed class InheritedSlotDecisionTests
     }
 
     [Fact]
+    public void AStructAnswersAnAncestorsWitnessWithTheClosingItAbsorbsItAt()
+    {
+        var baseType = Struct("Base<>");
+        var baseT = Ordinary(baseType);
+        var plain = Struct("Lone");
+        plain.BaseType = slots.Closed(baseType, slots.Int);
+        var outer = Struct("Outer<>");
+        var outerT = Ordinary(outer);
+        outer.BaseType = slots.Closed(baseType, slots.Closed(slots.Array, outerT, slots.Literal(3)));
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter([baseT, outerT], sizedParameters: [baseT, outerT], plainParameters: [baseT, outerT]);
+
+        Assert.Equal([new InheritedSlot(baseT, "__closing_T", "MistClosing<int>.Plain", Written: true)], InheritedSlots.Of(plain, new DiagnosticBag()));
+
+        var renamed = Assert.Single(InheritedSlots.Of(outer, new DiagnosticBag()));
+
+        Assert.Equal(("__closing_T\u01C00", true), (renamed.Name, renamed.Written));
+        Assert.Contains("[..__closing_T.Lengths, (int)(3)]", renamed.Value, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AnAbsorbedStaticReadsTheParameterItIsGivenRatherThanTheRenamedMember()
     {
         var baseType = Struct("Base<>", "N");
@@ -217,6 +238,13 @@ public sealed class InheritedSlotDecisionTests
     private Method Static(string name, MemberType declaring)
     {
         return new Method(name, slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = declaring };
+    }
+
+    private static TypeParameter Ordinary(StructType type)
+    {
+        var parameter = new TypeParameter("T", 0, type.Scope, type);
+        type.TypeParametersList.Add(parameter);
+        return parameter;
     }
 
     private StructType Struct(string name, params string[] parameters)

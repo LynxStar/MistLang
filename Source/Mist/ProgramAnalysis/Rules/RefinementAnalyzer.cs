@@ -28,7 +28,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
     public void Analyze(AnalysisContext context)
     {
-        var lifted = new LiftedReturns(context.GraphOf);
+        var lifted = new LiftedReturns(context.GraphOf, context.OwnerOf);
         var effects = new FieldEffects();
         var tupleSites = TupleRefinementSites.Of(context);
         var sites = ClosingSites.Of(context);
@@ -42,6 +42,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         written.JudgeUnplaced();
 
         JudgeSizes(context);
+        JudgeLent(context);
 
         foreach(var (root, graph) in bodies)
         {
@@ -82,8 +83,9 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             {
                 if(constructor is { ChainedConstructor: { } chained, DeclarationNode: { } declared } && context.IsInSource(declared))
                 {
-                    new Proving(context, lifted, effects, BodyHolders.None, matchLimit, budget, alternativeCap, sites, written).NeedArguments(
-                        FactFlow.Nothing, constructor.ChainArgumentsList, constructor.ChainParameterTypes, chained.ParametersList, callee: chained);
+                    var chain = new Proving(context, lifted, effects, BodyHolders.None, matchLimit, budget, alternativeCap, sites, written);
+                    chain.NeedArguments(FactFlow.Nothing, constructor.ChainArgumentsList, constructor.ChainParameterTypes, chained.ParametersList, callee: chained);
+                    chain.NeedKept(FactFlow.Nothing, constructor);
                 }
             }
         }
@@ -107,18 +109,21 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             }
         }
 
+        private void JudgeOwedRefinement(FactState state, FlowStep step)
+        {
+            // What an assignment or an increment yields is known only once its own step has run.
+            if(step is { Kind: FlowStepKind.Evaluate, Node: Expression { Type: not ErrorType } met }
+                && sites.TargetOf(met) is { OwesRefinement: true } owed && !refused.Contains(met))
+            {
+                NeedRefinement(state, met, owed.Type, met, onConstraint: null, measured: null, Reading.None);
+            }
+        }
+
         private void Judge(FactState state, FlowStep step, Lazy<ReplacementFacts> replacements)
         {
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression met } && sites.TargetOf(met) is { } closing)
             {
-                if(closing.IsPropertyGetter)
-                {
-                    Need(state, met, closing.Type, met, meeting: closing.Meeting);
-                }
-                else
-                {
-                    NeedClosing(state, met, closing.Type, closing.Meeting);
-                }
+                NeedClosing(state, met, closing.Type, closing.Meeting);
             }
 
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression evaluated })
@@ -152,9 +157,8 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                         meeting: SlotMeeting.Fit with { Alike = true, Declared = local.Type, TargetSite = local.DeclarationNode });
                     break;
 
-                case { Kind: FlowStepKind.Introduce, Node: ForEachStatement { ElementConversion: null } loop } when EnumerableElement.Of(loop.Collection.Type) is { } element:
-                    NeedClosing(state, element, loop.Variable.Type, loop.Collection.Node, [loop.Collection],
-                        SlotMeeting.Fit with { TargetSite = loop.Variable.DeclarationNode });
+                case { Kind: FlowStepKind.Introduce, Node: ForEachStatement loop } when EnumerableElement.Of(loop.Collection.Type) is { } element:
+                    NeedElement(state, loop, element);
                     break;
 
                 case { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction, Variable: { } introduced }:
@@ -212,11 +216,13 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     NeedArguments(
                         state, call.Arguments, call.ParameterTypes, call.Parameters, (call.Receiver as MemberAccessExpression)?.Receiver, call.Signature,
                         [.. call.Captures, .. (call.Receiver as MemberAccessExpression)?.Captures ?? []], ClosingSites.Stated(call), OwnSlots.Path(call));
+                    NeedKept(state, call);
                     break;
 
                 case { Node: NewExpression construction }
                     when step.Kind == (construction.Initializer.Count > 0 ? FlowStepKind.Run : FlowStepKind.Evaluate):
                     NeedArguments(state, construction.Arguments, construction.ParameterTypes, construction.Constructor?.ParametersList, callee: construction.Constructor, exact: construction.Captures, stated: ClosingSites.Stated(construction));
+                    NeedKept(state, construction);
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } element }:
@@ -313,6 +319,12 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                 return;
             }
 
+            NeedRefinement(state, value, target, at, onConstraint, measured, reading);
+        }
+
+        private void NeedRefinement(
+            FactState state, Expression value, IMistType target, Expression at, string? onConstraint, Expression? measured, Reading reading)
+        {
             var considered = Considered(target, value.Type, value);
 
             if(considered.Count == 0)

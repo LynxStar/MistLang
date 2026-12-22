@@ -49,7 +49,7 @@ internal static class Indexability
             return null;
         }
 
-        var (owner, assembly) = AccessSite(scope);
+        var (owner, assembly) = AccessSite.Of(scope);
         OverloadChoice<Indexer>? intPosition = null;
 
         foreach(var (indexer, path) in Reachable(receiver, includeProjectedRange: false))
@@ -83,22 +83,52 @@ internal static class Indexability
             getter.Accessibility == Accessibility.Public ? memberAccess : getter.Accessibility, declaring, receiver);
     }
 
-    private static (MistType? Owner, MistAssembly? Assembly) AccessSite(Scope scope)
+    /// <summary>
+    /// The type an index is written against, as an argument is written against its parameter: the one every
+    /// indexer that takes a single index gives it. An intrinsic indexer gives its parameter without the
+    /// refinement, which is over the receiver's own length: the range proof judges that where the index meets
+    /// the receiver, and a switch typed as the refinement would have each arm owe it instead.
+    /// </summary>
+    public static IMistType? SoleParameterType(IMistType receiverType, TypeInterner interner)
     {
-        MistType? owner = null;
-        for(var current = scope; current is not null; current = current.Parent)
+        IMistType? sole = null;
+
+        foreach(var (_, type) in Written(receiverType, interner))
         {
-            if(current is TypeScope type)
+            if(sole is not null && !ReferenceEquals(sole, type))
             {
-                owner ??= type.Type;
+                return null;
             }
-            else if(current is AssemblyScope unit)
-            {
-                return (owner, unit.Assembly);
-            }
+
+            sole = type;
         }
 
-        return (owner, owner?.Assembly);
+        return sole;
+    }
+
+    public static IMistType? WrittenAgainst(OverloadChoice<Indexer>? choice, TypeInterner interner)
+    {
+        return choice is { Selected: { ParametersList: [var parameter] } selected }
+            ? Written(selected, choice.Substitution.Apply(parameter.Type, interner))
+            : null;
+    }
+
+    private static IEnumerable<(Indexer Indexer, IMistType Type)> Written(IMistType receiverType, TypeInterner interner)
+    {
+        var receiver = Unwrapped(receiverType);
+
+        foreach(var (indexer, path) in Reachable(receiver, includeProjectedRange: false))
+        {
+            if(indexer.ParametersList is [var parameter])
+            {
+                yield return (indexer, Written(indexer, TypeSubstitution.ForPath(receiver as ConstructedType, path, interner).Apply(parameter.Type, interner)));
+            }
+        }
+    }
+
+    private static IMistType Written(Indexer indexer, IMistType closed)
+    {
+        return indexer.Modifiers.IsIntrinsic ? ConversionRelation.Unrefined(closed) : closed;
     }
 
     public static IMistType SliceType(IMistType receiverType, BuilderContext context)
@@ -250,7 +280,7 @@ internal static class Indexability
     public static PropertyResult? Count(IMistType receiverType, Scope? scope)
     {
         var receiver = Unwrapped(receiverType);
-        var (owner, assembly) = scope is null ? default : AccessSite(scope);
+        var (owner, assembly) = scope is null ? default : AccessSite.Of(scope);
         foreach(var name in CountNames)
         {
             if(TypeMemberLookup.Find(receiver, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null))

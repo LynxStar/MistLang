@@ -154,6 +154,16 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic BreakOutsideLoop = new(
+        DiagnosticNumber.Mint("MIST0694"),
+        Title: "Break outside a loop",
+        Template: "This 'break' has no enclosing loop to exit.",
+        Description: "A 'break' exits the innermost 'while', 'for' or 'foreach' around it in the same body. A lambda, a local function and an async block each start a body of their own, so a 'break' inside one cannot exit a loop outside it. Move the statement into a loop, or use 'return' to leave the body.",
+        Category: DiagnosticCategory.Flw,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: []);
+
     public static readonly MistDiagnostic CastRequired = new(
         DiagnosticNumber.Mint("MIST0158"),
         Title: "Explicit cast required",
@@ -252,6 +262,16 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("previousMember", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic EnumValueCycle = new(
+        DiagnosticNumber.Mint("MIST0692"),
+        Title: "Enum value cycle",
+        Template: "The value of enum member '{member}' of '{type}' depends on itself.",
+        Description: "Following the enum members this member's value names leads back to the member, so none of them has a value to start from. Give one of them a value that names no member of the cycle.",
+        Category: DiagnosticCategory.Dec,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type)]);
 
     public static readonly MistDiagnostic DefaultEntryNotAField = new(
         DiagnosticNumber.Mint("MIST0168"),

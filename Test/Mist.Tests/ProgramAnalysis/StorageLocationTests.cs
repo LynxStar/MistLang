@@ -47,6 +47,8 @@ public sealed class StorageLocationTests
     [InlineData("literal", "a literal")]
     [InlineData("sum", "a computed value")]
     [InlineData("struct-result-field", "a field of the result of 'Origin'")]
+    [InlineData("first-element-of-a-spread-call", "a field of the result of 'Origin'")]
+    [InlineData("later-element-of-a-spread-call", "a field of the result of 'Origin'")]
     public void AValueIsNamedForTheDiagnostic(string shape, string expected)
     {
         Assert.Equal(expected, StorageLocations.NotALocation(Shaped(shape)));
@@ -164,6 +166,9 @@ public sealed class StorageLocationTests
             "slice" => Element(Constructed(WellKnownTypes.Array.Name), HandBuiltModel.Literal(model.Type("Range"))),
             "literal" => HandBuiltModel.Literal(integer, 5L),
             "sum" => new BinaryExpression(HandBuiltModel.Node(), Local(integer), BinaryOperatorKind.Add, Local(integer), integer),
+            "first-element-of-a-spread-call" => FieldOf(new SpreadSourceExpression(HandBuiltModel.Node(), Call(origin)), x),
+            "later-element-of-a-spread-call" => FieldOf(
+                new SpreadSourceReadExpression(HandBuiltModel.Node(), new SpreadSourceExpression(HandBuiltModel.Node(), Call(origin))), x),
             _ => FieldOf(Call(origin), x),
         };
     }

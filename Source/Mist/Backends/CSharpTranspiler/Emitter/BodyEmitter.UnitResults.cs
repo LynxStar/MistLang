@@ -70,7 +70,7 @@ internal static partial class BodyEmitter
     private static bool EmitUnitResult(
         Expression argument, Parameter? parameter, IMistType? closedTarget, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(parameter is null || !UnitResultSlots.Yields(parameter.Type, closedTarget ?? argument.Type))
+        if(parameter is null || !UnitResultSlots.Yields(argument, parameter.Type, closedTarget ?? argument.Type))
         {
             return false;
         }

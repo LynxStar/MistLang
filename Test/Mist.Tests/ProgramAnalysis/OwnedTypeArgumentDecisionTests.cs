@@ -98,6 +98,28 @@ public sealed class OwnedTypeArgumentDecisionTests
         Assert.Equal(admitted, OwnedTypeArguments.Slot(closing, s.Engine, s.Clones) is null);
     }
 
+    [Theory]
+    [InlineData("a class's", true)]
+    [InlineData("a method's", true)]
+    [InlineData("one constrained owned", false)]
+    [InlineData("an abstract type's", false)]
+    [InlineData("the array's element", false)]
+    [InlineData("ValueTask's result", false)]
+    public void AParameterIsNeverOwnedOnlyWhereEveryClosingOfItIsRefusedAnOwnedValue(string declared, bool never)
+    {
+        var parameter = declared switch
+        {
+            "a class's" => s.ListParameter,
+            "a method's" => (TypeParameter)s.Of("unconstrained-parameter"),
+            "one constrained owned" => (TypeParameter)s.Of("owned-parameter"),
+            "an abstract type's" => s.FooParameter,
+            "the array's element" => s.Array.TypeParametersList[0],
+            _ => s.ValueTaskParameter,
+        };
+
+        Assert.Equal(never, OwnedTypeArguments.NeverOwned(parameter, s.Clones));
+    }
+
     [Fact]
     public void AConcreteBaseClosedWithAnOwnedValueIsRefusedEvenForAnOwnedImplementer()
     {

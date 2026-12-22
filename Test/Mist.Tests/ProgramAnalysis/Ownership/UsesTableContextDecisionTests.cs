@@ -1,9 +1,11 @@
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -59,5 +61,64 @@ public sealed class UsesTableContextDecisionTests
 
         Assert.Same(n.Conn, Assert.Single(call.ContextTypes));
         Assert.Equal(["c:Freeze"], UsesFragments.Uses(n.At(call, scope)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnOwnedValueInstalledUnderAnAbstractKeyIsRefusedAsSharedAndItsSourceKeepsItsState(bool named)
+    {
+        var contract = new AbstractType("IClose", "Probe", new Scope(null), null, null);
+        var h = u.Local("h", n.Conn);
+        var binding = named ? u.Local("ctx", contract) : null;
+        var scope = new WithBlockStatement(UsesFragments.Ref(h), HandBuiltModel.Block(), binding, contract);
+        var take = n.Static("Take", u.F.Int32, MemberSignature.Nothing, UsesFragments.Taking("owned", n.Conn));
+
+        var made = Assert.Single(n.At(scope, kind: FlowStepKind.Run));
+        var refusal = Assert.Single(made.Refused);
+        var walked = n.Walk(HandBuiltModel.Block(scope, NestedFragments.Run(UsesFragments.Call(take, null, UsesFragments.Ref(h)))));
+
+        Assert.Equal(RowReason.Shared, refusal.Reason);
+        Assert.Same(scope.Value, refusal.At);
+        Assert.Same(named ? binding : contract, refusal.Subject);
+        Assert.Same(n.Conn, refusal.ValueType);
+        Assert.Same(contract, refusal.TargetType);
+        Assert.Empty(made.Uses);
+        Assert.Empty(made.Starts);
+        Assert.Empty(walked.Uses);
+        Assert.Equal([RowReason.Shared], walked.Rows.Select(row => row.Reason));
+    }
+
+    [Fact]
+    public void TheSharedRefusalOfAnInstallationNamesTheValueItsTypeAndTheKeyAtTheValue()
+    {
+        var contract = new AbstractType("IClose", "Probe", new Scope(null), null, null);
+        var scope = new WithBlockStatement(UsesFragments.Ref(u.Local("page", n.Conn)), HandBuiltModel.Block(), u.Local("ctx", contract), contract);
+
+        var report = ReportFragments.Single(Assert.Single(Assert.Single(n.At(scope, kind: FlowStepKind.Run)).Refused), n.View(scope));
+
+        Assert.Equal("MIST0621", report.Descriptor.Number.Value);
+        Assert.Same(scope.Value.Node, report.At);
+        Assert.Equal(["'page'", "Conn", "IClose"], ReportFragments.Args(report));
+    }
+
+    [Fact]
+    public void AKeyThatKeepsTheOwnershipAndAValueThatIsNotOwnedInstallAsTheyDoWithNoKeyWritten()
+    {
+        var contract = new AbstractType("IClose", "Probe", new Scope(null), null, null);
+        var optional = new UnionType([n.Conn, u.F.Model.Type("Void")]);
+        var keyed = new WithBlockStatement(UsesFragments.Ref(u.Local("h", n.Conn)), HandBuiltModel.Block(), u.Local("c", n.Conn, Holder.Borrowed), n.Conn);
+        var widened = new WithBlockStatement(UsesFragments.Ref(u.Local("k", n.Conn)), HandBuiltModel.Block(), u.Local("m", optional, Holder.Borrowed), optional);
+        var ordinary = new WithBlockStatement(UsesFragments.Ref(u.Local("q", contract)), HandBuiltModel.Block(), u.Local("ctx", contract), contract);
+
+        var made = Assert.Single(n.At(keyed, kind: FlowStepKind.Run));
+
+        Assert.Equal(["h:Move"], UsesFragments.Uses(made));
+        Assert.Empty(made.Refused);
+        Assert.Equal<Place>([new Place(keyed.Binding!)], made.Starts);
+        Assert.Equal(["k:Move"], UsesFragments.Uses(n.At(widened, kind: FlowStepKind.Run)));
+        Assert.Empty(UsesFragments.Refused(n.At(widened, kind: FlowStepKind.Run)));
+        Assert.Empty(UsesFragments.Refused(n.At(ordinary, kind: FlowStepKind.Run)));
+        Assert.Empty(UsesFragments.Uses(n.At(ordinary, kind: FlowStepKind.Run)));
     }
 }

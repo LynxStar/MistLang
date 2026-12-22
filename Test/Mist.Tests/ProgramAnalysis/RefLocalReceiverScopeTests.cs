@@ -1,6 +1,5 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -79,12 +78,12 @@ public sealed class RefLocalReceiverScopeTests
             "this.Own()" => (Call(Own(owner), self, 0), []),
             "this.Nested.Own()" => (Call(Own(inner), nested, 0), []),
             "alias of this.Nested, Own()" => (Call(Own(inner), Ref(alias), 0), aliased),
-            "Pick(ref this.X)" => (Pick(ByRefDirection.Ref), []),
-            "Pick(out this.X)" => (Pick(ByRefDirection.Out), []),
+            "Pick(ref this.X)" => (pick(ByRefDirection.Ref), []),
+            "Pick(out this.X)" => (pick(ByRefDirection.Out), []),
             _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
         };
 
-        Expression Pick(ByRefDirection direction)
+        Expression pick(ByRefDirection direction)
         {
             var parameter = new Parameter("value", frames.Integer, new ParameterModifier(false, true, OwnershipKind.Unrestricted, direction));
             return Call(frames.RefReturning("Pick", parameter), null, 0, Member(self, x));

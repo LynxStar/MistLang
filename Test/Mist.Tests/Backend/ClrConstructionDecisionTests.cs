@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -33,14 +34,42 @@ public sealed class ClrConstructionDecisionTests
         Assert.False(ClrConstruction.NamesConstructors("System.ObsoleteAttribute", members));
     }
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(3, false)]
+    [InlineData(7, true)]
+    public void AMemberThatNamesHiddenConstructorsMaySkipThem(int members, bool maySkip)
+    {
+        Assert.Equal(new ClrConstructed(built, maySkip), Assert.Single(ClrConstruction.ByTypeValue([Call(Taking(Attribute(Annotation, members)), Literal())])));
+    }
+
+    [Fact]
+    public void AConstructorThatKeepsATypeForAMemberReachingUnreferencedCodeConstructsIt()
+    {
+        var root = HandBuiltModel.Class("Reader");
+        var reader = HandBuiltModel.Class("Typed");
+        reader.BaseType = root;
+        reader.Assembly = new MistAssembly("Probe", MistAssemblyKind.Ambient);
+        var constructor = new Constructor("Typed", reader, [new Parameter("type", typeValue, new ParameterModifier())], new MemberModifiers()) { DeclaringType = reader };
+        var creation = new NewExpression(HandBuiltModel.Node(), reader, [Literal()], constructor, [], [typeValue]);
+
+        Assert.Empty(ClrConstruction.ByTypeValue([creation]));
+
+        var read = new Method("Read", UnknownType.Instance, [], new MemberModifiers { IsClrProjected = true }) { DeclaringType = root };
+        read.AttributesList.Add(Attribute("RequiresUnreferencedCodeAttribute", "reflects"));
+        root.MethodsList.Add(read);
+
+        Assert.Equal([new ClrConstructed(built, true)], ClrConstruction.ByTypeValue([creation]));
+    }
+
     [Fact]
     public void ATypeLiteralNamesWhatIsConstructedAndAnyOtherTypeValueStandsForEveryType()
     {
         var method = Taking(Attribute(Annotation, 1));
 
-        Assert.Equal([built], ClrConstruction.ByTypeValue([Call(method, Literal())]));
-        Assert.Equal([UnknownType.Instance], ClrConstruction.ByTypeValue([Call(method, new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("t", typeValue)))]));
-        Assert.Equal([UnknownType.Instance], ClrConstruction.ByTypeValue([new FunctionReferenceExpression(HandBuiltModel.Node(), null, method, UnknownType.Instance)]));
+        Assert.Equal([new ClrConstructed(built, false)], ClrConstruction.ByTypeValue([Call(method, Literal())]));
+        Assert.Equal([new ClrConstructed(UnknownType.Instance, false)], ClrConstruction.ByTypeValue([Call(method, new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("t", typeValue)))]));
+        Assert.Equal([new ClrConstructed(UnknownType.Instance, false)], ClrConstruction.ByTypeValue([new FunctionReferenceExpression(HandBuiltModel.Node(), null, method, UnknownType.Instance)]));
     }
 
     [Fact]
@@ -49,7 +78,7 @@ public sealed class ClrConstructionDecisionTests
         var method = Taking();
         method.AttributesList.Add(Attribute("RequiresUnreferencedCodeAttribute", "reflects"));
 
-        Assert.Equal([built], ClrConstruction.ByTypeValue([Call(method, Literal())]));
+        Assert.Equal([new ClrConstructed(built, true)], ClrConstruction.ByTypeValue([Call(method, Literal())]));
     }
 
     [Fact]

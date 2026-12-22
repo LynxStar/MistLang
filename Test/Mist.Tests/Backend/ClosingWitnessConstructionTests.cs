@@ -99,28 +99,66 @@ public sealed class ClosingWitnessConstructionTests
             var lines = TypeBody(tester);
 
             Assert.Equal("[System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]", lines[lines.IndexOf(unwitnessed) - 1]);
-            Assert.Contains("public Tester(MistClosing<T> __closing_T)", lines);
+            Assert.Contains("internal Tester(MistClosing<T> __closing_T)", lines);
         }
 
         using(ClosingWitnesses.Enter([t], sizedParameters: [t]))
         {
-            Assert.DoesNotContain(unwitnessed, TypeBody(tester));
+            var lines = TypeBody(tester);
+
+            Assert.DoesNotContain(unwitnessed, lines);
+            Assert.Contains("public Tester(MistClosing<T> __closing_T)", lines);
         }
     }
 
-    [Fact]
-    public void ADeclaredConstructorKeepsItsParametersWithoutTheWitness()
+    [Theory]
+    [InlineData(Accessibility.Public, "public", "internal")]
+    [InlineData(Accessibility.Protected, "protected", "private protected")]
+    [InlineData(Accessibility.Private, "private", "private")]
+    public void ADeclaredConstructorKeepsItsParametersAccessAndAttributesWithoutTheWitness(Accessibility accessibility, string declared, string hidden)
     {
-        tester.ConstructorsList.Add(new Constructor("Tester", tester, [new Parameter("size", slots.Int, new ParameterModifier())], new MemberModifiers { Accessibility = Accessibility.Public })
+        var constructor = new Constructor("Tester", tester, [new Parameter("size", slots.Int, new ParameterModifier())], new MemberModifiers { Accessibility = accessibility })
         {
             DeclaringType = tester,
             Scope = tester.Scope,
             Body = HandBuiltModel.Block(),
-        });
+        };
+        constructor.DeclaredAttributesList.Add(new DeclaredAttribute(new ClassType("JsonConstructorAttribute", "Probe", null, null, null), [], []));
+        constructor.DeclaredAttributesList.Add(new DeclaredAttribute(new ClassType("ObsoleteAttribute", "System", null, null, null), [], []));
+        tester.ConstructorsList.Add(constructor);
         using var routes = SlotRoutes.Enter([]);
         using var witnesses = ClosingWitnesses.Enter([t], sizedParameters: [t], plainParameters: [t]);
 
-        Assert.Contains("public Tester(int size) : this(MistClosing<T>.Plain, size)", TypeBody(tester));
+        var lines = TypeBody(tester);
+        var twin = lines.IndexOf($"{declared} Tester(int size) : this(MistClosing<T>.Plain, size)");
+        var witnessed = lines.IndexOf($"{hidden} Tester(MistClosing<T> __closing_T, int size)");
+
+        Assert.True(twin >= 3 && witnessed > twin, string.Join("\n", lines));
+        Assert.Equal(["[JsonConstructorAttribute]", "[ObsoleteAttribute]"], lines[(twin - 3)..(twin - 1)]);
+        Assert.Equal("[ObsoleteAttribute]", lines[witnessed - 1]);
+        Assert.Single(lines, "[JsonConstructorAttribute]");
+    }
+
+    [Fact]
+    public void AnObjectMadeWithoutAConstructorReadsTheSharedWitnessAndNoSerializerFindsIt()
+    {
+        using var routes = SlotRoutes.Enter([]);
+
+        using(ClosingWitnesses.Enter([t], sizedParameters: [t], plainParameters: [t]))
+        {
+            var lines = TypeBody(tester);
+            var stored = lines.IndexOf("private readonly MistClosing<T> __closing_Tǀ;");
+
+            Assert.True(stored > 0, string.Join("\n", lines));
+            Assert.Equal("[System.NonSerialized]", lines[stored - 1]);
+            Assert.Contains("internal MistClosing<T> __closing_T => __closing_Tǀ ?? MistClosing<T>.Plain;", lines);
+            Assert.Contains("this.__closing_Tǀ = __closing_T;", lines);
+        }
+
+        using(ClosingWitnesses.Enter([t], sizedParameters: [t]))
+        {
+            Assert.Contains("public readonly MistClosing<T> __closing_T;", TypeBody(tester));
+        }
     }
 
     [Fact]

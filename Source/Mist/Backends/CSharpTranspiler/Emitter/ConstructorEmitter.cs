@@ -70,11 +70,14 @@ internal static class ConstructorEmitter
 
         var passed = constructor.ParametersList.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name)).ToList();
 
-        if(routed.Count > 0 && ContextKeyWitnesses.Parameters(constructor).Count == 0)
+        var twinned = routed.Count > 0 && ContextKeyWitnesses.Parameters(constructor).Count == 0 && ClosingWitnesses.ConstructsPlain(concrete);
+
+        if(twinned)
         {
             UnwitnessedConstructor.Emit(concrete, modifiers, nameOverride ?? TypeEmitter.CleanName(declaringType),
-                new[] { marker is null ? "" : OverloadNames.MarkerParameter(marker), parameters }.Where(part => part.Length > 0), passed, writer,
-                marker is null ? null : OverloadNames.MarkerArgument(marker));
+                new[] { marker is null ? "" : OverloadNames.MarkerParameter(marker), parameters }.Where(part => part.Length > 0), passed, writer, diagnostics,
+                marker is null ? null : OverloadNames.MarkerArgument(marker), constructor.DeclaredAttributesList);
+            modifiers = UnwitnessedConstructor.Hidden(concrete, modifiers);
         }
 
         if((witnesses.Count > 0 || constructionWitnesses.Count > 0) && concrete is not null)
@@ -106,7 +109,7 @@ internal static class ConstructorEmitter
         var trackedChain = construction is not null && ConstructionLowering.TracksConstructorChain(constructor);
         var chainConstruction = trackedChain && !loweredToCall
             ? $"{construction}.Chained" : null;
-        AttributeEmitter.EmitLines(constructor.DeclaredAttributesList, writer, diagnostics);
+        AttributeEmitter.EmitLines(twinned ? UnwitnessedConstructor.CompilerRead(constructor.DeclaredAttributesList) : constructor.DeclaredAttributesList, writer, diagnostics);
         if(construction is not null)
         {
             var runtime = ConstructionLowering.Runtime();

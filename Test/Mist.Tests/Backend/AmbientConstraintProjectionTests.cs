@@ -205,12 +205,19 @@ public sealed class AmbientConstraintProjectionTests
         Assert.True(constructs(typeof(Lazy<>).GetGenericArguments()[0]));
         Assert.True(constructs(deserializer.GetGenericArguments()[0]));
         Assert.False(constructs(typeof(List<>).GetGenericArguments()[0]));
+        Assert.False(projected(activator).ClrMaySkipConstructor);
+        Assert.True(projected(deserializer.GetGenericArguments()[0]).ClrMaySkipConstructor);
 
         bool constructs(Type clrParameter)
         {
+            return projected(clrParameter).ClrConstructs;
+        }
+
+        TypeParameter projected(Type clrParameter)
+        {
             var parameter = new TypeParameter("T", 0, new Scope(null), null);
             Assert.True(GenericConstraintProjector.Project(parameter, clrParameter, parameter.Scope, context.Resolver));
-            return parameter.ClrConstructs;
+            return parameter;
         }
     }
 

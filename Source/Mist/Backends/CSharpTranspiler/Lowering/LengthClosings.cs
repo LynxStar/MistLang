@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Members;
@@ -16,7 +17,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// parameters whose lengths cannot reach the storage: a struct's, where a closing of it fills a CLR generic or a
 /// stampable parameter or is stack allocated, because C# makes such a value from its zero or requires it unmanaged, and
 /// every parameter one of those passes a length to. A closing <see cref="ClrConstruction"/> says CLR code may construct,
-/// itself or as what a member of such a type holds, is the same, because the CLR has no length to give the object.
+/// itself or as what a member of such a type holds, is the same, because the CLR has no length to give the object. The
+/// constructor of a type derived from such a closing gives it one, so the base is the same only where CLR code may skip it.
 /// </summary>
 internal sealed class LengthClosings
 {
@@ -25,6 +27,8 @@ internal sealed class LengthClosings
     private readonly HashSet<TypeParameter> zeroing = new(ReferenceEqualityComparer.Instance);
 
     private readonly HashSet<TypeParameter> constructing = new(ReferenceEqualityComparer.Instance);
+
+    private readonly HashSet<TypeParameter> skipping = new(ReferenceEqualityComparer.Instance);
 
     public LengthClosings(
         IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings, IEnumerable<(Method Slot, Method Answer)> answers)
@@ -43,6 +47,11 @@ internal sealed class LengthClosings
                 if(definition.TypeParametersList[i].ClrConstructs)
                 {
                     _ = constructing.Add(definition.TypeParametersList[i]);
+                }
+
+                if(definition.TypeParametersList[i].ClrMaySkipConstructor)
+                {
+                    _ = skipping.Add(definition.TypeParametersList[i]);
                 }
             }
         }
@@ -70,17 +79,20 @@ internal sealed class LengthClosings
         }
     }
 
-    public HashSet<TypeParameter> Unheld(IEnumerable<IMistType> stackAllocated, IEnumerable<IMistType> constructedByClr)
+    public HashSet<TypeParameter> Unheld(IEnumerable<IMistType> stackAllocated, IEnumerable<ClrConstructed> constructedByClr)
     {
         var named = constructedByClr.ToList();
 
-        if(named.Exists(type => type is UnknownType))
+        if(named.Exists(constructed => constructed.Type is UnknownType))
         {
             return new HashSet<TypeParameter>(fills.Keys, ReferenceEqualityComparer.Instance);
         }
 
-        constructing.UnionWith(named.SelectMany(SlotSensitivity.Parameters));
+        var skipped = named.Where(constructed => constructed.MaySkipConstructor).Select(constructed => constructed.Type).ToList();
+        constructing.UnionWith(named.SelectMany(constructed => SlotSensitivity.Parameters(constructed.Type)));
+        skipping.UnionWith(skipped.SelectMany(SlotSensitivity.Parameters));
         Reach(constructing, (parameter, argument) => constructing.Contains(parameter) ? SlotSensitivity.Parameters(argument) : []);
+        Reach(skipping, (parameter, argument) => skipping.Contains(parameter) ? SlotSensitivity.Parameters(argument) : []);
         Reach(zeroing, (parameter, argument) => zeroing.Contains(parameter) ? SlotSensitivity.Parameters(argument) : []);
 
         var unheld = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
@@ -91,9 +103,12 @@ internal sealed class LengthClosings
             return false;
         }));
 
-        foreach(var built in Built(constructing.SelectMany(Fills).Concat(named)).Where(built => !SlotSensitivity.IsContainer(built) && Mentions(built)))
+        var built = Built(constructing.SelectMany(Fills).Concat(named.Select(constructed => constructed.Type))).OfType<ConstructedType>();
+        var bases = Built(skipping.SelectMany(Fills).Concat(skipped)).SelectMany(Bases);
+
+        foreach(var closing in built.Concat(bases).Where(closing => !SlotSensitivity.IsContainer(closing) && Mentions(closing)))
         {
-            leave(built);
+            leave(closing);
         }
 
         Reach(unheld, (parameter, argument) => SlotSensitivity.Parameters(argument).Any(passed => unheld.Contains(passed) && Mentions(passed)) ? [parameter] : []);
@@ -108,7 +123,22 @@ internal sealed class LengthClosings
         }
     }
 
-    private static IEnumerable<ConstructedType> Built(IEnumerable<IMistType> types)
+    private static IEnumerable<ConstructedType> Bases(IMistType type)
+    {
+        var level = type;
+
+        while(Defaultability.DeclarationOf(level) is { Assembly.Kind: not MistAssemblyKind.Ambient, BaseType: { } parent })
+        {
+            level = TypeSubstitution.ForReceiver(level as ConstructedType).Apply(parent, interner: null);
+
+            if(level is ConstructedType closing)
+            {
+                yield return closing;
+            }
+        }
+    }
+
+    private static IEnumerable<IMistType> Built(IEnumerable<IMistType> types)
     {
         var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
         var declared = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
@@ -121,10 +151,7 @@ internal sealed class LengthClosings
                 continue;
             }
 
-            if(next is ConstructedType closing)
-            {
-                yield return closing;
-            }
+            yield return next;
 
             var held = new List<IMistType>(next switch
             {

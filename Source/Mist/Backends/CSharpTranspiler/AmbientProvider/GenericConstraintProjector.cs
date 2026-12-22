@@ -32,11 +32,13 @@ internal static class GenericConstraintProjector
                 parameter.ConstraintsList.Add(new ConstructorConstraint([]));
             }
 
-            parameter.ClrConstructs = (special & GenericParameterAttributes.DefaultConstructorConstraint) != 0
-                || clrParameter.GetCustomAttributesData().Any(attribute => ClrConstruction.NamesConstructors(
-                    attribute.AttributeType.FullName, attribute.ConstructorArguments.FirstOrDefault().Value))
-                || clrParameter.DeclaringMethod?.GetCustomAttributesData().Any(attribute =>
-                    attribute.AttributeType.FullName == ClrConstruction.Unreferenced) == true;
+            var named = clrParameter.GetCustomAttributesData()
+                .Select(attribute => (attribute.AttributeType.FullName, attribute.ConstructorArguments.FirstOrDefault().Value)).ToList();
+            var unreferenced = clrParameter.DeclaringMethod?.GetCustomAttributesData().Any(attribute =>
+                attribute.AttributeType.FullName == ClrConstruction.Unreferenced) == true;
+            parameter.ClrMaySkipConstructor = unreferenced || named.Exists(attribute => ClrConstruction.NamesHiddenConstructors(attribute.FullName, attribute.Value));
+            parameter.ClrConstructs = parameter.ClrMaySkipConstructor || (special & GenericParameterAttributes.DefaultConstructorConstraint) != 0
+                || named.Exists(attribute => ClrConstruction.NamesConstructors(attribute.FullName, attribute.Value));
 
             foreach(var constraint in constraints)
             {

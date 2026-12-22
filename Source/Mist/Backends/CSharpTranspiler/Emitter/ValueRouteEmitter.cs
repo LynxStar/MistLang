@@ -16,7 +16,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// over its own, since flattening leaves it no base to inherit the field from; <see cref="InheritedSlots"/> names
 /// them. The field is public
 /// because a test or a read reaches it through any receiver, and readonly because an object's type is
-/// fixed when it is created. Two overloads coincide when the parameter lists C# sees are the same, spelled
+/// fixed when it is created. A witness taken only on account of array lengths is private behind an internal getter, so
+/// that no serializer finds it, and the getter answers the shared witness for an object CLR code made without a constructor. Two overloads coincide when the parameter lists C# sees are the same, spelled
 /// here in the order <see cref="MethodEmitter"/> and <see cref="ExtensionBlockEmitter"/> write them: the
 /// receiver an extension method takes, the hidden slot parameters, the witnesses and the declared parameters,
 /// each as its type alone, under the count of type parameters the method keeps.
@@ -40,8 +41,17 @@ internal static class ValueRouteEmitter
                 continue;
             }
 
+            if(ClosingWitnesses.IsPlain(slot) && type is ConcreteType)
+            {
+                writer.WriteLine($"[{TypeNames.Attribute("System.NonSerialized")}]");
+                writer.WriteLine($"private readonly {SlotRoutes.Keyword(slot)} {ClosingWitnesses.Field(slot)};");
+                writer.WriteLine($"internal {(type is StructType ? "readonly " : "")}{SlotRoutes.Keyword(slot)} {SlotRoutes.Hidden(slot)} => {ClosingWitnesses.Field(slot)} ?? {SlotRoutes.Keyword(slot)}.Plain;");
+                written = true;
+                continue;
+            }
+
             writer.WriteLine(type is AbstractType
-                ? $"{SlotRoutes.Keyword(slot)} {SlotRoutes.Hidden(slot)} {{ get; }}"
+                ? $"{(ClosingWitnesses.IsPlain(slot) ? "internal " : "")}{SlotRoutes.Keyword(slot)} {SlotRoutes.Hidden(slot)} {{ get; }}"
                 : $"public readonly {SlotRoutes.Keyword(slot)} {SlotRoutes.Hidden(slot)};");
             written = true;
         }
@@ -216,7 +226,7 @@ internal static class ValueRouteEmitter
         {
             writer.WriteLine(SlotRoutes.IsAnchored(slot) && ReferenceEquals(slot.DeclaringType, type)
                 ? $"this.{SlotAnchors.Field(slot)} = {SlotAnchors.Encode(slot, SlotRoutes.Hidden(slot), DependentCarrierNames.Parameter(slot))};"
-                : $"this.{SlotRoutes.Hidden(slot)} = {SlotRoutes.Hidden(slot)};");
+                : $"this.{(ClosingWitnesses.IsPlain(slot) ? ClosingWitnesses.Field(slot) : SlotRoutes.Hidden(slot))} = {SlotRoutes.Hidden(slot)};");
         }
 
         StaticHolderEmitter.Touch(type, writer);
@@ -232,8 +242,8 @@ internal static class ValueRouteEmitter
 
     public static void EmitConstructor(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        UnwitnessedConstructor.Emit(type, "public ", TypeEmitter.CleanName(type), [], [], writer);
-        writer.Write($"public {TypeEmitter.CleanName(type)}({string.Join(", ", SlotRoutes.HiddenParameters(SlotRoutes.Carried(type)))})");
+        UnwitnessedConstructor.Emit(type, "public ", TypeEmitter.CleanName(type), [], [], writer, diagnostics);
+        writer.Write($"{UnwitnessedConstructor.Hidden(type, "public ")}{TypeEmitter.CleanName(type)}({string.Join(", ", SlotRoutes.HiddenParameters(SlotRoutes.Carried(type)))})");
 
         if(type is ClassType && type.BaseType is { } baseType)
         {

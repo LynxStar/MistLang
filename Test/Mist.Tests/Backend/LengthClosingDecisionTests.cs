@@ -150,21 +150,47 @@ public sealed class LengthClosingDecisionTests
     }
 
     [Fact]
-    public void ABaseWhoseLengthTheDerivedTypesOwnConstructorPassesKeepsItsSplit()
+    public void ABaseKeepsItsSplitOnlyWhereTheDerivedTypesConstructorRunsOrPassesNoLength()
     {
         var lone = HandBuiltModel.Class("Lone");
         lone.BaseType = slots.Closed(box, Of(3));
+        var middle = HandBuiltModel.Class("Middle<>");
+        middle.BaseType = slots.Closed(box, Parameter(middle, "M"));
+        var root = HandBuiltModel.Class("Root");
+        root.FieldsList.Add(new Field("held", lone, OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = root });
+        List<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> fills = [(box, [Of(3)]), (box, [Of(5)])];
 
-        Assert.Equal([t], Sized([(box, [Of(3)]), (box, [Of(5)])], constructedByClr: [lone]));
+        Assert.Equal([t], Sized(fills, constructedByClr: [lone]));
+        Assert.Empty(Sized(fills, constructedByClr: [lone], maySkip: true));
+        Assert.Empty(Sized(fills, constructedByClr: [root], maySkip: true));
+        Assert.Equal([t], Sized(fills, constructedByClr: [slots.Closed(middle, slots.Int)], maySkip: true));
+    }
+
+    [Fact]
+    public void ABaseIsLeftWhereATypeParameterFilledWithTheDerivedTypeMaySkipItsConstructor()
+    {
+        var lone = HandBuiltModel.Class("Lone");
+        lone.BaseType = slots.Closed(box, Of(3));
+        var reader = HandBuiltModel.Class("Reader<>");
+        var r = Parameter(reader, "R");
+        r.ClrConstructs = true;
+        List<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> fills = [(box, [Of(3)]), (box, [Of(5)]), (reader, [lone])];
+
+        Assert.Equal([t], Sized(fills));
+
+        r.ClrMaySkipConstructor = true;
+
+        Assert.Empty(Sized(fills));
     }
 
     private HashSet<TypeParameter> Sized(
         IReadOnlyList<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> fills,
         IReadOnlyList<(Method Slot, Method Answer)>? answers = null, IReadOnlyList<IMistType>? stackAllocated = null,
-        IReadOnlyList<IMistType>? constructedByClr = null)
+        IReadOnlyList<IMistType>? constructedByClr = null, bool maySkip = false)
     {
         var types = fills.Select(fill => fill.Definition).OfType<MemberType>().Append(box).Distinct();
-        return ClosingWitnesses.Sized(SlotSensitivity.Discover([], types, fills, answers), fills, answers ?? [], stackAllocated ?? [], constructedByClr ?? []);
+        return ClosingWitnesses.Sized(SlotSensitivity.Discover([], types, fills, answers), fills, answers ?? [], stackAllocated ?? [],
+            (constructedByClr ?? []).Select(type => new ClrConstructed(type, maySkip)));
     }
 
     private ConstructedType Of(long length)

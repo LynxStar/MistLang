@@ -168,7 +168,7 @@ internal sealed class ClosingWitnesses : IDisposable
         IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings,
         IEnumerable<(Method Slot, Method Answer)> answers,
         IEnumerable<IMistType> stackAllocated,
-        IEnumerable<IMistType> constructedByClr)
+        IEnumerable<ClrConstructed> constructedByClr)
     {
         var every = closings.ToList();
         var fills = every.FindAll(fill => !SlotSensitivity.IsClrGeneric(fill.Definition));
@@ -351,6 +351,16 @@ internal sealed class ClosingWitnesses : IDisposable
     public static bool ConstructsPlain(ConcreteType? type)
     {
         return current is { plain.Count: > 0 } && SlotRoutes.Carried(type) is { Count: > 0 } carried && carried.All(current.plain.Contains);
+    }
+
+    public static bool IsPlain(TypeParameter parameter)
+    {
+        return current?.plain.Contains(parameter is PackElementType element ? element.Pack : parameter) == true;
+    }
+
+    public static string Field(TypeParameter parameter)
+    {
+        return $"{Name(parameter)}{SlotAnchors.Stored}";
     }
 
     public static string Name(TypeParameter parameter)

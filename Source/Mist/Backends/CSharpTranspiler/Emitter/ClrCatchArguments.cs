@@ -26,9 +26,9 @@ internal static class ClrCatchArguments
                 && elements.ElementTypes.Count > 0
                 && i + elements.ElementTypes.Count <= call.Arguments.Count
                 && Enumerable.Range(0, elements.ElementTypes.Count).All(k => call.Arguments[i + k] is MemberAccessExpression access
-                    && access.MemberName == $"Item{k + 1}" && ReferenceEquals(access.Receiver, receiver)))
+                    && access.MemberName == $"Item{k + 1}" && ReferenceEquals(Shared(access.Receiver), receiver)))
             {
-                prepared.Add(new Prepared(receiver, receiver.Type, elements.ElementTypes.Count, true));
+                prepared.Add(new Prepared(receiver is SpreadSourceExpression source ? source.Operand : receiver, receiver.Type, elements.ElementTypes.Count, true));
                 i += elements.ElementTypes.Count - 1;
                 continue;
             }
@@ -37,5 +37,10 @@ internal static class ClrCatchArguments
         }
 
         return prepared;
+    }
+
+    private static Expression Shared(Expression receiver)
+    {
+        return receiver is SpreadSourceReadExpression read ? read.Source : receiver;
     }
 }

@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -59,6 +60,7 @@ internal static class StorageLocations
     {
         return target switch
         {
+            _ when ReturnedReference(target) is not null => null,
             PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression { Indexer.Modifiers.IsRef: true } => null,
             SpreadExpression spread => NotAssignable(spread.Operand),
             MemberAccessExpression { Member: PropertyResult { Property: var property } } access
@@ -72,6 +74,27 @@ internal static class StorageLocations
             TupleLiteralExpression => "a tuple literal",
             _ => NotALocation(target),
         };
+    }
+
+    /// <summary>
+    /// The property or indexer whose returned reference <paramref name="target"/> writes through. Such a write runs the
+    /// getter and never a setter, so whatever judges a write treats it as a call that returns by reference. A Mist member
+    /// that is both <c>readonly</c> and <c>ref</c> does not say which of the two is readonly, so it is never written through.
+    /// </summary>
+    public static string? ReturnedReference(object target)
+    {
+        return target switch
+        {
+            PropertyReferenceExpression { Property: var property } when WritesThrough(property.Modifiers) => property.Name,
+            MemberAccessExpression { Member: PropertyResult { Property: var property } } when WritesThrough(property.Modifiers) => property.Name,
+            IndexExpression { Indexer: { } indexer } when WritesThrough(indexer.Modifiers) => "this[]",
+            _ => null,
+        };
+    }
+
+    private static bool WritesThrough(MemberModifiers modifiers)
+    {
+        return modifiers is { IsRef: true } and ({ IsReadonly: false } or { ReturnsReadonlyRef: true } or { IsClrProjected: true });
     }
 
     private static bool IsText(IMistType receiver)

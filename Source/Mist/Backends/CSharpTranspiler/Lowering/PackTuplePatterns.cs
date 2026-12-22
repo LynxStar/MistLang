@@ -39,9 +39,21 @@ internal static class PackTuplePatterns
 
     public static IEnumerable<SwitchArm> Reached(IReadOnlyList<SwitchArm> arms)
     {
+        var unguarded = new List<Pattern>();
+
         foreach(var arm in arms)
         {
+            if(unguarded.Exists(earlier => ClosedArmTests.Answers(earlier, arm.Pattern)))
+            {
+                continue;
+            }
+
             yield return arm;
+
+            if(arm.Guard is null)
+            {
+                unguarded.Add(arm.Pattern);
+            }
 
             if(arm is { Guard: null, Pattern: TuplePattern { OpenPack: not null } tuple }
                 && Lowering(tuple) is (false, null)

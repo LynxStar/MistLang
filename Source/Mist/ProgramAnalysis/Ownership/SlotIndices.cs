@@ -3,13 +3,14 @@ using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
 internal static class SlotIndices
 {
     public static Func<LocalReferenceExpression, Int128?> Resolve(
-        List<(object Root, FlowGraph Graph)> flows, List<FlowStep> steps)
+        List<(object Root, FlowGraph Graph)> flows, List<FlowStep> steps, MistType? enclosing)
     {
         Dictionary<LocalReferenceExpression, Int128?>? reads = null;
         foreach(var step in steps)
@@ -33,7 +34,7 @@ internal static class SlotIndices
 
         foreach(var (root, graph) in flows)
         {
-            var flow = new FactFlow(BodyHolders.Of(root), new LiftedReturns(), graph: graph);
+            var flow = new FactFlow(BodyHolders.Of(root), new LiftedReturns(ownerOf: _ => enclosing), graph: graph);
             flow.Solve(graph, FactFlow.Nothing, []).Replay((state, step) =>
             {
                 if(step is { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression read } && reads.ContainsKey(read)

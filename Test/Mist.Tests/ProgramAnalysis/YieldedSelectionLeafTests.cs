@@ -150,6 +150,53 @@ public sealed class YieldedSelectionLeafTests
         Assert.Equal(2, Regex.Count(emitted, $@"\b{declared.Groups["name"].Value} = ref \(new {Regex.Escape(declared.Groups["type"].Value)}\[\]"));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("struct", 2)]
+    [InlineData("struct", 3)]
+    [InlineData("class", 2)]
+    [InlineData("class", 3)]
+    public void ASelectionYieldedThroughSeveralSwitchesIsEvaluatedOnce(string shape, int yields)
+    {
+        var type = f.DisciplinedValue(shape, SubstructuralDiscipline.Linear);
+        var (choice, _, source) = Yielding(type);
+        for(var i = 1; i < yields; i++)
+        {
+            choice = Onward(choice);
+        }
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(source, f.Call(Make(type))), Run(f.Call(Touch(type), choice))));
+
+        Assert.Equal(2, Regex.Count(emitted, @"Sink\.Make\(\)"));
+        Assert.Contains("Sink.Touch(", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnOwningSwitchInAnArmOfAYieldedStructSelectionIsEvaluatedOnce()
+    {
+        var type = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
+        var source = f.Local("source", type, OwnershipKind.Owned);
+        var tested = f.Local("tested", type, OwnershipKind.Borrowed);
+        var owning = new SwitchExpression(HandBuiltModel.Node(), f.Call(Make(type)),
+        [
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), type, tested), f.Condition(), f.Call(Make(type))),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), type, null), null, f.Call(Make(type))),
+        ], type);
+        var choice = Onward(f.Selected("switch", owning, Ref(source)));
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(source, f.Call(Make(type))), Run(f.Call(Touch(type), choice))));
+
+        Assert.Equal(4, Regex.Count(emitted, @"Sink\.Make\(\)"));
+    }
+
+    private SwitchExpression Onward(Expression scrutinee)
+    {
+        var bound = f.Local("onward", scrutinee.Type, OwnershipKind.Borrowed);
+        return new SwitchExpression(HandBuiltModel.Node(), scrutinee,
+            [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), scrutinee.Type, bound), null, Ref(bound))], scrutinee.Type);
+    }
+
     private (SwitchExpression Choice, Expression Fresh, LocalVariable Source) Yielding(IMistType type, bool mixed = true, IMistType? result = null)
     {
         var source = f.Local("source", type, OwnershipKind.Owned);

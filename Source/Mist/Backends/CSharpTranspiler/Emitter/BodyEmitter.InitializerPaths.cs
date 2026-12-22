@@ -110,7 +110,7 @@ internal static partial class BodyEmitter
             switch(branch.Expression)
             {
                 case SwitchExpression choice:
-                    using(EmitHoisted(choice.Scrutinee, writer, diagnostics))
+                    using(EmitHoistedScrutinee(choice, writer, diagnostics))
                     {
                         ConditionalLowering.EmitArms(choice,
                             (arm, complete) => EmitSelected(arm.Result, branch, next, complete), writer, diagnostics,

@@ -14,6 +14,17 @@ internal static partial class BodyEmitter
             arm => EmitLocation(arm.Result, writer, diagnostics, readOnly));
     }
 
+    internal static bool SwitchPreparesScrutinee(SwitchExpression choice)
+    {
+        var plan = LifetimeLowering.Active;
+        return plan.HeldLeaves(choice).Count + plan.LentLeaves(choice).Count > 0;
+    }
+
+    private static UnitHoisting.Hoisting? EmitHoistedScrutinee(SwitchExpression choice, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        return SwitchPreparesScrutinee(choice) ? null : EmitHoisted(choice.Scrutinee, writer, diagnostics);
+    }
+
     /// <summary>
     /// A selection with held leaves is evaluated here and not ahead of its switch, because the temporaries that
     /// hold the leaves are declared only as the switch begins.
@@ -21,8 +32,7 @@ internal static partial class BodyEmitter
     private static UnitHoisting.Hoisting? PrepareHeldSelection(SwitchExpression choice, CSharpWriter writer, DiagnosticBag diagnostics, out PatternStorage? storage)
     {
         storage = null;
-        var plan = LifetimeLowering.Active;
-        if(plan.HeldLeaves(choice).Count + plan.LentLeaves(choice).Count == 0)
+        if(!SwitchPreparesScrutinee(choice))
         {
             return null;
         }

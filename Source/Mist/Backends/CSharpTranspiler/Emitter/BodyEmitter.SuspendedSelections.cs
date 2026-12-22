@@ -71,7 +71,7 @@ internal static partial class BodyEmitter
             else
             {
                 var choice = (SwitchExpression)source;
-                using var subject = EmitHoisted(choice.Scrutinee, writer, diagnostics);
+                using var subject = EmitHoistedScrutinee(choice, writer, diagnostics);
                 var outer = capturing;
                 capturing = (choice, this);
                 try

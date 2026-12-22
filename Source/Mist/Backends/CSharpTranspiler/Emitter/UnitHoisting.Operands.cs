@@ -57,7 +57,7 @@ internal static partial class UnitHoisting
             ArrayCreationExpression creation => [new Operand(creation.Size)],
             StackallocExpression allocation => [new Operand(allocation.Size)],
             SwitchExpression switchExpression =>
-                [new Operand(switchExpression.Scrutinee, Conditional: LifetimeLowering.Active.HeldLeaves(switchExpression).Count > 0),
+                [new Operand(switchExpression.Scrutinee, Conditional: BodyEmitter.SwitchPreparesScrutinee(switchExpression)),
                     .. switchExpression.Arms.SelectMany(Arm)],
             RangeExpression range => [.. new[] { range.Start, range.End }.OfType<Expression>().Select(bound => new Operand(bound))],
             _ => [],

@@ -36,7 +36,7 @@ internal static partial class BodyEmitter
     private static void EndSelectedLeaves(SwitchExpression choice, SwitchArm arm, List<(string? Flag, string Release)> held, CSharpWriter writer)
     {
         var plan = LifetimeLowering.Active;
-        if(plan.HeldLeaves(choice).Count + plan.LentLeaves(choice).Count > 0 && plan.BindingAt(arm) is null && PatternBindings.BindsScrutinee(arm)
+        if(SwitchPreparesScrutinee(choice) && plan.BindingAt(arm) is null && PatternBindings.BindsScrutinee(arm)
             && !PatternBindings.TestsSwitchResultAfter(choice, arm))
         {
             CompleteArmReleases([.. held, .. LentLeafReleases(choice)], writer);

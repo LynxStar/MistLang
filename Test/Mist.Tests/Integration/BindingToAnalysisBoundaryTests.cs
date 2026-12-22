@@ -107,6 +107,27 @@ public sealed class BindingToAnalysisBoundaryTests : ProgramModelProbe
     }
 
     [Fact]
+    public void AWrittenBreakThatExitsNoLoopIsRefusedWhereItStands()
+    {
+        var model = Build("""
+            namespace Probe;
+            public class Probe {
+                public static void Body() { break; }
+                public static void Lambda() { while(true) { func<void> leave = () => { break; }; break; } }
+                public static void Local() { while(true) { void Leave() { break; } break; } }
+                public static void Loops() { for(;;) { if(true) { break; } } }
+            }
+            """, out var binding);
+        Assert.Empty(binding);
+        var bag = new DiagnosticBag();
+        ProgramAnalysisRunner.Run(model, bag);
+        Assert.Equal(
+            [("MIST0691", 3, 33), ("MIST0691", 4, 76), ("MIST0691", 5, 63)],
+            bag.ToImmutableArray().Where(finding => finding.Severity == DiagnosticSeverity.Error)
+                .Select(finding => (finding.Number.Value, finding.Position().Start.Line, finding.Position().Start.Column)).Order());
+    }
+
+    [Fact]
     public void AnUnresolvedBaseDoesNotCascadeIntoTheSlotsItMightFill()
     {
         var model = Build("""

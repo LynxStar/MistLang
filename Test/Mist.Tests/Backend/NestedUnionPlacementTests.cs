@@ -60,6 +60,24 @@ public sealed class NestedUnionPlacementTests
         Assert.Equal((owner, access), (placement?.Owner.Name, placement?.Access));
     }
 
+    [Fact]
+    public void AnOuterProtectedArgumentStillPlacesTheCopy_WhenAnInnerOneSitsBesideAnUnexposedPrivateOne()
+    {
+        var outer = source.Class("Outer");
+        var outermost = source.Class("Outermost", outer, Accessibility.Protected);
+        var middle = source.Class("Middle", outer);
+        var hidden = source.Class("Hidden", middle, Accessibility.Private);
+        var innermost = source.Class("Innermost", middle, Accessibility.Protected);
+        var inner = source.Class("Inner<,,>", source.Class("Deep", middle));
+        Store(inner, Parameter(inner, "A"), Accessibility.Private);
+        Store(inner, Parameter(inner, "B"), Accessibility.Public);
+        Store(inner, Parameter(inner, "C"), Accessibility.Public);
+
+        var placement = NestedUnionPlacement.ForPayload(source.Built.Interner.GetOrCreateConstructedType(inner, [hidden, innermost, outermost]));
+
+        Assert.Equal((outer, Accessibility.Protected), (placement?.Owner, placement?.Access));
+    }
+
     private void Store(ClassType owner, TypeParameter parameter, Accessibility access)
     {
         var union = source.Built.Interner.GetOrCreateUnionType([parameter, source.Built.Type("String")]);

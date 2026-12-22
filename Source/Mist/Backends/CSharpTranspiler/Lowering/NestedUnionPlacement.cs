@@ -32,6 +32,7 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
         }
 
         NestedUnionPlacement? placement = null;
+        var settled = false;
         var skipped = new List<string>();
         var enclosing = instance.Enclosing;
         var parentType = (IMistType?)enclosing ?? parent;
@@ -49,7 +50,10 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
                 break;
             }
 
-            if(skipped.Count > 0 && owned.FirstOrDefault(site => Exposes(definition, instance, site)) is { } restriction)
+            // Copies of a nested type place themselves, so its names never add a move to the one the leading restriction makes.
+            var leading = owned.FirstOrDefault();
+            if(skipped.Count > 0
+                && owned.FirstOrDefault(site => Exposes(definition, instance, site, emittedOnly: settled || site != leading)) is { } restriction)
             {
                 if(restriction.Access == Accessibility.Private)
                 {
@@ -57,9 +61,11 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
                 }
 
                 // Types deriving from an inner owner may name the copy placed there, so only a private type moves it further out.
-                if(placement is null && childAccess != Accessibility.Protected && !restriction.IsInheritedBy(parentType))
+                if(!settled && (placement is null || restriction == leading)
+                    && childAccess != Accessibility.Protected && !restriction.IsInheritedBy(parentType))
                 {
                     placement = new(owner, enclosing, RelocatedName(skipped, instance), Accessibility.Protected);
+                    settled = restriction == leading;
                 }
             }
 
@@ -102,30 +108,33 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
         return null;
     }
 
-    private static bool Exposes(MemberType definition, ConstructedType instance, CarrierVisibility.Site restriction)
+    private static bool Exposes(MemberType definition, ConstructedType instance, CarrierVisibility.Site restriction, bool emittedOnly)
     {
         var substitution = TypeSubstitution.ForReceiver(instance);
-        return SignatureTypes(definition, exposedOnly: true).Select(type => substitution.Apply(type, interner: null))
+        return SignatureTypes(definition, exposedOnly: true, emittedOnly ? substitution : null).Select(type => substitution.Apply(type, interner: null))
             .SelectMany(type => CarrierVisibility.Restrictions(type))
             .Any(site => site.Access == restriction.Access && site.IsOwnedBy(restriction.Owner, restriction.Construction));
     }
 
-    internal static IEnumerable<IMistType> SignatureTypes(MemberType definition, bool exposedOnly)
+    /// <param name="copy">The closing of the copy to read, which leaves out every declaration that copy does not emit.</param>
+    internal static IEnumerable<IMistType> SignatureTypes(MemberType definition, bool exposedOnly, TypeSubstitution? copy = null)
     {
-        return DeclaredTypes(definition, exposedOnly).Concat(ConstructorInputs(definition, exposedOnly));
+        return DeclaredTypes(definition, exposedOnly, copy).Concat(ConstructorInputs(definition, exposedOnly, copy));
     }
 
-    private static IEnumerable<IMistType> DeclaredTypes(MemberType definition, bool exposedOnly)
+    private static IEnumerable<IMistType> DeclaredTypes(MemberType definition, bool exposedOnly, TypeSubstitution? copy)
     {
         bool included(Accessibility access)
         {
             return !exposedOnly || access != Accessibility.Private;
         }
 
-        var methods = definition.EnumerateDelegates().Where(method => included(method.Modifiers.Accessibility));
+        var methods = definition.EnumerateDelegates()
+            .Where(method => included(method.Modifiers.Accessibility) && (copy is null || IsEmitted(method, copy)));
         var properties = definition.PropertiesList.Where(property => included(property.Modifiers.Accessibility));
         var indexers = definition.IndexersList.Where(indexer => included(indexer.Modifiers.Accessibility));
-        var constraints = definition.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList);
+        var constraints = copy is not null && UnionSpecialization.Specializes(definition) ? []
+            : definition.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList);
         var derivedClone = (definition as ConcreteType)?.DerivedCloneConformance;
         var types = definition.BaseAbstractTypes.Where(basis => basis.FullyQualifiedName != derivedClone?.FullyQualifiedName).Cast<IMistType>()
             .Concat(methods.SelectMany(method => method is Constructor
@@ -134,7 +143,8 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
             .Concat(indexers.SelectMany(indexer => indexer.ParametersList.Select(parameter => parameter.Type).Append(indexer.Type)))
             .Concat(constraints.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType))
             .Concat(definition.NestedTypes.OfType<MemberType>()
-                .Where(nested => included(nested.Modifiers.Accessibility)).SelectMany(nested => DeclaredTypes(nested, exposedOnly)));
+                .Where(nested => included(nested.Modifiers.Accessibility) && !(copy is not null && UnionSpecialization.Specializes(nested)))
+                .SelectMany(nested => DeclaredTypes(nested, exposedOnly, copy)));
         if(definition is not ConcreteType concrete)
         {
             return types;
@@ -144,29 +154,30 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
         return types.Concat(fields.Select(field => field.Type)).Concat(concrete.BaseType is { } basis ? [basis] : []);
     }
 
-    private static IEnumerable<IMistType> ConstructorInputs(MemberType definition, bool exposedOnly)
+    private static IEnumerable<IMistType> ConstructorInputs(MemberType definition, bool exposedOnly, TypeSubstitution? copy)
     {
         // A copy has no parameters left to constrain, so only the factories its members take write the types of its constraints.
         var constraints = UnionSpecialization.Specializes(definition) ? []
             : definition.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList).OfType<ConstructorConstraint>();
-        var factories = definition is ConcreteType concrete && TakesFactories(concrete, exposedOnly) ? ConstructorWitnesses.Stored(concrete) : [];
+        var factories = definition is ConcreteType concrete && TakesFactories(concrete, exposedOnly, copy) ? ConstructorWitnesses.Stored(concrete) : [];
         return constraints.SelectMany(constraint => constraint.ParameterTypes).Concat(factories.SelectMany(factory => factory.Signature))
             .Concat(definition.NestedTypes.OfType<MemberType>()
                 .Where(nested => !(exposedOnly && nested.Modifiers.Accessibility == Accessibility.Private) && !UnionSpecialization.Specializes(nested))
-                .SelectMany(nested => ConstructorInputs(nested, exposedOnly)));
+                .SelectMany(nested => ConstructorInputs(nested, exposedOnly, copy)));
     }
 
-    private static bool TakesFactories(ConcreteType definition, bool exposedOnly)
+    private static bool TakesFactories(ConcreteType definition, bool exposedOnly, TypeSubstitution? copy)
     {
         return !definition.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic)
-            || definition.EnumerateDelegates().Any(method => method is Constructor != method.Modifiers.IsStatic && IsEmitted(method)
+            || definition.EnumerateDelegates().Any(method => (method is Constructor) != method.Modifiers.IsStatic && IsEmitted(method, copy)
                 && !(exposedOnly && method.Modifiers.Accessibility == Accessibility.Private));
     }
 
-    private static bool IsEmitted(Method method)
+    private static bool IsEmitted(Method method, TypeSubstitution? copy)
     {
-        return method.EnclosingConditions.Count == 0
-            && (!UnionSpecialization.Specializes(method) || UnionSpecialization.InstancesOf(method).Count > 0);
+        var admitted = method.EnclosingConditions.Count == 0
+            || (copy is not null && OverloadResolution.AdmitsConstraintOverload(method, copy, new()));
+        return admitted && (!UnionSpecialization.Specializes(method) || UnionSpecialization.InstancesOf(method).Count > 0);
     }
 
     private static string Segment(MemberType owner, ConstructedType? enclosing)

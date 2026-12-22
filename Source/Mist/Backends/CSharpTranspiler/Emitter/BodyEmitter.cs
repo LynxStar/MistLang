@@ -665,7 +665,7 @@ internal static partial class BodyEmitter
 
     private static void EmitIf(IfStatement ifStmt, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        using var apart = EvaluateApart(ifStmt.Condition, writer, diagnostics);
+        using var apart = EvaluateApart(ifStmt.Condition, writer, diagnostics, ifStmt.ThenBranch);
         if(apart is null && GuardChain.Split(ifStmt.Condition) is { Count: > 1 } guards)
         {
             GuardChain.EmitIf(ifStmt, guards, writer, diagnostics);

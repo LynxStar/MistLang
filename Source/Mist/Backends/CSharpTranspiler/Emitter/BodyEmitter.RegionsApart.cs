@@ -72,16 +72,48 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static List<LocalVariable> Bindings(Expression condition)
+    private static List<LocalVariable> Bindings(object tested)
     {
-        return [.. BodyWalker.DescendantsAndSelf(condition).OfType<Pattern>().Select(pattern => pattern.Binding).OfType<LocalVariable>().Distinct()];
+        return [.. BodyWalker.DescendantsAndSelf(tested).OfType<Pattern>().Select(pattern => pattern.Binding).OfType<LocalVariable>().Distinct()];
     }
 
     private static bool Outlives(LocalVariable binding, IfStatement branch)
     {
         return !RefStructs.Is(binding.Type) && !LendingConvention.Located(binding.Type) && TypeNameEmitter.EmitInferable(binding.Type) != "var"
             && !LocalNames.HasCell(binding) && !HasSuspendedStorage(binding) && CapturedReceivers.Box(binding) is null && !CapturedReceivers.TracksAlias(binding)
-            && (branch.ElseBranch is not { } otherwise || !Reads(otherwise, binding));
+            && (branch.ElseBranch is not { } otherwise || !Reads(otherwise, binding))
+            && (!Reads(branch.ThenBranch, binding) || Tests(branch.Condition).Any(test => Bindings(test.Pattern).Contains(binding)));
+    }
+
+    private static IEnumerable<IsPatternExpression> Tests(Expression condition)
+    {
+        return condition switch
+        {
+            IsPatternExpression test => [test],
+            UnaryExpression { OperatorKind: UnaryOperatorKind.LogicalNot } negation => Tests(negation.Operand),
+            BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr } both => Tests(both.Left).Concat(Tests(both.Right)),
+            _ => [],
+        };
+    }
+
+    private static bool Assigns(Expression condition, LocalVariable binding, bool whenTrue)
+    {
+        return condition switch
+        {
+            LiteralExpression { Value: bool constant } => constant != whenTrue,
+            IsPatternExpression test => (whenTrue || AlwaysMatches(test.Pattern)) && Bindings(test.Pattern).Contains(binding),
+            UnaryExpression { OperatorKind: UnaryOperatorKind.LogicalNot } negation => Assigns(negation.Operand, binding, !whenTrue),
+            BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr } both
+                => (both.OperatorKind is BinaryOperatorKind.LogicalAnd) == whenTrue
+                    ? Assigns(both.Left, binding, whenTrue) || Assigns(both.Right, binding, whenTrue)
+                    : Assigns(both.Left, binding, whenTrue) && (Assigns(both.Left, binding, !whenTrue) || Assigns(both.Right, binding, whenTrue)),
+            _ => false,
+        };
+    }
+
+    private static bool AlwaysMatches(Pattern pattern)
+    {
+        return pattern is CatchAllPattern || (pattern is TuplePattern { TestedType: null } tuple && tuple.Elements.All(AlwaysMatches));
     }
 
     private static bool DeconstructsInPlace(Expression initializer)
@@ -96,7 +128,7 @@ internal static partial class BodyEmitter
         GuardChain.EmitBreaks(apart is null ? GuardChain.Split(condition) : [[condition]], writer, diagnostics);
     }
 
-    private static UnitHoisting.Hoisting? EvaluateApart(Expression root, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static UnitHoisting.Hoisting? EvaluateApart(Expression root, CSharpWriter writer, DiagnosticBag diagnostics, Block? guarded = null)
     {
         if(LifetimeLowering.OwedApart(root) is not { } owed)
         {
@@ -104,12 +136,14 @@ internal static partial class BodyEmitter
         }
 
         var result = TemporaryName();
-        var bindings = Bindings(root);
+        var bindings = guarded is null ? [] : Bindings(root);
+        var carried = bindings.FindAll(binding => Reads(guarded!, binding))
+            .ConvertAll(binding => (Binding: binding, Name: LocalNames.Of(binding), IsAssigned: Assigns(root, binding, whenTrue: true)));
         var type = TypeNameEmitter.EmitInferable(root.Type);
         writer.WriteLine($"{type} {result} = {(type == "var" ? AnonymousReach.DefaultWitness(root.Type) : "default!")};");
-        foreach(var binding in bindings)
+        foreach(var (binding, name, isAssigned) in carried)
         {
-            writer.WriteLine($"{TypeNameEmitter.EmitInferable(binding.Type)} {LocalNames.Of(binding)} = default!;");
+            writer.WriteLine($"{TypeNameEmitter.EmitInferable(binding.Type)} {name}{(isAssigned ? " = default!" : "")};");
         }
 
         EmitWithInitializerReceivers([], root, owed, () =>
@@ -120,12 +154,14 @@ internal static partial class BodyEmitter
                 return;
             }
 
-            var outer = bindings.ConvertAll(binding => (Binding: binding, Name: LocalNames.Of(binding)));
             using var inner = LocalNames.RenamePatternBindings(bindings.ConvertAll(binding => (binding, TemporaryName())));
             GuardChain.EmitNested(GuardChain.Split(root), BinaryOperatorKind.LogicalAnd, writer, diagnostics, () =>
             {
                 writer.WriteLine($"{result} = true;");
-                outer.ForEach(carried => writer.WriteLine($"{carried.Name} = {LocalNames.Of(carried.Binding)};"));
+                foreach(var (binding, name, _) in carried.Where(kept => kept.IsAssigned))
+                {
+                    writer.WriteLine($"{name} = {LocalNames.Of(binding)};");
+                }
             });
         }, writer, diagnostics);
 

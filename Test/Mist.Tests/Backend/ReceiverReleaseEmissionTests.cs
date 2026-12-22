@@ -136,6 +136,39 @@ public sealed class ReceiverReleaseEmissionTests
         AssertInOrder(emitted, "int n = default!;", "Sink.MakeLease()", "__e1 = true;", "n = __e", ".Drop();", "if (__e1)", "await pending", "Sink.Take(n);");
     }
 
+    [Theory]
+    [InlineData("not", false)]
+    [InlineData("or", false)]
+    [InlineData("or", true)]
+    [InlineData("var or", true)]
+    [InlineData("not (not or)", true)]
+    public void ASuspendingConditionCopiesOutOnlyTheBindingsItsBranchNamesAndItsMatchAssigns(string shape, bool named)
+    {
+        var count = new Method("Count", f.Int32, [], default) { DeclaringType = f.Lease };
+        var binding = f.Local("n", f.Int32);
+        Pattern pattern = shape == "var or"
+            ? new CatchAllPattern(HandBuiltModel.Node(), f.Int32, binding)
+            : new TypeTestPattern(HandBuiltModel.Node(), f.Int32, binding);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), OnLease(count), pattern, f.Boolean);
+        var other = Ref(f.Local("other", f.Boolean));
+        Expression condition = shape switch
+        {
+            "not" => Not(test),
+            "not (not or)" => Not(Or(Not(test), other)),
+            _ => Or(test, other),
+        };
+        var pending = Run(Drop(f.Local("pending", f.Task)));
+        var then = named ? HandBuiltModel.Block(pending, Run(f.Call(f.Take, Ref(binding)))) : HandBuiltModel.Block(pending);
+
+        var emitted = EmitSuspending(new IfStatement(condition, then, null, conditionBinds: true));
+
+        AssertInOrder(emitted, "Sink.MakeLease()", "__e1 = true;", ".Drop();", "if (__e1)", "await pending");
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+        var assigned = named && shape != "or";
+        Assert.Equal(named, emitted.Contains(assigned ? "int n = default!;" : "int n;", StringComparison.Ordinal));
+        Assert.Equal(assigned, emitted.Contains("\nn = __e", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void ASuspendingLoopEndsTheStackOnlyReceiverOfEachTestBeforeItsBody()
     {
@@ -150,18 +183,32 @@ public sealed class ReceiverReleaseEmissionTests
     [Theory]
     [InlineData("with")]
     [InlineData("deconstruction")]
+    [InlineData("deconstruction of a test")]
     public void AValueReadFromAStackOnlyReceiverIsKeptWhenTheReceiverEndsBeforeASuspension(string statement)
     {
         var count = new Method("Count", f.Int32, [], default) { DeclaringType = f.Lease };
-        var read = OnLease(count);
+        Expression read = statement == "deconstruction of a test"
+            ? new IsPatternExpression(HandBuiltModel.Node(), OnLease(count), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, f.Local("n", f.Int32)), f.Boolean)
+            : OnLease(count);
         Statement first = statement == "with"
             ? With(read, HandBuiltModel.Block(Run(Drop(f.Local("pending", f.Task)))))
-            : new TupleDeconstructionStatement([f.Local("a", f.Int32), f.Local("b", f.Int32)], f.Tuple(read, HandBuiltModel.Literal(f.Int32, 2)));
+            : new TupleDeconstructionStatement([f.Local("a", read.Type), f.Local("b", f.Int32)], f.Tuple(read, HandBuiltModel.Literal(f.Int32, 2)));
 
         var emitted = EmitSuspending(first, Run(Drop(f.Local("later", f.Task))));
 
         AssertInOrder(emitted, "Sink.MakeLease()", ".Count()", "finally", ".Drop();", "= __e", "await later");
+        Assert.DoesNotContain("__e1 = true;", emitted, StringComparison.Ordinal);
         Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+    }
+
+    private UnaryExpression Not(Expression operand)
+    {
+        return new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.LogicalNot, operand, f.Boolean);
+    }
+
+    private BinaryExpression Or(Expression left, Expression right)
+    {
+        return new BinaryExpression(HandBuiltModel.Node(), left, BinaryOperatorKind.LogicalOr, right, f.Boolean);
     }
 
     private static void AssertInOrder(string emitted, params string[] parts)

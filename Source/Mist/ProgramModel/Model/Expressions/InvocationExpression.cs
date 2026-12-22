@@ -22,6 +22,8 @@ internal sealed class InvocationExpression(
 
     public IReadOnlyList<Expression> Arguments { get; } = arguments;
 
+    public IReadOnlyList<EmptySpread> EmptySpreads { get; init; } = [];
+
     /// <summary>
     /// Which overload the arguments selected. Null when the callee was not a method group at all --
     /// invoking a delegate or func value resolves no member.

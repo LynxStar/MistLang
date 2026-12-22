@@ -2,7 +2,6 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -280,10 +279,9 @@ internal static class StaticHolderEmitter
 
     private static void EmitProperty(Property property, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var reach = StaticHolders.Reach(property.Modifiers.Accessibility);
-        var narrowed = reach == Accessibility.Public ? "internal " : "";
+        var access = AccessorAccess.Of(property, holder: true);
         var typeName = TypeNameEmitter.Emit(property.Type);
-        var declaration = $"{MemberModifierEmitter.Spell(reach)}{typeName} {IdentifierSpelling.Of(property.Name)}";
+        var declaration = $"{access.Member}{typeName} {IdentifierSpelling.Of(property.Name)}";
         var storage = BackingStorage.DeclaredField(property);
 
         var tracked = ConstructionLowering.TracksPropertyStorage(property);
@@ -299,18 +297,18 @@ internal static class StaticHolderEmitter
             writer.WriteLine($"internal {typeName} {storage};");
         }
 
-        if(!tracked && AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter))
+        if(!tracked && storage is null && AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter))
         {
             var accessors = new List<string>(2);
 
             if(property.Getter is { } bodilessGetter)
             {
-                accessors.Add(AccessorEmitter.EmitBodiless(bodilessGetter, isSetter: false, narrowed));
+                accessors.Add(AccessorEmitter.EmitBodiless(bodilessGetter, isSetter: false, access.Getter));
             }
 
             if(property.Setter is { } bodilessSetter)
             {
-                accessors.Add(AccessorEmitter.EmitBodiless(bodilessSetter, isSetter: true, narrowed));
+                accessors.Add(AccessorEmitter.EmitBodiless(bodilessSetter, isSetter: true, access.Setter));
             }
 
             writer.WriteLine($"{declaration} {{ {string.Join(" ", accessors)} }}");
@@ -325,16 +323,16 @@ internal static class StaticHolderEmitter
             {
                 if(tracked && getter.IsAuto)
                 {
-                    var header = AccessorEmitter.Header(getter, isSetter: false, isReadonly: false, narrowed: narrowed);
+                    var header = AccessorEmitter.Header(getter, isSetter: false, isReadonly: false, access.Getter);
                     TrackedPropertyEmitter.EmitGetter(header, property, storage ?? "field", writer);
                 }
                 else if(storage is not null && AccessorEmitter.IsBodiless(getter))
                 {
-                    AccessorEmitter.EmitOverStorage(getter, isSetter: false, isReadonly: false, storage, writer, narrowed: narrowed);
+                    AccessorEmitter.EmitOverStorage(getter, isSetter: false, isReadonly: false, storage, writer, access.Getter);
                 }
                 else
                 {
-                    AccessorEmitter.Emit(getter, property, isSetter: false, isReadonly: false, writer, diagnostics, property.Type, narrowed: narrowed);
+                    AccessorEmitter.Emit(getter, property, isSetter: false, isReadonly: false, writer, diagnostics, property.Type, access.Getter);
                 }
             }
 
@@ -342,23 +340,23 @@ internal static class StaticHolderEmitter
             {
                 if(tracked && setter.IsAuto)
                 {
-                    var header = AccessorEmitter.Header(setter, isSetter: true, isReadonly: false, narrowed: narrowed);
+                    var header = AccessorEmitter.Header(setter, isSetter: true, isReadonly: false, access.Setter);
                     TrackedPropertyEmitter.EmitSetter(header, property, storage ?? "field", writer);
                 }
                 else if(storage is not null && AccessorEmitter.IsBodiless(setter))
                 {
-                    AccessorEmitter.EmitOverStorage(setter, isSetter: true, isReadonly: false, storage, writer, narrowed: narrowed);
+                    AccessorEmitter.EmitOverStorage(setter, isSetter: true, isReadonly: false, storage, writer, access.Setter);
                 }
                 else
                 {
-                    AccessorEmitter.Emit(setter, property, isSetter: true, isReadonly: false, writer, diagnostics, narrowed: narrowed);
+                    AccessorEmitter.Emit(setter, property, isSetter: true, isReadonly: false, writer, diagnostics, access: access.Setter);
                 }
             }
         }
 
         if(tracked)
         {
-            TrackedPropertyEmitter.EmitStore(property, IdentifierSpelling.Of(property.Name), isStatic: false, writer);
+            TrackedPropertyEmitter.EmitStore(property, IdentifierSpelling.Of(property.Name), isStatic: false, init: false, writer);
         }
     }
 

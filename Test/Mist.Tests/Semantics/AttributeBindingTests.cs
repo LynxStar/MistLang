@@ -329,7 +329,7 @@ public sealed class AttributeBindingTests
         declaration.TypeBody.Attributes = [new AttributeListNode { Attribute = node }];
         var owner = DependentOwner(f, declaration);
 
-        ProgramModelBuilder.BuildMemberSignatures([suffixed, owner, exact], [], f.Builder);
+        ProgramModelBuilder.BuildMemberSignatures([suffixed, owner, exact], [], f.Builder)();
 
         Assert.Same(suffixed, Assert.Single(owner.DeclaredAttributesList).AttributeType);
         Assert.Empty(f.Diagnostics.Admitted);
@@ -371,7 +371,7 @@ public sealed class AttributeBindingTests
         declaration.TypeBody.Attributes = [new AttributeListNode { Attribute = node }];
         var owner = DependentOwner(f, declaration);
 
-        ProgramModelBuilder.BuildMemberSignatures([owner, suffixed, target], [], f.Builder);
+        ProgramModelBuilder.BuildMemberSignatures([owner, suffixed, target], [], f.Builder)();
 
         Assert.Same(expected, Assert.Single(owner.DeclaredAttributesList).AttributeType);
         Assert.Empty(f.Diagnostics.Admitted);
@@ -399,7 +399,7 @@ public sealed class AttributeBindingTests
             declarations.Add(intermediate);
         }
 
-        ProgramModelBuilder.BuildMemberSignatures(declarations, [], f.Builder);
+        ProgramModelBuilder.BuildMemberSignatures(declarations, [], f.Builder)();
 
         Assert.Same(suffixed, Assert.Single(owner.DeclaredAttributesList).AttributeType);
         Assert.Empty(f.Diagnostics.Admitted);

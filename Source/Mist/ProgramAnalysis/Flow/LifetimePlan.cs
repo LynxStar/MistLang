@@ -35,6 +35,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     private readonly HashSet<object> covered = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> automatic = new(declarations.Keys.Where(local => LocalLifetimes.IsTracked(local.Type)), ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> owed = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, Holding> entries = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> changing = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, List<LifetimeMark>> marks = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, SyntaxNode> acquisitions = new(ReferenceEqualityComparer.Instance);
@@ -172,6 +173,14 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
             : [];
     }
 
+    internal void Restate(Expression written, Expression restated)
+    {
+        if(marks.TryGetValue(written, out var found))
+        {
+            marks[restated] = found;
+        }
+    }
+
     public bool Gates(InvocationExpression call)
     {
         return marks.Values.Any(found => found.Exists(mark => ReferenceEquals(mark.Gate, call) && NeedsFlag(mark.Owner)));
@@ -189,6 +198,20 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         if(automaticallyDrops)
         {
             _ = automatic.Add(owner);
+        }
+    }
+
+    public Holding EntryOf(object owner)
+    {
+        return entries.GetValueOrDefault(owner, Holding.Owned);
+    }
+
+    internal void Enter(object owner, Holding holding)
+    {
+        entries[owner] = holding;
+        if(holding != Holding.Owned)
+        {
+            _ = changing.Add(owner);
         }
     }
 

@@ -110,6 +110,8 @@ public sealed partial class MistPrettyPrinter
             UnknownElementTypeRefElementTypeRefNode => "unknown",
             NamedElementTypeRefElementTypeRefNode namedRef => PurePrefix(namedRef.Pure) + ExtractQualifiedName(namedRef.Name) + EmitTypeArgumentList(namedRef.TypeArgs),
             FuncElementTypeRefElementTypeRefNode funcRef => PurePrefix(funcRef.Pure) + "func" + EmitTypeArgumentList(funcRef.TypeArgs),
+            TupleElementTypeRefElementTypeRefNode tupleRef => EmitSingleTypeRef(tupleRef.Tuple),
+            UnionElementTypeRefElementTypeRefNode unionRef => $"({EmitTypeReference(unionRef.Union)})",
             _ => "object"
         };
     }

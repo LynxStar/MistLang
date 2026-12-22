@@ -388,11 +388,7 @@ internal sealed partial class SlotRoutes : IDisposable
         {
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
-                if(node is MemberAccessExpression access && ReadThroughUnknown(access) is { } slot)
-                {
-                    reads.Add(slot);
-                }
-
+                reads.AddRange(ReadThroughUnknown(node));
                 reads.AddRange(Unspelled(node));
                 reads.AddRange(Nested(node));
 

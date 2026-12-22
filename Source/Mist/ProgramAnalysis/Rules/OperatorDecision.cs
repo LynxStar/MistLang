@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -14,9 +15,9 @@ namespace Mist.ProgramAnalysis.Rules;
 internal static class OperatorDecision
 {
     public static MistDiagnostic? Binary(
-        BinaryOperatorKind kind, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown)
+        BinaryOperatorKind kind, IMistType left, IMistType right, Func<WellKnownType, IMistType> wellKnown, TypeInterner? interner = null)
     {
-        if(OperatorAdmissibility.ResultType(kind, left, right, wellKnown) is not null)
+        if(OperatorAdmissibility.ResultType(kind, left, right, wellKnown, interner) is not null)
         {
             return null;
         }
@@ -62,7 +63,7 @@ internal static class OperatorDecision
 
     public static SequenceValue Signatures(IReadOnlyList<ClosedOperator> tied)
     {
-        return new SequenceValue(SlotKind.Symbol, [.. tied.Select(candidate => DiagnosticSnapshot.Symbol(candidate.Declaration, OperatorSelection.Describe(candidate)))]);
+        return new SequenceValue(SlotKind.Symbol, [.. tied.Zip(OperatorSelection.DescribeTied(tied), (candidate, spelled) => DiagnosticSnapshot.Symbol(candidate.Declaration, spelled))]);
     }
 
     public static MistDiagnostic? Conditional(IMistType receiver)

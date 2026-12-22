@@ -29,7 +29,7 @@ internal static partial class PostfixBinder
             TypeResolution? failedTarget = receiver.Type is ErrorType && PriorFailure.Of(receiver)
                 ? new TypeResolution(receiver.Type, IsFailed: true)
                 : null;
-            var (untargeted, _) = ArgumentBinder.BindTargeted(arguments, targets: null, ctx, context, fallbackTarget: failedTarget);
+            var untargeted = ArgumentBinder.BindTargeted(arguments, targets: null, ctx, context, fallbackTarget: failedTarget).Arguments;
 
             return RetainReceiverFailure(receiver, context.Diagnostics, () => Callability.Refuses(receiver, node, context)
                 ? new ErrorExpression(node, [receiver, .. untargeted])
@@ -39,7 +39,7 @@ internal static partial class PostfixBinder
         var targetFailures = PriorFailure.Of(receiver)
             ? function.ParameterTypes.Select(type => PriorFailure.InTypeSlot(type, enclosingTypeFailed: true)).ToArray()
             : null;
-        var (bound, writtenRef) = ArgumentBinder.BindTargeted(
+        var (bound, writtenRef, emptySpreads) = ArgumentBinder.BindTargeted(
             arguments, function.ParameterTypes, ctx, context, targetFailures: targetFailures);
 
         if(bound.Count != function.ParameterTypes.Count)
@@ -63,6 +63,7 @@ internal static partial class PostfixBinder
                 InvokeMethod = invoke,
                 Captures = captures,
                 WrittenRef = writtenRef,
+                EmptySpreads = emptySpreads,
             }, ctx, context);
     }
 }

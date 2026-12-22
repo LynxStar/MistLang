@@ -15,6 +15,8 @@ internal sealed class NewExpression(
 {
     public IReadOnlyList<Expression> Arguments { get; } = arguments;
 
+    public IReadOnlyList<EmptySpread> EmptySpreads { get; init; } = [];
+
     /// <summary>
     /// Which constructor the arguments selected, for the reason given on
     /// <see cref="InvocationExpression.Method"/>. Null when no constructor could be named: the type
@@ -28,6 +30,12 @@ internal sealed class NewExpression(
     /// records it for a call. Null when no constructor was selected.
     /// </summary>
     public IReadOnlyList<IMistType>? ParameterTypes { get; } = parameterTypes;
+
+    /// <summary>
+    /// Mist's own conversions do not say which constructor constraint takes the arguments. Emission must not pick a
+    /// factory from their types: a <c>5</c> that C# passes as a byte is still typed int.
+    /// </summary>
+    public bool IsLeftToCSharp { get; init; }
 
     public IReadOnlyList<IMistType> ContextTypes { get; init; } = ContextBinding.TypesOf(constructor);
 

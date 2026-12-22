@@ -11,11 +11,11 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class SlotBridgeBody
 {
     public static void EmitForwarder(ConcreteType type, Method slot, Method source, string interfaceName, TypeSubstitution substitution,
-        HashSet<string> bridged, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+        HashSet<string> bridged, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, string? unpacked = null)
     {
         var name = $"{interfaceName}.{OverloadNames.Spelled(slot)}";
         var target = OverloadNames.Spelled(source) + MethodEmitter.ForwardingTypeArguments(slot, source);
-        var (signature, arguments) = MethodEmitter.Forwarder(slot, source, name, diagnostics, substitution);
+        var (signature, arguments) = MethodEmitter.Forwarder(slot, source, name, diagnostics, substitution, unpacked);
         if(bridged.Add(signature))
         {
             TypeEmitter.SeparateMember(writer, ref anyEmitted);
@@ -50,7 +50,7 @@ internal static class SlotBridgeBody
         string member, string arguments, Method? slot = null)
     {
         var completion = AsyncPromotion.IsPromoted(source) ? ".GetAwaiter().GetResult()" : "";
-        if(completion.Length == 0 || source is null || !AsyncStructReceiver.NeedsCell(source))
+        if(completion.Length == 0 || source is null || !AsyncStructReceiver.AcceptsStorage(source))
         {
             var invocation = $"this.{member}({arguments}){completion}";
             var resultExpression = slot is null ? invocation : GenericReadonlyLoan.ForwardedResult(slot, source, invocation);
@@ -64,7 +64,7 @@ internal static class SlotBridgeBody
         var cell = AvailableName("__slotCell", occupied);
         var result = AvailableName("__slotResult", occupied);
         var tail = arguments.Length == 0 ? "" : ", " + arguments;
-        var call = $"{TypeNameEmitter.Emit(receiver)}.{member}({cell}{tail}){completion}";
+        var call = $"{TypeNameEmitter.Emit(receiver)}.{member}({BodyEmitter.AsReceiverLoan(cell, receiver, AsyncPromotion.Declaration(source))}{tail}){completion}";
         var returnsValue = !OptionalUnion.IsVoid(source.ReturnType);
 
         writer.WriteLine(signature);

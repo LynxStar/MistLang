@@ -54,11 +54,7 @@ internal static class ConformanceAnswers
             {
                 if(method.ConstraintOverloadName is not null)
                 {
-                    var family = fillers.Where(other => other.Method is { ConstraintOverloadName: not null } candidate && candidate.Name == method.Name
-                        && ReferenceEquals(candidate.DeclaringType, method.DeclaringType)
-                        && SlotSignatures.Answers(slot, candidate, substitution, other.Substitution, interner)
-                        && (candidate.DeclarationNode is not { } at || !SlotSignatures.Strengthened(slot, candidate, substitution, other.Substitution, at, interner ?? new()).Any())).ToList();
-                    if(family is not [{ Method: { } selected } winner])
+                    if(Admitted(slot, method, substitution, fillers, interner).ToList() is not [{ Method: { } selected } winner])
                     {
                         return null;
                     }
@@ -71,6 +67,26 @@ internal static class ConformanceAnswers
         }
 
         return null;
+    }
+
+    public static ConformanceAnalyzer.Filler? Forwarded(Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
+    {
+        var first = fillers.FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
+            && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner: null));
+
+        return first?.Method is { ConstraintOverloadName: not null } overload
+            ? Admitted(slot, overload, substitution, fillers, interner: null).FirstOrDefault()
+            : first;
+    }
+
+    private static IEnumerable<ConformanceAnalyzer.Filler> Admitted(
+        Method slot, Method overload, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner)
+    {
+        return fillers.Where(other => other.Method is { ConstraintOverloadName: not null } candidate && candidate.Name == overload.Name
+            && ReferenceEquals(candidate.DeclaringType, overload.DeclaringType)
+            && SlotSignatures.Answers(slot, candidate, substitution, other.Substitution, interner)
+            && (candidate.DeclarationNode is not { } at
+                || !SlotSignatures.Strengthened(slot, candidate, substitution, other.Substitution, at, interner ?? new()).Any()));
     }
 
     public static PropertyAnswer? Property(
@@ -111,6 +127,43 @@ internal static class ConformanceAnswers
     {
         return fillers.FirstOrDefault(filler => filler.Indexer is { } indexer
             && SlotSignatures.Answers(slot, indexer, substitution, filler.Substitution, interner))?.Indexer;
+    }
+
+    /// <summary>
+    /// The mapping that answers <paramref name="slot"/> where a class reaches the abstract again: the nearest class
+    /// on the base chain answers, by its mapping before its own member, because that is how C# finds an
+    /// implementation. A mapping on a base of the class declaring <paramref name="answer"/> therefore yields to it.
+    /// </summary>
+    public static MethodMapping? Mapped(
+        IMistType receiver, IMistType closing, Method slot, TypeSubstitution substitution, Method answer, TypeInterner? interner)
+    {
+        var signature = OverloadSignature.Of(slot, substitution, interner);
+        return Mappings<MethodMapping>(receiver, closing, slot.Name, answer.DeclaringType)
+            .FirstOrDefault(mapping => OverloadSignature.Of(mapping.Target, substitution, interner) == signature);
+    }
+
+    public static PropertyMapping? Mapped(IMistType receiver, IMistType closing, Property slot, Property answer)
+    {
+        return Mappings<PropertyMapping>(receiver, closing, slot.Name, answer.DeclaringType).FirstOrDefault();
+    }
+
+    private static IEnumerable<T> Mappings<T>(IMistType receiver, IMistType closing, string slot, MemberType? last) where T : MemberMapping
+    {
+        foreach(var (owner, _, _) in ConformanceAnalyzer.ReceiverChain(receiver))
+        {
+            foreach(var mapping in owner.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<T>())
+            {
+                if(mapping.TargetName == slot && ContextKeys.Same(mapping.Declarer, closing))
+                {
+                    yield return mapping;
+                }
+            }
+
+            if(ReferenceEquals(owner, last))
+            {
+                yield break;
+            }
+        }
     }
 
     public static TypeSubstitution SourceClosing(object member, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, IMistType? receiver = null)

@@ -85,7 +85,7 @@ internal static partial class BodyEmitter
         }
 
         var cell = new CSharpWriter();
-        if(EmitAsyncReceiverCell(location, receiver, cell, diagnostics) is not null)
+        if(EmitAsyncReceiverCell(location, receiver, slot, cell, diagnostics) is not null)
         {
             return false;
         }
@@ -114,8 +114,13 @@ internal static partial class BodyEmitter
         };
         var name = QualifiedCall.Name(type, method) ?? CollidingName(method, type, receiver) ?? method.Name;
         writer.Append($"{TypeNameEmitter.Emit(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
-        receiver ??= new ThisExpression(call.Node, type);
-        if(EmitAsyncReceiverCell(receiver, type, writer, diagnostics) is { } reason)
+        if(receiver is null)
+        {
+            receiver = new ThisExpression(call.Node, type);
+            LifetimeLowering.Active.Restate(call.Receiver, receiver);
+        }
+
+        if(EmitAsyncReceiverCell(receiver, type, AsyncPromotion.Declaration(method), writer, diagnostics) is { } reason)
         {
             if(!RefStructs.Is(type))
             {
@@ -131,18 +136,27 @@ internal static partial class BodyEmitter
         writer.Append(")");
     }
 
-    internal static string? EmitAsyncReceiverCell(Expression receiver, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
+    internal static string? EmitAsyncReceiverCell(Expression receiver, IMistType type, object member, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(AsyncReceiverStorage.Location(receiver) is { } location)
         {
-            var unavailable = AsyncLentLocations.EmitCell(location, type, writer);
+            var marks = LifetimeLowering.MarksAfter(receiver);
+            var cell = new CSharpWriter();
+            LifetimeLowering.Open(marks, cell);
+            var unavailable = AsyncLentLocations.EmitCell(location, type, cell);
+            LifetimeLowering.Close(marks, cell);
+            if(unavailable is null)
+            {
+                writer.Append(receiver is ThisExpression && ReceiverSpelling.IsLent ? cell.ToString() : AsReceiverLoan(cell.ToString(), type, member));
+            }
+
             if(unavailable is not null && UsesAsyncReceiverLoan(type)
                 && EmitProjectedAsyncLoan(location, new AsyncLoanProjection(TypeNameEmitter.Closed(type), IsOptional: false), writer, diagnostics))
             {
                 return null;
             }
 
-            return unavailable;
+            return unavailable is not null && EmitAsyncReceiverLoan(location, type, member, writer, diagnostics) ? null : unavailable;
         }
 
         if(UsesAsyncReceiverLoan(type) && IsSuspendingPlainSelection(receiver)
@@ -156,7 +170,7 @@ internal static partial class BodyEmitter
             return reason;
         }
 
-        writer.Append($"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(type))}(");
+        writer.Append(AsReceiverLoan($"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(type))}(", type, member));
         EmitExpression(receiver, writer, diagnostics);
         writer.Append(")");
         return null;
@@ -175,6 +189,7 @@ internal static partial class BodyEmitter
         var method = call.Method!;
         var block = method.DeclaringBlock!;
         Expression receiver = method.Modifiers.IsStatic ? reference : new LocalReferenceExpression(call.Node, block.Receiver!);
+        LifetimeLowering.Active.Restate(reference, receiver);
         var callee = new MemberAccessExpression(call.Node, receiver, method.Name, reference.Type, reference.TypeArguments);
         var arguments = reference.TypeArguments.Count == 0 && !method.Modifiers.IsStatic && method.ClosedBlock is not null
             ? ExtensionBlockEmitter.CallTypeArguments(method, [])

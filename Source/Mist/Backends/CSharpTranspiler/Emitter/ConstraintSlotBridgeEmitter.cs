@@ -38,16 +38,19 @@ internal static class ConstraintSlotBridgeEmitter
                     continue;
                 }
 
-                var filler = fillers.FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
-                    && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner: null));
+                var filler = ConformanceAnswers.Forwarded(slot, substitution, fillers);
 
                 if(filler?.Method is not { } source || AsyncPromotion.IsPromoted(source))
                 {
                     continue;
                 }
 
+                var closing = TupleNameBridgeEmitter.Closing(type, definition, substitution);
+                var renamed = TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution)
+                    && ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is null
+                    && QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is null;
                 var same = !Bridges(slot, source, substitution, filler.Substitution);
-                if(same && (SamePassing(slot, source)
+                if(same && !renamed && (SamePassing(slot, source)
                     || QualifiedAnswers.At(type, reached, slot) is { Member: Method { DeclaringType: ConcreteType } }))
                 {
                     continue;
@@ -56,7 +59,7 @@ internal static class ConstraintSlotBridgeEmitter
                 foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
                 {
                     using var copy = TypeEmitter.Copying(slot, source, arguments);
-                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, renamed ? closing : substitution, bridged, writer, diagnostics, ref anyEmitted);
                 }
             }
         }

@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -158,12 +159,23 @@ internal static partial class BodyEmitter
         }
 
         var answer = SlotBases.Answered(asExpression.TargetType) is { } copiedBase && SlotBases.IsCopied(copiedBase) ? $"{bound}.{SlotBases.Copy}" : bound;
+        if(UnknownClosings.Of(asExpression.TargetType) is not null)
+        {
+            answer = $"({TypeNameEmitter.Dynamic}){bound}";
+        }
+
         if(reencodes)
         {
             answer = Reencoded(bound, asExpression.TargetType, erasing: false) ?? answer;
         }
 
         writer.Append($"{narrowed} is {ViewedAs(asExpression.TargetType, asExpression.Operand.Type, bound) ?? $"{tested} {bound}"}{string.Concat(compared.Select(test => $" && {test}"))} ? {answer} : default({TypeNameEmitter.EmitOptional(asExpression.TargetType)}))");
+    }
+
+    private static bool IsWidenedTo(Expression value, IMistType? slot)
+    {
+        return value is ImplicitConversionExpression { Operator: not null } conversion
+            && conversion.TargetType is UnionType && slot is not null && ConversionRelation.IsIdentity(conversion.TargetType, slot);
     }
 
     private static string? Accessor(AsExpression asExpression)
@@ -353,6 +365,11 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(EmitSelectedRefinement(value, slot, writer, diagnostics))
+        {
+            return;
+        }
+
         if(UnionEntry.Unwrapped(value.Type, slot) is { } underlying)
         {
             var through = UnionEntry.Factory(underlying, slot);
@@ -362,7 +379,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(UnionEntry.Factory(value.Type, slot) is { } factory && EnteringBase(value.Type, slot) is null)
+        if(UnionEntry.Factory(value.Type, slot) is { } factory && EnteringBase(value.Type, slot) is null && !IsWidenedTo(value, slot))
         {
             writer.Append($"{factory}(");
             EmitExpression(value, writer, diagnostics);

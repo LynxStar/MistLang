@@ -156,7 +156,7 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
 
         if(failure.Slot is not { } slot)
         {
-            if(type.DeclarationNode is { } declaration)
+            if(type.DeclarationNode is { } declaration && RefinementClosings.NoCreationValue(failure.Base!) is null)
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.BaseNotDefaultable, declaration, [],

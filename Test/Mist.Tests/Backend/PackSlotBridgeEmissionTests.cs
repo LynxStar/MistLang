@@ -59,6 +59,18 @@ public sealed class PackSlotBridgeEmissionTests
             line => line == "int Probe.IApplier_2<int, string, int>.Apply((int, string) args) => this.Apply(args.Item1, System.ValueTuple.Create(args.Item2));");
     }
 
+    [Fact]
+    public void AReferenceReturningSlot_ForwardsTheAnswersReference()
+    {
+        var cell = HandBuiltModel.Class("Cell");
+        cell.Modifiers = Public;
+        AddSlot(cell, "IPlace<>", "Place", integer, [integer, integer], [], [new Parameter("a", integer), new Parameter("b", integer)],
+            modifiers: Public with { IsRef = true });
+
+        _ = Assert.Single(Lines(Emit(cell)),
+            line => line == "ref int Probe.IPlace_2<int, int>.Place((int, int) args) => ref this.Place(args.Item1, args.Item2);");
+    }
+
     private string Emit(string typeName)
     {
         var declared = Conformer(typeName);
@@ -119,12 +131,12 @@ public sealed class PackSlotBridgeEmissionTests
     }
 
     private void AddSlot(ClassType conformer, string interfaceName, string methodName, IMistType returns,
-        IMistType[] elements, Parameter[] prefix, Parameter[]? implementation, Block? defaultBody = null)
+        IMistType[] elements, Parameter[] prefix, Parameter[]? implementation, Block? defaultBody = null, MemberModifiers? modifiers = null)
     {
         var slotOwner = new AbstractType(interfaceName, "Probe", new Scope(null), null, null) { Modifiers = Public };
         var pack = AddPack(slotOwner, "TArgs");
         var results = interfaceName == "IApplier<,>" ? Parameter(slotOwner, slotOwner.Scope, "TResult") : null;
-        slotOwner.MethodsList.Add(new Method(methodName, results ?? returns, [.. prefix, Packed("args", pack)], Public)
+        slotOwner.MethodsList.Add(new Method(methodName, results ?? returns, [.. prefix, Packed("args", pack)], modifiers ?? Public)
         {
             DeclaringType = slotOwner,
             Body = defaultBody,
@@ -133,7 +145,7 @@ public sealed class PackSlotBridgeEmissionTests
         conformer.BaseAbstractTypes.Add(new ConstructedType(slotOwner, results is null ? [bound] : [bound, returns]));
         if(implementation is not null)
         {
-            conformer.MethodsList.Add(new Method(methodName, returns, [.. prefix, .. implementation], Public)
+            conformer.MethodsList.Add(new Method(methodName, returns, [.. prefix, .. implementation], modifiers ?? Public)
             {
                 DeclaringType = conformer,
                 Body = HandBuiltModel.Block(),

@@ -391,7 +391,7 @@ internal static class ExpressionBinder
         BuilderContext context,
         IReadOnlyList<SlotCapture>? captures = null)
     {
-        var (settled, writtenRef, choice) = BindConstructorCall(
+        var ((settled, writtenRef, emptySpreads), choice) = BindConstructorCall(
             type, argumentList, node, ctx, context, ReceiverAccess.Creatable(ConstructorsOf(type), ctx.Scope));
 
         if(initializer is null && settled is [var only] && LiteralBinder.AsRegexLiteral(only, type) is { } pattern)
@@ -403,19 +403,23 @@ internal static class ExpressionBinder
         var parameterTypes = choice.Selected?.ParametersList.ConvertAll(
             parameter => choice.Substitution.Apply(parameter.Type, interner));
 
+        var constructor = type is TypeParameter ? null : choice.Selected;
+
         var creation = new NewExpression(
             node,
             type,
             OwnedProvenance.AtParameters(
                 context.ProgramModel.Clones,
-                ImplicitConversions.AtParameters(settled, choice.Selected, parameterTypes, interner, (ctx.Scope, context)), choice.Selected?.ParametersList),
-            choice.Selected,
+                ImplicitConversions.AtParameters(settled, choice.Selected, parameterTypes, interner, (ctx.Scope, context)), constructor?.ParametersList),
+            constructor,
             ObjectInitializerBinder.Bind(initializer, type, ctx, context),
             parameterTypes)
         {
-            ContextTypes = ContextBinding.TypesOf(choice.Selected, contextType => choice.Substitution.Apply(contextType, interner)),
+            ContextTypes = ContextBinding.TypesOf(constructor, contextType => choice.Substitution.Apply(contextType, interner)),
             Captures = captures ?? [],
             WrittenRef = writtenRef,
+            EmptySpreads = emptySpreads,
+            IsLeftToCSharp = choice.IsLeftToCSharp,
         };
 
         return choice.FailureExpression is { } failure
@@ -445,7 +449,7 @@ internal static class ExpressionBinder
         return definition;
     }
 
-    internal static (IReadOnlyList<Expression> Arguments, IReadOnlyList<bool> WrittenRef, OverloadChoice<Constructor> Choice) BindConstructorCall(
+    internal static (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice) BindConstructorCall(
         IMistType type,
         ArgumentListNode? argumentList,
         Storm.Runtime.SyntaxNode node,
@@ -453,19 +457,24 @@ internal static class ExpressionBinder
         BuilderContext context,
         IReadOnlyList<Constructor>? candidates = null)
     {
+        if(type is TypeParameter parameter)
+        {
+            return TypeParameterConstruction.Bind(parameter, argumentList, node, ctx, context);
+        }
+
         candidates ??= ConstructorsOf(type);
 
-        var (arguments, writtenRef) = ArgumentBinder.Bind(
+        var bound = ArgumentBinder.Bind(
             argumentList, candidates, ctx, context, type as ConstructedType);
 
         var choice = SelectConstructor(
-            type, candidates, arguments, writtenRef, node, new LambdaTrials(ctx, context), new ContextualExpressionTrials(ctx, context), context);
+            type, candidates, bound.Arguments, bound.WrittenRef, node, new LambdaTrials(ctx, context), new ContextualExpressionTrials(ctx, context), context);
 
         var settled = choice.FailureExpression is not null
-            ? arguments
-            : ArgumentBinder.Settle(arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context);
+            ? bound.Arguments
+            : ArgumentBinder.Settle(bound.Arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context);
 
-        return (settled, writtenRef, choice);
+        return (bound with { Arguments = settled }, choice);
     }
 
     private static List<Constructor> ConstructorsOf(IMistType type)
@@ -476,8 +485,8 @@ internal static class ExpressionBinder
     }
 
     /// <summary>
-    /// Nothing selected and no diagnostic when the type is not a concrete one to declare any, because a
-    /// construction that reaches none is already being reported elsewhere.
+    /// Nothing selected when the type is not a concrete one to declare any. A type parameter goes to
+    /// <see cref="TypeParameterConstruction"/>; any other construction that reaches none is already being reported elsewhere.
     /// </summary>
     private static OverloadChoice<Constructor> SelectConstructor(
         IMistType type,
@@ -630,6 +639,8 @@ internal static class ExpressionBinder
                 funcRef.TypeArgs, ctx.Scope, funcRef),
             ResultlessFuncElementTypeRefElementTypeRefNode resultless => context.Resolver.ResolveResultlessFunction(
                 resultless.ResultlessFunctionType, ctx.Scope),
+            TupleElementTypeRefElementTypeRefNode tupleRef => context.Resolver.Resolve(tupleRef.Tuple, ctx.Scope),
+            UnionElementTypeRefElementTypeRefNode unionRef => context.Resolver.Resolve(unionRef.Union, ctx.Scope),
             _ => ErrorType.Instance,
         };
 

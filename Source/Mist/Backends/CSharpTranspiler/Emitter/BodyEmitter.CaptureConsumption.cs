@@ -117,7 +117,8 @@ internal static partial class BodyEmitter
             return false;
         }
 
-        if(ConsumedByHolder(access, capture))
+        if(ConsumedByHolder(access, capture)
+            || (ProjectedValueAccess.ErasedLength(access) is CapturedValue length && ReferenceEquals(length.Capture, capture)))
         {
             return true;
         }

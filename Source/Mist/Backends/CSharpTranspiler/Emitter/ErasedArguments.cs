@@ -17,22 +17,13 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// (runtime-dependent-values Requirement 9.2), so such a test is refused as <see cref="ErasedShape.UnstatedElements"/>
 /// refuses a sequence of sized elements, except where the subject's static type already fixes the argument and the
 /// C# test decides all that is left to ask. A union's payload is tested whichever entry it came through, so every
-/// constituent that could hold a value the C# test takes has to fix the argument, and an unrelated constituent could
-/// hold one only through a declared type that descends from both.
+/// constituent that could hold a value the C# test takes has to fix the argument. An unrelated constituent could hold
+/// one through a type that descends from both, and a library may keep that type to itself: a LINQ grouping is an
+/// <c>IList</c> no reference assembly mentions, so two library abstracts are refused unless what they share settles it.
 /// </summary>
-internal static class ErasedArguments
+internal static partial class ErasedArguments
 {
     private static readonly IntegralSet EveryLength = new([new IntegralInterval(BigInteger.Zero, int.MaxValue)]);
-
-    [ThreadStatic]
-    private static IReadOnlyList<MistType>? declared;
-
-    public static IDisposable Enter(IEnumerable<MistType> types)
-    {
-        var scope = new Declared(declared);
-        declared = [.. types];
-        return scope;
-    }
 
     public static IMistType? Unstated(IMistType type, IMistType? subject)
     {
@@ -49,8 +40,9 @@ internal static class ErasedArguments
         switch(tested)
         {
             case ConstructedType sequence when LengthErasure.IsLengthIndexed(sequence):
-                return Unstated(sequence.TypeArguments[0],
-                    held is ConstructedType source && LengthErasure.IsLengthIndexed(source) ? source.TypeArguments[0] : null);
+                return Unstated(sequence.TypeArguments[0], held is ConstructedType source
+                    && (LengthErasure.IsLengthIndexed(source) || (source.TypeArguments.Count == 1 && Meets(sequence, source)))
+                        ? source.TypeArguments[0] : null);
 
             case ConstructedType constructed:
                 return Arguments(constructed).Any(CarriesLength) && !(held is not null && Fixes(held, constructed)) ? constructed : null;
@@ -73,7 +65,7 @@ internal static class ErasedArguments
 
     private static bool Fixes(IMistType subject, ConstructedType tested)
     {
-        if(Closings(subject, tested).Any(closing => Fits(closing, tested)))
+        if(Closings(subject, tested).Any(closing => Fits(closing, tested) || Varies(closing, tested, FitsAsWider)))
         {
             return true;
         }
@@ -95,47 +87,6 @@ internal static class ErasedArguments
             default:
                 return false;
         }
-    }
-
-    private static bool CouldPass(IMistType held, IMistType tested)
-    {
-        return held is UnknownType or TypeParameter || Overlaps(held, tested) || Meets(held, tested) || Meets(tested, held)
-            || (declared ?? []).Any(type => Meets(type, held)
-                && Closings(type, tested).Any(closing => Overlaps(closing, tested) && !Fits(closing, tested)));
-    }
-
-    private static bool Meets(IMistType type, IMistType ancestor)
-    {
-        return Closings(type, ancestor).Any(closing => Overlaps(closing, ancestor));
-    }
-
-    private static IEnumerable<IMistType> Closings(IMistType type, IMistType ancestor)
-    {
-        var pending = new Stack<IMistType>([ErasedShape.Unwrapped(type)]);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-
-        while(pending.TryPop(out var next))
-        {
-            if(!seen.Add(next.FullyQualifiedName))
-            {
-                continue;
-            }
-
-            if(ConversionRelation.IsIdentity(Declaration(next), Declaration(ancestor)))
-            {
-                yield return next;
-            }
-
-            foreach(var wider in ConversionRelation.Bases(next))
-            {
-                pending.Push(ErasedShape.Unwrapped(wider));
-            }
-        }
-    }
-
-    private static IMistType Declaration(IMistType type)
-    {
-        return type is ConstructedType constructed ? constructed.Definition : type;
     }
 
     private static bool Overlaps(IMistType left, IMistType right)
@@ -220,13 +171,5 @@ internal static class ErasedArguments
     private static IMistType Present(IMistType type)
     {
         return type is UnionType union && OptionalUnion.InnerType(union) is { } inner ? ErasedShape.Unwrapped(inner) : type;
-    }
-
-    private sealed class Declared(IReadOnlyList<MistType>? previous) : IDisposable
-    {
-        public void Dispose()
-        {
-            declared = previous;
-        }
     }
 }

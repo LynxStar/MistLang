@@ -29,6 +29,7 @@ internal static partial class BodyEmitter
         }
 
         EvaluateAhead(loop.Captures, writer, diagnostics);
+        using var apart = EvaluateApart(loop.Collection, writer, diagnostics);
 
         using(EmitHoisted(loop.Collection, writer, diagnostics))
         {

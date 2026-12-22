@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -18,7 +19,7 @@ public sealed class UnknownLocationRelayTests
     [Fact]
     public void ALocationTypedByTheClosingIsLentThroughARelayThatKnowsIt()
     {
-        var box = Box(out var element, out var bump);
+        var box = Box(out _, out var bump);
         var call = Call(View(box), bump);
         using var relays = UnknownLocationRelays.Enter([call]);
 
@@ -28,8 +29,62 @@ public sealed class UnknownLocationRelayTests
         Assert.NotNull(name);
         Assert.StartsWith($"view.{name}(ref ", BodyEmitter.Render(call, new DiagnosticBag()), StringComparison.Ordinal);
         Assert.StartsWith($"public {TypeNameEmitter.Emit(shape.Integer)} {name}(ref object item)", written, StringComparison.Ordinal);
-        Assert.Contains($"return this.Bump(ref (typeof({element.Name}).IsValueType ? ref ", written, StringComparison.Ordinal);
-        Assert.Contains($"As<object, {element.Name}>(ref item)", written, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AClosureCannotRetypeTheLocationTheMemberReads()
+    {
+        var written = Relayed(out _, out var held);
+
+        Assert.Contains($"return this.Bump(ref {held});", written, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheValueLentIsUnboxedAndNeverConverted()
+    {
+        var written = Relayed(out var element, out var held);
+
+        Assert.Contains($"var {held} = ({element.Name})item;", written, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheLocationIsStoredBackOnlyWhereTheMemberChangedTheValue()
+    {
+        var written = Relayed(out _, out var held);
+        var entered = IdentifierSpelling.Generated("__entered", "item");
+
+        Assert.Contains($"object {entered} = {held};", written, StringComparison.Ordinal);
+        Assert.Contains($"RuntimeHelpers.Equals({entered}, {held})) {{ item = {held}; }}", written, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AParameterAUnionFillsIsEnteredThroughItsCarrierAndStoredBackAsTheHeldObject()
+    {
+        var box = Box(out var element, out var bump);
+        var held = IdentifierSpelling.Generated("__held", "item");
+        using var filled = HeldUnions.Enter([element]);
+        using var relays = UnknownLocationRelays.Enter([Call(View(box), bump)]);
+
+        var written = Emit(box);
+
+        Assert.Contains($"var {held} = MistUnion.Enter<{element.Name}>(item);", written, StringComparison.Ordinal);
+        Assert.Contains($"{{ item = MistUnion.Held({held}); }}", written, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACarrierIsEnteredByTheExactTypeOfAMemberOnlyWhereARelayLendsOne()
+    {
+        var box = Box(out var element, out var bump);
+        using var filled = HeldUnions.Enter([element]);
+
+        Assert.DoesNotContain("ICarrier.Enter", Carrier(), StringComparison.Ordinal);
+
+        using var relays = UnknownLocationRelays.Enter([Call(View(box), bump)]);
+        var (number, text) = (TypeNameEmitter.Emit(shape.Integer), TypeNameEmitter.Emit(shape.Text));
+
+        Assert.Contains(
+            $"=> value is {number} ? new Entered(1, ({number})value) : value is {text} ? new Entered(2, ({text})value) : value;",
+            Carrier(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -57,6 +112,21 @@ public sealed class UnknownLocationRelayTests
         Assert.Null(UnknownLocationRelays.Name(known, bump));
         Assert.Null(UnknownLocationRelays.Name(View(box), tally));
         Assert.Empty(Emit(box));
+    }
+
+    private string Carrier()
+    {
+        var writer = new CSharpWriter();
+        UnionCarrierEmitter.Emit("Entered", new UnionType([shape.Integer, shape.Text]), new Dictionary<string, UnionType>(), writer);
+        return writer.ToString();
+    }
+
+    private string Relayed(out TypeParameter element, out string held)
+    {
+        var box = Box(out element, out var bump);
+        held = IdentifierSpelling.Generated("__held", "item");
+        using var relays = UnknownLocationRelays.Enter([Call(View(box), bump)]);
+        return Emit(box);
     }
 
     private ClassType Box(out TypeParameter element, out Method bump)

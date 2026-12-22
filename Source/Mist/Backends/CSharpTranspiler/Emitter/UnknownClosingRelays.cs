@@ -140,7 +140,7 @@ internal static class UnknownClosingRelays
         var signature = MethodEmitter.EmitSignature(method, diagnostics, name, erasure: erasure);
         var constraints = string.Concat(MethodEmitter.ConstraintLines(method).Select(line => $" {line}"));
         var forwarded = MethodEmitter.ForwardingArguments(method, spell: parameter =>
-            lent.Contains(parameter) ? Lend(parameter)
+            lent.Contains(parameter) ? $"ref {Held(parameter)}"
                 : restricted.Contains(parameter) ? $"({TypeNameEmitter.Emit(parameter.Type)}){IdentifierSpelling.Of(parameter.Name)}" : null);
         var declaration = $"{MemberModifierEmitter.Spell(access)}{signature}{constraints}";
         var call = $"{reference}{target}{MethodEmitter.ForwardingTypeArguments(method)}({forwarded});";
@@ -150,13 +150,15 @@ internal static class UnknownClosingRelays
             return;
         }
 
+        var unchanged = $"{TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.Equals";
         writer.WriteLine(declaration);
         using(writer.Block())
         {
             foreach(var parameter in lent)
             {
                 var (type, location) = (TypeNameEmitter.Emit(parameter.Type), IdentifierSpelling.Of(parameter.Name));
-                writer.WriteLine($"var {Held(parameter)} = typeof({type}).IsValueType ? ({type})(dynamic){location} : ({type}){location};");
+                writer.WriteLine($"var {Held(parameter)} = {(HeldUnions.IsFilled(parameter.Type) ? $"{TypeNames.Of(HeldUnions.Runtime)}.Enter<{type}>({location})" : $"({type}){location}")};");
+                writer.WriteLine($"object {Entered(parameter)} = {Held(parameter)};");
             }
 
             writer.WriteLine("try");
@@ -170,21 +172,25 @@ internal static class UnknownClosingRelays
             {
                 foreach(var parameter in lent)
                 {
-                    writer.WriteLine($"if (typeof({TypeNameEmitter.Emit(parameter.Type)}).IsValueType) {{ {IdentifierSpelling.Of(parameter.Name)} = {Held(parameter)}; }}");
+                    writer.WriteLine($"if (!{unchanged}({Entered(parameter)}, {Held(parameter)})) {{ {IdentifierSpelling.Of(parameter.Name)} = {Stored(parameter)}; }}");
                 }
             }
         }
     }
 
-    private static string Lend(Parameter parameter)
-    {
-        var type = TypeNameEmitter.Emit(parameter.Type);
-        return $"ref (typeof({type}).IsValueType ? ref {Held(parameter)} : ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.As<object, {type}>(ref {IdentifierSpelling.Of(parameter.Name)}))";
-    }
-
     private static string Held(Parameter parameter)
     {
         return IdentifierSpelling.Generated("__held", parameter.Name);
+    }
+
+    private static string Stored(Parameter parameter)
+    {
+        return HeldUnions.IsFilled(parameter.Type) ? $"{TypeNames.Of(HeldUnions.Runtime)}.Held({Held(parameter)})" : Held(parameter);
+    }
+
+    private static string Entered(Parameter parameter)
+    {
+        return IdentifierSpelling.Generated("__entered", parameter.Name);
     }
 
     private static bool Restricted(IMistType exposed)

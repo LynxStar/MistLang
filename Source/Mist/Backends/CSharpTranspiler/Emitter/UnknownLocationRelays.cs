@@ -14,14 +14,17 @@ internal sealed record UnknownLocationRelay(ClassType Owner, Method Method, IRea
 /// <summary>
 /// A location lent to a parameter typed by the closing of a receiver closed with <c>unknown</c> is spelled
 /// <c>object</c>, and the runtime binder matches a by-ref argument only on its exact type. The call names a relay
-/// that takes the location as <c>object</c> and lends it on inside the class, where the closing has a name. A
-/// reference is lent as the caller's own location, which stays safe because the cast before it proves the value it
-/// holds; a boxed value has no location of its own type, so it is lent from a copy that is stored back.
+/// that takes the location as <c>object</c> inside the class, where the closing has a name, and lends a typed copy.
+/// The caller's own location is never lent as the closing's type: a closure may store another type there during the
+/// call. The copy is stored back only if its bits changed, so a write made to the location meanwhile is lost only to
+/// a member that also wrote; until the call ends, neither side sees the other's writes.
 /// </summary>
 internal static class UnknownLocationRelays
 {
     [ThreadStatic]
     private static List<UnknownLocationRelay>? current;
+
+    public static IEnumerable<IMistType> Lent => current?.SelectMany(relay => relay.Lent).Select(parameter => parameter.Type) ?? [];
 
     public static IDisposable Enter(IEnumerable<object> nodes)
     {

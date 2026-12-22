@@ -26,10 +26,13 @@ internal sealed partial class SlotBases
         {
             foreach(var node in WithRefinements(root.Root))
             {
-                if(BaseMembers.Of(node) is { Closing.Definition: MemberType reached } reach && !IsRouted(reached))
+                foreach(var read in node is IndexExpression index && BaseMembers.CountRead(index, index.Receiver) is { } count ? [node, count] : new[] { node })
                 {
-                    _ = asked.Add(reached);
-                    reaches.Add((reach, (node as Expression)?.Type, node is FunctionReferenceExpression));
+                    if(BaseMembers.Of(read) is { Closing.Definition: MemberType reached } reach && !IsRouted(reached))
+                    {
+                        _ = asked.Add(reached);
+                        reaches.Add((reach, (read as Expression)?.Type, read is FunctionReferenceExpression));
+                    }
                 }
 
                 foreach(var target in node switch

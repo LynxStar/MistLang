@@ -476,6 +476,59 @@ public sealed class SlotBaseDecisionTests
         Assert.Null(BaseMembers.Owner(new Reach(throughSlot, unknown, null)));
     }
 
+    [Theory]
+    [InlineData("tuple")]
+    [InlineData("parameter")]
+    [InlineData("result")]
+    [InlineData("union")]
+    public void AMemberInheritedFromAnAncestorWhoseArgumentHoldsUnknownAtAnyDepthIsForwarded(string shape)
+    {
+        var holder = HandBuiltModel.Class("Holder<>");
+        holder.TypeParametersList.Add(new TypeParameter("T", 0, holder.Scope, holder));
+        var inherited = Field("Count", slots.Int, holder);
+        var unknown = slots.Closed(pair, UnknownType.Instance, UnknownType.Instance);
+
+        Assert.Null(BaseMembers.Owner(new Reach(inherited, unknown, [slots.Closed(holder, argument(pair.TypeParametersList[0]))])));
+        Assert.NotNull(BaseMembers.Owner(new Reach(inherited, unknown, [slots.Closed(holder, argument(slots.Literal(5)))])));
+
+        IMistType argument(IMistType slot)
+        {
+            var closing = slots.Closed(ring, slots.Int, slot);
+            return shape switch
+            {
+                "tuple" => new TupleType([slots.Int, closing]),
+                "parameter" => new FunctionType([closing], slots.Int),
+                "result" => new FunctionType([slots.Int], closing),
+                _ => slots.Refinements.Built.Interner.GetOrCreateUnionType([slots.Int, closing]),
+            };
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFromEndIndexReachesItsIndexerAndTheCountItIsTakenFrom(bool inherited)
+    {
+        var parent = HandBuiltModel.Class("Parent");
+        MemberType owner = inherited ? parent : pair;
+        IReadOnlyList<ConstructedType> path = inherited ? [new ConstructedType(parent, [])] : [];
+        var unknown = slots.Closed(pair, UnknownType.Instance, UnknownType.Instance);
+        var receiver = HandBuiltRefinements.Local(unknown, "t");
+        var indexer = new Indexer(slots.Int, [new Parameter("i", slots.Int)], default) { DeclaringType = pair };
+        var count = new Property("Count", slots.Int, default) { DeclaringType = owner };
+        var index = new IndexExpression(HandBuiltModel.Node(), receiver, HandBuiltModel.Literal(slots.Int, 1), slots.Int)
+        {
+            Indexer = indexer,
+            FromEnd = new CountedIndexer(indexer, slots.Int, count) { CountPath = path },
+        };
+
+        var counted = BaseMembers.Of(BaseMembers.CountRead(index, receiver)!)!;
+
+        Assert.Same(indexer, BaseMembers.Of(index)!.Member);
+        Assert.Same(count, counted.Member);
+        Assert.Equal(inherited ? parent.FullyQualifiedName : null, BaseMembers.Owner(counted)?.FullyQualifiedName);
+    }
+
     [Fact]
     public void AStructForwardsEveryMemberItInheritsSinceItsBoxIsNoAncestorStruct()
     {

@@ -113,7 +113,7 @@ internal static partial class BodyEmitter
     /// What the lambda's delegate says it returns, which is what decides whether an await inside it can
     /// be a real one. Falls back to the body's own type where the position fixed no delegate.
     /// </summary>
-    private static IMistType ResultTypeOf(LambdaExpression lambda)
+    internal static IMistType ResultTypeOf(LambdaExpression lambda)
     {
         return lambda.Type is IFunctionType function
             ? function.ReturnType

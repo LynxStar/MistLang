@@ -62,6 +62,14 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
                 case FunctionReferenceExpression { Method: { DeclaringType: { } declaring } method } reference:
                     Judge(context, reference, reference.Node, [reference], method.Name, method.Modifiers, declaring);
                     break;
+
+                case FieldReferenceExpression { Field: var field } named:
+                    Judge(context, named, named.Node, [named], field.Name, field.Modifiers, field.DeclaringType);
+                    break;
+
+                case PropertyReferenceExpression { Property: var property } named:
+                    Judge(context, named, named.Node, [named], property.Name, property.Modifiers, property.DeclaringType);
+                    break;
             }
         }
 

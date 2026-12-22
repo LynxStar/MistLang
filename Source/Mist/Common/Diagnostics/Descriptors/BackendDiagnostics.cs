@@ -324,11 +324,21 @@ public static class BackendDiagnostics
         DiagnosticNumber.Mint("MIST0627"),
         Title: "Await unavailable in this position",
         Template: "The C# backend cannot carry this asynchronous operation through {position}.",
-        Description: "The C# backend emits a suspending constructor, accessor, operator or conversion as an awaitable method. It cannot preserve the required call shape, storage or evaluation order in this position. The limit is this backend's, not the language's.",
+        Description: "The C# backend emits a suspending constructor, accessor, operator or conversion as an awaitable method, and a method that awaits returns a task, which cannot carry a reference. It cannot preserve the required call shape, storage or evaluation order in this position. The limit is this backend's, not the language's.",
         Category: DiagnosticCategory.Bck,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("position", SlotKind.Enum)]);
+
+    public static readonly MistDiagnostic StackValueAcrossAwait = new(
+        DiagnosticNumber.Mint("MIST0697"),
+        Title: "Stack-only value across an await",
+        Template: "The C# backend cannot keep {value} across an await: {reason}.",
+        Description: "A Span, a ReadOnlySpan or any other ref struct must stay on the stack, and C# moves the state of a method that awaits off the stack. A call to a method that awaits is an await of its own, whether or not the source writes one. Finish with the value before the await, or assign it again after the await. To hand the values it views to code that awaits, copy them into an array. The limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("value", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
 
     public static readonly MistDiagnostic AccessorLocalReceiverUnavailable = new(
         DiagnosticNumber.Mint("MIST0628"),

@@ -48,9 +48,13 @@ internal static class MethodEmitter
         var copy = UnionSpecialization.CopyOf(method);
         var hidden = closing is null ? null : UnionSpecialization.Copied(QualifiedCall.HiddenName(method), copy);
         var declared = StaticCopyReach.Modifiers(method, owner);
-        if(closing is not null)
+        declared = declared with
         {
-            declared = declared with { Accessibility = Accessibility.Public };
+            Accessibility = closing is null ? StructAccessibility.Of(declared.Accessibility, self, method) : Accessibility.Public,
+        };
+        if(closing is null && copy is not null)
+        {
+            declared = declared with { Accessibility = UnionSpecialization.CopyAccessibility(method, self, declared.Accessibility) };
         }
 
         var modifiers = MemberModifierEmitter.Emit(receiver is not null ? declared with { IsStatic = true } : declared, receiver is null && emitReadonly, fills)
@@ -177,7 +181,7 @@ internal static class MethodEmitter
     private static void EmitSlotReceiver(Method method, IMistType receiver, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         // The slot preserves the receiver copy that a C# async struct method captures on entry.
-        writer.WriteLine(MemberModifierEmitter.Emit(method.Modifiers, emitReadonly: false) + EmitSignature(method, diagnostics, out var name));
+        writer.WriteLine(MemberModifierEmitter.Emit(method.Modifiers with { Accessibility = StructAccessibility.Of(method.Modifiers.Accessibility, method.DeclaringType, method) }, emitReadonly: false) + EmitSignature(method, diagnostics, out var name));
         ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true);
         var cell = $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(receiver))}(this)";
         var arguments = ForwardingArguments(method);
@@ -347,7 +351,12 @@ internal static class MethodEmitter
 
     internal static IEnumerable<IMistType> SignatureTypes(Method method)
     {
-        var constraints = method.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList);
+        return SignatureTypes(method, method.TypeParametersList);
+    }
+
+    internal static IEnumerable<IMistType> SignatureTypes(Method method, IEnumerable<TypeParameter> declared)
+    {
+        var constraints = declared.SelectMany(parameter => parameter.ConstraintsList).ToList();
         return method.ParametersList.Select(parameter => parameter.Type).Append(method.ReturnType)
             .Concat(constraints.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType))
             .Concat(constraints.OfType<ConstructorConstraint>().SelectMany(constraint => constraint.ParameterTypes));
@@ -395,7 +404,7 @@ internal static class MethodEmitter
             }
         }
 
-        return (member, null);
+        return TupleNameBridgeEmitter.Qualified(member, declarer) is var (named, closed) ? (named, closed) : (member, null);
     }
 
     internal static (string Signature, string Arguments) Forwarder(MethodMapping mapping, string name, DiagnosticBag diagnostics)

@@ -60,6 +60,11 @@ internal sealed class ClosingProperties : IDisposable
         return property is not null && current?.keyed.Contains(property) == true;
     }
 
+    public static bool IsKeyed(PropertyResult? member, IMistType? held)
+    {
+        return IsKeyed(member?.Property) && AbstractDispatch.Closing((AbstractType)member!.Property.DeclaringType!, held) is not null;
+    }
+
     public static Property? Slot(Property member)
     {
         return member.ImplementedClosing is ConstructedType { Definition: AbstractType definition }

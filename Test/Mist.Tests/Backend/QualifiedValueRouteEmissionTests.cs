@@ -148,7 +148,7 @@ public sealed class QualifiedValueRouteEmissionTests
 
         Assert.Equal("p[new Probe.ISized.Count\u01C0At(2)]", Emit(Read(At(2), member)));
         Assert.Equal("p[new Probe.ISized.Count\u01C0At(__vN => __vN >= 2 && __vN <= 9)]", Emit(Read(slots.Closed(sized, capture.Value), member)));
-        Assert.Equal("(p is { } __e1 && __e1[new Probe.ISized.Count\u01C0At(2)] is 5)", Emit(Is(slots, HandBuiltRefinements.Local(At(2), "p"), pattern)));
+        Assert.Equal("(p is { } __e1 && (__e1[new Probe.ISized.Count\u01C0At(2)] is 5))", Emit(Is(slots, HandBuiltRefinements.Local(At(2), "p"), pattern)));
     }
 
     private MemberAccessExpression Read(IMistType held, PropertyResult member)

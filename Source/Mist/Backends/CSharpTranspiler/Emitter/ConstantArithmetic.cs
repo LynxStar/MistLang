@@ -26,10 +26,16 @@ internal static class ConstantArithmetic
             && Fold(division.Right) is { Value: var divisor } && divisor == 0;
     }
 
+    public static Int128? Value(Expression expression)
+    {
+        return Fold(expression) is { Overflowed: false, Value: var value } ? value : null;
+    }
+
     private static (Int128 Value, bool Overflowed)? Fold(Expression expression)
     {
         return expression switch
         {
+            LiteralExpression { Value: char character } => (character, false),
             LiteralExpression literal => IntegralConstant.Of(literal.Value) is { } value ? (value, false) : null,
             UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negation when IsBuiltIn(negation.Operator)
                 => Fold(negation.Operand) is { } operand ? Checked(-operand.Value, operand.Overflowed, negation) : null,

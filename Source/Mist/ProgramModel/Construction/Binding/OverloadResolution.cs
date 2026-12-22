@@ -162,6 +162,8 @@ internal static partial class OverloadResolution
                     };
         }
 
+        applicable = ExtensionRanking.MostSpecific(applicable, candidate => candidate.Method as Method, interner);
+
         if(applicable.Count == 1)
         {
             return Winner(applicable[0]);
@@ -169,8 +171,15 @@ internal static partial class OverloadResolution
 
         var maximal = Maximal(applicable, arguments, interner, lambdas);
 
+        if(ExtensionRanking.HasRival(Methods(maximal), interner)
+            && maximal.FindAll(candidate => candidate.Method is not Method method || AdmitsConstraints(method, candidate.Substitution.Extend(method.BlockClosing), interner)) is { Count: > 0 } admitted)
+        {
+            maximal = admitted;
+        }
+
         var tied = Methods(maximal);
-        if(maximal.Count == 1 || (!AreDistinguishable(tied) && DefaultOverloads.TiedClosings(tied).Count < 2))
+        if(maximal.Count == 1
+            || (!AreDistinguishable(tied) && !ExtensionRanking.HasRival(tied, interner) && DefaultOverloads.TiedClosings(tied).Count < 2))
         {
             return Winner(maximal[0]);
         }
@@ -180,12 +189,13 @@ internal static partial class OverloadResolution
 
     internal static bool AdmitsConstraintOverload(Method method, TypeSubstitution substitution, TypeInterner interner)
     {
-        if((method.ConstraintOverloadName is null && method.EnclosingConditions.Count == 0) || method.DeclarationNode is null)
-        {
-            return true;
-        }
+        return (method.ConstraintOverloadName is null && method.EnclosingConditions.Count == 0) || AdmitsConstraints(method, substitution, interner);
+    }
 
-        return method.TypeParametersList.Concat(method.EnclosingConditions).All(parameter => AdmitsCondition(method, parameter, substitution, interner));
+    private static bool AdmitsConstraints(Method method, TypeSubstitution substitution, TypeInterner interner)
+    {
+        return method.DeclarationNode is null
+            || method.TypeParametersList.Concat(method.EnclosingConditions).All(parameter => AdmitsCondition(method, parameter, substitution, interner));
     }
 
     internal static bool AdmitsCondition(Method method, TypeParameter parameter, TypeSubstitution substitution, TypeInterner interner)
@@ -246,6 +256,7 @@ internal static partial class OverloadResolution
                         || (j < i
                             && ReferenceEquals(closed[i].Method.DeclaringType, closed[j].Method.DeclaringType)
                             && !DifferentDefaultClosings(closed[i].Method, closed[j].Method)
+                            && !ExtensionRanking.InDifferentNamespaces(closed[i].Method, closed[j].Method)
                             && OverloadSignature.Repeats(closed[i].Method, closed[j].Method)));
             }
 

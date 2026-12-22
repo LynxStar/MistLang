@@ -62,7 +62,13 @@ public sealed class FlattenedArgumentRefinementTests
     [InlineData("call", "array-of-adults-or-integers", "20, 5", null)]
     [InlineData("call", "array-of-adults-or-integers", "20, unproven", null)]
     [InlineData("call", "array-of-adults-or-longs", "20, 5", "MIST0271")]
+    [InlineData("call", "array-of-ratios-or-longs", "7, unproven", null)]
+    [InlineData("call", "array-of-digits-or-longs", "5, 50", "MIST0271")]
     [InlineData("creation", "array-of-adults-or-integers", "20, 5", null)]
+    [InlineData("creation", "array-of-ratios-or-longs", "7, unproven", null)]
+    [InlineData("creation", "array-of-digits-or-longs", "5, 50", "MIST0271")]
+    [InlineData("initializer entries", "array-of-ratios-or-longs", "7, unproven", null)]
+    [InlineData("initializer entries", "array-of-digits-or-longs", "5, 50", "MIST0271")]
     [InlineData("creation", "array-of-adults-or-integers", "20, unproven", null)]
     [InlineData("initializer entries", "array-of-adults-or-integers", "20, unproven", null)]
     [InlineData("creation", "array-of-adults", "20, 5", "MIST0271")]
@@ -80,6 +86,8 @@ public sealed class FlattenedArgumentRefinementTests
             "array-of-integers" => Array(h.Int),
             "array-of-adults-or-integers" => Array(Either(adult)),
             "array-of-adults-or-longs" => Array(h.Built.Interner.GetOrCreateUnionType([adult, h.Built.Type("Int64")])),
+            "array-of-ratios-or-longs" => Array(h.Built.Interner.GetOrCreateUnionType([h.Between(h.Double, 0.0, 1.0, "Ratio"), h.Built.Type("Int64")])),
+            "array-of-digits-or-longs" => Array(h.Built.Interner.GetOrCreateUnionType([h.Refine(h.Built.Type("Byte"), ComparisonKind.LessThan, 10L, "Digit"), h.Built.Type("Int64")])),
             _ => h.Built.Interner.GetOrCreateTupleType([h.Int, adult]),
         };
         var parameter = new Parameter("slot", slot == "pack-closed-over-an-adult" ? new TupleType([new SpreadType(pack)]) : closed) { IsFlattened = true };

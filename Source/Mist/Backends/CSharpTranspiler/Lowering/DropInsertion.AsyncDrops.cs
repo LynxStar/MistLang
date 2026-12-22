@@ -43,9 +43,6 @@ internal static partial class DropInsertion
             && !(StructDrop(type) is { } drop && AsyncStructReceiver.NeedsCell(drop));
     }
 
-    /// <summary>
-    /// Whether a void <c>Drop</c> completes, before it returns, the task the drop of something it holds hands back.
-    /// </summary>
     private static bool CompletesWithin(IMistType type, HashSet<IMistType> seen)
     {
         type = TypeNameEmitter.Closed(type);
@@ -97,9 +94,6 @@ internal static partial class DropInsertion
             && (construction is null || (UnionDropEmitter.Carrier(type) is null && !IsDroppableParameter(type) && !IsOwnedParameter(type)));
     }
 
-    /// <summary>
-    /// The full release of a value, every union member that has a drop included, as a statement.
-    /// </summary>
     public static string Release(string value, IMistType type, bool awaits)
     {
         var closed = TypeNameEmitter.Closed(type);

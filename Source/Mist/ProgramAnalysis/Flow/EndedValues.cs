@@ -108,10 +108,6 @@ internal static class EndedValues
             : DiscardedLifetime.None;
     }
 
-    /// <summary>
-    /// The tasks a statement in an async context starts, keeps in no holder and so awaits as its block exits. A
-    /// <c>??</c> that may select a task held elsewhere owes only the ones it started, whichever it selects.
-    /// </summary>
     public static IEnumerable<Expression> AwaitedAtExit(Expression discarded)
     {
         if(Discard(discarded) is DiscardedLifetime.Scope)

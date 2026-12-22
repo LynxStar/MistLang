@@ -58,7 +58,7 @@ internal sealed class ClosingSites
                 case SwitchExpression switched:
                     foreach(var arm in switched.Arms)
                     {
-                        sites.targets[arm.Result] = new Target(switched.Type, null);
+                        sites.targets[arm.Result] = new Target(switched.Type, null, OwesRefinement: true);
                     }
 
                     break;

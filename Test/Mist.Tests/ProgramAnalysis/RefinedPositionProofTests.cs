@@ -92,6 +92,39 @@ public sealed class RefinedPositionProofTests
         AssertReportedAtTheValue(findings, expected);
     }
 
+    [Theory]
+    [InlineData("violating literal", "MIST0271")]
+    [InlineData("unproven scrutinee", "MIST0272")]
+    [InlineData("admitted literal", null)]
+    [InlineData("refined binding", null)]
+    [InlineData("scrutinee the guard proved", null)]
+    [InlineData("unrefined result", null)]
+    public void ASwitchArmValueMeetsItsRefinedResultType(string arm, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
+        var scrutinee = new LocalVariable("n", h.Int);
+        var bound = new LocalVariable("ok", positive);
+        Expression value = arm switch
+        {
+            "violating literal" or "unrefined result" => h.Literal(-1L, offset: 24),
+            "admitted literal" => h.Literal(1L, offset: 24),
+            "refined binding" => HandBuiltRefinements.Read(bound, offset: 24),
+            _ => HandBuiltRefinements.Read(scrutinee, offset: 24),
+        };
+        Pattern pattern = arm == "refined binding"
+            ? new TypeTestPattern(HandBuiltModel.Node(3), positive, bound, null, RefinementPattern.Compose(positive, HandBuiltModel.Node(3), refined => refined.Predicate))
+            : new CatchAllPattern(HandBuiltModel.Node(3), h.Int, null);
+        var guard = arm == "scrutinee the guard proved" ? h.Binary(HandBuiltRefinements.Read(scrutinee, offset: 3), BinaryOperatorKind.GreaterThan, h.Literal(0L, offset: 3)) : null;
+        var otherwise = new SwitchArm(HandBuiltModel.Node(3), new CatchAllPattern(HandBuiltModel.Node(3), h.Int, null), null, h.Literal(2L, offset: 3));
+        var switched = new SwitchExpression(HandBuiltModel.Node(3), HandBuiltRefinements.Read(scrutinee, offset: 3),
+            [new SwitchArm(HandBuiltModel.Node(3), pattern, guard, value), otherwise], arm == "unrefined result" ? h.Int : positive);
+
+        var findings = h.Built.Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(switched));
+
+        AssertReportedAtTheValue(findings, expected);
+    }
+
     private static void AssertReportedAtTheValue(IReadOnlyList<Diagnostic> findings, string? expected)
     {
         if(expected is null)

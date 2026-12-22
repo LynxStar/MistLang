@@ -284,8 +284,8 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         var held = OptionalLifting.NonVoidPortion(input, interner);
         var isNewtype = ConversionRelation.CloneSourceOf(Requirement.Unrefined(held)) is not null;
 
-        // C# compares constants with optionals Comparability does not list, such as System.IComparable?,
-        // so a newtype is the only held type that settles the answer here.
+        // C# compares more with an optional than Comparability lists: a constant with System.IComparable?, and an
+        // enum constant, emitted as ==, with a newtype through any operator its source declares. Those stay silent.
         if(Comparability.IsIndeterminate(held) || (input is UnionType && !isNewtype) || comparison.Bound.Type is ErrorType)
         {
             return null;
@@ -298,7 +298,11 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
         if(comparison.Kind == ComparisonKind.Equal)
         {
-            return !isNewtype && Comparability.HoldsConstant(held, comparison.Bound, interner)
+            var holds = isNewtype
+                ? comparison.Bound.Type is EnumType constant && NewtypeMeets(constant, comparison.Bound, input, held, interner)
+                : Comparability.HoldsConstant(held, comparison.Bound, interner);
+
+            return holds
                 ? null
                 : ProgramAnalysisDiagnostics.PatternConstantMismatch;
         }
@@ -313,6 +317,18 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         }
 
         return null;
+    }
+
+    private static bool NewtypeMeets(EnumType constant, Expression bound, IMistType input, IMistType held, TypeInterner interner)
+    {
+        return (constant.Assembly.HasMistSource || !ClonesAnIntrinsic(held))
+            && (input is UnionType || Comparability.HoldsConstant(held, bound, interner));
+    }
+
+    private static bool ClonesAnIntrinsic(IMistType type)
+    {
+        return ConversionRelation.CloneSourceOf(Requirement.Unrefined(type)) is { } source
+            && (source is ConcreteType { IsIntrinsic: true } || ClonesAnIntrinsic(source));
     }
 
     private static void JudgeUnreachable(AnalysisContext context, SwitchExpression switchExpression)

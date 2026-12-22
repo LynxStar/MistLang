@@ -96,7 +96,7 @@ internal static class EndedValues
     {
         var unwrapped = Operands.Unwrapped(expression);
         if((expression is AsyncExpression or AsyncBlockExpression || unwrapped is InvocationExpression or ReplaceExpression { IsTake: false, DisplacesLoan: false }
-                || (unwrapped is SwitchExpression && Operands.Selected(unwrapped).All(leaf => leaf is AsyncExpression or AsyncBlockExpression || IsTemporary(leaf))))
+                || ((unwrapped is SwitchExpression || AwaitsSelection(unwrapped)) && Operands.Selected(unwrapped).All(StartsTask)))
             && TaskResult.Awaits(expression.Type))
         {
             return DiscardedLifetime.Scope;
@@ -106,6 +106,47 @@ internal static class EndedValues
         return leaves.All(IsTemporary) && (TaskResult.Awaits(expression.Type) || EndsAtScopeExit(expression.Type))
             ? DiscardedLifetime.Statement
             : DiscardedLifetime.None;
+    }
+
+    public static IEnumerable<Expression> AwaitedAtExit(Expression discarded)
+    {
+        if(Discard(discarded) is DiscardedLifetime.Scope)
+        {
+            return [discarded];
+        }
+
+        return Operands.Unwrapped(discarded) is CoalesceExpression coalesce && AwaitsSelection(coalesce)
+            && TaskResult.IsTask(OptionalUnion.InnerType(coalesce.Type) ?? coalesce.Type)
+            ? SelectedEnds(coalesce.Left).Select(end => end.Value).Where(leaf => TaskResult.Awaits(leaf.Type)).Concat(AwaitedAtExit(coalesce.Right))
+            : [];
+    }
+
+    /// <summary>
+    /// Whether nobody else can hold what a discarded task yields. A replaced task may have been awaited in its slot,
+    /// and a combinator of <c>Task</c> answers with the results of tasks that still have their own holders.
+    /// </summary>
+    public static bool OwesResult(Expression discarded)
+    {
+        return !Operands.Selected(discarded).Any(leaf => leaf is ReplaceExpression
+            || (leaf is InvocationExpression { Method.DeclaringType: { } declaring }
+                && (declaring.FullyQualifiedName == WellKnownTypes.TaskGeneric.FullyQualifiedName || declaring.FullyQualifiedName == WellKnownTypes.Task.FullyQualifiedName)));
+    }
+
+    public static bool IsUnread(LocalDeclarationStatement declaration, IEnumerable<object> remainder)
+    {
+        return declaration is { Local: { IsRef: false } local, Initializer: { } started } && TaskResult.IsTask(local.Type)
+            && Operands.Unwrapped(started) is InvocationExpression or AsyncExpression or AsyncBlockExpression && OwesResult(started)
+            && !remainder.SelectMany(BodyWalker.DescendantsAndSelf).Any(node => node is LocalReferenceExpression read && ReferenceEquals(read.Local, local));
+    }
+
+    private static bool AwaitsSelection(Expression expression)
+    {
+        return expression is CoalesceExpression && Operands.Selected(expression).Any(leaf => leaf is InvocationExpression { InAsyncContext: true });
+    }
+
+    private static bool StartsTask(Expression leaf)
+    {
+        return leaf is AsyncExpression or AsyncBlockExpression || IsTemporary(leaf);
     }
 
     public static bool IsTemporary(Expression value)

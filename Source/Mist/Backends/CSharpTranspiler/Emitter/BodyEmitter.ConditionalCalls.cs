@@ -45,7 +45,7 @@ internal static partial class BodyEmitter
 
     private static bool AwaitsConditionalArguments(InvocationExpression call)
     {
-        return !blockingAwaits && call.Arguments.Any(ContainsAwait);
+        return !blockingAwaits && EmptySpread.InOrder(call.Arguments, call.EmptySpreads).Any(ContainsAwait);
     }
 
     private static bool ResumesConditionalReceiver(Expression receiver)
@@ -127,7 +127,7 @@ internal static partial class BodyEmitter
             {
                 var result = TemporaryName();
                 EmitSequenced(present, $"{TypeNameEmitter.EmitInferable(call.Type)} {result} = ", writer, diagnostics);
-                writer.WriteLine(DropInsertion.EndChain(result, call.Type, blocking: true));
+                writer.WriteLine(DropInsertion.EndChain(result, call.Type, blocking: true, dropsResult: true, awaitsDrop: AwaitsValues));
             }
             else
             {
@@ -235,6 +235,7 @@ internal static partial class BodyEmitter
             InvokeMethod = call.InvokeMethod,
             IsImplicit = call.IsImplicit,
             WrittenRef = call.WrittenRef,
+            EmptySpreads = call.EmptySpreads,
         };
         resumed = null;
         if(!lends)

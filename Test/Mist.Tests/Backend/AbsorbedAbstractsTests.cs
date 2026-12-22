@@ -270,7 +270,7 @@ public sealed class AbsorbedAbstractsTests
         foreach(var text in new[] { Emit(again), Emit(Struct("Leaf", again)) })
         {
             Assert.Contains($"return {held}();", text, StringComparison.Ordinal);
-            Assert.Contains($"return {size};", text, StringComparison.Ordinal);
+            Assert.Contains($"return this.{size};", text, StringComparison.Ordinal);
             Assert.Contains($"return {held};", text, StringComparison.Ordinal);
         }
     }
@@ -291,7 +291,7 @@ public sealed class AbsorbedAbstractsTests
         var text = Emit(leaf);
 
         Assert.Contains("return Own();", text, StringComparison.Ordinal);
-        Assert.Contains("return Wide;", text, StringComparison.Ordinal);
+        Assert.Contains("return this.Wide;", text, StringComparison.Ordinal);
         Assert.Contains("int IHold.Held() => this.Other();", text, StringComparison.Ordinal);
     }
 

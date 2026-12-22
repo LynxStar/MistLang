@@ -15,7 +15,7 @@ internal static class ConstructorInitializers
     {
         var constructed = new NewExpression(allocation.Node, allocation.Type, allocation.Arguments,
             allocation.Constructor, [], allocation.ParameterTypes)
-        { ContextTypes = allocation.ContextTypes, IsLeftToCSharp = allocation.IsLeftToCSharp };
+        { ContextTypes = allocation.ContextTypes, EmptySpreads = allocation.EmptySpreads, IsLeftToCSharp = allocation.IsLeftToCSharp };
         var result = render(constructed);
         var product = TypeNameEmitter.Emit(allocation.Type);
 
@@ -25,7 +25,8 @@ internal static class ConstructorInitializers
             var target = $"__constructed{index}";
             var value = $"__initialized{index}";
             var valueType = TypeNameEmitter.Emit(BodyEmitter.InitializedSlot(entry) ?? entry.Value.Type);
-            var setter = TrackedSetter(entry);
+            var init = ReadonlySetters.InitializedBy(allocation, entry);
+            var setter = init is null ? TrackedSetter(entry) : null;
             if(setter is not null)
             {
                 valueType = $"({valueType}, {ConstructionLowering.Runtime()}.State)";
@@ -33,7 +34,8 @@ internal static class ConstructorInitializers
 
             var keys = entry.Add is { } add ? ContextKeyWitnesses.Arguments(add, keys: null) : new List<string>();
             keys.Add(value);
-            var assignment = (setter ?? entry.MemberName) is { } member
+            var assignment = init is not null ? InitializerWrites.Entry(allocation, entry, target, value).TrimEnd(';')
+                : (setter ?? entry.MemberName) is { } member
                 ? $"{target}.{member} = {value}" : $"{target}.Add({string.Join(", ", keys)})";
             result = $"(({TypeNames.Of("System.Func")}<{product}, {valueType}, {product}>)(({target}, {value}) => {{ {assignment}; return {target}; }}))({result}, {entering(entry)})";
         }

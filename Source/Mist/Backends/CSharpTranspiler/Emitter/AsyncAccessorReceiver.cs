@@ -8,7 +8,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
-internal sealed record AsyncAccessorReceiver(StructType Owner, bool HasCell)
+internal sealed record AsyncAccessorReceiver(StructType Owner, PropertyAccessor Accessor, bool HasCell, bool MayCopy)
 {
     public static AsyncAccessorReceiver? ForPromoted(object? member, PropertyAccessor accessor, StructType? self = null)
     {
@@ -26,8 +26,10 @@ internal sealed record AsyncAccessorReceiver(StructType Owner, bool HasCell)
 
         type = self ?? type;
         var hasBody = accessor.Body is not null || accessor.ExpressionBody is not null;
-        return new(type, hasBody && !(accessor.OwnModifiers ?? modifiers).IsStatic
-            && (hasArguments || AsyncReceiverSignatures.Writes(accessor, type)));
+        var isInstance = hasBody && !(accessor.OwnModifiers ?? modifiers).IsStatic;
+        var needsCell = isInstance && (hasArguments || AsyncReceiverSignatures.Writes(accessor, type));
+        var mayCopy = isInstance && !needsCell && AsyncReceiverSignatures.WritesThroughRebind(accessor, type);
+        return new(type, accessor, needsCell || mayCopy, mayCopy);
     }
 
     public static AsyncAccessorReceiver? At(Expression target, PropertyAccessor? accessor)
@@ -75,7 +77,7 @@ internal sealed record AsyncAccessorReceiver(StructType Owner, bool HasCell)
     public string Parameter()
     {
         var type = RespelledGroups.OpenOwner(Owner);
-        return $"{(HasCell ? BodyEmitter.AsyncReceiverLoanType(type) : TypeNameEmitter.Emit(type))} {ReceiverSpelling.Carrier}";
+        return $"{(HasCell ? BodyEmitter.AsyncReceiverLoanType(type, Accessor) : TypeNameEmitter.Emit(type))} {ReceiverSpelling.Carrier}";
     }
 
     public void EmitArgument(Expression target, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -86,7 +88,13 @@ internal sealed record AsyncAccessorReceiver(StructType Owner, bool HasCell)
         {
             BodyEmitter.EmitExpression(receiver, writer, diagnostics);
         }
-        else if(BodyEmitter.EmitAsyncReceiverCell(receiver, type, writer, diagnostics) is { } reason)
+        else if(MayCopy && !BodyEmitter.SuppliesAsyncReceiver(receiver, type, Accessor))
+        {
+            writer.Append($"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(type))}(");
+            BodyEmitter.EmitExpression(receiver, writer, diagnostics);
+            writer.Append(")");
+        }
+        else if(BodyEmitter.EmitAsyncReceiverCell(receiver, type, Accessor, writer, diagnostics) is { } reason)
         {
             diagnostics.ReportAtNodeTyped(BackendDiagnostics.AsyncLenderUnavailable, target.Node, null,
                 new NameValue(AsyncAccessors.Member(target) is Property property ? property.Name : "this[]"), new EnumValue(reason));

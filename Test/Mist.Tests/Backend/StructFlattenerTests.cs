@@ -125,8 +125,8 @@ public sealed class StructFlattenerTests
     [InlineData(Accessibility.Public, Accessibility.Public)]
     [InlineData(Accessibility.Private, Accessibility.Private)]
     [InlineData(Accessibility.Internal, Accessibility.Internal)]
-    [InlineData(Accessibility.Protected, Accessibility.Private)]
-    public void FieldAccessibility_IsKeptExceptThatProtectedBecomesPrivate_OnInheritedAndOwnFields(
+    [InlineData(Accessibility.Protected, Accessibility.Internal)]
+    public void FieldAccessibility_IsKeptExceptThatProtectedBecomesInternal_OnInheritedAndOwnFields(
         Accessibility declared, Accessibility emitted)
     {
         var root = Struct("Root");

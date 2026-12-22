@@ -56,6 +56,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0648 | Ambiguous inherited type name | Two or more equally near bases contribute a nested type with the same name. Qualify the name with the declaring type and namespace to select the intended type. | Error | Fixed | name: Name, candidates: Sequence&lt;Type&gt; | None |
 | MIST0676 | Unresolved associated type | A two-part type reference through a constrained type parameter must name an associated type declared by one of its constraining interfaces or traits. | Error | Fixed | parameter: Name, name: Name | None |
 | MIST0688 | Duplicate anonymous type member | Each member of an anonymous type needs its own name, whether the name is written or taken from the value it projects. Remove the repeated member or give it another name with 'Name = '. | Error | Fixed | name: Name | None |
+| MIST0700 | Nested type named like type parameter | A nested type repeats the name of a type parameter declared on the type that contains it, so the name inside that type could mean either. Rename the nested type or the type parameter. | Error | Fixed | name: Name, parent: Type | None |
 
 ## TYP
 
@@ -212,6 +213,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0691 | Coalescing assignment to non-optional | The '??=' operator assigns only while its target is 'void', and the target's type has no 'void' alternative, so the assignment could never run. Assign with '=', or declare the target with an optional type. | Error | Fixed | type: Type | None |
 | MIST0693 | Coalescing a non-optional value | The '??' operator supplies its right operand when the left one is 'void', and the left operand's type has no 'void' alternative, so the fallback could never be used. Use the left operand alone, or give it an optional type. | Error | Fixed | type: Type | None |
 | MIST0696 | Ref argument written without ref | A 'ref' parameter aliases the caller's storage location, so an assignment to it inside the callee changes the caller's variable. The call site writes 'ref' before such an argument so that a reader sees which variables a call can change. A .NET 'ref' or 'out' parameter is a 'ref' parameter and takes the same keyword. | Error | Fixed | parameter: Name, argument: Name | MIST0578 |
+| MIST0698 | Ref argument for a value parameter | Writing 'ref' before an argument says the callee may write the caller's variable, but the parameter it fills takes a value, so nothing the callee does would reach that variable. Remove 'ref' from the argument, or declare the parameter 'ref' if the callee should write the caller's variable. | Error | Fixed | parameter: Symbol | None |
 | MIST0699 | No matching constructor constraint | A type parameter can be constructed only through a signature its 'new(...)' constraints promise, because nothing else is known about the type argument's constructors. Declare the constraint, or construct with arguments a declared one accepts. | Error | Fixed | parameter: Name, arguments: Sequence&lt;Type&gt;, constraints: Sequence&lt;Text&gt; | None |
 
 ## DEC

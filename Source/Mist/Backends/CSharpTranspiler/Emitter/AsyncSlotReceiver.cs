@@ -63,7 +63,7 @@ internal static class AsyncSlotReceiver
             {
                 if(Slot(slot) is null
                     || ConformanceAnswers.Method(slot, substitution, fillers, conformance, AsyncPromotion.Interner, closing: closing, conformer: owner) is not { } answer
-                    || !AsyncStructReceiver.NeedsCell(answer.Member))
+                    || !AsyncStructReceiver.AcceptsStorage(answer.Member))
                 {
                     continue;
                 }
@@ -86,7 +86,7 @@ internal static class AsyncSlotReceiver
                 TypeEmitter.WriteHeader($"static {signature}", MethodEmitter.ConstraintLines(slot, overriding: true), writer);
                 var loanType = AsyncLoanRuntime.PlainType(receiver);
                 var loan = $"(({loanType})(object){Cell})";
-                var storage = BodyEmitter.UsesAsyncReceiverLoan(owner) ? loan : $"{loan}.NativeCell";
+                var storage = BodyEmitter.UsesAsyncReceiverLoan(owner) || AsyncReceiverSignatures.TakesLoan(AsyncPromotion.Declaration(source)) ? loan : $"{loan}.NativeCell";
                 writer.WriteLine($"    => {receiver}.{name}{types}({storage}{tail});");
             }
         }

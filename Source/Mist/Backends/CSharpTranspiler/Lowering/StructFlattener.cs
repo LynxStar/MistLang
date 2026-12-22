@@ -116,7 +116,7 @@ internal sealed class StructFlattener
         {
             ReportIfCollides(field, structType, fields);
 
-            fields.Add(new FlattenedField(field, field.Type, Remap(field.Modifiers.Accessibility))
+            fields.Add(new FlattenedField(field, field.Type, StructAccessibility.Of(field.Modifiers.Accessibility, structType, field))
             {
                 DeclaringStruct = structType,
                 Path = path,
@@ -275,14 +275,6 @@ internal sealed class StructFlattener
     {
         var parameters = method.ParametersList.Select(p => p.Type.FullyQualifiedName);
         return $"{method.Name}({string.Join(",", parameters)})";
-    }
-
-    /// <summary>
-    /// See <see cref="FlattenedField.Accessibility"/> for why <c>protected</c> becomes private.
-    /// </summary>
-    private static Accessibility Remap(Accessibility declared)
-    {
-        return declared == Accessibility.Protected ? Accessibility.Private : declared;
     }
 
     /// <summary>

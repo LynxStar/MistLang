@@ -35,6 +35,8 @@ internal static class StorageLocations
             IndexExpression index when Indexability.IsRange(index.Index.Type) => "a slice",
             IndexExpression index => HoldsElements(index.Receiver.Type) ? null : $"an element of '{TypeDisplay.Mist(index.Receiver.Type)}'",
             ImplicitConversionExpression { Operator: null } conversion => NotALocation(conversion.Operand),
+            SpreadSourceExpression source => NotALocation(source.Operand) ?? "a computed value",
+            SpreadSourceReadExpression read => NotALocation(read.Source),
             LiteralExpression => "a literal",
             _ => "a computed value",
         };

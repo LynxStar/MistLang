@@ -20,9 +20,9 @@ internal static class AccessorEmitter
         bool isReadonly,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        IMistType? result = null, string access = "", StructType? self = null, bool memberReadonly = false)
+        IMistType? result = null, string access = "", StructType? self = null, bool memberReadonly = false, bool init = false)
     {
-        var header = Header(accessor, isSetter, isReadonly, access);
+        var header = Header(accessor, isSetter, isReadonly, access, init);
 
         var structure = owner switch
         {
@@ -143,14 +143,14 @@ internal static class AccessorEmitter
         return BodyEmitter.EnterAccessorConstruction(call, receiver);
     }
 
-    public static string EmitBodiless(PropertyAccessor accessor, bool isSetter, string access)
+    public static string EmitBodiless(PropertyAccessor accessor, bool isSetter, string access, bool init = false)
     {
-        return $"{Header(accessor, isSetter, isReadonly: false, access)};";
+        return $"{Header(accessor, isSetter, isReadonly: false, access, init)};";
     }
 
-    public static void EmitOverStorage(PropertyAccessor accessor, bool isSetter, bool isReadonly, string storage, CSharpWriter writer, string access)
+    public static void EmitOverStorage(PropertyAccessor accessor, bool isSetter, bool isReadonly, string storage, CSharpWriter writer, string access, bool init = false)
     {
-        writer.WriteLine($"{Header(accessor, isSetter, isReadonly, access)} => {(isSetter ? $"{storage} = value" : storage)};");
+        writer.WriteLine($"{Header(accessor, isSetter, isReadonly, access, init)} => {(isSetter ? $"{storage} = value" : storage)};");
     }
 
     public static bool IsBodiless(PropertyAccessor? accessor)
@@ -158,10 +158,10 @@ internal static class AccessorEmitter
         return accessor is null or { Body: null, ExpressionBody: null };
     }
 
-    internal static string Header(PropertyAccessor accessor, bool isSetter, bool isReadonly, string access)
+    internal static string Header(PropertyAccessor accessor, bool isSetter, bool isReadonly, string access, bool init = false)
     {
         var keyword = isSetter
-            ? accessor.IsInit ? "init" : "set"
+            ? init || accessor.IsInit ? "init" : "set"
             : "get";
 
         return $"{access}{(isReadonly ? "readonly " : "")}{keyword}";

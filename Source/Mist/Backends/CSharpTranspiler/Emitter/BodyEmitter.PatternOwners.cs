@@ -265,8 +265,13 @@ internal static partial class BodyEmitter
     internal static void EmitOwnedSequenced(
         Expression body, string? lead, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics, string? constructionReturn = null, bool lendsResult = false)
     {
-        EmitLending(body, writer, () => EmitWithPatternOwners(LifetimeLowering.Active.Bound(body),
-            () => EmitSequenced(body, lead, writer, diagnostics, slot: slot, constructionReturn: constructionReturn, lendsResult: lendsResult), writer));
+        EmitOwning(body, writer,
+            () => EmitSequenced(body, lead, writer, diagnostics, slot: slot, constructionReturn: constructionReturn, lendsResult: lendsResult));
+    }
+
+    internal static void EmitOwning(Expression body, CSharpWriter writer, Action emit)
+    {
+        EmitLending(body, writer, () => EmitWithPatternOwners(LifetimeLowering.Active.Bound(body), emit, writer));
     }
 
     internal static void EmitPatternIterator(Expression iterator, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -336,8 +341,8 @@ internal static partial class BodyEmitter
 
         var bindings = LocationBindings(test.Pattern, test.Scrutinee, test, held: false,
             heldField: ReplaysHeldPatternLocation(test.Scrutinee)).ToArray();
-        var located = BorrowsPatternReceiver(test.Pattern);
-        var storage = bindings.Length == 0 && !located ? null : LocatePatternSource(test.Scrutinee, diagnostics, bindings);
+        var located = BorrowsPatternReceiver(test.Pattern, test.Scrutinee.Type);
+        var storage = bindings.Length == 0 && !located ? null : LocateTestedSource([test.Pattern], test.Scrutinee, diagnostics, bindings);
         BindPatternLocations(test.Pattern, test.Scrutinee, test, storage);
         if(located && storage is not null)
         {

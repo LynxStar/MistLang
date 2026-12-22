@@ -30,6 +30,16 @@ public sealed class ArmContainmentTests
     [InlineData("tuple-ulong-element")]
     [InlineData("tuple-negated-box")]
     [InlineData("real-refined-test-holds-a-comparison-inside-it")]
+    [InlineData("text-test-holds-a-constant")]
+    [InlineData("text-refined-test-holds-a-constant")]
+    [InlineData("text-refined-test-holds-a-constant-of-an-optional")]
+    [InlineData("text-refined-property-test-holds-a-constant")]
+    [InlineData("text-disjunction-holds-a-constant")]
+    [InlineData("text-constant-and-its-negation-hold-everything")]
+    [InlineData("text-every-shape-holds-a-constant")]
+    [InlineData("text-test-inside-a-tuple-holds-a-constant")]
+    [InlineData("text-test-of-an-unknown-holds-a-constant")]
+    [InlineData("integer-test-of-an-unknown-holds-a-constant")]
     public void AnArmEarlierArmsContain_IsUnreachable(string shape)
     {
         var (input, earlier, later) = Arms(shape);
@@ -51,6 +61,14 @@ public sealed class ArmContainmentTests
     [InlineData("tuple-ulong-below-the-sign-boundary")]
     [InlineData("tuple-negated-box-leaves-its-complement")]
     [InlineData("real-refined-test-leaves-its-boundary")]
+    [InlineData("text-refined-test-leaves-the-constant-it-excludes")]
+    [InlineData("text-constant-leaves-another-constant")]
+    [InlineData("text-refined-test-leaves-the-catch-all")]
+    [InlineData("text-test-leaves-null-for-the-catch-all")]
+    [InlineData("text-unreadable-refinement")]
+    [InlineData("text-shape-says-nothing-of-a-constant")]
+    [InlineData("text-refined-test-of-an-unknown-leaves-the-constant-it-excludes")]
+    [InlineData("text-test-of-an-unknown-leaves-a-constant-of-another-type")]
     public void AnArmSomeValueStillReaches_StaysSilent(string shape)
     {
         var (input, earlier, later) = Arms(shape);
@@ -148,6 +166,17 @@ public sealed class ArmContainmentTests
         var optionalUnsigned = new UnionType([unsigned, none]);
         var text = new UnionType([h.String, none]);
         var animals = new UnionType([animal, h.String]);
+        var unknown = UnknownType.Instance;
+        var filled = HandBuiltRefinements.RefinePattern(h.String, not(h.String, equal(h.String, "")), "NonEmpty");
+        var digits = h.Regex("[0-9]+", "Digits");
+        var withText = h.Built.Interner.GetOrCreateTupleType([h.String, truth]);
+
+        ListPattern list(params ListPatternElement[] elements)
+        {
+            return new ListPattern(HandBuiltModel.Node(), elements, h.String);
+        }
+
+        var rest = new ListPatternElement(null, true, null);
         const ulong sign = 9223372036854775808UL;
 
         return shape switch
@@ -203,6 +232,26 @@ public sealed class ArmContainmentTests
                 => (pair, [not(pair, tuple(pair, equal(truth, true), equal(truth, true)))], tuple(pair, equal(truth, true), any(truth))),
             "real-refined-test-holds-a-comparison-inside-it" => (h.Double, [test(positive)], compare(h.Double, ComparisonKind.GreaterThan, 1.0)),
             "real-refined-test-leaves-its-boundary" => (h.Double, [test(positive)], compare(h.Double, ComparisonKind.GreaterThanOrEqual, 0.0)),
+            "text-test-holds-a-constant" => (h.String, [test(h.String)], equal(h.String, "a")),
+            "text-refined-test-holds-a-constant" => (h.String, [test(filled)], equal(h.String, "a")),
+            "text-refined-test-holds-a-constant-of-an-optional" => (text, [test(filled)], equal(text, "a")),
+            "text-refined-property-test-holds-a-constant"
+                => (h.String, [new PropertyPattern(HandBuiltModel.Node(), filled, [], typeTest: (TypeTestPattern)test(filled))], equal(h.String, "a")),
+            "text-disjunction-holds-a-constant"
+                => (h.String, [new DisjunctionPattern(HandBuiltModel.Node(), h.String, [equal(h.String, "a"), equal(h.String, "b")])], equal(h.String, "b")),
+            "text-constant-and-its-negation-hold-everything" => (h.String, [not(h.String, equal(h.String, "a")), equal(h.String, "a")], any(h.String)),
+            "text-every-shape-holds-a-constant" => (h.String, [list(rest)], equal(h.String, "a")),
+            "text-test-inside-a-tuple-holds-a-constant" => (withText, [tuple(withText, test(filled), any(truth))], tuple(withText, equal(h.String, "a"), equal(truth, true))),
+            "text-test-of-an-unknown-holds-a-constant" => (unknown, [test(filled)], equal(unknown, "a")),
+            "integer-test-of-an-unknown-holds-a-constant" => (unknown, [test(small)], equal(unknown, 3)),
+            "text-refined-test-leaves-the-constant-it-excludes" => (h.String, [test(filled)], equal(h.String, "")),
+            "text-constant-leaves-another-constant" => (h.String, [equal(h.String, "a")], equal(h.String, "b")),
+            "text-refined-test-leaves-the-catch-all" => (h.String, [test(filled)], any(h.String)),
+            "text-test-leaves-null-for-the-catch-all" => (h.String, [test(h.String)], any(h.String)),
+            "text-unreadable-refinement" => (h.String, [test(digits)], equal(h.String, "12")),
+            "text-shape-says-nothing-of-a-constant" => (h.String, [list(new ListPatternElement(any(h.Built.Type("Char")), false, h.Built.Type("Char")), rest)], equal(h.String, "a")),
+            "text-refined-test-of-an-unknown-leaves-the-constant-it-excludes" => (unknown, [test(filled)], equal(unknown, "")),
+            "text-test-of-an-unknown-leaves-a-constant-of-another-type" => (unknown, [test(h.String)], equal(unknown, 3)),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
     }

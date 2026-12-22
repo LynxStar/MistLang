@@ -175,7 +175,7 @@ public sealed partial class LocalLifetimeEmissionTests
         Assert.Equal(drop, emitted.LastIndexOf(".Drop();", StringComparison.Ordinal));
         if(initOnly)
         {
-            Assert.Contains("MistInitializerWrites.Set(", emitted, StringComparison.Ordinal);
+            Assert.Contains("MistInitializerWrites.Set<", emitted, StringComparison.Ordinal);
             Assert.DoesNotContain(".First =", emitted, StringComparison.Ordinal);
             Assert.DoesNotContain(".Second =", emitted, StringComparison.Ordinal);
         }

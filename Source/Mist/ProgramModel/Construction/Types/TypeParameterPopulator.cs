@@ -89,6 +89,19 @@ internal static class TypeParameterPopulator
         domains?.Resolve(declaration.TypeParametersList, typeParams);
     }
 
+    /// <summary>
+    /// The parent's parameter a nested type repeats the name of (nested-scoping Requirement 9.5). An alias declares no
+    /// type, and a dependent parameter's conflicts, with every kind of member, are
+    /// <see cref="ProgramAnalysis.Rules.DeclarationShapeAnalyzer.DependentNameConflicts"/>'s to find.
+    /// </summary>
+    internal static TypeParameter? NamedLike(DeclaredType nested, MistType parent)
+    {
+        return nested is TypeAlias
+            ? null
+            : (parent as IHasTypeParameters)?.TypeParametersList.Find(parameter =>
+                parameter is not { IsDependent: true, IsPack: false } && parameter.Name == MistType.StripArity(nested.Name));
+    }
+
     private static bool IsPack(TypeParameterNode node)
     {
         return node is ParamsPackTypeParameterTypeParameterNode or ExplicitPackTypeParameterTypeParameterNode;

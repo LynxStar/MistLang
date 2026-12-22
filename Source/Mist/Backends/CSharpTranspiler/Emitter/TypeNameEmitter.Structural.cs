@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -150,6 +151,31 @@ internal static partial class TypeNameEmitter
             TypeParameter parameter => parameter.ConstraintsList.Exists(
                 constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Class }),
             _ => false,
+        };
+    }
+
+    /// <summary>
+    /// Also sees a parameter bounded by a class, which <see cref="IsReferenceKind"/> leaves out because its answer decides
+    /// how <c>T?</c> is spelled. An abstract bound proves nothing, since a struct may satisfy it.
+    /// </summary>
+    internal static bool IsHeldByReference(IMistType type)
+    {
+        return IsReferenceKind(type) || type switch
+        {
+            IQualifiedType qualified => IsHeldByReference(qualified.ReferentType),
+            RefinedType refined => IsHeldByReference(refined.BaseType),
+            TypeAlias { AliasedType: { } aliased } => IsHeldByReference(aliased),
+            TypeParameter parameter => parameter.ConstraintsList.OfType<TypeConstraint>().Any(constraint => IsClassBound(constraint.ConstraintType)),
+            _ => false,
+        };
+    }
+
+    private static bool IsClassBound(IMistType bound)
+    {
+        return OwnedTypes.Unwrapped(bound) switch
+        {
+            TypeParameter parameter => IsHeldByReference(parameter),
+            var type => PurityJudge.DefinitionOf(type) is ClassType,
         };
     }
 

@@ -50,10 +50,10 @@ public sealed class StartupTests
         var hand = new HandBuiltModel();
         hand.Model.AddSelfAssembly("Probe").EntryPoints.Add(new Method("Main", hand.Type("Void"), [], new MemberModifiers { IsStatic = true })
         {
-            DeclaringType = new ClassType("Program", "My-App", null, null, null),
+            DeclaringType = new ClassType("Program", "My-App.2024", null, null, null),
         });
 
-        Assert.Equal(new Startup(null, "My_App.Program"), Startup.Of(hand.Model, Options(ProjectOutputType.Executable)));
+        Assert.Equal(new Startup(null, "My_App._2024.Program"), Startup.Of(hand.Model, Options(ProjectOutputType.Executable)));
     }
 
     private static CompilerOptions Options(ProjectOutputType outputType)

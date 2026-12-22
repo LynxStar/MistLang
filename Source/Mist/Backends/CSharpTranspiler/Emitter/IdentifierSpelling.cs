@@ -38,7 +38,7 @@ internal static class IdentifierSpelling
     /// <summary>
     /// The metadata name C# gives a Mist namespace. A namespace takes segments from <c>mist.toml</c> and from
     /// folders, and neither has to be an identifier, so such a segment is spelled as C#'s own project defaults
-    /// spell it: an underscore for each character C# refuses.
+    /// spell it: an underscore for each character C# refuses, and one before a leading digit.
     /// </summary>
     public static string Namespace(string dottedName)
     {
@@ -47,7 +47,13 @@ internal static class IdentifierSpelling
 
     private static string Segment(string name)
     {
-        return new string([.. name.Select(character => SyntaxFacts.IsIdentifierPartCharacter(character) ? character : '_')]);
+        if(SyntaxFacts.IsValidIdentifier(name))
+        {
+            return name;
+        }
+
+        var spelled = new string([.. name.Select(character => SyntaxFacts.IsIdentifierPartCharacter(character) ? character : '_')]);
+        return spelled.Length > 0 && SyntaxFacts.IsIdentifierStartCharacter(spelled[0]) ? spelled : "_" + spelled;
     }
 
     public static string Generated(string prefix, string suffix)

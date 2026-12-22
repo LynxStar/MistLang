@@ -41,7 +41,9 @@ public sealed class IdentifierSpellingTests
     }
 
     [Theory]
+    [InlineData("App.2024", "App._2024")]
     [InlineData("App.with space", "App.with_space")]
+    [InlineData("App..x", "App._.x")]
     [InlineData("App.event", "App.event")]
     [InlineData("App.data_access", "App.data_access")]
     [InlineData("", "")]

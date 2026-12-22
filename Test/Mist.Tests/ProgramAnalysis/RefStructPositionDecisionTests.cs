@@ -96,14 +96,30 @@ public sealed class RefStructPositionDecisionTests
     [InlineData("plain-struct", null)]
     public void AHoleBoxesEveryRefStructButASpanOfCharacters(string shape, string? expected)
     {
-        var span = new StructType("Span<,>", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsRef = true } };
         IMistType held = shape switch
         {
             "ref-struct" => cursor,
             "plain-struct" => HandBuiltModel.Struct("Point"),
-            "refined-char" => new ConstructedType(span, [HandBuiltModel.Refined(model.Type("Char"), "Letter")]),
-            _ => new ConstructedType(span, [model.Type(shape)]),
+            "refined-char" => SpanOf(HandBuiltModel.Refined(model.Type("Char"), "Letter")),
+            _ => SpanOf(model.Type(shape)),
         };
+
+        Assert.Equal(expected, RefStructPositions.Hole(held)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData("String", false, true, null)]
+    [InlineData("Int32", false, true, null)]
+    [InlineData("String", true, true, null)]
+    [InlineData("span of Char", false, true, null)]
+    [InlineData("span of Int32", false, true, "MIST0250")]
+    [InlineData("String", false, false, "MIST0250")]
+    public void AHoleFormatsWhatAnImplicitConversionOfTheRefStructYields(string target, bool isGeneric, bool isImplicit, string? expected)
+    {
+        var declaring = isGeneric ? GenericCursor() : cursor;
+        IMistType held = isGeneric ? model.Interner.GetOrCreateConstructedType(declaring, [model.Type("Int32")]) : cursor;
+        IMistType result = target.StartsWith("span of ", StringComparison.Ordinal) ? SpanOf(model.Type(target["span of ".Length..])) : model.Type(target);
+        declaring.CastOperatorsList.Add(new CastOperator(result, new Parameter("value", held), isImplicit, new MemberModifiers { IsStatic = true }));
 
         Assert.Equal(expected, RefStructPositions.Hole(held)?.Number.Value);
     }
@@ -153,6 +169,12 @@ public sealed class RefStructPositionDecisionTests
         };
 
         Assert.Null(Assignability.Boxing(conversion.From, conversion.To, model.Interner));
+    }
+
+    private static ConstructedType SpanOf(IMistType element)
+    {
+        var span = new StructType("Span<,>", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsRef = true } };
+        return new ConstructedType(span, [element]);
     }
 
     private static StructType GenericCursor()

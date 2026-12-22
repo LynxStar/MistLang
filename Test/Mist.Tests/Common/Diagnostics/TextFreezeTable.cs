@@ -292,6 +292,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.SealedTypeAlias"] = "The 'sealed' modifier is not valid on a type alias; it can only be applied to class or struct declarations.",
         ["ProgramAnalysisDiagnostics.EnumBaseNotReadonly"] = "Enum 'arg0' has a non-readonly base type 'arg1'. Enum base types, and every constituent of a union base, must be readonly.",
         ["ProgramAnalysisDiagnostics.EnumDuplicateValue"] = "Enum member 'arg0' has the same value as member 'arg1' in enum 'arg2'.",
+        ["ProgramAnalysisDiagnostics.EnumValueCycle"] = "The value of enum member 'arg0' of 'arg1' depends on itself.",
         ["ProgramAnalysisDiagnostics.DefaultEntryNotAField"] = "'arg0' is not a field of 'arg1', so a default block cannot assign it.",
         ["ProgramAnalysisDiagnostics.OperatorNotPublic"] = "Operator 'arg0' must be declared 'public static'.",
         ["ProgramAnalysisDiagnostics.OperatorUnpaired"] = "Operator 'arg0' on 'arg1' requires a matching operator 'arg2', with the same parameter and return types, to also be declared.",

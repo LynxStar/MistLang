@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -34,6 +35,7 @@ public sealed class DeclarationShapeRefusalTests
     [InlineData("enum-base-not-readonly", "MIST0166", 1)]
     [InlineData("enum-duplicate-value", "MIST0167", 1)]
     [InlineData("enum-union-constituent-not-readonly", "MIST0166", 1)]
+    [InlineData("enum-value-cycle", "MIST0690", 1)]
     [InlineData("field-redeclared-from-a-base", "MIST0177", 1)]
     [InlineData("field-redeclared-over-an-inherited-method", "MIST0177", 1)]
     [InlineData("indexer-redeclared-by-closing-a-generic-base", "MIST0177", 1)]
@@ -139,7 +141,8 @@ public sealed class DeclarationShapeRefusalTests
             case "enum-base-not-readonly":
             case "enum-union-constituent-not-readonly":
             case "enum-duplicate-value":
-                var underlying = name == "enum-duplicate-value" ? integer
+            case "enum-value-cycle":
+                var underlying = name is "enum-duplicate-value" or "enum-value-cycle" ? integer
                     : name == "enum-base-not-readonly" ? owner
                     : fragment.Built.Interner.GetOrCreateUnionType([integer, owner]);
                 var enumeration = new EnumType("Bad", "Refusal", null, null, DeclarationFragments.At<EnumDeclarationNode>())
@@ -155,6 +158,14 @@ public sealed class DeclarationShapeRefusalTests
                         DeclarationFragments.At<EnumMemberNode>(20)));
                     enumeration.MembersList.Add(new EnumMember("B", false, HandBuiltModel.Literal(integer, 1L),
                         DeclarationFragments.At<EnumMemberNode>(30)));
+                }
+                else if(name == "enum-value-cycle")
+                {
+                    var looped = new EnumMember("A", false, null, DeclarationFragments.At<EnumMemberNode>(20));
+                    looped.Value = new MemberAccessExpression(
+                        HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), enumeration), "A", enumeration,
+                        member: new EnumMemberResult(looped, enumeration));
+                    enumeration.MembersList.Add(looped);
                 }
 
                 break;

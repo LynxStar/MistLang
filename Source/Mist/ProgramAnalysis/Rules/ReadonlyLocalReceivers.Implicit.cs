@@ -4,6 +4,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Storm.Runtime;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -35,11 +36,11 @@ internal static partial class ReadonlyLocalReceivers
             return member switch
             {
                 Method { Modifiers.IsStatic: false } method
-                    => MutableMember(receiver, method, methodIsReadonly, method.Name, includeDirectParameters: includeDirectParameters, clones: clones),
+                    => MutableMember(receiver, method, methodIsReadonly, method.Name, includeDirectParameters: includeDirectParameters, clones: clones, includeConstrained: site is not (Pattern or PropertySubpattern)),
                 Property { Getter: not null } property
-                    => MutableMember(receiver, property, propertyIsReadonly, property.Name, includeDirectParameters: includeDirectParameters, clones: clones),
+                    => MutableMember(receiver, property, propertyIsReadonly, property.Name, includeDirectParameters: includeDirectParameters, clones: clones, includeConstrained: site is not (Pattern or PropertySubpattern)),
                 Indexer { Getter: not null } indexer
-                    => MutableMember(receiver, indexer, indexerIsReadonly, "this[]", includeDirectParameters: includeDirectParameters, clones: clones),
+                    => MutableMember(receiver, indexer, indexerIsReadonly, "this[]", includeDirectParameters: includeDirectParameters, clones: clones, includeConstrained: site is not (Pattern or PropertySubpattern)),
                 _ => null,
             };
         }
@@ -55,6 +56,41 @@ internal static partial class ReadonlyLocalReceivers
                     ?? check(loop.Collection, ClrCallbacks.DisposeOf(loop)) : null),
             _ => null,
         };
+    }
+
+    public static IEnumerable<(SyntaxNode At, ReadonlyCall Call)> MutableConstrainedReads(
+        object site, Func<Method, bool> methodIsReadonly, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly)
+    {
+        var scrutinee = site switch
+        {
+            IsPatternExpression test => test.Scrutinee,
+            SwitchExpression match => match.Scrutinee,
+            _ => null,
+        };
+
+        if(scrutinee is null || DescribeReceiver(scrutinee, includeDirectParameters: true, includeConstrained: false) is not null)
+        {
+            yield break;
+        }
+
+        var patterns = site is SwitchExpression { Arms: var arms } ? arms.Select(arm => arm.Pattern) : [((IsPatternExpression)site).Pattern];
+
+        foreach(var read in patterns.SelectMany(pattern => ReadonlyConstrainedReceivers.ReadsOf(pattern, scrutinee)))
+        {
+            var name = read.Members.Select(member => member switch
+            {
+                Property { Getter: not null } property when !propertyIsReadonly(property) => property.Name,
+                Indexer { Getter: not null } indexer when !indexerIsReadonly(indexer) => "this[]",
+                Method { Modifiers.IsStatic: false } method when !methodIsReadonly(method) => method.Name,
+                _ => null,
+            }).FirstOrDefault(mutable => mutable is not null);
+
+            if(name is not null)
+            {
+                yield return (read.At, new ReadonlyCall(
+                    ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, name, ReadonlyConstrainedReceivers.Describe(read.Parameter)));
+            }
+        }
     }
 
     public static ReadonlyCall? MutableFormatter(Expression receiver, FormattingCallbacks callbacks, Func<Method, bool> isReadonly)

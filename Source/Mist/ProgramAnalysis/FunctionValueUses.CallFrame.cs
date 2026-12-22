@@ -65,7 +65,8 @@ internal sealed partial class FunctionValueUses
                 Frame = activation,
                 Active = caller.Active.Add(activation),
                 Shared = shared ? caller.Shared.Add(activation) : caller.Shared.Remove(activation),
-                Escaped = [],
+                // An escaped body runs without the others: nested replays would solve every ordering of the escaped closures.
+                Escaped = site is null ? [] : caller.Escaped,
                 Returned = Unknown,
             };
 

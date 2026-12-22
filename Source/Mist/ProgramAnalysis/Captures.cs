@@ -23,6 +23,16 @@ internal static class Captures
         return BodyWalker.DescendantsAndSelf(function.Body).ToList();
     }
 
+    public static IReadOnlyList<object> Inside(AsyncBlockExpression block)
+    {
+        return BodyWalker.DescendantsAndSelf(block.Body).ToList();
+    }
+
+    public static IReadOnlyList<object> Inside(AsyncExpression lift)
+    {
+        return BodyWalker.DescendantsAndSelf(lift.Operand).ToList();
+    }
+
     public static HashSet<LocalVariable> OwnNames(IEnumerable<LocalVariable> parameters, IReadOnlyList<object> inside)
     {
         var own = new HashSet<LocalVariable>(parameters, ReferenceEqualityComparer.Instance);

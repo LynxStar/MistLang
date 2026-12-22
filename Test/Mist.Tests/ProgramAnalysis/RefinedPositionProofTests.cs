@@ -160,6 +160,82 @@ public sealed class RefinedPositionProofTests
     }
 
     [Theory]
+    [InlineData("both bounds rejected", null)]
+    [InlineData("lower bound rejected, upper bound matched", null)]
+    [InlineData("guard rejected through its binding", null)]
+    [InlineData("only the lower bound rejected", "MIST0272")]
+    [InlineData("rejected by a pattern or by its guard", "MIST0272")]
+    [InlineData("rejected after an earlier guard wrote the scrutinee", "MIST0272")]
+    [InlineData("guard rejected after an earlier guard wrote the scrutinee", "MIST0272")]
+    public void AnArmKnowsWhatTheArmsBeforeItRejected(string arms, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var percent = h.Between(h.Int, 0L, 100L, "Percent");
+        var scrutinee = new LocalVariable("n", h.Int);
+        var low = new LocalVariable("low", h.Int);
+        var rest = new LocalVariable("rest", h.Int);
+        var value = HandBuiltRefinements.Read(arms == "guard rejected through its binding" ? rest : scrutinee, offset: 24);
+        var negative = h.Compare(h.Int, ComparisonKind.LessThan, 0L);
+        var writes = arm(anything(), h.Literal(1L, offset: 3), h.Binary(
+            HandBuiltRefinements.Assign(HandBuiltRefinements.Read(scrutinee, offset: 3), HandBuiltRefinements.Local(h.Int, "m", offset: 3)),
+            BinaryOperatorKind.GreaterThan, h.Literal(100L, offset: 3)));
+        var belowZero = arm(anything(low), h.Literal(1L, offset: 3), h.Binary(HandBuiltRefinements.Read(low, offset: 3), BinaryOperatorKind.LessThan, h.Literal(0L, offset: 3)));
+        var above = arm(h.Compare(h.Int, ComparisonKind.GreaterThan, 100L), h.Literal(1L, offset: 3));
+        IReadOnlyList<SwitchArm> written = arms switch
+        {
+            "both bounds rejected" => [arm(negative, h.Literal(1L, offset: 3)), above, arm(anything(), value)],
+            "lower bound rejected, upper bound matched" =>
+                [arm(negative, h.Literal(1L, offset: 3)), arm(h.Compare(h.Int, ComparisonKind.LessThanOrEqual, 100L), value), arm(anything(), h.Literal(1L, offset: 3))],
+            "guard rejected through its binding" => [belowZero, above, arm(anything(rest), value)],
+            "only the lower bound rejected" => [arm(negative, h.Literal(1L, offset: 3)), arm(anything(), value)],
+            "rejected by a pattern or by its guard" =>
+                [arm(negative, h.Literal(1L, offset: 3), HandBuiltRefinements.Local(h.Bool, "flag", offset: 3)), above, arm(anything(), value)],
+            "rejected after an earlier guard wrote the scrutinee" => [writes, arm(negative, h.Literal(1L, offset: 3)), above, arm(anything(), value)],
+            _ => [writes, belowZero, above, arm(anything(), value)],
+        };
+
+        var findings = h.Built.Analyze(
+            new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(new SwitchExpression(HandBuiltModel.Node(3), HandBuiltRefinements.Read(scrutinee, offset: 3), written, percent)));
+
+        AssertReportedAtTheValue(findings, expected);
+
+        CatchAllPattern anything(LocalVariable? binding = null)
+        {
+            return new CatchAllPattern(HandBuiltModel.Node(3), h.Int, binding);
+        }
+
+        static SwitchArm arm(Pattern pattern, Expression result, Expression? guard = null)
+        {
+            return new SwitchArm(HandBuiltModel.Node(3), pattern, guard, result);
+        }
+    }
+
+    [Theory]
+    [InlineData(1L, null)]
+    [InlineData(2L, "MIST0272")]
+    public void AnArmNoValueReachesOwesNoProof(long nested, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
+        var scrutinee = new LocalVariable("n", h.Int);
+        var inner = switched(nested, h.Literal(1L, offset: 3), HandBuiltRefinements.Local(h.Int, "m", offset: 24));
+
+        var findings = h.Built.Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(switched(1L, inner, h.Literal(1L, offset: 3))));
+
+        AssertReportedAtTheValue(findings, expected);
+
+        SwitchExpression switched(long constant, Expression matched, Expression otherwise)
+        {
+            return new SwitchExpression(HandBuiltModel.Node(3), HandBuiltRefinements.Read(scrutinee, offset: 3),
+                [
+                    new SwitchArm(HandBuiltModel.Node(3), h.Compare(h.Int, ComparisonKind.Equal, constant), null, matched),
+                    new SwitchArm(HandBuiltModel.Node(3), new CatchAllPattern(HandBuiltModel.Node(3), h.Int, null), null, otherwise),
+                ],
+                positive);
+        }
+    }
+
+    [Theory]
     [InlineData("array element", "admitted assignment", null)]
     [InlineData("array element", "violating assignment", "MIST0271")]
     [InlineData("array element", "value before its decrement", null)]

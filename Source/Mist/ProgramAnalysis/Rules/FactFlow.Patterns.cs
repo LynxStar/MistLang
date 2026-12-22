@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Storm.Runtime;
@@ -10,7 +11,7 @@ internal sealed partial class FactFlow
 {
     // An arm is tested against the value the switch read at its head, and an earlier arm's guard may have
     // written the scrutinee since, so the arm learns only while the scrutinee still reads as that value.
-    private FactState Matched(FactState state, Expression scrutinee, SwitchArm arm)
+    private FactState Tested(FactState state, Expression scrutinee, SwitchArm arm, bool holds)
     {
         var current = state;
         if(!state.Results.TryGetValue(scrutinee, out var evaluated) || !evaluated.Equals(reading.Read(ref current, scrutinee)))
@@ -18,7 +19,32 @@ internal sealed partial class FactFlow
             return state;
         }
 
-        return LearnSidePattern(LearnPattern(current, scrutinee, arm.Pattern, arm.Node, holds: true), scrutinee, arm.Pattern, holds: true);
+        current = LearnSidePattern(LearnPattern(current, scrutinee, arm.Pattern, arm.Node, holds), scrutinee, arm.Pattern, holds);
+        foreach(var binding in holds ? Whole(arm.Pattern) : [])
+        {
+            if(current.Bindings.Get(binding) is { } bound)
+            {
+                current = current with { Bag = current.Bag.Add(new Fact(new Term(bound).Subtract(evaluated), Relation.Equal)) };
+            }
+        }
+
+        return current;
+    }
+
+    private static IEnumerable<LocalVariable> Whole(Pattern pattern)
+    {
+        if(pattern.Binding is { } binding)
+        {
+            yield return binding;
+        }
+
+        if(pattern is TypeTestPattern { Refinement: { } refinement })
+        {
+            foreach(var refined in Whole(refinement))
+            {
+                yield return refined;
+            }
+        }
     }
 
     private FactState LearnPattern(FactState state, Expression scrutinee, Pattern pattern, SyntaxNode node, bool holds)

@@ -64,7 +64,10 @@ internal sealed partial class FactFlow(
                 return Learn(state, condition, step.Holds);
 
             case { Kind: FlowStepKind.Match, Node: SwitchArm arm, SelectionTarget: { } matched }:
-                return Matched(state, matched.Scrutinee, arm);
+                return Tested(state, matched.Scrutinee, arm, holds: true);
+
+            case { Kind: FlowStepKind.End, Holds: false, RejectedGuard: false, Node: SwitchArm arm, SelectionTarget: { } passed }:
+                return Tested(state, passed.Scrutinee, arm, holds: false);
 
             case { Kind: FlowStepKind.Bind, Variable: { } bound } when state.PatternSources.TryGetValue(bound, out var scrutinee):
                 return Give(state, bound, scrutinee, matched: true);

@@ -202,7 +202,7 @@ internal static class DefaultMemberDuplication
         return For(type, Emitted(type)).Exists(entry => ReferenceEquals(entry.Method, member));
     }
 
-    private static IReadOnlyList<Method> Emitted(ConcreteType type)
+    internal static IReadOnlyList<Method> Emitted(ConcreteType type)
     {
         return type is StructType structure
             ? new StructFlattener(new DiagnosticBag()).Flatten(structure).Methods

@@ -339,6 +339,7 @@ public sealed class NestedUnionSpecializationTests
     [Theory]
     [InlineData("a separately specialized nested type")]
     [InlineData("an uncalled specialized method")]
+    [InlineData("a called specialized method's constraint")]
     [InlineData("a method whose condition the copy does not meet")]
     [InlineData("the copy's own constraint")]
     public void AProtectedArgumentNamedOnlyWhereTheCopyWritesNothingDoesNotMoveIt(string place)
@@ -360,6 +361,14 @@ public sealed class NestedUnionSpecializationTests
                 var own = new TypeParameter("U", 0, inner.Scope, null) { DeclaringMethod = generic };
                 generic.TypeParametersList.Add(own);
                 generic.ParametersList.Add(new Parameter("u", built.Interner.GetOrCreateUnionType([own, text])));
+                break;
+            case "a called specialized method's constraint":
+                var called = AddMethod(inner, integer);
+                var bounded = new TypeParameter("U", 0, inner.Scope, null) { DeclaringMethod = called };
+                bounded.ConstraintsList.Add(new TypeConstraint(argument));
+                called.TypeParametersList.Add(bounded);
+                called.ParametersList.Add(new Parameter("u", built.Interner.GetOrCreateUnionType([bounded, text])));
+                built.Model.GenericCalls.Record(called, [integer]);
                 break;
             case "a method whose condition the copy does not meet":
                 var condition = new TypeParameter("A", 0, inner.Scope, inner) { EnclosingParameter = inner.TypeParametersList[0] };

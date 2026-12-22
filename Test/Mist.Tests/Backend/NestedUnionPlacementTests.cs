@@ -78,13 +78,111 @@ public sealed class NestedUnionPlacementTests
         Assert.Equal((outer, Accessibility.Protected), (placement?.Owner, placement?.Access));
     }
 
+    [Theory]
+    [InlineData("a conformance", false)]
+    [InlineData("a nested type's conformance", false)]
+    [InlineData("a nested abstract type's conformance", true)]
+    [InlineData("a restated default", true)]
+    [InlineData("a protected member", true)]
+    [InlineData("a protected member of a deriving copy", false)]
+    [InlineData("a protected nested type of a deriving copy", false)]
+    [InlineData("a protected member of a deriving nested type", false)]
+    public void AProtectedArgumentPlacesTheCopyOnlyWhereCSharpChecksItsAccess(string place, bool moves)
+    {
+        var outer = source.Class("Outer");
+        var hidden = source.Class("Hidden", outer, Accessibility.Private);
+        var shown = source.Class("Shown", outer, Accessibility.Protected);
+        var inner = source.Class("Inner<,>", source.Class("Middle", outer));
+        Store(inner, Parameter(inner, "A"), Accessibility.Private);
+        var argument = Parameter(inner, "B");
+        var marks = source.Abstract("Marks<>");
+        var mark = Parameter(marks, "T");
+        var closing = source.Built.Interner.GetOrCreateConstructedType(marks, [argument]);
+        switch(place)
+        {
+            case "a conformance":
+                inner.BaseAbstractTypes.Add(closing);
+                break;
+            case "a nested type's conformance":
+                source.Class("Nested", inner).BaseAbstractTypes.Add(closing);
+                break;
+            case "a nested abstract type's conformance":
+                var contract = new AbstractType("Contract", "Refusal", inner.Scope, inner, null) { Modifiers = Public };
+                contract.BaseAbstractTypes.Add(closing);
+                inner.NestedTypes.Add(contract);
+                break;
+            case "a restated default":
+                marks.MethodsList.Add(new Method("See", source.Built.Type("Int32"), [new Parameter("value", mark)], Public)
+                {
+                    DeclaringType = marks,
+                    Body = HandBuiltModel.Block(),
+                });
+                inner.BaseAbstractTypes.Add(closing);
+                break;
+            case "a protected nested type of a deriving copy":
+                inner.BaseType = outer;
+                Store(source.Class("Nested", inner, Accessibility.Protected), argument, Accessibility.Public);
+                break;
+            case "a protected member of a deriving nested type":
+                var nested = source.Class("Nested", inner);
+                nested.BaseType = outer;
+                Store(nested, argument, Accessibility.Protected);
+                break;
+            default:
+                inner.BaseType = moves ? null : outer;
+                Store(inner, argument, Accessibility.Protected);
+                break;
+        }
+
+        var placement = NestedUnionPlacement.ForPayload(source.Built.Interner.GetOrCreateConstructedType(inner, [hidden, shown]));
+
+        Assert.Equal(moves ? outer : null, placement?.Owner);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AProtectedContainerSheltersTheCopyOnlyInATypeDerivingFromTheArgumentsOwner(bool derives)
+    {
+        var outer = source.Class("Outer");
+        var hidden = source.Class("Hidden", outer, Accessibility.Private);
+        var shown = source.Class("Shown", outer, Accessibility.Protected);
+        var holder = source.Class("Holder", outer);
+        holder.BaseType = derives ? outer : null;
+        var inner = source.Class("Inner<,>", source.Class("Middle", holder, Accessibility.Protected));
+        Store(inner, Parameter(inner, "A"), Accessibility.Private);
+        Store(inner, Parameter(inner, "B"), Accessibility.Public);
+
+        var placement = NestedUnionPlacement.ForPayload(source.Built.Interner.GetOrCreateConstructedType(inner, [hidden, shown]));
+
+        Assert.Equal(derives ? null : outer, placement?.Owner);
+    }
+
+    [Fact]
+    public void AnOuterPrivateArgumentNamedOnlyByAConformanceLeavesAnInnerPlacementAlone()
+    {
+        var outer = source.Class("Outer");
+        var outermost = source.Class("Outermost", outer, Accessibility.Private);
+        var middle = source.Class("Middle", outer);
+        var innermost = source.Class("Innermost", middle, Accessibility.Protected);
+        var inner = source.Class("Inner<,>", source.Class("Deep", middle));
+        Store(inner, Parameter(inner, "A"), Accessibility.Public);
+        var marks = source.Abstract("Marks<>");
+        _ = Parameter(marks, "T");
+        inner.BaseAbstractTypes.Add(source.Built.Interner.GetOrCreateConstructedType(marks, [Parameter(inner, "B")]));
+
+        var placement = NestedUnionPlacement.ForPayload(source.Built.Interner.GetOrCreateConstructedType(inner, [innermost, outermost]));
+
+        Assert.Equal((middle, Accessibility.Protected), (placement?.Owner, placement?.Access));
+    }
+
     private void Store(ClassType owner, TypeParameter parameter, Accessibility access)
     {
         var union = source.Built.Interner.GetOrCreateUnionType([parameter, source.Built.Type("String")]);
         owner.FieldsList.Add(new Field(parameter.Name, union, OwnershipKind.Unrestricted, Public with { Accessibility = access }) { DeclaringType = owner });
     }
 
-    private static TypeParameter Parameter(ClassType owner, string name)
+    private static TypeParameter Parameter(MemberType owner, string name)
     {
         var parameter = new TypeParameter(name, owner.TypeParametersList.Count, owner.Scope, owner);
         owner.TypeParametersList.Add(parameter);

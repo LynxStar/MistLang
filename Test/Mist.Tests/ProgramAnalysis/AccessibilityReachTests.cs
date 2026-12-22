@@ -16,6 +16,59 @@ namespace Mist.Tests.ProgramAnalysis;
 public sealed class AccessibilityReachTests
 {
     [Theory]
+    [InlineData("base abstract", Accessibility.Internal, true)]
+    [InlineData("base abstract", Accessibility.Public, false)]
+    [InlineData("type constraint", Accessibility.Internal, true)]
+    [InlineData("type constraint", Accessibility.Public, false)]
+    [InlineData("method constraint", Accessibility.Internal, true)]
+    [InlineData("method constraint", Accessibility.Public, false)]
+    [InlineData("constructor constraint", Accessibility.Internal, true)]
+    [InlineData("constructor constraint", Accessibility.Public, false)]
+    [InlineData("associated type bound", Accessibility.Internal, true)]
+    [InlineData("associated type bound", Accessibility.Public, false)]
+    [InlineData("indexer parameter", Accessibility.Internal, true)]
+    [InlineData("indexer parameter", Accessibility.Public, false)]
+    public void ASignatureExposesOnlyTypesAsAccessibleAsItself(string position, Accessibility access, bool refused)
+    {
+        var fragment = new DeclarationFragments();
+        var integer = fragment.Built.Type("Int32");
+        var owner = fragment.Class("Exposes");
+        var hidden = fragment.Class("Hidden", access: access);
+
+        switch(position)
+        {
+            case "base abstract":
+                Abstract(fragment, "IOpen", Accessibility.Public).BaseAbstractTypes.Add(Abstract(fragment, "IHidden", access));
+                break;
+            case "type constraint":
+                DeclarationFragments.Parameter(owner, owner.Scope, "T").ConstraintsList.Add(new TypeConstraint(hidden));
+                break;
+            case "associated type bound":
+                var holder = Abstract(fragment, "IHolder", Accessibility.Public);
+                var slot = new TypeSlot("Item", 0, holder.Scope, holder);
+                slot.ConstraintsList.Add(new TypeConstraint(hidden));
+                holder.TypeSlotsList.Add(slot);
+                break;
+            case "constructor constraint":
+                DeclarationFragments.Parameter(owner, owner.Scope, "T").ConstraintsList.Add(new ConstructorConstraint([hidden]));
+                break;
+            case "method constraint":
+                var method = DeclarationFragments.Method(owner, "Generic", integer);
+                DeclarationFragments.Parameter(method, method.Scope!, "T").ConstraintsList.Add(new TypeConstraint(hidden));
+                break;
+            default:
+                owner.IndexersList.Add(new Indexer(integer, [new Parameter("key", hidden)], DeclarationFragments.Public)
+                {
+                    DeclaringType = owner,
+                    DeclarationNode = HandBuiltModel.Node(30),
+                });
+                break;
+        }
+
+        Expect(fragment, refused ? "MIST0161" : null);
+    }
+
+    [Theory]
     [InlineData("field", true)]
     [InlineData("field", false)]
     [InlineData("property", true)]

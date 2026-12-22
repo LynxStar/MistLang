@@ -316,6 +316,18 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
             Expose(context, type, typeNode, "base type", baseType, typeAccess, "type", type.Name);
         }
 
+        if(type is AbstractType abstractType)
+        {
+            foreach(var extended in type.BaseAbstractTypes)
+            {
+                Expose(context, type, typeNode, "base type", extended, typeAccess, "abstract type", type.Name);
+            }
+
+            ExposeConstraints(context, type, typeNode, abstractType.TypeSlotsList, typeAccess, "abstract type", type.Name);
+        }
+
+        ExposeConstraints(context, type, typeNode, type.TypeParametersList, typeAccess, "type", type.Name);
+
         foreach(var method in type.EnumerateDelegates())
         {
             var access = Declarations.Narrowest(method.Modifiers.Accessibility, typeAccess);
@@ -330,6 +342,8 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
             {
                 Expose(context, type, method.DeclarationNode, "parameter type", parameter.Type, access, kind, method.Name);
             }
+
+            ExposeConstraints(context, type, method.DeclarationNode, method.TypeParametersList, access, kind, method.Name);
         }
 
         foreach(var property in type.PropertiesList)
@@ -339,12 +353,38 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
 
         foreach(var indexer in type.IndexersList)
         {
-            Expose(context, type, indexer.DeclarationNode, "indexer type", indexer.Type, Declarations.Narrowest(indexer.Modifiers.Accessibility, typeAccess), "indexer", "this");
+            var access = Declarations.Narrowest(indexer.Modifiers.Accessibility, typeAccess);
+            Expose(context, type, indexer.DeclarationNode, "indexer type", indexer.Type, access, "indexer", "this");
+
+            foreach(var parameter in indexer.ParametersList)
+            {
+                Expose(context, type, indexer.DeclarationNode, "parameter type", parameter.Type, access, "indexer", "this");
+            }
         }
 
         foreach(var field in (type as ConcreteType)?.FieldsList ?? [])
         {
             Expose(context, type, field.DeclarationNode, "field type", field.Type, Declarations.Narrowest(field.Modifiers.Accessibility, typeAccess), "field", field.Name);
+        }
+    }
+
+    private static void ExposeConstraints(
+        AnalysisContext context, MistType declaring, SyntaxNode? at, IEnumerable<TypeParameter> parameters, Accessibility required,
+        string memberKind, string memberName)
+    {
+        foreach(var constraint in parameters.SelectMany(parameter => parameter.ConstraintsList))
+        {
+            var named = constraint switch
+            {
+                TypeConstraint bound => [bound.ConstraintType],
+                ConstructorConstraint signature => signature.ParameterTypes,
+                _ => [],
+            };
+
+            foreach(var type in named)
+            {
+                Expose(context, declaring, at, "constraint type", type, required, memberKind, memberName);
+            }
         }
     }
 

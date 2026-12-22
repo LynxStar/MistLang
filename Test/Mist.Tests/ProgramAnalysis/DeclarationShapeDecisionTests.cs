@@ -78,7 +78,7 @@ public sealed class DeclarationShapeDecisionTests : ProgramModelProbe
             private Unmarked Make() { return hidden; }
         }
 
-        abstract IShape
+        public abstract IShape
         {
             int Sides();
         }
@@ -668,12 +668,12 @@ public sealed class DeclarationShapeDecisionTests : ProgramModelProbe
     }
 
     private const string Closings = """
-        abstract IRank<T> { int CompareTo(T other); }
+        public abstract IRank<T> { int CompareTo(T other); }
         public class Score : IRank<Score> { public int CompareTo(Score other) { return 0; } }
         public class Grade : IRank<Score> { public int CompareTo(Score other) { return 0; } }
         public class Animal { }
         public class Dog : Animal { }
-        abstract IKeyed<K> { K Key(); }
+        public abstract IKeyed<K> { K Key(); }
         public class Badge : IKeyed<string> { public string Key() { return "b"; } }
         public class Widget { public Widget(int size) { } }
         public class Sorted<T> where T : IRank<T> { }

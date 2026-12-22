@@ -65,12 +65,12 @@ internal static class ConversionRelation
     /// </summary>
     public static bool IsWithin(IMistType from, IMistType to)
     {
-        return IsWithin(from, to, Copying.Unaided);
+        return IsWithin(from, to, Copying.Unaided) || Ascends(from, to, Copying.Unaided);
     }
 
     public static bool IsWithinAsItself(IMistType from, IMistType to)
     {
-        return IsWithin(from, to, Copying.None);
+        return IsWithin(from, to, Copying.None) || Ascends(from, to, Copying.None);
     }
 
     /// <summary>
@@ -492,6 +492,133 @@ internal static class ConversionRelation
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// The upcast to a base closed with a lease qualification, only in the shapes the emitted C# converts:
+    /// no carrier is rewrapped as another, and none is entered inside a value that itself enters a union or
+    /// an optional. The other elements of a tuple are held to the same shapes, since containment alone admits
+    /// some that C# refuses. It is asked beside the private containment and never within it, so an upcast cannot
+    /// make a larger conversion hold there. <see cref="IsNarrower"/> counts the upcasts declined here, since
+    /// ranking converts no value.
+    /// </summary>
+    private static bool Ascends(IMistType from, IMistType to, Copying copying)
+    {
+        from = Structural(from);
+        to = Structural(to);
+
+        if(!TypeIdentity.HasQualification(to))
+        {
+            return false;
+        }
+
+        if(from is ITupleType source && to is ITupleType target)
+        {
+            return source.ElementTypes.Count == target.ElementTypes.Count && source.ElementTypes.Zip(target.ElementTypes).All(pair =>
+                Ascends(pair.First, pair.Second, copying)
+                || (IsWithin(pair.First, pair.Second, copying) && ConvertsBesideAnUpcast(pair.First, pair.Second, entered: false)));
+        }
+
+        if(to is not UnionType union)
+        {
+            return InheritsQualified(from, to);
+        }
+
+        return from is UnionType
+            ? AscendsWithoutEntry(from, to)
+            : union.Constituents.Count(constituent => AscendsWithoutEntry(from, constituent)) == 1;
+    }
+
+    private static bool AscendsWithoutEntry(IMistType from, IMistType to)
+    {
+        from = Structural(from);
+        to = Structural(to);
+
+        if(from is ITupleType source && to is ITupleType target)
+        {
+            return source.ElementTypes.Count == target.ElementTypes.Count
+                && source.ElementTypes.Zip(target.ElementTypes).All(pair => AscendsWithoutEntry(pair.First, pair.Second));
+        }
+
+        if(to is UnionType)
+        {
+            return TypeIdentity.Same(from, to)
+                || (OptionalUnion.InnerType(to) is { } inner && AscendsWithoutEntry(OptionalUnion.InnerType(from) ?? from, inner));
+        }
+
+        return InheritsQualified(from, to) || IsWithin(from, to, Copying.None);
+    }
+
+    private static bool ConvertsBesideAnUpcast(IMistType from, IMistType to, bool entered)
+    {
+        from = Structural(from);
+        to = Structural(to);
+
+        if(from is ITupleType source && to is ITupleType target)
+        {
+            return source.ElementTypes.Zip(target.ElementTypes).All(pair => ConvertsBesideAnUpcast(pair.First, pair.Second, entered));
+        }
+
+        if(to is not UnionType union || TypeIdentity.Same(from, to))
+        {
+            return true;
+        }
+
+        if(from is UnionType && !OptionalUnion.IsOptional(from))
+        {
+            return false;
+        }
+
+        if(OptionalUnion.InnerType(to) is { } present)
+        {
+            return ConvertsBesideAnUpcast(OptionalUnion.InnerType(from) ?? from, present, entered: true);
+        }
+
+        var value = OptionalUnion.InnerType(from) ?? from;
+        var claimed = union.Constituents.Where(constituent => TypeIdentity.Same(value, constituent)).ToList();
+
+        if(claimed.Count == 0)
+        {
+            claimed = [.. union.Constituents.Where(constituent => IsWithin(value, constituent, Copying.None))];
+        }
+
+        return claimed is [var constituent]
+            && ConvertsBesideAnUpcast(value, constituent, entered: true)
+            && ((!entered && from is not UnionType)
+                || (value is ClassType && union.Constituents.All(other => other is ClassType or StructType)));
+    }
+
+    public static bool IsNarrower(IMistType from, IMistType to)
+    {
+        if(IsWithin(from, to))
+        {
+            return true;
+        }
+
+        if(!TypeIdentity.HasQualification(from) && !TypeIdentity.HasQualification(to))
+        {
+            return false;
+        }
+
+        from = Structural(from);
+        to = Structural(to);
+
+        return WidensToUnknown(from, to)
+            || Inherits(from, to)
+            || (to is UnionType wider && (from is UnionType union ? union.Constituents : [from]).All(
+                constituent => wider.Constituents.Any(target => IsNarrower(constituent, target))))
+            || (from is ITupleType source && to is ITupleType target && source.ElementTypes.Count == target.ElementTypes.Count
+                && source.ElementTypes.Zip(target.ElementTypes).All(pair => IsNarrower(pair.First, pair.Second)));
+    }
+
+    public static bool InheritsQualified(IMistType from, IMistType to)
+    {
+        return to is ConstructedType target
+            && TypeIdentity.HasQualification(to)
+            && (!TypeIdentity.HasQualification(from)
+                || (from is ConstructedType { Enclosing: null } source && source.TypeArguments.All(argument =>
+                    !TypeIdentity.HasQualification(argument) || target.TypeArguments.Any(carried => TypeIdentity.Same(argument, carried)))))
+            && Inherits(from, to);
     }
 
     public static IEnumerable<IMistType> Bases(IMistType type)

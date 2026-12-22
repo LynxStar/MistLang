@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
@@ -81,6 +82,27 @@ public sealed class SharedUnionEntryTests
 
         Assert.Contains($"implicit operator {target}({name} value)", widened, StringComparison.Ordinal);
         Assert.Contains($"value.IsRing_1_Int32 ? new {target}(1, value.AsRing_1_Int32) : new {target}(2, (Animal)value.AsDog)", widened, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WideningEntersTheUnqualifiedBaseWhereALeaseQualifiedOneAlsoClaimsThePayload()
+    {
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        var animal = HandBuiltModel.Class("Animal");
+        var dog = HandBuiltModel.Class("Dog", animal);
+        var box = HandBuiltModel.Class("IBox<>");
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        var borrowed = new ConstructedType(box, [new QualifiedType(HandBuiltModel.OwnedClass("Page"), OwnershipKind.Borrowed)]);
+        dog.BaseAbstractTypes.Add(borrowed);
+        var source = new UnionType([five, seven, dog]);
+        var wider = new UnionType([five, seven, animal, borrowed]);
+        var name = UnionCarrierNames.CarrierName(source);
+        var target = UnionCarrierNames.CarrierName(wider);
+
+        var widened = Carrier(target, wider, new Dictionary<string, UnionType> { [name] = source, [target] = wider });
+
+        Assert.Contains($"implicit operator {target}({name} value)", widened, StringComparison.Ordinal);
+        Assert.Contains($": new {target}(2, (Animal)value.AsDog)", widened, StringComparison.Ordinal);
     }
 
     [Fact]

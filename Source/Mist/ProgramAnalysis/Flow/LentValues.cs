@@ -76,17 +76,16 @@ internal static class LentValues
             _ => (null, null),
         };
 
-        if(receiver is null || !LocalLifetimes.IsTracked(receiver.Type) || (method is not null && TakesThis(method, signatures)))
+        if(receiver is null || (method is not null && TakesThis(method, signatures)))
         {
             return [];
         }
 
         return Operands.Unwrapped(receiver) switch
         {
-            SwitchExpression or CoalesceExpression => Operands.Selected(receiver)
-                .Where(leaf => leaf is LocalReferenceExpression { Local: var local } ? PatternBindings.OwnedByArmWithin(receiver, local)
-                    : leaf is not ResultPropagationExpression && PatternBindings.Temporary(leaf)),
-            var whole => EndedValues.IsTemporary(whole) ? [receiver] : [],
+            SwitchExpression or CoalesceExpression => Operands.Selected(receiver).SelectMany<Expression, Expression>(leaf =>
+                leaf is not ResultPropagationExpression && PatternBindings.Temporary(leaf) ? [leaf] : PatternBindings.YieldedOwners(receiver, leaf)),
+            var whole => EndedValues.IsTemporary(whole) && LocalLifetimes.IsTracked(receiver.Type) ? [receiver] : [],
         };
     }
 
@@ -167,13 +166,19 @@ internal static class LentValues
 
     private static IEnumerable<Expression> InitializerReceiver(object node, HashSet<Expression> kept)
     {
-        return node switch
+        return OwnersOfLentFields(node).Concat(node switch
         {
             InvocationExpression { Method.Modifiers.IsRef: false } call when !TaskResult.Awaits(call.Type) => HeldReceiver(call),
             MemberAccessExpression { Member: not PropertyResult { Property.Modifiers.IsRef: true } } read
                 when !TaskResult.Awaits(read.Type) && !kept.Contains(read) => HeldReceiver(read),
             _ => [],
-        };
+        });
+    }
+
+    private static IEnumerable<Expression> OwnersOfLentFields(object node)
+    {
+        return Of(node).Select(lent => lent.Value).OfType<LocalReferenceExpression>()
+            .Where(owner => !BodyWalker.ChildrenOf(node).OfType<Expression>().SelectMany(Operands.Selected).Contains(owner));
     }
 
     /// <summary>
@@ -213,17 +218,21 @@ internal static class LentValues
 
     private static IEnumerable<Expression> Fresh(Expression value, bool byLocation = false, bool yieldedOwners = false)
     {
-        return Operands.Selected(value).Where(leaf => LocalLifetimes.IsTracked(leaf.Type)
-            && (leaf switch
+        return Operands.Selected(value).SelectMany<Expression, Expression>(leaf => LocalLifetimes.IsTracked(leaf.Type) && fresh(leaf) ? [leaf]
+            : yieldedOwners ? PatternBindings.YieldedOwners(value, leaf) : []);
+
+        bool fresh(Expression leaf)
+        {
+            return leaf switch
             {
                 InvocationExpression { Method.ReturnsWholeLoan: true } => false,
                 InvocationExpression { Signature.Modifiers.IsRef: true } => !byLocation,
                 NewExpression or CloneExpression or InvocationExpression => true,
                 ReplaceExpression replace => !replace.DisplacesLoan,
                 CompoundAssignmentExpression compound => byLocation && StorageLocations.NotALocation(compound.Target) is not null,
-                LocalReferenceExpression { Local: var local } => yieldedOwners && PatternBindings.OwnedByArmWithin(value, local),
                 _ => IsConversionCall(leaf),
-            }));
+            };
+        }
     }
 
     public static bool IsConversionCall(Expression leaf)

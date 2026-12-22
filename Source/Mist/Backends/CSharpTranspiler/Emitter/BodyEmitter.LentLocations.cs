@@ -137,7 +137,8 @@ internal static partial class BodyEmitter
     {
         var source = LocationOperand(receiver);
         return OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && HasLenderSelection(source) && !ContainsAwait(source)
-            && Operands.Selected(source).Any(leaf => LifetimeLowering.LentAt(leaf) is not null);
+            && Operands.Selected(source).SelectMany(leaf => PatternBindings.YieldedOwners(source, leaf).Prepend(leaf))
+                .Any(held => LifetimeLowering.LentAt(held) is not null);
     }
 
     internal static void EmitLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)

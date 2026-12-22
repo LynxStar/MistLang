@@ -373,9 +373,9 @@ internal static partial class TypeEmitter
             if(concrete is not null)
             {
                 ConformanceEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                InheritedDefaultBridges.EmitRelays(concrete, writer, diagnostics, ref anyEmitted);
                 if(concrete is ClassType conformer)
                 {
-                    InheritedDefaultBridges.EmitRelays(conformer, writer, diagnostics, ref anyEmitted);
                     InheritedDefaultBridges.EmitInherited(conformer, reimplemented, writer, diagnostics, ref anyEmitted);
                 }
 

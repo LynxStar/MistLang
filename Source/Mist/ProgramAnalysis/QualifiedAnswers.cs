@@ -189,18 +189,18 @@ internal static class QualifiedAnswers
         if(selected is Property property)
         {
             return Property(receiver, closing, property, substitution, interner: null) is { } filled ? new ClosingAnswer(closing, filled, Qualified: true)
-                : Mapped(mappings, closing, property.Name, property, substitution) is { } mappedProperty ? new ClosingAnswer(closing, mappedProperty, Qualified: false) : null;
+                : Mapped(mappings, closing, property.Name, property, substitution);
         }
 
         var slot = (Method)selected;
         slot = slot.SourceDeclaration ?? slot;
 
         return Method(receiver, closing, slot, substitution, interner: null) is { } qualified ? new ClosingAnswer(closing, qualified, Qualified: true)
-            : Mapped(mappings, closing, slot.Name, slot, substitution) is { } mapped ? new ClosingAnswer(closing, mapped, Qualified: false)
-            : slot.Body is not null ? new ClosingAnswer(closing, slot, Qualified: false) : null;
+            : Mapped(mappings, closing, slot.Name, slot, substitution)
+                ?? (slot.Body is not null ? new ClosingAnswer(closing, slot, Qualified: false) : null);
     }
 
-    private static object? Mapped(IEnumerable<MemberMapping> mappings, IMistType closing, string name, object slot, TypeSubstitution substitution)
+    private static ClosingAnswer? Mapped(IEnumerable<MemberMapping> mappings, IMistType closing, string name, object slot, TypeSubstitution substitution)
     {
         foreach(var mapping in mappings)
         {
@@ -213,9 +213,9 @@ internal static class QualifiedAnswers
             {
                 case (MethodMapping method, Method target)
                     when ReferenceEquals(method.Target, target) || SlotSignatures.Answers(target, method.Target, substitution, TypeSubstitution.Empty, interner: null):
-                    return method.Source;
+                    return new ClosingAnswer(closing, method.Source, Qualified: false, method);
                 case (PropertyMapping property, Property _):
-                    return property.Source;
+                    return new ClosingAnswer(closing, property.Source, Qualified: false, property);
             }
         }
 
@@ -227,5 +227,5 @@ internal static class QualifiedAnswers
         return named is not null and not ErrorType && ContextKeys.Same(chain.Apply(named, interner), closing);
     }
 
-    internal sealed record ClosingAnswer(IMistType Closing, object Member, bool Qualified);
+    internal sealed record ClosingAnswer(IMistType Closing, object Member, bool Qualified, MemberMapping? Mapping = null);
 }

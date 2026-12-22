@@ -1586,8 +1586,9 @@ internal static partial class BodyEmitter
                 writer.Append(
                     UnsafeReach.Implicit(propertyRef.Property)
                     ?? HeldStorage(propertyRef.Property, null, diagnostics)
-                    ?? ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic)
-                        + (QualifiedCall.Name(EnclosingType, propertyRef.Property) ?? IdentifierSpelling.Of(propertyRef.Property.Name)));
+                    ?? (QualifiedCall.Name(EnclosingType, propertyRef.Property) is { } answering
+                        ? $"{ReceiverSpelling.This}.{answering}"
+                        : ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic) + IdentifierSpelling.Of(propertyRef.Property.Name)));
                 break;
             case BackingFieldReferenceExpression backing:
                 var storage = BackingStorage.DeclaredField(backing.Property);

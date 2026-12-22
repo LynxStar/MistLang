@@ -67,6 +67,12 @@ internal static class RespelledGroups
             receiverType = OpenOwner(owner);
         }
 
+        if(reference.Receiver is ThisExpression self && QualifiedCall.Receiver(self) is ConcreteType restated
+            && QualifiedCall.Name(restated, method, reference.DefaultClosing) is not null)
+        {
+            receiverType = OpenOwner(restated);
+        }
+
         var absorbing = BodyEmitter.AbsorbingStaticHolder(method, reference.Receiver);
         if(absorbing is not null)
         {

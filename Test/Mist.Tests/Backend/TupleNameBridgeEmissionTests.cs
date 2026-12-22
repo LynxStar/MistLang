@@ -70,6 +70,20 @@ public sealed class TupleNameBridgeEmissionTests
     }
 
     [Fact]
+    public void AnOverloadBesideAMappedOneIsStillBridged()
+    {
+        Method(contract, Tuple("a", "b"));
+        Method(contract, Tuple("a", "b"), built.Type("Int32"));
+        Method(conformer, Tuple("x", "y"));
+        Method(conformer, Tuple("x", "y"), built.Type("Int32"));
+        conformer.BaseAbstractTypes.Clear();
+        conformer.ConformancesList.Add(new ConformanceDeclaration(conformer, contract, "Probe",
+            [new MethodMapping(conformer.MethodsList[0], contract.MethodsList[0], contract)], [], HandBuiltModel.Node(40)));
+
+        Assert.Equal("(int a, int b) Probe.IPair.Read(int pair) => this.Read(pair);", Methods());
+    }
+
+    [Fact]
     public void AMappedPropertyLeavesNothingToBridge()
     {
         var slot = Property(contract, Tuple("a", "b"), sets: false);

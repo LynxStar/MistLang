@@ -31,7 +31,7 @@ internal static class TupleNameBridgeEmitter
 
             foreach(var slot in definition.PropertiesList.Where(slot => !slot.Modifiers.IsStatic && SlotLift.Erased(slot.Type) is null))
             {
-                if(IsMapped(type, reached, slot.Name)
+                if(IsMapped(type, reached, slot.Name, parameters: null)
                     || QualifiedAnswers.Property(type, reached, slot, substitution, interner: null) is not null
                     || ConformanceAnswers.Property(slot, substitution, fillers, mappings: null, interner: null) is not { Member: { } answer } filled
                     || AsyncPromotion.IsPromoted(answer.Getter) || AsyncPromotion.IsPromoted(answer.Setter)
@@ -74,10 +74,11 @@ internal static class TupleNameBridgeEmitter
         return substitution.Extend(TypeSlots.Closing(conformer, [definition]));
     }
 
-    public static bool IsMapped(ConcreteType type, IMistType closing, string slot)
+    public static bool IsMapped(ConcreteType type, IMistType closing, string slot, int? parameters)
     {
         return type.ConformancesList.Exists(conformance => conformance.Mappings.Any(mapping =>
-            mapping.TargetName == slot && ContextKeys.Same(mapping.Declarer, closing)));
+            mapping.TargetName == slot && (mapping as MethodMapping)?.Target.ParametersList.Count == parameters
+            && ContextKeys.Same(mapping.Declarer, closing)));
     }
 
     public static (Method Slot, TypeSubstitution Substitution)? Qualified(Method answer, IMistType closing)

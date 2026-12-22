@@ -1,6 +1,7 @@
 // Tier 1 decisions and Tier 2 walks distinguish impossible tests from indeterminate inputs.
 
 using Mist.Generated;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -248,6 +249,80 @@ public sealed class PatternRefusalTests
 
         var finding = PatternAnalyzer.ArmFinding([earlier], later, input, fixture.Model.Interner);
         Assert.Equal(covered ? "MIST0199" : null, finding?.Number.Value);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("its-other-spelling", true)]
+    [InlineData("its-other-spelling-in-a-tuple", true)]
+    [InlineData("derived-from-its-other-spelling", true)]
+    [InlineData("a-same-named-type", false)]
+    [InlineData("a-same-named-type-in-a-tuple", false)]
+    [InlineData("a-closing-over-its-other-spelling", true)]
+    [InlineData("a-closing-over-its-other-spelling-in-a-tuple", true)]
+    [InlineData("a-closing-over-a-same-named-type", false)]
+    [InlineData("a-closing-over-a-same-named-type-in-a-tuple", false)]
+    public void AnArmForAStandardTypeCoversAnArmFor(string shape, bool covered)
+    {
+        const string runtimeType = "System.Text.RegularExpressions.Regex";
+        var fixture = Types();
+        var crate = HandBuiltModel.Class("Crate");
+        IMistType declared(string @namespace, string? metadataName)
+        {
+            var type = new ClassType("Regex", @namespace, new Scope(null), null, null) { ClrMetadataName = metadataName };
+            return shape.StartsWith("a-closing-over-", StringComparison.Ordinal) ? fixture.Model.Interner.GetOrCreateConstructedType(crate, [type]) : type;
+        }
+
+        var intrinsic = declared("Standard", runtimeType);
+        var other = declared("System.Text.RegularExpressions", covered ? runtimeType : null);
+        var tested = shape == "derived-from-its-other-spelling" ? HandBuiltModel.Class("Mine", (ClassType)other) : other;
+        var inTuple = shape.EndsWith("-in-a-tuple", StringComparison.Ordinal);
+        var union = new UnionType([fixture.Types["Int32"], intrinsic, other]);
+        var pair = new TupleType([union, fixture.Types["Int32"]]);
+
+        Pattern arm(IMistType narrowed, IMistType constituent)
+        {
+            var test = new TypeTestPattern(HandBuiltModel.Node(), narrowed, null, constituent);
+            return inTuple
+                ? new TuplePattern(HandBuiltModel.Node(), [test, new CatchAllPattern(HandBuiltModel.Node(), fixture.Types["Int32"], null)], pair, null, null)
+                : test;
+        }
+
+        var finding = PatternAnalyzer.ArmFinding([arm(intrinsic, intrinsic)], arm(tested, other), inTuple ? pair : union, fixture.Model.Interner);
+        Assert.Equal(covered ? "MIST0199" : null, finding?.Number.Value);
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AnArmForOneRefinementLeavesAnotherOfTheSameDeclaredNameReachable()
+    {
+        var refinements = new HandBuiltRefinements();
+        var below = refinements.Refine(refinements.Int, ComparisonKind.LessThan, -100L, "Split");
+        var above = refinements.Refine(refinements.Int, ComparisonKind.GreaterThan, 100L, "Split");
+        static TypeTestPattern arm(RefinedType tested)
+        {
+            return new TypeTestPattern(HandBuiltModel.Node(), tested, null, tested, tested.Predicate);
+        }
+
+        Assert.Null(PatternAnalyzer.ArmFinding([arm(below)], arm(above), new UnionType([below, above]), refinements.Built.Interner));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void ClosingsOverOneRefinementAtTwoValuesAreTwoConstituents()
+    {
+        var refinements = new HandBuiltRefinements();
+        var declared = refinements.Refine(refinements.Int, ComparisonKind.LessThan, 3L, "Small");
+        var crate = HandBuiltModel.Class("Crate");
+        IMistType closing(RefinedType argument)
+        {
+            return refinements.Built.Interner.GetOrCreateConstructedType(crate, [argument]);
+        }
+
+        var first = closing(new RefinedType(declared, refinements.Int));
+        var second = closing(new RefinedType(declared, refinements.Int));
+        Assert.True(MatchedSpaces.SameConstituent(first, first));
+        Assert.False(MatchedSpaces.SameConstituent(first, second));
     }
 
     [Theory]

@@ -91,8 +91,9 @@ public sealed class ReadonlyExchangeWriteRefusalTests
     [Theory]
     [InlineData(ParameterKind.Readonly, false, "MIST0254@38: Cannot set 'this[]' on readonly parameter 'c': a readonly parameter admits no setter.")]
     [InlineData(ParameterKind.Readonly, true, null)]
-    [InlineData(ParameterKind.ReadonlyRef, false, null)]
-    public void AnIndexerSetThroughAReadonlyParameterIsRefused_UnlessItsSetterIsReadonlyOrTheParameterIsAReadonlyRef(
+    [InlineData(ParameterKind.ReadonlyRef, false, "MIST0254@38: Cannot set 'this[]' on readonly parameter 'c': a readonly parameter admits no setter.")]
+    [InlineData(ParameterKind.ReadonlyRef, true, null)]
+    public void AnIndexerSetThroughAReadonlyParameterIsRefused_UnlessItsSetterIsReadonly(
         ParameterKind kind, bool readonlySetter, string? expected)
     {
         var slots = Indexer(counter, readonlySetter ? "readonly" : "mutating");

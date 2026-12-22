@@ -1,0 +1,284 @@
+{
+ "schema": 1,
+ "judgements": {
+  "required": "an assertion reads something that exists only at or after Stage 4 through the entry point under test",
+  "undetermined": "the asserted fact is decided before Stage 4, or by a function that takes no model; no smaller input was built or run, so equivalence is not demonstrated"
+ },
+ "sites": [
+  {
+   "id": "S01",
+   "site": "CompilerDriverGlobalUsingsTests.Errors",
+   "tier": "4",
+   "builds": 3,
+   "judgement": "required",
+   "match": {
+    "owner_class": "Mist.Tests.Driver.CompilerDriverGlobalUsingsTests",
+    "owner_methods": null
+   }
+  },
+  {
+   "id": "S02",
+   "site": "FunctionTypeBridgeTests.Compile",
+   "tier": "4",
+   "builds": 2,
+   "judgement": "required",
+   "match": {
+    "owner_class": "Mist.Tests.Integration.FunctionTypeBridgeTests",
+    "owner_methods": null
+   }
+  },
+  {
+   "id": "S03",
+   "site": "EntryPointManifestSeamTests.Compile",
+   "tier": "4",
+   "builds": 3,
+   "judgement": "required",
+   "match": {
+    "owner_class": "Mist.Tests.Driver.EntryPointManifestSeamTests",
+    "owner_methods": null
+   }
+  },
+  {
+   "id": "S04a",
+   "site": "LibraryOutputEmissionTests.Compile (two accepting facts)",
+   "tier": "4",
+   "builds": 2,
+   "judgement": "required",
+   "match": {
+    "owner_class": "Mist.Tests.Backend.LibraryOutputEmissionTests",
+    "owner_methods": [
+     "ALibraryWithNoMain_CompilesAndLeavesTheTestSdkEntryPointAlone",
+     "ALibraryComposingAnExecutable_SuppressesTheTestSdkEntryPoint"
+    ]
+   }
+  },
+  {
+   "id": "S04b",
+   "site": "LibraryOutputEmissionTests.Compile (refusal fact)",
+   "tier": "4",
+   "builds": 1,
+   "judgement": "undetermined",
+   "match": {
+    "owner_class": "Mist.Tests.Backend.LibraryOutputEmissionTests",
+    "owner_methods": [
+     "ALibraryWithTopLevelStatements_IsRefused"
+    ]
+   }
+  },
+  {
+   "id": "S05a",
+   "site": "PackageResolutionStageTests (facts asserting stages 4 and 5)",
+   "tier": "4",
+   "builds": 3,
+   "judgement": "required",
+   "match": {
+    "owner_class": "Mist.Tests.Driver.PackageResolutionStageTests",
+    "owner_methods": [
+     "ResolutionError_RunsStagesOneToFive_AndFailsTheBuildWithoutEmitting",
+     "UnresolvedType_ProducesDiagnostic_WithoutAbortingBuild",
+     "ResolutionFailures_ReachTheListenerOneByOneBeforeLexing_AndStayInTheResult"
+    ]
+   }
+  },
+  {
+   "id": "S05b",
+   "site": "PackageResolutionStageTests (facts asserting stage 1.5 only)",
+   "tier": "4",
+   "builds": 8,
+   "judgement": "undetermined",
+   "match": {
+    "owner_class": "Mist.Tests.Driver.PackageResolutionStageTests",
+    "owner_methods": [
+     "QuietBuild_WithPackages_DoesNotEmitStage1_5",
+     "QuietBuild_WithFailedPackage_DoesNotEmitStage1_5_ButDiagnosticSurfaces",
+     "VerboseBuild_EmitsStage1_5_HeaderDetailSummary",
+     "ResolutionError_SurfacesInQuietMode",
+     "ResolutionError_SurfacesInVerboseMode",
+     "VerboseResolution_DeliversTheFailureInsideTheStage",
+     "RepeatedCompiles_EachDeliverTheirOwnFailureOnce"
+    ]
+   }
+  },
+  {
+   "id": "S06",
+   "site": "CompilerDriverExternalAssemblyTests.Compile",
+   "tier": "4",
+   "builds": 2,
+   "judgement": "required",
+   "match": {
+    "owner_class": "Mist.Tests.Driver.CompilerDriverExternalAssemblyTests",
+    "owner_methods": null
+   }
+  },
+  {
+   "id": "S07",
+   "site": "CompilerDriverProgressReportingTests.Capture (static Lazy)",
+   "tier": "4",
+   "builds": 1,
+   "judgement": "required",
+   "match": {
+    "owner_class": "Mist.Tests.Driver.CompilerDriverProgressReportingTests",
+    "owner_methods": null
+   }
+  },
+  {
+   "id": "S08",
+   "site": "StdlibParseCacheTests (Tier 4 fact)",
+   "tier": "4",
+   "builds": 1,
+   "judgement": "undetermined",
+   "match": {
+    "owner_class": "Mist.Tests.Driver.StdlibParseCacheTests",
+    "owner_methods": null
+   }
+  },
+  {
+   "id": "S09",
+   "site": "CultureInvariantEmissionTests.Compile",
+   "tier": "5",
+   "builds": 1,
+   "judgement": "required",
+   "match": {
+    "owner_class": "Mist.Tests.Integration.CultureInvariantEmissionTests",
+    "owner_methods": null
+   }
+  },
+  {
+   "id": "S10",
+   "site": "ClrTupleSignatureRuntimeTests.CompileAndRun",
+   "tier": "5",
+   "builds": 1,
+   "judgement": "required",
+   "match": {
+    "owner_class": "Mist.Tests.Integration.ClrTupleSignatureRuntimeTests",
+    "owner_methods": null
+   }
+  },
+  {
+   "id": "S11",
+   "site": "NativeDefaultInterfaceRuntimeFixture constructor",
+   "tier": "5",
+   "builds": 1,
+   "judgement": "required",
+   "match": {
+    "owner_class": "Mist.Tests.Integration.NativeDefaultInterfaceRuntimeFixture",
+    "owner_methods": null
+   }
+  },
+  {
+   "id": "S12",
+   "site": "ResolvedPackagesReachV2CompilationTests",
+   "tier": "4",
+   "builds": 1,
+   "judgement": "required",
+   "match": {
+    "owner_class": "Mist.Tests.Integration.ResolvedPackagesReachV2CompilationTests",
+    "owner_methods": null
+   }
+  },
+  {
+   "id": "S13",
+   "site": "GeneratedProjectNullabilityTests",
+   "tier": "5",
+   "builds": 1,
+   "judgement": "required",
+   "match": {
+    "owner_class": "Mist.Tests.Integration.GeneratedProjectNullabilityTests",
+    "owner_methods": null
+   }
+  },
+  {
+   "id": "S14",
+   "site": "ReferencedManifestDependenciesTests",
+   "tier": "4",
+   "builds": 1,
+   "judgement": "undetermined",
+   "match": {
+    "owner_class": "Mist.Tests.Driver.ReferencedManifestDependenciesTests",
+    "owner_methods": null
+   }
+  },
+  {
+   "id": "S15",
+   "site": "StandardPipelineProgressSeamTests.Compile",
+   "tier": "4",
+   "builds": 1,
+   "judgement": "required",
+   "match": {
+    "owner_class": "Mist.Tests.Driver.StandardPipelineProgressSeamTests",
+    "owner_methods": null
+   }
+  },
+  {
+   "id": "S16",
+   "site": "TypeInspectorProjectionFixture constructor",
+   "tier": "3",
+   "builds": 1,
+   "judgement": "required",
+   "match": {
+    "owner_class": "Mist.Tests.Backend.TypeInspectorProjectionFixture",
+    "owner_methods": null
+   }
+  },
+  {
+   "id": "S17a",
+   "site": "child: mist build <tmp>/mist_repeated_cli_* (RepeatedCliInvocationTests)",
+   "tier": "5",
+   "builds": 1,
+   "judgement": "required",
+   "match": {
+    "command_contains": "mist_repeated_cli_"
+   }
+  },
+  {
+   "id": "S17b",
+   "site": "child: mist run samples/CSharpReferences/App (CSharpReferences_RunsFromACleanTree)",
+   "tier": "5",
+   "builds": 1,
+   "judgement": "required",
+   "match": {
+    "command_contains": "samples/CSharpReferences/App"
+   }
+  },
+  {
+   "id": "S17c",
+   "site": "child: mist build samples/CSharpReferences/Bridge/../Lib (nested in the same test through MistProject.targets)",
+   "tier": "5",
+   "builds": 1,
+   "judgement": "required",
+   "match": {
+    "command_contains": "samples/CSharpReferences/Bridge/../Lib"
+   }
+  },
+  {
+   "id": "S17d",
+   "site": "child: mist test samples/Testing (Testing_RunsUnderTheTestCommand)",
+   "tier": "5",
+   "builds": 1,
+   "judgement": "required",
+   "match": {
+    "command_contains": "samples/Testing"
+   }
+  },
+  {
+   "id": "S17e",
+   "site": "child: mist run samples/EnumReadonlyRestriction",
+   "tier": "5",
+   "builds": 1,
+   "judgement": "required",
+   "match": {
+    "command_contains": "samples/EnumReadonlyRestriction"
+   }
+  },
+  {
+   "id": "S17f",
+   "site": "child: mist run samples/AllFeaturesV2",
+   "tier": "6",
+   "builds": 1,
+   "judgement": "required",
+   "match": {
+    "command_contains": "samples/AllFeaturesV2"
+   }
+  }
+ ]
+}

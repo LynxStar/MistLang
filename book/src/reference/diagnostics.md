@@ -208,6 +208,8 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0675 | Value type as base constraint | A base class constraint must name a class. Use the struct keyword for a value type requirement. | Error | Fixed | type: Type | None |
 | MIST0682 | Unsupported lease-qualified type argument | Borrowed, frozen and readonly ref element storage require a holder that tracks the lease. | Error | Fixed | None | None |
 | MIST0689 | Return needs a value | Only a body whose result is void may return without a value. Return a value of the body's result type; a lambda with no declared result takes its type from its other returns. | Error | Fixed | type: Type | None |
+| MIST0690 | Coalescing a non-optional value | The '??' operator supplies its right operand when the left one is 'void', and the left operand's type has no 'void' alternative, so the fallback could never be used. Use the left operand alone, or give it an optional type. | Error | Fixed | type: Type | None |
+| MIST0691 | Coalescing assignment to non-optional | The '??=' operator assigns only while its target is 'void', and the target's type has no 'void' alternative, so the assignment could never run. Assign with '=', or declare the target with an optional type. | Error | Fixed | type: Type | None |
 
 ## DEC
 

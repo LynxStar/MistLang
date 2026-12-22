@@ -462,6 +462,8 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.UnknownClosureConstructed"] = "'arg0' cannot be constructed: its type argument for arg1 is 'unknown', and a generic type closed with 'unknown' is only a view of a concrete instantiation. Construct a concrete instantiation and widen it.",
         ["ProgramAnalysisDiagnostics.UnknownHasNoDefault"] = "'unknown' has no default value: no value is 'unknown' and nothing more. Give the slot a concrete type, or an explicit value.",
         ["ProgramAnalysisDiagnostics.ConditionalAccessOnNonOptional"] = "The optional chaining operator '?.' requires a receiver of the form 'T | void', but found 'arg0'.",
+        ["ProgramAnalysisDiagnostics.CoalescingNonOptional"] = "Void-coalescing operator '??' requires the left operand to be of type 'T | void', but found 'arg0'.",
+        ["ProgramAnalysisDiagnostics.CoalescingAssignmentToNonOptional"] = "Void-coalescing assignment '??=' requires the left operand to be of type 'T | void', but found 'arg0'.",
         ["ProgramAnalysisDiagnostics.CoalescingAssignmentNotAStatement"] = "The void-coalescing assignment '??=' is a statement and cannot be used as a sub-expression.",
         ["ProgramAnalysisDiagnostics.ReadonlyVariableReassigned"] = "Readonly arg0 'arg1' cannot be arg2.",
         ["ProgramAnalysisDiagnostics.ReadonlyReferenceWritten"] = "'arg0' is a readonly reference, so it cannot be arg1. Read its value, or bind it to a 'readonly ref' local.",

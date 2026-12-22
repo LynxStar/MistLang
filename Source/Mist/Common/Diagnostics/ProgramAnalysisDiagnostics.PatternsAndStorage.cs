@@ -128,6 +128,26 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic CoalescingNonOptional = new(
+        DiagnosticNumber.Mint("MIST0690"),
+        Title: "Coalescing a non-optional value",
+        Template: "Void-coalescing operator '??' requires the left operand to be of type 'T | void', but found '{type}'.",
+        Description: "The '??' operator supplies its right operand when the left one is 'void', and the left operand's type has no 'void' alternative, so the fallback could never be used. Use the left operand alone, or give it an optional type.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic CoalescingAssignmentToNonOptional = new(
+        DiagnosticNumber.Mint("MIST0691"),
+        Title: "Coalescing assignment to non-optional",
+        Template: "Void-coalescing assignment '??=' requires the left operand to be of type 'T | void', but found '{type}'.",
+        Description: "The '??=' operator assigns only while its target is 'void', and the target's type has no 'void' alternative, so the assignment could never run. Assign with '=', or declare the target with an optional type.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type)]);
+
     public static readonly MistDiagnostic CoalescingAssignmentNotAStatement = new(
         DiagnosticNumber.Mint("MIST0206"),
         Title: "Coalescing assignment as expression",

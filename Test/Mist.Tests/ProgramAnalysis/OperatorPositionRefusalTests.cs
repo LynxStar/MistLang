@@ -65,6 +65,44 @@ public sealed class OperatorPositionRefusalTests
         Assert.True(diagnostic?.Number.Value == expected, $"{caseName}: expected {expected}, got {diagnostic?.Number.Value ?? "silence"}");
     }
 
+    [Theory]
+    [InlineData("int", true)]
+    [InlineData("refined-int", true)]
+    [InlineData("tuple", true)]
+    [InlineData("closed-generic-struct", true)]
+    [InlineData("optional-int", false)]
+    [InlineData("wider-union-with-void", false)]
+    [InlineData("struct-over-an-unknown-value", false)]
+    [InlineData("type-parameter", false)]
+    [InlineData("unknown", false)]
+    [InlineData("failed", false)]
+    public void CoalescingAValueRequiresAnOptionalLeftOperand(string left, bool refused)
+    {
+        var model = new HandBuiltModel();
+        var integer = HandBuiltModel.Struct("Int32");
+        var none = model.Type("Void");
+        var generic = HandBuiltModel.Struct("Box");
+        generic.TypeParametersList.Add(new TypeParameter("T", 0, generic.Scope, generic));
+        var dependent = HandBuiltModel.Struct("Tag");
+        dependent.TypeParametersList.Add(new TypeParameter("N", 0, dependent.Scope, dependent) { IsDependent = true });
+        var type = left switch
+        {
+            "int" => integer,
+            "refined-int" => HandBuiltModel.Refined(integer, "Age"),
+            "tuple" => new TupleType([integer, integer]),
+            "closed-generic-struct" => model.Interner.GetOrCreateConstructedType(generic, [integer]),
+            "optional-int" => model.Interner.GetOrCreateUnionType([integer, none]),
+            "wider-union-with-void" => model.Interner.GetOrCreateUnionType([integer, model.Type("String"), none]),
+            "struct-over-an-unknown-value" => model.Interner.GetOrCreateConstructedType(dependent, [model.Interner.GetOrCreateUnknownValue(integer)]),
+            "type-parameter" => new TypeParameter("T", 0, generic.Scope, generic),
+            "unknown" => UnknownType.Instance,
+            _ => ErrorType.Instance,
+        };
+
+        Assert.Equal(refused ? "MIST0690" : null, OperatorDecision.Coalescing(type, assigns: false)?.Number.Value);
+        Assert.Equal(refused ? "MIST0691" : null, OperatorDecision.Coalescing(type, assigns: true)?.Number.Value);
+    }
+
     [Fact]
     public void AdmittedOperatorsAndPositionsRemainSilent()
     {

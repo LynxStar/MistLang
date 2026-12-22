@@ -42,14 +42,20 @@ public sealed class OperatorPositionSiteTests
     [InlineData("unknown-binary", "MIST0201")]
     [InlineData("conditional", "MIST0205")]
     [InlineData("unknown-member", "MIST0202")]
+    [InlineData("coalesced-value", "MIST0690")]
+    [InlineData("coalescing-assigned-value", "MIST0691")]
     public void OperatorReportsAtTheRefusedExpression(string shape, string expected)
     {
         var model = new HandBuiltModel();
         var integer = model.Type("Int32");
         var dog = HandBuiltModel.Class("Dog");
         dog.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var number = HandBuiltModel.Struct("Int32");
         Expression root = shape switch
         {
+            "coalesced-value" => new CoalesceExpression(HandBuiltModel.Node(37), HandBuiltModel.Literal(number), HandBuiltModel.Literal(number), number),
+            "coalescing-assigned-value" => new AssignmentExpression(HandBuiltModel.Node(37),
+                new LocalReferenceExpression(HandBuiltModel.Node(3), new LocalVariable("plain", number)), HandBuiltModel.Literal(number), number, isCoalescing: true),
             "binary" => new BinaryExpression(HandBuiltModel.Node(37), HandBuiltModel.Literal(dog), BinaryOperatorKind.Add,
                 HandBuiltModel.Literal(integer), ErrorType.Instance),
             "unknown-binary" => new BinaryExpression(HandBuiltModel.Node(37), HandBuiltModel.Literal(UnknownType.Instance), BinaryOperatorKind.Add,

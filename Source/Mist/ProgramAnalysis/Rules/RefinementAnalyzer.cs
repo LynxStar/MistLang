@@ -294,7 +294,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         private static bool EntersBounds(IndexExpression index)
         {
             return index.ParameterType is { } bounds
-                ? Accepts(bounds, index.Index.Type) || ConstantConversion.Fits(index.Index, bounds)
+                ? RefinementDecision.Accepts(bounds, index.Index.Type) || ConstantConversion.Fits(index.Index, bounds)
                 : Requirement.IsIntegral(Requirement.Unrefined(index.Index.Type));
         }
 
@@ -321,7 +321,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         private void NeedRefinement(
             FactState state, Expression value, IMistType target, Expression at, string? onConstraint, Expression? measured, Reading reading)
         {
-            var considered = Considered(target, value.Type, value);
+            var considered = RefinementDecision.Considered(target, value.Type, value);
 
             if(considered.Count == 0)
             {
@@ -460,7 +460,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
         private void NeedSlot(Admitted value, IMistType slot, IMistType valueType, string parameter, SyntaxNode at, string shown, IReadOnlyList<Expression> about)
         {
-            var considered = Considered(slot, valueType, value: null);
+            var considered = RefinementDecision.Considered(slot, valueType, value: null);
 
             if(considered.Count == 0 || AnySatisfied(new Knowledge(value, ImmutableHashSet<Bound>.Empty), considered, valueType, Reading.None))
             {
@@ -485,16 +485,6 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         private Admitted Counted(Property count)
         {
             return (Requirement.ValuesOf(count.Type) ?? Admitted.Everything).And(lifted.Of(count) ?? Admitted.Everything);
-        }
-
-        private static List<IMistType> Considered(IMistType target, IMistType valueType, Expression? value)
-        {
-            var constituents = target is UnionType union ? union.Constituents : [target];
-
-            return constituents
-                .Where(constituent => Requirement.Refined(constituent) is not null
-                    && (Accepts(constituent, valueType) || (value is not null && ConstantConversion.Fits(value, constituent))))
-                .ToList();
         }
 
         private bool AnySatisfied(
@@ -651,11 +641,5 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
             return true;
         }
-
-        private static bool Accepts(IMistType constituent, IMistType valueType)
-        {
-            return ConversionClassifier.Classify(Requirement.Unrefined(valueType), Requirement.Unrefined(constituent)) is ConversionKind.Identity or ConversionKind.Implicit;
-        }
-
     }
 }

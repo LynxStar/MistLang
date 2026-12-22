@@ -128,6 +128,34 @@ public sealed class RefinedPositionProofTests
     }
 
     [Theory]
+    [InlineData("switch arm", "unmatched text", null)]
+    [InlineData("switch arm", "violating number", "MIST0271")]
+    [InlineData("array element", "unmatched text", null)]
+    [InlineData("array element", "violating number", "MIST0271")]
+    [InlineData("lambda result", "unmatched text", null)]
+    [InlineData("lambda result", "violating number", "MIST0271")]
+    public void AValueOfAUnionMembersOwnTypeOwesTheRefinedMemberNoProof(string position, string held, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var seat = h.Regex("^[A-Z][1-9]$", "Seat");
+        var target = h.Built.Interner.GetOrCreateUnionType(held == "unmatched text" ? [seat, h.String] : [h.Between(h.Int, 0L, 100L, "Percent"), h.String]);
+        Expression value = held == "unmatched text" ? h.Literal("nope", offset: 24) : h.Literal(-7L, offset: 24);
+        var function = h.Built.Interner.GetOrCreateFunctionType([], target);
+        Statement site = position switch
+        {
+            "array element" => HandBuiltRefinements.Evaluate(new ArrayLiteralExpression(HandBuiltModel.Node(3), target, [value], h.Sequence(length: 1)) { IsTargetTyped = true }),
+            "lambda result" => new LocalDeclarationStatement(new LocalVariable("g", function), new LambdaExpression(HandBuiltModel.Node(3), [], value, null, false, function)),
+            _ => HandBuiltRefinements.Evaluate(new SwitchExpression(
+                HandBuiltModel.Node(3), HandBuiltRefinements.Local(h.Int, "k", offset: 3),
+                [new SwitchArm(HandBuiltModel.Node(3), new CatchAllPattern(HandBuiltModel.Node(3), h.Int, null), null, value)], target)),
+        };
+
+        var findings = h.Built.Analyze(new RefinementAnalyzer(), site);
+
+        AssertReportedAtTheValue(findings, expected);
+    }
+
+    [Theory]
     [InlineData("refinement type pattern", null)]
     [InlineData("refinement type pattern with a binding", null)]
     [InlineData("comparison pattern", null)]

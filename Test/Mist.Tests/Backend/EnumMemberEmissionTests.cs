@@ -29,6 +29,41 @@ public sealed class EnumMemberEmissionTests
         Assert.True(Position(emitted, "return Probe.Words.A;") < Position(emitted, "return Probe.Words.B;"), emitted);
     }
 
+    [Theory]
+    [InlineData("Value")]
+    [InlineData("Equals")]
+    [InlineData("ToString")]
+    [InlineData("GetHashCode")]
+    [InlineData("Clone")]
+    [InlineData("PrintMembers")]
+    [InlineData("op_Implicit")]
+    [InlineData("__CreateDefault")]
+    [InlineData("Words")]
+    [InlineData("Probe")]
+    [InlineData("System")]
+    public void AMemberNamedAsTheLoweringIsDeclaredAndReadApartFromItAndPrintsItsOwnName(string name)
+    {
+        var type = Enum(MistAssemblyKind.Self);
+        var member = new EnumMember(name, false, HandBuiltModel.Literal(integer, 3));
+        type.MembersList.Add(member);
+
+        var emitted = Emit(type);
+        var read = BodyEmitter.Render(Read(type, member), new DiagnosticBag());
+
+        Assert.DoesNotContain($"Words {name} = ", emitted, StringComparison.Ordinal);
+        Assert.Contains($"Words {read.Split('.')[^1]} = new", emitted, StringComparison.Ordinal);
+        Assert.Contains($"return \"{name}\";", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Self", "Plain", "Plain")]
+    [InlineData("Self", "event", "@event")]
+    [InlineData("Ambient", "Value", "Value")]
+    public void AnyOtherMemberKeepsItsSpelling(string declaredIn, string name, string spelled)
+    {
+        Assert.Equal(spelled, EnumMemberSpelling.Of(Enum(System.Enum.Parse<MistAssemblyKind>(declaredIn)), name));
+    }
+
     private EnumType Enum(MistAssemblyKind kind)
     {
         return new EnumType("Words", "Probe", null, null, null) { Assembly = new MistAssembly("Probe", kind), UnderlyingType = integer };

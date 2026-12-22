@@ -126,7 +126,7 @@ public sealed class ContextualExpressionIndexContractTests
     [InlineData("declared beside a two-parameter indexer", "Int32")]
     [InlineData("intrinsic", "Int32")]
     [InlineData("intrinsic over a refinement", "Int32")]
-    public void AnIndexIsWrittenAgainstItsParameterAndNeverTheEnclosingTarget(string shape, string written)
+    public void AnIndexNoIndexerTakesAsTheEnclosingTargetHasItIsWrittenAgainstItsParameter(string shape, string written)
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
@@ -159,7 +159,7 @@ public sealed class ContextualExpressionIndexContractTests
     [InlineData("method name", true)]
     [InlineData("default", false)]
     [InlineData("default", true)]
-    public void AnIndexThatNeedsATargetKeepsTheEnclosingOneOnlyWhereItsIndexersShareNoParameter(string form, bool shared)
+    public void AnIndexThatNeedsATargetIsWrittenAgainstTheParameterItsIndexersShareAndElseTheEnclosingTarget(string form, bool shared)
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
@@ -299,42 +299,115 @@ public sealed class ContextualExpressionIndexContractTests
     [InlineData("Regex", "String", "Regex", "text", true, "Regex")]
     [InlineData("Regex", "String", "Regex", "switch of text", true, "Regex")]
     [InlineData("String", "Int32", "String", "switch of 1", false, "Int32")]
-    public void AnIndexOverDifferingIndexersKeepsTheEnclosingTargetOnlyWhereItFitsAnIndexer(
+    [InlineData("unknown", "Int32", "Regex", "text", true, "Regex")]
+    [InlineData("unknown", "Int32", "Regex", "switch of text", true, "Regex")]
+    [InlineData("unknown", "Int32", "Int64[]", "array of 1", true, "Int64")]
+    [InlineData("unknown", "", "Regex", "text", true, "Regex")]
+    [InlineData("unknown", "", "Regex", "switch of text", true, "Regex")]
+    [InlineData("unknown", "", "Int64[]", "array of 1", true, "Int64")]
+    [InlineData("unknown", "String", "Pos", "switch of 1", true, "unknown")]
+    [InlineData("unknown", "String", "Pos[]", "array of 1", true, "Int32")]
+    [InlineData("unknown", "", "Pos", "switch of 1", true, "unknown")]
+    [InlineData("unknown", "", "Pos[]", "array of 1", true, "Int32")]
+    [InlineData("Pos", "", "Int32", "switch of 1", true, "Pos")]
+    [InlineData("unknown", "", "func<Int32, Int32>", "lambda", true, "func<Int32, Int32>")]
+    [InlineData("unknown", "String", "func<Int32, Pos>", "typed lambda", true, "func<Int32, Int32>")]
+    [InlineData("unknown", "", "func<Int32, Pos>", "typed lambda", true, "func<Int32, Int32>")]
+    public void AnIndexKeepsTheEnclosingTargetOnlyWhereAnIndexerTakesItAsThatTargetHasIt(
         string key, string other, string target, string form, bool keyed, string written)
     {
         var f = new BindingFragments();
-        var refinements = new Dictionary<string, IMistType>
+        var integer = f.Built.Type("Int32");
+        f.Register(f.Built.Type("Array<,>"));
+        var known = new Dictionary<string, IMistType>
         {
-            ["Pos"] = HandBuiltModel.Refined(f.Built.Type("Int32"), "Pos"),
-            ["Small"] = HandBuiltModel.Refined(f.Built.Type("Int32"), "Small"),
+            ["Pos"] = HandBuiltModel.Refined(integer, "Pos"),
+            ["Small"] = HandBuiltModel.Refined(integer, "Small"),
+            ["unknown"] = UnknownType.Instance,
         };
+        known["func<Int32, Int32>"] = f.Built.Interner.GetOrCreateFunctionType([integer], integer);
+        known["func<Int32, Pos>"] = f.Built.Interner.GetOrCreateFunctionType([integer], known["Pos"]);
         var widget = HandBuiltModel.Class("Widget");
         var first = new Indexer(named(target), [new Parameter("key", named(key))], DeclarationFragments.Public) { DeclaringType = widget };
-        var second = new Indexer(named(target), [new Parameter("other", named(other))], DeclarationFragments.Public) { DeclaringType = widget };
         widget.IndexersList.Add(first);
-        widget.IndexersList.Add(second);
-        _ = f.Local("n", f.Built.Type("Int32"));
+        var second = other.Length == 0 ? null : new Indexer(named(target), [new Parameter("other", named(other))], DeclarationFragments.Public) { DeclaringType = widget };
+        if(second is not null)
+        {
+            widget.IndexersList.Add(second);
+        }
+
+        _ = f.Local("n", integer);
         PrimaryNode leaf = form.EndsWith("text", StringComparison.Ordinal)
             ? new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"a+\"") }
             : Integer("1");
+        var value = form switch
+        {
+            "lambda" or "typed lambda" => new LambdaFormExpressionNode
+            {
+                Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x")), form == "lambda" ? null : "Int32"),
+            },
+            "array of 1" => BindingFragments.Expression(Array(leaf)),
+            "text" => BindingFragments.Expression(leaf),
+            _ => Switch(leaf),
+        };
 
         Expression bound;
         using(f.Binding.PushTargetType(named(target)))
         {
-            bound = IndexBinder.Bind(
-                Index(form.StartsWith("switch", StringComparison.Ordinal) ? Switch(leaf) : BindingFragments.Expression(leaf)),
-                HandBuiltModel.Literal(widget), f.Binding, f.Builder);
+            bound = IndexBinder.Bind(Index(value), HandBuiltModel.Literal(widget), f.Binding, f.Builder);
         }
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         var index = Assert.IsType<IndexExpression>(bound);
         Assert.Same(keyed ? first : second, index.Indexer);
-        Assert.Same(named(written), index.Index.Type);
+        Assert.Same(named(written), index.Index is ArrayLiteralExpression literal ? literal.ElementType : index.Index.Type);
 
         IMistType named(string name)
         {
-            return refinements.GetValueOrDefault(name) ?? f.Built.Type(name);
+            return name.EndsWith("[]", StringComparison.Ordinal)
+                ? f.Built.Interner.GetOrCreateConstructedType(f.Built.Type("Array<,>"), [named(name[..^2]), f.Built.Interner.GetOrCreateUnknownValue(integer)])
+                : known.GetValueOrDefault(name) ?? f.Built.Type(name);
         }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(12)]
+    public void AnIndexInsideAnIndexIsWrittenAsThePositionHasItAtEveryDepth(int depth)
+    {
+        var f = new BindingFragments();
+        var pattern = f.Built.Type("Regex");
+        var widget = HandBuiltModel.Class("Widget");
+        widget.IndexersList.Add(new Indexer(pattern, [new Parameter("key", UnknownType.Instance)], DeclarationFragments.Public) { DeclaringType = widget });
+        _ = f.Local("widget", widget);
+        var written = BindingFragments.Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"a+\"") });
+        for(var level = 1; level < depth; level++)
+        {
+            written = BindingFragments.Expression(BindingFragments.Identifier("widget"), Index(written));
+        }
+
+        Expression bound;
+        using(f.Binding.PushTargetType(pattern))
+        {
+            bound = IndexBinder.Bind(Index(written), HandBuiltModel.Literal(widget), f.Binding, f.Builder);
+        }
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        var innermost = Assert.IsType<IndexExpression>(bound).Index;
+        while(innermost is IndexExpression nested)
+        {
+            innermost = nested.Index;
+        }
+
+        Assert.Same(pattern, innermost.Type);
+    }
+
+    private static ArrayLiteralExpressionPrimaryNode Array(PrimaryNode element)
+    {
+        var literal = BindingFragments.At<ArrayLiteralExpressionPrimaryNode>();
+        literal.Elements = new ArrayElementListNode { First = BindingFragments.Expression(element), Expressions = [] };
+        return literal;
     }
 
     private static ExpressionNode Switch(PrimaryNode result)

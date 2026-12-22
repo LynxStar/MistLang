@@ -1,0 +1,96 @@
+using Mist.ProgramModel.Construction.Binding;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Semantics;
+
+[Trait("Tier", "1")]
+public sealed class IndexReadingsTests
+{
+    [Fact]
+    public void TheBindingThatFollowsATrialTakesItsAnswersInTheOrderTheyWereMade()
+    {
+        var readings = new IndexReadings();
+        var target = HandBuiltModel.Class("Target");
+        var first = BindingFragments.Expression(BindingFragments.Identifier("first"));
+        var second = BindingFragments.Expression(BindingFragments.Identifier("second"));
+        _ = readings.Trying(() =>
+        {
+            readings.Made(first, target, true);
+            readings.Made(second, target, false);
+            return 0;
+        });
+
+        var taken = readings.AsTried(() => (readings.Known(first, target), readings.Known(second, target), readings.Known(second, target)));
+
+        Assert.Equal((true, false, null), taken);
+    }
+
+    [Theory]
+    [InlineData("another index")]
+    [InlineData("another target")]
+    public void AnAnswerMadeForAnotherIndexOrTargetIsNotTakenAndEndsTheTaking(string asked)
+    {
+        var readings = new IndexReadings();
+        var target = HandBuiltModel.Class("Target");
+        var first = BindingFragments.Expression(BindingFragments.Identifier("first"));
+        var second = BindingFragments.Expression(BindingFragments.Identifier("second"));
+        _ = readings.Trying(() =>
+        {
+            readings.Made(first, target, true);
+            readings.Made(second, target, true);
+            return 0;
+        });
+
+        var taken = readings.AsTried(() => (
+            asked == "another index"
+                ? readings.Known(BindingFragments.Expression(BindingFragments.Identifier("first")), target)
+                : readings.Known(first, HandBuiltModel.Class("Target")),
+            readings.Known(second, target)));
+
+        Assert.Equal((null, null), taken);
+    }
+
+    [Fact]
+    public void ATrialKeepsItsAnswersApartFromTheBindingAroundIt()
+    {
+        var readings = new IndexReadings();
+        var target = HandBuiltModel.Class("Target");
+        var outer = BindingFragments.Expression(BindingFragments.Identifier("outer"));
+        var inner = BindingFragments.Expression(BindingFragments.Identifier("inner"));
+        var after = BindingFragments.Expression(BindingFragments.Identifier("after"));
+        _ = readings.Trying(() =>
+        {
+            readings.Made(outer, target, true);
+            _ = readings.Trying(() =>
+            {
+                readings.Made(inner, target, false);
+                return 0;
+            });
+            readings.Made(after, target, true);
+            return 0;
+        });
+
+        var taken = readings.AsTried(() => (
+            readings.Known(outer, target),
+            readings.Trying(() => readings.Known(after, target)),
+            readings.Known(after, target)));
+
+        Assert.Equal((true, null, true), taken);
+    }
+
+    [Fact]
+    public void NoAnswerOutlivesTheBindingThatTookThem()
+    {
+        var readings = new IndexReadings();
+        var target = HandBuiltModel.Class("Target");
+        var index = BindingFragments.Expression(BindingFragments.Identifier("index"));
+        _ = readings.Trying(() =>
+        {
+            readings.Made(index, target, true);
+            return 0;
+        });
+        _ = readings.AsTried(() => 0);
+
+        Assert.Null(readings.Known(index, target));
+    }
+}

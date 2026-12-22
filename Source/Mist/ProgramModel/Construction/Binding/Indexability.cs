@@ -106,11 +106,6 @@ internal static class Indexability
         return sole;
     }
 
-    public static Indexer? Taking(IMistType receiverType, IMistType written, TypeInterner interner)
-    {
-        return Written(receiverType, interner).FirstOrDefault(given => ReferenceEquals(given.Type, written)).Indexer;
-    }
-
     public static IMistType? WrittenAgainst(OverloadChoice<Indexer>? choice, TypeInterner interner)
     {
         return choice is { Selected: { ParametersList: [var parameter] } selected }

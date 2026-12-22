@@ -1,23 +1,29 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
-/// An index is written against the one parameter type the receiver's indexers give it, as an argument is against
-/// its parameter. An element access also takes an Index or a Range where its indexer takes a position, and a
-/// switch is the one form a target retypes, so a switch that is an Index or a Range of itself stays one.
-/// Where the indexers give no one type, none is chosen until the index is bound, and the target of the position
-/// the element access sits in stands in. The index keeps it where it is an indexer's own parameter and the index
-/// written against it has that very type, where the index cannot be written without a target, and where no
-/// indexer takes what it is without one. Otherwise it is written without a target, and a switch then against the
-/// parameter of the indexer that takes it. A switch has the type of its target whatever its arms are, so its
-/// arms are asked instead, and each trial declares into a scope of its own, so a pattern's binding is not met a
+/// An index is written as the position its element access sits in has it written, wherever that reading binds,
+/// is taken as it stands by an indexer, and holds no switch arm, literal element or lambda result to a type the
+/// part does not already have. So a call left as the task it returns, a text read as a pattern and a literal
+/// typed by its elements' target each reach the indexer that takes them as that. A switch has the type of its
+/// target whatever its arms are, a literal the element type of its target and a lambda the result type of its
+/// target, so those parts are asked instead: one its type does not take as it is would owe a proof, or a
+/// conversion, that no indexer asked of it.
+/// Otherwise the index is written against the one parameter type the receiver's indexers give it, as an argument
+/// is against its parameter. An element access also takes an Index or a Range where its indexer takes a position,
+/// so a switch that is an Index or a Range of itself stays one. Where the indexers give no one type, the
+/// position's target stands in where the index cannot be written without one and where no indexer takes what it
+/// is without one; any other index is written without a target, and a switch then against the parameter of the
+/// indexer that takes it. Each trial declares into a scope of its own, so a pattern's binding is not met a
 /// second time by the binding that follows it.
 /// </summary>
 internal static class IndexTarget
@@ -35,23 +41,26 @@ internal static class IndexTarget
 
         var interner = context.ProgramModel.TypeInterner;
         var parameterType = Indexability.SoleParameterType(receiverType, interner);
-        if(parameterType is null && written is LambdaFormExpressionNode)
+        if(ctx.TargetType is { } enclosing && !ReferenceEquals(enclosing, parameterType))
         {
-            return ExpressionBinder.BindExpression(expression, ctx, context);
+            var known = ctx.IndexReadings.Known(expression, enclosing);
+            var stands = known ?? StandsAsThePositionHasIt(expression, receiverType, ctx, context);
+            ctx.IndexReadings.Made(expression, enclosing, stands);
+            if(stands)
+            {
+                return known is null
+                    ? ctx.IndexReadings.AsTried(() => ExpressionBinder.BindExpression(expression, ctx, context))
+                    : ExpressionBinder.BindExpression(expression, ctx, context);
+            }
         }
 
         var unchosen = parameterType is null && (ctx.TargetType is not null || ctx.TargetTypeIsFailed);
-        var indexers = unchosen ? Indexability.Indexers(receiverType) : [];
-        if(unchosen && EnclosingTargetIsAnIndexersOwn(expression, receiverType, indexers, ctx, context))
-        {
-            return ExpressionBinder.BindExpression(expression, ctx, context);
-        }
-
         var alone = unchosen || (parameterType is not null && HoldsSwitch(expression)) ? Trial(expression, ctx, context, targeted: false) : null;
         var positional = alone is { Type: var own } && (Indexability.IsIndex(own) || Indexability.IsRange(own));
 
         if(unchosen)
         {
+            var indexers = Indexability.Indexers(receiverType);
             var choice = alone is null || positional || indexers.Count == 0 ? null : Indexability.Select(indexers, receiverType, alone, context);
             if(alone is null || choice is { Selected: null, Ambiguous.Count: 0 })
             {
@@ -67,21 +76,29 @@ internal static class IndexTarget
         }
     }
 
-    private static bool EnclosingTargetIsAnIndexersOwn(
-        ExpressionNode expression, IMistType receiverType, IReadOnlyList<Indexer> indexers, BindingContext ctx, BuilderContext context)
+    private static bool StandsAsThePositionHasIt(ExpressionNode expression, IMistType receiverType, BindingContext ctx, BuilderContext context)
     {
-        return ctx.TargetType is { } enclosing
-            && Indexability.Taking(receiverType, enclosing, context.ProgramModel.TypeInterner) is { } taking
+        var interner = context.ProgramModel.TypeInterner;
+        var indexers = Indexability.Indexers(receiverType);
+
+        return indexers.Count > 0
             && Trial(expression, ctx, context, targeted: true) is { } targeted
-            && Yields(targeted, enclosing)
-            && ReferenceEquals(Indexability.Select(indexers, receiverType, targeted, context).Selected, taking);
+            && !HoldsAPartToMore(targeted, interner)
+            && Indexability.WrittenAgainst(Indexability.Select(indexers, receiverType, targeted, context), interner) is { } parameter
+            && ConversionClassifier.IsImplicit(targeted.Type, parameter, interner);
     }
 
-    private static bool Yields(Expression value, IMistType type)
+    private static bool HoldsAPartToMore(Expression index, TypeInterner interner)
     {
-        return value is SwitchExpression selection
-            ? selection.Arms.All(arm => Yields(arm.Result, type))
-            : ReferenceEquals(value.Type, type);
+        return BodyWalker.DescendantsAndSelf(index).Any(part => part switch
+        {
+            SwitchExpression selection => selection.Arms.Any(arm => !ConversionClassifier.IsImplicit(arm.Result.Type, selection.Type, interner)),
+            ArrayLiteralExpression { IsTargetTyped: true } literal =>
+                literal.Elements.Any(element => !ConversionClassifier.IsImplicit(element.Type, literal.ElementType, interner)),
+            LambdaExpression { Result: { } result } lambda =>
+                ClosingSites.ResultTarget(lambda) is { } returned && !ConversionClassifier.IsImplicit(result.Type, returned, interner),
+            _ => false,
+        });
     }
 
     private static Expression? Trial(ExpressionNode expression, BindingContext ctx, BuilderContext context, bool targeted)
@@ -95,7 +112,7 @@ internal static class IndexTarget
             using(ctx.PushTargetType(targeted ? ctx.TargetType : null, targeted && ctx.TargetTypeIsFailed, targeted ? ctx.TupleTargetElements : null))
             {
                 var trial = context.Diagnostics.Withhold(() => bound = context.ProgramModel.Discarding(
-                    () => ExpressionBinder.BindExpression(expression, ctx, context)));
+                    () => ctx.IndexReadings.Trying(() => ExpressionBinder.BindExpression(expression, ctx, context))));
                 var failed = trial.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error) || PriorFailure.Of(bound);
                 trial.Discard();
 

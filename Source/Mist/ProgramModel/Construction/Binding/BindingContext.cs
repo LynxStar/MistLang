@@ -128,6 +128,8 @@ internal sealed class BindingContext
 
     public IReadOnlySet<string> AssignedLocals { get; set; } = EmptyNames;
 
+    public IndexReadings IndexReadings { get; } = new();
+
     private static readonly IReadOnlySet<string> EmptyNames = new HashSet<string>(StringComparer.Ordinal);
 
     public BindingContext(BodyScope scope, IMistType? returnType)
@@ -150,6 +152,7 @@ internal sealed class BindingContext
         DecimalFacts = enclosing.DecimalFacts;
         IntegerConstants = enclosing.IntegerConstants;
         AssignedLocals = enclosing.AssignedLocals;
+        IndexReadings = enclosing.IndexReadings;
         ReturnTypeIsFailed = ReferenceEquals(ReturnType, enclosing.ReturnType) && enclosing.ReturnTypeIsFailed;
         ExitCodeType = enclosing.ExitCodeType;
         EnclosingProperty = enclosing.EnclosingProperty;

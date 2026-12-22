@@ -64,15 +64,29 @@ internal static class QualifiedCall
             return null;
         }
 
-        return CallReceiver(receiver, selected) is { } type && QualifiedAnswers.Call(type, selected, writer: writer) is [var only]
+        if(CallReceiver(receiver, selected) is not { } type)
+        {
+            return null;
+        }
+
+        return QualifiedAnswers.Call(type, selected, writer: writer) is [var only]
             ? only switch
             {
                 { Qualified: true } => HiddenName(only.Member),
                 { Member: Method { DeclaringType: StructType } mapped } when IsDerivedStruct(type) => Written(type, writer, selected) ?? OverloadNames.Spelled(mapped),
                 { Member: Property { DeclaringType: StructType } mapped } when IsDerivedStruct(type) => Written(type, writer, selected) ?? IdentifierSpelling.Of(mapped.Name),
-                _ => null,
+                _ => InheritedDefaultName(type, selected),
             }
-            : null;
+            : InheritedDefaultName(type, selected);
+    }
+
+    private static string? InheritedDefaultName(IMistType receiver, object? selected)
+    {
+        return QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
+            && (method.SourceDeclaration ?? method) is { Body: not null } slot && Definition(receiver) is StructType { BaseType: not null } derived
+            && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot)) is [var only]
+            && (ReferenceEquals(restating?.Type, derived) || !DefaultMemberDuplication.OverloadedAhead(derived, only))
+            ? only.GeneratedName : null;
     }
 
     private static string? Written(IMistType receiver, ConcreteType? writer, object? selected)
@@ -118,7 +132,8 @@ internal static class QualifiedCall
 
     private static string? MappedName(QualifiedAnswers.ClosingAnswer answer)
     {
-        return restating is { Type: StructType type } ? InheritedDefaultBridges.Relay(type, answer.Mapping) : null;
+        return restating is not { Type: StructType type } ? null
+            : InheritedDefaultBridges.Relay(type, answer.Mapping) ?? (type.BaseType is null ? null : OverloadNames.Spelled((Method)answer.Member));
     }
 
     public static IMistType? ThroughSelectedDefault(IMistType? receiver, Method? method, IMistType? closing, ConcreteType? writer = null)
@@ -197,7 +212,8 @@ internal static class QualifiedCall
         }
 
         return dispatchesDefault || QualifiedAnswers.Splits(scope.Type, abstractType) || DefaultSlots.CompetingClosings(start, selected).Count > 1
-            || OnlyMapped(scope.Type, QualifiedAnswers.At(scope.Type, closing, selected!), selected, substitution) ? closing : null;
+            || (QualifiedAnswers.At(scope.Type, closing, selected!) is { Mapping: not null } answer
+                && (QualifiedAnswers.AnsweredByWith(scope.Type, closing) || OnlyMapped(scope.Type, answer, selected, substitution))) ? closing : null;
     }
 
     private static bool OnlyMapped(ConcreteType type, QualifiedAnswers.ClosingAnswer? answer, object? selected, TypeSubstitution substitution)

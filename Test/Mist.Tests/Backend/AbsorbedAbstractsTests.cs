@@ -340,6 +340,126 @@ public sealed class AbsorbedAbstractsTests
         Assert.Same(label, Assert.Single(DefaultMemberDuplication.For(Struct("Leaf", Struct("Root", null, shown)), [])).Method);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("field")]
+    [InlineData("property")]
+    [InlineData("type")]
+    public void ADefaultOfTheBasesAbstract_LeavesItsNameToTheDerivedStruct(string? taken)
+    {
+        var shown = Abstract("IShow");
+        var label = Default(shown, "Label");
+        var leaf = Struct(taken == "type" ? "Label" : "Leaf", Struct("Root", null, shown));
+        if(taken == "field")
+        {
+            leaf.FieldsList.Add(new Field("Label", model.Type("Int32"), OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = leaf });
+        }
+        else if(taken == "property")
+        {
+            _ = Size(leaf, name: "Label");
+        }
+
+        var called = QualifiedCall.Name(leaf, label);
+
+        Assert.StartsWith("__mistDefault", called, StringComparison.Ordinal);
+        var text = Emit(leaf);
+        Assert.Contains($"int {called}()", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("int Label()", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Int64", false)]
+    [InlineData("String", true)]
+    public void AnOverloadOfTheDerivedStruct_KeepsACallOfTheBasesDefaultItCanTake(string parameter, bool names)
+    {
+        var shown = Abstract("IShow");
+        var label = Default(shown, "Label", new Parameter("value", model.Type("Int32")));
+        var root = Struct("Root", null, shown);
+        var leaf = Struct("Leaf", root);
+        leaf.MethodsList.Add(new Method("Label", model.Type("Int32"), [new Parameter("value", model.Type(parameter))], DeclarationFragments.Public)
+        {
+            DeclaringType = leaf,
+            Body = HandBuiltModel.Block(),
+        });
+
+        Assert.Equal(names, QualifiedCall.Name(leaf, label) is not null);
+        using var restating = QualifiedCall.Restating(leaf, label, []);
+        Assert.NotNull(QualifiedCall.Name(leaf, label));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void ADefaultWithTheSignatureOfAnObjectMember_StaysPublicWhereNoWithBlockAnswersItsClosing(bool mapped, bool restates)
+    {
+        var hold = Contract("IHold");
+        var hash = Default(hold, "GetHashCode");
+        var root = Struct("Root", null, hold);
+        _ = Held(root);
+        _ = Size(root);
+        var leaf = Struct("Leaf", root);
+        if(mapped)
+        {
+            _ = Map(leaf, hold);
+        }
+
+        Assert.Equal(restates, Emit(leaf).Contains("public int GetHashCode()", StringComparison.Ordinal));
+        Assert.Null(QualifiedCall.Name(leaf, hash));
+    }
+
+    [Theory]
+    [InlineData("mapped")]
+    [InlineData("below")]
+    [InlineData("child")]
+    public void ADefaultOfTheBasesAbstract_CallsTheMemberTheDerivedStructsWithBlockNames(string shape)
+    {
+        var hold = Contract("IHold");
+        var child = Abstract("IChild");
+        child.BaseAbstractTypes.Add(hold);
+        var root = Struct("Root", null, shape == "child" ? child : hold);
+        _ = Held(root);
+        _ = Size(root);
+        var both = Default(shape == "child" ? child : hold, "Both");
+        var middle = Struct("Middle", root);
+        _ = Map(middle, hold);
+        var type = shape == "below" ? Struct("Leaf", middle) : middle;
+
+        Assert.DoesNotContain("int Both()", Emit(type), StringComparison.Ordinal);
+        using var restating = QualifiedCall.Restating(type, both, []);
+        var relay = QualifiedCall.Name(type, hold.MethodsList[0]);
+        Assert.NotNull(relay);
+        Assert.Contains($"int {relay}() => this.Own();", Emit(type), StringComparison.Ordinal);
+        Assert.Equal("Wide", QualifiedCall.Name(type, hold.PropertiesList[0]));
+    }
+
+    [Fact]
+    public void ADefaultOfAnAbstractTheDerivedStructListsAgain_KeepsItsNameAndCallsThePlainMember()
+    {
+        var hold = Contract("IHold");
+        var both = Default(hold, "Both");
+        var root = Struct("Root", null, hold);
+        _ = Held(root);
+        _ = Size(root);
+        var middle = Struct("Middle", root);
+        _ = Map(middle, hold);
+        var leaf = Struct("Leaf", middle, hold);
+
+        Assert.Null(Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList)).GeneratedName);
+        using var restating = QualifiedCall.Restating(leaf, both, []);
+        Assert.Null(QualifiedCall.Name(leaf, hold.MethodsList[0]));
+    }
+
+    private Method Default(AbstractType owner, string name, params Parameter[] parameters)
+    {
+        var method = new Method(name, model.Type("Int32"), [.. parameters], DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 4L), model.Type("Int32"))),
+        };
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
     private AbstractType Contract(string name)
     {
         var contract = Abstract(name);

@@ -181,6 +181,12 @@ internal static class QualifiedAnswers
             && At(type, closing, selected, ConformanceAnalyzer.ReceiverChain(type).Last().Type) is { Qualified: true };
     }
 
+    public static bool AnsweredByWith(ConcreteType type, IMistType closing)
+    {
+        return type is StructType { BaseType: not null }
+            && Reached(type).Any(each => each.Conformance is not null && ContextKeys.Same(each.Closing, closing));
+    }
+
     public static AbstractType? SlotOwner(object? selected)
     {
         return selected switch

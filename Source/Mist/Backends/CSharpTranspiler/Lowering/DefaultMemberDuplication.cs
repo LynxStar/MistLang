@@ -27,6 +27,13 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// inherited from a base class would implicitly implement a newly listed C# interface, so that
 /// closing needs an explicit body to protect its own default.
 /// </para>
+/// <para>
+/// A default a struct reaches only through its base has a generated name, which a call on the struct uses. The struct may
+/// declare any member of the default's own name, and through the abstract C# runs the interface's body. A default with the
+/// signature of a member of <c>object</c> stays public: C# would take the member the struct inherits for the interface's.
+/// Where a struct below the one that lists the closing declares an overload that takes the default's arguments, a call keeps
+/// the default's own name (<see cref="OverloadedAhead"/>), so C# runs that overload as it does for a class.
+/// </para>
 /// </summary>
 internal static class DefaultMemberDuplication
 {
@@ -52,6 +59,8 @@ internal static class DefaultMemberDuplication
             .Select(entry => (entry, ThroughWith: false));
         var seenDefinitions = new HashSet<AbstractType>();
         var mappings = AbsorbedAbstracts.Mappings(type).OfType<MethodMapping>().ToList();
+        var listed = type is StructType { BaseType: not null }
+            ? AbstractInheritance.Reached(type.BaseAbstractTypes, interner: null).Select(entry => entry.Type).ToList() : null;
 
         if(includeExplicit && type is ClassType)
         {
@@ -130,7 +139,18 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
-                if(!ClaimsRestatement(type, method, substitution, declared, restated)
+                var inheritsClosing = listed?.Exists(each => ContextKeys.Same(each, closing)) == false;
+                var hidesObjectMember = inheritsClosing && HidesObjectMember(method, substitution);
+                if(hidesObjectMember && QualifiedAnswers.AnsweredByWith(type, closing))
+                {
+                    continue;
+                }
+
+                if(inheritsClosing && !hidesObjectMember)
+                {
+                    restated.Add(new RestatedDefault(method, path, closing, GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}")));
+                }
+                else if(!ClaimsRestatement(type, method, substitution, declared, restated)
                     && !inheritedMethods.Exists(filler => InterfaceHiding.SameMethodSignature(method, substitution, filler.Method!, filler.Substitution)
                         && ConformanceAnswers.FillsSlot(type, filler.Method!, fillers)))
                 {
@@ -140,6 +160,31 @@ internal static class DefaultMemberDuplication
         }
 
         return restated;
+    }
+
+    public static bool OverloadedAhead(StructType derived, RestatedDefault entry)
+    {
+        var closed = ValuePack.Expand(entry.Method.ParametersList, TypeSubstitution.ForPath(null, entry.Path, interner: null), interner: null);
+        return ConformanceAnalyzer.ReceiverChain(derived)
+            .TakeWhile(link => !AbstractInheritance.Reached(link.Type.BaseAbstractTypes.Select(root => link.Substitution.Apply(root, interner: null)), interner: null)
+                .Any(reached => ContextKeys.Same(reached.Type, entry.Closing)))
+            .Any(link => link.Type.MethodsList.Exists(own => own.ImplementedClosing is null && own.Name == entry.Method.Name && Takes(own, link.Substitution, closed)));
+    }
+
+    private static bool HidesObjectMember(Method method, TypeSubstitution substitution)
+    {
+        return method.TypeParametersList.Count == 0 && ((method.Name, method.ParametersList.Count) is ("ToString" or "GetHashCode" or "GetType", 0)
+            || ((method.Name, method.ParametersList.Count) is ("Equals", 1)
+                && TypeNameEmitter.EmitUnannotated(substitution.Apply(method.ParametersList[0].Type, interner: null)) == "object"));
+    }
+
+    private static bool Takes(Method own, TypeSubstitution chain, IReadOnlyList<Parameter> arguments)
+    {
+        var parameters = ValuePack.Expand(own.ParametersList, chain, interner: null);
+        return own.TypeParametersList.Count > 0
+            ? ValuePack.AcceptsCount(own.ParametersList, arguments.Count)
+            : parameters.Count == arguments.Count && parameters.Zip(arguments).All(pair => pair.First.Modifier.Direction == pair.Second.Modifier.Direction
+                && (pair.First.Type is FunctionType || ConversionClassifier.IsImplicit(pair.Second.Type, pair.First.Type, interner: null)));
     }
 
     private static bool ClaimsRestatement(

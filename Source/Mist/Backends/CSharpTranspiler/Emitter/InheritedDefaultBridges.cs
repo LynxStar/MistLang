@@ -52,28 +52,35 @@ internal static class InheritedDefaultBridges
 
     private static IEnumerable<(string Relay, MemberMapping Mapping)> Relays(ConcreteType type)
     {
-        if(type is ClassType { Modifiers.IsSealed: true } || type.ConformancesList.Count == 0)
+        var owners = type is StructType { BaseType: not null } ? ConformanceAnalyzer.ReceiverChain(type).Select(link => link.Type).ToList() : [type];
+        if(type is ClassType { Modifiers.IsSealed: true } || owners.TrueForAll(owner => owner.ConformancesList.Count == 0))
         {
             yield break;
         }
 
         var reached = new HashSet<string>(type.BaseAbstractTypes.Select(closing => closing.FullyQualifiedName), StringComparer.Ordinal);
-        var restated = type is StructType ? AbstractInheritance.Reached(type.BaseAbstractTypes, interner: null).Select(entry => entry.Type).ToList() : null;
+        var restated = type is StructType
+            ? AbstractInheritance.Reached(AbsorbedAbstracts.WithWithheld(type), interner: null).Select(entry => entry.Type).ToList() : null;
+        var inherited = AbsorbedAbstracts.InheritedMappings(type);
 
-        for(var index = 0; index < type.ConformancesList.Count; index++)
+        foreach(var owner in owners)
         {
-            var conformance = type.ConformancesList[index];
-            if(!reached.Add(conformance.AbstractType.FullyQualifiedName))
+            for(var index = 0; index < owner.ConformancesList.Count; index++)
             {
-                continue;
-            }
-
-            for(var slot = 0; slot < conformance.Mappings.Count; slot++)
-            {
-                var mapping = conformance.Mappings[slot];
-                if(restated is null || (mapping is MethodMapping && restated.Exists(closing => ContextKeys.Same(closing, mapping.Declarer))))
+                var conformance = owner.ConformancesList[index];
+                if(!reached.Add(conformance.AbstractType.FullyQualifiedName))
                 {
-                    yield return (RelayName(type, index, slot), mapping);
+                    continue;
+                }
+
+                for(var slot = 0; slot < conformance.Mappings.Count; slot++)
+                {
+                    var mapping = conformance.Mappings[slot];
+                    if((restated is null || (mapping is MethodMapping && restated.Exists(closing => ContextKeys.Same(closing, mapping.Declarer))))
+                        && (ReferenceEquals(owner, type) || inherited.Contains(mapping)))
+                    {
+                        yield return (RelayName(owner, index, slot), mapping);
+                    }
                 }
             }
         }

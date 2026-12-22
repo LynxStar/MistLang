@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -51,13 +52,15 @@ public sealed class CastEmissionTests
     }
 
     [Theory]
-    [InlineData(MistAssemblyKind.Ambient, "(((Probe.Day)(99)) switch { var __e1 when System.Enum.IsDefined(__e1) => __e1, _ => (Probe.Day?)null })")]
-    [InlineData(MistAssemblyKind.Self, "((Probe.Day?)(99))")]
-    public void AnEnumLookupKeepsOnlyAValueAMemberHolds(MistAssemblyKind assembly, string expected)
+    [InlineData(MistAssemblyKind.Ambient, false, "(((Probe.Day)(99)) switch { var __e1 when System.Enum.IsDefined(__e1) => __e1, _ => (Probe.Day?)null })")]
+    [InlineData(MistAssemblyKind.Ambient, true, "((Probe.Day?)(99))")]
+    [InlineData(MistAssemblyKind.Self, false, "((Probe.Day?)(99))")]
+    public void AnEnumLookupKeepsOnlyAValueAMemberHoldsUnlessTheClrEnumCombinesMembers(MistAssemblyKind assembly, bool flags, string expected)
     {
         var integer = model.Type("Int32");
         var day = HandBuiltModel.Enum("Day", integer);
         day.Assembly = new MistAssembly("Probe", assembly);
+        day.AttributesList.AddRange(flags ? [new AttributeData(new ClassType("FlagsAttribute", "System", new Scope(null), null, null), [], [])] : []);
         var optional = model.Interner.GetOrCreateUnionType([day, model.Type("Void")]);
         var cast = new CastExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(integer, 99), day, [], optional);
         var diagnostics = new DiagnosticBag();

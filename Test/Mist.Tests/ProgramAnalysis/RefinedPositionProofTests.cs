@@ -137,12 +137,34 @@ public sealed class RefinedPositionProofTests
     [InlineData("array element", "violating number", "MIST0271")]
     [InlineData("lambda result", "unmatched text", null)]
     [InlineData("lambda result", "violating number", "MIST0271")]
+    [InlineData("switch arm", "unknown number", null)]
+    [InlineData("array element", "unknown number", null)]
+    [InlineData("lambda result", "unknown number", null)]
+    [InlineData("switch arm", "unknown number beside a wider member", "MIST0272")]
+    [InlineData("array element", "unknown number beside a wider member", "MIST0272")]
+    [InlineData("lambda result", "unknown number beside a wider member", "MIST0272")]
+    [InlineData("switch arm", "literal the refined member holds", "MIST0271")]
+    [InlineData("array element", "literal the refined member holds", "MIST0271")]
+    [InlineData("lambda result", "literal the refined member holds", "MIST0271")]
     public void AValueOfAUnionMembersOwnTypeOwesTheRefinedMemberNoProof(string position, string held, string? expected)
     {
         var h = new HandBuiltRefinements();
-        var seat = h.Regex("^[A-Z][1-9]$", "Seat");
-        var target = h.Built.Interner.GetOrCreateUnionType(held == "unmatched text" ? [seat, h.String] : [h.Between(h.Int, 0L, 100L, "Percent"), h.String]);
-        Expression value = held == "unmatched text" ? h.Literal("nope", offset: 24) : h.Literal(-7L, offset: 24);
+        var percent = h.Between(h.Int, 0L, 100L, "Percent");
+        var target = h.Built.Interner.GetOrCreateUnionType(held switch
+        {
+            "unmatched text" => [h.Regex("^[A-Z][1-9]$", "Seat"), h.String],
+            "violating number" => [percent, h.String],
+            "unknown number" => [percent, h.Int],
+            "unknown number beside a wider member" => [percent, h.Built.Type("Int64")],
+            _ => [h.Refine(h.Built.Type("Byte"), ComparisonKind.LessThan, 10L, "Digit"), h.Built.Type("Int64")],
+        });
+        Expression value = held switch
+        {
+            "unmatched text" => h.Literal("nope", offset: 24),
+            "violating number" => h.Literal(-7L, offset: 24),
+            "literal the refined member holds" => h.Literal(50L, offset: 24),
+            _ => HandBuiltRefinements.Local(h.Int, offset: 24),
+        };
         var function = h.Built.Interner.GetOrCreateFunctionType([], target);
         Statement site = position switch
         {

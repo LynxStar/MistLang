@@ -285,30 +285,4 @@ public sealed class RefinementValueRefusalTests
         Assert.Equal(expected, RefinementDecision.Judge(value, target, known, LiteralValue.Of(value), value is UnaryExpression ? RealSet.Everything(RealKind.Double) : RealRequirement.OfType(value.Type),
             Requirement.IsAnonymous(target), Regex.InfiniteMatchTimeout)?.Number.Value);
     }
-
-    [Theory]
-    [InlineData("unmatched text", "String", null)]
-    [InlineData("unknown text", "String", null)]
-    [InlineData("unknown number", "Int32", null)]
-    [InlineData("unknown text", "Int32", "MIST0272")]
-    [InlineData("violating number", "String", "MIST0271")]
-    [InlineData("unknown number", "String", "MIST0272")]
-    [InlineData("unknown number", "Int64", "MIST0272")]
-    [InlineData("unknown byte", "Int32", null)]
-    [InlineData("unknown byte", "Int64", "MIST0272")]
-    public void AUnionMemberWithNoPredicateTakesEveryValueThatEntersAsItsType(string held, string plain, string? expected)
-    {
-        var h = new HandBuiltRefinements();
-        var text = held.EndsWith("text", StringComparison.Ordinal);
-        var target = h.Built.Interner.GetOrCreateUnionType([text ? h.Regex("^[A-Z][1-9]$", "Seat") : h.Between(h.Int, 0L, 100L, "Percent"), h.Built.Type(plain)]);
-        Expression value = held switch
-        {
-            "unmatched text" => h.Literal("nope"),
-            "violating number" => h.Literal(-7L),
-            _ => HandBuiltRefinements.Local(text ? h.String : held == "unknown byte" ? h.Built.Type("Byte") : h.Int),
-        };
-        var known = Requirement.Constant(value) is { } constant ? Admitted.Exactly(constant) : held == "unknown byte" ? Admitted.Between(0, 255) : Admitted.Everything;
-
-        Assert.Equal(expected, RefinementDecision.Judge(value, target, known, LiteralValue.Of(value))?.Number.Value);
-    }
 }

@@ -1,0 +1,109 @@
+using System.Collections.Immutable;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.CloneFragments;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+[Trait("Tier", "2")]
+public sealed class CallableReachabilityTests
+{
+    private readonly CloneFragments f = new();
+    private readonly FunctionType callable;
+    private readonly FunctionReferenceExpression risky;
+    private readonly FunctionReferenceExpression safe;
+
+    public CallableReachabilityTests()
+    {
+        callable = new FunctionType([], f.Int);
+        risky = Group("Risky", callable);
+        safe = Group("Safe", callable);
+    }
+
+    [Theory]
+    [InlineData(CalleeWrite.LocalFunction, true)]
+    [InlineData(CalleeWrite.LocalFunctionThatRestores, true)]
+    [InlineData(CalleeWrite.EscapedLambda, true)]
+    [InlineData(CalleeWrite.AsyncBlock, true)]
+    [InlineData(CalleeWrite.BeforeTheEscape, false)]
+    public void AnEscapedClosureObservesACalleesWriteToACapturedLocal(CalleeWrite write, bool reaches)
+    {
+        var action = new LocalVariable("action", callable);
+        var escape = Outside(Lambda(Invoke(action)));
+        var body = write == CalleeWrite.LocalFunctionThatRestores
+            ? HandBuiltModel.Block(Write(action, risky), Write(action, safe))
+            : HandBuiltModel.Block(Write(action, risky));
+        var set = new Method("Set", f.Int, [], Public) { Body = body };
+        List<Statement> statements = [new LocalDeclarationStatement(action, safe)];
+        statements.AddRange(write switch
+        {
+            CalleeWrite.EscapedLambda => [escape, Outside(Lambda(body))],
+            CalleeWrite.AsyncBlock => [escape, new ExpressionStatement(new AsyncBlockExpression(HandBuiltModel.Node(), body, f.Int, isValueTask: false))],
+            CalleeWrite.BeforeTheEscape =>
+                [new LocalFunctionStatement(set, []), new ExpressionStatement(Call(set, null, 0)), Write(action, safe), escape],
+            _ => [new LocalFunctionStatement(set, []), escape, new ExpressionStatement(Call(set, null, 0))],
+        });
+
+        var invoked = Invoked([.. statements]);
+
+        Assert.Contains(safe, invoked);
+        Assert.Equal(reaches, invoked.Contains(risky));
+    }
+
+    private static HashSet<FunctionReferenceExpression> Invoked(params Statement[] statements)
+    {
+        var root = new SourceRoot(HandBuiltModel.Block(statements), null, MistAssembly.Synthetic, null);
+        var reachability = FunctionValueUses.FindReachability([root], Array.Empty<SourceRoot>().ToLookup(caller => caller.Root),
+            (_, method, closing) => [new FunctionValueUses.Target(method, closing)], (_, _) => [], ImmutableHashSet<object>.Empty,
+            includeEscapes: true);
+        return [.. reachability.Invoked.Select(use => use.Group)];
+    }
+
+    private static FunctionReferenceExpression Group(string name, FunctionType type)
+    {
+        var method = new Method(name, type.ReturnType, [], Public) { Scope = new MethodScope(null) };
+        return new FunctionReferenceExpression(HandBuiltModel.Node(), null, method, type);
+    }
+
+    private LambdaExpression Lambda(Expression result)
+    {
+        return new LambdaExpression(HandBuiltModel.Node(), [], result, null, false, callable);
+    }
+
+    private LambdaExpression Lambda(Block body)
+    {
+        return new LambdaExpression(HandBuiltModel.Node(), [], null, body, false, callable);
+    }
+
+    private ExpressionStatement Outside(Expression argument)
+    {
+        var method = new Method("Outside", f.Int, [new Parameter("argument", argument.Type)], Public);
+        return new ExpressionStatement(Call(method, null, 0, argument));
+    }
+
+    private static ExpressionStatement Write(LocalVariable target, Expression value)
+    {
+        return new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), Ref(target), value, target.Type));
+    }
+
+    private InvocationExpression Invoke(LocalVariable target, params Expression[] arguments)
+    {
+        return new InvocationExpression(HandBuiltModel.Node(), Ref(target), arguments, f.Int, method: null,
+            parameterTypes: [.. arguments.Select(argument => argument.Type)]);
+    }
+
+    public enum CalleeWrite
+    {
+        LocalFunction,
+        LocalFunctionThatRestores,
+        EscapedLambda,
+        AsyncBlock,
+        BeforeTheEscape,
+    }
+}

@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -32,6 +33,12 @@ internal static class ConstructorConstraintSelection
     {
         var signatures = Signatures(parameter);
 
+        if(node is TargetTypedNewExpressionPrimaryNode or TargetTypedNewExpressionNoArgsPrimaryNode)
+        {
+            return OverloadFailure.Retain(arguments, node, diagnostics, () => diagnostics.ReportAtNodeTyped(
+                ProgramModelDiagnostics.TargetTypeNotConstructible, node, null, DiagnosticSnapshot.Type(parameter, parameter.Name)));
+        }
+
         return OverloadFailure.Retain(arguments, node, diagnostics, () =>
             diagnostics.ReportAtNodeTyped(
                 ProgramModelDiagnostics.NoMatchingConstructorConstraint, node, null,
@@ -62,6 +69,26 @@ internal static class ConstructorConstraintSelection
             && constructor.ParametersList.Count == signature.Count
             && constructor.ParametersList.Select((parameter, i) =>
                 ConversionRelation.IsIdentity(closing.Apply(parameter.Type, interner), signature[i])).All(same => same));
+    }
+
+    /// <summary>
+    /// Whether every closing of <paramref name="parameter"/> can be constructed from these arguments. A constant that
+    /// converts only by its value reaches a signature <see cref="SelectSignature"/> does not select, and one such
+    /// signature leaves C# nothing to choose between.
+    /// </summary>
+    public static bool Promises(TypeParameter parameter, IReadOnlyList<Expression> arguments, IReadOnlyList<bool> writtenRef)
+    {
+        var signatures = parameter.ConstraintsList.OfType<ConstructorConstraint>().Select(constraint => constraint.ParameterTypes).ToList();
+        if(arguments.Count == 0)
+        {
+            return signatures.Exists(signature => signature.Count == 0)
+                || ConstraintEntailment.GuaranteesKeyword(parameter, TypeParameterConstraintKind.Struct);
+        }
+
+        return !writtenRef.Contains(true)
+            && (SelectSignature(signatures, [.. arguments.Select(argument => argument.Type)]) >= 0
+                || signatures.Count(signature => signature.Count == arguments.Count && signature.Zip(arguments).All(pair =>
+                    ConversionRelation.IsImplicit(pair.Second.Type, pair.First) || ConstantConversion.Fits(pair.Second, pair.First))) == 1);
     }
 
     public static int SelectSignature(

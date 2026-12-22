@@ -49,6 +49,18 @@ public sealed class ArgumentCloneSequencingTests
     }
 
     [Fact]
+    public void AnInlinePlanStartsAtTheSpreadThatALaterCloneReads()
+    {
+        var source = new SpreadSourceExpression(Node(), Call("Make", new TupleType([number, box])));
+        var first = new MemberAccessExpression(Node(), source, "Item1", number);
+        var clone = new CloneExpression(Node(), new MemberAccessExpression(Node(), new SpreadSourceReadExpression(Node(), source), "Item2", box));
+
+        var plan = UnitHoisting.PlanInlineArguments([first, clone, Call("Bump", number)], null, null);
+
+        Assert.Same(first, plan?.Anchor);
+    }
+
+    [Fact]
     public void TheEmitterReadsTheCloneSourceAfterTheWrittenCalls()
     {
         var snapshot = new LocalReferenceExpression(Node(), new LocalVariable("snapshot", number));

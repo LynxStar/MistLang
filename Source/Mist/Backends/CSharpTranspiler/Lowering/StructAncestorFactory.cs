@@ -4,6 +4,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -71,7 +72,7 @@ internal static class StructAncestorFactory
     /// <summary>
     /// One order used by both the declaration and every call site, which is what keeps them matched.
     /// </summary>
-    public static ImmutableArray<FactoryMember> Members(FlattenedStruct flattened)
+    public static ImmutableArray<FactoryMember> Members(FlattenedStruct flattened, StructType? absorbing = null)
     {
         var members = ImmutableArray.CreateBuilder<FactoryMember>();
 
@@ -87,7 +88,7 @@ internal static class StructAncestorFactory
                 using var inherited = TypeEmitter.Substituting(flattened.PropertyPaths.GetValueOrDefault(property));
                 members.Add(new FactoryMember(BackingStorage.Slot(property), TypeNameEmitter.Emit(property.Type))
                 {
-                    Carried = BackingStorage.Slot(StructFlattener.Inheritable(property)),
+                    Carried = BackingStorage.Slot(StructFlattener.Inheritable(property, absorbing)),
                 });
             }
         }

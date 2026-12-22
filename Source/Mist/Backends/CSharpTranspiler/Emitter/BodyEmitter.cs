@@ -632,7 +632,8 @@ internal static partial class BodyEmitter
     {
         if(declared is { Modifiers.IsIntrinsic: false } && position < declared.ParametersList.Count
             && (OverloadPinning.CastFor(operand, declared.ParametersList[position], closed?[position] ?? declared.ParametersList[position].Type, declared)
-                ?? InheritedStructOperands.Conversion(operand.Type, closed?[position] ?? declared.ParametersList[position].Type)) is { } pinned)
+                ?? InheritedStructOperands.Conversion(operand.Type, closed?[position] ?? declared.ParametersList[position].Type)
+                ?? ClrEnumNumber.Cast(operand.Type, closed?[position] ?? declared.ParametersList[position].Type)) is { } pinned)
         {
             writer.Append($"(({pinned})");
             EmitSubExpression(operand, PrefixPrecedence, writer, diagnostics);
@@ -977,7 +978,7 @@ internal static partial class BodyEmitter
 
     private static void EmitUnmarkedValue(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(!CompletesPromoted(expression))
+        if(IsFlagChange(expression) || !CompletesPromoted(expression))
         {
             EmitUnchecked(expression, writer, diagnostics);
         }
@@ -1179,7 +1180,7 @@ internal static partial class BodyEmitter
 
             case MemberAccessExpression read when InlinedVariant(read) is { Value: { } inlined }:
                 writer.Append($"new {TypeNameEmitter.Emit(read.Type)}(");
-                EmitExpression(inlined, writer, diagnostics);
+                EmitUnderlying(inlined, (read.Type as EnumType)?.UnderlyingType, writer, diagnostics);
                 writer.Append(")");
                 break;
 
@@ -1227,6 +1228,10 @@ internal static partial class BodyEmitter
                 writer.Append(
                     $"{Concatenated(concatenation.Left, GetPrecedence(concatenation.OperatorKind), diagnostics)} + "
                     + Concatenated(concatenation.Right, GetPrecedence(concatenation.OperatorKind) + 1, diagnostics));
+                break;
+
+            case BinaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } comparison
+                when EmitNumberComparison(comparison, writer, diagnostics):
                 break;
 
             case BinaryExpression division when ConstantArithmetic.DividesByZero(division):
@@ -1328,8 +1333,7 @@ internal static partial class BodyEmitter
                     () => $"{opening}{RenderAt(cast.Operand, PrefixPrecedence, diagnostics)}{closing}", diagnostics));
                 break;
 
-            case CastExpression { LookupParameterType: not null, TargetType: EnumType { Assembly.Kind: MistAssemblyKind.Ambient } looked } lookup
-                when !looked.AttributesList.Exists(attribute => HasName(attribute, "System.FlagsAttribute")):
+            case CastExpression { LookupParameterType: not null, TargetType: EnumType { Assembly.Kind: MistAssemblyKind.Ambient, IsFlags: false } } lookup:
                 writer.Append(Evaluating([.. lookup.Captures.Where(Evaluates)], lookup, lookup.Operand,
                     () => CastLowering.ClrEnumLookup(lookup, LentOperand(lookup.Operator, lookup.Operand, diagnostics)), diagnostics));
                 break;
@@ -1496,6 +1500,14 @@ internal static partial class BodyEmitter
                     writer.Append(" }");
                 }
 
+                break;
+
+            case FlagsLiteralExpression flags:
+                EmitFlagsLiteral(flags, writer, diagnostics);
+                break;
+
+            case FlagReadExpression flag:
+                EmitFlagRead(flag, writer, diagnostics);
                 break;
 
             case TupleLiteralExpression tupleLiteral:
@@ -2058,10 +2070,14 @@ internal static partial class BodyEmitter
         Expression scrutinee, Expression variant, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         writer.Append("(");
-        EmitSubExpression(scrutinee, GetPrecedence(BinaryOperatorKind.Equal), writer, diagnostics);
-        writer.Append(" == ");
-        EmitExpression(variant, writer, diagnostics);
+        writer.Append(VariantTest(RenderAt(scrutinee, variant is CastExpression ? PrefixPrecedence : GetPrecedence(BinaryOperatorKind.Equal), diagnostics), variant, diagnostics));
         writer.Append(")");
+    }
+
+    private static string VariantTest(string value, Expression variant, DiagnosticBag diagnostics)
+    {
+        var number = variant is CastExpression cast ? $"({TypeNameEmitter.Emit(cast.Type)}?)" : "";
+        return $"{number}{value} == {Render(variant, diagnostics)}";
     }
 
     /// <summary>
@@ -2244,7 +2260,7 @@ internal static partial class BodyEmitter
     private static Expression? EnumVariantTested(Pattern pattern)
     {
         return pattern is ComparisonPattern { Kind: ComparisonKind.Equal, Bound.Type: EnumType } comparison
-            ? comparison.Bound
+            ? ClrEnumNumber.ComparedVariant(comparison)
             : null
             ;
     }
@@ -2585,7 +2601,7 @@ internal static partial class BodyEmitter
             {
                 var bound = TemporaryName();
                 writer.Append($"var {bound}");
-                hoisted.Add(new HoistedTest($"{bound} == {Render(variant, diagnostics)}"));
+                hoisted.Add(new HoistedTest(VariantTest(bound, variant, diagnostics)));
                 continue;
             }
 
@@ -2619,6 +2635,12 @@ internal static partial class BodyEmitter
         if(comparison.Kind != ComparisonKind.Equal)
         {
             writer.Append($"{MapComparison(comparison.Kind)} ");
+        }
+
+        if(ClrEnumNumber.ComparedConstant(comparison) is { } compared)
+        {
+            writer.Append($"({compared})({Render(comparison.Bound, diagnostics)})");
+            return;
         }
 
         EmitExpression(comparison.Bound, writer, diagnostics);
@@ -3317,11 +3339,14 @@ internal static partial class BodyEmitter
             CloneExpression clone when CloneDemand.IsSkipped(clone) => GetPrecedence(clone.Source),
             LiteralExpression negative when EmitLiteral(negative).StartsWith('-') => PrefixPrecedence,
             InvocationExpression drop when TaskResult.Dropped(drop) is not null => PrefixPrecedence,
+            _ when IsFlagChange(expression) => int.MaxValue,
             _ when CompletesPromoted(expression) && !blockingAwaits => PrefixPrecedence,
             IsPatternExpression => RelationalPrecedence,
             AsExpression { Kind: AsConversionKind.Identity } identity => GetPrecedence(identity.Operand),
             SwitchExpression => SwitchPrecedence,
             CoalesceExpression => CoalescePrecedence,
+            FlagsLiteralExpression { Elements.Count: 0 } => PrefixPrecedence,
+            FlagReadExpression => GetPrecedence(BinaryOperatorKind.Equal),
             AssignmentExpression or CompoundAssignmentExpression { IncrementForm: IncrementForm.None } => AssignmentPrecedence,
             CompoundAssignmentExpression { IncrementForm: IncrementForm.Prefix } => PrefixPrecedence,
             _ => int.MaxValue,

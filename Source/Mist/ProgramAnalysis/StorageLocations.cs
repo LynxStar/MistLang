@@ -34,6 +34,7 @@ internal static class StorageLocations
             IndexExpression { Indexer: { } indexer } index => indexer.Modifiers.IsRef ? null : $"the indexer of '{TypeDisplay.Mist(index.Receiver.Type)}'",
             IndexExpression index when Indexability.IsRange(index.Index.Type) => "a slice",
             IndexExpression index => HoldsElements(index.Receiver.Type) ? null : $"an element of '{TypeDisplay.Mist(index.Receiver.Type)}'",
+            FlagReadExpression read => $"a flag of '{TypeDisplay.Mist(read.FlagsType)}'",
             ImplicitConversionExpression { Operator: null } conversion => NotALocation(conversion.Operand),
             SpreadSourceExpression source => NotALocation(source.Operand) ?? "a computed value",
             SpreadSourceReadExpression read => NotALocation(read.Source),

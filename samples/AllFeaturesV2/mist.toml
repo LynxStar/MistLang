@@ -113,3 +113,4 @@ QualifiedArrayStorage = { path = "../QualifiedArrayStorage" }
 ExplicitClosingImplementations = { path = "../ExplicitClosingImplementations" }
 LendableComposites = { path = "../LendableComposites" }
 RuntimeDependentValues = { path = "../RuntimeDependentValues" }
+ClrFlags = { path = "../ClrFlags" }

@@ -433,7 +433,8 @@ internal static partial class PatternBinder
 
         if(refused)
         {
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ListPatternScrutineeNotIndexable, node, null, DiagnosticSnapshot.Type(matched, matched.Name));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.ListPatternScrutineeNotIndexable, node, null, DiagnosticSnapshot.Type(matched, matched.Name),
+                new OptionalValue(SlotKind.Text, FlagsBinder.Comparison(scrutineeType, context) is { } comparison ? new TextValue(comparison) : null));
         }
 
         CountedIndexer? reads = null;
@@ -687,6 +688,7 @@ internal static partial class PatternBinder
     {
         Expression bound;
         using(ctx.PushTargetType(scrutineeType))
+        using(ctx.PushOperand(true))
         {
             bound = OperatorBinder.BindVoidCoalescing(constant, ctx, context);
         }

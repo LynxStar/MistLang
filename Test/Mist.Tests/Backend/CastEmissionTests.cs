@@ -4,7 +4,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -60,7 +59,7 @@ public sealed class CastEmissionTests
         var integer = model.Type("Int32");
         var day = HandBuiltModel.Enum("Day", integer);
         day.Assembly = new MistAssembly("Probe", assembly);
-        day.AttributesList.AddRange(flags ? [new AttributeData(new ClassType("FlagsAttribute", "System", new Scope(null), null, null), [], [])] : []);
+        day.IsFlags = flags;
         var optional = model.Interner.GetOrCreateUnionType([day, model.Type("Void")]);
         var cast = new CastExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(integer, 99), day, [], optional);
         var diagnostics = new DiagnosticBag();

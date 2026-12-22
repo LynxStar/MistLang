@@ -106,7 +106,7 @@ internal static class CompoundAssignmentBinder
         };
     }
 
-    private static Expression Unnarrowed(Expression target)
+    internal static Expression Unnarrowed(Expression target)
     {
         return target is LocalReferenceExpression { IsNarrowed: true } narrowed
             ? new LocalReferenceExpression(narrowed.Node, narrowed.Local)

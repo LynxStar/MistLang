@@ -131,5 +131,6 @@ public class Program
         ExplicitClosingImplementations.Program.RunDemo();
         LendableComposites.Program.RunDemo();
         RuntimeDependentValues.Program.RunDemo();
+        ClrFlags.Program.RunDemo();
     }
 }

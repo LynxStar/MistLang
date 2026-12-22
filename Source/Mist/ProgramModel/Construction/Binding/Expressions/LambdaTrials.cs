@@ -90,7 +90,7 @@ internal sealed class LambdaTrials(BindingContext ctx, BuilderContext context, b
             byTarget[(lambda, parameterType)] = trial;
         }
 
-        if(trial.Failed || trial.Bound is not LambdaExpression bound)
+        if(trial.Failed || trial.Bound is not LambdaExpression bound || FlagsBinder.HoldsForeignElement(bound, ctx.Flags.IsSecondChoice, interner))
         {
             return false;
         }

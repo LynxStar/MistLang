@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -41,6 +42,31 @@ public sealed class AttributeEmissionTests
             [("Label", HandBuiltModel.Literal(model.Type("String"), "x"))]);
 
         Assert.Equal("[System.RangeAttribute(0, 100, Label = \"x\")]\n", Render(attribute));
+    }
+
+    [Fact]
+    public void AFlagsLiteralIsAConstantOfItsMembers()
+    {
+        var targets = HandBuiltModel.Enum("Targets", model.Type("Int32"));
+        targets.IsFlags = true;
+        targets.Assembly = new MistAssembly("Probe", MistAssemblyKind.Ambient);
+        var (one, two) = (new EnumMember("One", false, null), new EnumMember("Two", false, null));
+        targets.MembersList.AddRange([one, two]);
+        var attribute = new DeclaredAttribute(Type("UsageAttribute"),
+            [literal(member(one), literal(member(two), member(one)))],
+            [("Also", literal())]);
+
+        Assert.Equal("[System.UsageAttribute((Probe.Targets.One | (Probe.Targets.Two | Probe.Targets.One)), Also = (Probe.Targets)0)]\n", Render(attribute));
+
+        FlagsLiteralExpression literal(params Expression[] elements)
+        {
+            return new(HandBuiltModel.Node(), elements, targets);
+        }
+
+        MemberAccessExpression member(EnumMember named)
+        {
+            return new(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), targets), named.Name, targets, member: new EnumMemberResult(named, targets));
+        }
     }
 
     [Theory]

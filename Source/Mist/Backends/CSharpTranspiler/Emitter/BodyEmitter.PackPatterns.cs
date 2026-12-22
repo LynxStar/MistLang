@@ -51,7 +51,7 @@ internal static partial class BodyEmitter
             {
                 var bound = TemporaryName();
                 writer.Append($"var {bound}");
-                hoisted.Add(new HoistedTest($"{bound} == {Render(variant, diagnostics)}"));
+                hoisted.Add(new HoistedTest(VariantTest(bound, variant, diagnostics)));
                 continue;
             }
 

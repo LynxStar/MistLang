@@ -34,6 +34,8 @@ internal static partial class UnitHoisting
             AssignmentExpression { Target: MemberAccessExpression { IsConditional: true } target } assignment =>
                 [new Operand(target.Receiver), new Operand(assignment.Value, Conditional: true)],
             AssignmentExpression assignment => [.. Target(assignment.Target), new Operand(assignment.Value, Conditional: assignment.IsCoalescing)],
+            CompoundAssignmentExpression { Value: FlagChangeExpression change } flags => [.. Target(flags.Target),
+                .. new[] { change.Flags, change.On }.Where(value => !BodyEmitter.IsConstant(value)).Select(value => new Operand(value))],
             CompoundAssignmentExpression compound => [.. Target(compound.Target),
                 new Operand(compound.Value, Reading: ArgumentReading(compound.Operator?.ParametersList, 1, compound.Operator))],
             ReplaceExpression replace => [new Operand(replace.Value), .. Target(replace.Slot)],
@@ -53,6 +55,9 @@ internal static partial class UnitHoisting
             InterpolatedStringExpression interpolated => [.. interpolated.Parts.OfType<InterpolatedStringHole>().Select(hole => new Operand(hole.Expression))],
             TupleLiteralExpression tuple => [.. tuple.Elements.Select(element => new Operand(element))],
             ArrayLiteralExpression array => [.. array.Elements.Select(element => new Operand(element))],
+            FlagsLiteralExpression flags => [.. flags.Elements.Select(element => new Operand(element))],
+            FlagReadExpression read => [new Operand(read.Receiver), new Operand(read.Flags)],
+            FlagChangeExpression change => [new Operand(change.Flags), new Operand(change.On)],
             AnonymousObjectExpression anonymous => [.. anonymous.Values.Select(value => new Operand(value))],
             ArrayCreationExpression creation => [new Operand(creation.Size)],
             StackallocExpression allocation => [new Operand(allocation.Size)],

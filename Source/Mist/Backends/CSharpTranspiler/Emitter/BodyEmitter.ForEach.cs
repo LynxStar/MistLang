@@ -1,6 +1,9 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -17,7 +20,7 @@ internal static partial class BodyEmitter
         }
 
         var conversion = loop.ElementConversion;
-        var yielded = conversion is null ? EnumerableElement.Of(loop.Collection.Type) : null;
+        var yielded = conversion is null ? EnumerableElement.OfLoop(loop.Collection.Type) : null;
         var based = yielded is null ? null : EnteringBase(yielded, loop.Variable.Type);
         var copy = BoxedTuples.CopiesBinding(loop.Variable);
         var writable = LendingConvention.Located(loop.Variable.Type);
@@ -35,7 +38,7 @@ internal static partial class BodyEmitter
         {
             var elementType = conversion?.Operand.Type ?? (based is null ? loop.Variable.Type : yielded!);
             writer.Write($"foreach ({TypeNameEmitter.EmitInferable(elementType)} {element} in ");
-            EmitExpression(loop.Collection, writer, diagnostics);
+            EmitLoopSource(loop.Collection, writer, diagnostics);
             writer.Append(")");
             writer.AppendLine();
         }
@@ -62,5 +65,27 @@ internal static partial class BodyEmitter
             CapturedReceivers.EmitBinding(loop.Variable, name, writer);
             EmitBlock(loop.Body, writer, diagnostics);
         }
+    }
+
+    /// <summary>
+    /// Writes each flag as a constant, not by its member's name: C# refuses a name marked
+    /// <see cref="ObsoleteAttribute"/> as an error, and the program never wrote that name.
+    /// </summary>
+    private static void EmitLoopSource(Expression collection, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(EnumerableElement.FlagsOf(collection.Type) is not { } flags)
+        {
+            EmitExpression(collection, writer, diagnostics);
+            return;
+        }
+
+        var type = TypeNameEmitter.Emit(flags);
+        var members = string.Join(", ", FlagSet.FlagMembers(flags).Select(member => $"({type})({EmitLiteral((LiteralExpression)member.Value!)})"));
+        var held = TemporaryName();
+        var flag = TemporaryName();
+
+        writer.Append("((");
+        EmitExpression(collection, writer, diagnostics);
+        writer.Append($") switch {{ var {held} => {TypeNames.Of("System.Array")}.FindAll(new {type}[] {{ {members} }}, {flag} => ({held} & {flag}) != 0) }})");
     }
 }

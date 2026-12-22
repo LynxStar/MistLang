@@ -291,6 +291,11 @@ internal static partial class PurityJudge
         {
             var collection = loop.Collection;
 
+            if(EnumerableElement.FlagsOf(collection.Type) is not null)
+            {
+                return;
+            }
+
             if(ClrCallbacks.IsUnrecorded(loop))
             {
                 Refuse(

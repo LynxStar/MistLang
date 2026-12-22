@@ -98,7 +98,7 @@ internal static partial class UnitHoisting
 
     private static Expression? CompoundTargetReadFirst(Expression? owner)
     {
-        return owner is CompoundAssignmentExpression { Target: var target } && target is MemberAccessExpression or IndexExpression
+        return owner is CompoundAssignmentExpression { Target: var target, Value: not FlagChangeExpression } && target is MemberAccessExpression or IndexExpression
             && !OwnedTypes.IsOwnedValue(target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones)
             ? target : null;
     }

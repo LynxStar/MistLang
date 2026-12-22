@@ -270,6 +270,11 @@ internal static class LiteralBinder
     /// </summary>
     internal static Expression BindArrayLiteral(ArrayLiteralExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)
     {
+        if(FlagsBinder.Expected(ctx, context) is { } flags)
+        {
+            return FlagsBinder.BindLiteral(node, flags, ctx, context);
+        }
+
         var targetElementType = ArrayElementType(ctx.TargetType);
         var elements = new List<Expression>();
         var recoveredThrough = 0;
@@ -319,7 +324,7 @@ internal static class LiteralBinder
         return new ArrayLiteralExpression(node, elementType, elements, arrayType) { IsTargetTyped = targetElementType is not null };
     }
 
-    private static Expression BindLiteralElement(ExpressionNode node, BindingContext ctx, BuilderContext context,
+    internal static Expression BindLiteralElement(ExpressionNode node, BindingContext ctx, BuilderContext context,
         ref int recoveredThrough, Func<ExpressionNode, Expression>? bindElement = null)
     {
         if(node.Span.Start < recoveredThrough)

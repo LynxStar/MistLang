@@ -46,6 +46,23 @@ public sealed class EnumMemberEmissionTests
         Assert.True(Position(emitted, "Words R = new") < Position(emitted, "Words P = new"), emitted);
     }
 
+    [Fact]
+    public void AWrittenOutMemberThatNamesAClrEnumsMemberIsStillConvertedToItsNumber()
+    {
+        var (words, other, foreign) = (Enum(MistAssemblyKind.Self), Enum(MistAssemblyKind.Self, "Other"), Enum(MistAssemblyKind.Ambient, "Foreign"));
+        var last = new EnumMember("R", false, Read(foreign, new EnumMember("One", false, HandBuiltModel.Literal(integer, 1))));
+        var between = new EnumMember("Q", false, Read(foreign, new EnumMember("Two", false, HandBuiltModel.Literal(integer, 2))));
+        words.MembersList.Add(new EnumMember("P", false, Read(other, between)));
+        words.MembersList.Add(last);
+        other.MembersList.Add(between);
+        other.MembersList.Add(new EnumMember("S", false, Read(words, last)));
+
+        var emitted = Emit(words);
+
+        Assert.Contains("Words P = new Words(new Probe.Other(((int)Probe.Foreign.Two)));", emitted, StringComparison.Ordinal);
+        Assert.Contains("Words R = new Words(((int)Probe.Foreign.One));", emitted, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("Value")]
     [InlineData("Equals")]

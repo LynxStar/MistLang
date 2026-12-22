@@ -26,7 +26,7 @@ internal sealed partial class RefinementAnalyzer
                 { Kind: FlowStepKind.Evaluate, Node: Expression met }
                     when sites.TargetOf(met) is { OwesRefinement: true } owed && Refined(owed.Type) && !EntersPlain(met, owed) => true,
                 { Kind: FlowStepKind.Evaluate, Node: Expression element } when tupleSites.Contains(element) => true,
-                { Node: ForEachStatement loop } => loop.ElementConversion is null && SlotIdentity.Owes(EnumerableElement.Of(loop.Collection.Type), loop.Variable.Type),
+                { Node: ForEachStatement loop } => loop.ElementConversion is null && SlotIdentity.Owes(EnumerableElement.OfLoop(loop.Collection.Type), loop.Variable.Type),
                 { Node: TupleDeconstructionStatement deconstruction } => Deconstructed(deconstruction).Any(OwesElement),
                 { Node: LocalDeclarationStatement { Local: SlotCapture } } => true,
                 { Node: LocalDeclarationStatement declaration } => Refined(declaration.Local.Type) || SlotIdentity.OwesThroughOperands(declaration.Initializer, declaration.Local.Type)

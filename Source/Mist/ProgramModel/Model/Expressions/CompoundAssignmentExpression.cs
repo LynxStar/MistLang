@@ -9,9 +9,10 @@ namespace Mist.ProgramModel.Model.Expressions;
 /// <c>target op= value</c>, or an increment (<c>x++</c>, <c>--x</c>), whose value is the literal 1. It stands for
 /// <c>target = target op value</c> with the target evaluated once: a read of the target followed by a write of
 /// <see cref="ResultType"/>, which Stage 5 refuses where the long form's value would be refused. <see cref="Type"/>
-/// is the storage type, what the expression yields. <see cref="GuardsRemainder"/> marks a remainder whose divisor
-/// is proven nonzero but may be -1 over a dividend that may be the minimum, where the long form calls the guarded
-/// helper rather than the CLR operator, which would throw.
+/// is what the expression yields: the storage type, or for a <see cref="FlagChangeExpression"/> the <c>bool</c>
+/// assigned, so a rule about the storage asks <see cref="Target"/>. <see cref="GuardsRemainder"/> marks a remainder
+/// whose divisor is proven nonzero but may be -1 over a dividend that may be the minimum, where the long form calls
+/// the guarded helper rather than the CLR operator, which would throw.
 /// </summary>
 internal sealed class CompoundAssignmentExpression(
     SyntaxNode node,

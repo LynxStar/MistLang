@@ -29,6 +29,8 @@ internal static class ExpressionBinder
             return new UnresolvedExpression(expression);
         }
 
+        using var operand = ctx.PushOperand(!FlagsBinder.IsLiteral(expression));
+
         if(assignment.Group0 is { } assignmentOp)
         {
             if(assignmentOp.Operator.Lexeme == "=:")
@@ -51,6 +53,11 @@ internal static class ExpressionBinder
                 if(rejectedTypeArguments)
                 {
                     return target;
+                }
+
+                if(target is FlagReadExpression flag)
+                {
+                    return FlagsBinder.BindChange(expression, flag, assignmentOp.Value, ctx, context);
                 }
 
                 // A target takes what the local was declared to hold, whatever a `??=` narrowed its
@@ -467,17 +474,16 @@ internal static class ExpressionBinder
         var bound = ArgumentBinder.Bind(
             argumentList, candidates, ctx, context, type as ConstructedType);
 
-        var choice = SelectConstructor(
-            type, candidates, bound.Arguments, bound.WrittenRef, node, new LambdaTrials(ctx, context), new ContextualExpressionTrials(ctx, context), context);
+        (var arguments, var choice) = SelectConstructor(type, candidates, bound.Arguments, bound.WrittenRef, argumentList, node, ctx, context);
 
         var settled = choice.FailureExpression is not null
-            ? bound.Arguments
-            : ArgumentBinder.Settle(bound.Arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context);
+            ? arguments
+            : ArgumentBinder.Settle(arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context);
 
         return (bound with { Arguments = settled }, choice);
     }
 
-    private static List<Constructor> ConstructorsOf(IMistType type)
+    internal static List<Constructor> ConstructorsOf(IMistType type)
     {
         return ConstructionTarget(type) is ConcreteType concrete
             ? concrete.ConstructorsList.FindAll(candidate => !candidate.Modifiers.IsStatic)
@@ -488,31 +494,32 @@ internal static class ExpressionBinder
     /// Nothing selected when the type is not a concrete one to declare any. A type parameter goes to
     /// <see cref="TypeParameterConstruction"/>; any other construction that reaches none is already being reported elsewhere.
     /// </summary>
-    private static OverloadChoice<Constructor> SelectConstructor(
+    private static (IReadOnlyList<Expression> Arguments, OverloadChoice<Constructor> Choice) SelectConstructor(
         IMistType type,
         IReadOnlyList<Constructor> declared,
         IReadOnlyList<Expression> arguments,
         IReadOnlyList<bool> argumentIsRef,
+        ArgumentListNode? written,
         Storm.Runtime.SyntaxNode node,
-        ILambdaTrials lambdas,
-        IContextualExpressionTrials contextual,
+        BindingContext ctx,
         BuilderContext context)
     {
         var constructed = type as ConstructedType;
 
         if(ConstructionTarget(type) is not ConcreteType definition)
         {
-            return new OverloadChoice<Constructor> { Selected = null };
+            return (arguments, new OverloadChoice<Constructor> { Selected = null });
         }
 
         if(declared.Count == 0)
         {
-            return ImplicitConstruction(definition, arguments, node, context);
+            return (arguments, ImplicitConstruction(definition, arguments, node, context));
         }
 
-        var choice = OverloadResolution.Select(
-            declared, arguments, constructed, null, context.ProgramModel.TypeInterner,
-            argumentIsRef, lambdas: lambdas, contextual: contextual, constructTask: context.Resolver.ConstructTask);
+        (arguments, var choice) = FlagsBinder.Choose(arguments, written, ctx, context, tried => OverloadResolution.Select(
+            declared, tried, constructed, null, context.ProgramModel.TypeInterner,
+            argumentIsRef, lambdas: new LambdaTrials(ctx, context), contextual: new ContextualExpressionTrials(ctx, context),
+            constructTask: context.Resolver.ConstructTask));
 
         if(choice.Selected is null)
         {
@@ -523,7 +530,7 @@ internal static class ExpressionBinder
                 $"constructor '{name}'", node, context.Diagnostics);
         }
 
-        return choice;
+        return (arguments, choice);
     }
 
     /// <summary>

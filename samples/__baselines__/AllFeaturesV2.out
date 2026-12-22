@@ -3306,3 +3306,98 @@ specialized method with a dependent parameter: 15
 specialized closing: 15, 15, 16, 16
 specialized union closings: 5, 7, False, False
 specialized static local function: 5, 16
+=== CLR Flags ===
+--- building ---
+two members: ReadOnly, Hidden
+a variable and a member: ReadOnly, Hidden, System
+nested and repeated: Hidden, System
+nothing on: None, 0
+a combined member: ReadWrite
+elements run once, left to right:
+  write
+  read
+spoken: ReadWrite
+--- where a value is expected ---
+cast: ReadWrite
+argument: ReadWrite
+return: ReadWrite
+right of ??: ReadWrite, Write
+array elements: 2, ReadWrite, 0
+another union: ReadWrite
+lambda: ReadWrite
+switch arms: 0, Read, ReadWrite
+--- still an array ---
+var: 2 elements, first Read
+FileAccess[]: 2 elements, second Write
+unknown: True, False
+params: 1 element
+joined with a loop: ReadWrite
+overloads: [] gives many, [Read] gives one
+--- reading a flag ---
+Read: True, Write: False
+ReadWrite needs both: False, True
+a literal index: False
+a property: True
+an index with nothing on: True
+the value runs before the index:
+  value
+  index
+on: True
+--- changing a flag ---
+now: ReadOnly, System
+before: ReadOnly, Hidden
+two at once: ReadOnly, Hidden, System, Archive
+through ref: Hidden, Archive
+array elements: Archive, None
+a list element: Hidden, System
+the assignment is True, now Hidden, Directory, Archive
+a .NET property starts as: Hidden, System
+and becomes: System, Temporary
+--- the order of a change ---
+  receiver
+  index
+  value
+  get Read
+  set ReadWrite
+  get ReadWrite
+  set Write
+what the value changed is kept: Write
+and what changed while it waited: ReadWrite
+--- looping ---
+on: Read
+on: Write
+lowest first: ReadOnly
+lowest first: System
+lowest first: Archive
+changed by the body: ReadOnly, Hidden, System
+visits with nothing on: 0
+--- equality and text ---
+same flags: True, False
+same hash: True
+with a literal: True, False
+text: ReadOnly, Hidden; ReadWrite
+--- patterns ---
+is Read: False, Read is on: True
+is ReadWrite: True
+switch: read only, can write, something else
+--- numbers ---
+stored: 35
+loaded: ReadOnly, Hidden, Archive, equal: True
+argument: 70
+compared: True, False
+an enum without [Flags]: 5
+--- a flag no member names ---
+alone: 1073741824
+with two others: 1073741827
+visited: ReadOnly
+visited: Hidden
+others off again: 1073741824, kept: True
+through .NET and back: True
+--- attribute arguments ---
+positional: Class, Method
+named: ReadWrite
+an array parameter: 3 elements
+--- a .NET call ---
+grouped: 1234567
+hex: 255
+=== CLR Flags Done ===

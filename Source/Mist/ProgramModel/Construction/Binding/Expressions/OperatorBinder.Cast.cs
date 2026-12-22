@@ -9,17 +9,22 @@ internal static partial class OperatorBinder
 {
     private static Expression BindCast(CastExpressionUnaryNode cast, BindingContext ctx, BuilderContext context)
     {
+        var values = new SlotValueBinder(ctx, context);
+        var literalTarget = cast.Operand is PostfixExpressionUnaryNode { Primary: var written } && FlagsBinder.IsLiteral(written)
+            ? context.Resolver.Resolve(cast.TargetType, ctx.Scope, values)
+            : null;
+        var flags = literalTarget is null ? null : FlagsTarget.Enum(literalTarget, context.ProgramModel.TypeInterner);
+
         // Tuple elements can receive targets once the cast destination or an operator provides the slots.
         Expression operand;
-        using(ctx.PushTargetType(null))
+        using(ctx.PushTargetType(flags))
         {
             operand = ArgumentBinder.TupleOperand(cast.Operand) is { } literal
                 ? ArgumentBinder.BindUnsettledTuple(literal, ctx, context)
                 : BindUnary(cast.Operand, ctx, context);
         }
 
-        var values = new SlotValueBinder(ctx, context);
-        var target = context.Resolver.Resolve(cast.TargetType, ctx.Scope, values);
+        var target = literalTarget ?? context.Resolver.Resolve(cast.TargetType, ctx.Scope, values);
         if(LiteralBinder.AsRegexLiteral(operand, target) is { } pattern)
         {
             return pattern;

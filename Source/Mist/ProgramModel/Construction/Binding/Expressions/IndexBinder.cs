@@ -20,6 +20,11 @@ internal static class IndexBinder
     internal static Expression Bind(
         IndexSuffixPostfixSuffixNode node, Expression receiver, BindingContext ctx, BuilderContext context)
     {
+        if(FlagsBinder.Indexed(receiver, context) is { } flags)
+        {
+            return FlagsBinder.BindRead(node, receiver, flags, ctx, context);
+        }
+
         var (index, tried) = IndexTarget.Bind(node.Index, receiver.Type, ctx, context);
 
         var isRange = Indexability.IsRange(index.Type);
@@ -175,7 +180,7 @@ internal static class IndexBinder
     {
         return tried is null
             ? Indexability.Select(indexers, receiverType, index, context)
-            : IndexTarget.Select(indexers, receiverType, tried.Deferred, ctx, context);
+            : IndexTarget.Reselect(indexers, receiverType, tried, ctx, context);
     }
 
     private static void ReportNotIndexable(IMistType receiverType, IndexSuffixPostfixSuffixNode node, BuilderContext context)

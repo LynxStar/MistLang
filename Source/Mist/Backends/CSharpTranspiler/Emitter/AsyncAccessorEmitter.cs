@@ -148,6 +148,11 @@ internal static class AsyncAccessorEmitter
         }
 
         var asynchronous = AsyncAccessors.IsUse(expression);
+        if(BodyEmitter.IsFlagChange(expression))
+        {
+            return false;
+        }
+
         if(!asynchronous && (assignment is null || !AsyncAccessors.IsUse(target)))
         {
             return false;

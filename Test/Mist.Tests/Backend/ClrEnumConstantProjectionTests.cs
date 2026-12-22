@@ -74,6 +74,32 @@ public sealed class ClrEnumConstantProjectionTests
             Constants(typeof(WideFlags), projected));
     }
 
+    [Fact]
+    public void PartlyNamedFlags_KeepTheirAliasMaskAndNegativeMember()
+    {
+        var projected = Project(typeof(PartlyNamedFlags));
+
+        Assert.Equal(
+            new Dictionary<string, object>
+            {
+                ["Second"] = 2,
+                ["First"] = 1,
+                ["AliasOfFirst"] = 1,
+                ["Mask"] = 13,
+                ["All"] = -1,
+            },
+            Constants(typeof(PartlyNamedFlags), projected));
+    }
+
+    [Theory]
+    [InlineData(typeof(WideFlags), true)]
+    [InlineData(typeof(PartlyNamedFlags), true)]
+    [InlineData(typeof(SparseCodes), false)]
+    public void OnlyAnEnumMarkedFlags_IsAFlagsEnum(Type fixture, bool expected)
+    {
+        Assert.Equal(expected, Project(fixture).IsFlags);
+    }
+
     private static EnumType Project(Type fixture)
     {
         // Read through a MetadataLoadContext, as the provider reads every assembly: nothing loaded there

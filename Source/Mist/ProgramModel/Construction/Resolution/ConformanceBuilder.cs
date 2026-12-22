@@ -266,6 +266,7 @@ internal sealed class ConformanceBuilder
             IsFailed = parameter.IsFailed,
             HasNativeDefault = parameter.HasNativeDefault,
             ClrDeclaresNullable = parameter.ClrDeclaresNullable,
+            ClrLeavesNull = parameter.ClrLeavesNull,
         };
 
         closed.AttributesList.AddRange(parameter.AttributesList);

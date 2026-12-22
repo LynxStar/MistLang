@@ -47,6 +47,13 @@ public sealed class AmbientTypeProviderV2NullableProjectionTests(AmbientTypeProv
         Assert.False(Method(nameof(HasNullableMembers.DoubleOrDefault)).ParametersList.Single().ClrDeclaresNullable);
     }
 
+    [Fact]
+    public void OnlyAnOutParameterTheMetadataLetsBeNullIsMarkedAsLeavingNull()
+    {
+        Assert.Equal([false, true, false], Method(nameof(HasNullableMembers.TryFind)).ParametersList.Select(parameter => parameter.ClrLeavesNull));
+        Assert.DoesNotContain(Method(nameof(HasNullableMembers.ValueOrFallback)).ParametersList, parameter => parameter.ClrLeavesNull);
+    }
+
     private Method Method(string name)
     {
         return fixture.Type(nameof(HasNullableMembers)).MethodsList.Single(method => method.Name == name);

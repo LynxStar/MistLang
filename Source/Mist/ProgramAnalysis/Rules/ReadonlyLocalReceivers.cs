@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -37,7 +38,24 @@ internal static partial class ReadonlyLocalReceivers
     {
         var (method, receiver) = CallOf(expression);
         var throughMember = method is not null || (receiver is not null && Operands.Unwrapped(receiver) is not LocalReferenceExpression);
-        return MutableMember(receiver, method, isReadonly, method?.Name ?? "Invoke", expression, includeDirectParameters && throughMember, clones);
+        return MutableMember(receiver, method, method => KeepsReceiver(receiver, method, isReadonly), method?.Name ?? "Invoke", expression, includeDirectParameters && throughMember, clones);
+    }
+
+    /// <summary>
+    /// A member of a .NET readonly struct cannot change the receiver it is called on (readonly-contexts Requirement 8.1),
+    /// nor can one the struct has from <c>System.Object</c>, whose slot an override is called through. That is no promise
+    /// about what else it touches, which a readonly scope needs and a CLR member never keeps (purity Requirement 9.2), so
+    /// it is answered here for the receiver and not in <see cref="ReadonlyInference"/>.
+    /// </summary>
+    private static bool KeepsReceiver(Expression? receiver, Method method, Func<Method, bool> isReadonly)
+    {
+        return isReadonly(method) || (method.SourceDeclaration ?? method) switch
+        {
+            { Modifiers.IsClrProjected: true, DeclaringType: StructType declaring } => declaring.IsReadonly,
+            { Modifiers.IsClrProjected: true, DeclaringType: ClassType } => receiver is not null
+                && PurityJudge.DefinitionOf(receiver.Type) is StructType { IsReadonly: true, ClrMetadataName: not null },
+            _ => false,
+        };
     }
 
     private static (Method? Method, Expression? Receiver) CallOf(Expression expression)

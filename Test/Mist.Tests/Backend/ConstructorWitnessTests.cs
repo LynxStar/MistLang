@@ -68,6 +68,22 @@ public sealed class ConstructorWitnessTests
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AFactoryForwardedInAStaticScope_BuildsThroughTheConstraintInsteadOfTheInstanceField()
+    {
+        var owner = Parameter(shapes.Type("Owner"));
+        owner.ConstraintsList.Add(new ConstructorConstraint([shapes.Integer]));
+        var maker = Parameter(shapes.Type("Maker", isStruct: true));
+        maker.ConstraintsList.Add(new ConstructorConstraint([shapes.Integer]));
+
+        Assert.Equal(["__construct_T_0"], ConstructorWitnesses.Arguments([maker], [owner]));
+
+        using var native = ConstructorWitnesses.NativeScope();
+
+        Assert.Equal(["(__arg0_0) => T.__New(__arg0_0)"], ConstructorWitnesses.Arguments([maker], [owner]));
+    }
+
     [Theory]
     [InlineData(false, "__construct_T_0")]
     [InlineData(true, null)]

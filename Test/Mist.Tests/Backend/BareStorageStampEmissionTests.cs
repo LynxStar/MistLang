@@ -100,6 +100,42 @@ public sealed class BareStorageStampEmissionTests
     }
 
     [Fact]
+    public void ArrayOfAZeroDefaultKeepingAFactory_IsFilledWithTheFactoryThatBuildsItsArgument()
+    {
+        var pen = shapes.Type("Pen");
+        _ = Constructor(pen, shapes.Integer);
+
+        Assert.Equal(
+            "MistStamp.Array(new Probe.Maker<Pen>[2], Probe.Maker<Pen>.__CreateDefault((__arg0_0) => new Pen(__arg0_0)))",
+            Emit(Creation(Construct(Maker(), pen))));
+    }
+
+    [Fact]
+    public void ArrayOfAStructWithNoDefaultKeepingAFactory_FillsTheFactoryAndLeavesItsMembersZero()
+    {
+        var pen = shapes.Type("Pen");
+        _ = Constructor(pen, shapes.Integer);
+        var maker = Maker();
+        _ = Slot(maker, "Seven", Seven());
+        _ = Constructor(maker, shapes.Integer);
+
+        Assert.Equal(
+            "MistStamp.Array(new Probe.Maker<Pen>[2], Probe.Maker<Pen>.__FromParts("
+            + "(__arg0_0) => new Pen(__arg0_0), default(Seven), default(Mist.Emission.CSharp.__StructInit)))",
+            Emit(Creation(Construct(maker, pen))));
+    }
+
+    [Fact]
+    public void ArrayInAGenericBody_ForwardsTheFactoryTheBodyHolds()
+    {
+        var (_, forwarded) = Factoried("Forward");
+
+        Assert.Equal(
+            "MistStamp.Array(new Probe.Maker<T>[2], Probe.Maker<T>.__CreateDefault(__construct_T_0))",
+            Emit(Creation(Construct(Maker(), forwarded))));
+    }
+
+    [Fact]
     public void ForwardedConstruction_IsRegisteredThoughNoSourceNamesIt()
     {
         var seven = Seven();
@@ -167,6 +203,20 @@ public sealed class BareStorageStampEmissionTests
             BodyEmitter.EmitMethodBody(main, main.Body, writer, new DiagnosticBag(), owner: program);
             return (writer.ToString(), StorageStamping.Used());
         }
+    }
+
+    private ConcreteType Maker()
+    {
+        var maker = shapes.Type("Maker", isStruct: true);
+        Parameter(maker).ConstraintsList.Add(new ConstructorConstraint([shapes.Integer]));
+        return maker;
+    }
+
+    private (Method Method, TypeParameter Parameter) Factoried(string name)
+    {
+        var (method, parameter) = StampableMethod(name);
+        parameter.ConstraintsList.Add(new ConstructorConstraint([shapes.Integer]));
+        return (method, parameter);
     }
 
     private ConcreteType Seven()

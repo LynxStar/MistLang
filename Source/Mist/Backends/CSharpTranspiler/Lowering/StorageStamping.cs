@@ -9,7 +9,8 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// Bare storage holds its element type's declared default, which C# zero-fills. A closed element is
+/// Bare storage holds its element type's declared default, which C# zero-fills. A zero default is still
+/// filled where a struct in it keeps a construction factory, whose hidden field the zero leaves null. A closed element is
 /// filled with its default at the allocation; an open one reads <c>MistDefault</c>, a static holder per
 /// closed type, rather than a witness, because a stored witness would make a stampable struct managed and
 /// unfit for <c>stackalloc</c>. The holder answers from registrations of the closed instantiations the
@@ -49,9 +50,16 @@ internal static class StorageStamping
         var closed = TypeNameEmitter.Closed(elementType);
         var helper = onStack ? $"{TypeNames.Of("MistStamp")}.Span" : $"{TypeNames.Of("MistStamp")}.Array";
 
-        if(DeclaredZero.Holds(closed) || HoldsReference(closed, depth: 0))
+        if(HoldsReference(closed, depth: 0))
         {
             return null;
+        }
+
+        if(DeclaredZero.Holds(closed))
+        {
+            return StructStamp.HoldsFactory(closed) && !StructStamp.DefaultReads(closed).Any(ConstructorWitnesses.IsOutOfStaticReach)
+                ? Filled(helper, closed)
+                : null;
         }
 
         if(TypeParameterReach.Collect(closed).Count > 0)
@@ -61,7 +69,12 @@ internal static class StorageStamping
             return (helper, null);
         }
 
-        if(DefaultSynthesis.Expression(closed) is not { } value)
+        return Filled(helper, closed);
+    }
+
+    private static (string Helper, string? Value)? Filled(string helper, IMistType closed)
+    {
+        if((DefaultSynthesis.Expression(closed) ?? StructStamp.OverZero(closed, new DiagnosticBag())) is not { } value)
         {
             return null;
         }

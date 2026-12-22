@@ -36,6 +36,7 @@ internal static partial class BodyEmitter
             DefaultExpression value when TypeNameEmitter.Closed(value.Type) is var type
                 && DefaultSynthesis.DeclarationWithDefault(type) is { } declaration
                 => DefaultWitnesses.InputParameters(type, DefaultWitnesses.Of(declaration)),
+            ArrayCreationExpression storage => StructStamp.DefaultReads(storage.ElementType),
             InvocationExpression call when CallTypeArguments(call) is var (arguments, _, method)
                 => DefaultWitnesses.CallInputParameters(method, WitnessReceiver(call), arguments).Concat(FactoryDefaultReads(call)),
             FunctionReferenceExpression reference => DefaultWitnesses.CallInputParameters(

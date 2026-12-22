@@ -157,7 +157,7 @@ internal static partial class ConstructorWitnesses
     {
         var product = ClosedProduct(substitution.Apply(witness.Parameter, interner: null));
         var signature = witness.Signature.Select(type => TypeNameEmitter.Closed(substitution.Apply(type, interner: null))).ToList();
-        var forwarded = product is TypeParameter parameter && !IsNativeAbstractParameter(parameter)
+        var forwarded = product is TypeParameter parameter && !IsNativeAbstractParameter(parameter) && !IsOutOfStaticReach(parameter)
             ? Of([parameter]).FirstOrDefault(factory => Same(factory.Signature, signature))
             : null;
         return (product, signature, forwarded);
@@ -197,6 +197,11 @@ internal static partial class ConstructorWitnesses
         return IsNativeAbstractParameter(parameter) || (native && !ClosingWitnesses.IsFactored(parameter));
     }
 
+    internal static bool IsOutOfStaticReach(TypeParameter parameter)
+    {
+        return native && parameter.DeclaringMethod is null && !ClosingWitnesses.IsFactored(parameter);
+    }
+
     private static bool IsNativeAbstractParameter(TypeParameter parameter)
     {
         return parameter is { DeclaringType: AbstractType, DeclaringMethod: null } && !ClosingWitnesses.IsFactored(parameter)
@@ -230,7 +235,7 @@ internal static partial class ConstructorWitnesses
     private static string Factory(IMistType product, IReadOnlyList<IMistType> signature, HashSet<string> visiting, int depth,
         string? witnessReceiver = null)
     {
-        if(product is TypeParameter parameter && IsNativeAbstractParameter(parameter))
+        if(product is TypeParameter parameter && (IsNativeAbstractParameter(parameter) || IsOutOfStaticReach(parameter)))
         {
             return Native(product, signature, depth);
         }

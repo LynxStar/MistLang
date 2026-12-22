@@ -15,6 +15,8 @@ internal sealed class NewExpression(
 {
     public IReadOnlyList<Expression> Arguments { get; } = arguments;
 
+    public IReadOnlyList<EmptySpread> EmptySpreads { get; init; } = [];
+
     /// <summary>
     /// Which constructor the arguments selected, for the reason given on
     /// <see cref="InvocationExpression.Method"/>. Null when no constructor could be named: the type

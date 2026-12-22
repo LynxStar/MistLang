@@ -942,6 +942,11 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(EmitAfterEmptySpreads(expression, writer, diagnostics))
+        {
+            return;
+        }
+
         RefuseSuspendedWrite(expression, diagnostics);
 
         if(blockingAwaits && AsyncPromotion.RequiresSpecialAwait(expression))
@@ -956,7 +961,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(expression is InvocationExpression conditional && NeedsConditionalBranch(conditional))
+        if(expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } conditional
+            && (NeedsConditionalBranch(conditional) || UnitHoisting.RunsInline(conditional)))
         {
             EmitConditionalValue(conditional, writer, diagnostics);
             return;
@@ -1383,6 +1389,7 @@ internal static partial class BodyEmitter
                     using var element = assignment.Target is MemberAccessExpression { Member: PropertyResult }
                         ? Locating(assignment.Target)
                         : LocatingElement(assignment.Target);
+                    using var storing = UnsafeReach.Storing(assignment.Target);
                     EmitExpression(assignment.Target, writer, diagnostics);
                 }
 
@@ -1660,7 +1667,7 @@ internal static partial class BodyEmitter
 
             case FieldReferenceExpression fieldRef:
                 writer.Append(
-                    UnsafeReach.Implicit(fieldRef.Field)
+                    UnsafeReach.Implicit(fieldRef)
                     ?? HeldStorage(fieldRef.Field, null, diagnostics)
                     ?? AbsorbedStorage.Place(fieldRef.Field)
                     ?? FieldReceiver.Of(fieldRef.Field) + IdentifierSpelling.Of(fieldRef.Field.Name));
@@ -1672,7 +1679,7 @@ internal static partial class BodyEmitter
 
             case PropertyReferenceExpression propertyRef:
                 writer.Append(
-                    UnsafeReach.Implicit(propertyRef.Property)
+                    UnsafeReach.Implicit(propertyRef)
                     ?? HeldStorage(propertyRef.Property, null, diagnostics)
                     ?? AbsorbedStorage.Place(propertyRef.Property)
                     ?? (QualifiedCall.Name(EnclosingType, propertyRef.Property) is { } answering
@@ -2935,7 +2942,7 @@ internal static partial class BodyEmitter
                 writer.Append(InitializerWrites.Entry(newExpression, entry, entries.Target, value) + " ");
             }
 
-            writer.Append("})");
+            writer.Append(entries.Close);
             return;
         }
 
@@ -3144,7 +3151,7 @@ internal static partial class BodyEmitter
     /// The parameter a flat argument list collapses into, when it is a value PACK -- the
     /// homogeneous `params T[]` form collects into an array instead and is not this.
     /// </summary>
-    private static int? FlattenedTupleSlot(IReadOnlyList<Parameter> parameters)
+    internal static int? FlattenedTupleSlot(IReadOnlyList<Parameter> parameters)
     {
         for(var i = 0; i < parameters.Count; i++)
         {

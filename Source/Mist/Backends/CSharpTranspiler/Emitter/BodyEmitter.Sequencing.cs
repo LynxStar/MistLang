@@ -183,7 +183,7 @@ internal static partial class BodyEmitter
         foreach(var unplaced in hoisting.Unplaced)
         {
             diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.UnhoistedUnitCall, unplaced.Call.Node, null, unplaced.Call.Method is { } called
+                BackendDiagnostics.UnhoistedUnitCall, unplaced.Call.Node, null, unplaced.Call is InvocationExpression { Method: { } called }
                     ? DiagnosticSnapshot.Symbol(called, called.Name)
                     : new SymbolValue("<value-call>", "The call"), new EnumValue(unplaced.Reason));
         }

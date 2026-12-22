@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -12,7 +13,9 @@ namespace Mist.ProgramAnalysis.Refinements;
 /// A writable reference hands its holder to writes of the reference's own type, and a holder's declared type governs
 /// every write to it (flow-sensitive-refinement-inference Requirements 2.4.1 and 3.6). The holder therefore keeps its
 /// refinement only when everything the reference's type admits already satisfies it. A reference nothing can write
-/// through owes nothing, and neither does a slot borrow, whose own rule demands the holder's exact type.
+/// through owes nothing, and neither does a slot borrow, whose own rule demands the holder's exact type. A bound that
+/// names a variable states nothing until the variable has a value, and a call gives a callee's names the values passed
+/// (Requirements 1.2 and 6.2), so there the two types are compared by <see cref="RefinementAnalyzer"/> over the facts.
 /// </summary>
 internal static class LentStorage
 {
@@ -43,6 +46,21 @@ internal static class LentStorage
     public static IMistType Holder(Expression lent)
     {
         return SlotBorrowArguments.DeclaredType(SlotBorrowArguments.Location(lent));
+    }
+
+    public static bool IsCall(object node)
+    {
+        return node is InvocationExpression or NewExpression or Constructor;
+    }
+
+    public static bool ReadsCall(IMistType holder, IMistType reference)
+    {
+        return Requirement.Refined(holder) is RefinedType kept && !Comparability.IsRefused(kept) && (Bounds(holder).Length > 0 || Bounds(reference).Length > 0);
+    }
+
+    public static ImmutableArray<SymbolicBound> Bounds(IMistType type)
+    {
+        return (RealRequirement.KindOf(type) is null ? Requirement.OfType(type) : Requirement.OfReal(type))?.Bounds ?? [];
     }
 
     public static bool Keeps(IMistType holder, IMistType reference)

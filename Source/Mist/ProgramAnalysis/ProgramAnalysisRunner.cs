@@ -30,6 +30,7 @@ internal static class ProgramAnalysisRunner
         new CastAnalyzer(),
         new ResultAnalyzer(),
         new AssignabilityAnalyzer(),
+        new StrayRefAnalyzer(),
         new AccessibilityAnalyzer(),
         new DeclarationShapeAnalyzer(),
         new DeclarationPlacementAnalyzer(),

@@ -211,6 +211,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0690 | Anonymous type as a type argument | An anonymous type has no name outside the scope that creates it, so a generic call or an extension over a type parameter cannot be closed with one, or with a type built from one. Declare a class or struct with the same members and create that instead, or read the members the call needs before making it. | Error | Fixed | type: Type, parameter: Name | None |
 | MIST0691 | Coalescing assignment to non-optional | The '??=' operator assigns only while its target is 'void', and the target's type has no 'void' alternative, so the assignment could never run. Assign with '=', or declare the target with an optional type. | Error | Fixed | type: Type | None |
 | MIST0693 | Coalescing a non-optional value | The '??' operator supplies its right operand when the left one is 'void', and the left operand's type has no 'void' alternative, so the fallback could never be used. Use the left operand alone, or give it an optional type. | Error | Fixed | type: Type | None |
+| MIST0697 | Ref argument for a value parameter | Writing 'ref' before an argument says the callee may write the caller's variable, but the parameter it fills takes a value, so nothing the callee does would reach that variable. Remove 'ref' from the argument, or declare the parameter 'ref' if the callee should write the caller's variable. | Error | Fixed | parameter: Symbol | None |
 
 ## DEC
 

@@ -63,16 +63,19 @@ public sealed class InheritedAbstractsTests
     }
 
     [Theory]
-    [InlineData(Accessibility.Private, false)]
-    [InlineData(Accessibility.Public, true)]
-    public void ATypeSlotFilledByANestedType_IsHeldWhereTheStructCanNameTheFiller(Accessibility access, bool held)
+    [InlineData(Accessibility.Private, false, false)]
+    [InlineData(Accessibility.Public, false, true)]
+    [InlineData(Accessibility.Private, true, false)]
+    [InlineData(Accessibility.Public, true, true)]
+    public void ATypeSlotFilledByANestedType_IsHeldWhereTheStructCanNameTheFiller(Accessibility access, bool generic, bool held)
     {
         var contract = Abstract("IHas");
         contract.TypeSlotsList.Add(new TypeSlot("Element", 0, contract.Scope, contract));
-        var root = Struct("Root", null, null, contract);
+        var root = generic ? GenericStruct("Root<>", null) : Struct("Root");
+        root.BaseAbstractTypes.Add(contract);
         root.NestedTypes.Add(new StructType("Element", "Probe", new Scope(null), root, null) { Modifiers = new MemberModifiers { Accessibility = access } });
 
-        Assert.Equal(held, InheritedAbstracts.Holds(Struct("Leaf", root), contract));
+        Assert.Equal(held, InheritedAbstracts.Holds(Struct("Leaf", generic ? new ConstructedType(root, [model.Type("String")]) : root), contract));
     }
 
     [Fact]

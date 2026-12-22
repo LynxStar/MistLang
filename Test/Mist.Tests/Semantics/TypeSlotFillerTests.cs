@@ -76,6 +76,49 @@ public sealed class TypeSlotFillerTests
     }
 
     [Fact]
+    public void AnAliasOnAGenericBase_FillsTheSlotAsTheBaseClausesCloseIt()
+    {
+        var root = Generic("Root<>");
+        Nest(root, Alias("Element", root.TypeParametersList[0]));
+        var middle = Generic("Middle<>");
+        middle.BaseType = new ConstructedType(root, [middle.TypeParametersList[0]]);
+        var leaf = Conformer("Leaf");
+        leaf.BaseType = new ConstructedType(middle, [built.Type("Int32")]);
+
+        Assert.Same(built.Type("Int32"), TypeSlots.Filler(element, leaf));
+        Assert.Same(middle.TypeParametersList[0], TypeSlots.Filler(element, middle));
+        Assert.Same(root.TypeParametersList[0], TypeSlots.Filler(element, root));
+    }
+
+    [Fact]
+    public void ATypeNestedInAGenericBase_FillsTheSlotOfThatConstruction()
+    {
+        var root = Generic("Root<>");
+        var nested = new ClassType("Element", "Probe", new Scope(null), root, null);
+        Nest(root, nested);
+        var closed = new ConstructedType(root, [built.Type("String")]);
+        var leaf = Conformer("Leaf");
+        leaf.BaseType = closed;
+
+        var filler = Assert.IsType<ConstructedType>(TypeSlots.Filler(element, leaf));
+
+        Assert.Same(nested, filler.Definition);
+        Assert.Same(built.Type("String"), Assert.Single(Assert.IsType<ConstructedType>(filler.Enclosing).TypeArguments));
+    }
+
+    [Fact]
+    public void AGenericAliasOnAGenericBase_FillsAParameterizedSlotWithItself()
+    {
+        var root = Generic("Root<>");
+        var alias = Alias("Pair<>", built.Type("String"), "T");
+        Nest(root, alias);
+        var leaf = Conformer("Leaf");
+        leaf.BaseType = new ConstructedType(root, [built.Type("Int32")]);
+
+        Assert.Same(alias, TypeSlots.Filler(pair, leaf));
+    }
+
+    [Fact]
     public void ANestedType_StillFillsTheSlotItself()
     {
         var conformer = Conformer("Boxes");
@@ -103,6 +146,13 @@ public sealed class TypeSlotFillerTests
     private static ClassType Conformer(string name)
     {
         return HandBuiltModel.Class(name);
+    }
+
+    private static ClassType Generic(string name)
+    {
+        var type = Conformer(name);
+        type.TypeParametersList.Add(new TypeParameter("T", 0, type.Scope, type));
+        return type;
     }
 
     private static TypeAlias Alias(string name, MistType aliased, params string[] parameters)

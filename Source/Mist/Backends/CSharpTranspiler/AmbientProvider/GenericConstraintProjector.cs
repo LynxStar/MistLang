@@ -1,4 +1,5 @@
 using System.Reflection;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
@@ -30,6 +31,12 @@ internal static class GenericConstraintProjector
             {
                 parameter.ConstraintsList.Add(new ConstructorConstraint([]));
             }
+
+            parameter.ClrConstructs = (special & GenericParameterAttributes.DefaultConstructorConstraint) != 0
+                || clrParameter.GetCustomAttributesData().Any(attribute => ClrConstruction.NamesConstructors(
+                    attribute.AttributeType.FullName, attribute.ConstructorArguments.FirstOrDefault().Value))
+                || clrParameter.DeclaringMethod?.GetCustomAttributesData().Any(attribute =>
+                    attribute.AttributeType.FullName == ClrConstruction.Unreferenced) == true;
 
             foreach(var constraint in constraints)
             {

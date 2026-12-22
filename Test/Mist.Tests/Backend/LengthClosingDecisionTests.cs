@@ -124,12 +124,38 @@ public sealed class LengthClosingDecisionTests
         Assert.Empty(Sized(fills));
     }
 
+    [Fact]
+    public void AClosingClrCodeConstructsSplitsNoStaticWhenItMentionsALength()
+    {
+        var lazy = HandBuiltModel.Class("Lazy<>");
+        Parameter(lazy, "L").ClrConstructs = true;
+        List<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> fills = [(box, [Of(3)]), (box, [Of(5)])];
+
+        Assert.Equal([t], Sized([.. fills, (lazy, [slots.Closed(box, slots.Int)])]));
+        Assert.Empty(Sized([.. fills, (lazy, [slots.Closed(box, Of(5))])]));
+        Assert.Empty(Sized(fills, constructedByClr: [slots.Closed(box, Of(3))]));
+        Assert.Empty(Sized(fills, constructedByClr: [UnknownType.Instance]));
+    }
+
+    [Fact]
+    public void AClosingClrCodeConstructsThroughAParameterOrAMemberSplitsNoStatic()
+    {
+        var (build, b) = Generic(HandBuiltModel.Class("Builder"), "B");
+        var root = HandBuiltModel.Class("Root");
+        root.FieldsList.Add(new Field("held", slots.Closed(box, Of(3)), OwnershipKind.Unrestricted, new MemberModifiers()) { DeclaringType = root });
+        List<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> fills = [(box, [Of(3)]), (box, [Of(5)])];
+
+        Assert.Empty(Sized([.. fills, (build, [slots.Closed(box, Of(3))])], constructedByClr: [b]));
+        Assert.Empty(Sized(fills, constructedByClr: [root]));
+    }
+
     private HashSet<TypeParameter> Sized(
         IReadOnlyList<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> fills,
-        IReadOnlyList<(Method Slot, Method Answer)>? answers = null, IReadOnlyList<IMistType>? stackAllocated = null)
+        IReadOnlyList<(Method Slot, Method Answer)>? answers = null, IReadOnlyList<IMistType>? stackAllocated = null,
+        IReadOnlyList<IMistType>? constructedByClr = null)
     {
         var types = fills.Select(fill => fill.Definition).OfType<MemberType>().Append(box).Distinct();
-        return ClosingWitnesses.Sized(SlotSensitivity.Discover([], types, fills, answers), fills, answers ?? [], stackAllocated ?? []);
+        return ClosingWitnesses.Sized(SlotSensitivity.Discover([], types, fills, answers), fills, answers ?? [], stackAllocated ?? [], constructedByClr ?? []);
     }
 
     private ConstructedType Of(long length)

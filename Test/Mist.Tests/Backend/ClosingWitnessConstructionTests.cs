@@ -89,6 +89,50 @@ public sealed class ClosingWitnessConstructionTests
     }
 
     [Fact]
+    public void ATypeWitnessedOnlyForLengthsKeepsAConstructorClrCodeCanCallAndOneWitnessedForAValueDoesNot()
+    {
+        const string unwitnessed = "public Tester() : this(MistClosing<T>.Plain)";
+        using var routes = SlotRoutes.Enter([]);
+
+        using(ClosingWitnesses.Enter([t], sizedParameters: [t], plainParameters: [t]))
+        {
+            var lines = TypeBody(tester);
+
+            Assert.Equal("[System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]", lines[lines.IndexOf(unwitnessed) - 1]);
+            Assert.Contains("public Tester(MistClosing<T> __closing_T)", lines);
+        }
+
+        using(ClosingWitnesses.Enter([t], sizedParameters: [t]))
+        {
+            Assert.DoesNotContain(unwitnessed, TypeBody(tester));
+        }
+    }
+
+    [Fact]
+    public void ADeclaredConstructorKeepsItsParametersWithoutTheWitness()
+    {
+        tester.ConstructorsList.Add(new Constructor("Tester", tester, [new Parameter("size", slots.Int, new ParameterModifier())], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = tester,
+            Scope = tester.Scope,
+            Body = HandBuiltModel.Block(),
+        });
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter([t], sizedParameters: [t], plainParameters: [t]);
+
+        Assert.Contains("public Tester(int size) : this(MistClosing<T>.Plain, size)", TypeBody(tester));
+    }
+
+    [Fact]
+    public void AParameterFactoredOnlyForLengthsIsBuiltThroughItsOwnConstructorWhereNoFactoryIsPassed()
+    {
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter([t], [c], [t], [t], [c]);
+
+        Assert.Contains(TypeBody(creator), line => line.Contains("() => (T)System.Activator.CreateInstance(typeof(T), [])!", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void AnUnfactoredNewConstrainedParameterKeepsItsCSharpConstraint()
     {
         using var routes = SlotRoutes.Enter([capacity]);

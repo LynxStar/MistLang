@@ -68,11 +68,20 @@ internal static class ConstructorEmitter
             parts.Add(parameters);
         }
 
+        var passed = constructor.ParametersList.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name)).ToList();
+
+        if(routed.Count > 0 && ContextKeyWitnesses.Parameters(constructor).Count == 0)
+        {
+            UnwitnessedConstructor.Emit(concrete, modifiers, nameOverride ?? TypeEmitter.CleanName(declaringType),
+                new[] { marker is null ? "" : OverloadNames.MarkerParameter(marker), parameters }.Where(part => part.Length > 0), passed, writer,
+                marker is null ? null : OverloadNames.MarkerArgument(marker));
+        }
+
         if((witnesses.Count > 0 || constructionWitnesses.Count > 0) && concrete is not null)
         {
             var supplied = SlotRoutes.HiddenNames(routed).Concat(DefaultWitnesses.CompatibilityArguments(concrete, factory: false)).ToList();
             supplied.AddRange(ContextKeyWitnesses.Erased(constructor));
-            supplied.AddRange(constructor.ParametersList.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name)));
+            supplied.AddRange(passed);
             var compatible = string.Join(", ", SlotRoutes.HiddenParameters(routed).Append(parameters).Where(part => part.Length > 0));
 
             if(marker is not null)
@@ -101,7 +110,7 @@ internal static class ConstructorEmitter
         if(construction is not null)
         {
             var runtime = ConstructionLowering.Runtime();
-            var supplied = constructor.ParametersList.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name)).ToList();
+            var supplied = passed.ToList();
             if(marker is not null)
             {
                 supplied.Insert(0, OverloadNames.MarkerArgument(marker));

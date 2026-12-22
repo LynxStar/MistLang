@@ -37,6 +37,7 @@ internal static class DefaultEmitter
         if(sentinel && !DefaultSynthesis.NeedsSentinel(type))
         {
             SeparateMember(writer, ref anyEmitted);
+            UnwitnessedConstructor.Emit(type, "public ", name, [], [], writer);
             writer.WriteLine($"public {name}({string.Join(", ", hiddenParameters)}) : this({string.Join(", ", hidden.Concat(DefaultWitnesses.CompatibilityArguments(type, factory: true).Prepend(marker)))})");
             using(writer.Block())
             {
@@ -50,6 +51,10 @@ internal static class DefaultEmitter
         }
 
         SeparateMember(writer, ref anyEmitted);
+        if(!sentinel)
+        {
+            UnwitnessedConstructor.Emit(type, "public ", name, [], [], writer);
+        }
 
         var tracks = ConstructionLowering.TracksStructFields(type);
         var runtime = tracks ? ConstructionLowering.Runtime() : null;
@@ -163,6 +168,7 @@ internal static class DefaultEmitter
         var routed = SlotRoutes.Carried(type);
         var parameters = SlotRoutes.HiddenParameters(routed).Concat(DefaultWitnesses.FactoryParameters(type)).ToList();
         SeparateMember(writer, ref anyEmitted);
+        UnwitnessedConstructor.Emit(type, "public ", name, [], [], writer);
         writer.WriteLine($"public {name}({string.Join(", ", SlotRoutes.HiddenParameters(routed))}) : this({string.Join(", ", SlotRoutes.HiddenNames(routed).Concat(DefaultWitnesses.CompatibilityArguments(type, factory: true)))})");
         using(writer.Block())
         {

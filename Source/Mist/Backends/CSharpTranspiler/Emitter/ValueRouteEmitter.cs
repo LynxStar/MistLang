@@ -232,6 +232,7 @@ internal static class ValueRouteEmitter
 
     public static void EmitConstructor(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        UnwitnessedConstructor.Emit(type, "public ", TypeEmitter.CleanName(type), [], [], writer);
         writer.Write($"public {TypeEmitter.CleanName(type)}({string.Join(", ", SlotRoutes.HiddenParameters(SlotRoutes.Carried(type)))})");
 
         if(type is ClassType && type.BaseType is { } baseType)

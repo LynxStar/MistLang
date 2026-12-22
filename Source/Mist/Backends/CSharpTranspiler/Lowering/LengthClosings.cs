@@ -15,13 +15,16 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// that keeps every C# type at one length splits nothing and is emitted without lengths. <see cref="Unheld"/> finds the
 /// parameters whose lengths cannot reach the storage: a struct's, where a closing of it fills a CLR generic or a
 /// stampable parameter or is stack allocated, because C# makes such a value from its zero or requires it unmanaged, and
-/// every parameter one of those passes a length to.
+/// every parameter one of those passes a length to. A closing <see cref="ClrConstruction"/> says CLR code may construct,
+/// itself or as what a member of such a type holds, is the same, because the CLR has no length to give the object.
 /// </summary>
 internal sealed class LengthClosings
 {
     private readonly Dictionary<TypeParameter, HashSet<IMistType>> fills = new(ReferenceEqualityComparer.Instance);
 
     private readonly HashSet<TypeParameter> zeroing = new(ReferenceEqualityComparer.Instance);
+
+    private readonly HashSet<TypeParameter> constructing = new(ReferenceEqualityComparer.Instance);
 
     public LengthClosings(
         IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings, IEnumerable<(Method Slot, Method Answer)> answers)
@@ -35,6 +38,11 @@ internal sealed class LengthClosings
                 if(SlotSensitivity.IsClrGeneric(definition) || StampRepresentation.Represented(definition.TypeParametersList[i]))
                 {
                     _ = zeroing.Add(definition.TypeParametersList[i]);
+                }
+
+                if(definition.TypeParametersList[i].ClrConstructs)
+                {
+                    _ = constructing.Add(definition.TypeParametersList[i]);
                 }
             }
         }
@@ -62,24 +70,84 @@ internal sealed class LengthClosings
         }
     }
 
-    public HashSet<TypeParameter> Unheld(IEnumerable<IMistType> stackAllocated)
+    public HashSet<TypeParameter> Unheld(IEnumerable<IMistType> stackAllocated, IEnumerable<IMistType> constructedByClr)
     {
+        var named = constructedByClr.ToList();
+
+        if(named.Exists(type => type is UnknownType))
+        {
+            return new HashSet<TypeParameter>(fills.Keys, ReferenceEqualityComparer.Instance);
+        }
+
+        constructing.UnionWith(named.SelectMany(SlotSensitivity.Parameters));
+        Reach(constructing, (parameter, argument) => constructing.Contains(parameter) ? SlotSensitivity.Parameters(argument) : []);
         Reach(zeroing, (parameter, argument) => zeroing.Contains(parameter) ? SlotSensitivity.Parameters(argument) : []);
 
         var unheld = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
         var zeroed = zeroing.SelectMany(Fills).Concat(stackAllocated).ToList();
         _ = zeroed.Exists(type => StampRepresentation.Holds(type, held =>
         {
+            Leave(held);
+            return false;
+        }));
+
+        foreach(var built in Built(constructing.SelectMany(Fills).Concat(named)).Where(built => !SlotSensitivity.IsContainer(built) && Mentions(built)))
+        {
+            Leave(built);
+        }
+
+        Reach(unheld, (parameter, argument) => SlotSensitivity.Parameters(argument).Any(passed => unheld.Contains(passed) && Mentions(passed)) ? [parameter] : []);
+        return unheld;
+
+        void Leave(IMistType held)
+        {
             for(MemberType? owner = Defaultability.DeclarationOf(held); owner is not null; owner = owner.DeclaringType as MemberType)
             {
                 unheld.UnionWith(owner.TypeParametersList);
             }
+        }
+    }
 
-            return false;
-        }));
+    private static IEnumerable<ConstructedType> Built(IEnumerable<IMistType> types)
+    {
+        var seen = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        var declared = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        var pending = new Stack<IMistType>(types);
 
-        Reach(unheld, (parameter, argument) => SlotSensitivity.Parameters(argument).Any(passed => unheld.Contains(passed) && Mentions(passed)) ? [parameter] : []);
-        return unheld;
+        while(pending.TryPop(out var next))
+        {
+            if(!seen.Add(next))
+            {
+                continue;
+            }
+
+            if(next is ConstructedType closing)
+            {
+                yield return closing;
+            }
+
+            var held = next switch
+            {
+                TypeAlias { AliasedType: { } aliased } => [aliased],
+                RefinedType refined => [refined.BaseType],
+                UnionType union => union.Constituents,
+                ITupleType tuple => tuple.ElementTypes,
+                ConstructedType constructed => constructed.TypeArguments,
+                _ => (IReadOnlyList<IMistType>)[],
+            };
+
+            if(Defaultability.DeclarationOf(next) is ConcreteType { IsIntrinsic: false, Assembly.Kind: not MistAssemblyKind.Ambient } declaration && declared.Add(declaration))
+            {
+                held = [.. held, .. declaration.BaseType is { } parent ? [parent] : (IMistType[])[],
+                    .. declaration.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => field.Type),
+                    .. declaration.PropertiesList.Where(property => !property.Modifiers.IsStatic).Select(property => property.Type)];
+            }
+
+            foreach(var type in held)
+            {
+                pending.Push(type);
+            }
+        }
     }
 
     private void Reach(HashSet<TypeParameter> found, Func<TypeParameter, IMistType, IEnumerable<TypeParameter>> step)

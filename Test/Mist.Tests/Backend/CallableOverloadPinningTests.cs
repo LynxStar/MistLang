@@ -178,6 +178,24 @@ public sealed class CallableOverloadArgumentEmissionTests
     }
 
     [Theory]
+    [InlineData("Int32", "obj[((int?)null)]")]
+    [InlineData("String", "obj[((string?)null)]")]
+    public void AnAbsentIndexNamesTheOptionalKeyItsIndexerDeclares(string key, string expected)
+    {
+        var integer = model.Type("Int32");
+        var target = new UnionType([model.Type(key), model.Type("Void")]);
+        var owner = HandBuiltModel.Class("Indexed");
+        var node = HandBuiltModel.Node();
+        var selected = new Indexer(integer, [new Parameter("key", target)], new MemberModifiers()) { DeclaringType = owner };
+        owner.IndexersList.Add(selected);
+        var index = new IndexExpression(node, new LocalReferenceExpression(node, new LocalVariable("obj", owner)),
+            new VoidLiteralExpression(node, VoidReading.Absence, target), integer)
+        { Indexer = selected, ParameterType = target };
+
+        Assert.Equal(expected, Emit(index));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void SelectedMethodPinsStaticAndInstanceGroups(bool isStatic)

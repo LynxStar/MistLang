@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -155,6 +157,93 @@ public sealed class AbsorbedAbstractsTests
         Assert.Equal(listed, text.Contains("IHidden.Held()", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    public void AQualifiedMemberOfTheBase_YieldsToTheMemberOfAStructThatListsTheClosingAgain(bool lists, bool declares, bool implements)
+    {
+        var hold = Contract("IHold");
+        var child = Abstract("IChild");
+        child.BaseAbstractTypes.Add(hold);
+        var root = Struct("Root", null, hold);
+        _ = Held(root, hold);
+        _ = Size(root, hold);
+        var again = Struct("Again", root, lists ? [child] : []);
+        if(declares)
+        {
+            _ = Held(again);
+            _ = Size(again);
+        }
+
+        foreach(var text in new[] { Emit(again), Emit(Struct("Leaf", again)) })
+        {
+            Assert.Equal(implements, text.Contains("IHold.Held()", StringComparison.Ordinal));
+            Assert.Equal(implements, text.Contains("IHold.Size", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void AClosingListedAgain_IsAnsweredByTheNearestStructThatFillsIt()
+    {
+        var hold = Contract("IHold");
+        var root = Struct("Root", null, hold);
+        var qualified = Held(root, hold);
+        var middle = Struct("Middle", root);
+        _ = Held(middle);
+
+        Assert.Same(qualified, answer(middle));
+        Assert.Null(answer(Struct("Leaf", middle, hold)));
+        Assert.Same(qualified, answer(Struct("Other", root, hold)));
+
+        Method? answer(StructType type)
+        {
+            return QualifiedAnswers.Method(type, hold, hold.MethodsList[0], TypeSubstitution.Empty, interner: null);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWithBlockOnTheDerivedStruct_AnswersAheadOfTheBaseThatListsTheAbstract(bool qualified)
+    {
+        var hold = Contract("IHold");
+        var root = Struct("Root", null, hold);
+        _ = Held(root, qualified ? hold : null);
+        _ = Size(root, qualified ? hold : null);
+        var middle = Struct("Middle", root);
+        var own = Map(middle, hold);
+
+        foreach(var type in new[] { middle, Struct("Leaf", middle) })
+        {
+            var text = Emit(type);
+            Assert.Contains("int IHold.Held() => this.Own();", text, StringComparison.Ordinal);
+            Assert.Contains("int IHold.Size { get => this.Wide; }", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("this.__", text, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(qualified ? own.Name : null, QualifiedCall.Name(middle, hold.MethodsList[0]));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AWithBlockOnTheBase_AnswersUnlessANearerStructListsTheClosingAgain(bool lists, bool implements)
+    {
+        var hold = Contract("IHold");
+        var child = Abstract("IChild");
+        child.BaseAbstractTypes.Add(hold);
+        var root = Struct("Root");
+        _ = Map(root, hold);
+        var again = Struct("Again", root, lists ? [child] : []);
+        _ = Held(again);
+        _ = Size(again);
+
+        Assert.Equal(implements ? 2 : 0, AbsorbedAbstracts.Mappings(again).Count);
+        Assert.Equal(implements, Emit(again).Contains("IHold.Held()", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void ADefaultOfAWithheldAbstract_IsStillRestatedOnTheDerivedStruct()
     {
@@ -182,6 +271,54 @@ public sealed class AbsorbedAbstractsTests
         shown.MethodsList.Add(label);
 
         Assert.Same(label, Assert.Single(DefaultMemberDuplication.For(Struct("Leaf", Struct("Root", null, shown)), [])).Method);
+    }
+
+    private AbstractType Contract(string name)
+    {
+        var contract = Abstract(name);
+        contract.MethodsList.Add(new Method("Held", model.Type("Int32"), [], DeclarationFragments.Public) { DeclaringType = contract });
+        contract.PropertiesList.Add(new Property("Size", model.Type("Int32"), DeclarationFragments.Public)
+        {
+            DeclaringType = contract,
+            Getter = new PropertyAccessor { IsAuto = true, Accessibility = Accessibility.Public },
+        });
+        return contract;
+    }
+
+    private Method Held(StructType owner, IMistType? closing = null, string name = "Held")
+    {
+        var method = new Method(name, model.Type("Int32"), [], DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            ImplementedClosing = closing,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 4L), model.Type("Int32"))),
+        };
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
+    private Property Size(StructType owner, IMistType? closing = null, string name = "Size")
+    {
+        var property = new Property(name, model.Type("Int32"), DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            ImplementedClosing = closing,
+            Getter = new PropertyAccessor
+            {
+                Accessibility = Accessibility.Public,
+                Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 5L), model.Type("Int32"))),
+            },
+        };
+        owner.PropertiesList.Add(property);
+        return property;
+    }
+
+    private Method Map(StructType owner, AbstractType contract)
+    {
+        var (held, size) = (Held(owner, name: "Own"), Size(owner, name: "Wide"));
+        owner.ConformancesList.Add(new ConformanceDeclaration(owner, contract, "Probe",
+            [new MethodMapping(held, contract.MethodsList[0], contract), new PropertyMapping(size, contract.PropertiesList[0], contract)], [], HandBuiltModel.Node()));
+        return held;
     }
 
     private string Emit(StructType type)

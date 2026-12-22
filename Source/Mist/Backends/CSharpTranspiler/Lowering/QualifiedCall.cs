@@ -57,7 +57,21 @@ internal static class QualifiedCall
             };
         }
 
-        return receiver is not null && QualifiedAnswers.Call(receiver, selected) is [{ Qualified: true } only] ? HiddenName(only.Member) : null;
+        return receiver is not null && QualifiedAnswers.Call(receiver, selected) is [var only]
+            ? only switch
+            {
+                { Qualified: true } => HiddenName(only.Member),
+                { Member: Method { DeclaringType: StructType } mapped } when IsDerivedStruct(receiver) => OverloadNames.Spelled(mapped),
+                { Member: Property { DeclaringType: StructType } mapped } when IsDerivedStruct(receiver) => mapped.Name,
+                _ => null,
+            }
+            : null;
+    }
+
+    private static bool IsDerivedStruct(IMistType receiver)
+    {
+        var concrete = DefaultSlots.ConcreteReceiver(receiver);
+        return ((concrete as ConstructedType)?.Definition ?? concrete) is StructType { BaseType: not null };
     }
 
     public static IMistType? Through(IMistType? receiver, Method? selected)

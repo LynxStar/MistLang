@@ -21,7 +21,7 @@ internal static class DistinctAnswerEmitter
     public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
-        var mapped = AbsorbedAbstracts.Conformances(type).SelectMany(conformance => conformance.Mappings.OfType<MethodMapping>()).Select(mapping => mapping.Target.SourceDeclaration ?? mapping.Target).ToList();
+        var mapped = AbsorbedAbstracts.Mappings(type).OfType<MethodMapping>().Select(mapping => mapping.Target.SourceDeclaration ?? mapping.Target).ToList();
         var written = new HashSet<string>(StringComparer.Ordinal);
 
         foreach(var (reached, definition, substitution) in AbstractInheritance.Reached(SlotLift.Reached(type), interner: null))

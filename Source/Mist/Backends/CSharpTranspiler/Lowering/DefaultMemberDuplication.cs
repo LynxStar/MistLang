@@ -51,7 +51,7 @@ internal static class DefaultMemberDuplication
         var reached = AbstractInheritance.ReachedWithPath(AbsorbedAbstracts.WithWithheld(type), interner: null)
             .Select(entry => (entry, ThroughWith: false));
         var seenDefinitions = new HashSet<AbstractType>();
-        var mappings = AbsorbedAbstracts.Conformances(type).SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>().ToList();
+        var mappings = AbsorbedAbstracts.Mappings(type).OfType<MethodMapping>().ToList();
 
         if(includeExplicit && type is ClassType)
         {

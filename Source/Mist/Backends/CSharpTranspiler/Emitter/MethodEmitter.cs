@@ -123,7 +123,7 @@ internal static class MethodEmitter
             }
         }
 
-        if(closing is not null && (self is null || InheritedAbstracts.Holds(self, TypeNameEmitter.Closed(closing))) && UnionSpecialization.Bridges(closing, method, copy))
+        if(closing is not null && (self is null || AbsorbedAbstracts.Implements(self, TypeNameEmitter.Closed(closing), method)) && UnionSpecialization.Bridges(closing, method, copy))
         {
             var (slot, substitution) = Contract(method, closing);
             using var bridging = TypeEmitter.Copying(slot, method, copy);

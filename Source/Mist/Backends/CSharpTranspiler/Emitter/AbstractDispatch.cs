@@ -283,7 +283,7 @@ internal static partial class AbstractDispatch
         }
 
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
-        var mapped = AbsorbedAbstracts.Conformances(concrete).SelectMany(conformance => conformance.Mappings.OfType<MethodMapping>()).Select(mapping => mapping.Target.SourceDeclaration ?? mapping.Target).ToList();
+        var mapped = AbsorbedAbstracts.Mappings(concrete).OfType<MethodMapping>().Select(mapping => mapping.Target.SourceDeclaration ?? mapping.Target).ToList();
         var written = new HashSet<string>(StringComparer.Ordinal);
 
         foreach(var definition in AbstractClosingEmitter.Reached(concrete).Where(definition => AbstractClosingEmitter.Slots(definition).Count == 0))
@@ -319,7 +319,7 @@ internal static partial class AbstractDispatch
     private static string? Bridged(ConcreteType owner, string spelled, Property slot, List<ConformanceAnalyzer.Filler> fillers)
     {
         if(slot.Modifiers.IsStatic
-            || AbsorbedAbstracts.Conformances(owner).Any(conformance => conformance.Mappings.OfType<PropertyMapping>().Any(mapping => ReferenceEquals(mapping.Target, slot)))
+            || AbsorbedAbstracts.Mappings(owner).OfType<PropertyMapping>().Any(mapping => ReferenceEquals(mapping.Target, slot))
             || fillers.Find(filler => filler.Property is { } property && property.Name == slot.Name) is not { Property: { } answer } found)
         {
             return null;

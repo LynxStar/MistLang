@@ -1,9 +1,11 @@
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -30,7 +32,7 @@ internal static class QualifiedAnswers
 
     public static Method? Method(IMistType receiver, IMistType closing, Method slot, TypeSubstitution substitution, TypeInterner? interner)
     {
-        foreach(var (owner, _, chain) in ConformanceAnalyzer.ReceiverChain(receiver))
+        foreach(var (owner, chain) in Qualifying(receiver, closing, slot, substitution, interner))
         {
             foreach(var member in owner.MethodsList)
             {
@@ -47,7 +49,7 @@ internal static class QualifiedAnswers
 
     public static Property? Property(IMistType receiver, IMistType closing, Property slot, TypeSubstitution substitution, TypeInterner? interner)
     {
-        foreach(var (owner, _, chain) in ConformanceAnalyzer.ReceiverChain(receiver))
+        foreach(var (owner, chain) in Qualifying(receiver, closing, slot, substitution, interner))
         {
             foreach(var member in owner.PropertiesList)
             {
@@ -59,6 +61,51 @@ internal static class QualifiedAnswers
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// A struct that lists the closing again and fills the slot itself answers ahead of an ancestor's qualified member, as
+    /// a C# type that lists an interface again does. One that lists it and fills nothing keeps the ancestor's answer
+    /// (explicit-closing-implementations 5.4 and 8.3). Only a struct is read this way: C# does it for a class.
+    /// </summary>
+    private static IEnumerable<(ConcreteType Type, TypeSubstitution Chain)> Qualifying(
+        IMistType receiver, IMistType closing, object slot, TypeSubstitution substitution, TypeInterner? interner)
+    {
+        var listed = false;
+        foreach(var (type, _, chain) in ConformanceAnalyzer.ReceiverChain(receiver))
+        {
+            yield return (type, chain);
+            listed = listed || (type is StructType { BaseType: not null } && Lists(type, chain, closing));
+            if(listed && Fills(type, chain, closing, slot, substitution, interner))
+            {
+                yield break;
+            }
+        }
+    }
+
+    public static bool Lists(ConcreteType type, TypeSubstitution chain, IMistType closing)
+    {
+        return AbstractInheritance.Reached(TypeSlots.Reached(type).Select(root => chain.Apply(root, interner: null)), interner: null)
+            .Any(reached => ContextKeys.Same(reached.Type, closing));
+    }
+
+    private static bool Fills(
+        ConcreteType type, TypeSubstitution chain, IMistType closing, object slot, TypeSubstitution substitution, TypeInterner? interner)
+    {
+        var name = slot is Method named ? named.Name : ((Property)slot).Name;
+        return type.ConformancesList.Exists(conformance => Mapped(conformance, closing, name, slot) is not null) || (slot is Method method
+            ? type.MethodsList.Exists(own => own is { ImplementedClosing: null, Modifiers: { IsStatic: false, Accessibility: Accessibility.Public } }
+                && own.Name == name && SlotSignatures.Answers(method, own, substitution, chain, interner))
+            : type.PropertiesList.Exists(own => own is { ImplementedClosing: null, Modifiers: { IsStatic: false, Accessibility: Accessibility.Public } }
+                && own.Name == name && SlotSignatures.Agree(substitution.Apply(((Property)slot).Type, interner), chain.Apply(own.Type, interner))));
+    }
+
+    public static bool IsAnswer(MemberType receiver, IMistType closing, object member)
+    {
+        return receiver is not StructType { BaseType: not null } derived || Reached(derived).Where(each => ContextKeys.Same(each.Closing, closing))
+            .Any(each => member is Method
+                ? each.Abstract.MethodsList.Exists(slot => ReferenceEquals(Method(derived, closing, slot, each.Substitution, interner: null), member))
+                : each.Abstract.PropertiesList.Exists(slot => ReferenceEquals(Property(derived, closing, slot, each.Substitution, interner: null), member)));
     }
 
     public static bool Implements(Property slot, Property member, TypeSubstitution substitution, TypeSubstitution memberSubstitution, TypeInterner? interner)

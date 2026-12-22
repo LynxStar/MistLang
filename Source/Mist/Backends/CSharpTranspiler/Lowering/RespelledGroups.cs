@@ -128,7 +128,7 @@ internal static class RespelledGroups
 
         var carrier = ExtensionCalls.Carrier(method);
         if(carrier is null && hasInstanceReceiver && (receiverType ?? BodyEmitter.EnclosingType) is { } effectiveReceiver
-            && (QualifiedCall.ThroughSelectedDefault(effectiveReceiver, method, reference.DefaultClosing)
+            && (QualifiedCall.ThroughSelectedDefault(effectiveReceiver, method, reference.DefaultClosing, receiverType is null ? BodyEmitter.BodyWriter : null)
                 ?? HiddenBaseCall.ReceiverType(effectiveReceiver, method)) is { } baseType)
         {
             target = $"(({TypeNameEmitter.Emit(baseType)}){target})";

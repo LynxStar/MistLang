@@ -30,9 +30,9 @@ internal static class QualifiedAnswers
         return (method.SourceDeclaration ?? method).ImplementedClosing is not null;
     }
 
-    public static Method? Method(IMistType receiver, IMistType closing, Method slot, TypeSubstitution substitution, TypeInterner? interner)
+    public static Method? Method(IMistType receiver, IMistType closing, Method slot, TypeSubstitution substitution, TypeInterner? interner, ConcreteType? writer = null)
     {
-        foreach(var (owner, chain) in Qualifying(receiver, closing, slot, substitution, interner))
+        foreach(var (owner, chain) in Qualifying(receiver, closing, slot, substitution, interner, writer))
         {
             foreach(var member in owner.MethodsList)
             {
@@ -47,9 +47,9 @@ internal static class QualifiedAnswers
         return null;
     }
 
-    public static Property? Property(IMistType receiver, IMistType closing, Property slot, TypeSubstitution substitution, TypeInterner? interner)
+    public static Property? Property(IMistType receiver, IMistType closing, Property slot, TypeSubstitution substitution, TypeInterner? interner, ConcreteType? writer = null)
     {
-        foreach(var (owner, chain) in Qualifying(receiver, closing, slot, substitution, interner))
+        foreach(var (owner, chain) in Qualifying(receiver, closing, slot, substitution, interner, writer))
         {
             foreach(var member in owner.PropertiesList)
             {
@@ -66,16 +66,21 @@ internal static class QualifiedAnswers
     /// <summary>
     /// A struct that lists the closing again and fills the slot itself answers ahead of an ancestor's qualified member, as
     /// a C# type that lists an interface again does. One that lists it and fills nothing keeps the ancestor's answer
-    /// (explicit-closing-implementations 5.4 and 8.3). Only a struct is read this way: C# does it for a class.
+    /// (explicit-closing-implementations 5.4 and 8.3). Only a struct is read this way: C# does it for a class. A body an
+    /// ancestor wrote (<paramref name="writer"/>) keeps the answer it has there, so a struct nearer than its writer does not
+    /// answer ahead for it: struct inheritance overrides nothing.
     /// </summary>
     private static IEnumerable<(ConcreteType Type, TypeSubstitution Chain)> Qualifying(
-        IMistType receiver, IMistType closing, object slot, TypeSubstitution substitution, TypeInterner? interner)
+        IMistType receiver, IMistType closing, object slot, TypeSubstitution substitution, TypeInterner? interner, ConcreteType? writer)
     {
+        var links = ConformanceAnalyzer.ReceiverChain(receiver).ToList();
+        var written = !links.Exists(link => ReferenceEquals(link.Type, writer));
         var listed = false;
-        foreach(var (type, _, chain) in ConformanceAnalyzer.ReceiverChain(receiver))
+        foreach(var (type, _, chain) in links)
         {
             yield return (type, chain);
-            listed = listed || (type is StructType { BaseType: not null } && Lists(type, chain, closing));
+            written = written || ReferenceEquals(type, writer);
+            listed = listed || (written && type is StructType { BaseType: not null } && Lists(type, chain, closing));
             if(listed && Fills(type, chain, closing, slot, substitution, interner))
             {
                 yield break;
@@ -124,7 +129,7 @@ internal static class QualifiedAnswers
                 && (named is ErrorType || ConformanceAnalyzer.ReachedTypes([named], interner: null, conformer: null).Any(reached => ContextKeys.Same(reached.Type, closing))));
     }
 
-    public static IReadOnlyList<ClosingAnswer>? Call(IMistType receiver, object? selected, IMistType? selectedClosing = null)
+    public static IReadOnlyList<ClosingAnswer>? Call(IMistType receiver, object? selected, IMistType? selectedClosing = null, ConcreteType? writer = null)
     {
         var start = OptionalUnion.InnerType(receiver) ?? receiver;
 
@@ -143,7 +148,7 @@ internal static class QualifiedAnswers
         foreach(var (closing, substitution, conformance) in closings)
         {
             if((signature is null || signature == OverloadSignature.Of((Method)selected!, substitution, interner: null))
-                && Answer(start, closing, selected!, substitution, conformance) is { } answer)
+                && Answer(start, closing, selected!, substitution, conformance, writer) is { } answer)
             {
                 answers.Add(answer);
             }
@@ -152,7 +157,7 @@ internal static class QualifiedAnswers
         return answers;
     }
 
-    public static ClosingAnswer? At(IMistType receiver, IMistType closing, object selected)
+    public static ClosingAnswer? At(IMistType receiver, IMistType closing, object selected, ConcreteType? writer = null)
     {
         if(SlotOwner(selected) is not { } abstractType)
         {
@@ -163,11 +168,17 @@ internal static class QualifiedAnswers
         {
             if(ContextKeys.Same(each, closing))
             {
-                return Answer(receiver, each, selected, substitution, conformance);
+                return Answer(receiver, each, selected, substitution, conformance, writer);
             }
         }
 
         return null;
+    }
+
+    public static bool YieldsToPlainMember(ConcreteType type, IMistType closing, object selected)
+    {
+        return At(type, closing, selected) is null
+            && At(type, closing, selected, ConformanceAnalyzer.ReceiverChain(type).Last().Type) is { Qualified: true };
     }
 
     public static AbstractType? SlotOwner(object? selected)
@@ -226,18 +237,19 @@ internal static class QualifiedAnswers
         }
     }
 
-    private static ClosingAnswer? Answer(IMistType receiver, IMistType closing, object selected, TypeSubstitution substitution, ConformanceDeclaration? conformance)
+    private static ClosingAnswer? Answer(
+        IMistType receiver, IMistType closing, object selected, TypeSubstitution substitution, ConformanceDeclaration? conformance, ConcreteType? writer)
     {
         if(selected is Property property)
         {
-            return Property(receiver, closing, property, substitution, interner: null) is { } filled ? new ClosingAnswer(closing, filled, Qualified: true)
+            return Property(receiver, closing, property, substitution, interner: null, writer) is { } filled ? new ClosingAnswer(closing, filled, Qualified: true)
                 : Mapped(conformance, closing, property.Name, property) is { } mappedProperty ? new ClosingAnswer(closing, mappedProperty, Qualified: false) : null;
         }
 
         var slot = (Method)selected;
         slot = slot.SourceDeclaration ?? slot;
 
-        return Method(receiver, closing, slot, substitution, interner: null) is { } qualified ? new ClosingAnswer(closing, qualified, Qualified: true)
+        return Method(receiver, closing, slot, substitution, interner: null, writer) is { } qualified ? new ClosingAnswer(closing, qualified, Qualified: true)
             : Mapped(conformance, closing, slot.Name, slot) is { } mapped ? new ClosingAnswer(closing, mapped, Qualified: false)
             : slot.Body is not null ? new ClosingAnswer(closing, slot, Qualified: false) : null;
     }

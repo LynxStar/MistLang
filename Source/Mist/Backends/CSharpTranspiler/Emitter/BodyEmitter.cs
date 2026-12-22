@@ -46,6 +46,9 @@ internal static partial class BodyEmitter
     [field: ThreadStatic]
     internal static IMistType? EnclosingType { get; private set; }
 
+    [field: ThreadStatic]
+    internal static StructType? BodyWriter { get; private set; }
+
     public static void EmitBlock(Block block, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         EmitBlock(block, [], writer, diagnostics);
@@ -95,8 +98,10 @@ internal static partial class BodyEmitter
         ConstructorExit? constructorExit = null, string? construction = null)
     {
         var previous = EnclosingType;
+        var previousWriter = BodyWriter;
         var previousExit = activeConstructorExit;
         EnclosingType = owner ?? method.DeclaringType ?? previous;
+        BodyWriter = method.DeclaringType is null ? previousWriter : method.DeclaringType as StructType;
         activeConstructorExit = constructorExit;
         try
         {
@@ -150,6 +155,7 @@ internal static partial class BodyEmitter
         finally
         {
             EnclosingType = previous;
+            BodyWriter = previousWriter;
             activeConstructorExit = previousExit;
         }
     }
@@ -1429,7 +1435,7 @@ internal static partial class BodyEmitter
 
             case MethodReferenceExpression methodRef:
                 var nativeBase = EnclosingType is { } enclosing
-                    ? QualifiedCall.ThroughSelectedDefault(enclosing, methodRef.Method, methodRef.DefaultClosing)
+                    ? QualifiedCall.ThroughSelectedDefault(enclosing, methodRef.Method, methodRef.DefaultClosing, BodyWriter)
                         ?? HiddenBaseCall.ReceiverType(enclosing, methodRef.Method) ?? NativeDefaultCall.ReceiverType(enclosing, methodRef.Method)
                     : null;
                 var closingBase = nativeBase is null ? QualifiedCall.Through(EnclosingType, methodRef.Method) : null;
@@ -1448,7 +1454,7 @@ internal static partial class BodyEmitter
                     ? CollidingName(methodRef.Method, methodRef.DefaultClosing, receiverExpression: null)
                     : OverloadNames.Of(methodRef.Method);
                 writer.Append(
-                    CalleeName(QualifiedCall.Name(EnclosingType, methodRef.Method, methodRef.DefaultClosing) ?? colliding ?? LocalNames.Of(methodRef.Method), methodRef.TypeArguments, methodRef.Method.TypeParametersList)
+                    CalleeName(QualifiedCall.Name(EnclosingType, methodRef.Method, methodRef.DefaultClosing, BodyWriter) ?? colliding ?? LocalNames.Of(methodRef.Method), methodRef.TypeArguments, methodRef.Method.TypeParametersList)
                     + AbstractDispatch.RouteTypeArguments(colliding, EmitTypeArguments(methodRef.TypeArguments, methodRef.Method.TypeParametersList)));
                 break;
 
@@ -1519,7 +1525,7 @@ internal static partial class BodyEmitter
                 }
                 else if(EnclosingType is { } functionOwner
                     && !functionRef.Method.Modifiers.IsStatic
-                    && (QualifiedCall.ThroughSelectedDefault(functionOwner, functionRef.Method, functionRef.DefaultClosing)
+                    && (QualifiedCall.ThroughSelectedDefault(functionOwner, functionRef.Method, functionRef.DefaultClosing, BodyWriter)
                         ?? HiddenBaseCall.ReceiverType(functionOwner, functionRef.Method)
                         ?? NativeDefaultCall.ReceiverType(functionOwner, functionRef.Method)) is { } functionBase)
                 {
@@ -1573,7 +1579,7 @@ internal static partial class BodyEmitter
                     UnsafeReach.Implicit(propertyRef.Property)
                     ?? HeldStorage(propertyRef.Property, null, diagnostics)
                     ?? ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic)
-                        + (QualifiedCall.Name(EnclosingType, propertyRef.Property) ?? IdentifierSpelling.Of(propertyRef.Property.Name)));
+                        + (QualifiedCall.Name(EnclosingType, propertyRef.Property, writer: BodyWriter) ?? IdentifierSpelling.Of(propertyRef.Property.Name)));
                 break;
             case BackingFieldReferenceExpression backing:
                 var storage = BackingStorage.DeclaredField(backing.Property);
@@ -3033,7 +3039,8 @@ internal static partial class BodyEmitter
     {
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
         var receiverType = CopiedStaticReceiver(reference.Method, reference.Receiver) ?? reference.Receiver?.Type;
-        var name = throughClosing ? OverloadNames.Of(reference.Method) : QualifiedCall.Name(reference.Receiver?.Type ?? EnclosingType, reference.Method, reference.DefaultClosing)
+        var name = throughClosing ? OverloadNames.Of(reference.Method) : QualifiedCall.Name(
+                reference.Receiver?.Type ?? EnclosingType, reference.Method, reference.DefaultClosing, reference.Receiver is null ? BodyWriter : null)
             ?? CollidingName(reference.Method, reference.DefaultClosing ?? receiverType, reference.Receiver);
         return CalleeName(name ?? LocalNames.Of(reference.Method), arguments, parameters) + AbstractDispatch.RouteTypeArguments(name, EmitTypeArguments(arguments, parameters));
     }

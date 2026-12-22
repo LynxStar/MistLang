@@ -6,6 +6,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
@@ -244,6 +245,72 @@ public sealed class AbsorbedAbstractsTests
         Assert.Equal(implements, Emit(again).Contains("IHold.Held()", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("listed", "__Held_Root0", "__Size_Root0")]
+    [InlineData("mapped", "__Held_Root0", "__Size_Root0")]
+    [InlineData("qualified", "__Held_Again0", "__Size_Again0")]
+    public void ABodyOfTheBase_CallsTheSlotsQualifiedMemberWhateverTheDerivedStructAnswers(string answer, string held, string size)
+    {
+        var hold = Contract("IHold");
+        var root = Struct("Root", null, hold);
+        _ = Held(root, hold);
+        _ = Size(root, hold);
+        Calls(root, hold);
+        var again = Struct("Again", root, answer == "mapped" ? [] : [hold]);
+        if(answer == "mapped")
+        {
+            _ = Map(again, hold);
+        }
+        else
+        {
+            _ = Held(again, answer == "qualified" ? hold : null);
+            _ = Size(again, answer == "qualified" ? hold : null);
+        }
+
+        foreach(var text in new[] { Emit(again), Emit(Struct("Leaf", again)) })
+        {
+            Assert.Contains($"return {held}();", text, StringComparison.Ordinal);
+            Assert.Contains($"return {size};", text, StringComparison.Ordinal);
+            Assert.Contains($"return {held};", text, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void ABodyOfAStructWithAWithBlock_CallsThatBlocksMemberWhereAFurtherStructMapsTheSlotAgain()
+    {
+        var hold = Contract("IHold");
+        var root = Struct("Root", null, hold);
+        _ = Held(root, hold);
+        _ = Size(root, hold);
+        var middle = Struct("Middle", root);
+        _ = Map(middle, hold);
+        Calls(middle, hold);
+        var leaf = Struct("Leaf", middle);
+        _ = Map(leaf, hold, "Other", "Broad");
+
+        var text = Emit(leaf);
+
+        Assert.Contains("return Own();", text, StringComparison.Ordinal);
+        Assert.Contains("return Wide;", text, StringComparison.Ordinal);
+        Assert.Contains("int IHold.Held() => this.Other();", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACallAnAncestorWrote_CountsTheAncestorsAnswerBesideTheDerivedStructsOtherClosing()
+    {
+        var shape = new QualifiedFixture();
+        var root = Struct("Root", null, shape.OfInt);
+        var kept = QualifiedFixture.Qualified(root, shape.OfInt, "Pick", shape.Integer);
+        var more = Struct("More", root, shape.OfInt, shape.OfText);
+        var other = QualifiedFixture.Qualified(more, shape.OfText, "Pick", shape.Text);
+        _ = DeclarationFragments.Method(more, "Pick", shape.Integer);
+
+        Assert.Equal(QualifiedCall.HiddenName(kept), QualifiedCall.Name(root, shape.Slot, writer: root));
+        Assert.Null(QualifiedCall.Name(more, shape.Slot, writer: root));
+        Assert.Equal(QualifiedCall.HiddenName(other), QualifiedCall.Name(more, shape.Slot, writer: more));
+        Assert.Equal(QualifiedCall.HiddenName(kept), QualifiedCall.Name(more, shape.Slot, shape.OfInt, writer: root));
+    }
+
     [Fact]
     public void ADefaultOfAWithheldAbstract_IsStillRestatedOnTheDerivedStruct()
     {
@@ -313,9 +380,26 @@ public sealed class AbsorbedAbstractsTests
         return property;
     }
 
-    private Method Map(StructType owner, AbstractType contract)
+    private void Calls(StructType owner, AbstractType contract)
     {
-        var (held, size) = (Held(owner, name: "Own"), Size(owner, name: "Wide"));
+        var (held, integer) = (contract.MethodsList[0], model.Type("Int32"));
+        add("Call", CloneFragments.Call(held, receiver: null, 40));
+        add("Read", new PropertyReferenceExpression(HandBuiltModel.Node(), contract.PropertiesList[0]));
+        add("Group", new FunctionReferenceExpression(HandBuiltModel.Node(), null, held, new FunctionType([], integer)));
+
+        void add(string name, Expression value)
+        {
+            owner.MethodsList.Add(new Method(name, value.Type, [], DeclarationFragments.Public)
+            {
+                DeclaringType = owner,
+                Body = HandBuiltModel.Block(new ReturnStatement(value, value.Type)),
+            });
+        }
+    }
+
+    private Method Map(StructType owner, AbstractType contract, string heldName = "Own", string sizeName = "Wide")
+    {
+        var (held, size) = (Held(owner, name: heldName), Size(owner, name: sizeName));
         owner.ConformancesList.Add(new ConformanceDeclaration(owner, contract, "Probe",
             [new MethodMapping(held, contract.MethodsList[0], contract), new PropertyMapping(size, contract.PropertiesList[0], contract)], [], HandBuiltModel.Node()));
         return held;

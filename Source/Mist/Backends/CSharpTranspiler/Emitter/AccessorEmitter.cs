@@ -54,7 +54,7 @@ internal static class AccessorEmitter
                 using var slots = SlotReach.OfStructClosures(SlotReach.StructClosureSlots(declaring, body, receiving), writer);
                 using var factories = BodyEmitter.EnterFactoryCaptures(BodyEmitter.StructFactoryCaptures(body, receiving), writer);
                 using var defaultCaptures = BodyEmitter.CaptureDefaults(BodyEmitter.StructDefaultCaptures(body, receiving), writer);
-                BodyEmitter.EmitAccessorBlock(body, structure, isReadonly || memberReadonly, isSetter ? ["value"] : [], writer, diagnostics);
+                BodyEmitter.EmitAccessorBlock(body, structure, declaring as StructType, isReadonly || memberReadonly, isSetter ? ["value"] : [], writer, diagnostics);
             }
 
             return;

@@ -98,6 +98,30 @@ public sealed class QualifiedDefaultRestatementTests
         Assert.Null(QualifiedCall.Through(structure, shape.Slot));
     }
 
+    [Fact]
+    public void ADefaultRestatedAtAClosingListedAgain_CallsTheStructsOwnMemberThere()
+    {
+        var shape = new QualifiedFixture();
+        _ = QualifiedFixture.Default(shape.Contract, "Twice", shape.Integer);
+        var root = new StructType("Root", "Refusal", null, null, null);
+        root.BaseAbstractTypes.AddRange([shape.OfInt, shape.OfText]);
+        _ = QualifiedFixture.Qualified(root, shape.OfInt, "Pick", shape.Integer);
+        var text = QualifiedFixture.Qualified(root, shape.OfText, "Pick", shape.Text);
+        var again = new StructType("Again", "Refusal", null, null, null) { BaseType = root };
+        again.BaseAbstractTypes.Add(shape.OfInt);
+        _ = DeclarationFragments.Method(again, "Pick", shape.Integer);
+
+        var called = DefaultMemberDuplication.For(again, again.MethodsList).ToDictionary(entry => entry.Closing.FullyQualifiedName, entry =>
+        {
+            using var restating = QualifiedCall.Restating(again, entry.Method, entry.Path);
+            return QualifiedCall.Name(again, shape.Slot);
+        });
+
+        Assert.Equal(2, called.Count);
+        Assert.Null(called[shape.OfInt.FullyQualifiedName]);
+        Assert.Equal(QualifiedCall.HiddenName(text), called[shape.OfText.FullyQualifiedName]);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

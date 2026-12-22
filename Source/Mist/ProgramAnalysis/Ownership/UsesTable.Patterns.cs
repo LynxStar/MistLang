@@ -1,6 +1,9 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -21,6 +24,10 @@ namespace Mist.ProgramAnalysis.Ownership;
 internal static partial class UsesTable
 {
     private readonly record struct Matched(Stands Stands, object At, IMistType Type, object? Member);
+
+    private const string ClrRoot = "System.Object";
+
+    private static readonly string[] UnnamedBases = [ClrRoot, "System.ValueType", "System.Enum", "System.Array", "System.Delegate", "System.MulticastDelegate"];
 
     private static Row[] Patterns()
     {
@@ -115,27 +122,57 @@ internal static partial class UsesTable
         return [new Call { Uses = uses, Starts = [named], Handoff = handoff, BindingTierLimit = limit }];
     }
 
-    // A scrutinee that selects hands what any arm does, as <see cref="HandedType"/> reads it. A union's test names one of
-    // the union's members, so there the name's own type says whether an Owned_Value is bound; an optional binds what it
-    // holds. A pattern written 'owned' is the Tier rule's to refuse. <see cref="NamesNoOwnedValue"/> stands on MIST0553:
-    // an Owned_Type names no ordinary base, so the one ordinary class an Owned_Value can be is a base .NET supplies
-    // unnamed, as System.Object is, and that is never a struct, a sealed class or a class declared in Mist.
+    // What a name is handed is asked of every value its position can hold: the scrutinee's own type and, for each leaf a
+    // selecting scrutinee yields, as <see cref="HandedType"/> reads one, that leaf's type at the name's tuple position. A
+    // union's test names one of the union's members, so there the name's own type says whether an Owned_Value is bound; an
+    // optional binds what it holds. A pattern written 'owned' is the Tier rule's to refuse. <see cref="CanBe"/> stands on
+    // MIST0553: an Owned_Type names no ordinary base, so the only classes above an Owned_Value that keep no ownership are
+    // the bases .NET supplies unnamed. It trusts a declaration further only for a type declared owned, whose class has
+    // System.Object alone above it and whose abstract types are the ones MIST0193 allows: an array, a tuple and a type
+    // parameter have interfaces no declaration lists, and a newtype's conformances are not its source's.
     private static IMistType? SharedBy(Pattern pattern, LocalVariable name, Matched matched, Stands stands, BodyView view)
     {
-        if(Moves(pattern) || stands.As is not (StandsAs.Places or StandsAs.Temporary) || name.Type is ErrorType
-            || OwnedTypes.IsOwnedType(name.Type, view.Clones) || NamesNoOwnedValue(name.Type))
+        if(Moves(pattern) || name.Type is ErrorType || OwnedTypes.IsOwnedType(name.Type, view.Clones))
         {
             return null;
         }
 
-        var handed = matched is { Member: null, At: Expression scrutinee } ? Operands.Selected(scrutinee).Select(leaf => leaf.Type).Prepend(matched.Type) : [matched.Type];
+        var held = stands.As is StandsAs.Places or StandsAs.Temporary;
+        var handed = held || matched.Member is TupleElement ? Leaves(pattern, view) : [];
 
-        return handed.Select(Inner).FirstOrDefault(bound => bound is not UnionType && view.IsOwnedValue(bound));
+        return (held ? handed.Prepend(matched.Type) : handed)
+            .FirstOrDefault(type => Inner(type) is var bound and not UnionType && view.IsOwnedValue(bound) && CanBe(type, Inner(name.Type))) is { } owned
+                ? Inner(owned)
+                : null;
     }
 
-    private static bool NamesNoOwnedValue(IMistType name)
+    private static IEnumerable<IMistType> Leaves(Pattern pattern, BodyView view)
     {
-        return Definition(Inner(name)) is StructType or { IsSealed: true } or { DeclarationNode: not null };
+        return view.Taker(pattern) switch
+        {
+            IsPatternExpression test => Operands.Selected(test.Scrutinee).Select(leaf => leaf.Type),
+            SwitchArm arm when view.Taker(arm) is SwitchExpression switched => Operands.Selected(switched.Scrutinee).Select(leaf => leaf.Type),
+            PropertySubpattern or ListPatternElement => [],
+            TuplePattern tuple when PositionOf(tuple, pattern) is { } element => Leaves(tuple, view).Select(Inner).OfType<ITupleType>()
+                .Where(yielded => element.Index < yielded.ElementTypes.Count).Select(yielded => yielded.ElementTypes[element.Index]),
+            Pattern outer => Leaves(outer, view),
+            _ => [],
+        };
+    }
+
+    private static bool CanBe(IMistType handed, IMistType name)
+    {
+        var bound = Inner(handed);
+        var declared = OwnedDeclarations.IsOwned(bound) && ReferenceEquals(Ancestry.Unwrap(OptionalUnion.InnerType(handed) ?? handed), bound);
+
+        return (name is ConstructedType constructed ? constructed.Definition : name) switch
+        {
+            ClassType { IsSealed: false, DeclarationNode: null } supplied => UnnamedBases.Contains(supplied.FullyQualifiedName)
+                && (supplied.FullyQualifiedName == ClrRoot || !declared || Definition(bound) is not ClassType),
+            ConcreteType => false,
+            AbstractType => !declared || PatternAnalyzer.CanMatch(bound, name, interner: null),
+            _ => true,
+        };
     }
 
     private static Stands? FreshResult(Matched matched, BodyView view)

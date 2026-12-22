@@ -259,12 +259,13 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             return ProgramAnalysisDiagnostics.PatternNeverMatches;
         }
 
-        if(OptionalUnion.IsVoid(tested) || input is UnionType || tested is UnionType || Comparability.IsIndeterminate(input) || Comparability.IsIndeterminate(tested))
-        {
-            return null;
-        }
+        return OptionalUnion.IsVoid(tested) || CanMatch(input, tested, interner) ? null : ProgramAnalysisDiagnostics.PatternNeverMatches;
+    }
 
-        return Possible(input, tested, interner) ? null : ProgramAnalysisDiagnostics.PatternNeverMatches;
+    internal static bool CanMatch(IMistType input, IMistType tested, TypeInterner? interner)
+    {
+        return input is UnionType || tested is UnionType || Comparability.IsIndeterminate(input) || Comparability.IsIndeterminate(tested)
+            || Possible(input, tested, interner);
     }
 
     private static void JudgeComparison(AnalysisContext context, ComparisonPattern comparison, IMistType input, Expression about)
@@ -383,7 +384,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             : Equals(first, second);
     }
 
-    private static bool Possible(IMistType input, IMistType tested, TypeInterner interner)
+    private static bool Possible(IMistType input, IMistType tested, TypeInterner? interner)
     {
         if(ConversionClassifier.Classify(input, tested, interner) is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified
             || ConversionClassifier.Classify(tested, input, interner) is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified)

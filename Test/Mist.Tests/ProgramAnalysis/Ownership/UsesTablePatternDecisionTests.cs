@@ -182,27 +182,124 @@ public sealed class UsesTablePatternDecisionTests
     }
 
     [Theory]
-    [InlineData("a class declared in Mist", false)]
-    [InlineData("a sealed class", false)]
-    [InlineData("a struct", false)]
-    [InlineData("a class with no declaration", true)]
-    public void AClassOrStructNameIsRefusedOverAnOwnedValueOnlyWhereItCanBeAnUnnamedBase(string named, bool refused)
+    [InlineData("a class declared in Mist", false, false)]
+    [InlineData("a sealed class", false, false)]
+    [InlineData("a struct", false, false)]
+    [InlineData("System.Object", true, true)]
+    [InlineData("System.ValueType", true, false)]
+    [InlineData("System.Exception", false, false)]
+    public void AClassOrStructNameIsRefusedOverAnOwnedValueOnlyWhereItCanBeAnUnnamedBaseOfThatValue(string named, bool overParameter, bool overClass)
     {
         IMistType type = named switch
         {
             "a class declared in Mist" => new ClassType("Plain", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()),
             "a sealed class" => new ClassType("Text", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsSealed = true } },
             "a struct" => HandBuiltModel.Struct("Meter"),
-            _ => u.Top,
+            _ => new ClassType(named["System.".Length..], "System", new Scope(null), null, null),
         };
         var pattern = Test(type, u.Local("s", type));
         var open = LendingConventionTests.Type("owned type parameter");
 
         var generic = u.At(pattern, p.Is(UsesFragments.Ref(u.Local("x", open, Holder.Borrowed)), pattern), FlowStepKind.Bind);
         var local = u.At(pattern, p.Is(UsesFragments.Ref(u.Local("e", u.F.Engine)), pattern), FlowStepKind.Bind);
+        var selected = u.At(pattern, p.Is(Mixed(u.Top, UsesFragments.Ref(u.Local("e", u.F.Engine))), pattern), FlowStepKind.Bind);
 
-        Assert.Equal(refused ? [RowReason.Shared] : [], UsesFragments.Refused(generic));
-        Assert.Equal(refused ? [RowReason.Shared] : [], UsesFragments.Refused(local));
+        Assert.Equal(overParameter ? [RowReason.Shared] : [], UsesFragments.Refused(generic));
+        Assert.Equal(overClass ? [RowReason.Shared] : [], UsesFragments.Refused(local));
+        Assert.Equal(overClass ? [RowReason.Shared] : [], UsesFragments.Refused(selected));
+    }
+
+    [Theory]
+    [InlineData("a type test")]
+    [InlineData("a catch-all")]
+    [InlineData("a nested position")]
+    [InlineData("a switch arm")]
+    public void AnOwnedElementOfATupleASwitchSelectsIsRefusedAsSharedUnderAnAbstractName(string bound)
+    {
+        var contract = new AbstractType("IPoke", "Probe", new Scope(null), null, null);
+        var name = u.Local("p", contract);
+        Pattern pattern = bound == "a catch-all" ? Any(contract, name) : Test(contract, name);
+        var (tuple, yielded) = Pair(pattern, contract, u.F.Engine, UsesFragments.Ref(u.Local("e", u.F.Engine)), nested: bound == "a nested position");
+        Expression root = bound == "a switch arm"
+            ? Switch(yielded, u.F.Int32, Arm(tuple, HandBuiltModel.Literal(u.F.Int32, 1L)), Arm(Any(yielded.Type), HandBuiltModel.Literal(u.F.Int32, 0L)))
+            : p.Is(yielded, tuple);
+
+        var bind = Assert.Single(u.At(pattern, root, FlowStepKind.Bind));
+        var refusal = Assert.Single(bind.Refused);
+
+        Assert.Equal(RowReason.Shared, refusal.Reason);
+        Assert.Same(pattern, refusal.At);
+        Assert.Same(name, refusal.Subject);
+        Assert.Same(u.F.Engine, refusal.ValueType);
+        Assert.Same(contract, refusal.TargetType);
+        Assert.Empty(bind.Uses);
+        Assert.Equal(new Place(name), Assert.Single(bind.Starts));
+    }
+
+    [Theory]
+    [InlineData("a local", false)]
+    [InlineData("a local", true)]
+    [InlineData("a value a switch selects", false)]
+    [InlineData("a value a switch selects", true)]
+    [InlineData("an element of a tuple a switch selects", false)]
+    [InlineData("an element of a tuple a switch selects", true)]
+    public void ASealedOwnedValueIsRefusedUnderAnAbstractNameOnlyWhereItsDeclarationNamesThatType(string matched, bool named)
+    {
+        var contract = new AbstractType("ILoud", "Probe", new Scope(null), null, null);
+        var shut = OwnedSlotFragments.Class("Shut", new MemberModifiers { IsOwned = true, IsSealed = true });
+        if(named)
+        {
+            shut.BaseAbstractTypes.Add(contract);
+        }
+
+        var pattern = Test(contract, u.Local("l", contract));
+        var e = UsesFragments.Ref(u.Local("e", shut));
+        var (tuple, yielded) = Pair(pattern, contract, shut, e, nested: false);
+        var root = matched switch
+        {
+            "a local" => p.Is(e, pattern),
+            "a value a switch selects" => p.Is(Mixed(contract, e), pattern),
+            _ => p.Is(yielded, tuple),
+        };
+
+        Assert.Equal(named ? [RowReason.Shared] : [], UsesFragments.Refused(u.At(pattern, root, FlowStepKind.Bind)));
+    }
+
+    [Fact]
+    public void ANameThatKeepsTheOwnershipOrIsAnOrdinaryClassIsNotRefusedAtAPositionOfATupleASwitchSelects()
+    {
+        var contract = new AbstractType("IPoke", "Probe", new Scope(null), null, null);
+        var plain = new ClassType("Plain", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        var kept = Test(u.F.Engine, u.Local("n", u.F.Engine, Holder.Borrowed));
+        var ordinary = Test(plain, u.Local("z", plain));
+        var shared = Test(contract, u.Local("p", contract));
+        var mixed = OwnedSlotFragments.Tuple(contract, u.F.Int32);
+        var unowned = Tuple(mixed, null, false, shared, Any(u.F.Int32));
+
+        var lease = Pair(kept, contract, u.F.Engine, UsesFragments.Ref(u.Local("e", u.F.Engine)), nested: false);
+        var other = Pair(ordinary, contract, u.F.Engine, UsesFragments.Ref(u.Local("e", u.F.Engine)), nested: false);
+        var noOwnedArm = p.Is(Mixed(mixed, UsesFragments.Ref(u.Local("q", mixed))), unowned);
+
+        Assert.DoesNotContain(RowReason.Shared, UsesFragments.Refused(u.At(kept, p.Is(lease.Yielded, lease.Tuple), FlowStepKind.Bind)));
+        Assert.Empty(UsesFragments.Refused(u.At(ordinary, p.Is(other.Yielded, other.Tuple), FlowStepKind.Bind)));
+        Assert.Empty(UsesFragments.Refused(u.At(shared, noOwnedArm, FlowStepKind.Bind)));
+    }
+
+    private (TuplePattern Tuple, SwitchExpression Yielded) Pair(Pattern pattern, IMistType name, IMistType owned, Expression element, bool nested)
+    {
+        var mixed = OwnedSlotFragments.Tuple(name, u.F.Int32);
+        var tuple = Tuple(mixed, null, false, pattern, Any(u.F.Int32));
+        var literal = OwnedSlotFragments.Literal(OwnedSlotFragments.Tuple(owned, u.F.Int32), element, HandBuiltModel.Literal(u.F.Int32, 1L));
+
+        if(!nested)
+        {
+            return (tuple, Mixed(mixed, literal));
+        }
+
+        var outer = OwnedSlotFragments.Tuple(mixed, u.F.Int32);
+        var holder = OwnedSlotFragments.Literal(OwnedSlotFragments.Tuple(literal.Type, u.F.Int32), literal, HandBuiltModel.Literal(u.F.Int32, 5L));
+
+        return (Tuple(outer, null, false, tuple, Any(u.F.Int32)), Mixed(outer, holder));
     }
 
     private SwitchExpression Mixed(IMistType type, Expression owned)

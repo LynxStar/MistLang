@@ -216,6 +216,39 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
             && SelectsTemporary(choice.Scrutinee);
     }
 
+    /// <summary>
+    /// A selection that mixes temporaries with places has no single owner, so the switch holds each temporary
+    /// leaf itself and the place leaves stay with their owners. A moving arm takes the whole selection instead.
+    /// </summary>
+    internal IReadOnlyList<Expression> HeldLeaves(SwitchExpression choice)
+    {
+        if(Operands.Unwrapped(choice.Scrutinee) is not (SwitchExpression or CoalesceExpression) || !LocalLifetimes.IsTracked(choice.Scrutinee.Type)
+            || SelectsTemporary(choice.Scrutinee) || choice.Arms.Any(arm => Moving(arm.Pattern) is not null || YieldsBinding(arm)))
+        {
+            return [];
+        }
+
+        return [.. Operands.Selected(choice.Scrutinee).Where(leaf => EndedValues.IsTemporary(leaf) && LocalLifetimes.IsTracked(leaf.Type))];
+    }
+
+    private bool YieldsBinding(SwitchArm arm)
+    {
+        var type = arm.Result.Type;
+        if(!ownedValue(type) && !RefStructs.Is(type) && !TaskResult.Awaits(type))
+        {
+            return false;
+        }
+
+        var bound = BodyWalker.DescendantsAndSelf(arm.Pattern).OfType<Pattern>().Select(pattern => pattern.Binding).OfType<LocalVariable>()
+            .ToHashSet(ReferenceEqualityComparer.Instance);
+        return BodyWalker.DescendantsAndSelf(arm.Result).OfType<LocalReferenceExpression>().Any(read => bound.Contains(read.Local));
+    }
+
+    internal static bool BindsScrutinee(SwitchArm arm)
+    {
+        return Binding(arm.Pattern, includeCatchAll: true)?.Binding is { } binding && LocalLifetimes.IsTracked(binding.Type);
+    }
+
     private (int LastTest, bool Resumes) GuardedTemporaryCustody(SwitchExpression choice)
     {
         if(!LocalLifetimes.IsTracked(choice.Scrutinee.Type))

@@ -159,6 +159,14 @@ internal static partial class PurityJudge
                 }
             }
 
+            foreach(var leaf in nodes.OfType<SwitchExpression>().SelectMany(planned().HeldLeaves))
+            {
+                foreach(var (drop, isAwait) in Ending(leaf.Type, awaitable: false))
+                {
+                    yield return new ExitDrop("matched temporary", drop, leaf.Node, isAwait);
+                }
+            }
+
             foreach(var handoff in planned().Handoffs.Where(handoff => scoped.Contains(handoff.Site.Test)))
             {
                 var released = new List<(string Name, IMistType Type)>();

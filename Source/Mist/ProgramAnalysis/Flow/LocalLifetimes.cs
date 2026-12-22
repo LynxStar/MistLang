@@ -148,6 +148,8 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                     plan.HoldSwitch(choice);
                 }
 
+                plan.HoldLeaves(choice, owners.Bindings.HeldLeaves(choice));
+
                 if(ownership?.SwitchFieldOwner(choice) is { } owner)
                 {
                     plan.HoldSwitchFieldOwner(choice, owner);

@@ -122,7 +122,7 @@ internal static class AsyncAccessorEmitter
 
             if(accessor.Body is { } body)
             {
-                BodyEmitter.WithCleanupAwaits(true, () => BodyEmitter.EmitBlock(body, index.Select(parameter => parameter.Name).Concat(setter ? ["value"] : []), writer, diagnostics));
+                BodyEmitter.EmitAwaitingBlock(body, index.Select(parameter => parameter.Name).Concat(setter ? ["value"] : []), writer, diagnostics);
             }
             else if(accessor.ExpressionBody is { } expression)
             {

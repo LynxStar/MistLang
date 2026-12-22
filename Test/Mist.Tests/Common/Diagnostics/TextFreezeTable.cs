@@ -265,6 +265,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.QualifiedSlotNotFound"] = "'arg0' declares no instance slot that 'arg1' implements: no arg2 of that name has its signature there.",
         ["ProgramAnalysisDiagnostics.SlotFilledTwice"] = "Slot 'arg0' of 'arg1' is filled twice in 'arg2': by 'arg3' and by arg4.",
         ["ProgramAnalysisDiagnostics.AmbiguousClosingCall"] = "'arg0' on 'arg1' is ambiguous: arg2 each answer it, and the call names none of them. Call it through a value held as one closing.",
+        ["ProgramAnalysisDiagnostics.RefOnValueParameter"] = "This argument is written 'ref', but arg0 is not declared 'ref', so it does not accept a 'ref' argument. Remove the 'ref'.",
         ["ProgramAnalysisDiagnostics.NotAnOwningSlot"] = "Cannot arg0 'arg1': arg2. Only an owning slot can: an owned local or parameter, a 'borrowed ref' parameter, or a field reached through 'this' or an owned, 'borrowed' or 'borrowed ref' binding.",
         ["ProgramAnalysisDiagnostics.SlotBorrowTypeDiffers"] = "Cannot lend 'arg0', declared 'arg1', to 'borrowed ref' parameter 'arg2' of type 'arg3': a slot borrow lends the location itself, so its declared type must be exactly the parameter's.",
         ["ProgramAnalysisDiagnostics.SlotBorrowWithoutRef"] = "Write 'ref' before the argument for 'borrowed ref' parameter 'arg0': the call lends the caller's storage location, and the call site must say so, as in 'ref arg1'.",

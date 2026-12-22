@@ -3,7 +3,9 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using Mist.Tests.Semantics;
@@ -72,6 +74,89 @@ public sealed class UnknownClosingTestEmissionTests
 
         Assert.Null(UnknownClosings.Of(new ConstructedType(ring, [UnknownType.Instance])));
         Assert.NotNull(UnknownClosings.Of(Asked));
+    }
+
+    [Fact]
+    public void ALiteralSlotBesideUnknown_IsComparedAsABooleanSoTheBindingIsAssigned()
+    {
+        var (cell, slot) = Cell();
+        var asked = new ConstructedType(cell, [UnknownType.Instance, new LiftedType(model.Type("Int32"), 3L)]);
+        using var routes = SlotRoutes.Enter([slot]);
+
+        Assert.Equal(
+            "(held is object __e1 && MistǀUnknownClosing.Is(__e1, typeof(Probe.Cell<object>)) && (bool)(((dynamic)__e1).__N == 3) && (dynamic)__e1 is var source)",
+            Emit(Test(new TypeTestPattern(HandBuiltModel.Node(), asked, new LocalVariable("source", asked)))));
+    }
+
+    [Fact]
+    public void AnInstanceHoldingItsRoutedSlotOpen_IsAskedAboutForEveryLiteral()
+    {
+        var (cell, slot) = Cell();
+        var integer = model.Type("Int32");
+        _ = model.Model.RegisterType(cell);
+        _ = model.Interner.GetOrCreateUnionType([model.Interner.GetOrCreateConstructedType(cell, [.. cell.TypeParametersList]), model.Type("String")]);
+        _ = model.Interner.GetOrCreateConstructedType(cell, [integer, new LiftedType(integer, 3L)]);
+        using var routes = SlotRoutes.Enter([slot]);
+        using var specialization = UnionSpecialization.Enter(model.Model, new DiagnosticBag());
+        var instance = Assert.Single(UnionSpecialization.InstancesOf(cell));
+
+        Assert.Equal(
+            $"MistǀUnknownClosing.Is(held, typeof(Probe.{UnionSpecialization.Name(instance)}))",
+            UnknownClosings.Test(new ConstructedType(cell, [UnknownType.Instance, new LiftedType(integer, 3L)]), "held"));
+    }
+
+    [Fact]
+    public void AMemberPatternJoinedToATest_ReadsTheMemberAtItsDeclaredType()
+    {
+        var joined = new ConjunctionPattern(HandBuiltModel.Node(), Asked, [new TypeTestPattern(HandBuiltModel.Node(), Asked, null), Members()]);
+
+        Assert.Equal(
+            "(held is object __e1 and var __e2 && MistǀUnknownClosing.Is(__e1, typeof(Probe.Pair<object, string>)) && (dynamic)__e2 is not null and var __e3 && (int)((dynamic)__e3).Count is var count)",
+            Emit(Test(joined)));
+    }
+
+    [Fact]
+    public void AMemberPatternJoinedToATestUnderANegation_IsComposedOutsideThePattern()
+    {
+        var joined = new ConjunctionPattern(HandBuiltModel.Node(), Asked, [new TypeTestPattern(HandBuiltModel.Node(), Asked, null), Members()]);
+        var actual = Emit(Test(new NegatedPattern(HandBuiltModel.Node(), held, joined)));
+
+        Assert.True(BooleanPatternConditions.ContainsCondition(Members()));
+        Assert.Contains("(int)((dynamic)__e3).Count is", actual, StringComparison.Ordinal);
+        Assert.DoesNotContain("{ Count", actual, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ABindingJoinedToATest_KeepsTheClosingsOwnSpelling()
+    {
+        var joined = new ConjunctionPattern(HandBuiltModel.Node(), Asked,
+            [new TypeTestPattern(HandBuiltModel.Node(), Asked, null), new CatchAllPattern(HandBuiltModel.Node(), Asked, new LocalVariable("source", Asked))]);
+
+        Assert.EndsWith("&& (dynamic)__e2 is var source)", Emit(Test(joined)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ARefinementOfAClosing_IsReadThroughTheClosingsOwnSpelling()
+    {
+        var refined = HandBuiltModel.Refined(Asked, "Counted");
+        var test = new TypeTestPattern(HandBuiltModel.Node(), refined, new LocalVariable("source", refined), refinement: Members());
+
+        Assert.EndsWith("(int)((dynamic)__e2).Count is var count && (dynamic)__e1 is var source)", Emit(Test(test)), StringComparison.Ordinal);
+    }
+
+    private (ClassType Cell, TypeParameter Slot) Cell()
+    {
+        var cell = UnknownViewDecisionTests.Generic("Cell<,>", null, "T");
+        var slot = new TypeParameter("N", 1, cell.Scope, cell) { IsDependent = true, Domain = model.Type("Int32") };
+        cell.TypeParametersList.Add(slot);
+        return (cell, slot);
+    }
+
+    private PropertyPattern Members()
+    {
+        var count = new Field("Count", model.Type("Int32"), default, default);
+        var read = new CatchAllPattern(HandBuiltModel.Node(), count.Type, new LocalVariable("count", count.Type));
+        return new PropertyPattern(HandBuiltModel.Node(), Asked, [new PropertySubpattern(HandBuiltModel.Node(), count.Name, read, count.Type, new FieldResult(count, pair, []))]);
     }
 
     private LocalReferenceExpression Held()

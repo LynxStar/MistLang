@@ -131,7 +131,8 @@ internal static partial class BodyEmitter
             return comparisons;
         }
 
-        if(UnknownClosings.Of(tested) is { } unknown)
+        var unknown = UnknownClosings.Of(tested);
+        if(unknown is not null)
         {
             comparisons.Add(UnknownClosings.Test(unknown, bound));
             bound = $"(({TypeNameEmitter.Dynamic}){bound})";
@@ -165,6 +166,7 @@ internal static partial class BodyEmitter
             comparisons.Add(SlotBaseEmitter.Counted(based, bound, argument => SlotValue(argument, diagnostics)));
         }
 
-        return comparisons;
+        // A comparison read through dynamic is dynamic itself, and C# proves no pattern variable assigned across one.
+        return unknown is null ? comparisons : [comparisons[0], .. comparisons.Skip(1).Select(comparison => $"(bool)({comparison})")];
     }
 }

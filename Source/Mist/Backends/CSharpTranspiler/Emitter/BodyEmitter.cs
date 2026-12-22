@@ -2214,6 +2214,9 @@ internal static partial class BodyEmitter
             case ConjunctionPattern conjunction when EmitViewedConjunction(conjunction, hoisted, writer, diagnostics):
                 break;
 
+            case ConjunctionPattern conjunction when EmitUnknownClosingConjunction(conjunction, hoisted, writer, diagnostics):
+                break;
+
             case ConjunctionPattern conjunction:
                 EmitList.Separated(conjunction.Operands, " and ", writer, operand =>
                     EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics));
@@ -2508,7 +2511,7 @@ internal static partial class BodyEmitter
         CSharpWriter writer,
         DiagnosticBag diagnostics)
     {
-        if(property.NarrowedType is UnknownType && property.Subpatterns.Count > 0)
+        if(property.Subpatterns.Count > 0 && (property.NarrowedType is UnknownType || (property.TypeTest is null && UnknownClosings.ReadsMembers(property))))
         {
             EmitUnknownPropertyPattern(property, hoisted, writer, diagnostics);
             return;

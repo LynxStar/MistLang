@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
@@ -11,7 +12,7 @@ internal static partial class BodyEmitter
     private static bool EmitUnknownClosingTest(
         TypeTestPattern typeTest, PropertyPattern? property, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(typeTest is not { Refinement: null, TestsAbsence: false } || UnknownClosings.Of(typeTest.NarrowedType) is not { } closing)
+        if(typeTest.TestsAbsence || UnknownClosings.Of(typeTest.NarrowedType) is not { } closing)
         {
             return false;
         }
@@ -22,7 +23,7 @@ internal static partial class BodyEmitter
         var bindings = new[] { typeTest.Binding, property?.Binding }.OfType<LocalVariable>().ToList();
         var subpatterns = property?.Subpatterns ?? [];
 
-        if(!compared && bindings.Count == 0 && subpatterns.Count == 0)
+        if(!compared && typeTest.Refinement is null && bindings.Count == 0 && subpatterns.Count == 0)
         {
             return true;
         }
@@ -41,6 +42,12 @@ internal static partial class BodyEmitter
             hoisted.AddRange(RuntimeComparisons(typeTest.NarrowedType, held, diagnostics).Select(test => new HoistedTest(test)));
         }
 
+        if(typeTest.Refinement is { } refinement)
+        {
+            using var subject = Subject(closing);
+            AddDynamicTest(refinement, held, hoisted, diagnostics);
+        }
+
         hoisted.AddRange(bindings.Select(binding => new HoistedTest($"({TypeNameEmitter.Dynamic}){held} is var {LocalNames.Designation(binding)}")));
         AddDynamicMemberTests(subpatterns, held, hoisted, diagnostics);
         return true;
@@ -51,9 +58,44 @@ internal static partial class BodyEmitter
     {
         foreach(var subpattern in subpatterns)
         {
+            using var subject = Subject(subpattern.MemberType);
             var (text, nested) = RenderPattern(subpattern.Pattern, diagnostics);
-            hoisted.Add(new HoistedTest($"(({TypeNameEmitter.Dynamic}){bound}).{IdentifierSpelling.Of(subpattern.MemberName)} is {text}"));
+            var read = $"(({TypeNameEmitter.Dynamic}){bound}).{IdentifierSpelling.Of(subpattern.MemberName)}";
+            var type = TypeParameterOccurrences.BearsUnknown(subpattern.MemberType) ? TypeNameEmitter.Dynamic : TypeNameEmitter.EmitUnannotated(subpattern.MemberType);
+            hoisted.Add(new HoistedTest(type == TypeNameEmitter.Dynamic ? $"{read} is {text}" : $"({type}){read} is {text}"));
             hoisted.AddRange(nested);
         }
+    }
+
+    private static bool EmitUnknownClosingConjunction(ConjunctionPattern conjunction, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var operands = Conjuncts(conjunction).ToList();
+        var at = hoisted is null ? -1 : operands.FindIndex(operand => UnknownClosings.Of(PatternTypeTest(operand)?.NarrowedType) is not null);
+
+        if(at < 0 || at == operands.Count - 1)
+        {
+            return false;
+        }
+
+        EmitList.Separated(operands.Take(at + 1).ToList(), " and ", writer, operand =>
+            EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics));
+        var held = TemporaryName();
+        writer.Append($" and var {held}");
+
+        using var subject = Subject(PatternTypeTest(operands[at])!.NarrowedType);
+
+        foreach(var operand in operands.Skip(at + 1))
+        {
+            AddDynamicTest(operand, held, hoisted!, diagnostics);
+        }
+
+        return true;
+    }
+
+    private static void AddDynamicTest(Pattern pattern, string held, List<HoistedTest> hoisted, DiagnosticBag diagnostics)
+    {
+        var (text, nested) = RenderPattern(pattern, diagnostics);
+        hoisted.Add(new HoistedTest($"({TypeNameEmitter.Dynamic}){held} is {text}"));
+        hoisted.AddRange(nested);
     }
 }

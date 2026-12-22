@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -11,8 +12,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// The test against a class or struct closed with <c>unknown</c>, which <see cref="TypeNameEmitter"/> spells
 /// <c>dynamic</c>: C# has no pattern for "any closing of this declaration", so the object's own class is asked at run
 /// time (runtime-dependent-values Requirement 9.7). The asked closing is passed as its nominal C# type, where a type
-/// argument spelled <c>object</c> can only be <c>unknown</c> and so admits every argument. A declaration emitted once per
-/// instantiation has no C# generic its closings share, so each instance that fits is named instead.
+/// argument spelled <c>object</c> can only be <c>unknown</c> and so admits every argument. A declaration emitted once per instantiation has no C# generic its closings share, so each instance that fits is named
+/// instead; an instance holds a value-routed slot open, and the slot is compared beside this test.
 /// </summary>
 internal static class UnknownClosings
 {
@@ -24,6 +25,11 @@ internal static class UnknownClosings
     public static void Reset()
     {
         Used = false;
+    }
+
+    public static bool ReadsMembers(PropertyPattern property)
+    {
+        return property.Subpatterns.Count > 0 && Of(property.TypeTest?.NarrowedType ?? property.NarrowedType) is not null;
     }
 
     public static ConstructedType? Of(IMistType? type)
@@ -56,7 +62,8 @@ internal static class UnknownClosings
         return target is UnknownType
             || (target is ConstructedType wide && source is ConstructedType narrow
                 ? ReferenceEquals(wide.Definition, narrow.Definition) && wide.TypeArguments.Count == narrow.TypeArguments.Count
-                    && wide.TypeArguments.Zip(narrow.TypeArguments).All(pair => Admits(pair.First, pair.Second))
+                    && wide.TypeArguments.Zip(narrow.TypeArguments).Where((_, ordinal) => SlotRoutes.ValueRoutedSlot(wide.Definition, ordinal) is null)
+                        .All(pair => Admits(pair.First, pair.Second))
                 : UnionTypeKey.Of(target) == UnionTypeKey.Of(source));
     }
 

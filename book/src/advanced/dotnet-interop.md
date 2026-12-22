@@ -718,7 +718,8 @@ replaces.
 `GetHashCode` only when it reaches `System.Object` through a CLR base class. A parameter written
 `object` or `object | void` matches the slot's `System.Object` parameter, so `public bool Equals(object other)`
 fills `Equals`. That match is made only against a CLR slot: between Mist members, `object` and
-`System.Object` stay different parameter types. Three cases are refused
+`System.Object` stay different parameter types. A reference parameter written optional, such as `string?`,
+matches the CLR's `string`, because the CLR has one type for both. Three cases are refused
 instead of hiding the CLR member:
 
 ```

@@ -17,7 +17,7 @@ internal static class TupleNewtypeEmitter
             return;
         }
 
-        var accessibility = MemberModifierEmitter.Spell(StructAccessibility.Of(clone.Modifiers.Accessibility, clone.DeclaringType));
+        var accessibility = CarrierVisibility.Spell(clone.Modifiers.Accessibility, UnionSpecialization.GrantsAssemblyAccess(clone), clone.DeclaringType);
         var readOnly = clone.IsReadonly ? "readonly " : "";
         var name = TypeEmitter.EmitTypeName(clone);
         writer.WriteLine($"{accessibility}{readOnly}struct {name}");

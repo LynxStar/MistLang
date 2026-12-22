@@ -456,6 +456,8 @@ CLR `in` parameters are projected as Mist `ref` parameters. The `in` keyword in 
 
 CLR `out` parameters are projected as Mist `ref` parameters, so a method such as `Dictionary.TryGetValue` is callable: you pass the argument with `ref` at the call site, and the compiler emits the `out` keyword in the generated C#.
 
+An `out` parameter is a result, so one whose type is a reference is `T | void` unless the CLR declares that it is never null. `TryGetValue` leaves nothing behind when it misses, so the variable you pass for a `Dictionary<string, Point>` is declared `Point?` and narrowed before use. A `Point` variable there is refused with `MIST0157`. A dictionary of `int` still takes an `int` variable, which a miss sets to zero.
+
 ### CLR Ref Returns
 
 CLR methods with mutable `ref` returns are supported. The method appears with a `ref` return type in Mist, and you can bind the result to a `ref` local:

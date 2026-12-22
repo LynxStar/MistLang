@@ -183,6 +183,51 @@ public sealed class ConformanceSlotDecisionTests
         Assert.Equal($"'Thing.{answer.Name}' does not implement the '{missing}' accessor required by abstract type 'IContract'.", finding.Message);
     }
 
+    [Theory]
+    [InlineData(Accessibility.Private, Accessibility.Public, false, new[] { "get" })]
+    [InlineData(Accessibility.Public, Accessibility.Protected, false, new[] { "set" })]
+    [InlineData(Accessibility.Public, Accessibility.Public, false, new string[0])]
+    [InlineData(Accessibility.Private, Accessibility.Private, true, new string[0])]
+    public void AnAccessorNarrowerThanItsPropertyAnswersASlotOnlyWhenForwarded(Accessibility getter, Accessibility setter, bool forwarded, string[] missing)
+    {
+        Assert.Equal(missing, ConformanceAnalyzer.MissingAccessors(
+            new PropertyAccessor(), new PropertyAccessor(),
+            new PropertyAccessor { Accessibility = getter }, new PropertyAccessor { Accessibility = setter }, forwarded));
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void APrivateSetterIsReportedAgainstASettableSlotUnlessTheConformanceMapsIt(bool mapped, int refusals)
+    {
+        var contract = Contract();
+        var slot = new Property("Label", Text, DeclarationFragments.Public)
+        {
+            DeclaringType = contract,
+            Getter = new PropertyAccessor(),
+            Setter = new PropertyAccessor(),
+        };
+        contract.PropertiesList.Add(slot);
+        var concrete = Conformer();
+        var answer = new Property("Label", Text, DeclarationFragments.Public)
+        {
+            DeclaringType = concrete,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true, Accessibility = Accessibility.Private },
+        };
+        concrete.PropertiesList.Add(answer);
+        if(mapped)
+        {
+            concrete.ConformancesList.Add(new ConformanceDeclaration(concrete, contract, "Refusal", [new PropertyMapping(answer, slot, contract)], [], HandBuiltModel.Node(40)));
+        }
+        else
+        {
+            concrete.BaseAbstractTypes.Add(contract);
+        }
+
+        Assert.Equal(Enumerable.Repeat("MIST0188", refusals), fragment.Run(new ConformanceAnalyzer()).Select(finding => finding.Number.Value));
+    }
+
     [Fact]
     public void AMappedMemberThatDoesNotReturnOwnedIsNamedAndReportedWhereItIsDeclared()
     {

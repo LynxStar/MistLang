@@ -143,6 +143,12 @@ internal static class MethodProjector
             && length.ParameterType.FullName == typeof(int).FullName;
     }
 
+    internal static NativeSlotKind SlotKindOf(PropertyInfo property, ClrMetadataRows metadata)
+    {
+        var accessor = property.GetMethod ?? property.SetMethod;
+        return SlotKindOf(accessor, accessor is { IsFinal: true } && NativeMethodImplementations.ClassOverride(accessor, metadata) is not null);
+    }
+
     internal static NativeSlotKind SlotKindOf(MethodInfo? method, bool hasClassOverride = false)
     {
         if(method is null || !method.IsVirtual || method.DeclaringType is { IsInterface: true })

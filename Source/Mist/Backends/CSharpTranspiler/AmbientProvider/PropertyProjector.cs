@@ -75,7 +75,7 @@ internal static class PropertyProjector
             DeclaringType = memberType,
             Getter = CreateGetter(prop, modifiers, trusted),
             Setter = CreateSetter(prop),
-            SlotKind = MethodProjector.SlotKindOf(prop.GetMethod ?? prop.SetMethod),
+            SlotKind = MethodProjector.SlotKindOf(prop, resolver.MetadataRows),
         };
 
         AttributeProjector.Project(prop, projected.AttributesList, memberType.Scope, resolver);

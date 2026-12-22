@@ -98,6 +98,8 @@ public sealed class ValueWritesTests
     [InlineData("task of a member that returns it")]
     [InlineData("assignment that stores it")]
     [InlineData("ref member of what a member returns")]
+    [InlineData("local function that returns a captured local after it is given it")]
+    [InlineData("local function that returns what another returns while a local holds it")]
     public void AMemberThatChangesTheValueItRunsOnWritesIt(string form)
     {
         Assert.True(ValueWrites.By(Member("Probe", counter, Body(form))));
@@ -128,6 +130,9 @@ public sealed class ValueWritesTests
     [InlineData("ref local bound to another object's field last")]
     [InlineData("member that returns another object")]
     [InlineData("assignment that stores another object")]
+    [InlineData("assignment that copies a stored struct")]
+    [InlineData("local function that returns a captured local given another object since the last call")]
+    [InlineData("local function that returns what another returns once a local holds another object")]
     [InlineData("member that returns it only read")]
     [InlineData("member that returns the object a field refers to")]
     [InlineData("member that returns a copy of a stored struct")]
@@ -307,6 +312,11 @@ public sealed class ValueWritesTests
             "task of a member that returns it" => [Set(Read(Call(new AsyncExpression(node, Call(self, Giving(self)), model.Type("Task"), isLift: true), Drop()), count))],
             "assignment that stores it" => [Set(Read(new AssignmentExpression(node, Name(alias), self, counter), count))],
             "assignment that stores another object" => [new LocalDeclarationStatement(alias, self), Set(Read(new AssignmentExpression(node, Name(alias), Name(made), counter), count))],
+            "assignment that copies a stored struct" => [new ExpressionStatement(Call(new AssignmentExpression(node, Name(copy), Own(spot), point), move))],
+            "local function that returns a captured local after it is given it" => Captured(alias, nested: false, Name(made), self),
+            "local function that returns a captured local given another object since the last call" => Captured(alias, nested: false, self, Name(made)),
+            "local function that returns what another returns while a local holds it" => Captured(alias, nested: true, self, self),
+            "local function that returns what another returns once a local holds another object" => Captured(alias, nested: true, self, Name(made)),
             "ref member of what a member returns" => [Set(Call(Call(self, Giving(self)), Lending("Slot", Own(count))))],
             "member that returns another object" => [Set(Read(Call(self, Giving(Name(made))), count))],
             "member that returns it only read" => [new LocalDeclarationStatement(alias, Call(self, Giving(self))), new ExpressionStatement(Read(Name(alias), count)), new ExpressionStatement(Call(Name(alias), log))],
@@ -425,6 +435,18 @@ public sealed class ValueWritesTests
     {
         var function = new Method("me", counter, [], default) { Body = HandBuiltModel.Block(body) };
         return [new LocalFunctionStatement(function, []), Give(result, CallNested(function)), Set(Read(Name(result), count))];
+    }
+
+    private Statement[] Captured(LocalVariable local, bool nested, Expression first, Expression second)
+    {
+        var inner = new Method("held", counter, [], default) { Body = HandBuiltModel.Block(GiveBack(Name(local))) };
+        var outer = new Method("current", counter, [], default) { Body = HandBuiltModel.Block(GiveBack(CallNested(inner))) };
+        var called = nested ? outer : inner;
+        return
+        [
+            new LocalDeclarationStatement(local, first), new LocalFunctionStatement(inner, []), new LocalFunctionStatement(outer, []),
+            new ExpressionStatement(Read(CallNested(called), count)), Give(local, second), Set(Read(CallNested(called), count)),
+        ];
     }
 
     private Statement[] MutualFunctions()

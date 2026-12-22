@@ -11,7 +11,7 @@ namespace Mist.ProgramAnalysis;
 /// Where a local that names the value may still hold it, once the body also gives that local something else. A nested
 /// function starts from what its locals held where it was made or named, since it can run from there on. A local it
 /// captures that is given the value inside a nested function, or while one may already run, has no order to follow and
-/// always holds it.
+/// always holds it. What a local function returns is judged by what its locals held at that call.
 /// </summary>
 internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
 {
@@ -22,6 +22,7 @@ internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
     private readonly HashSet<object> unordered = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalReferenceExpression> reached = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalReferenceExpression> held = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, ImmutableHashSet<object>> calls = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, FlowGraph> functions = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<FlowGraph, ImmutableHashSet<object>> entries = new(ReferenceEqualityComparer.Instance);
     private readonly Stack<FlowGraph> pending = new();
@@ -53,6 +54,11 @@ internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
     public bool Holds(LocalReferenceExpression reference)
     {
         return held.Contains(reference) || !reached.Contains(reference);
+    }
+
+    public bool HoldsAt(object call, LocalReferenceExpression reference)
+    {
+        return !calls.TryGetValue(call, out var state) || IsHeld(state, reference);
     }
 
     public ImmutableHashSet<object> Join(ImmutableHashSet<object> left, ImmutableHashSet<object> right)
@@ -114,6 +120,7 @@ internal sealed class ValueFlow : IFlowLattice<ImmutableHashSet<object>>
         if(FunctionIn(step) is { } function)
         {
             Enter(function, state.Add(Running));
+            calls[step.Node] = calls.TryGetValue(step.Node, out var earlier) ? earlier.Union(state) : state;
         }
 
         if(state.Contains(Running))

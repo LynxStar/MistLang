@@ -24,6 +24,7 @@ internal sealed class ValueNames
     private readonly HashSet<object> written = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> read = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> returning = new(ReferenceEqualityComparer.Instance);
+    private readonly ValueFlow? flow;
     private Func<LocalReferenceExpression, bool> holds = static _ => true;
 
     public ValueNames(ValueBody body, ReturnedNames? returned = null)
@@ -56,7 +57,8 @@ internal sealed class ValueNames
 
         if(owners.Count > 0 && Nodes.Any(node => Given(node).Any(given => IsTracked(given.Local) && (given.Owner is null || node is not (LocalDeclarationStatement or IsPatternExpression)))))
         {
-            holds = new ValueFlow(this, body).Holds;
+            flow = new ValueFlow(this, body);
+            holds = flow.Holds;
         }
     }
 
@@ -137,7 +139,8 @@ internal sealed class ValueNames
         var entered = ValueBody.Entered(member);
         if(member is Method nested && !ValueBody.IsMember(nested))
         {
-            if(ReturnedWithin(nested, byReference) is { } captured)
+            var outer = holds;
+            if(Under(reference => outer(reference) && flow?.HoldsAt(access, reference) != false, () => ReturnedWithin(nested, byReference)) is { } captured)
             {
                 return captured;
             }
@@ -235,7 +238,7 @@ internal sealed class ValueNames
             ThisExpression => ValueOf(null),
             LocalReferenceExpression local => !IsPlace(local.Local) || OwnedTypes.IsStructStorage(local.Local.Type) ? OwnerOf(local) : null,
             AsyncExpression started => ValueOf(started.Operand),
-            AssignmentExpression stored => ValueOf(stored.Value) ?? (stored.IsCoalescing ? ValueOf(stored.Target) : null),
+            AssignmentExpression stored => SharedOf(stored.Value) ?? (stored.IsCoalescing ? SharedOf(stored.Target) : null),
             _ when TaskResult.Dropped(expression) is { } task => ValueOf(task),
             _ when !OwnedTypes.IsValueHolder(expression.Type) => ReturnedBy(expression, byReference: false),
             FieldReferenceExpression or BackingFieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => PlaceOf(expression),

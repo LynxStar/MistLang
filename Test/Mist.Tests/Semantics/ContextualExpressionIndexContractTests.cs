@@ -313,6 +313,8 @@ public sealed class ContextualExpressionIndexContractTests
     [InlineData("unknown", "", "func<Int32, Int32>", "lambda", true, "func<Int32, Int32>")]
     [InlineData("unknown", "String", "func<Int32, Pos>", "typed lambda", true, "func<Int32, Int32>")]
     [InlineData("unknown", "", "func<Int32, Pos>", "typed lambda", true, "func<Int32, Int32>")]
+    [InlineData("unknown", "", "func<Int32, Pos>", "lambda", true, "func<Int32, Pos>")]
+    [InlineData("unknown", "String", "func<Int32, Pos>", "lambda", true, "func<Int32, Pos>")]
     public void AnIndexKeepsTheEnclosingTargetOnlyWhereAnIndexerTakesItAsThatTargetHasIt(
         string key, string other, string target, string form, bool keyed, string written)
     {

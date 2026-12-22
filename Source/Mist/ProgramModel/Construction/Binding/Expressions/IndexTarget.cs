@@ -19,12 +19,13 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// target, so those parts are asked instead: one its type does not take as it is would owe a proof, or a
 /// conversion, that no indexer asked of it.
 /// Otherwise the index is written against the one parameter type the receiver's indexers give it, as an argument
-/// is against its parameter. An element access also takes an Index or a Range where its indexer takes a position,
-/// so a switch that is an Index or a Range of itself stays one. Where the indexers give no one type, the
-/// position's target stands in where the index cannot be written without one and where no indexer takes what it
-/// is without one; any other index is written without a target, and a switch then against the parameter of the
-/// indexer that takes it. Each trial declares into a scope of its own, so a pattern's binding is not met a
-/// second time by the binding that follows it.
+/// is against its parameter, and still as the position has it where an indexer takes that reading and the index
+/// cannot be written against the parameter at all. An element access also takes an Index or a Range where its
+/// indexer takes a position, so a switch that is an Index or a Range of itself stays one. Where the indexers give
+/// no one type, the position's target stands in where the index cannot be written without one and where no
+/// indexer takes what it is without one; any other index is written without a target, and a switch then against
+/// the parameter of the indexer that takes it. Each trial declares into a scope of its own, so a pattern's
+/// binding is not met a second time by the binding that follows it.
 /// </summary>
 internal static class IndexTarget
 {
@@ -44,7 +45,7 @@ internal static class IndexTarget
         if(ctx.TargetType is { } enclosing && !ReferenceEquals(enclosing, parameterType))
         {
             var known = ctx.IndexReadings.Known(expression, enclosing);
-            var stands = known ?? StandsAsThePositionHasIt(expression, receiverType, ctx, context);
+            var stands = known ?? StandsAsThePositionHasIt(expression, receiverType, parameterType, ctx, context);
             ctx.IndexReadings.Made(expression, enclosing, stands);
             if(stands)
             {
@@ -76,16 +77,34 @@ internal static class IndexTarget
         }
     }
 
-    private static bool StandsAsThePositionHasIt(ExpressionNode expression, IMistType receiverType, BindingContext ctx, BuilderContext context)
+    private static bool StandsAsThePositionHasIt(
+        ExpressionNode expression, IMistType receiverType, IMistType? parameterType, BindingContext ctx, BuilderContext context)
     {
         var interner = context.ProgramModel.TypeInterner;
         var indexers = Indexability.Indexers(receiverType);
 
-        return indexers.Count > 0
-            && Trial(expression, ctx, context, targeted: true) is { } targeted
-            && !HoldsAPartToMore(targeted, interner)
-            && Indexability.WrittenAgainst(Indexability.Select(indexers, receiverType, targeted, context), interner) is { } parameter
-            && ConversionClassifier.IsImplicit(targeted.Type, parameter, interner);
+        if(indexers.Count == 0
+            || Trial(expression, ctx, context, targeted: true, followed: true) is not { } targeted
+            || Indexability.WrittenAgainst(Indexability.Select(indexers, receiverType, targeted, context), interner) is not { } parameter
+            || !ConversionClassifier.IsImplicit(targeted.Type, parameter, interner))
+        {
+            return false;
+        }
+
+        if(!HoldsAPartToMore(targeted, interner))
+        {
+            return true;
+        }
+
+        if(parameterType is null)
+        {
+            return false;
+        }
+
+        using(ctx.PushTargetType(parameterType))
+        {
+            return Trial(expression, ctx, context, targeted: true) is null;
+        }
     }
 
     private static bool HoldsAPartToMore(Expression index, TypeInterner interner)
@@ -101,7 +120,7 @@ internal static class IndexTarget
         });
     }
 
-    private static Expression? Trial(ExpressionNode expression, BindingContext ctx, BuilderContext context, bool targeted)
+    private static Expression? Trial(ExpressionNode expression, BindingContext ctx, BuilderContext context, bool targeted, bool followed = false)
     {
         Expression bound = null!;
         var enclosing = ctx.Scope;
@@ -112,7 +131,7 @@ internal static class IndexTarget
             using(ctx.PushTargetType(targeted ? ctx.TargetType : null, targeted && ctx.TargetTypeIsFailed, targeted ? ctx.TupleTargetElements : null))
             {
                 var trial = context.Diagnostics.Withhold(() => bound = context.ProgramModel.Discarding(
-                    () => ctx.IndexReadings.Trying(() => ExpressionBinder.BindExpression(expression, ctx, context))));
+                    () => ctx.IndexReadings.Trying(() => ExpressionBinder.BindExpression(expression, ctx, context), followed)));
                 var failed = trial.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error) || PriorFailure.Of(bound);
                 trial.Discard();
 

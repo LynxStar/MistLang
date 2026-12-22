@@ -18,7 +18,7 @@ public sealed class IndexReadingsTests
             readings.Made(first, target, true);
             readings.Made(second, target, false);
             return 0;
-        });
+        }, followed: true);
 
         var taken = readings.AsTried(() => (readings.Known(first, target), readings.Known(second, target), readings.Known(second, target)));
 
@@ -39,7 +39,7 @@ public sealed class IndexReadingsTests
             readings.Made(first, target, true);
             readings.Made(second, target, true);
             return 0;
-        });
+        }, followed: true);
 
         var taken = readings.AsTried(() => (
             asked == "another index"
@@ -65,17 +65,38 @@ public sealed class IndexReadingsTests
             {
                 readings.Made(inner, target, false);
                 return 0;
-            });
+            }, followed: true);
             readings.Made(after, target, true);
             return 0;
-        });
+        }, followed: true);
 
         var taken = readings.AsTried(() => (
             readings.Known(outer, target),
-            readings.Trying(() => readings.Known(after, target)),
+            readings.Trying(() => readings.Known(after, target), followed: false),
             readings.Known(after, target)));
 
         Assert.Equal((true, null, true), taken);
+    }
+
+    [Fact]
+    public void ATrialNoBindingFollowsLeavesTheAnswersOfTheTrialBeforeIt()
+    {
+        var readings = new IndexReadings();
+        var target = HandBuiltModel.Class("Target");
+        var followed = BindingFragments.Expression(BindingFragments.Identifier("followed"));
+        var aside = BindingFragments.Expression(BindingFragments.Identifier("aside"));
+        _ = readings.Trying(() =>
+        {
+            readings.Made(followed, target, true);
+            return 0;
+        }, followed: true);
+        _ = readings.Trying(() => readings.Trying(() =>
+        {
+            readings.Made(aside, target, false);
+            return 0;
+        }, followed: true), followed: false);
+
+        Assert.True(readings.AsTried(() => readings.Known(followed, target)));
     }
 
     [Fact]
@@ -88,7 +109,7 @@ public sealed class IndexReadingsTests
         {
             readings.Made(index, target, true);
             return 0;
-        });
+        }, followed: true);
         _ = readings.AsTried(() => 0);
 
         Assert.Null(readings.Known(index, target));

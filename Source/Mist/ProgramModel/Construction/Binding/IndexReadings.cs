@@ -32,9 +32,9 @@ internal sealed class IndexReadings
         made?.Add((index, target, stands));
     }
 
-    public T Trying<T>(Func<T> trial)
+    public T Trying<T>(Func<T> trial, bool followed)
     {
-        var (outerMade, outerKnown) = (made, known);
+        var (outerMade, outerTried, outerKnown) = (made, tried, known);
         (made, known) = ([], null);
 
         try
@@ -43,7 +43,7 @@ internal sealed class IndexReadings
         }
         finally
         {
-            tried = made;
+            tried = followed ? made : outerTried;
             (made, known) = (outerMade, outerKnown);
         }
     }

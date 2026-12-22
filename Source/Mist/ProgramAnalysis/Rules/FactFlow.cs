@@ -135,6 +135,9 @@ internal sealed partial class FactFlow(
             case { Kind: FlowStepKind.End, Holds: true, Node: SwitchArm arm, SelectionTarget: { } selection } when SlotReads.HasSlots(selection.Type):
                 return Select(state, selection, arm.Result);
 
+            case { Kind: FlowStepKind.Run, Node: IsPatternExpression }:
+                return Asked(state, step);
+
             case { Kind: FlowStepKind.Run, Node: NewExpression creation }:
                 return ApplyWrites(state, creation);
 
@@ -153,7 +156,7 @@ internal sealed partial class FactFlow(
                     state = ApplyWrites(state, expression);
                 }
 
-                var term = reading.Read(ref state, expression);
+                var term = Answer(ref state, step) ?? reading.Read(ref state, expression);
                 if(expression is TupleLiteralExpression && term is { Constant.IsZero: true, Variables: [var tuple] } && term.Multipliers[0].IsOne)
                 {
                     state = CarrySlots(state, term, expression, tuple, expression.Type);
@@ -165,7 +168,7 @@ internal sealed partial class FactFlow(
                     Bindings = expression is SwitchExpression && created.Bindings.Get(expression) is not null ? created.Bindings.Remove([expression]) : created.Bindings,
                     Results = created.Results.SetItem(expression, term),
                 };
-                return RangeProof.AfterEvaluation(state, expression, reading);
+                return Asked(RangeProof.AfterEvaluation(state, expression, reading), step);
 
             default:
                 return state;
@@ -262,7 +265,7 @@ internal sealed partial class FactFlow(
         var trusted = AssignmentHolds(ref state, assignment.Target.Type, term);
         var value = Shared(assignment.Target.Type, assignment.Value, term)
             ?? FactReading.Fresh(ref state, assignment.Target.Type, RefinementFindings.Display(assignment.Target), assignment.Node, trusted);
-        state = state with { Bindings = state.Bindings.Set(holder, value), StableHolders = state.StableHolders.Remove(holder), Results = state.Results.SetItem(assignment, new Term(value)) };
+        state = state with { Bindings = state.Bindings.Set(holder, value), StableHolders = state.StableHolders.Remove(holder), Results = PartWritten(state, holder).Results.SetItem(assignment, new Term(value)) };
         state = EndAliases(state, holder);
         FactReading.CarryLength(ref state, term, assignment.Value.Type, value, assignment.Target.Type);
         if(!assignment.IsCoalescing)
@@ -455,7 +458,7 @@ internal sealed partial class FactFlow(
     {
         var old = state.Bindings.Values[holder];
         var value = FactReading.Fresh(ref state, HolderType(holder) ?? old.Type, old.DisplayName, old.Node);
-        state = state with { Bindings = state.Bindings.Set(holder, value) };
+        state = PartWritten(state, holder) with { Bindings = state.Bindings.Set(holder, value) };
         return EndAliases(StorePresence(state, holder, null, throughAlias: false), holder);
     }
 
@@ -490,7 +493,7 @@ internal sealed partial class FactFlow(
             if(state.Bindings.Get(alias) is { } old)
             {
                 var value = FactReading.Fresh(ref state, HolderType(alias) ?? old.Type, old.DisplayName, old.Node);
-                state = state with { Bindings = state.Bindings.Set(alias, value) };
+                state = PartWritten(state, alias) with { Bindings = state.Bindings.Set(alias, value) };
                 state = StorePresence(state, alias, null, throughAlias: false);
             }
         }
@@ -515,7 +518,7 @@ internal sealed partial class FactFlow(
             if(reading.Holder(ref state, location) is { } holder)
             {
                 var value = FactReading.Fresh(ref state, HolderType(holder) ?? location.Type, RefinementFindings.Display(location), location.Node);
-                state = state with { Bindings = state.Bindings.Set(holder, value), StableHolders = state.StableHolders.Remove(holder) };
+                state = PartWritten(state, holder) with { Bindings = state.Bindings.Set(holder, value), StableHolders = state.StableHolders.Remove(holder) };
                 state = EndAliases(StorePresence(state, holder, null, throughAlias: false), holder);
             }
             else
@@ -578,7 +581,7 @@ internal sealed partial class FactFlow(
             if(reading.Holder(ref state, written) is { } holder)
             {
                 var value = FactReading.Fresh(ref state, written.Type, RefinementFindings.Display(written), written.Node);
-                state = state with { Bindings = state.Bindings.Set(holder, value), StableHolders = state.StableHolders.Remove(holder) };
+                state = PartWritten(state, holder) with { Bindings = state.Bindings.Set(holder, value), StableHolders = state.StableHolders.Remove(holder) };
                 state = EndAliases(StorePresence(state, holder, null, throughAlias: false), holder);
             }
             else

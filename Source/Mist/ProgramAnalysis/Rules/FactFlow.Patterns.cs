@@ -9,25 +9,30 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed partial class FactFlow
 {
-    // An arm is tested against the value the switch read at its head, and an earlier arm's guard may have
-    // written the scrutinee since, so the arm learns only while the scrutinee still reads as that value.
+    // An arm is tested against the value the switch read at its head, so what it learns is stated of that value. An
+    // earlier arm's guard may have written the scrutinee since, and what is kept by name is learned only while the
+    // scrutinee still reads as that value.
     private FactState Tested(FactState state, SwitchExpression choice, SwitchArm arm, bool holds)
     {
         var scrutinee = choice.Scrutinee;
-        var current = state;
-        if(!state.Results.TryGetValue(scrutinee, out var evaluated) || !evaluated.Equals(reading.Read(ref current, scrutinee)))
+        if(!state.Results.TryGetValue(scrutinee, out var evaluated))
         {
             return state;
         }
 
-        var settled = !choice.Arms.TakeWhile(earlier => !ReferenceEquals(earlier, arm)).Any(earlier => earlier.Guard is not null);
-        current = LearnSidePattern(LearnPattern(current, new Subject(scrutinee, evaluated, settled), arm.Pattern, arm.Node, holds), scrutinee, arm.Pattern, holds);
+        var subject = new Subject(scrutinee, evaluated);
+        var current = LearnPattern(state, subject, arm.Pattern, arm.Node, holds);
+        current = Unchanged(ref current, subject) ? LearnSidePattern(current, scrutinee, arm.Pattern, holds) : current;
         foreach(var binding in holds ? Whole(arm.Pattern) : [])
         {
-            if(current.Bindings.Get(binding) is { } bound)
+            if(current.Bindings.Get(binding) is null)
             {
-                current = current with { Bag = current.Bag.Add(new Fact(new Term(bound).Subtract(evaluated), Relation.Equal)) };
+                continue;
             }
+
+            current = Shared(binding.Type, scrutinee, evaluated) is { } same
+                ? current with { Bindings = current.Bindings.Set(binding, same) }
+                : current with { Bag = current.Bag.Add(new Fact(new Term(current.Bindings.Values[binding]).Subtract(evaluated), Relation.Equal)) };
         }
 
         return current;
@@ -50,7 +55,8 @@ internal sealed partial class FactFlow
     private FactState LearnPattern(FactState state, Subject subject, Pattern pattern, SyntaxNode node, bool holds)
     {
         var scrutinee = subject.Read;
-        if((IntegralTypes.Range(scrutinee.Type) ?? (holds ? IntegralTypes.Range(pattern.NarrowedType) : null)) is { } range && Requirement.Of(pattern) is { } required)
+        var typed = IntegralTypes.Range(subject.Type) is not null;
+        if((IntegralTypes.Range(subject.Type) ?? (holds ? IntegralTypes.Range(pattern.NarrowedType) : null)) is { } range && Requirement.Of(pattern) is { } required)
         {
             if(range.High > long.MaxValue && Requirement.ComparesWith(pattern, long.MaxValue))
             {
@@ -79,6 +85,8 @@ internal sealed partial class FactFlow
                     }
                 }
             }
+
+            return typed ? state : LearnParts(state, subject, pattern, node, holds);
         }
         else if(RealRequirement.KindOf(scrutinee.Type) is { } realKind && RealRequirement.Of(pattern, realKind) is { } matched)
         {
@@ -99,7 +107,7 @@ internal sealed partial class FactFlow
         }
         else
         {
-            state = SlotReads.LearnPattern(state, reading, scrutinee, pattern, holds);
+            state = Unchanged(ref state, subject) ? SlotReads.LearnPattern(state, reading, scrutinee, pattern, holds) : state;
             state = LearnParts(state, subject, pattern, node, holds);
         }
 

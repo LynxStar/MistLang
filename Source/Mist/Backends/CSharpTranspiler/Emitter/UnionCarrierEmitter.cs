@@ -57,6 +57,15 @@ internal static class UnionCarrierEmitter
             foreach(var entry in entries)
             {
                 EmitAccessors(union, entry.Member, entry.Tag, inline, writer);
+
+                var respelled = entry.Constituents.Where(member => UnionStorage.SpellingIndex(union, member) > 0)
+                    .Select(member => UnionCarrierNames.TestAccessor(member, union)).Distinct(StringComparer.Ordinal);
+                foreach(var accessor in respelled)
+                {
+                    var type = Optional(entry.Member, TypeNameEmitter.EmitErased(entry.Member));
+                    writer.WriteBlankLine();
+                    writer.WriteLine($"public {type} {accessor} => {UnionCarrierNames.TestAccessor(entry.Member, union)};");
+                }
             }
 
             foreach(var entry in entries)

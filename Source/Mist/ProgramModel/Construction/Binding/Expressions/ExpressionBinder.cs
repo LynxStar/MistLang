@@ -403,17 +403,19 @@ internal static class ExpressionBinder
         var parameterTypes = choice.Selected?.ParametersList.ConvertAll(
             parameter => choice.Substitution.Apply(parameter.Type, interner));
 
+        var constructor = type is TypeParameter ? null : choice.Selected;
+
         var creation = new NewExpression(
             node,
             type,
             OwnedProvenance.AtParameters(
                 context.ProgramModel.Clones,
-                ImplicitConversions.AtParameters(settled, choice.Selected, parameterTypes, interner, (ctx.Scope, context)), choice.Selected?.ParametersList),
-            choice.Selected,
+                ImplicitConversions.AtParameters(settled, choice.Selected, parameterTypes, interner, (ctx.Scope, context)), constructor?.ParametersList),
+            constructor,
             ObjectInitializerBinder.Bind(initializer, type, ctx, context),
             parameterTypes)
         {
-            ContextTypes = ContextBinding.TypesOf(choice.Selected, contextType => choice.Substitution.Apply(contextType, interner)),
+            ContextTypes = ContextBinding.TypesOf(constructor, contextType => choice.Substitution.Apply(contextType, interner)),
             Captures = captures ?? [],
             WrittenRef = writtenRef,
             IsLeftToCSharp = choice.IsLeftToCSharp,

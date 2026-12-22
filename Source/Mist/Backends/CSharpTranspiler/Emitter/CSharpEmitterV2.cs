@@ -8,7 +8,6 @@ using Mist.Driver.Contracts;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
-using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -127,6 +126,7 @@ internal sealed partial class CSharpEmitterV2
         IndexerLocations.Reset();
         using var initializerConstructors = InitializerConstructors.Enter(diagnostics);
         InitializerWrites.Reset();
+        ConstructorConstraintInterfaces.Reset();
         BorrowMarker.Used = false;
         BorrowedCarrier.UsesOptional = false;
         AsyncLoanRuntime.Used = false;
@@ -190,6 +190,7 @@ internal sealed partial class CSharpEmitterV2
         using var unionCarriers = UnionCarriers.Enter(unions);
         using var overloads = OverloadNames.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var staticCopyReach = StaticCopyReach.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var closingRelays = UnknownClosingRelays.Enter((ProgramModel.Model.ProgramModel)programModel);
 
         if(model.TypeInterner.ConstructedTypes.Count != constructionCount && !DiscoverMonomorphs(model))
         {
@@ -205,7 +206,6 @@ internal sealed partial class CSharpEmitterV2
         // project says, where an annotated reference is CS8669 and an unannotated one is oblivious.
         using(TypeNameEmitter.Oblivious())
         {
-            EmitConstructorConstraintInterfaces(outputDir, files);
             EmitStructInitMarker(outputDir, files);
             EmitUnionCarriers(outputDir, files);
             EmitDependentCarriers(outputDir, files);
@@ -376,7 +376,7 @@ internal sealed partial class CSharpEmitterV2
     private IEnumerable<UnionType> ClosedUnions()
     {
         var interner = ((ProgramModel.Model.ProgramModel)programModel).TypeInterner;
-        return interner.UnionTypes.Where(union => !OptionalUnion.IsOptional(union) && !IsOpen(union));
+        return interner.UnionTypes.Where(union => !OptionalUnion.IsOptional(union) && !IsOpen(union) && UnionCarrierEmitter.IsDeclarable(union));
     }
 
     private static void EmitVoidStandIn(string outputDir, GeneratedFiles files)
@@ -390,108 +390,6 @@ internal sealed partial class CSharpEmitterV2
     internal static bool IsOpen(IMistType type)
     {
         return TypeParameterReach.Carried(type).Count > 0;
-    }
-
-    /// <summary>
-    /// One interface per distinct parameterized constructor constraint signature, in its own file
-    /// because the declaration that constrains and the type that closes may sit in any namespace and
-    /// each emitted file carries only its own unit's usings.
-    /// <para>
-    /// Collected from the CONSTRAINTS rather than from what closes them, because a <c>where</c> clause
-    /// names the interface whether or not the generic is ever instantiated.
-    /// </para>
-    /// </summary>
-    private void EmitConstructorConstraintInterfaces(string outputDir, GeneratedFiles files)
-    {
-        var signatures = new Dictionary<string, IReadOnlyList<IMistType>>(StringComparer.Ordinal);
-
-        foreach(var type in EmittableTypes())
-        {
-            foreach(var parameter in type.TypeParametersList)
-            {
-                Collect(parameter, signatures);
-            }
-
-            foreach(var method in type.MethodsList)
-            {
-                foreach(var parameter in method.TypeParametersList)
-                {
-                    Collect(parameter, signatures);
-                }
-            }
-        }
-
-        foreach(var method in EmittableBlocks().SelectMany(block => block.MethodsList))
-        {
-            foreach(var parameter in method.TypeParametersList)
-            {
-                Collect(parameter, signatures);
-            }
-        }
-
-        if(signatures.Count == 0)
-        {
-            return;
-        }
-
-        var writer = new CSharpWriter();
-        writer.WriteLine($"namespace {ConstructorConstraintInterfaces.Namespace};");
-        writer.WriteBlankLine();
-
-        var first = true;
-        foreach(var (name, signature) in signatures.OrderBy(entry => entry.Key, StringComparer.Ordinal))
-        {
-            if(!first)
-            {
-                writer.WriteBlankLine();
-            }
-
-            first = false;
-            writer.WriteLine($"public interface {name}<{ConstructorConstraintInterfaces.TypeParameters(signature)}>");
-            using(writer.Block())
-            {
-                var parameters = ConstructorConstraintInterfaces.DeclaredParameters(signature);
-                writer.WriteLine(
-                    $"static abstract T {ConstructorConstraintInterfaces.MemberName}({parameters});");
-            }
-        }
-
-        files.Add(Path.Combine(outputDir, "__ConstructorConstraints.g.cs"), writer.ToString());
-    }
-
-    private static void Collect(TypeParameter parameter, Dictionary<string, IReadOnlyList<IMistType>> signatures)
-    {
-        foreach(var signature in ConstraintClosureRegistry.Parameterized(parameter))
-        {
-            signatures[ConstructorConstraintInterfaces.InterfaceName(signature)] = signature;
-        }
-    }
-
-    private IEnumerable<ExtensionBlock> EmittableBlocks()
-    {
-        return programModel.Assemblies
-            .Where(assembly => assembly.HasMistSource)
-            .SelectMany(assembly => assembly.CompilationUnits)
-            .SelectMany(unit => unit.Extensions);
-    }
-
-    private IEnumerable<MemberType> EmittableTypes()
-    {
-        foreach(var assembly in programModel.Assemblies)
-        {
-            if(!assembly.HasMistSource)
-            {
-                continue;
-            }
-
-            foreach(var unit in assembly.CompilationUnits)
-            {
-                foreach(var type in unit.Types.OfType<MemberType>())
-                {
-                    yield return type;
-                }
-            }
-        }
     }
 
     private NamespaceIndex NamesInScope()

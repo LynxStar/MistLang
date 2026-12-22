@@ -64,23 +64,27 @@ internal sealed class ClosingWitnesses : IDisposable
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics)
     {
         var sensitivity = SlotSensitivity.Discover(model);
-        sensitivity.Report(SourceBodies.Of(model), SlotSensitivity.SourceDeclared(model), SourceTypes.ExtensionsOf(model), diagnostics);
         var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
         var closings = SlotSensitivity.Closings(model, roots).ToList();
         var answers = SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0).ToList();
+        var valued = Decide(sensitivity, closings, answers);
+        var built = Factored(closings, answers, valued);
+
+        // Entered first, because whether a CLR generic may hand back a struct with no witness depends on which parameters take one.
+        var entered = Enter(valued, built);
+        sensitivity.Report(SourceBodies.Of(model), SlotSensitivity.SourceDeclared(model), SourceTypes.ExtensionsOf(model), diagnostics);
+
         var nodes = roots.SelectMany(BodyWalker.DescendantsAndSelf);
         var stackAllocated = nodes.OfType<StackallocExpression>().Select(allocation => allocation.ElementType);
         var sized = Sized(sensitivity, closings, answers, stackAllocated, ClrConstruction.ByTypeValue(nodes));
-        var witnessed = Decide(sensitivity, closings, answers, sized);
-        var factored = Factored(closings, answers, witnessed);
 
         if(sized.Count == 0)
         {
-            return Enter(witnessed, factored, sized);
+            return entered;
         }
 
-        var valued = Decide(sensitivity, closings, answers);
-        var built = Factored(closings, answers, valued);
+        var witnessed = Decide(sensitivity, closings, answers, sized);
+        var factored = Factored(closings, answers, witnessed);
         return Enter(witnessed, factored, sized, witnessed.Where(parameter => !valued.Contains(parameter)), factored.Where(parameter => !built.Contains(parameter)));
     }
 

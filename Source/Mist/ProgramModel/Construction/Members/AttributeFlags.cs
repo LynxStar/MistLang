@@ -15,6 +15,8 @@ namespace Mist.ProgramModel.Construction.Members;
 /// <summary>
 /// Which array literals among an attribute's arguments build a value of a flags enum. The model chooses no
 /// constructor for an attribute, C# does, so a literal is one only where every constructor left agrees on it.
+/// A constructor is left unless C# is sure to refuse it: an argument is emitted without a cast, and a constant
+/// whose value is not read here counts as a zero, which fits every integral type and every enum.
 /// </summary>
 internal sealed class AttributeFlags(IMistType attribute, Scope scope, BuilderContext context)
 {
@@ -113,19 +115,20 @@ internal sealed class AttributeFlags(IMistType attribute, Scope scope, BuilderCo
             : PriorFailure.Of(pair.First) || Reaches(pair.First, pair.Second));
     }
 
-    /// <summary>
-    /// A valid argument is a constant even where its value is not read here. An unread one counts as a zero,
-    /// which fits every integral type and every enum, so no constructor C# may choose is ruled out.
-    /// </summary>
     private bool Reaches(Expression argument, IMistType slot)
     {
         var constant = ClrConstant.Of(argument) ?? argument;
-        // A constant division is emitted as C#'s own, which has the plain number's type.
-        var type = ConversionRelation.Unrefined(ResultTypes.Of(constant.Type)?.Success ?? constant.Type);
+        var type = OperatorAdmissibility.Underlying(ResultTypes.Of(constant.Type)?.Success ?? constant.Type);
+        slot = OperatorAdmissibility.Underlying(slot);
 
-        return ConversionClassifier.IsImplicit(type, slot, interner)
+        return (ConversionClassifier.IsImplicit(type, slot, interner) && !NeedsCast(type, slot))
             || ConstantConversion.Fits(IntegralConstant.Fold(constant) ?? 0, type, slot)
             || (slot is EnumType && OperatorAdmissibility.IsNumeric(type) && MayBeZero(constant));
+    }
+
+    private static bool NeedsCast(IMistType type, IMistType slot)
+    {
+        return type is EnumType && OperatorAdmissibility.IsNumeric(slot);
     }
 
     private static bool MayBeZero(Expression argument)

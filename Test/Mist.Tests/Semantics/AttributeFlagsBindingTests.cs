@@ -25,6 +25,10 @@ public sealed class AttributeFlagsBindingTests
         f.Fragments.Register(f.Built.Type("Char"));
         f.Access.MembersList.AddRange([new EnumMember("Read", false, null), new EnumMember("Write", false, null)]);
         f.Share.MembersList.Add(new EnumMember("Open", false, null));
+        foreach(var number in new[] { "Int32", "Double" })
+        {
+            Assert.IsAssignableFrom<ConcreteType>(f.Built.Type(number)).BaseType = Assert.IsAssignableFrom<ConcreteType>(f.Built.Type("Object"));
+        }
     }
 
     [Theory]
@@ -239,6 +243,9 @@ public sealed class AttributeFlagsBindingTests
     [InlineData("cast", "Byte")]
     [InlineData("cast", "Share")]
     [InlineData("real zero", "Share")]
+    [InlineData("enum member", "Share")]
+    [InlineData("enum member", "Object")]
+    [InlineData("sum", "refined")]
     public void AConstantThatMayReachTheArraysConstructorKeepsTheArray(string constant, string beside)
     {
         Declare(f.Access, f.Built.Type("Object"));
@@ -259,6 +266,10 @@ public sealed class AttributeFlagsBindingTests
     [InlineData("sum", "Int32", "Share")]
     [InlineData("real", "Double", "Share")]
     [InlineData("character", "Char", "Share")]
+    [InlineData("enum member", "Share", "Int32")]
+    [InlineData("enum member", "Share", "Int64")]
+    [InlineData("enum member", "Object", "Int32")]
+    [InlineData("enum member", "Share", "Access")]
     public void AConstantOnlyTheEnumsConstructorTakesLeavesTheLiteralAsFlags(string constant, string beside, string besideArray)
     {
         Declare(f.Access, Slot(beside));
@@ -318,6 +329,7 @@ public sealed class AttributeFlagsBindingTests
             "field" => Infinite(),
             "cast" => Cast("Int32", Read),
             "real zero" => Expression(FloatLiteral("0.0")),
+            "enum member" => Member("Share", "Open"),
             "real" => Expression(FloatLiteral("1.5")),
             _ => Expression(CharacterLiteral('a')),
         };
@@ -351,7 +363,13 @@ public sealed class AttributeFlagsBindingTests
 
     private IMistType Slot(string name)
     {
-        return name == "Share" ? f.Share : f.Built.Type(name);
+        return name switch
+        {
+            "Share" => f.Share,
+            "Access" => f.Access,
+            "refined" => HandBuiltModel.Refined(f.Integer),
+            _ => f.Built.Type(name),
+        };
     }
 
     private static ExpressionNode Number(string digits)

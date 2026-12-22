@@ -24,6 +24,7 @@ public sealed class AsyncReceiverLoanTests
     private readonly Field count;
     private readonly Field kept;
     private readonly Field many;
+    private readonly CompilationUnit unit = new() { SourcePath = "meter.mist" };
 
     public AsyncReceiverLoanTests()
     {
@@ -32,7 +33,6 @@ public sealed class AsyncReceiverLoanTests
         kept = new Field("kept", meter, default, default) { DeclaringType = f.Box };
         many = new Field("many", ArrayOf(meter), default, default) { DeclaringType = f.Box };
         f.Box.FieldsList.AddRange([kept, many]);
-        var unit = new CompilationUnit { SourcePath = "meter.mist" };
         unit.Types.AddRange([meter, f.Box, f.Sink]);
         f.Model.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
         _ = f.Model.Model.RegisterType(((ConstructedType)f.Task).Definition);
@@ -53,6 +53,27 @@ public sealed class AsyncReceiverLoanTests
         Assert.Contains("Raise(MistAsyncLoan<Meter> @this)", code);
         Assert.Contains("Meter.Raise(new MistAsyncLoan<Meter>(() => ref this.kept))", code);
         Assert.Matches(@"Meter\.Raise\(new MistAsyncLoan<Meter>\(.*MistArrayLocation\.Capture\(this\.many, 0\).*\(\) => ref (\w+)\.Array\[\1\.Index\]", code);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void AFieldOfAClassHeldByTheCallerIsLentFromTheInstanceHeldWhenTheCallBegan(bool inStruct, bool rebinds)
+    {
+        ConcreteType owner = inStruct ? HandBuiltModel.Struct("Own") : HandBuiltModel.Class("Own");
+        var inner = new Field("inner", f.Box, default, default) { DeclaringType = owner };
+        owner.FieldsList.Add(inner);
+        unit.Types.Add(owner);
+        var raise = Raise(rebinds);
+        var receiver = new MemberAccessExpression(HandBuiltModel.Node(), Ref(inner), "kept", meter, member: new FieldResult(kept, f.Box, []));
+
+        Emit(raise, Use(owner, Run(CallOn(receiver, raise))));
+
+        var code = Result();
+        Assert.Matches(@"Meter\.Raise\(new MistAsyncLoan<Meter>\(\(\(\(this\.inner \?\? throw .*\) is var (\w+) \? .*\(\) => ref \1\.kept\)", code);
+        Assert.DoesNotContain("=> ref this", code);
     }
 
     [Fact]
@@ -164,13 +185,18 @@ public sealed class AsyncReceiverLoanTests
 
     private Method Use(params Statement[] statements)
     {
+        return Use(f.Box, statements);
+    }
+
+    private Method Use(MemberType owner, params Statement[] statements)
+    {
         var use = new Method("Show", f.Void, [], new MemberModifiers { IsAsync = true })
         {
-            DeclaringType = f.Box,
+            DeclaringType = owner,
             Body = HandBuiltModel.Block(statements),
             DeclarationNode = HandBuiltModel.Node(),
         };
-        f.Box.MethodsList.Add(use);
+        owner.MethodsList.Add(use);
         return use;
     }
 
@@ -179,7 +205,7 @@ public sealed class AsyncReceiverLoanTests
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
         using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
         MethodEmitter.Emit(raise, false, writer, diagnostics, meter);
-        MethodEmitter.Emit(use, false, writer, diagnostics, f.Box);
+        MethodEmitter.Emit(use, false, writer, diagnostics, use.DeclaringType);
     }
 
     private static InvocationExpression CallOn(Expression receiver, Method method, params Expression[] arguments)

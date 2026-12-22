@@ -53,7 +53,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append($"new {AsyncLoanRuntime.PlainType(TypeNameEmitter.EmitInferable(type))}(");
-        if(ReferenceEquals(plan.Storage!.Place.Root, BodyView.ThisRoot) && plan.Storage.Element is null)
+        if(plan.Storage!.Element is null && ResumableLocationRoot(plan.Operand) is null && ReferenceEquals(plan.Storage.Place.Root, BodyView.ThisRoot))
         {
             writer.Append($"() => ref {Render(plan.Operand, diagnostics)}");
         }

@@ -347,7 +347,7 @@ internal static partial class UsesTable
             _ => (null, null),
         };
 
-        if(set.Member is not { } member)
+        if(set.Member is not { } member || StorageLocations.ReturnedReference(target) is not null)
         {
             return null;
         }

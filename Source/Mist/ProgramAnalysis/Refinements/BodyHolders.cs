@@ -107,6 +107,7 @@ internal sealed class BodyHolders
             IndexExpression { Indexer: null } element when Owned(element.Receiver, owned) => WriteReach.Nothing,
             IndexExpression element => WriteReach.Storage(element.Type, anyField: element.Indexer?.Modifiers.IsRef == true),
             InvocationExpression call when ReturnsRef(call) => ReturnedStorage.Of(call, this),
+            _ when StorageLocations.ReturnedReference(target) is not null => WriteReach.Storage(target.Type, anyField: true),
             _ => WriteReach.Nothing,
         };
     }

@@ -19,7 +19,7 @@ internal static partial class BodyEmitter
     {
         var name = TemporaryName();
         EmitSequenced(call, $"var {name} = ", writer, diagnostics);
-        writer.WriteLine(DropInsertion.EndChain(name, call.Type, blockingAwaits || !awaitsCleanup));
+        writer.WriteLine(DropInsertion.EndChain(name, call.Type, blockingAwaits || !awaitsCleanup, dropsResult: true));
     }
 
     private static void EmitReturn(ReturnStatement returnStmt, CSharpWriter writer, DiagnosticBag diagnostics)

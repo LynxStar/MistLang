@@ -44,6 +44,8 @@ Constant patterns match a specific literal value — integers, strings, or boole
 
 String constants require a `_` catch-all arm to ensure exhaustiveness — a finite set of constants never covers every string. Over an integer, a `char`, a `bool` or an enum the compiler searches the arms' value sets exactly: constant arms alone leave a gap, and the warning names a value no arm matches, but relational arms that partition the type (`< 0`, `0`, `> 0`) are exhaustive without a catch-all, as are boolean switches with both `true` and `false` arms. An optional scrutinee such as `bool?` also needs its `void` case: `true` and `false` arms cover only the present values.
 
+A .NET enum marked `[Flags]` is the exception among enums. Its members can be combined, so arms for all of them still leave values out, and the `switch` needs an arm for everything else: `_`, `var` or the enum's own type. See [Flags Enums](../advanced/dotnet-interop.md#flags-enums).
+
 ## Regex Pattern Arms
 
 Regex literals can be used directly as switch arms when the scrutinee is a `string`. Each arm tests whether the string matches the pattern. Since regex patterns can never prove they cover all possible strings, a `_` catch-all is always required.

@@ -52,7 +52,7 @@ This feature is motivated by the real-world use case in `Pendragon.Tests/StateMa
 
 1. WHEN a tuple positional pattern element is a qualified identifier referencing an enum member (e.g., `WorkItemState.Pending`), THE Semantic_Model_Builder SHALL resolve the element as a constant pattern containing the enum member's value, using the same namespace-aware enum resolution used for enum patterns in `is` expressions.
 2. WHEN a switch expression arm uses a tuple positional pattern with enum member elements (e.g., `(WorkItemState.Pending, WorkItemState.Searching) => true`), THE Type_Checker SHALL validate that each enum member element is type-compatible with the corresponding tuple element type of the scrutinee.
-3. WHEN multiple switch arms each use tuple positional patterns with different enum member combinations, THE Exhaustiveness_Checker SHALL recognize each arm as covering only the specific constant values named, and SHALL require a catch-all arm or complete enum coverage for exhaustiveness.
+3. WHEN multiple switch arms each use tuple positional patterns with different enum member combinations, THE Exhaustiveness_Checker SHALL recognize each arm as covering only the specific constant values named, and SHALL require a catch-all arm or complete enum coverage for exhaustiveness. Naming every member is not complete coverage of a .NET enum marked `[Flags]` (flags-enums Requirement 12).
 4. IF an enum member element references a member that does not exist on the enum type, THEN THE Compiler SHALL emit an error-severity diagnostic naming the unresolved member and the enum type.
 
 ### Requirement 3: C# Emission of Tuple Positional Patterns in Switch Arms

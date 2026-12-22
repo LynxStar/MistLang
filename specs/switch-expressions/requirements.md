@@ -110,6 +110,7 @@ The compiler parses and formats switch expressions, resolves arm results, checks
 6. IF the Switch_Arms do not exhaustively cover the Scrutinee type, THEN THE Exhaustiveness_Checker SHALL report a diagnostic error indicating which cases are not covered.
 7. THE Exhaustiveness_Checker SHALL recognize a `_` (discard) pattern as covering all remaining values of any type.
 8. THE Exhaustiveness_Checker SHALL recognize a `var` pattern as covering all remaining values of any type.
+9. WHEN the Scrutinee type is a .NET enum marked `[Flags]`, THE Exhaustiveness_Checker SHALL NOT treat arms for all of its members as covering it, because members can be combined (flags-enums Requirement 12).
 
 ### Requirement 7: Unreachable Arm Detection
 

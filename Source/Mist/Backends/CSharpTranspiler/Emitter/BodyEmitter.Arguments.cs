@@ -43,9 +43,16 @@ internal static partial class BodyEmitter
 
         var count = flattened is null ? arguments.Count : parameters!.Count;
         var next = 0;
+        var written = 0;
         for(var i = 0; i < count; i++)
         {
-            Separate(i, writer);
+            if(i != flattened && arguments[next] is SpreadExpression empty && TupleWidth(empty.Operand.Type) == 0)
+            {
+                next++;
+                continue;
+            }
+
+            Separate(written++, writer);
             var parameter = parameters is not null && i < parameters.Count ? parameters[i] : null;
             var target = parameterTypes is not null && i < parameterTypes.Count ? parameterTypes[i] : null;
             if(i == flattened)
@@ -406,7 +413,7 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static int? TupleWidth(IMistType type)
+    internal static int? TupleWidth(IMistType type)
     {
         var elements = TypeNameEmitter.Closed(type) switch
         {

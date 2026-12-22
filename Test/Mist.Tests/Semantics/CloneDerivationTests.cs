@@ -297,6 +297,32 @@ public sealed class CloneDerivationTests
         Assert.Equal(CloneKind.Derived, Judge(dog).Kind);
     }
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public async Task AnInheritanceCycleEndsTheJudgment(int length, bool isReadonly)
+    {
+        var links = Cycle(length);
+        links.ForEach(link => link.Modifiers = link.Modifiers with { IsReadonly = isReadonly });
+
+        var verdict = await Task.Run(() => Judge(links[0])).WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(isReadonly ? CloneKind.Unchangeable : CloneKind.Derived, verdict.Kind);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void ABoundInAnInheritanceCycleGuaranteesNoClone(int length)
+    {
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(Cycle(length)[0]));
+
+        Assert.Equal(CloneKind.Refused, Judge(parameter).Kind);
+    }
+
     [Fact]
     public void AnInheritedFieldIsJudgedAsTheSubclasssOwn()
     {
@@ -416,6 +442,17 @@ public sealed class CloneDerivationTests
     private CloneDerivation Clones()
     {
         return new CloneDerivation(declared);
+    }
+
+    private List<ClassType> Cycle(int length)
+    {
+        var links = Enumerable.Range(0, length).Select(index => Class($"Link{index}")).ToList();
+        for(var index = 0; index < length; index++)
+        {
+            links[index].BaseType = links[(index + 1) % length];
+        }
+
+        return links;
     }
 
     private static ClassType Owned(ClassType type)

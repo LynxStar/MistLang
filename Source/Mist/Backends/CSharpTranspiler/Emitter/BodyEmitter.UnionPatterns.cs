@@ -75,7 +75,7 @@ internal static partial class BodyEmitter
         {
             var bound = TemporaryName();
             writer.Append($"var {bound}");
-            hoisted.Add(new HoistedTest(RenderUnionCondition(pattern, union, bound, diagnostics, diagnosticSite)));
+            hoisted.Add(new HoistedTest(RenderUnionCondition(pattern, union, bound, diagnostics, diagnosticSite), ReadsSlot(pattern)));
             return;
         }
 
@@ -165,9 +165,18 @@ internal static partial class BodyEmitter
     {
         var opened = false;
         IMistType? constituentSubject = null;
-        EmitList.Separated(Conjuncts(conjunction), " and ", writer, operand =>
+        var operands = Conjuncts(conjunction).ToList();
+        var first = operands.FindIndex(operand => PatternConstituent(operand) is not null);
+        if(hoisted is not null && first >= 0 && !BooleanPatternConditions.ContainsUnselectedVoid(conjunction)
+            && operands.GetRange(first, operands.Count - first) is var held && StructBesideSlot(held) is (0, _))
         {
-            if(!opened && PatternConstituent(operand) is { } constituent)
+            operands.RemoveRange(first, held.Count);
+            operands.Add(new ConjunctionPattern(conjunction.Node, conjunction.NarrowedType, held));
+        }
+
+        EmitList.Separated(operands, " and ", writer, operand =>
+        {
+            if(!opened && PatternConstituent(operand is ConjunctionPattern { Operands: [var lead, ..] } ? lead : operand) is { } constituent)
             {
                 OpenUnionPattern(constituent, union, writer);
                 opened = true;
@@ -187,7 +196,7 @@ internal static partial class BodyEmitter
                     (pattern, subject) => BooleanPatternConditions.IsUnselectedVoid(pattern) ? $"((object){subject} is null or {TypeNames.Of("Standard.Void")})"
                         : RenderPatternCondition(pattern, subject, diagnostics),
                     expression => Render(expression, diagnostics),
-                    typeTest => TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics))));
+                    typeTest => TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics)), ReadsSlot(operand)));
             }
             else if(operand is CatchAllPattern { Binding: { } bound } && TypeNameEmitter.IsReferenceKind(bound.Type))
             {

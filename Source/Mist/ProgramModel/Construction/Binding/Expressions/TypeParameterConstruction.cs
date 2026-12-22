@@ -12,39 +12,63 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
-/// The choice names no constructor: a constraint promises a signature, and which constructor answers it is each
-/// type argument's. C# makes that choice from the arguments as they are emitted, and binding one again can emit it
-/// differently: an array literal takes another element type, and <c>void</c> turns from a type into absence. So
-/// arguments C# may already take for some signature are passed as first bound, even where only C# can tell. Only when
+/// A constraint promises a signature, and which constructor answers it is each type argument's. Arguments that fit
+/// some constraint as first bound select among the constraints as an ordinary call selects among constructors.
+/// Any others leave the choice to C#, which makes it from the arguments as they are emitted, and binding one again
+/// can emit it differently: an array literal takes another element type, and <c>void</c> turns from a type into
+/// absence. So those C# may take for some signature are passed as first bound, even where only C# can tell. Only when
 /// it can take them for none are they bound again, each against the best signature's type or, where none is proven
 /// best, against a type every candidate gives it. A call that holds an array literal is refused where no candidate
 /// can be best.
 /// </summary>
 internal static class TypeParameterConstruction
 {
-    public static (IReadOnlyList<Expression> Arguments, IReadOnlyList<bool> WrittenRef, OverloadChoice<Constructor> Choice) Bind(
+    public static (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice) Bind(
         TypeParameter parameter,
         ArgumentListNode? argumentList,
         Storm.Runtime.SyntaxNode node,
         BindingContext ctx,
         BuilderContext context)
     {
-        var (arguments, writtenRef) = ArgumentBinder.Bind(argumentList, new List<Constructor>(), ctx, context);
+        var bound = ArgumentBinder.Bind(argumentList, new List<Constructor>(), ctx, context);
+        var arguments = bound.Arguments;
         var choice = new OverloadChoice<Constructor> { Selected = null };
 
-        if(!ConstructorConstraintSelection.Admits(parameter, arguments, context.ProgramModel.TypeInterner))
+        if(!ConstructorConstraintSelection.Admits(parameter, arguments, context))
         {
-            if(Retargeted(parameter, arguments, writtenRef, argumentList, ctx, context) is not { } retargeted)
+            if(Retargeted(parameter, arguments, bound.WrittenRef, argumentList, ctx, context) is not { } retargeted)
             {
                 choice.FailureExpression = ConstructorConstraintSelection.Refuse(parameter, arguments, node, context.Diagnostics);
-                return (arguments, writtenRef, choice);
+                return (bound, choice);
             }
 
             arguments = retargeted;
             choice = new OverloadChoice<Constructor> { Selected = null, IsLeftToCSharp = true };
         }
+        else if(Selection(parameter, arguments, bound.WrittenRef, context) is { } selection)
+        {
+            if(selection.Ambiguous.Count > 0)
+            {
+                selection.FailureExpression = OverloadFailure.Retain(
+                    selection, selection.Ambiguous, arguments, $"constructor '{parameter.Name}'", node, context.Diagnostics);
+                return (bound with { Arguments = arguments }, selection);
+            }
 
-        return (ArgumentBinder.Settle(arguments, null, choice.Substitution, ctx, context), writtenRef, choice);
+            choice = selection.Selected is null ? choice : selection;
+        }
+
+        return (bound with { Arguments = ArgumentBinder.Settle(arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context) }, choice);
+    }
+
+    private static OverloadChoice<Constructor>? Selection(
+        TypeParameter parameter, IReadOnlyList<Expression> arguments, IReadOnlyList<bool> writtenRef, BuilderContext context)
+    {
+        return arguments.Count == 0 || parameter.HasInvalidConstraints || writtenRef.Contains(true)
+            || arguments.Any(argument => argument is SpreadExpression || PriorFailure.Of(argument))
+                ? null
+                : OverloadResolution.Select(
+                    ConstructorConstraintSelection.Overloads(parameter), arguments, receiver: null, typeArguments: null,
+                    context.ProgramModel.TypeInterner, constructTask: context.Resolver.ConstructTask);
     }
 
     private static IReadOnlyList<Expression>? Retargeted(
@@ -77,7 +101,10 @@ internal static class TypeParameterConstruction
 
         if(standing.Count > 0)
         {
-            return isRefusedForItsArray(standing, fitting.FindAll(standing.Contains)) ? null : arguments;
+            return isRefusedForItsArray(standing, fitting.FindAll(standing.Contains)) ? null : [.. arguments.Select((argument, i) =>
+                standing.TrueForAll(signature => ConstraintSignatureOrder.IsSame(signature[i], standing[0][i], interner))
+                    ? entering(i, standing[0][i])
+                    : argument)];
         }
 
         var signatures = candidates.ConvertAll(candidate => candidate.Signature);
@@ -105,23 +132,34 @@ internal static class TypeParameterConstruction
 
         bool standsFor(int i, IMistType target)
         {
-            return writtenRef[i]
-                ? ConstructorConstraintSelection.Fits(arguments[i], target, interner)
+            return writtenRef[i] || arguments[i] is MethodGroupExpression
+                ? ConstructorConstraintSelection.Fits(arguments[i], target, context)
                 : ReachOf(arguments[i], target, interner) != Reach.None;
         }
 
         Reach reachOf(int i, IMistType target)
         {
-            return ConstructorConstraintSelection.Fits(arguments[i], target, interner) ? Reach.Proven
-                : writtenRef[i] ? Reach.None
+            return ConstructorConstraintSelection.Fits(arguments[i], target, context) ? Reach.Proven
+                : writtenRef[i] || arguments[i] is MethodGroupExpression ? Reach.None
                 : ReachOf(written[i], target, ctx, context);
         }
 
         Expression boundAgainst(int i, IMistType target)
         {
-            return ConstructorConstraintSelection.Fits(arguments[i], target, interner)
-                ? arguments[i]
+            return ConstructorConstraintSelection.Fits(arguments[i], target, context)
+                ? entering(i, target)
                 : Trial(written[i], target, ctx, context, keep: true).Bound;
+        }
+
+        Expression entering(int i, IMistType target)
+        {
+            return arguments[i] switch
+            {
+                MethodGroupExpression group => MethodGroupConversion.SettleArgument(group, target, context, ctx.Scope),
+                var argument when !writtenRef[i] && ResultTypes.Of(target) is not null && ResultTypes.Of(argument.Type) is null =>
+                    ImplicitConversions.At(argument, target, interner, (ctx.Scope, context)),
+                var argument => argument,
+            };
         }
     }
 

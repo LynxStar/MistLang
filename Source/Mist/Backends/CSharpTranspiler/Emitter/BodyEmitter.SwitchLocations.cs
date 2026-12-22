@@ -63,7 +63,7 @@ internal static partial class BodyEmitter
     {
         var storage = SwitchPatternStorage(selection, diagnostics);
         var live = storage?.Selection is not null || RetestsLocation(selection, storage)
-            || (storage is not null && selection.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern)));
+            || (storage is not null && selection.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, selection.Scrutinee.Type)));
         var subject = live ? storage!.Location : TemporaryName();
         var arms = PackTuplePatterns.Reached(selection.Arms).ToArray();
         var (_, _, copyOptional, retainOptional) = SwitchPatternReceiver(selection);

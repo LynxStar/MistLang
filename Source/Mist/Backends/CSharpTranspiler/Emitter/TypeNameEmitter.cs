@@ -9,6 +9,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class TypeNameEmitter
 {
+    public const string Dynamic = "dynamic";
+
     [ThreadStatic]
     private static Frame? substituting;
 
@@ -29,6 +31,9 @@ internal static partial class TypeNameEmitter
 
     [ThreadStatic]
     private static bool nominalArguments;
+
+    [ThreadStatic]
+    private static bool asking;
 
     /// <summary>
     /// Spells every type parameter bound by <paramref name="substitution"/> as its argument for the
@@ -165,6 +170,20 @@ internal static partial class TypeNameEmitter
         return Emit(type);
     }
 
+    public static string EmitAsked(IMistType closing)
+    {
+        asking = true;
+
+        try
+        {
+            return EmitNominal(closing);
+        }
+        finally
+        {
+            asking = false;
+        }
+    }
+
     /// <summary>
     /// A value-routed parameter is refused here, the one place every type position passes through, rather
     /// than at each pattern, argument and declaration that can name it: the value route erases it from the
@@ -255,6 +274,11 @@ internal static partial class TypeNameEmitter
             return EmitAsPatternType(refined.BaseType);
         }
 
+        if(type is IQualifiedType qualified)
+        {
+            return EmitAsPatternType(qualified.ReferentType);
+        }
+
         var elementTypes = type switch
         {
             NamedTupleType named => named.Underlying.ElementTypes,
@@ -262,10 +286,12 @@ internal static partial class TypeNameEmitter
             _ => null,
         };
 
-        return elementTypes is null
-            ? EmitUnannotated(type)
-            : ValueTupleNesting.Spelled([.. Expand(elementTypes).Select(Emit)])
-            ;
+        if(elementTypes is not null)
+        {
+            return ValueTupleNesting.Spelled([.. Expand(elementTypes).Select(Emit)]);
+        }
+
+        return UnknownClosings.Of(type) is null ? EmitUnannotated(type) : Emit(UnknownType.Instance);
     }
 
     internal static bool ContainsUnknown(IMistType type, bool includeUnknownType = true)

@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -43,6 +44,12 @@ internal static class DefaultSynthesis
         if(BodyEmitter.EmitTypeDefault(type) is { } literal)
         {
             return literal;
+        }
+
+        if(type is UnionType union && union.Constituents.FirstOrDefault(OptionalUnion.IsVoid) is { } absent
+            && UnionEntry.Arm(absent, union) is { Entry: var entry })
+        {
+            return $"({entry}({TypeNames.Of(WellKnownTypes.Void.FullyQualifiedName)}.Instance))";
         }
 
         if(type is TypeParameter parameter && DefaultWitnesses.IsWitnessed(parameter))

@@ -510,7 +510,7 @@ internal sealed class UnsafeReach : IDisposable
 
     internal static IMistType ClosedOwner(MemberType declaring, params IMistType[] starts)
     {
-        if(declaring.TypeParametersList.Count == 0)
+        if(!UnsafeAccessors.HolderParameters(declaring).Any())
         {
             return declaring;
         }

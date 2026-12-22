@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -18,8 +17,7 @@ internal static class InitializerWrites
 
     public static string Entry(NewExpression creation, ObjectInitializerAssignment entry, string target, string value)
     {
-        if(ReadonlySetters.InitializedBy(creation, entry) is not { } property
-            || entry.Member is not PropertyResult { DeclaringType: MemberType declaring })
+        if(ReadonlySetters.InitializedBy(creation, entry) is not { DeclaringType: { } declaring } property)
         {
             return UnsafeReach.InitializerEntry(creation, entry, target, value);
         }
@@ -27,16 +25,16 @@ internal static class InitializerWrites
         var created = BodyEmitter.Unaliased(TypeNameEmitter.Closed(creation.Type));
         var definition = created is ConstructedType construction ? construction.Definition : created;
         var runtime = TypeNames.Of("MistInitializerWrites");
+        var valueType = TypeNameEmitter.Emit(entry.TargetType ?? property.Type);
         Used = true;
 
         if(definition is StructType)
         {
-            return $"{runtime}.Set(ref {target}, \"{property.Name}\", {value});";
+            return $"{runtime}.Set<{TypeNameEmitter.Emit(creation.Type)}, {valueType}>(ref {target}, \"{property.Name}\", {value});";
         }
 
-        var receiver = ReferenceEquals(definition, declaring) ? target
-            : $"({TypeNameEmitter.Emit(UnsafeReach.ClosedOwner(declaring, created))}){target}";
-        return $"{runtime}.Set({receiver}, \"{property.Name}\", {value});";
+        var owner = TypeNameEmitter.Emit(UnsafeReach.ClosedOwner(declaring, created));
+        return $"{runtime}.Set<{owner}, {valueType}>({target}, \"{property.Name}\", {value});";
     }
 
     public static void Emit(CSharpWriter writer)

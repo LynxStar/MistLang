@@ -132,9 +132,9 @@ public sealed class ReadonlySetterEmissionTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(true, "global::__MistInitializerAccess.")]
+    [InlineData(true, "MistInitializerWrites.Set<Owner, int>(__constructed0, \"Score\", __initialized0);")]
     [InlineData(false, "__constructed0.Score = __initialized0;")]
-    public void AnInitializerEntryAppliedThroughALambdaReachesTheInitOnlySetterByAccessor(bool isReadonly, string expected)
+    public void AnInitializerEntryAppliedThroughALambdaReachesTheInitOnlySetterFromInsideTheBody(bool isReadonly, string expected)
     {
         var owner = HandBuiltModel.Class("Owner");
         var score = Declare(owner, isReadonly ? Readonly : Public);
@@ -143,7 +143,6 @@ public sealed class ReadonlySetterEmissionTests
         var entry = new ObjectInitializerAssignment(node, "Score", value, integer, member: new PropertyResult(score, owner, []));
         var allocation = new NewExpression(node, owner, [], null, [entry], []);
         using var setters = ReadonlySetters.Enter([owner], model.Interner);
-        using var accessors = new InitializerAccessors(new DiagnosticBag());
 
         Assert.Contains(expected, ConstructorInitializers.Apply(allocation, _ => "created", _ => "5"), StringComparison.Ordinal);
     }
@@ -174,9 +173,52 @@ public sealed class ReadonlySetterEmissionTests
         var entry = new ObjectInitializerAssignment(node, "Score", HandBuiltModel.Literal(integer, 5L), integer, member: new PropertyResult(score, closed, []));
         var allocation = new NewExpression(node, created, [], null, [entry], []);
         using var setters = ReadonlySetters.Enter([owner, derived], model.Interner);
+
+        Assert.Contains($"MistInitializerWrites.Set<{TypeNameEmitter.Emit(closed)}, {TypeNameEmitter.Emit(integer)}>(", ConstructorInitializers.Apply(allocation, _ => "created", _ => "5"), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("the closed nested type")]
+    [InlineData("a class deriving from it")]
+    [InlineData("a parameter bounded by it")]
+    public void ATypeNestedInAGenericClosesThroughTheTypeEnclosingIt(string shape)
+    {
+        var outer = HandBuiltModel.Class("Outer");
+        outer.TypeParametersList.Add(new TypeParameter("T", 0, outer.Scope, outer));
+        var inner = new ClassType("Inner", "Probe", outer.Scope, outer, null);
+        var closed = new ConstructedType(inner, [], new ConstructedType(outer, [integer]));
+        var derived = HandBuiltModel.Class("Derived");
+        derived.BaseType = closed;
+        var bounded = new TypeParameter("X", 0, new Scope(null), null);
+        bounded.ConstraintsList.Add(new TypeConstraint(closed));
+
+        Assert.Same(closed, UnsafeReach.ClosedOwner(inner, shape switch
+        {
+            "the closed nested type" => closed,
+            "a class deriving from it" => derived,
+            _ => bounded,
+        }));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(Accessibility.Private)]
+    [InlineData(Accessibility.Protected)]
+    public void AnInitializerEntryNamesANestedOwnerOnlyInsideTheBody(Accessibility accessibility)
+    {
+        var program = HandBuiltModel.Class("Program");
+        var owner = new ClassType("Owner", "Probe", program.Scope, program, null) { Modifiers = new MemberModifiers { Accessibility = accessibility } };
+        var score = Declare(owner, Readonly);
+        var created = new TypeParameter("X", 0, new Scope(null), null);
+        created.ConstraintsList.Add(new TypeConstraint(owner));
+        var node = HandBuiltModel.Node();
+        var entry = new ObjectInitializerAssignment(node, "Score", HandBuiltModel.Literal(integer, 5L), integer, member: new PropertyResult(score, owner, []));
+        var allocation = new NewExpression(node, created, [], null, [entry], []);
+        using var setters = ReadonlySetters.Enter([program, owner], model.Interner);
         using var accessors = new InitializerAccessors(new DiagnosticBag());
 
-        Assert.Contains($"Access<{TypeNameEmitter.Emit(integer)}>.", ConstructorInitializers.Apply(allocation, _ => "created", _ => "5"), StringComparison.Ordinal);
+        Assert.Contains($"MistInitializerWrites.Set<{TypeNameEmitter.Emit(owner)}, {TypeNameEmitter.Emit(integer)}>(", ConstructorInitializers.Apply(allocation, _ => "created", _ => "5"), StringComparison.Ordinal);
     }
 
     [Fact]

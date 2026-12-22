@@ -25,7 +25,7 @@ internal static class ConstructorInitializers
             var target = $"__constructed{index}";
             var value = $"__initialized{index}";
             var valueType = TypeNameEmitter.Emit(BodyEmitter.InitializedSlot(entry) ?? entry.Value.Type);
-            var init = InitializerAccessors.Available ? ReadonlySetters.InitializedBy(allocation, entry) : null;
+            var init = ReadonlySetters.InitializedBy(allocation, entry);
             var setter = init is null ? TrackedSetter(entry) : null;
             if(setter is not null)
             {
@@ -34,7 +34,7 @@ internal static class ConstructorInitializers
 
             var keys = entry.Add is { } add ? ContextKeyWitnesses.Arguments(add, keys: null) : new List<string>();
             keys.Add(value);
-            var assignment = init is not null ? InitializerAccessors.Set(allocation, init, target, value).TrimEnd(';')
+            var assignment = init is not null ? InitializerWrites.Entry(allocation, entry, target, value).TrimEnd(';')
                 : (setter ?? entry.MemberName) is { } member
                 ? $"{target}.{member} = {value}" : $"{target}.Add({string.Join(", ", keys)})";
             result = $"(({TypeNames.Of("System.Func")}<{product}, {valueType}, {product}>)(({target}, {value}) => {{ {assignment}; return {target}; }}))({result}, {entering(entry)})";

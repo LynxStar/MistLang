@@ -137,7 +137,7 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
             ? declaring : new ConstructedType(declaring, declaring.TypeParametersList, enclosing);
     }
 
-    private static IEnumerable<TypeParameter> HolderParameters(MemberType declaring)
+    internal static IEnumerable<TypeParameter> HolderParameters(MemberType declaring)
     {
         var enclosing = declaring.DeclaringType is MemberType parent ? HolderParameters(parent) : [];
         return enclosing.Concat(declaring.TypeParametersList);

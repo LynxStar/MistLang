@@ -130,9 +130,10 @@ internal static partial class BodyEmitter
         EmitStatementCall(entry.Value, () =>
         {
             var value = RenderInitialized(entry, diagnostics, construction, nativeInitSetter: init is not null);
-            var assignment = init is null
-                ? UnsafeReach.InitializerEntry(creation, entry, target, value)
-                : InitializerAccessors.Set(creation, init, target, value);
+            // The accessor class is top-level and cannot name a private nested type, which a readonly property's owner may be.
+            var assignment = init is { Setter.IsInit: true }
+                ? InitializerAccessors.Set(creation, init, target, value)
+                : InitializerWrites.Entry(creation, entry, target, value);
             writer.WriteLine(assignment);
         }, writer);
     }

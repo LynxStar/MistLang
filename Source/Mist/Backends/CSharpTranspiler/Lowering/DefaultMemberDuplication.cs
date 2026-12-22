@@ -29,10 +29,11 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </para>
 /// <para>
 /// A default a struct reaches only through its base has a generated name, which a call on the struct uses. The struct may
-/// declare any member of the default's own name, and through the abstract C# runs the interface's body. A default with the
-/// signature of a member of <c>object</c> stays public: C# would take the member the struct inherits for the interface's.
-/// Where a struct below the one that lists the closing declares an overload that takes the default's arguments, a call keeps
-/// the default's own name (<see cref="OverloadedAhead"/>), so C# runs that overload as it does for a class.
+/// declare any member of the default's own name, and through the abstract C# runs the interface's body. For a default with
+/// the signature of a member of <c>object</c>, C# would take the member the struct inherits instead, so that one answers
+/// its closing explicitly. Where a struct below the one that lists the closing declares an overload of the default's name
+/// (<see cref="OverloadedAhead"/>), a call keeps that name and C# picks the overload if it takes the arguments, as it does
+/// for a class: the copy written beside it has a lower priority, and is not public so that it cannot implement the interface.
 /// </para>
 /// </summary>
 internal static class DefaultMemberDuplication
@@ -146,9 +147,10 @@ internal static class DefaultMemberDuplication
                     continue;
                 }
 
-                if(inheritsClosing && !hidesObjectMember)
+                if(inheritsClosing)
                 {
-                    restated.Add(new RestatedDefault(method, path, closing, GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}")));
+                    restated.Add(new RestatedDefault(method, path, closing,
+                        GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), AnswersClosing: hidesObjectMember));
                 }
                 else if(!ClaimsRestatement(type, method, substitution, declared, restated)
                     && !inheritedMethods.Exists(filler => InterfaceHiding.SameMethodSignature(method, substitution, filler.Method!, filler.Substitution)
@@ -159,16 +161,27 @@ internal static class DefaultMemberDuplication
             }
         }
 
+        if(listed is not null)
+        {
+            foreach(var entry in restated.FindAll(entry => entry.GeneratedName is not null && OverloadedAhead((StructType)type, entry)))
+            {
+                restated[restated.IndexOf(entry)] = entry with { Overloaded = true };
+                if(!ClaimsRestatement(type, entry.Method, TypeSubstitution.ForPath(null, entry.Path, interner: null), declared, restated))
+                {
+                    restated.Add(new RestatedDefault(entry.Method, entry.Path, entry.Closing, Yields: true));
+                }
+            }
+        }
+
         return restated;
     }
 
-    public static bool OverloadedAhead(StructType derived, RestatedDefault entry)
+    private static bool OverloadedAhead(StructType derived, RestatedDefault entry)
     {
-        var closed = ValuePack.Expand(entry.Method.ParametersList, TypeSubstitution.ForPath(null, entry.Path, interner: null), interner: null);
         return ConformanceAnalyzer.ReceiverChain(derived)
             .TakeWhile(link => !AbstractInheritance.Reached(link.Type.BaseAbstractTypes.Select(root => link.Substitution.Apply(root, interner: null)), interner: null)
                 .Any(reached => ContextKeys.Same(reached.Type, entry.Closing)))
-            .Any(link => link.Type.MethodsList.Exists(own => own.ImplementedClosing is null && own.Name == entry.Method.Name && Takes(own, link.Substitution, closed)));
+            .Any(link => link.Type.MethodsList.Exists(own => own.ImplementedClosing is null && own.Name == entry.Method.Name));
     }
 
     private static bool HidesObjectMember(Method method, TypeSubstitution substitution)
@@ -176,15 +189,6 @@ internal static class DefaultMemberDuplication
         return method.TypeParametersList.Count == 0 && ((method.Name, method.ParametersList.Count) is ("ToString" or "GetHashCode" or "GetType", 0)
             || ((method.Name, method.ParametersList.Count) is ("Equals", 1)
                 && TypeNameEmitter.EmitUnannotated(substitution.Apply(method.ParametersList[0].Type, interner: null)) == "object"));
-    }
-
-    private static bool Takes(Method own, TypeSubstitution chain, IReadOnlyList<Parameter> arguments)
-    {
-        var parameters = ValuePack.Expand(own.ParametersList, chain, interner: null);
-        return own.TypeParametersList.Count > 0
-            ? ValuePack.AcceptsCount(own.ParametersList, arguments.Count)
-            : parameters.Count == arguments.Count && parameters.Zip(arguments).All(pair => pair.First.Modifier.Direction == pair.Second.Modifier.Direction
-                && (pair.First.Type is FunctionType || ConversionClassifier.IsImplicit(pair.Second.Type, pair.First.Type, interner: null)));
     }
 
     private static bool ClaimsRestatement(
@@ -353,4 +357,5 @@ internal static class DefaultMemberDuplication
 /// </summary>
 internal sealed record RestatedDefault(
     Method Method, IReadOnlyList<ConstructedType> Path, IMistType Closing,
-    bool Explicit = false, string? GeneratedName = null, bool NeedsAsyncStorage = false, bool RoutedClosing = false);
+    bool Explicit = false, string? GeneratedName = null, bool NeedsAsyncStorage = false, bool RoutedClosing = false,
+    bool AnswersClosing = false, bool Overloaded = false, bool Yields = false);

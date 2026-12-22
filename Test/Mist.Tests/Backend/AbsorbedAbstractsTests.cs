@@ -368,29 +368,67 @@ public sealed class AbsorbedAbstractsTests
     }
 
     [Theory]
-    [InlineData("Int64", false)]
-    [InlineData("String", true)]
-    public void AnOverloadOfTheDerivedStruct_KeepsACallOfTheBasesDefaultItCanTake(string parameter, bool names)
+    [InlineData("Byte")]
+    [InlineData("String")]
+    public void AnOverloadOfTheDerivedStruct_IsOfferedACallOfTheBasesDefaultAheadOfALowerPriorityCopy(string parameter)
     {
         var shown = Abstract("IShow");
         var label = Default(shown, "Label", new Parameter("value", model.Type("Int32")));
         var root = Struct("Root", null, shown);
-        var leaf = Struct("Leaf", root);
-        leaf.MethodsList.Add(new Method("Label", model.Type("Int32"), [new Parameter("value", model.Type(parameter))], DeclarationFragments.Public)
-        {
-            DeclaringType = leaf,
-            Body = HandBuiltModel.Block(),
-        });
+        var middle = Struct("Middle", root);
+        middle.MethodsList.Add(Overload(middle, new Parameter("value", model.Type(parameter))));
 
-        Assert.Equal(names, QualifiedCall.Name(leaf, label) is not null);
-        using var restating = QualifiedCall.Restating(leaf, label, []);
-        Assert.NotNull(QualifiedCall.Name(leaf, label));
+        foreach(var type in new[] { middle, Struct("Leaf", middle) })
+        {
+            Assert.Null(QualifiedCall.Name(type, label));
+            var text = Emit(type);
+            Assert.Matches(@"OverloadResolutionPriority\(-1\)\]\s+internal int Label\(int value\)", text);
+            Assert.DoesNotContain("public int Label(int value)", text, StringComparison.Ordinal);
+            using var restating = QualifiedCall.Restating(type, label, []);
+            Assert.StartsWith("__mistDefault", QualifiedCall.Name(type, label), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void AnOverloadOfTheStructThatListsTheAbstract_LeavesACallOfTheDefaultToItsGeneratedName()
+    {
+        var shown = Abstract("IShow");
+        var label = Default(shown, "Label", new Parameter("value", model.Type("Int32")));
+        var root = Struct("Root", null, shown);
+        root.MethodsList.Add(Overload(root, new Parameter("value", model.Type("Byte"))));
+        var leaf = Struct("Leaf", root);
+
+        Assert.StartsWith("__mistDefault", QualifiedCall.Name(leaf, label), StringComparison.Ordinal);
+        Assert.DoesNotContain("OverloadResolutionPriority", Emit(leaf), StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public void ADefaultWithTheSignatureOfAnObjectMember_StaysPublicWhereNoWithBlockAnswersItsClosing(bool mapped, bool restates)
+    [InlineData(null)]
+    [InlineData("field")]
+    [InlineData("property")]
+    public void ADefaultWithTheSignatureOfAnObjectMember_AnswersItsClosingAndLeavesItsNameToTheDerivedStruct(string? taken)
+    {
+        var shown = Abstract("IShow");
+        var hash = Default(shown, "GetHashCode");
+        var leaf = Struct("Leaf", Struct("Root", null, shown));
+        if(taken == "field")
+        {
+            leaf.FieldsList.Add(new Field("GetHashCode", model.Type("Int32"), OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = leaf });
+        }
+        else if(taken == "property")
+        {
+            _ = Size(leaf, name: "GetHashCode");
+        }
+
+        var (called, text) = (QualifiedCall.Name(leaf, hash), Emit(leaf));
+
+        Assert.StartsWith("__mistDefault", called, StringComparison.Ordinal);
+        Assert.Contains($"int IShow.GetHashCode() => this.{called}();", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("public int GetHashCode()", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADefaultWithTheSignatureOfAnObjectMember_IsNotRestatedWhereAWithBlockAnswersItsClosing()
     {
         var hold = Contract("IHold");
         var hash = Default(hold, "GetHashCode");
@@ -398,12 +436,9 @@ public sealed class AbsorbedAbstractsTests
         _ = Held(root);
         _ = Size(root);
         var leaf = Struct("Leaf", root);
-        if(mapped)
-        {
-            _ = Map(leaf, hold);
-        }
+        _ = Map(leaf, hold);
 
-        Assert.Equal(restates, Emit(leaf).Contains("public int GetHashCode()", StringComparison.Ordinal));
+        Assert.DoesNotContain("GetHashCode", Emit(leaf), StringComparison.Ordinal);
         Assert.Null(QualifiedCall.Name(leaf, hash));
     }
 
@@ -458,6 +493,15 @@ public sealed class AbsorbedAbstractsTests
         };
         owner.MethodsList.Add(method);
         return method;
+    }
+
+    private Method Overload(StructType owner, Parameter parameter)
+    {
+        return new Method("Label", model.Type("Int32"), [parameter], DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(model.Type("Int32"), 5L), model.Type("Int32"))),
+        };
     }
 
     private AbstractType Contract(string name)

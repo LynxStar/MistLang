@@ -19,6 +19,7 @@ internal static class UnionTypeKey
     {
         return union.Constituents.Any(NamesARuntimeTwin)
             ? union.Constituents.OrderBy(member => member is RefinedType ? member.FullyQualifiedName : Of(member), StringComparer.Ordinal)
+                .ThenBy(member => Of(member, keepsRoutedSlots: true), StringComparer.Ordinal)
             : union.Constituents;
     }
 
@@ -60,7 +61,7 @@ internal static class UnionTypeKey
             ConstructedType constructed => Construction(constructed, keepsRoutedSlots, keepsPurity, keepsRefinements, erasesAnchors),
             ITupleType tuple => $"({string.Join(",", tuple.ElementTypes.Select(part))})",
             IFunctionType function => $"{(keepsPurity && function.IsPure ? "pure " : "")}func<{string.Join(",", function.ParameterTypes.Append(function.ReturnType).Select(signature))}>",
-            UnionType union => $"union({string.Join(",", union.Constituents.Select(member => Of(member, keepsRoutedSlots: true, keepsPurity, keepsRefinements)).Order(StringComparer.Ordinal))})",
+            UnionType union => $"union({string.Join(",", Ordered(union).Select(member => Of(member, keepsRoutedSlots: true, keepsPurity, keepsRefinements)))})",
             LiftedType { Value: TypePackValue pack } => $"pack({string.Join(",", pack.Elements.Select(part))})",
             LiftedType lifted => $"value({part(lifted.Type)},{DependentCarrierNames.Carrier(lifted.Value) ?? lifted.Name})",
             RefinementArgument refinement => $"slot({Of(refinement.Refinement, keepsRoutedSlots, keepsPurity, keepsRefinements: true, erasesAnchors)})",

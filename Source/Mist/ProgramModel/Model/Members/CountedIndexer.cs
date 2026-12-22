@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Model.Members;
 
@@ -9,4 +10,7 @@ namespace Mist.ProgramModel.Model.Members;
 /// parameter meets is therefore that property less the offset, which is what a rule judging the parameter
 /// needs and what the expression, holding only the Index, cannot say.
 /// </summary>
-internal sealed record CountedIndexer(Indexer Indexer, IMistType ParameterType, Property Count);
+internal sealed record CountedIndexer(Indexer Indexer, IMistType ParameterType, Property Count)
+{
+    public IReadOnlyList<ConstructedType> CountPath { get; init; } = [];
+}

@@ -59,7 +59,7 @@ internal static class DerivedCloneEmitter
 
                 foreach(var slot in InstanceStorage.Of(structType).Where(slot => slot.Property is not null))
                 {
-                    if(Copy($"copy.{IdentifierSpelling.Of(slot.Name)}", slot.Type, clones, ref counter) is { } copied)
+                    if(Copy($"copy.{BackingStorage.Slot(slot)}", slot.Type, clones, ref counter) is { } copied)
                     {
                         writer.WriteLine($"{BackingName(slot)}(ref copy) = {copied};");
                     }
@@ -117,7 +117,7 @@ internal static class DerivedCloneEmitter
 
             foreach(var slot in CloneDemand.SlotsNeedingCopy(type, clones))
             {
-                var read = $"this.{IdentifierSpelling.Of(slot.Name)}";
+                var read = $"this.{BackingStorage.Slot(slot)}";
 
                 if(Copy(read, slot.Type, clones, ref counter) is not { } copied)
                 {
@@ -145,7 +145,7 @@ internal static class DerivedCloneEmitter
         foreach(var slot in CloneDemand.SlotsNeedingCopy(type, clones).Where(slot => slot.Property is not null))
         {
             writer.WriteBlankLine();
-            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = \"<{slot.Name}>k__BackingField\")]");
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = \"{BackingStorage.MetadataName(slot.Property!)}\")]");
             writer.WriteLine($"private static extern ref {TypeNameEmitter.Emit(slot.Type)} {BackingName(slot)}({(type is StructType ? "ref " : "")}{self} target);");
         }
     }

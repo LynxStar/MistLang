@@ -33,6 +33,18 @@ internal sealed record MemberSignature(ThisTier Level, ImmutableArray<ContextRea
             && Needs.All(other.Needs.Contains);
     }
 
+    // Freshness is left out because no check reads it but UsesTable.ReturnFreshness, which the pass asks again on its own.
+    // Through is in, though equality ignores it: a caller's findings name it. Order is in, since findings follow it.
+    public bool ChecksAs(MemberSignature other)
+    {
+        return ReferenceEquals(this, other)
+            || (Level == other.Level
+                && Readonly == other.Readonly
+                && Reads.AsSpan().SequenceEqual(other.Reads.AsSpan())
+                && Reads.Zip(other.Reads).All(read => ReferenceEquals(read.First.Through, read.Second.Through))
+                && Needs.AsSpan().SequenceEqual(other.Needs.AsSpan()));
+    }
+
     public override int GetHashCode()
     {
         return HashCode.Combine(Level, ReturnsFresh, Readonly, Reads.Length, Needs.Length);

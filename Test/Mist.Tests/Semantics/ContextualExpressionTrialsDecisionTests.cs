@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -87,6 +88,54 @@ public sealed class ContextualExpressionTrialsDecisionTests
     }
 
     [Theory]
+    [InlineData("Int32", "1", true)]
+    [InlineData("Byte", "1", true)]
+    [InlineData("Byte", "300", false)]
+    [InlineData("String", "1", false)]
+    public void ALoneArgumentToAParamsConstructionMayBeOneElementOfTheCollection(string element, string written, bool fits)
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Array<,>"));
+
+        Assert.Equal(fits, Trials(f).Fits(New(Integer(written)), Collecting(f, "Thing", f.Built.Type(element))));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("Int32", 1, true)]
+    [InlineData("Int32", 2, true)]
+    [InlineData("String", 1, false)]
+    [InlineData("String", 2, false)]
+    public void AGenericParamsConstructionJudgesElementsByTheTypeItsTargetCloses(string argument, int count, bool fits)
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Array<,>"));
+        var box = HandBuiltModel.Class("Box<>");
+        var parameter = new TypeParameter("T", 0, box.Scope, box);
+        box.TypeParametersList.Add(parameter);
+        box.ConstructorsList.Add(Constructor(box, new Parameter("values", f.Builder.Resolver.ConstructArray(parameter, null)) { IsFlattened = true }));
+        var target = f.Built.Interner.GetOrCreateConstructedType(box, [f.Built.Type(argument)]);
+
+        Assert.Equal(fits, Trials(f).Fits(New([.. Enumerable.Repeat(Integer("1"), count)]), target));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void ALoneExpandedArgumentSelectsTheOverloadWhoseConstructionCollectsIt()
+    {
+        var f = new BindingFragments();
+        f.Register(f.Built.Type("Array<,>"));
+        var thing = Collecting(f, "Thing", f.Built.Type("Int32"));
+
+        var bound = Pick(f, thing, Collecting(f, "Other", f.Built.Type("String")), New(Integer("1")));
+
+        var call = Assert.IsType<InvocationExpression>(bound);
+        Assert.Same(thing, Assert.Single(call.Method!.ParametersList).Type);
+        Assert.Same(thing, Assert.IsType<NewExpression>(Assert.Single(call.Arguments)).Type);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
     [InlineData("x", true)]
     [InlineData("bogus", false)]
     public void AConstructionWhoseLambdaBodyReportsAnErrorDoesNotFitEvenThoughItsTypesDo(string body, bool fits)
@@ -122,6 +171,26 @@ public sealed class ContextualExpressionTrialsDecisionTests
 
         Assert.Null(f.Binding.TargetType);
         Assert.False(f.Binding.TargetTypeIsFailed);
+    }
+
+    private static Expression Pick(
+        BindingFragments f, ClassType first, ClassType second, UnboundContextualExpression creation)
+    {
+        var owner = HandBuiltModel.Class("Api");
+        _ = BindingFragments.Member(owner, "Pick", f.Built.Type("Int32"), first);
+        _ = BindingFragments.Member(owner, "Pick", f.Built.Type("Int32"), second);
+        _ = f.Local("api", owner);
+        var call = BindingFragments.At<MethodCallSuffixPostfixSuffixNode>();
+        call.Name = BindingFragments.Token("Pick");
+        call.Arguments = BindingFragments.Arguments(creation.Syntax);
+        return f.Bind(BindingFragments.Identifier("api"), call);
+    }
+
+    private static ClassType Collecting(BindingFragments f, string name, IMistType element)
+    {
+        var type = HandBuiltModel.Class(name);
+        type.ConstructorsList.Add(Constructor(type, new Parameter("values", f.Builder.Resolver.ConstructArray(element, null)) { IsFlattened = true }));
+        return type;
     }
 
     private static ContextualExpressionTrials Trials(BindingFragments f)

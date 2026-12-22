@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -43,23 +44,25 @@ internal sealed class ContextualExpressionTrials(BindingContext ctx, BuilderCont
         {
             var slot = ValuePack.SlotOf(constructor.ParametersList, creation.Arguments.Count, i);
             var target = creation.ParameterTypes?[slot] ?? constructor.ParametersList[slot].Type;
-            if(ValuePack.ElementOf(constructor.ParametersList[slot]) is { } element
-                && creation.Arguments.Count != constructor.ParametersList.Count)
-            {
-                target = element;
-            }
+            var element = ValuePack.ElementOf(constructor.ParametersList[slot]) is null ? null : ParamsCollection.ElementOf(target);
+            var takesWhole = element is null || creation.Arguments.Count == constructor.ParametersList.Count;
 
             var argument = creation.Arguments[i];
             if(!AcceptsConstruction(argument)
-                || (!ConversionClassifier.IsImplicit(argument.Type, target, interner)
-                    && !ConstantConversion.Fits(argument, target)
-                    && !TupleLiteralConversion.Fits(argument, target, interner)))
+                || !((takesWhole && Converts(argument, target, interner)) || (element is not null && Converts(argument, element, interner))))
             {
                 return false;
             }
         }
 
         return true;
+    }
+
+    private static bool Converts(Expression argument, IMistType target, TypeInterner interner)
+    {
+        return ConversionClassifier.IsImplicit(argument.Type, target, interner)
+            || ConstantConversion.Fits(argument, target)
+            || TupleLiteralConversion.Fits(argument, target, interner);
     }
 
     internal static Expression BindAgainst(

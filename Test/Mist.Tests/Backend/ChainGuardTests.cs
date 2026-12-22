@@ -1,0 +1,189 @@
+using System.Text.RegularExpressions;
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+[Trait("Tier", "2")]
+public sealed class ChainGuardTests
+{
+    private const string Ends = "ǀends";
+    private const string Present = @"MistOwnership\.Present(?:<Token>)?";
+    private static readonly ParameterModifier Frozen = new(IsReadonly: false, IsRef: false, OwnershipKind.Frozen);
+
+    private readonly LifetimeFragments f = new();
+    private readonly ClassType parent = HandBuiltModel.Class("Parent");
+    private readonly Parameter owned;
+
+    public ChainGuardTests()
+    {
+        owned = LifetimeFragments.Owned("a", f.Token);
+    }
+
+    [Theory]
+    [InlineData("switch")]
+    [InlineData("coalesce")]
+    public void AFreshLeafOfALentSelectionEndsAsTheBodyBegins(string selection)
+    {
+        var emitted = Emit(Chaining(parent, [], Lending(), f.Selected(selection, f.New(1), f.New(2))));
+
+        var held = Assert.Single(Regex.Matches(emitted, $@" : base\({Present}\(.*new Token\(2\).*, out var (?<held>__e\d+)\)\)\s*\{{\s*(?<first>[^\n]*)"));
+        Assert.Equal($"{held.Groups["held"].Value}.Drop();", held.Groups["first"].Value.Trim());
+    }
+
+    [Fact]
+    public void ASelectionBetweenAParameterAndAFreshLeafEndsTheLeafOnlyWhereItWasMade()
+    {
+        var emitted = Emit(Chaining(parent, [owned], Lending(), f.Selected("switch", LifetimeFragments.Ref(owned), f.New(2))));
+
+        var clause = Assert.Single(Regex.Matches(emitted, @" : base\(__ChainArgument\d+\((?:\w+, )+out var (?<temp>__e\d+), out var (?<made>__e\d+)\)\)\s*\{\s*if \(\k<made>\)\s*\{\s*\k<temp>\.Drop\(\);"));
+        Assert.Contains($"MistOwnership.Taken({clause.Groups["temp"].Value} = new Token(2), ref {clause.Groups["made"].Value})", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AConstructorThatIsLentAChainedTemporaryEndsItWhereItsOwnBodyThrows()
+    {
+        var chained = Declared(parent, Lending());
+        var source = Chaining(chained, [], f.New(1));
+        using var guards = Guarding(source);
+
+        var target = Emit(chained);
+
+        Assert.Matches(@"\bParent\(Token t\) : this\(t, default\(MistOwnership\.LentEnds\)\)", target);
+        Assert.Matches($@"\bParent\(Token t, MistOwnership\.LentEnds {Ends}\)\s*\{{\s*try\s*\{{\s*\}}\s*catch\s*\{{\s*{Ends}\.End\(\);\s*throw;", target);
+        Assert.Matches($@" : base\({Present}\(new Token\(1\), out var (?<held>__e\d+)\), new MistOwnership\.LentEnds\(\(\) => \{{ \k<held>\.Drop\(\); \}}\)\)\s*\{{\s*\k<held>\.Drop\(\);", Emit(source));
+    }
+
+    [Fact]
+    public void AParameterTheClauseStillHoldsEndsWhereTheChainedConstructorThrows()
+    {
+        var chained = Declared(parent, new Parameter("n", f.Int32));
+        var source = Chaining(chained, [owned], HandBuiltModel.Literal(f.Int32, 3));
+        using var guards = Guarding(source);
+
+        Assert.Contains(" : base(3, new MistOwnership.LentEnds(() => { a.Drop(); }))", Emit(source), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AGuardedConstructorHandsWhatItWasPassedOnToTheOneItChainsTo()
+    {
+        var middle = HandBuiltModel.Class("Middle", parent);
+        var deepest = Declared(parent, new Parameter("n", f.Int32));
+        var between = new Constructor("Middle", middle, [Lending()], new MemberModifiers())
+        {
+            DeclaringType = middle,
+            ChainKind = ConstructorChainKind.Base,
+            ChainedConstructor = deepest,
+            ChainParameterTypes = [f.Int32],
+            Body = HandBuiltModel.Block(),
+        };
+        between.ChainArgumentsList.Add(f.Call(f.Risky));
+        middle.ConstructorsList.Add(between);
+        var source = Chaining(between, [], f.New(1));
+        using var guards = Guarding(source);
+
+        var emitted = Emit(between);
+
+        var host = Assert.Single(Regex.Matches(emitted, $@" : base\((?<host>__ChainArgument\d+)\({Ends}\), {Ends}\)")).Groups["host"].Value;
+        Assert.Matches($@"static int {host}\(MistOwnership\.LentEnds {Ends}\)\s*\{{\s*try\s*\{{\s*return Sink\.Risky\(\);\s*\}}\s*catch\s*\{{\s*{Ends}\.End\(\);\s*throw;", emitted);
+        Assert.True(ChainGuards.Guards(deepest));
+    }
+
+    [Theory]
+    [InlineData("lent", true)]
+    [InlineData("taken", false)]
+    [InlineData("lent to a constructor from outside the program", false)]
+    [InlineData("lent to a constructor that packs its arguments", false)]
+    public void OnlyAConstructorOfTheProgramReachedWhileSomethingIsOwedIsGuarded(string shape, bool guarded)
+    {
+        var parameter = shape == "taken" ? LifetimeFragments.Owned("t", f.Token) : Lending();
+        parameter.IsFlattened = shape.EndsWith("arguments", StringComparison.Ordinal);
+        var chained = Declared(parent, parameter);
+        var source = Chaining(chained, [], f.New(1));
+        if(shape.EndsWith("program", StringComparison.Ordinal))
+        {
+            using var _ = ChainGuards.Enter([(ConcreteType)source.DeclaringType!]);
+            Assert.Equal(guarded, ChainGuards.Guards(chained));
+            return;
+        }
+
+        using var guards = Guarding(source);
+        Assert.Equal(guarded, ChainGuards.Guards(chained));
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Private, "private ")]
+    [InlineData(Accessibility.Protected, "private protected ")]
+    [InlineData(Accessibility.Public, "internal ")]
+    public void AGuardIsNoMoreAccessibleThanItsConstructor(Accessibility declared, string emitted)
+    {
+        var constructor = new Constructor("Parent", parent, [], new MemberModifiers { Accessibility = declared });
+
+        Assert.Equal(emitted, ChainGuards.Accessibility(constructor));
+    }
+
+    private Parameter Lending()
+    {
+        return new Parameter("t", f.Token, Frozen);
+    }
+
+    private IDisposable Guarding(Constructor source)
+    {
+        var types = new List<ConcreteType>();
+        for(var constructor = source; constructor is not null; constructor = constructor.ChainedConstructor)
+        {
+            types.Add((ConcreteType)constructor.DeclaringType!);
+        }
+
+        f.AddSourceTypes([.. types]);
+        return ChainGuards.Enter(types);
+    }
+
+    private static Constructor Declared(ClassType declaring, params Parameter[] parameters)
+    {
+        var constructor = new Constructor(declaring.Name, declaring, [.. parameters], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = declaring,
+            Body = HandBuiltModel.Block(),
+        };
+        declaring.ConstructorsList.Add(constructor);
+        return constructor;
+    }
+
+    private static Constructor Chaining(ClassType target, List<Parameter> own, Parameter parameter, Expression argument)
+    {
+        return Chaining(Declared(target, parameter), own, argument);
+    }
+
+    private static Constructor Chaining(Constructor chained, List<Parameter> own, params Expression[] arguments)
+    {
+        var derived = HandBuiltModel.Class("Derived", (ClassType)chained.DeclaringType!);
+        var source = new Constructor("Derived", derived, own, new MemberModifiers())
+        {
+            DeclaringType = derived,
+            ChainKind = ConstructorChainKind.Base,
+            ChainedConstructor = chained,
+            ChainParameterTypes = [.. chained.ParametersList.Select(parameter => parameter.Type)],
+            Body = HandBuiltModel.Block(),
+        };
+        source.ChainArgumentsList.AddRange(arguments);
+        derived.ConstructorsList.Add(source);
+        return source;
+    }
+
+    private static string Emit(Constructor constructor)
+    {
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        ConstructorEmitter.Emit(constructor, constructor.DeclaringType!, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
+    }
+}

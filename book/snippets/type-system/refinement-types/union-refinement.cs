@@ -6,8 +6,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Union_Byte_Int32 childAge = 5;
-        Union_Byte_Int32 byteVal = 50;
+        Union_Byte_Int32 childAge = (Union_Byte_Int32)((int)5);
+        Union_Byte_Int32 byteVal = (Union_Byte_Int32)((byte)50);
         System.Console.WriteLine($"childAge = {childAge}");
         System.Console.WriteLine($"byteVal = {byteVal}");
     }

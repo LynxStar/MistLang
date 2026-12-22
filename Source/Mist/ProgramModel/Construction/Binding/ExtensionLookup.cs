@@ -90,7 +90,7 @@ internal static class ExtensionLookup
 
         if(methods.Count > 0)
         {
-            return new MethodGroupResult(methods);
+            return new MethodGroupResult(WithoutOutranked(methods, EnclosingNamespaces(callSite), programModel.TypeInterner));
         }
 
         // Answered only where the caller can RECLASSIFY the access into a call to the carrier's
@@ -99,6 +99,8 @@ internal static class ExtensionLookup
         // member no emitted call reaches.
         if(allowProperties)
         {
+            var properties = new List<ExtensionPropertyResult>();
+
             foreach(var block in winners)
             {
                 foreach(var property in block.PropertiesList)
@@ -108,13 +110,49 @@ internal static class ExtensionLookup
                         var closing = closures.TryGetValue(block, out var arguments)
                             ? TypeSubstitution.ForParameters(block.TypeParametersList, arguments)
                             : null;
-                        return new ExtensionPropertyResult(property, block, closing);
+                        properties.Add(new ExtensionPropertyResult(property, block, closing));
                     }
                 }
+            }
+
+            var tied = properties.FindAll(property => !properties.Exists(other => Beats(other, property, programModel.TypeInterner)));
+
+            if(tied is [var chosen, .. var others])
+            {
+                return EnclosingNamespaces(callSite).Contains(chosen.Block.NamespaceName)
+                    || others.TrueForAll(other => other.Block.NamespaceName == chosen.Block.NamespaceName)
+                        ? chosen
+                        : new AmbiguousResult(tied, Depth: 0);
             }
         }
 
         return new NotFoundResult();
+    }
+
+    private static List<Method> WithoutOutranked(List<Method> methods, HashSet<string> enclosing, TypeInterner interner)
+    {
+        bool outranks(Method other, Method method)
+        {
+            var closer = encloses(other, method);
+            return (closer || ExtensionRanking.Beats(other, method, interner))
+                && (ExtensionRanking.SameSignature(other, method, interner)
+                    || (closer && other is { ConstraintOverloadName: null, EnclosingConditions.Count: 0 } && ExtensionRanking.SameParameters(other, method, interner)));
+        }
+
+        bool encloses(Method other, Method method)
+        {
+            return ExtensionRanking.InDifferentNamespaces(other, method) && enclosing.Contains(other.ReceiverBlock!.NamespaceName)
+                && methods.IndexOf(other) < methods.IndexOf(method) && !ExtensionRanking.Beats(method, other, interner);
+        }
+
+        return methods.FindAll(method => !methods.Exists(other => outranks(other, method)));
+    }
+
+    private static bool Beats(ExtensionPropertyResult candidate, ExtensionPropertyResult incumbent, TypeInterner interner)
+    {
+        return ExtensionRanking.Beats(
+            candidate.Block, candidate.BlockClosing ?? TypeSubstitution.Empty,
+            incumbent.Block, incumbent.BlockClosing ?? TypeSubstitution.Empty, interner);
     }
 
     public static IReadOnlyList<string> NamespacesOffering(
@@ -168,7 +206,7 @@ internal static class ExtensionLookup
             }
         }
 
-        return new MethodGroupResult(methods);
+        return new MethodGroupResult(WithoutOutranked(methods, EnclosingNamespaces(callSite), programModel.TypeInterner));
     }
 
     internal static bool IsParameterlessToString(Method method)
@@ -183,15 +221,10 @@ internal static class ExtensionLookup
     /// </summary>
     private static HashSet<string> VisibleNamespaces(Scope callSite)
     {
-        var visible = new HashSet<string>(StringComparer.Ordinal) { "" };
+        var visible = EnclosingNamespaces(callSite);
 
         for(var scope = callSite; scope is not null; scope = scope.Parent)
         {
-            if(scope is NamespaceScope namespaceScope)
-            {
-                _ = visible.Add(namespaceScope.NamespaceName);
-            }
-
             if(scope is ImportingScope importing)
             {
                 foreach(var import in importing.Imports)
@@ -202,6 +235,21 @@ internal static class ExtensionLookup
         }
 
         return visible;
+    }
+
+    private static HashSet<string> EnclosingNamespaces(Scope callSite)
+    {
+        var enclosing = new HashSet<string>(StringComparer.Ordinal) { "" };
+
+        for(var scope = callSite; scope is not null; scope = scope.Parent)
+        {
+            if(scope is NamespaceScope namespaceScope)
+            {
+                _ = enclosing.Add(namespaceScope.NamespaceName);
+            }
+        }
+
+        return enclosing;
     }
 
     /// <summary>

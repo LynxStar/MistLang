@@ -1,5 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -18,6 +20,31 @@ public sealed class QualifiedSlotFillingTests
         Assert.Same(forInt, QualifiedAnswers.Method(shape.Concrete, shape.OfInt, shape.Slot, shape.SubstitutionAt(shape.Concrete, shape.OfInt), shape.Interner));
         Assert.Same(forText, QualifiedAnswers.Method(shape.Concrete, shape.OfText, shape.Slot, shape.SubstitutionAt(shape.Concrete, shape.OfText), shape.Interner));
         Assert.Empty(shape.Fragment.Run(new ConformanceAnalyzer()));
+    }
+
+    [Fact]
+    public void AClosingReachedThroughAParentIsAnsweredByEachWithBlocksMappingOfTheSameSignature()
+    {
+        var shape = new QualifiedFixture(withDefault: true);
+        shape.Slot.ParametersList.Add(new Parameter("value", shape.Slot.ReturnType));
+        var text = QualifiedFixture.Default(shape.Contract, "Pick", shape.Integer);
+        text.ParametersList.Add(new Parameter("value", shape.Text));
+        var tock = QualifiedFixture.Default(shape.Contract, "Tock", shape.Integer);
+        var child = shape.Fragment.Abstract("IChild");
+        child.BaseAbstractTypes.Add(shape.OfInt);
+        shape.Concrete.BaseAbstractTypes[0] = child;
+        var next = DeclarationFragments.Method(shape.Concrete, "Next", shape.Integer, shape.Text);
+        var last = DeclarationFragments.Method(shape.Concrete, "Last", shape.Integer);
+        var closed = new Method("Pick", shape.Integer, [new Parameter("value", shape.Text)], DeclarationFragments.Public) { DeclaringType = shape.Contract };
+        shape.Concrete.ConformancesList.Add(new ConformanceDeclaration(shape.Concrete, shape.Fragment.Abstract("IOther"), "Filling",
+            [new MethodMapping(last, tock, shape.OfInt)], [], HandBuiltModel.Node(70)));
+        shape.Concrete.ConformancesList.Add(new ConformanceDeclaration(shape.Concrete, shape.OfInt, "Filling",
+            [new MethodMapping(next, closed, shape.OfInt)], [], HandBuiltModel.Node(80)));
+
+        Assert.Same(next, QualifiedAnswers.At(shape.Concrete, shape.OfInt, text)?.Member);
+        Assert.Same(last, QualifiedAnswers.At(shape.Concrete, shape.OfInt, tock)?.Member);
+        Assert.Same(shape.Slot, QualifiedAnswers.At(shape.Concrete, shape.OfInt, shape.Slot)?.Member);
+        Assert.Same(text, QualifiedAnswers.At(shape.Concrete, shape.OfText, text)?.Member);
     }
 
     [Fact]
@@ -129,10 +156,10 @@ public sealed class QualifiedSlotFillingTests
     {
         var shape = new QualifiedFixture();
         var parameter = shape.Contract.TypeParametersList[0];
-        var slot = new ProgramModel.Model.Members.Property("Count", parameter, DeclarationFragments.Public)
+        var slot = new Property("Count", parameter, DeclarationFragments.Public)
         {
             DeclaringType = shape.Contract,
-            Getter = new ProgramModel.Model.Members.PropertyAccessor(),
+            Getter = new PropertyAccessor(),
         };
         shape.Contract.PropertiesList.Add(slot);
         shape.Contract.MethodsList.Clear();

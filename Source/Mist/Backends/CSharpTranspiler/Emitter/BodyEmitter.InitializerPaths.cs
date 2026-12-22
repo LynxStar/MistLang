@@ -154,7 +154,7 @@ internal static partial class BodyEmitter
         private void EmitConstruction(NewExpression creation, UnitHoisting.InitializerCut branch, Action next)
         {
             var target = TemporaryName();
-            using var arguments = EmitHoisted(UnitHoisting.Plan(creation.Arguments, creation.Constructor?.ParametersList), writer, diagnostics);
+            using var arguments = EmitHoisted(UnitHoisting.Plan(creation.Arguments, creation.Constructor?.ParametersList, creation.EmptySpreads), writer, diagnostics);
             var construction = BeginSequencedInitializer(creation, target, writer, diagnostics, useInitializerAccessor: false);
             emitEntry(0);
 

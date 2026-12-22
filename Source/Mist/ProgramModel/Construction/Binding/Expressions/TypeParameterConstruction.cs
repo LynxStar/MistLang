@@ -23,40 +23,41 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// </summary>
 internal static class TypeParameterConstruction
 {
-    public static (IReadOnlyList<Expression> Arguments, IReadOnlyList<bool> WrittenRef, OverloadChoice<Constructor> Choice) Bind(
+    public static (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice) Bind(
         TypeParameter parameter,
         ArgumentListNode? argumentList,
         Storm.Runtime.SyntaxNode node,
         BindingContext ctx,
         BuilderContext context)
     {
-        var (arguments, writtenRef) = ArgumentBinder.Bind(argumentList, new List<Constructor>(), ctx, context);
+        var bound = ArgumentBinder.Bind(argumentList, new List<Constructor>(), ctx, context);
+        var arguments = bound.Arguments;
         var choice = new OverloadChoice<Constructor> { Selected = null };
 
         if(!ConstructorConstraintSelection.Admits(parameter, arguments, context))
         {
-            if(Retargeted(parameter, arguments, writtenRef, argumentList, ctx, context) is not { } retargeted)
+            if(Retargeted(parameter, arguments, bound.WrittenRef, argumentList, ctx, context) is not { } retargeted)
             {
                 choice.FailureExpression = ConstructorConstraintSelection.Refuse(parameter, arguments, node, context.Diagnostics);
-                return (arguments, writtenRef, choice);
+                return (bound, choice);
             }
 
             arguments = retargeted;
             choice = new OverloadChoice<Constructor> { Selected = null, IsLeftToCSharp = true };
         }
-        else if(Selection(parameter, arguments, writtenRef, context) is { } selection)
+        else if(Selection(parameter, arguments, bound.WrittenRef, context) is { } selection)
         {
             if(selection.Ambiguous.Count > 0)
             {
                 selection.FailureExpression = OverloadFailure.Retain(
                     selection, selection.Ambiguous, arguments, $"constructor '{parameter.Name}'", node, context.Diagnostics);
-                return (arguments, writtenRef, selection);
+                return (bound with { Arguments = arguments }, selection);
             }
 
             choice = selection.Selected is null ? choice : selection;
         }
 
-        return (ArgumentBinder.Settle(arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context), writtenRef, choice);
+        return (bound with { Arguments = ArgumentBinder.Settle(arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context) }, choice);
     }
 
     private static OverloadChoice<Constructor>? Selection(

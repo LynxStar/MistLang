@@ -38,7 +38,7 @@ public sealed class UnsafeReachArmTests
     }
 
     [Fact]
-    public void AConditionalReadOfAPrivateAutoProperty_ReadsItsCompilerBackingField()
+    public void AConditionalReadOfAPrivateAutoProperty_ReadsThroughItsGetter()
     {
         var count = Auto("Count", Accessibility.Private);
         var read = new MemberAccessExpression(HandBuiltModel.Node(3), Local("maybe", Optional(strip)), "Count", Optional(Integer),
@@ -46,8 +46,8 @@ public sealed class UnsafeReachArmTests
 
         var (emitted, declared) = Emit(read);
 
-        Assert.Equal("(maybe is { } __reached3 ? (int?)__Out_Probe_Strip_Count(__reached3) : null)", emitted);
-        Assert.Contains("UnsafeAccessorKind.Field, Name = \"<Count>k__BackingField\")]", declared);
+        Assert.Equal("(maybe is { } __reached3 ? (int?)__Out_Probe_Strip_get_Count(__reached3) : null)", emitted);
+        Assert.Contains("UnsafeAccessorKind.Method, Name = \"get_Count\")]", declared);
     }
 
     [Fact]

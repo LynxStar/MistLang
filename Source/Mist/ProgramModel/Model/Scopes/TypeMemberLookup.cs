@@ -190,7 +190,7 @@ internal static class TypeMemberLookup
 
         // A clone's body is its source's syntax, naming the source's parameters, which CloneScope answers;
         // the clone's own are named only by its newtype declaration.
-        if(type is IHasTypeParameters generic and not ConcreteType { CloneSource: not null })
+        if(NamesParameters(type) is { } generic)
         {
             var lexical = depth == 0 && !ProjectsInstead(type, request);
 
@@ -335,11 +335,17 @@ internal static class TypeMemberLookup
 
         foreach(var parameter in generic.TypeParametersList)
         {
-            if(parameter.ValueProperty is { } property && property.Name == request.Name)
+            if(parameter.ValueProperty is { } property && property.Name == request.Name
+                && !(IsSlotRead(parameter, request) && NamesParameters(type) is not null))
             {
                 candidates.Add(new PropertyResult(property, type, path), depth);
             }
         }
+    }
+
+    private static IHasTypeParameters? NamesParameters(MistType type)
+    {
+        return type is ConcreteType { CloneSource: not null } ? null : type as IHasTypeParameters;
     }
 
     private static bool ProjectsInstead(MistType type, LookupRequest request)

@@ -19,6 +19,9 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// </summary>
 internal static class ArgumentBinder
 {
+    internal readonly record struct BoundArguments(
+        IReadOnlyList<Expression> Arguments, IReadOnlyList<bool> WrittenRef, IReadOnlyList<EmptySpread> EmptySpreads);
+
     /// <summary>
     /// Which arguments were WRITTEN <c>ref</c>, positionally. Kept apart from the bound expressions
     /// because it is not a property of an expression -- the same expression is a different argument
@@ -60,7 +63,7 @@ internal static class ArgumentBinder
     /// than declared parameters: invoking a function-typed value has a signature but no
     /// <see cref="Parameter"/> objects to read one off.
     /// </summary>
-    internal static (IReadOnlyList<Expression> Arguments, IReadOnlyList<bool> WrittenRef) BindTargeted(
+    internal static BoundArguments BindTargeted(
         ArgumentListNode? argumentList,
         IReadOnlyList<IMistType>? targets,
         BindingContext ctx,
@@ -75,13 +78,14 @@ internal static class ArgumentBinder
     {
         if(argumentList is null)
         {
-            return ([], []);
+            return new BoundArguments([], [], []);
         }
 
         var expressions = argumentList.GetAllExpressions();
         var written = RefFlags(argumentList);
         var bound = new List<Expression>(expressions.Length);
         var boundRefs = new List<bool>(expressions.Length);
+        var emptySpreads = new List<EmptySpread>();
 
         for(var i = 0; i < expressions.Length; i++)
         {
@@ -121,7 +125,7 @@ internal static class ArgumentBinder
                     : ExpressionBinder.BindExpression(expressions[i], ctx, context);
                 Add(
                     written[i] ? Lent(argument, ctx) : argument, target,
-                    absorbing is { } slot && slot.Index == i ? slot : null, bound, context);
+                    absorbing is { } slot && slot.Index == i ? slot : null, bound, emptySpreads, context);
                 boundRefs.AddRange(Enumerable.Repeat(written[i], bound.Count - boundRefs.Count));
 
                 if(argument is ErrorExpression { Node.Origin: ParsedOrigin { SplitTypeArgumentListEnd: int end } })
@@ -137,7 +141,7 @@ internal static class ArgumentBinder
             }
         }
 
-        return (bound, boundRefs);
+        return new BoundArguments(bound, boundRefs, emptySpreads);
     }
 
     /// <summary>
@@ -278,6 +282,13 @@ internal static class ArgumentBinder
         return expression;
     }
 
+    internal static Expression? Deferred(ExpressionNode expression)
+    {
+        return expression is LambdaFormExpressionNode { Lambda: { } lambda } ? new UnboundLambdaExpression(lambda)
+            : NeedsTarget(expression) ? new UnboundContextualExpression(expression)
+            : null;
+    }
+
     private static bool NeedsTarget(ExpressionNode expression)
     {
         return PrimaryOf(expression) switch
@@ -304,7 +315,8 @@ internal static class ArgumentBinder
     /// unexpanded would count as one.
     /// </summary>
     private static void Add(
-        Expression argument, IMistType? target, PackSlot? absorbing, List<Expression> bound, BuilderContext context)
+        Expression argument, IMistType? target, PackSlot? absorbing, List<Expression> bound, List<EmptySpread> emptySpreads,
+        BuilderContext context)
     {
         if(argument is not SpreadExpression spread)
         {
@@ -329,7 +341,17 @@ internal static class ArgumentBinder
             return;
         }
 
-        var tuple = elements.Count > 1 && spread.Operand is not LocalReferenceExpression { Local.IsRef: false }
+        if(elements.Count == 0)
+        {
+            if(!IsPlace(spread.Operand))
+            {
+                emptySpreads.Add(new EmptySpread(bound.Count, spread));
+            }
+
+            return;
+        }
+
+        var tuple = elements.Count > 1 && !IsPlace(spread.Operand)
             ? new SpreadSourceExpression(spread.Node, spread.Operand)
             : spread.Operand;
 
@@ -338,8 +360,21 @@ internal static class ArgumentBinder
         for(var i = 0; i < elements.Count; i++)
         {
             var receiver = i > 0 && tuple is SpreadSourceExpression source ? new SpreadSourceReadExpression(spread.Node, source) : tuple;
-            bound.Add(new MemberAccessExpression(spread.Node, receiver, $"Item{i + 1}", elements[i]));
+            var name = TupleType.PositionalName(i + 1);
+            var element = TypeMemberLookup.Find(spread.Operand.Type, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null));
+            bound.Add(new MemberAccessExpression(spread.Node, receiver, name, elements[i], member: element));
         }
+    }
+
+    private static bool IsPlace(Expression operand)
+    {
+        return operand switch
+        {
+            LocalReferenceExpression or FieldReferenceExpression => true,
+            MemberAccessExpression { Member: FieldResult, IsConditional: false, IsFailed: false, Receiver: var receiver } =>
+                receiver is ThisExpression or TypeReferenceExpression || IsPlace(receiver),
+            _ => false,
+        };
     }
 
     /// <summary>
@@ -414,7 +449,7 @@ internal static class ArgumentBinder
     /// homogeneous params slot targets what it collects with its ELEMENT type: every argument once the
     /// count says the call is in expanded form, and a lambda always, since a lambda is never the array.
     /// </summary>
-    internal static (IReadOnlyList<Expression> Arguments, IReadOnlyList<bool> WrittenRef) Bind<T>(
+    internal static BoundArguments Bind<T>(
         ArgumentListNode? argumentList,
         IReadOnlyList<T> candidates,
         BindingContext ctx,

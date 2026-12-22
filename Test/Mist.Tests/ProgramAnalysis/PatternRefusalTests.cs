@@ -55,6 +55,132 @@ public sealed class PatternRefusalTests
 
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData("Boolean", nameof(ComparisonKind.Equal), true, "MIST0197")]
+    [InlineData("Int32", nameof(ComparisonKind.Equal), 4, "MIST0197")]
+    [InlineData("String", nameof(ComparisonKind.Equal), "x", "MIST0197")]
+    [InlineData("Int32", nameof(ComparisonKind.LessThan), 0, "MIST0196")]
+    public void AConstantOfItsSourceTypeIsNoValueOfANewtype(string source, string comparison, object constant, string expected)
+    {
+        var h = new HandBuiltRefinements();
+        var kind = Enum.Parse<ComparisonKind>(comparison);
+        var newtype = Wrapping(h.Built.Type(source));
+        var refined = h.Refine(newtype, ComparisonKind.Equal, constant);
+        var optional = new UnionType([newtype, h.Built.Type("Void")]);
+
+        Assert.All(new IMistType[] { newtype, refined, optional }, input =>
+            Assert.Equal(expected, PatternAnalyzer.ComparisonFinding(h.Compare(input, kind, constant), input, h.Built.Interner)?.Number.Value));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("IComparable", nameof(ComparisonKind.Equal), 5)]
+    [InlineData("IComparable", nameof(ComparisonKind.GreaterThan), 3)]
+    [InlineData("IConvertible", nameof(ComparisonKind.Equal), "a")]
+    [InlineData("ValueType", nameof(ComparisonKind.Equal), 5)]
+    [InlineData("Object", nameof(ComparisonKind.GreaterThan), 3)]
+    [InlineData("IntPtr", nameof(ComparisonKind.GreaterThan), 3)]
+    [InlineData("UIntPtr", nameof(ComparisonKind.Equal), 0)]
+    [InlineData("UIntPtr", nameof(ComparisonKind.GreaterThan), 0)]
+    [InlineData("Int64", nameof(ComparisonKind.Equal), 3)]
+    [InlineData("Double", nameof(ComparisonKind.GreaterThan), 2)]
+    public void AnOptionalOverNoNewtypeStaysSilent(string held, string comparison, object constant)
+    {
+        var h = new HandBuiltRefinements();
+        var optional = new UnionType([h.Built.Type(held), h.Built.Type("Void")]);
+        var pattern = h.Compare(optional, Enum.Parse<ComparisonKind>(comparison), constant);
+
+        Assert.Null(PatternAnalyzer.ComparisonFinding(pattern, optional, h.Built.Interner));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void ABoundThatIsNoLiteralIsNoValueOfAnOptionalNewtype()
+    {
+        var h = new HandBuiltRefinements();
+        var optional = new UnionType([Wrapping(h.Built.Type("Int32")), h.Built.Type("Void")]);
+        var limit = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(h.Int), "MaxValue", h.Int);
+
+        Assert.Equal("MIST0198", PatternAnalyzer.ComparisonFinding(h.Compare(optional, ComparisonKind.Equal, limit), optional, h.Built.Interner)?.Number.Value);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("optional-with-a-clr-constant-bound")]
+    [InlineData("optional-unknown")]
+    [InlineData("carrier-with-a-newtype")]
+    public void AConstantTheHeldValueMightMeetStaysSilent(string shape)
+    {
+        var h = new HandBuiltRefinements();
+        var none = h.Built.Type("Void");
+        var limit = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(h.Double), "PI", h.Double);
+        var (input, bound) = shape switch
+        {
+            "optional-with-a-clr-constant-bound" => (new UnionType([h.Double, none]), (Expression)limit),
+            "optional-unknown" => (new UnionType([UnknownType.Instance, none]), h.Literal(3)),
+            "carrier-with-a-newtype" => (new UnionType([Wrapping(h.Built.Type("Int32")), h.Int, none]), h.Literal(3)),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        Assert.Null(PatternAnalyzer.ComparisonFinding(h.Compare(input, ComparisonKind.Equal, bound), input, h.Built.Interner));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("mist-enum-over-int", null, null)]
+    [InlineData("mist-enum-over-string", "MIST0197", null)]
+    [InlineData("mist-enum-over-class", "MIST0197", null)]
+    [InlineData("clr-enum-over-int", "MIST0197", "MIST0197")]
+    [InlineData("clr-enum-over-nested", "MIST0197", "MIST0197")]
+    [InlineData("clr-enum-over-class", "MIST0197", null)]
+    [InlineData("clr-enum-over-converting-class", null, null)]
+    public void AnEnumConstantOverANewtypeIsRefusedOnlyWhereNoOperatorComparesThem(string shape, string? plain, string? optional)
+    {
+        var h = new HandBuiltRefinements();
+        var integral = h.Built.Type("Int32");
+        integral.Modifiers = integral.Modifiers with { IsIntrinsic = true };
+        var constant = HandBuiltModel.Enum("Color", integral);
+        constant.Assembly = shape.StartsWith("mist", StringComparison.Ordinal) ? new MistAssembly("Probe", MistAssemblyKind.Self) : MistAssembly.Ambient;
+        var newtype = shape[(shape.LastIndexOf("over-", StringComparison.Ordinal) + 5)..] switch
+        {
+            "int" => Wrapping(integral),
+            "string" => Wrapping(h.Built.Type("String")),
+            "nested" => Wrapping(Wrapping(integral), "Outer"),
+            "class" => Wrapping(HandBuiltModel.Class("Point")),
+            "converting-class" => Converting(Wrapping(HandBuiltModel.Class("Point")), constant),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+        var bound = EnumRefinementModel.Member(constant, "Red", null);
+
+        Assert.Equal(plain, finding(newtype));
+        Assert.Equal(optional, finding(new UnionType([newtype, h.Built.Type("Void")])));
+
+        string? finding(IMistType input)
+        {
+            return PatternAnalyzer.ComparisonFinding(h.Compare(input, ComparisonKind.Equal, bound), input, h.Built.Interner)?.Number.Value;
+        }
+    }
+
+    private static ClassType Converting(ClassType type, IMistType target)
+    {
+        type.CastOperatorsList.Add(new CastOperator(target, new Parameter("value", type), true, new MemberModifiers { IsStatic = true }) { DeclaringType = type });
+        return type;
+    }
+
+    private static ClassType Wrapping(ConcreteType source, string name = "Wrapped")
+    {
+        var newtype = HandBuiltModel.Class(name);
+        newtype.CloneSource = source;
+        newtype.CloneSourceType = source;
+        newtype.CastOperatorsList.Add(new CastOperator(source, new Parameter("value", newtype), true, new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = newtype,
+            CopiesClone = true,
+        });
+        return newtype;
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
     [InlineData("switch-arm-unreachable", "Int32", "Int32")]
     [InlineData("switch-arm-after-catch-all", "Animal", "Cat")]
     public void CoveredArmKeepsItsDiagnostic(string caseName, string earlier, string later)

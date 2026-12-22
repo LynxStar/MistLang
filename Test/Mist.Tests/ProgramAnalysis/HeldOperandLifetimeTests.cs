@@ -135,7 +135,7 @@ public sealed class HeldOperandLifetimeTests
         using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
 
         var emitted = "";
-        BodyEmitter.WithCleanupAwaits(asynchronous: true, () => emitted = Emitted(body));
+        BodyEmitter.WithCleanupAwaits(asynchronous: true, body, () => emitted = Emitted(body));
 
         var ended = emitted.IndexOf(".Drop();", StringComparison.Ordinal);
         Assert.True(ended >= 0 && ended < emitted.IndexOf("await ", StringComparison.Ordinal), emitted);

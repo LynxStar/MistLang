@@ -93,7 +93,7 @@ internal static partial class DropInsertion
         return null;
     }
 
-    public static string EndChain(string value, IMistType type, bool blocking, string? construction = null)
+    public static string EndChain(string value, IMistType type, bool blocking, string? construction = null, bool dropsResult = false, bool awaitsDrop = false)
     {
         var closed = TypeNameEmitter.Closed(type);
         if(!ReferenceEquals(closed, type) && OwnedTypes.CanCarryLinear(type) && !Releases(closed))
@@ -101,7 +101,14 @@ internal static partial class DropInsertion
             return "";
         }
 
-        return TaskResult.Awaits(closed) ? TaskReleases.Completion(value, closed, blocking) : $"{ScopeExitChain(value, type, construction)};";
+        if(TaskResult.Awaits(closed))
+        {
+            return TaskReleases.Completion(value, closed, blocking, dropsResult);
+        }
+
+        return awaitsDrop && CanAwait(closed, construction)
+            ? AwaitedDrop(value, closed, construction)
+            : OwedDrop(value, closed, construction) ?? $"{ScopeExitChain(value, type, construction)};";
     }
 
     /// <summary>
@@ -114,7 +121,7 @@ internal static partial class DropInsertion
     /// declares one, and a limit is cheaper than proving none can.
     /// </para>
     /// </summary>
-    public static string DropChain(string receiver, IMistType type, int depth = 0, bool absentable = false, string? construction = null)
+    public static string DropChain(string receiver, IMistType type, int depth = 0, bool absentable = false, string? construction = null, bool awaits = false)
     {
         if(ResultDropEmitter.Release(receiver, type) is { } structural)
         {
@@ -169,7 +176,7 @@ internal static partial class DropInsertion
 
         var access = absentable ? "?." : ".";
         var call = $"{receiver}{access}{action}({arguments})";
-        var returned = DropReturns(type);
+        var returned = TaskOfDrop(type) is { } task ? CompleteTask(ref call, task, type, awaits && !absentable) : DropReturns(type);
 
         return depth < ChainLimit && returned is not null && ExitAction(returned) is not null
             ? DropChain($"({call})", returned, depth + 1, absentable)
@@ -404,7 +411,7 @@ internal static partial class DropInsertion
     /// </summary>
     public static bool IsDiscardedTask(Expression expression)
     {
-        return !CompletesConditionalTaskImmediately(expression) && EndedValues.Discard(expression) is DiscardedLifetime.Scope;
+        return !CompletesConditionalTaskImmediately(expression) && EndedValues.AwaitedAtExit(expression).Any();
     }
 
     public static bool CompletesConditionalTaskImmediately(Expression expression)
@@ -495,7 +502,7 @@ internal static partial class DropInsertion
     /// never one of these; a linear one is released on exactly the paths that still hold it, as the plan
     /// says, and any other droppable one keeps the whole-body approximation.
     /// </summary>
-    public static List<(Parameter Parameter, LifetimeRelease Release)> ReleasedParameters(Method method, Block body, LifetimePlan lifetimes)
+    public static List<(Parameter Parameter, LifetimeRelease Release)> ReleasedParameters(Method method, Block? body, LifetimePlan lifetimes)
     {
         var released = new List<(Parameter, LifetimeRelease)>();
 
@@ -505,7 +512,7 @@ internal static partial class DropInsertion
                 ? lifetimes.ReleaseOf(parameter)
                 : parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
                     && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null
-                    && !body.Statements.Any(statement => Moves(statement, Passing(parameter)))
+                    && body?.Statements.Any(statement => Moves(statement, Passing(parameter))) != true
                     ? LifetimeRelease.AtExit
                     : LifetimeRelease.None;
 

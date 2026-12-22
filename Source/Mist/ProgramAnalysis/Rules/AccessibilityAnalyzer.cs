@@ -74,7 +74,7 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
             }
         }
 
-        JudgeNamings(context);
+        var refused = JudgeNamings(context);
 
         foreach(var type in context.Types)
         {
@@ -107,24 +107,68 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
         {
             CheckPredicate(context, declared.Predicate, declared.Site);
         }
+
+        JudgeExtensions(context, refused);
     }
 
-    private static void JudgeNamings(AnalysisContext context)
+    /// <summary>
+    /// A receiver of a type the use cannot reach usually came from a use already refused, so its extension member is
+    /// not a second mistake. Inference can produce one with nothing refused, and only this finding then stops the program.
+    /// </summary>
+    private static void JudgeExtensions(AnalysisContext context, HashSet<MistType> named)
     {
+        var refusals = context.Nodes.Select(ExtensionReach.Of).OfType<ExtensionUse>()
+            .Select(use => ExtensionReach.Decide(context.OwnerOf(use.At), context.AssemblyOf(use.At), use))
+            .OfType<ExtensionRefusal>().Where(refusal => !named.Contains(refusal.Hidden))
+            .ToLookup(refusal => refusal.IsThroughHidden);
+
+        ReportExtensions(context, named, refusals[false]);
+
+        if(!context.HasErrors)
+        {
+            ReportExtensions(context, named, refusals[true]);
+        }
+    }
+
+    private static void ReportExtensions(AnalysisContext context, HashSet<MistType> named, IEnumerable<ExtensionRefusal> refusals)
+    {
+        foreach(var refusal in refusals.Where(refusal => refusal.IsMember))
+        {
+            var use = refusal.Use;
+            _ = named.Add(refusal.Hidden);
+            ReportMember(context, use.At.Node, [use.At], use.Name, use.Modifiers.Accessibility, AccessDomains.Where(Accessibility.Internal));
+        }
+
+        foreach(var refusal in refusals.Where(refusal => !refusal.IsMember && !named.Contains(refusal.Hidden)))
+        {
+            ReportType(context, ProgramAnalysisDiagnostics.InaccessibleType, refusal.Use.At.Node, refusal.Hidden);
+        }
+    }
+
+    private static HashSet<MistType> JudgeNamings(AnalysisContext context)
+    {
+        var named = new HashSet<MistType>(ReferenceEqualityComparer.Instance);
         var judged = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
 
         foreach(var naming in context.Namings)
         {
             if(DecideNaming(naming) is { } refusal && judged.Add(naming.Node))
             {
-                var blocking = refusal.Blocking;
-                var accessibility = Declarations.ModifiersOf(blocking)?.Accessibility ?? Accessibility.Public;
-
-                context.Report(
-                    refusal.Descriptor, naming.Node, [],
-                    DiagnosticSnapshot.Type(blocking, Qualified(blocking)), new EnumValue(accessibility.ToString().ToLowerInvariant()), new NameValue(AccessDomains.Where(accessibility)));
+                _ = named.Add(refusal.Blocking);
+                ReportType(context, refusal.Descriptor, naming.Node, refusal.Blocking);
             }
         }
+
+        return named;
+    }
+
+    private static void ReportType(AnalysisContext context, MistDiagnostic descriptor, SyntaxNode at, MistType blocking)
+    {
+        var accessibility = Declarations.ModifiersOf(blocking)?.Accessibility ?? Accessibility.Public;
+
+        context.Report(
+            descriptor, at, [],
+            DiagnosticSnapshot.Type(blocking, Qualified(blocking)), new EnumValue(accessibility.ToString().ToLowerInvariant()), new NameValue(AccessDomains.Where(accessibility)));
     }
 
     internal static (MistType Blocking, MistDiagnostic Descriptor)? DecideNaming(TypeNaming naming)

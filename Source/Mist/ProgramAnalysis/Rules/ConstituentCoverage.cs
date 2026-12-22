@@ -38,6 +38,9 @@ internal static class ConstituentCoverage
             case ComparisonPattern comparison:
                 return !OptionalUnion.IsVoid(constituent) && Comparability.Compares(comparison, constituent, interner) ? ConstituentReach.Read : ConstituentReach.None;
 
+            case TuplePattern { IsFailed: false } when OptionalUnion.IsVoid(constituent):
+                return ConstituentReach.None;
+
             case ConjunctionPattern conjunction:
                 {
                     var operands = conjunction.Operands.Select(operand => Of(operand, constituent, interner)).ToList();

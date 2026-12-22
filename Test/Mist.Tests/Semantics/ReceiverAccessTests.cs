@@ -44,6 +44,24 @@ public sealed class ReceiverAccessTests
         Assert.Equal([secret], Reachable([secret], declaring));
     }
 
+    [Fact]
+    public void AProtectedConstructorGivesWayToAPublicOneOutsideItsDeclaringType()
+    {
+        var hidden = Constructor(Accessibility.Protected);
+        var open = Constructor(Accessibility.Public);
+
+        Assert.Equal([open], ReceiverAccess.Creatable([hidden, open], derived.Scope));
+        Assert.Equal([hidden, open], ReceiverAccess.Creatable([hidden, open], declaring.Scope));
+    }
+
+    [Fact]
+    public void AProtectedConstructorWithNoSiblingStaysForTheAccessRuleToRefuse()
+    {
+        var hidden = Constructor(Accessibility.Protected);
+
+        Assert.Equal([hidden], ReceiverAccess.Creatable([hidden], derived.Scope));
+    }
+
     private IReadOnlyList<Method> Reachable(IReadOnlyList<Method> candidates, ClassType receiver)
     {
         return ReceiverAccess.Reachable(candidates, method => method.Modifiers, receiver, derived.Scope);
@@ -52,5 +70,10 @@ public sealed class ReceiverAccessTests
     private Method Say(Accessibility access, bool isStatic = false)
     {
         return new Method("Say", model.Type("Int32"), [], new MemberModifiers { Accessibility = access, IsStatic = isStatic }) { DeclaringType = declaring };
+    }
+
+    private Constructor Constructor(Accessibility access)
+    {
+        return new Constructor("Token", declaring, [], new MemberModifiers { Accessibility = access }) { DeclaringType = declaring };
     }
 }

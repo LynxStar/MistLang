@@ -135,6 +135,30 @@ public sealed class AccessibilityReachTests
         Expect(fragment, null);
     }
 
+    [Theory]
+    [InlineData("derived", true)]
+    [InlineData("declaring", false)]
+    [InlineData("nested", false)]
+    public void AProtectedConstructorIsCreatedWithOnlyInsideItsDeclaringType(string site, bool refused)
+    {
+        var fragment = new DeclarationFragments();
+        var token = fragment.Class("Token");
+        var constructor = new Constructor("Token", token, [], DeclarationFragments.Public with { Accessibility = Accessibility.Protected })
+        {
+            DeclaringType = token,
+        };
+        token.ConstructorsList.Add(constructor);
+        fragment.Owner = site switch
+        {
+            "derived" => Derived(fragment, "Forger", token),
+            "nested" => fragment.Class("Mint", token),
+            _ => token,
+        };
+        fragment.Root = new NewExpression(HandBuiltModel.Node(30), token, [], constructor, [], []);
+
+        Expect(fragment, refused ? "MIST0159" : null);
+    }
+
     private static void Expect(DeclarationFragments fragment, string? number)
     {
         Assert.Equal(number is null ? [] : [number], fragment.Run(new AccessibilityAnalyzer()).Select(found => found.Number.Value));

@@ -31,6 +31,13 @@ internal static class MemberAccess
             && !Admits(owner, assembly, accessibility, declaring, nominal);
     }
 
+    public static bool CreationRefuses(MistType? owner, MistAssembly? assembly, Accessibility accessibility, MistType declaring)
+    {
+        return accessibility == Accessibility.Protected
+            && Admits(owner, assembly, accessibility, declaring)
+            && !Encloses(declaring, owner);
+    }
+
     private static IMistType? Nominal(IMistType? receiver)
     {
         return receiver switch

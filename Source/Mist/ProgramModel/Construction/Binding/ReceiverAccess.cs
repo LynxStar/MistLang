@@ -24,4 +24,17 @@ internal static class ReceiverAccess
         return [.. candidates.Where(candidate => modifiers(candidate).IsStatic || candidate.DeclaringType is not { } declaring
             || !MemberAccess.ReceiverRefuses(owner, assembly, modifiers(candidate).Accessibility, declaring, receiver))];
     }
+
+    public static IReadOnlyList<Constructor> Creatable(IReadOnlyList<Constructor> candidates, Scope scope)
+    {
+        if(!candidates.Any(candidate => candidate.Modifiers.Accessibility == Accessibility.Protected))
+        {
+            return candidates;
+        }
+
+        var (owner, assembly) = AccessSite.Of(scope);
+        List<Constructor> creatable = [.. candidates.Where(candidate => candidate.DeclaringType is not { } declaring
+            || !MemberAccess.CreationRefuses(owner, assembly, candidate.Modifiers.Accessibility, declaring))];
+        return creatable.Count == 0 ? candidates : creatable;
+    }
 }

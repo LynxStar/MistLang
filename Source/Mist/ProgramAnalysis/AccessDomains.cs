@@ -27,6 +27,13 @@ internal static class AccessDomains
             : null;
     }
 
+    public static string? CreationRefusal(MistType? owner, MistAssembly? assembly, Accessibility accessibility, MistType declaring)
+    {
+        return MemberAccess.CreationRefuses(owner, assembly, accessibility, declaring)
+            ? "within the declaring type or through the constructor chain of a type derived from it"
+            : Refusal(owner, assembly, accessibility, declaring, receiver: null);
+    }
+
     public static bool Reaches(AnalysisContext context, object use, IMistType type)
     {
         return Reaches(context.OwnerOf(use), context.AssemblyOf(use), type);

@@ -58,7 +58,7 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
                     break;
 
                 case NewExpression { Constructor: { DeclaringType: { } declaring } constructor } creation:
-                    Judge(context, receivers, creation, creation.Node, [creation], constructor.Name, constructor.Modifiers, declaring);
+                    JudgeCreation(context, creation, constructor, declaring);
                     break;
 
                 case FunctionReferenceExpression { Method: { DeclaringType: { } declaring } method } reference:
@@ -274,6 +274,17 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
             && AccessDomains.Refusal(context.OwnerOf(use), context.AssemblyOf(use), modifiers.Accessibility, declaring, receivers.Of(use)) is { } scope)
         {
             ReportMember(context, at, about, name, modifiers.Accessibility, scope);
+        }
+    }
+
+    private static void JudgeCreation(AnalysisContext context, NewExpression creation, Constructor constructor, MistType declaring)
+    {
+        var accessibility = constructor.Modifiers.Accessibility;
+
+        if(AccessDomains.Reaches(context, creation, declaring)
+            && AccessDomains.CreationRefusal(context.OwnerOf(creation), context.AssemblyOf(creation), accessibility, declaring) is { } scope)
+        {
+            ReportMember(context, creation.Node, [creation], constructor.Name, accessibility, scope);
         }
     }
 

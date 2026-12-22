@@ -240,6 +240,12 @@ internal sealed class LifetimeOwners
         };
     }
 
+    public bool OutlivesSelection(Expression selection)
+    {
+        return OwnerOf(selection) is { } owner && !(homes.GetValueOrDefault(owner) is SwitchArm arm
+            && BodyWalker.DescendantsAndSelf(selection).Any(node => ReferenceEquals(node, arm)));
+    }
+
     public object? Introduced(LocalVariable variable)
     {
         return homes.ContainsKey(variable) ? variable
@@ -462,6 +468,14 @@ internal sealed class LifetimeOwners
 
         homes[binding] = site.Scope;
         Patterns.Add(new PatternHandoff(site, holder, temporary || (site.Test is SwitchArm && ReferenceEquals(holder, site.Scrutinee))));
+    }
+
+    /// <summary>
+    /// A root standing alone has no node that takes its value, so what it yields leaves its owner as it is selected.
+    /// </summary>
+    public void HandOn(Expression root)
+    {
+        TransferSelection(root);
     }
 
     private void TransferSelection(Expression scrutinee)

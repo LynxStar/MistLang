@@ -53,7 +53,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
         foreach(var (taken, call, settlesAt) in BodyWalker.DescendantsAndSelf(root).SelectMany(Taken))
         {
-            if(Peeled(taken) is var selection && selection is SwitchExpression or CoalesceExpression && owners.OwnerOf(selection) is null)
+            if(Peeled(taken) is var selection && selection is SwitchExpression or CoalesceExpression && !owners.OutlivesSelection(selection))
             {
                 var leaves = Operands.Selected(selection).ToList();
                 var deferred = settlesAt is null ? null : new ArgumentSelection(settlesAt, leaves);
@@ -130,10 +130,16 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
     }
 
     public static LifetimePlan Plan(
-        object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, object? member = null)
+        object root, Method? method = null, ConcreteType? holder = null, FlowGraph? graph = null, LocalTiers? tiers = null, object? member = null,
+        bool handsOn = false)
     {
         var held = tiers ?? LocalTiers.Current;
         var owners = LifetimeOwners.Of(root, method, holder, held, arm => (graph ??= FlowGraphs.Shared.GraphOf(root)).GuardCanFail(arm));
+
+        if(handsOn && root is Expression handed)
+        {
+            owners.HandOn(handed);
+        }
 
         var plan = new LifetimePlan(owners.Declarations) { Tiers = held, RefScopes = RefLocalScopes.Of(root) };
         var ownership = FlowGraphs.Shared.Check();

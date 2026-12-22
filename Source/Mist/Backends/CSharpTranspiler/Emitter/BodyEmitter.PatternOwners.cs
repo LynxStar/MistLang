@@ -253,8 +253,13 @@ internal static partial class BodyEmitter
     internal static void EmitOwnedSequenced(
         Expression body, string? lead, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics, string? constructionReturn = null, bool lendsResult = false)
     {
-        EmitLending(body, writer, () => EmitWithPatternOwners(LifetimeLowering.Active.Bound(body),
-            () => EmitSequenced(body, lead, writer, diagnostics, slot: slot, constructionReturn: constructionReturn, lendsResult: lendsResult), writer));
+        EmitOwning(body, writer,
+            () => EmitSequenced(body, lead, writer, diagnostics, slot: slot, constructionReturn: constructionReturn, lendsResult: lendsResult));
+    }
+
+    internal static void EmitOwning(Expression body, CSharpWriter writer, Action emit)
+    {
+        EmitLending(body, writer, () => EmitWithPatternOwners(LifetimeLowering.Active.Bound(body), emit, writer));
     }
 
     internal static void EmitPatternIterator(Expression iterator, CSharpWriter writer, DiagnosticBag diagnostics)

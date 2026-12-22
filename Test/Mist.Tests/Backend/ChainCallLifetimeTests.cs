@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -82,6 +83,54 @@ public sealed class ChainCallLifetimeTests
         Assert.DoesNotContain("catch", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AChainArgumentThatMatchesATemporaryEndsItWithTheArmsBinding(bool lowered)
+    {
+        var emitted = lowered ? Lowered("matched inside an argument") : Native(ConstructorChainKind.Base, "matched inside an argument");
+
+        Assert.Equal(!lowered, Regex.IsMatch(emitted, @" : base\(__ChainArgument\d+\(\)\)"));
+        var made = Assert.Single(Regex.Matches(emitted, Made));
+        var bound = emitted.IndexOf("case var e:", made.Index, StringComparison.Ordinal);
+        var handed = emitted.IndexOf($"{made.Groups["flag"].Value} = false;", made.Index, StringComparison.Ordinal);
+        var ended = Assert.Single(Regex.Matches(emitted, @"\be\.Drop\(\);"));
+        Assert.True(made.Index < bound && bound < handed && handed < ended.Index, emitted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AChainArgumentThatYieldsTheArmsBindingHandsItOnUndropped(bool lowered)
+    {
+        var emitted = lowered ? Lowered("matched and handed on") : Native(ConstructorChainKind.Base, "matched and handed on");
+
+        _ = Assert.Single(Regex.Matches(emitted, Made));
+        Assert.DoesNotMatch(@"\be\.Drop\(\);", emitted);
+    }
+
+    private string Lowered(string shape)
+    {
+        var parent = HandBuiltModel.Struct("Parent");
+        var derived = HandBuiltModel.Struct("Derived");
+        derived.BaseType = parent;
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        StructInitEmitter.EmitChainCall(Chaining(derived, parent, ConstructorChainKind.Base, shape), derived,
+            new Dictionary<StructType, string> { [parent] = "__Parent_ctor" }, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
+    }
+
+    private SwitchExpression Matched(bool yields)
+    {
+        var bound = f.Local("e");
+        var arm = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, bound), null,
+            yields ? LifetimeFragments.Ref(bound) : HandBuiltModel.Literal(f.Int32, 2));
+        return new SwitchExpression(HandBuiltModel.Node(), f.New(1), [arm], arm.Result.Type);
+    }
+
     private string Native(ConstructorChainKind kind, string shape)
     {
         var parent = HandBuiltModel.Class("Parent");
@@ -104,6 +153,8 @@ public sealed class ChainCallLifetimeTests
         {
             "lent inside an argument" => (new[] { new Parameter("n", f.Int32) }, new Expression[] { f.Call(glance, f.New(1)) }),
             "lent to the chained constructor" => ([new Parameter("t", f.Token, frozen)], [f.New(1)]),
+            "matched inside an argument" => ([new Parameter("n", f.Int32)], [Matched(yields: false)]),
+            "matched and handed on" => ([LifetimeFragments.Owned("t", f.Token)], [Matched(yields: true)]),
             "taken with nothing after it" => ([LifetimeFragments.Owned("t", f.Token)], [f.New(1)]),
             _ => ([LifetimeFragments.Owned("t", f.Token), new Parameter("n", f.Int32)], [f.New(1), f.Call(f.Risky)]),
         };

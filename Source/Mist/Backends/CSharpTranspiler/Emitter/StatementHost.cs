@@ -19,12 +19,23 @@ internal static class StatementHost
 {
     public static bool NeedsStatements(Expression value, bool inlineClones = false)
     {
-        return LifetimeLowering.HoldsSwitchField(value) || Lends(value) || BodyEmitter.NeedsStatements(value, discarded: false, inlineClones: inlineClones);
+        return LifetimeLowering.HoldsSwitchField(value) || Lends(value) || HostsMatches(value) || BodyEmitter.NeedsStatements(value, discarded: false, inlineClones: inlineClones);
     }
 
     private static bool Lends(Expression value)
     {
         return LentValues.Within(value).Count > 0 || LentValues.HeldWithin([value]).Any();
+    }
+
+    private static bool HostsMatches(Expression value)
+    {
+        return EndsMatches(value) && !RefStructs.Is(value.Type) && !BodyEmitter.ReadsHiddenValues(value);
+    }
+
+    private static bool EndsMatches(Expression value)
+    {
+        var matches = AsyncCallGraph.OwnNodes(value).Where(node => node is SwitchExpression or IsPatternExpression).ToList();
+        return matches.Count > 0 && LocalLifetimes.Plan(value, handsOn: true) is var plan && matches.Exists(plan.EndsMatched);
     }
 
     /// <summary>
@@ -34,8 +45,8 @@ internal static class StatementHost
     public static void EmitInPlace(Expression value, CSharpWriter writer, Action emit)
     {
         using var lifetimes = !ReferenceEquals(LifetimeLowering.Active, LifetimePlan.Empty) ? null
-            : Lends(value) ? LifetimeLowering.Enter(LocalLifetimes.Plan(value)) : LifetimeLowering.EnterSwitchFields([value]);
-        BodyEmitter.EmitLending(value, writer, emit);
+            : Lends(value) || EndsMatches(value) ? LifetimeLowering.Enter(LocalLifetimes.Plan(value, handsOn: true)) : LifetimeLowering.EnterSwitchFields([value]);
+        BodyEmitter.EmitOwning(value, writer, emit);
     }
 
     public static Hosted? Emit(
@@ -53,7 +64,7 @@ internal static class StatementHost
             return null;
         }
 
-        var plan = Lends(value) ? LocalLifetimes.Plan(value) : LifetimeLowering.SwitchFieldPlan([value]);
+        var plan = Lends(value) || HostsMatches(value) ? LocalLifetimes.Plan(value, handsOn: true) : LifetimeLowering.SwitchFieldPlan([value]);
         var stamps = BodyEmitter.StampRegistrations(value);
         if(plan is null && stamps.Count == 0 && ending is not { Count: > 0 } && !BodyEmitter.NeedsStatements(value, discarded: false)
             && ((construction is null && !constructionValue) || !BodyWalker.DescendantsAndSelf(value).OfType<InvocationExpression>()
@@ -122,7 +133,7 @@ internal static class StatementHost
     {
         using var lifetimes = method.Lifetimes is { } plan ? LifetimeLowering.Enter(plan) : null;
         using var stamps = BodyEmitter.RegisterStamps(method.Stamps, writer);
-        BodyEmitter.EmitLending(method.Value, writer, () => BodyEmitter.EmitSequenced(method.Value, "return ", writer, diagnostics, slot: method.Type,
+        BodyEmitter.EmitOwning(method.Value, writer, () => BodyEmitter.EmitSequenced(method.Value, "return ", writer, diagnostics, slot: method.Type,
             construction: method.Construction, constructionValue: method.ConstructionValue));
     }
 

@@ -25,9 +25,21 @@ internal static class StructReceivers
         return Signature(method).Level;
     }
 
+    public static bool LendsToWrite(Method method)
+    {
+        return Level(method) >= ThisTier.Borrowed;
+    }
+
+    public static bool GetterLendsToWrite(object property)
+    {
+        return (Published?.OfGetter(property) ?? MemberSignature.Nothing).Level >= ThisTier.Borrowed;
+    }
+
+    private static Signatures? Published => stipulated ?? FlowGraphs.Shared.Check()?.Signatures;
+
     private static MemberSignature Signature(Method method)
     {
-        return (stipulated ?? FlowGraphs.Shared.Check()?.Signatures)?.Of(method) ?? MemberSignature.Nothing;
+        return Published?.Of(method) ?? MemberSignature.Nothing;
     }
 
     public static string? LocalPassing(Method? function, IMistType? enclosing)

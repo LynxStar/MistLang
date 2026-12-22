@@ -41,6 +41,7 @@ internal sealed class ReadonlyEmission
             && !method.Modifiers.IsStatic
             && method is not Constructor
             && (owner is null || (DropInsertion.FieldsOwedBy(method, owner).Count == 0 && DropInsertion.PropertiesOwedBy(method, owner).Count == 0))
+            && (method.Modifiers.IsReadonly || !StructReceivers.LendsToWrite(method))
             && inference.IsReadonly(method);
     }
 
@@ -49,7 +50,7 @@ internal sealed class ReadonlyEmission
         return membersTakeReadonly
             && !property.Modifiers.IsStatic
             && (property.Modifiers.IsReadonly
-                || (property.Setter is null && Inferrable(property.Getter) && inference.IsReadonlyGetter(property)));
+                || (property.Setter is null && Infers(property.Getter, property) && inference.IsReadonlyGetter(property)));
     }
 
     public bool OnGetterOf(Property property)
@@ -58,7 +59,7 @@ internal sealed class ReadonlyEmission
             && !property.Modifiers.IsStatic
             && !property.Modifiers.IsReadonly
             && property.Setter is not null
-            && Inferrable(property.Getter)
+            && Infers(property.Getter, property)
             && inference.IsReadonlyGetter(property);
     }
 
@@ -66,7 +67,7 @@ internal sealed class ReadonlyEmission
     {
         return membersTakeReadonly
             && (indexer.Modifiers.IsReadonly
-                || (indexer.Setter is null && Inferrable(indexer.Getter) && inference.IsReadonlyGetter(indexer)));
+                || (indexer.Setter is null && Infers(indexer.Getter, indexer) && inference.IsReadonlyGetter(indexer)));
     }
 
     public bool OnGetterOf(Indexer indexer)
@@ -74,12 +75,12 @@ internal sealed class ReadonlyEmission
         return membersTakeReadonly
             && !indexer.Modifiers.IsReadonly
             && indexer.Setter is not null
-            && Inferrable(indexer.Getter)
+            && Infers(indexer.Getter, indexer)
             && inference.IsReadonlyGetter(indexer);
     }
 
-    private static bool Inferrable(PropertyAccessor? getter)
+    private static bool Infers(PropertyAccessor? getter, object owner)
     {
-        return !AccessorEmitter.IsBodiless(getter);
+        return !AccessorEmitter.IsBodiless(getter) && !StructReceivers.GetterLendsToWrite(owner);
     }
 }

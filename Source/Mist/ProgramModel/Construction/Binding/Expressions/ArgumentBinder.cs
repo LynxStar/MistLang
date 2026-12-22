@@ -278,6 +278,13 @@ internal static class ArgumentBinder
         return expression;
     }
 
+    internal static Expression? Deferred(ExpressionNode expression)
+    {
+        return expression is LambdaFormExpressionNode { Lambda: { } lambda } ? new UnboundLambdaExpression(lambda)
+            : NeedsTarget(expression) ? new UnboundContextualExpression(expression)
+            : null;
+    }
+
     private static bool NeedsTarget(ExpressionNode expression)
     {
         return PrimaryOf(expression) switch

@@ -25,6 +25,11 @@ internal sealed partial class LifetimeFragments
         return TaskOf("ValueTask<>", SubstructuralDiscipline.Linear, result);
     }
 
+    public IMistType TaskOf(IMistType result)
+    {
+        return TaskOf("Task<>", SubstructuralDiscipline.Relevant, result);
+    }
+
     private IMistType TaskOf(string definition, SubstructuralDiscipline discipline, IMistType? result = null)
     {
         var type = Model.Type(definition);

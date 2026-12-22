@@ -114,8 +114,7 @@ internal static class ExtensionBlockEmitter
         var target = name + TypeParameters(typeParameters, liftSlots: true);
         var arguments = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
         var signature = Parameters([.. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located);
-        var access = MemberModifierEmitter.Spell(specialized is null ? Accessibility.Public
-            : UnionSpecialization.CopyAccessibility(method, owner: null, Accessibility.Public));
+        var access = Access(MethodEmitter.SignatureTypes(method, declared), method.Modifiers.IsStatic, receiver);
         writer.WriteLine($"{access}static {asyncModifier}{returnType} {target}({signature})");
         ConstraintEmitter.Emit(typeParameters, writer, liftSlots: true);
 
@@ -157,7 +156,7 @@ internal static class ExtensionBlockEmitter
 
         var typeParameters = CarrierTypeParameters(method: null, block);
         writer.WriteLine(
-            $"public static {TypeNameEmitter.Emit(property.Type)} get_{property.Name}"
+            $"{Access([property.Type], property.Modifiers.IsStatic, receiver)}static {TypeNameEmitter.Emit(property.Type)} get_{property.Name}"
             + $"{TypeParameters(typeParameters)}"
             + $"({Parameters([.. SlotRoutes.HiddenParameters(SlotRoutes.Carried(typeParameters))], property.Modifiers.IsStatic, block, receiver, StructReceivers.ByLocation(property))})");
         ConstraintEmitter.Emit(typeParameters, writer);
@@ -176,6 +175,17 @@ internal static class ExtensionBlockEmitter
                 BodyEmitter.EmitOwnedSequenced(expression, "return ", property.Type, writer, diagnostics);
             }
         }
+    }
+
+    /// <summary>
+    /// Read off the types the C# signature names and never off the member's own accessibility, since a member
+    /// that is not public can still be called from another project; see <see cref="ProgramAnalysis.ExtensionReach"/>.
+    /// </summary>
+    private static string Access(IEnumerable<IMistType> signature, bool isStatic, IMistType receiver)
+    {
+        var exposed = isStatic ? signature : signature.Append(receiver);
+        var isPublic = exposed.Select(TypeNameEmitter.Closed).All(CarrierVisibility.IsPublic);
+        return MemberModifierEmitter.Spell(isPublic ? Accessibility.Public : Accessibility.Internal);
     }
 
     /// <summary>

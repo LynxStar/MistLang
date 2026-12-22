@@ -351,7 +351,12 @@ internal static class MethodEmitter
 
     internal static IEnumerable<IMistType> SignatureTypes(Method method)
     {
-        var constraints = method.TypeParametersList.SelectMany(parameter => parameter.ConstraintsList);
+        return SignatureTypes(method, method.TypeParametersList);
+    }
+
+    internal static IEnumerable<IMistType> SignatureTypes(Method method, IEnumerable<TypeParameter> declared)
+    {
+        var constraints = declared.SelectMany(parameter => parameter.ConstraintsList).ToList();
         return method.ParametersList.Select(parameter => parameter.Type).Append(method.ReturnType)
             .Concat(constraints.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType))
             .Concat(constraints.OfType<ConstructorConstraint>().SelectMany(constraint => constraint.ParameterTypes));

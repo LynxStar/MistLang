@@ -169,29 +169,33 @@ internal sealed partial class ReadonlyInference(
         {
             var origins = new Origins(root, member, ScopeKind.Readonly, keepsReceiver: KeepsReceiver);
 
-            var visited = BodyWalker.DescendantsAndSelf(root, (Parent: (object?)null, Current: (object?)null),
-                static (node, previous) => (previous.Current, node));
+            var visited = BodyWalker.DescendantsAndSelf(root, (Parent: (object?)null, Current: (object?)null, Deferred: false),
+                static (node, previous) => (previous.Current, node, previous.Deferred || node is LambdaExpression or LocalFunctionStatement));
             foreach(var (node, position) in visited)
             {
                 var readsTarget = position.Parent is not AssignmentExpression assignment
                     || !ReferenceEquals(node, assignment.Target)
                     || AnalysisContext.AssignmentDirection(assignment).HasFlag(AccessDirection.Read);
-                if(Writes(node, readsTarget, origins, member, callees))
+                if(Writes(node, readsTarget, origins, member, callees)
+                    || (!position.Deferred && node is AsyncBlockExpression block && ExitWrites(block.Body, member, callees)))
                 {
                     return true;
                 }
             }
 
-            foreach(var exit in PurityJudge.ExitDropEffects(root, member))
+            if(ExitWrites(member is LambdaExpression ? member : root, member, callees))
             {
-                if(!IsLocalMember(exit.Drop, exit.Drop.Modifiers) && Unproven(exit.Drop, callees))
-                {
-                    return true;
-                }
+                return true;
             }
         }
 
         return PurityJudge.ChainedOf(member) is { } chained && !ConstructorIsReadonly(chained);
+    }
+
+    private bool ExitWrites(object scope, object member, List<object> callees)
+    {
+        return PurityJudge.ExitDropEffects(scope, member)
+            .Any(exit => !IsLocalMember(exit.Drop, exit.Drop.Modifiers) && Unproven(exit.Drop, callees));
     }
 
     private bool Writes(object node, bool readsTarget, Origins origins, object member, List<object> callees)

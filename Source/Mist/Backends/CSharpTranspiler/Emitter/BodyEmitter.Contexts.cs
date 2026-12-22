@@ -69,6 +69,7 @@ internal static partial class BodyEmitter
         var keyed = ContextKeyWitnesses.Held(withBlock.KeyType);
         var type = keyed ?? TypeNameEmitter.EmitContextKey(withBlock.KeyType);
         EvaluateAhead(withBlock.Captures, writer, diagnostics);
+        using var apart = EvaluateApart(withBlock.Value, writer, diagnostics);
 
         var releaseSource = EmitContextValue(withBlock, bound, writer, diagnostics);
         var plan = LifetimeLowering.Active;
@@ -96,7 +97,7 @@ internal static partial class BodyEmitter
             else if(DropInsertion.ReleasesInstalled(withBlock.Value.Type)
                 && (owning is not null ? plan.ReleaseOf(owning) is not LifetimeRelease.None : !plan.Tiers.IsView(withBlock)))
             {
-                EmitGuarded(flag, $"{DropInsertion.DropChain(releaseSource ?? bound, withBlock.Value.Type)};", writer);
+                EmitGuarded(flag, DropInsertion.Release(releaseSource ?? bound, withBlock.Value.Type, AwaitsReleases), writer);
             }
         }
     }
@@ -157,12 +158,12 @@ internal static partial class BodyEmitter
             using(writer.Block())
             {
                 writer.WriteLine($"{flag} = false;");
-                writer.WriteLine($"{DropInsertion.DropChain(name, type)};");
+                writer.WriteLine(DropInsertion.Release(name, type, AwaitsReleases));
             }
         }
         else if(release is not LifetimeRelease.None)
         {
-            writer.WriteLine($"{DropInsertion.DropChain(name, type)};");
+            writer.WriteLine(DropInsertion.Release(name, type, AwaitsReleases));
         }
     }
 }

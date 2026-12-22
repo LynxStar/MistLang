@@ -18,6 +18,11 @@ internal static class EmittedType
 
     public static bool IsSame(IMistType left, IMistType right, TypeInterner interner)
     {
+        if(left is LiftedType && right is LiftedType)
+        {
+            return ConversionRelation.IsIdentity(left, right);
+        }
+
         left = Stored(left, interner);
         right = Stored(right, interner);
 
@@ -26,9 +31,14 @@ internal static class EmittedType
             return true;
         }
 
+        if(NullableValue(left) is { } leftValue && NullableValue(right) is { } rightValue)
+        {
+            return IsSame(leftValue, rightValue, interner);
+        }
+
         return (left, right) switch
         {
-            (ITupleType first, ITupleType second) => areSame(first.ElementTypes, second.ElementTypes),
+            _ when Elements(left) is { } first && Elements(right) is { } second => areSame(first, second),
             (UnionType first, UnionType second) => first.Constituents.Count == second.Constituents.Count
                 && first.Constituents.All(part => second.Constituents.Any(other => IsSame(part, other, interner))),
             (ConstructedType first, ConstructedType second) => ConversionRelation.IsIdentity(first.Definition, second.Definition)
@@ -62,21 +72,60 @@ internal static class EmittedType
 
     public static bool IsDynamic(IMistType type)
     {
-        return ConversionRelation.Unrefined(type) is ConstructedType { Definition: not AbstractType } constructed
-            && !WellKnownTypes.HasErasedLength(constructed.Definition) && !TaskResult.IsTask(constructed)
-            && constructed.TypeArguments.Any(HoldsUnknown);
+        type = ConversionRelation.Unrefined(type);
+
+        return OptionalUnion.InnerType(type) is { } inner
+            ? IsDynamic(inner)
+            : type is ConstructedType { Definition: not AbstractType } constructed
+                && !WellKnownTypes.HasErasedLength(constructed.Definition) && !TaskResult.IsTask(constructed)
+                && HoldsUnknown(constructed);
     }
 
-    public static bool IsDynamic(Expression value)
+    public static bool IsDynamic(Expression value, TypeInterner interner)
     {
-        return IsDynamic(value.Type) || value switch
+        return IsDynamic(ConversionClassifier.Normalized(value.Type, interner)) || value switch
         {
-            MemberAccessExpression access => IsDynamic(access.Receiver),
-            IndexExpression index => IsDynamic(index.Receiver),
-            InvocationExpression call => IsDynamic(call.Receiver),
-            CloneExpression clone => IsDynamic(clone.Source),
+            MemberAccessExpression access => isDynamic(access.Receiver),
+            ExtensionPropertyAccessExpression access => isDynamic(access.Receiver),
+            IndexExpression index => isDynamic(index.Receiver) || isDynamic(index.Index),
+            InvocationExpression call => isDynamic(call.Receiver) || call.Arguments.Any(isDynamic),
+            CoalesceExpression coalesce => isDynamic(coalesce.Left) || isDynamic(coalesce.Right),
+            SwitchExpression selection => selection.Arms.Any(arm => isDynamic(arm.Result)),
+            AsyncExpression awaited => isDynamic(awaited.Operand),
+            ImplicitConversionExpression conversion => isDynamic(conversion.Operand),
+            CloneExpression clone => isDynamic(clone.Source),
             _ => false,
         };
+
+        bool isDynamic(Expression part)
+        {
+            return IsDynamic(part, interner);
+        }
+    }
+
+    public static IReadOnlyList<IMistType>? Elements(IMistType type)
+    {
+        return type switch
+        {
+            ITupleType tuple => tuple.ElementTypes,
+            ConstructedType { TypeArguments: { Count: 8 } nested } when IsNamed(type, "System.ValueTuple")
+                => [.. nested.Take(7), .. Elements(nested[7]) ?? [nested[7]]],
+            ConstructedType { TypeArguments: var elements } when IsNamed(type, "System.ValueTuple") => elements,
+            _ => null,
+        };
+    }
+
+    public static IReadOnlyList<IMistType>? Slots(TupleLiteralExpression literal, IMistType target, TypeInterner interner)
+    {
+        return TupleLiteralConversion.Slots(literal, target, interner)
+            ?? (ConversionClassifier.Normalized(target, interner) is ConstructedType written && Elements(written) is { } slots
+                && slots.Count == literal.Elements.Count ? slots : null);
+    }
+
+    public static IMistType? NullableValue(IMistType type)
+    {
+        return OptionalUnion.InnerType(type)
+            ?? (type is ConstructedType { TypeArguments: [var value] } && IsNamed(type, "System.Nullable") ? value : null);
     }
 
     public static bool IsForeign(IMistType? type)
@@ -106,12 +155,18 @@ internal static class EmittedType
         return type switch
         {
             UnknownType => true,
-            ConstructedType constructed => constructed.TypeArguments.Any(HoldsUnknown),
+            ConstructedType constructed => constructed.TypeArguments.Any(HoldsUnknown)
+                || (constructed.Enclosing is { } enclosing && HoldsUnknown(enclosing)),
             UnionType union => union.Constituents.Any(HoldsUnknown),
             ITupleType tuple => tuple.ElementTypes.Any(HoldsUnknown),
             IFunctionType function => function.ParameterTypes.Append(function.ReturnType).Any(HoldsUnknown),
             _ => false,
         };
+    }
+
+    private static bool IsNamed(IMistType type, string name)
+    {
+        return Definition(type) is { } definition && MistType.StripArity(definition.FullyQualifiedName) == name;
     }
 
     private static bool IsRoot(IMistType type)

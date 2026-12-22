@@ -19,7 +19,7 @@ internal static class UnprovenConversion
 {
     public static bool MayExist(Expression value, IMistType target, TypeInterner interner)
     {
-        return EmittedType.IsDynamic(value) || MayExist(value.Type, target, interner) || MayFoldInto(value, target, interner)
+        return EmittedType.IsDynamic(value, interner) || MayExist(value.Type, target, interner) || MayFoldInto(value, target, interner)
             || Operators(value.Type, target, interner).Any(function =>
                 ConstantConversion.Fits(value, function.Parameter) || MayFoldInto(value, function.Parameter, interner));
     }
@@ -46,6 +46,21 @@ internal static class UnprovenConversion
             return true;
         }
 
+        if(from is TypeParameter parameter && Bounds(parameter).Any(bound => Converts(bound, to, interner, throughOperator)))
+        {
+            return true;
+        }
+
+        if(from is ConstructedType && EmittedType.NullableValue(from) is { } value)
+        {
+            return Converts(value, to, interner, throughOperator);
+        }
+
+        if(to is ConstructedType && EmittedType.NullableValue(to) is { } slot)
+        {
+            return Converts(from, slot, interner, throughOperator);
+        }
+
         if(from is UnionType source)
         {
             return source.Constituents.All(part => OptionalUnion.IsVoid(part) || Converts(part, to, interner, throughOperator));
@@ -56,10 +71,10 @@ internal static class UnprovenConversion
             return union.Constituents.Any(part => !OptionalUnion.IsVoid(part) && MayExist(from, part, interner, throughOperator));
         }
 
-        if(from is ITupleType fromTuple && to is ITupleType toTuple)
+        if(EmittedType.Elements(from) is { } fromElements && EmittedType.Elements(to) is { } toElements)
         {
-            return fromTuple.ElementTypes.Count == toTuple.ElementTypes.Count
-                && fromTuple.ElementTypes.Zip(toTuple.ElementTypes).All(pair => Converts(pair.First, pair.Second, interner, throughOperator));
+            return fromElements.Count == toElements.Count
+                && fromElements.Zip(toElements).All(pair => Converts(pair.First, pair.Second, interner, throughOperator));
         }
 
         if(DelegateShape.Of(from) is { } fromShape && DelegateShape.Of(to) is { } toShape)
@@ -90,14 +105,27 @@ internal static class UnprovenConversion
         }
 
         return (EmittedType.IsForeign(to) && (from is IFunctionType || (from is ITupleType or EnumType && EmittedType.Definition(to) is AbstractType)))
-            || Wider(from).Any(wider => MayExist(wider, to, interner, throughOperator: false));
+            || ConversionRelation.Bases(from).Any(wider => MayExist(wider, to, interner, throughOperator: false));
     }
 
-    private static IEnumerable<IMistType> Wider(IMistType type)
+    private static HashSet<IMistType> Bounds(TypeParameter parameter)
     {
-        return type is TypeParameter parameter
-            ? parameter.ConstraintsList.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType)
-            : ConversionRelation.Bases(type);
+        var bounds = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
+        var pending = new Queue<TypeParameter>([parameter]);
+
+        while(pending.TryDequeue(out var current))
+        {
+            foreach(var constraint in current.ConstraintsList.OfType<TypeConstraint>())
+            {
+                if(bounds.Add(constraint.ConstraintType) && constraint.ConstraintType is TypeParameter outer)
+                {
+                    pending.Enqueue(outer);
+                }
+            }
+        }
+
+        _ = bounds.RemoveWhere(bound => bound is TypeParameter);
+        return bounds;
     }
 
     private static bool MayReachBetweenForeign(IMistType from, IMistType to, TypeInterner interner)

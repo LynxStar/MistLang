@@ -163,6 +163,11 @@ internal static class TypeParameterConstruction
             return parts;
         }
 
+        if(ConversionClassifier.Normalized(target, interner) is ConstructedType written && EmittedType.NullableValue(written) is { } held)
+        {
+            return ReachOf(value, held, interner) == Reach.None ? Reach.None : Reach.Unproven;
+        }
+
         if(value is LambdaExpression && ContextualLambdaTarget.IsGeneralUnion(target, interner))
         {
             return Reach.None;
@@ -180,7 +185,7 @@ internal static class TypeParameterConstruction
             SwitchExpression selection => selection.Arms.All(arm => reaches(arm.Result, target)),
             TupleLiteralExpression tuple => ConversionClassifier.Normalized(target, interner) is UnionType union
                 ? union.Constituents.Any(part => reaches(tuple, part))
-                : TupleLiteralConversion.Slots(tuple, target, interner) is not null,
+                : EmittedType.Slots(tuple, target, interner) is not null,
             LambdaExpression { Type: IFunctionType natural } lambda => ContextualLambdaTarget.Of(target, interner) is { } shape
                 && natural.ParameterTypes.Count == shape.ParameterTypes.Count
                 && natural.ParameterTypes.Zip(shape.ParameterTypes).All(pair => ConstraintSignatureOrder.IsSame(pair.First, pair.Second, interner))
@@ -217,7 +222,7 @@ internal static class TypeParameterConstruction
     {
         return value switch
         {
-            TupleLiteralExpression tuple => TupleLiteralConversion.Slots(tuple, target, interner) is { } slots ? tuple.Elements.Zip(slots) : [],
+            TupleLiteralExpression tuple => EmittedType.Slots(tuple, target, interner) is { } slots ? tuple.Elements.Zip(slots) : [],
             LambdaExpression { Body: { } body } => LambdaBinder.Returns(body).SelectMany(targets),
             LambdaExpression or ArrayLiteralExpression or SwitchExpression or CoalesceExpression => targets(value),
             _ => [],

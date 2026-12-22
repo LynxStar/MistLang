@@ -182,6 +182,25 @@ public sealed class TypeParameterConstructionBindingTests
     [InlineData("optional struct parameter", "value type", "object")]
     [InlineData("color", "value type", "color")]
     [InlineData("color", "read list", "color")]
+    [InlineData("tag parameter", "long", "object")]
+    [InlineData("chained tag parameter", "long", "object")]
+    [InlineData("written pair", "int pair", "object")]
+    [InlineData("int pair", "written pair", "object")]
+    [InlineData("written pair", "long pair", "object")]
+    [InlineData("written pair box", "int pair box", "object")]
+    [InlineData("int pair function", "written pair function", "object")]
+    [InlineData("written octet", "octet", "object")]
+    [InlineData("nullable int box", "optional int box", "object")]
+    [InlineData("nullable int", "optional long", "object")]
+    [InlineData("nullable int", "nullable long", "object")]
+    [InlineData("number tuple", "written byte pair", "object")]
+    [InlineData("number", "nullable byte", "object")]
+    [InlineData("number tuple", "nullable byte pair", "object")]
+    [InlineData("unknown member", "int", "optional unknown")]
+    [InlineData("unknown optional member", "int", "optional unknown")]
+    [InlineData("call given unknown box", "int", "optional unknown")]
+    [InlineData("call given unknown member", "int", "optional unknown")]
+    [InlineData("coalesced unknown member", "int", "optional unknown")]
     public void AConversionOnlyTheEmittedTypeShows_LeavesTheLiteralBesideItAsWritten(string argument, string unproven, string proven)
     {
         var creation = Create($"{argument},text literal", $"{unproven},string|{proven},regex");
@@ -198,6 +217,12 @@ public sealed class TypeParameterConstructionBindingTests
     [InlineData("class parameter", "value type", "object")]
     [InlineData("own enum cast", "byte", "long")]
     [InlineData("array variable", "box", "cat array")]
+    [InlineData("buffer of three", "buffer of four", "buffer of three")]
+    [InlineData("tag parameter", "box", "object")]
+    [InlineData("circular parameter", "box", "object")]
+    [InlineData("nullable int", "box", "object")]
+    [InlineData("written pair", "octet", "object")]
+    [InlineData("call given cat", "int", "optional unknown")]
     public void AConversionTheEmittedTypesRuleOut_BindsTheLiteralAgain(string argument, string impossible, string proven)
     {
         var creation = Create($"{argument},text literal", $"{impossible},string|{proven},regex");
@@ -494,6 +519,21 @@ public sealed class TypeParameterConstructionBindingTests
         crate.BaseType = (MistType)closed(box, crate.TypeParametersList[0]);
         var task = generic(new ClassType(WellKnownTypes.TaskGeneric.Name, WellKnownTypes.TaskGeneric.Namespace, new Scope(null), null, null) { Assembly = MistAssembly.Ambient });
         var optionalBox = closed(box, optionalCat);
+        var optionalUnknown = interner.GetOrCreateUnionType([UnknownType.Instance, absent]);
+        box.PropertiesList.Add(new Property("Held", optionalUnknown, DeclarationFragments.Public) { DeclaringType = box, Getter = new PropertyAccessor { IsAuto = true } });
+
+        var tag = HandBuiltModel.Class("Tag");
+        tag.CastOperatorsList.Add(new CastOperator(f.Built.Type("Int64"), new Parameter("value", tag), isImplicit: true,
+            new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true }));
+        var tagged = parameter(new TypeConstraint(tag));
+        var circular = parameter(new KeywordConstraint(TypeParameterConstraintKind.Class));
+        circular.ConstraintsList.Add(new TypeConstraint(circular));
+
+        var buffer = generic(HandBuiltModel.Class("Buffer"));
+        buffer.TypeParametersList[0].IsDependent = true;
+        var intPair = interner.GetOrCreateTupleType([int32, int32]);
+        var writtenPair = written("ValueTuple", int32, int32);
+        var nullableInt = written("Nullable", int32);
 
         var types = new Dictionary<string, IMistType>(StringComparer.Ordinal)
         {
@@ -521,6 +561,28 @@ public sealed class TypeParameterConstructionBindingTests
             ["box parameter"] = parameter(new TypeConstraint(closed(box, cat))),
             ["class parameter"] = parameter(new KeywordConstraint(TypeParameterConstraintKind.Class)),
             ["struct parameter"] = parameter(new KeywordConstraint(TypeParameterConstraintKind.Struct)),
+            ["tag parameter"] = tagged,
+            ["chained tag parameter"] = parameter(new TypeConstraint(tagged)),
+            ["circular parameter"] = circular,
+            ["int pair"] = intPair,
+            ["written pair"] = writtenPair,
+            ["int pair box"] = closed(box, intPair),
+            ["written pair box"] = closed(box, writtenPair),
+            ["int pair function"] = interner.GetOrCreateFunctionType([int32], intPair),
+            ["written pair function"] = interner.GetOrCreateFunctionType([int32], writtenPair),
+            ["octet"] = interner.GetOrCreateTupleType([.. Enumerable.Repeat(int32, 8)]),
+            ["written octet"] = written("ValueTuple", [.. Enumerable.Repeat(int32, 7), written("ValueTuple", int32)]),
+            ["nullable int"] = nullableInt,
+            ["nullable long"] = written("Nullable", f.Built.Type("Int64")),
+            ["written byte pair"] = written("ValueTuple", f.Built.Type("Byte"), int32),
+            ["nullable byte"] = written("Nullable", f.Built.Type("Byte")),
+            ["nullable byte pair"] = written("Nullable", interner.GetOrCreateTupleType([f.Built.Type("Byte"), int32])),
+            ["nullable int box"] = closed(box, nullableInt),
+            ["optional unknown box"] = interner.GetOrCreateUnionType([closed(box, UnknownType.Instance), absent]),
+            ["optional unknown"] = optionalUnknown,
+            ["echo"] = interner.GetOrCreateFunctionType([optionalUnknown], optionalUnknown),
+            ["buffer of three"] = closed(buffer, new LiftedType(int32, 3L)),
+            ["buffer of four"] = closed(buffer, new LiftedType(int32, 4L)),
         };
         types["optional struct parameter"] = interner.GetOrCreateUnionType([types["struct parameter"], f.Built.Type("Void")]);
 
@@ -530,6 +592,13 @@ public sealed class TypeParameterConstructionBindingTests
         }
 
         return types;
+
+        IMistType written(string name, params IMistType[] arguments)
+        {
+            var definition = new StructType($"{name}<{new string(',', arguments.Length - 1)}>", "System", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+            definition.TypeParametersList.AddRange(arguments.Select((_, i) => new TypeParameter($"T{i}", i, definition.Scope, definition)));
+            return interner.GetOrCreateConstructedType(definition, arguments);
+        }
 
         IMistType closed(ClassType definition, IMistType argument)
         {
@@ -554,7 +623,8 @@ public sealed class TypeParameterConstructionBindingTests
     [
         "lambda", "number lambda", "optional cat lambda", "array lambda", "array", "lambda array", "text literal", "pair array", "pair array lambda",
         "pair array tuple", "sum", "number", "long number", "negative", "default", "number tuple", "sum tuple", "default tuple", "tuple", "void",
-        "enum cast", "own enum cast", "switch",
+        "enum cast", "own enum cast", "switch", "unknown member", "unknown optional member", "call given unknown box", "call given unknown member",
+        "call given cat", "coalesced unknown member",
     ];
 
     private static ExpressionNode[] Targets(string forms)
@@ -593,8 +663,28 @@ public sealed class TypeParameterConstructionBindingTests
             }),
             "enum cast" => enumCast("Day", "Monday"),
             "own enum cast" => enumCast("Color", "Red"),
+            "unknown member" => BindingFragments.Expression(
+                BindingFragments.Identifier("unknown box"), new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Held") }),
+            "unknown optional member" => BindingFragments.Expression(
+                BindingFragments.Identifier("optional unknown box"), new OptionalMemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Held") }),
+            "call given unknown box" => echo(Value("unknown box")),
+            "call given unknown member" => echo(Targeted("unknown member", element)),
+            "call given cat" => echo(Value("cat")),
+            "coalesced unknown member" => coalesced(Targeted("unknown member", element), Number("5")),
             _ => Selection("1", "2"),
         };
+
+        static ExpressionNode echo(ExpressionNode argument)
+        {
+            return BindingFragments.Expression(
+                BindingFragments.Identifier("echo"), new InvocationSuffixPostfixSuffixNode { Arguments = BindingFragments.Arguments(argument) });
+        }
+
+        static ExpressionNode coalesced(ExpressionNode left, ExpressionNode right)
+        {
+            left.AsAssignment().Target.LogicalOrs = [right.AsAssignment().Target.Left];
+            return left;
+        }
 
         static ExpressionNode enumCast(string type, string member)
         {

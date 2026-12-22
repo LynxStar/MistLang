@@ -76,7 +76,7 @@ internal static class ConstraintSignatureOrder
 
         if(value is TupleLiteralExpression tuple)
         {
-            return TupleLiteralConversion.Slots(tuple, target, interner) is { } slots
+            return EmittedType.Slots(tuple, target, interner) is { } slots
                 && tuple.Elements.Zip(slots).All(pair => IsExact(pair.First, pair.Second, interner));
         }
 
@@ -144,9 +144,9 @@ internal static class ConstraintSignatureOrder
         return ConversionClassifier.IsImplicit(from, to, interner)
             || (LiteralBinder.ArrayElementType(from) is { } fromElement && LiteralBinder.ArrayElementType(to) is { } toElement
                 && Reaches(fromElement, toElement, interner))
-            || (from is ITupleType fromTuple && to is ITupleType toTuple
-                && fromTuple.ElementTypes.Count == toTuple.ElementTypes.Count
-                && fromTuple.ElementTypes.Zip(toTuple.ElementTypes).All(pair => Reaches(pair.First, pair.Second, interner)));
+            || (EmittedType.Elements(from) is { } fromElements && EmittedType.Elements(to) is { } toElements
+                && fromElements.Count == toElements.Count
+                && fromElements.Zip(toElements).All(pair => Reaches(pair.First, pair.Second, interner)));
     }
 
     private static bool IsSigned(IMistType type, TypeInterner interner)
@@ -162,7 +162,7 @@ internal static class ConstraintSignatureOrder
     private static bool IsOneOf(IMistType type, TypeInterner interner, params WellKnownType[] candidates)
     {
         type = plain(type);
-        type = plain(OptionalUnion.InnerType(type) ?? type);
+        type = plain(EmittedType.NullableValue(type) ?? type);
 
         return candidates.Any(candidate => candidate.FullyQualifiedName == type.FullyQualifiedName);
 

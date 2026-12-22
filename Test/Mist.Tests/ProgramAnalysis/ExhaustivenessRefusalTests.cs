@@ -33,6 +33,7 @@ public sealed class ExhaustivenessRefusalTests
     [InlineData("tuple-of-ints-with-a-gap", "(0, _)")]
     [InlineData("tuple-with-an-enum-type-test", "(Red, false), (Green, false), (Blue, false)")]
     [InlineData("tuple-with-only-guarded-arms", "(false, _), (true, _)")]
+    [InlineData("union-constituent-reached-only-through-a-guard", "int")]
     [InlineData("union-missing-a-constituent", "string")]
     [InlineData("union-missing-a-refined-constituent", "Big")]
     public void MissingCaseKeepsItsDiagnosticAndNamesAWitness(string caseName, string witnesses)
@@ -82,6 +83,7 @@ public sealed class ExhaustivenessRefusalTests
     [InlineData("tuple-partition-of-relational-arms")]
     [InlineData("tuple-with-a-relational-enum-element")]
     [InlineData("tuple-with-an-unreadable-element")]
+    [InlineData("union-constituent-covered-after-its-guarded-arm")]
     [InlineData("union-constituent-partially-covered-by-a-constant")]
     [InlineData("union-of-refined-constituents-each-tested")]
     [InlineData("optional-refinement-and-its-absence")]
@@ -408,6 +410,19 @@ public sealed class ExhaustivenessRefusalTests
             case "union-missing-a-constituent":
                 input = union;
                 arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), integer, null, integer))];
+                break;
+            case "union-constituent-reached-only-through-a-guard":
+                input = union;
+                arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), integer, null, integer), guard), arm(new TypeTestPattern(HandBuiltModel.Node(), text, null, text))];
+                break;
+            case "union-constituent-covered-after-its-guarded-arm":
+                input = union;
+                arms =
+                [
+                    arm(new TypeTestPattern(HandBuiltModel.Node(), integer, null, integer), guard),
+                    arm(new TypeTestPattern(HandBuiltModel.Node(), integer, null, integer)),
+                    arm(new TypeTestPattern(HandBuiltModel.Node(), text, null, text)),
+                ];
                 break;
             case "union-missing-a-refined-constituent":
                 input = refinedUnion;

@@ -13,7 +13,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// <summary>
 /// Report only proven missing values. <see cref="FiniteCoverage"/> gives no verdict for an unreadable arm;
 /// on unbounded inputs only guarded or constant arms prove a gap, since finitely many constants cannot cover it.
-/// For unions, the constituent check considers an arm's pattern independently of its guard.
+/// For unions, a guarded arm covers no constituent (switch-expressions Requirement 6.5).
 /// Type tests must cover the constituent's type. For other patterns, a possible match leaves the verdict open.
 /// <para>
 /// A type test that differs from the type it meets only in a dependent slot compares the slot when the
@@ -70,14 +70,13 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
         return scrutinee switch
         {
             UnionType union
-                => MissingUnion(union, arms, interner),
+                => MissingUnion(union, unguarded, interner),
             _ => FiniteCoverage.Missing(scrutinee, unguarded) ?? (OnlyConstants(arms, scrutinee) ? ["_"] : null),
         };
     }
 
-    private static IReadOnlyList<string> MissingUnion(UnionType union, IReadOnlyList<SwitchArm> arms, TypeInterner? interner)
+    private static IReadOnlyList<string> MissingUnion(UnionType union, IReadOnlyList<Pattern> patterns, TypeInterner? interner)
     {
-        var patterns = Flatten(arms.Select(arm => arm.Pattern)).ToList();
         return [.. union.Constituents
             .Where(constituent => !patterns.Any(pattern => CoversOrMayMatch(pattern, constituent, interner)))
             .Select(TypeDisplay.Mist)];

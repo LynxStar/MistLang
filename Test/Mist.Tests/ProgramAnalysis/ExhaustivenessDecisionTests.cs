@@ -92,12 +92,6 @@ public sealed class ExhaustivenessDecisionTests : ProgramModelProbe
     }
 
     [Fact]
-    public void AConstituentReachedOnlyThroughAGuard_IsNotReported()
-    {
-        AssertSilent("int | string m = 1; var r = m switch { int n when n > 0 => 1, string s => 2 };");
-    }
-
-    [Fact]
     public void AnEnumWithEveryVariantMatched_IsExhaustive()
     {
         AssertSilent(

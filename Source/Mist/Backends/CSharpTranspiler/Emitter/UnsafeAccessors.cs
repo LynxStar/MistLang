@@ -28,9 +28,9 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
     public IEnumerable<AccessorHolder> Holders => holders.Select(
         holder => new AccessorHolder(HolderName(holder.Key), [.. HolderParameters(holder.Key)], [.. holder.Value.SelectMany(member => member.Lines)]));
 
-    public string Field(Field field, IMistType owner)
+    public string Field(Field field, IMistType owner, bool isReadonly = false)
     {
-        return Storage(field, field.Name, field.Name, field.Type, field.DeclaringType!, owner, field.Modifiers.IsStatic);
+        return Storage(isReadonly ? (field, isReadonly) : field, field.Name, field.Name, field.Type, field.DeclaringType!, owner, field.Modifiers.IsStatic, isReadonly);
     }
 
     public string BackingField(Property property, IMistType owner)
@@ -39,26 +39,24 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
             property, $"<{property.Name}>k__BackingField", property.Name, property.Type, property.DeclaringType!, owner, property.Modifiers.IsStatic);
     }
 
-    public string Property(Property property, IMistType owner, bool isSetter, bool refTarget = false)
+    public string Property(Property property, IMistType owner, bool isSetter)
     {
-        var declaring = property.DeclaringType!;
         var accessor = $"{(isSetter ? "set" : "get")}_{property.Name}";
         var kind = property.Modifiers.IsStatic ? "StaticMethod" : "Method";
 
-        return Declare((property, isSetter), declaring, owner, accessor, (accessibility, name) =>
+        return Declare((property, isSetter), property.DeclaringType!, owner, accessor, (declaring, accessibility, name) =>
         [
             $"{Attribute}.{kind}, Name = \"{accessor}\")]",
             isSetter
-                ? $"{accessibility} static extern void {name}({(refTarget ? "ref " : "")}{Target(declaring, property.Modifiers.IsStatic)}, {TypeNameEmitter.Emit(property.Type)} value);"
+                ? $"{accessibility} static extern void {name}({Target(declaring, property.Modifiers.IsStatic)}, {TypeNameEmitter.Emit(property.Type)} value);"
                 : $"{accessibility} static extern {TypeNameEmitter.Emit(property.Type)} {name}({Target(declaring, property.Modifiers.IsStatic)});",
         ]);
     }
 
     public string Indexer(Indexer indexer, IMistType owner, bool isSetter)
     {
-        var declaring = indexer.DeclaringType!;
-        var accessor = $"{(isSetter ? "set" : "get")}_{IndexerMetadataName.Of(declaring)}";
-        return Declare((indexer, isSetter), declaring, owner, accessor, (accessibility, name) =>
+        var accessor = $"{(isSetter ? "set" : "get")}_{IndexerMetadataName.Of(indexer.DeclaringType!)}";
+        return Declare((indexer, isSetter), indexer.DeclaringType!, owner, accessor, (declaring, accessibility, name) =>
         [
             $"{Attribute}.Method, Name = \"{accessor}\")]",
             isSetter
@@ -69,13 +67,12 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
 
     public string Method(Method method, IMistType owner)
     {
-        var declaring = method.DeclaringType!;
         var kind = method.Modifiers.IsStatic ? "StaticMethod" : "Method";
         var typeParameters = method.TypeParametersList.Count == 0
             ? ""
             : $"<{string.Join(", ", method.TypeParametersList.Select(TypeNameEmitter.Emit))}>";
 
-        return Declare(method, declaring, owner, method.Name, (accessibility, name) =>
+        return Declare(method, method.DeclaringType!, owner, method.Name, (declaring, accessibility, name) =>
         {
             var constraints = new CSharpWriter();
             ConstraintEmitter.Emit(method.TypeParametersList, constraints, liftSlots: true);
@@ -94,9 +91,9 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
     }
 
     public string Constructor(
-        Constructor constructor, ConcreteType declaring, IMistType created, bool preserveNativeDefaults = false)
+        Constructor constructor, ConcreteType constructed, IMistType created, bool preserveNativeDefaults = false)
     {
-        return Declare(constructor, declaring, created, "new", (accessibility, name) =>
+        return Declare(constructor, constructed, created, "new", (declaring, accessibility, name) =>
         {
             var marker = OverloadNames.Marker(constructor) is { } overload ? OverloadNames.MarkerParameter(overload) : "";
             var parameters = preserveNativeDefaults
@@ -116,18 +113,43 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
         return Declare(stem, stem, declaration);
     }
 
-    private string Storage(object member, string storage, string memberName, IMistType type, MemberType declaring, IMistType owner, bool isStatic)
+    private string Storage(object member, string storage, string memberName, IMistType type, MemberType declared, IMistType owner, bool isStatic, bool isReadonly = false)
     {
-        return Declare(member, declaring, owner, memberName, (accessibility, name) =>
+        return Declare(member, declared, owner, memberName, (declaring, accessibility, name) =>
         [
             $"{Attribute}.{(isStatic ? "StaticField" : "Field")}, Name = \"{storage}\")]",
-            $"{accessibility} static extern ref {TypeNameEmitter.Emit(type)} {name}({Target(declaring, isStatic)});",
+            $"{accessibility} static extern ref {(isReadonly ? "readonly " : "")}{TypeNameEmitter.Emit(type)} {name}({Target(declaring, isStatic)});",
         ]);
     }
 
     private static string Target(MemberType declaring, bool isStatic)
     {
-        return $"{TypeNameEmitter.Emit(Itself(declaring))}{(isStatic ? "?" : "")} __target";
+        var type = TypeNameEmitter.Emit(Itself(declaring));
+
+        return declaring is StructType
+            ? $"{(isStatic ? "" : "in ")}{type} __target"
+            : $"{type}{(isStatic ? "?" : "")} __target";
+    }
+
+    /// <summary>
+    /// C# structs do not inherit, so a struct declares its own copy of each instance member an ancestor gives it.
+    /// The accessor targets that copy: targeting the ancestor would convert the receiver to a new value and lose
+    /// every write.
+    /// </summary>
+    private static MemberType Holder(MemberType declared, IMistType owner)
+    {
+        return declared is StructType && (owner is ConstructedType construction ? construction.Definition : owner) is StructType holder ? holder : declared;
+    }
+
+    private static string[] Inherited(MemberType declared, MemberType holder, Func<string[]> declaration)
+    {
+        if(ReferenceEquals(declared, holder) || UnsafeReach.ClosedOwner(declared, Itself(holder)) is not ConstructedType ancestor)
+        {
+            return declaration();
+        }
+
+        using var closing = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(ancestor));
+        return declaration();
     }
 
     private static IMistType Itself(MemberType declaring)
@@ -137,7 +159,7 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
             ? declaring : new ConstructedType(declaring, declaring.TypeParametersList, enclosing);
     }
 
-    internal static IEnumerable<TypeParameter> HolderParameters(MemberType declaring)
+    private static IEnumerable<TypeParameter> HolderParameters(MemberType declaring)
     {
         var enclosing = declaring.DeclaringType is MemberType parent ? HolderParameters(parent) : [];
         return enclosing.Concat(declaring.TypeParametersList);
@@ -150,19 +172,21 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
         return enclosing.Concat(arguments.Select((argument, ordinal) => TypeNameEmitter.EmitArgument(declaring, ordinal, argument)));
     }
 
-    private string Declare(object member, MemberType declaring, IMistType owner, string stem, Func<string, string, string[]> declaration)
+    private string Declare(object member, MemberType declared, IMistType owner, string stem, Func<MemberType, string, string, string[]> declaration)
     {
         owner = TypeNameEmitter.Closed(owner);
+        var declaring = Holder(declared, owner);
+        member = ReferenceEquals(declaring, declared) ? member : (member, declaring);
 
         if(!HolderParameters(declaring).Any())
         {
-            return Declare(member, $"{AccessorHolder.Flat(declaring)}_{stem}", name => declaration(home is null ? "internal" : "private", name));
+            return Declare(member, $"{AccessorHolder.Flat(declaring)}_{stem}", name => declare(home is null ? "internal" : "private", name));
         }
 
         if(owner is ConstructedType instance && UnionSpecialization.NameOf(instance) is not null)
         {
             using var closing = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(instance));
-            return Declare((member, instance.FullyQualifiedName), $"{AccessorHolder.Flat(instance)}_{stem}", name => declaration(home is null ? "internal" : "private", name));
+            return Declare((member, instance.FullyQualifiedName), $"{AccessorHolder.Flat(instance)}_{stem}", name => declare(home is null ? "internal" : "private", name));
         }
 
         if(!holders.TryGetValue(declaring, out var members))
@@ -181,10 +205,15 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
             }
 
             names[member] = known;
-            members.Add((known, declaration("public", known)));
+            members.Add((known, declare("public", known)));
         }
 
         return $"{HolderName(declaring)}<{string.Join(", ", HolderArguments(declaring, owner as ConstructedType))}>.{known}";
+
+        string[] declare(string accessibility, string name)
+        {
+            return Inherited(declared, declaring, () => declaration(declaring, accessibility, name));
+        }
     }
 
     private string Declare(object member, string stem, Func<string, string[]> declaration)

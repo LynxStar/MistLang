@@ -33,6 +33,7 @@ internal sealed class UnsafeReach : IDisposable
     private readonly MemberType? relocatedTo;
     private readonly UnsafeReach? previous;
     private int initializers;
+    private Expression? stored;
 
     private UnsafeReach(
         ConcreteType home, IMistType receiver, IMistType result, string prefix, DiagnosticBag diagnostics, MemberType? relocatedTo = null)
@@ -86,17 +87,24 @@ internal sealed class UnsafeReach : IDisposable
         return current is { } reach ? ClosedOwner(declaring, reach.receiver, reach.result) : declaring;
     }
 
-    public static string? Implicit(Field field)
+    public static string? Implicit(FieldReferenceExpression reference)
     {
+        var field = reference.Field;
         return current is { } reach && !reach.Reaches(field.Modifiers.Accessibility, field.Modifiers.IsStatic, field.DeclaringType, reach.receiver)
-            ? $"{reach.accessors.Field(field, ClosedOwner(field.DeclaringType!, reach.receiver, reach.result))}({Leading(field.Modifiers.IsStatic, null)})"
+            ? $"{reach.accessors.Field(field, Owner(field.DeclaringType!, field.Modifiers.IsStatic, reach.receiver, reach.result), BodyEmitter.NeedsWritableTemporary(reference))}({Leading(field.DeclaringType, field.Modifiers.IsStatic, null)})"
             : null;
     }
 
-    public static string? Implicit(Property property)
+    public static IDisposable? Storing(Expression target)
     {
+        return current is { } reach ? new StoreScope(reach, target) : null;
+    }
+
+    public static string? Implicit(PropertyReferenceExpression reference)
+    {
+        var property = reference.Property;
         return current is { } reach && !reach.Reaches(Narrowest(property), property.Modifiers.IsStatic, property.DeclaringType, reach.receiver)
-            ? reach.Read(property, ClosedOwner(property.DeclaringType!, reach.receiver, reach.result), Leading(property.Modifiers.IsStatic, null))
+            ? reach.Reached(reference, property, Owner(property.DeclaringType!, property.Modifiers.IsStatic, reach.receiver, reach.result), Leading(property.DeclaringType, property.Modifiers.IsStatic, null))
             : null;
     }
 
@@ -108,16 +116,18 @@ internal sealed class UnsafeReach : IDisposable
         }
 
         var present = Present(access.Node);
-        var target = access.IsConditional ? () => present : renderReceiver;
+        var target = access.IsConditional ? () => present
+            : access.Member is PropertyResult { Property: var read } && !IsAuto(read) ? () => Receiver(access.Receiver, read.DeclaringType, _ => renderReceiver())
+            : renderReceiver;
 
         var reached = access.Member switch
         {
             FieldResult { Field: var field }
                 when !reach.Reaches(field.Modifiers.Accessibility, field.Modifiers.IsStatic, field.DeclaringType, access.Receiver.Type)
-                => $"{reach.accessors.Field(field, ClosedOwner(field.DeclaringType!, access.Receiver.Type))}({Leading(field.Modifiers.IsStatic, target)})",
+                => $"{reach.accessors.Field(field, Owner(field.DeclaringType!, field.Modifiers.IsStatic, access.Receiver.Type), BodyEmitter.NeedsWritableTemporary(access))}({Leading(field.DeclaringType, field.Modifiers.IsStatic, target)})",
             PropertyResult { Property: var property }
                 when !reach.Reaches(Narrowest(property), property.Modifiers.IsStatic, property.DeclaringType, access.Receiver.Type)
-                => reach.Read(property, ClosedOwner(property.DeclaringType!, access.Receiver.Type), Leading(property.Modifiers.IsStatic, target)),
+                => reach.Reached(access, property, Owner(property.DeclaringType!, property.Modifiers.IsStatic, access.Receiver.Type), Leading(property.DeclaringType, property.Modifiers.IsStatic, target)),
             _ => null,
         };
 
@@ -145,13 +155,13 @@ internal sealed class UnsafeReach : IDisposable
             return null;
         }
 
-        var accessor = reach.accessors.Method(method, ClosedOwner(method.DeclaringType!, receiverType, reach.result))
+        var accessor = reach.accessors.Method(method, Owner(method.DeclaringType!, method.Modifiers.IsStatic, receiverType, reach.result))
             + (typeArguments.Count == 0 ? "" : $"<{string.Join(", ", typeArguments.Select(TypeNameEmitter.Emit))}>");
         var separator = invocation.Arguments.Count > 0 ? ", " : "";
 
         if(explicitReceiver is not { IsConditional: true })
         {
-            var leading = Leading(method.Modifiers.IsStatic, explicitReceiver is null ? null : () => render(explicitReceiver.Receiver));
+            var leading = Leading(method.DeclaringType, method.Modifiers.IsStatic, explicitReceiver is null ? null : () => Receiver(explicitReceiver.Receiver, method.DeclaringType, render));
             return ($"{accessor}({leading}{separator}", ")");
         }
 
@@ -159,7 +169,8 @@ internal sealed class UnsafeReach : IDisposable
 
         if(OptionalUnion.IsVoid(method.ReturnType))
         {
-            return ($"{reach.When()}({render(explicitReceiver.Receiver)}, {present} => {accessor}({present}{separator}", "))");
+            var target = method.DeclaringType is StructType ? $"{present}.GetValueOrDefault()" : present;
+            return ($"{reach.When()}({render(explicitReceiver.Receiver)}, {present} => {accessor}({target}{separator}", "))");
         }
 
         return ($"({render(explicitReceiver.Receiver)} is {{ }} {present} ? ({TypeNameEmitter.Emit(invocation.Type)}){accessor}({present}{separator}", ") : null)");
@@ -177,7 +188,7 @@ internal sealed class UnsafeReach : IDisposable
         return reach.accessors.Constructor(constructor, owner, creation.Type);
     }
 
-    public static (string Helper, string Target)? Initializer(NewExpression creation)
+    public static (string Helper, string Target, string Close)? Initializer(NewExpression creation)
     {
         if(current is not { } reach
             || Definition(creation.Type) is not MemberType created
@@ -185,6 +196,13 @@ internal sealed class UnsafeReach : IDisposable
                 && ConstructorInitializers.TrackedSetter(entry) is null && !reach.Reaches(member, created)))
         {
             return null;
+        }
+
+        var target = $"__initialized{reach.initializers++}";
+
+        if(created is StructType)
+        {
+            return (reach.Bound(), target, $"return {target}; }})");
         }
 
         var helper = reach.accessors.Helper("Initialized", name =>
@@ -196,7 +214,7 @@ internal sealed class UnsafeReach : IDisposable
             "}",
         ]);
 
-        return (helper, $"__initialized{reach.initializers++}");
+        return (helper, target, "})");
     }
 
     public static string InitializerEntry(NewExpression creation, ObjectInitializerAssignment entry, string target, string value)
@@ -220,9 +238,9 @@ internal sealed class UnsafeReach : IDisposable
         return entry.Member switch
         {
             FieldResult { Field: var field } when !reach.Reaches(field.Modifiers.Accessibility, false, field.DeclaringType, created)
-                => $"{reach.accessors.Field(field, ClosedOwner(field.DeclaringType!, creation.Type))}({target}) = {value};",
+                => $"{reach.accessors.Field(field, Owner(field.DeclaringType!, field.Modifiers.IsStatic, creation.Type))}({target}) = {value};",
             PropertyResult { Property: var property } when !reach.Reaches(Narrowest(property), false, property.DeclaringType, created)
-                => reach.Write(property, ClosedOwner(property.DeclaringType!, creation.Type), target, value) + ";",
+                => reach.Write(property, Owner(property.DeclaringType!, property.Modifiers.IsStatic, creation.Type), target, value) + ";",
             _ => assignment,
         };
     }
@@ -247,7 +265,7 @@ internal sealed class UnsafeReach : IDisposable
 
             var get = reach.accessors.Indexer(indexer, owner, isSetter: false);
 
-            return reach.Coalesced(render(index.Receiver), render(index.Index), $"(__t, __k) => {get}(__t, __k)", $"(__t, __k, __v) => {set}(__t, __k, __v)", render(assignment.Value));
+            return reach.Coalesced(indexer.DeclaringType is StructType, render(index.Receiver), render(index.Index), $"{get}(__t, __k)", $"{set}(__t, __k, __v)", render(assignment.Value));
         }
 
         var (property, receiverType, renderReceiver) = assignment.Target switch
@@ -263,9 +281,9 @@ internal sealed class UnsafeReach : IDisposable
             return null;
         }
 
-        var propertyOwner = ClosedOwner(property.DeclaringType!, receiverType!, reach.result);
+        var propertyOwner = Owner(property.DeclaringType!, property.Modifiers.IsStatic, receiverType!, reach.result);
         var setter = reach.accessors.Property(property, propertyOwner, isSetter: true);
-        var target = Leading(property.Modifiers.IsStatic, renderReceiver);
+        var target = Leading(property.DeclaringType, property.Modifiers.IsStatic, renderReceiver);
 
         if(!assignment.IsCoalescing)
         {
@@ -273,9 +291,9 @@ internal sealed class UnsafeReach : IDisposable
         }
 
         var getter = reach.accessors.Property(property, propertyOwner, isSetter: false);
-        var typedTarget = property.Modifiers.IsStatic ? $"({TypeNameEmitter.Emit(propertyOwner)}?)null" : target;
+        var typedTarget = property.Modifiers.IsStatic ? NoTarget(propertyOwner) : target;
 
-        return reach.Coalesced(typedTarget, "(object?)null", $"(__t, __k) => {getter}(__t)", $"(__t, __k, __v) => {setter}(__t, __v)", render(assignment.Value));
+        return reach.Coalesced(InPlace(property), typedTarget, "(object?)null", $"{getter}(__t)", $"{setter}(__t, __v)", render(assignment.Value));
     }
 
     public static string? Compound(CompoundAssignmentExpression compound, Func<Expression, string> render, Func<string, string> operate)
@@ -294,7 +312,7 @@ internal sealed class UnsafeReach : IDisposable
             var get = reach.accessors.Indexer(indexer, owner, isSetter: false);
             var set = reach.accessors.Indexer(indexer, owner, isSetter: true);
 
-            return reach.Updated(render(index.Receiver), render(index.Index), $"(__t, __k) => {get}(__t, __k)", $"(__t, __k, __v) => {set}(__t, __k, __v)", operate("__o"), postfix);
+            return reach.Updated(indexer.DeclaringType is StructType, render(index.Receiver), render(index.Index), $"{get}(__t, __k)", $"{set}(__t, __k, __v)", operate("__o"), postfix);
         }
 
         var (property, receiverType, renderReceiver) = compound.Target switch
@@ -310,12 +328,12 @@ internal sealed class UnsafeReach : IDisposable
             return null;
         }
 
-        var propertyOwner = ClosedOwner(property.DeclaringType!, receiverType!, reach.result);
+        var propertyOwner = Owner(property.DeclaringType!, property.Modifiers.IsStatic, receiverType!, reach.result);
         var getter = reach.accessors.Property(property, propertyOwner, isSetter: false);
         var setter = reach.accessors.Property(property, propertyOwner, isSetter: true);
-        var target = property.Modifiers.IsStatic ? $"({TypeNameEmitter.Emit(propertyOwner)}?)null" : Leading(false, renderReceiver);
+        var target = property.Modifiers.IsStatic ? NoTarget(propertyOwner) : Leading(property.DeclaringType, false, renderReceiver);
 
-        return reach.Updated(target, "(object?)null", $"(__t, __k) => {getter}(__t)", $"(__t, __k, __v) => {setter}(__t, __v)", operate("__o"), postfix);
+        return reach.Updated(InPlace(property), target, "(object?)null", $"{getter}(__t)", $"{setter}(__t, __v)", operate("__o"), postfix);
     }
 
     public static string? Unreached(CountedSlice slice, IMistType receiverType)
@@ -351,7 +369,7 @@ internal sealed class UnsafeReach : IDisposable
 
         var getter = reach.accessors.Indexer(indexer, ClosedOwner(indexer.DeclaringType!, index.Receiver.Type, reach.result), isSetter: false);
 
-        return $"{getter}({render(index.Receiver)}, {render(index.Index)})";
+        return $"{getter}({Receiver(index.Receiver, indexer.DeclaringType, render)}, {render(index.Index)})";
     }
 
     /// <summary>
@@ -369,27 +387,35 @@ internal sealed class UnsafeReach : IDisposable
             return null;
         }
 
-        var accessor = reach.accessors.Method(method, ClosedOwner(method.DeclaringType!, receiverType ?? reach.receiver, reach.result))
+        var accessor = reach.accessors.Method(method, Owner(method.DeclaringType!, method.Modifiers.IsStatic, receiverType ?? reach.receiver, reach.result))
             + (function.TypeArguments.Count == 0 ? "" : $"<{string.Join(", ", function.TypeArguments.Select(TypeNameEmitter.Emit))}>");
         var parameters = string.Join(", ", method.ParametersList.Select((_, i) => $"__p{i}"));
         var delegateType = TypeNameEmitter.Emit(function.Type);
         var completion = AsyncPromotion.IsPromoted(method) ? ".GetAwaiter().GetResult()" : "";
 
-        if(function.Receiver is not { } bound || method.Modifiers.IsStatic)
+        var target = method.Modifiers.IsStatic ? null
+            : function.Receiver is { } bound ? render(bound)
+            : method.DeclaringType is StructType ? ReceiverSpelling.This
+            : null;
+
+        if(target is null)
         {
-            var leading = Leading(method.Modifiers.IsStatic, null);
+            var leading = Leading(method.DeclaringType, method.Modifiers.IsStatic, null);
             return $"(({delegateType})(({parameters}) => {accessor}({string.Join(", ", [leading, .. method.ParametersList.Select((_, i) => $"__p{i}")])}){completion}))";
         }
 
-        var helper = reach.accessors.Helper("Bound", name =>
+        return $"{reach.Bound()}({target}, __t => ({delegateType})(({parameters}) => {accessor}({string.Join(", ", ["__t", .. method.ParametersList.Select((_, i) => $"__p{i}")])}){completion}))";
+    }
+
+    private string Bound()
+    {
+        return accessors.Helper("Bound", name =>
         [
             $"private static __TResult {name}<__TTarget, __TResult>(__TTarget target, {TypeNames.Of("System.Func")}<__TTarget, __TResult> bind)",
             "{",
             "    return bind(target);",
             "}",
         ]);
-
-        return $"{helper}({render(bound)}, __t => ({delegateType})(({parameters}) => {accessor}({string.Join(", ", ["__t", .. method.ParametersList.Select((_, i) => $"__p{i}")])}){completion}))";
     }
 
     private string When()
@@ -406,11 +432,25 @@ internal sealed class UnsafeReach : IDisposable
         ]);
     }
 
-    private string Coalesced(string target, string key, string get, string set, string value)
+    private static bool InPlace(Property property)
     {
-        var helper = accessors.Helper("Coalesced", name =>
+        return !property.Modifiers.IsStatic && property.DeclaringType is StructType;
+    }
+
+    private (string Passed, string Getter, string Setter) Accessors(bool inPlace)
+    {
+        return inPlace
+            ? ("in ", accessors.Helper("Get", name => [$"private delegate __T {name}<__TTarget, __TKey, __T>(in __TTarget target, __TKey key);"]),
+                accessors.Helper("Set", name => [$"private delegate void {name}<__TTarget, __TKey, __T>(in __TTarget target, __TKey key, __T value);"]))
+            : ("", TypeNames.Of("System.Func"), TypeNames.Of("System.Action"));
+    }
+
+    private string Coalesced(bool inPlace, string target, string key, string get, string set, string value)
+    {
+        var (passed, getter, setter) = Accessors(inPlace);
+        var helper = accessors.Helper(inPlace ? "CoalescedInPlace" : "Coalesced", name =>
         [
-            $"private static __T {name}<__TTarget, __TKey, __T>(__TTarget target, __TKey key, {TypeNames.Of("System.Func")}<__TTarget, __TKey, __T> get, {TypeNames.Of("System.Action")}<__TTarget, __TKey, __T> set, {TypeNames.Of("System.Func")}<__T> value)",
+            $"private static __T {name}<__TTarget, __TKey, __T>({passed}__TTarget target, __TKey key, {getter}<__TTarget, __TKey, __T> get, {setter}<__TTarget, __TKey, __T> set, {TypeNames.Of("System.Func")}<__T> value)",
             "{",
             "    var existing = get(target, key);",
             "    if(existing is not null)",
@@ -424,14 +464,15 @@ internal sealed class UnsafeReach : IDisposable
             "}",
         ]);
 
-        return $"{helper}({target}, {key}, {get}, {set}, () => {value})";
+        return $"{helper}({target}, {key}, ({passed}__t, __k) => {get}, ({passed}__t, __k, __v) => {set}, () => {value})";
     }
 
-    private string Updated(string target, string key, string get, string set, string operation, string postfix)
+    private string Updated(bool inPlace, string target, string key, string get, string set, string operation, string postfix)
     {
-        var helper = accessors.Helper("Updated", name =>
+        var (passed, getter, setter) = Accessors(inPlace);
+        var helper = accessors.Helper(inPlace ? "UpdatedInPlace" : "Updated", name =>
         [
-            $"private static __T {name}<__TTarget, __TKey, __T>(__TTarget target, __TKey key, {TypeNames.Of("System.Func")}<__TTarget, __TKey, __T> get, {TypeNames.Of("System.Action")}<__TTarget, __TKey, __T> set, {TypeNames.Of("System.Func")}<__T, __T> operate, bool postfix)",
+            $"private static __T {name}<__TTarget, __TKey, __T>({passed}__TTarget target, __TKey key, {getter}<__TTarget, __TKey, __T> get, {setter}<__TTarget, __TKey, __T> set, {TypeNames.Of("System.Func")}<__T, __T> operate, bool postfix)",
             "{",
             "    var old = get(target, key);",
             "    var updated = operate(old);",
@@ -440,7 +481,7 @@ internal sealed class UnsafeReach : IDisposable
             "}",
         ]);
 
-        return $"{helper}({target}, {key}, {get}, {set}, __o => {operation}, {postfix})";
+        return $"{helper}({target}, {key}, ({passed}__t, __k) => {get}, ({passed}__t, __k, __v) => {set}, __o => {operation}, {postfix})";
     }
 
     private bool Reaches(LookupResult member, MemberType created)
@@ -508,9 +549,18 @@ internal sealed class UnsafeReach : IDisposable
         return false;
     }
 
+    internal static IMistType Owner(MemberType declaring, bool isStatic, params IMistType[] starts)
+    {
+        return !isStatic && declaring is StructType
+            && starts.Select(start => OptionalUnion.InnerType(start) ?? start).FirstOrDefault(
+                start => Definition(start) is StructType && DerivesFrom(start, declaring)) is { } holder
+            ? holder
+            : ClosedOwner(declaring, starts);
+    }
+
     internal static IMistType ClosedOwner(MemberType declaring, params IMistType[] starts)
     {
-        if(!UnsafeAccessors.HolderParameters(declaring).Any())
+        if(!IsWithinGeneric(declaring))
         {
             return declaring;
         }
@@ -537,6 +587,11 @@ internal sealed class UnsafeReach : IDisposable
         }
 
         return null;
+    }
+
+    private static bool IsWithinGeneric(MistType? type)
+    {
+        return type is MemberType member && (member.TypeParametersList.Count > 0 || IsWithinGeneric(member.DeclaringType));
     }
 
     private static IMistType? BaseOf(IMistType type)
@@ -578,9 +633,26 @@ internal sealed class UnsafeReach : IDisposable
             && BackingStorage.DeclaredField(property) is null;
     }
 
-    private static string Leading(bool isStatic, Func<string>? renderReceiver)
+    private static string Leading(MemberType? declaring, bool isStatic, Func<string>? renderReceiver)
     {
-        return isStatic ? "null" : renderReceiver?.Invoke() ?? ReceiverSpelling.This;
+        return isStatic ? declaring is StructType ? "default" : "null" : renderReceiver?.Invoke() ?? ReceiverSpelling.This;
+    }
+
+    /// <summary>
+    /// C# runs a struct's body on a copy where the receiver is readonly storage. An accessor takes the receiver by
+    /// reference, so it would change that storage; the cast to its own type makes the copy.
+    /// </summary>
+    private static string Receiver(Expression receiver, MemberType? declaring, Func<Expression, string> render)
+    {
+        return declaring is StructType && BodyEmitter.NeedsWritableTemporary(receiver)
+            ? $"({TypeNameEmitter.Emit(receiver.Type)})({render(receiver)})"
+            : render(receiver);
+    }
+
+    private static string NoTarget(IMistType owner)
+    {
+        var type = TypeNameEmitter.Emit(owner);
+        return Definition(owner) is StructType ? $"default({type})" : $"({type}?)null";
     }
 
     private static string Present(Storm.Runtime.SyntaxNode node)
@@ -588,9 +660,9 @@ internal sealed class UnsafeReach : IDisposable
         return $"__reached{node.Span.Start}";
     }
 
-    private string Read(Property property, IMistType owner, string leading)
+    private string Reached(Expression expression, Property property, IMistType owner, string leading)
     {
-        return IsAuto(property)
+        return IsAuto(property) && ReferenceEquals(expression, stored)
             ? $"{accessors.BackingField(property, owner)}({leading})"
             : $"{accessors.Property(property, owner, isSetter: false)}({leading})";
     }
@@ -600,5 +672,23 @@ internal sealed class UnsafeReach : IDisposable
         return IsAuto(property)
             ? $"{accessors.BackingField(property, owner)}({target}) = {value}"
             : $"{accessors.Property(property, owner, isSetter: true)}({target}, {value})";
+    }
+
+    private sealed class StoreScope : IDisposable
+    {
+        private readonly UnsafeReach reach;
+        private readonly Expression? enclosing;
+
+        public StoreScope(UnsafeReach reach, Expression target)
+        {
+            this.reach = reach;
+            enclosing = reach.stored;
+            reach.stored = target;
+        }
+
+        public void Dispose()
+        {
+            reach.stored = enclosing;
+        }
     }
 }

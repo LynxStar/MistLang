@@ -24,10 +24,9 @@ public sealed class SlotBorrowDeclaredLocationAdmissionTests
 
         // A sole candidate can reach analysis without a written ref, which would have restored the declared type in the binder.
         var call = Call(argument, slotType, writtenRef: false);
-        var finding = Assert.Single(fragments.Model.Analyze(new AssignabilityAnalyzer(), new ExpressionStatement(call)));
+        var findings = fragments.Model.Analyze(new AssignabilityAnalyzer(), new ExpressionStatement(call));
 
-        Assert.Equal("MIST0577", finding.Number.Value);
-        Assert.Equal(21, finding.Position().Start.Column);
+        Assert.Equal([("MIST0577", 21), ("MIST0578", 21)], findings.Select(finding => (finding.Number.Value, finding.Position().Start.Column)));
     }
 
     [Fact]

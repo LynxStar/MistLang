@@ -23,20 +23,30 @@ public class FileHandle
     }
 }
 
-public class LinearBox<T>
+public class LinearBox__Snippets_FileHandle
 {
-    [System.Diagnostics.CodeAnalysis.AllowNull]
-    private T Value;
+    private FileHandle Value;
 
-    public LinearBox(T value)
+    public LinearBox__Snippets_FileHandle(FileHandle value)
     {
-        MistǀReceiver<T>.Rebind(ref this.Value, value);
+        this.Value = value;
     }
 
-    public T Drop()
+    public FileHandle Drop()
     {
-        System.Console.WriteLine("LinearBox<T>.Drop()");
-        return this.Value;
+        var __e1 = true;
+        try
+        {
+            System.Console.WriteLine("LinearBox<T>.Drop()");
+            return MistOwnership.Handed(this.Value, ref __e1);
+        }
+        finally
+        {
+            if (__e1)
+            {
+                this.Value.Drop();
+            }
+        }
     }
 }
 
@@ -78,7 +88,7 @@ public class Program
 {
     public static void Main()
     {
-        LinearBox<FileHandle> box = new LinearBox<FileHandle>(new FileHandle(42));
+        LinearBox__Snippets_FileHandle box = new LinearBox__Snippets_FileHandle(new FileHandle(42));
         try
         {
             System.Console.WriteLine("Boxed resource created");

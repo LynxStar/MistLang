@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.BindingFragments;
 using static Mist.Tests.Helpers.FlagsFragments;
@@ -21,6 +22,7 @@ public sealed class AttributeFlagsBindingTests
     public AttributeFlagsBindingTests()
     {
         f.Fragments.Register(marker);
+        f.Fragments.Register(f.Built.Type("Char"));
         f.Access.MembersList.AddRange([new EnumMember("Read", false, null), new EnumMember("Write", false, null)]);
         f.Share.MembersList.Add(new EnumMember("Open", false, null));
     }
@@ -230,6 +232,45 @@ public sealed class AttributeFlagsBindingTests
     }
 
     [Theory]
+    [InlineData("sum", "Byte")]
+    [InlineData("zero sum", "Share")]
+    [InlineData("quotient", "Byte")]
+    [InlineData("field", "Int16")]
+    [InlineData("cast", "Byte")]
+    [InlineData("cast", "Share")]
+    [InlineData("real zero", "Share")]
+    public void AConstantThatMayReachTheArraysConstructorKeepsTheArray(string constant, string beside)
+    {
+        Declare(f.Access, f.Built.Type("Object"));
+        Declare(f.Array(f.Access), Slot(beside));
+
+        var applied = Apply(Literal(Read, Write), Constant(constant));
+
+        Assert.Empty(f.Errors);
+        _ = Assert.IsType<ArrayLiteralExpression>(applied.PositionalArguments[0]);
+    }
+
+    [Theory]
+    [InlineData("sum", "Byte", "String")]
+    [InlineData("zero sum", "Share", "String")]
+    [InlineData("quotient", "Int32", "String")]
+    [InlineData("field", "Int16", "String")]
+    [InlineData("field", "Int32", "Byte")]
+    [InlineData("sum", "Int32", "Share")]
+    [InlineData("real", "Double", "Share")]
+    [InlineData("character", "Char", "Share")]
+    public void AConstantOnlyTheEnumsConstructorTakesLeavesTheLiteralAsFlags(string constant, string beside, string besideArray)
+    {
+        Declare(f.Access, Slot(beside));
+        Declare(f.Array(f.Access), Slot(besideArray));
+
+        var applied = Apply(Literal(Read, Write), Constant(constant));
+
+        Assert.Empty(f.Errors);
+        AssertFlags(applied.PositionalArguments[0], f.Access, 2);
+    }
+
+    [Theory]
     [InlineData("an array")]
     [InlineData("two enums")]
     public void ALiteralNoConstructorTakesStaysAnArrayWhereTheyDisagree(string declared)
@@ -265,6 +306,71 @@ public sealed class AttributeFlagsBindingTests
         var member = At<MemberAccessSuffixPostfixSuffixNode>();
         member.Name = Token(name);
         return Expression(Identifier(type), member);
+    }
+
+    private ExpressionNode Constant(string form)
+    {
+        return form switch
+        {
+            "sum" => MistAstGenerator.MakeAdditive(Number("2"), Number("3")),
+            "zero sum" => MistAstGenerator.MakeAdditive(Number("1"), Number("1"), "-"),
+            "quotient" => Quotient(),
+            "field" => Infinite(),
+            "cast" => Cast("Int32", Read),
+            "real zero" => Expression(FloatLiteral("0.0")),
+            "real" => Expression(FloatLiteral("1.5")),
+            _ => Expression(CharacterLiteral('a')),
+        };
+    }
+
+    private ExpressionNode Quotient()
+    {
+        var integer = f.Built.Type("Int32");
+        var result = new ResultModel().Result(integer, f.Built.Type("DivisionError"));
+        integer.OperatorsList.Add(new Operator(OperatorKind.Slash, result, [new Parameter("a", integer), new Parameter("b", integer)],
+            DeclarationFragments.Public with { IsStatic = true })
+        {
+            DeclaringType = integer,
+        });
+
+        return MistAstGenerator.MakeMultiplicative(Number("6"), Number("3"), "/");
+    }
+
+    private ExpressionNode Infinite()
+    {
+        var timeout = HandBuiltModel.Class("Timeout");
+        timeout.FieldsList.Add(new Field("Infinite", f.Integer, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsStatic = true, IsClrProjected = true })
+        {
+            DeclaringType = timeout,
+            Initializer = HandBuiltModel.Literal(f.Integer, -1),
+        });
+        f.Fragments.Register(timeout);
+
+        return Member("Timeout", "Infinite");
+    }
+
+    private IMistType Slot(string name)
+    {
+        return name == "Share" ? f.Share : f.Built.Type(name);
+    }
+
+    private static ExpressionNode Number(string digits)
+    {
+        return Expression(IntegerLiteral(digits));
+    }
+
+    private static PrimaryNode FloatLiteral(string text)
+    {
+        var literal = At<FloatLiteralExpressionPrimaryNode>();
+        literal.FloatLiteral = Token(text);
+        return literal;
+    }
+
+    private static PrimaryNode CharacterLiteral(char character)
+    {
+        var literal = At<CharLiteralExpressionPrimaryNode>();
+        literal.CharLiteral = Token($"'{character}'");
+        return literal;
     }
 
     private static PrimaryNode StringLiteral(string text)

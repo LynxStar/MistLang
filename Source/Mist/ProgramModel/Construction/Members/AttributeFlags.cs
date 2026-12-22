@@ -110,13 +110,32 @@ internal sealed class AttributeFlags(IMistType attribute, Scope scope, BuilderCo
     {
         return arguments.Zip(slots).All(pair => pair.First is UnboundContextualExpression literal
             ? fits(literal, pair.Second)
-            : PriorFailure.Of(pair.First) || ConstantConversion.Fits(pair.First, pair.Second) || IsZeroForEnum(pair.First, pair.Second)
-                || ConversionClassifier.IsImplicit(pair.First.Type, pair.Second, interner));
+            : PriorFailure.Of(pair.First) || Reaches(pair.First, pair.Second));
     }
 
-    private static bool IsZeroForEnum(Expression argument, IMistType slot)
+    /// <summary>
+    /// A valid argument is a constant even where its value is not read here. An unread one counts as a zero,
+    /// which fits every integral type and every enum, so no constructor C# may choose is ruled out.
+    /// </summary>
+    private bool Reaches(Expression argument, IMistType slot)
     {
-        return slot is EnumType && ConstantConversion.IntegerConstant(argument) == 0;
+        var constant = ClrConstant.Of(argument) ?? argument;
+        // A constant division is emitted as C#'s own, which has the plain number's type.
+        var type = ConversionRelation.Unrefined(ResultTypes.Of(constant.Type)?.Success ?? constant.Type);
+
+        return ConversionClassifier.IsImplicit(type, slot, interner)
+            || ConstantConversion.Fits(IntegralConstant.Fold(constant) ?? 0, type, slot)
+            || (slot is EnumType && OperatorAdmissibility.IsNumeric(type) && MayBeZero(constant));
+    }
+
+    private static bool MayBeZero(Expression argument)
+    {
+        return argument switch
+        {
+            LiteralExpression literal => IntegralConstant.Of(literal.Value) == 0 || literal.Value is 0D or 0F or 0M,
+            UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negated => MayBeZero(negated.Operand),
+            _ => (IntegralConstant.Fold(argument) ?? 0) == 0,
+        };
     }
 
     private bool FitsAsArray(UnboundContextualExpression literal, IMistType slot)

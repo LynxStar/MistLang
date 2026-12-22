@@ -94,7 +94,7 @@ internal static class IndexerProjector
             DeclaringType = memberType,
             Getter = getter,
             Setter = setter,
-            SlotKind = MethodProjector.SlotKindOf(prop.GetMethod ?? prop.SetMethod),
+            SlotKind = MethodProjector.SlotKindOf(prop, resolver.MetadataRows),
         };
 
         AttributeProjector.Project(prop, projected.AttributesList, memberType.Scope, resolver);

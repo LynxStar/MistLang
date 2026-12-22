@@ -15,7 +15,7 @@ internal static class BooleanPatternConditions
         return pattern switch
         {
             TypeTestPattern tested when UnknownUnions.Carrier(tested.NarrowedType) is not null => true,
-            ComparisonPattern comparison => PromotesSingle(comparison),
+            ComparisonPattern comparison => PromotesSingle(comparison) || ReadsEnumValue(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
             DisjunctionPattern disjunction => disjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
             _ => false,
@@ -26,11 +26,12 @@ internal static class BooleanPatternConditions
     {
         return pattern switch
         {
+            _ when HeldUnions.Tests(pattern, subject) => true,
             TypeTestPattern or PropertyPattern when AncestorPatterns.Tested(pattern, subject) is not null => true,
             RegexPattern => true,
             TypeTestPattern tested when UnknownUnions.Carrier(tested.NarrowedType) is not null => true,
             TypeTestPattern tested when BodyEmitter.Compared(tested.NarrowedType, comparisonSubject) => true,
-            ComparisonPattern comparison => PromotesSingle(comparison),
+            ComparisonPattern comparison => PromotesSingle(comparison) || ReadsEnumValue(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
             ConjunctionPattern conjunction =>
                 (conjunction.UnionInput is { } input && UnknownUnions.Carrier(input) is not null && ContainsUnselectedVoid(conjunction))
@@ -69,6 +70,35 @@ internal static class BooleanPatternConditions
             && Unrefined(comparison.Bound.Type).FullyQualifiedName == WellKnownTypes.Double.FullyQualifiedName;
     }
 
+    /// <summary>
+    /// A Mist enum is a record around its value, which no C# constant or relational pattern reaches, so a constant
+    /// is compared with the value the enum converts to. A bare variant is the equality the callers write, and
+    /// an underlying union is left to the refusal a constant over any union gets.
+    /// </summary>
+    private static bool ReadsEnumValue(ComparisonPattern comparison)
+    {
+        return MistEnum(comparison.NarrowedType) is not null
+            && (comparison.Kind != ComparisonKind.Equal || comparison.Bound.Type is not EnumType)
+            && (EnumValue(comparison.NarrowedType, "", "").Type is not UnionType union || OptionalUnion.IsOptional(union));
+    }
+
+    public static EnumType? MistEnum(IMistType type)
+    {
+        var unrefined = Unrefined(type);
+        return Unrefined(OptionalUnion.InnerType(unrefined) ?? unrefined) is EnumType { Assembly.HasMistSource: true } declared ? declared : null;
+    }
+
+    private static (string Text, IMistType Type) EnumValue(IMistType type, string text, string access)
+    {
+        while(MistEnum(type) is { UnderlyingType: { } underlying })
+        {
+            text += $"{access}Value";
+            type = Unrefined(underlying);
+        }
+
+        return (text, type);
+    }
+
     private static IMistType Unrefined(IMistType type)
     {
         return TypeNameEmitter.Closed(type) switch
@@ -84,9 +114,12 @@ internal static class BooleanPatternConditions
     {
         return pattern switch
         {
+            ConjunctionPattern or TypeTestPattern when HeldUnions.Tests(pattern, subject) => match(pattern, value),
             TypeTestPattern carrierTest when UnknownUnions.Carrier(carrierTest.NarrowedType) is not null => UnknownUnions.Test(carrierTest, value, structural),
             RegexPattern regex => RegexLowering.IsFullMatch(value, RegexLowering.Quote(regex.Pattern)),
             ComparisonPattern comparison when PromotesSingle(comparison) => $"({value} {Symbol(comparison.Kind)} {expression(comparison.Bound)})",
+            ComparisonPattern comparison when ReadsEnumValue(comparison) =>
+                $"({EnumValue(comparison.NarrowedType, value, "?.").Text} {Symbol(comparison.Kind)} {EnumValue(comparison.Bound.Type, expression(comparison.Bound), ".").Text})",
             NegatedPattern negated => $"!({Render(negated.Operand, value, subject, structural, expression, tested)})",
             ConjunctionPattern conjunction when conjunction.Operands.Any(BodyEmitter.TestsAncestor) || BodyEmitter.UnboxesForMemberReads(conjunction, subject)
                 => match(conjunction, value),

@@ -141,6 +141,81 @@ public sealed class ClosedOperatorSelectionTests
             choice.Tied.Select(OperatorSelection.Describe));
     }
 
+    [Fact]
+    public void SameNamedOwnersInTwoNamespaces_TieAndAreDescribedApart()
+    {
+        var one = new ClassType("Money", "Probe.One", new Scope(null), null, null);
+        var two = new ClassType("Money", "Probe.Two", new Scope(null), null, null);
+        var fromOne = Declare(one, OperatorKind.Plus, Text, one, two);
+        var fromTwo = Declare(two, OperatorKind.Plus, Text, one, two);
+
+        var choice = Binary(one, two);
+
+        Assert.Null(choice.Type);
+        Assert.Null(choice.Selected);
+        Assert.Equal(new[] { fromOne, fromTwo }, choice.Tied.Select(candidate => candidate.Declaration));
+        Assert.Equal(
+            new[]
+            {
+                "Probe.One.Money.operator +(Probe.One.Money, Probe.Two.Money)",
+                "Probe.Two.Money.operator +(Probe.One.Money, Probe.Two.Money)",
+            },
+            OperatorSelection.DescribeTied(choice.Tied));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OwnerParametersTheConstructionMakesEqual_TieWhateverTheOrder(bool reversed)
+    {
+        var pair = HandBuiltModel.Class("Pair");
+        var first = new TypeParameter("A", 0, pair.Scope, pair);
+        var second = new TypeParameter("B", 1, pair.Scope, pair);
+        pair.TypeParametersList.AddRange([first, second]);
+        var open = Of(pair, first, second);
+        TypeParameter[] order = reversed ? [second, first] : [first, second];
+        var declared = order.Select(parameter => Declare(pair, OperatorKind.Plus, Text, open, parameter)).ToArray();
+
+        var choice = Binary(Of(pair, Integer, Integer), Integer);
+
+        Assert.Null(choice.Selected);
+        Assert.Equal(declared, choice.Tied.Select(candidate => candidate.Declaration));
+        Assert.Equal(
+            order.Select(parameter => $"Probe.Pair.operator +(Probe.Pair<A, B>, {parameter.Name})"),
+            OperatorSelection.DescribeTied(choice.Tied));
+        Assert.Same(declared[Array.IndexOf(order, first)], Binary(Of(pair, Integer, Text), Integer).Selected?.Declaration);
+    }
+
+    [Fact]
+    public void ARepeatedDeclarationInOneType_IsAnsweredByTheFirst()
+    {
+        var money = HandBuiltModel.Class("Money");
+        var first = Declare(money, OperatorKind.Plus, Text, money, money);
+        _ = Declare(money, OperatorKind.Plus, Text, money, money);
+
+        var choice = Binary(money, money);
+
+        Assert.Empty(choice.Tied);
+        Assert.Same(first, choice.Selected?.Declaration);
+    }
+
+    [Fact]
+    public void OneConstructionWithTwoTupleSpellings_IsNotATieWithItself()
+    {
+        var (tag, held) = Generic("Tag");
+        var open = Of(tag, held);
+        var plus = Declare(tag, OperatorKind.Plus, Text, open, open);
+        var pair = built.Interner.GetOrCreateTupleType([Integer, Integer]);
+        var left = Of(tag, new NamedTupleType(pair, ["x", "y"]));
+        var right = Of(tag, new NamedTupleType(pair, ["p", "q"]));
+        Assert.NotEqual(left.FullyQualifiedName, right.FullyQualifiedName);
+
+        var choice = Binary(left, right);
+
+        Assert.Empty(choice.Tied);
+        Assert.Same(plus, choice.Selected?.Declaration);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]

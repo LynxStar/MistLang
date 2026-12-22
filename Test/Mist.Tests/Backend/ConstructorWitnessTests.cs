@@ -69,6 +69,19 @@ public sealed class ConstructorWitnessTests
     }
 
     [Theory]
+    [InlineData(false, "__construct_T_0")]
+    [InlineData(true, null)]
+    [Trait("Tier", "1")]
+    public void ACreationLeftToCSharp_SelectsNoFactory(bool isLeft, string? factory)
+    {
+        var parameter = Constrained([shapes.Integer]);
+        var node = HandBuiltModel.Node();
+        var creation = new NewExpression(node, parameter, [HandBuiltModel.Literal(shapes.Integer, 1)], null, [], null) { IsLeftToCSharp = isLeft };
+
+        Assert.Equal(factory, ConstructorWitnesses.ForCreation(creation) is { } selected ? ConstructorWitnesses.Name(selected) : null);
+    }
+
+    [Theory]
     [InlineData(16, false)]
     [InlineData(17, true)]
     [Trait("Tier", "1")]

@@ -47,6 +47,7 @@ internal static class ProgramAnalysisRunner
         new ExchangeAnalyzer(),
         new AccessorAnalyzer(),
         new InitializerAnalyzer(),
+        new LoopExitAnalyzer(),
         new DefiniteAssignmentAnalyzer(),
         new StampabilityAnalyzer(),
         new TupleDisciplineAnalyzer(),

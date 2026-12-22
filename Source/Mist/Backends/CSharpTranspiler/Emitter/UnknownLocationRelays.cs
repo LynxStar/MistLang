@@ -14,10 +14,11 @@ internal sealed record UnknownLocationRelay(ClassType Owner, Method Method, IRea
 /// <summary>
 /// A location lent to a parameter typed by the closing of a receiver closed with <c>unknown</c> is spelled
 /// <c>object</c>, and the runtime binder matches a by-ref argument only on its exact type. The call names a relay
-/// that takes the location as <c>object</c> inside the class, where the closing has a name, and lends a typed copy.
-/// The caller's own location is never lent as the closing's type: a closure may store another type there during the
-/// call. The copy is stored back only if its bits changed, so a write made to the location meanwhile is lost only to
-/// a member that also wrote; until the call ends, neither side sees the other's writes.
+/// that takes the location as <c>object</c> inside the class, where the closing has a name. Only a closing that is
+/// <c>object</c> itself is lent the caller's own location; for any other the relay lends a typed copy, because a closure
+/// may store another type in the location during the call. The copy is stored back only if its bits changed, so a write
+/// made to the location meanwhile is lost only to a member that also wrote; until the call ends, a member lent a copy
+/// and the location do not see each other's writes, nor do two copies of one location.
 /// </summary>
 internal static class UnknownLocationRelays
 {
@@ -54,14 +55,24 @@ internal static class UnknownLocationRelays
     {
         foreach(var relay in current?.FindAll(each => ReferenceEquals(each.Owner, type)) ?? [])
         {
-            UnknownClosingRelays.EmitCopies(relay.Method, Closing(relay), type, relay.Name, relay.Lent, writer, diagnostics, ref anyEmitted);
+            UnknownClosingRelays.EmitCopies(relay.Method, Closing(relay.Owner, relay.Method), type, relay.Name, relay.Lent, writer, diagnostics, ref anyEmitted);
         }
     }
 
-    private static IMistType? Closing(UnknownLocationRelay relay)
+    private static IMistType? Closing(ClassType owner, Method method)
     {
-        return relay.Method.DeclaringType is AbstractType contract
-            ? QualifiedAnswers.Reached(relay.Owner).First(each => ReferenceEquals(each.Abstract, contract)).Closing : null;
+        return method.DeclaringType is AbstractType contract
+            ? QualifiedAnswers.Reached(owner).First(each => ReferenceEquals(each.Abstract, contract)).Closing : null;
+    }
+
+    private static IMistType Written(ClassType owner, Method method, IMistType type)
+    {
+        return Closing(owner, method) is ConstructedType reached ? TypeSubstitution.ForReceiver(reached).Apply(type, interner: null) : type;
+    }
+
+    private static bool IsObject(IMistType type)
+    {
+        return TypeParameterOccurrences.BearsUnknown(type) && TypeNameEmitter.Emit(type) is "object" or TypeNameEmitter.Dynamic;
     }
 
     private static (ClassType Owner, IReadOnlyList<Parameter> Lent)? Lending(IMistType receiver, Method method)
@@ -80,8 +91,7 @@ internal static class UnknownLocationRelays
 
         var lent = method.ParametersList.FindAll(parameter => parameter.Modifier.IsRef
             && ArgumentKeywords.For(parameter, method) == "ref " && !BorrowedCarrier.PassesLoan(parameter, method)
-            && closing.Apply(parameter.Type, interner: null) is var type && TypeParameterOccurrences.BearsUnknown(type)
-            && TypeNameEmitter.Emit(type) is "object" or "dynamic");
+            && IsObject(closing.Apply(parameter.Type, interner: null)) && !IsObject(Written(owner, method, parameter.Type)));
         return lent.Count == 0 ? null : (owner, lent);
     }
 

@@ -118,14 +118,19 @@ internal static class UnknownClosingRelays
         CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
         var target = closing is null ? "this" : $"(({TypeNameEmitter.Emit(SlotLift.Base(closing, type) ?? closing)})this)";
+        var restated = lent.Count > 0 && closing is ConstructedType { TypeArguments: var written }
+            && written.Any(argument => TypeNameEmitter.Emit(argument) != TypeNameEmitter.EmitNominal(argument));
         using var closed = closing is ConstructedType constructed ? TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(constructed)) : null;
 
         foreach(var arguments in UnionSpecialization.RestatedCopies(method, type))
         {
             using var copy = TypeEmitter.Copying(method, answer: null, arguments);
             var member = arguments is null ? OverloadNames.Spelled(method) : UnionSpecialization.Name(method, arguments);
+            var called = restated
+                ? $"(({TypeNameEmitter.Dynamic})this).{AbstractDispatch.RestatedCallName(method, type) ?? DefaultMemberDuplication.ClosingCallName(method, type) ?? member}"
+                : $"{target}.{member}";
             TypeEmitter.SeparateMember(writer, ref anyEmitted);
-            EmitRelay(method, UnionSpecialization.Copied(name, arguments), $"{target}.{member}", lent, writer, diagnostics);
+            EmitRelay(method, UnionSpecialization.Copied(name, arguments), called, lent, writer, diagnostics);
         }
     }
 
@@ -140,7 +145,7 @@ internal static class UnknownClosingRelays
         var signature = MethodEmitter.EmitSignature(method, diagnostics, name, erasure: erasure);
         var constraints = string.Concat(MethodEmitter.ConstraintLines(method).Select(line => $" {line}"));
         var forwarded = MethodEmitter.ForwardingArguments(method, spell: parameter =>
-            lent.Contains(parameter) ? $"ref {Held(parameter)}"
+            lent.Contains(parameter) ? Lend(parameter)
                 : restricted.Contains(parameter) ? $"({TypeNameEmitter.Emit(parameter.Type)}){IdentifierSpelling.Of(parameter.Name)}" : null);
         var declaration = $"{MemberModifierEmitter.Spell(access)}{signature}{constraints}";
         var call = $"{reference}{target}{MethodEmitter.ForwardingTypeArguments(method)}({forwarded});";
@@ -176,6 +181,13 @@ internal static class UnknownClosingRelays
                 }
             }
         }
+    }
+
+    private static string Lend(Parameter parameter)
+    {
+        var (type, asked) = (TypeNameEmitter.Emit(parameter.Type), TypeNameEmitter.EmitUnannotated(parameter.Type));
+        var location = $"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.As<object, {type}>(ref {IdentifierSpelling.Of(parameter.Name)})";
+        return $"ref (typeof({asked}) == typeof(object) ? ref {location} : ref {Held(parameter)})";
     }
 
     private static string Held(Parameter parameter)

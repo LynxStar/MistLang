@@ -32,11 +32,52 @@ public sealed class UnknownLocationRelayTests
     }
 
     [Fact]
-    public void AClosureCannotRetypeTheLocationTheMemberReads()
+    public void OnlyAClosingThatIsObjectIsLentTheLocationAClosureCanRetype()
     {
-        var written = Relayed(out _, out var held);
+        var written = Relayed(out var element, out var held);
 
-        Assert.Contains($"return this.Bump(ref {held});", written, StringComparison.Ordinal);
+        Assert.Contains(
+            $"return this.Bump(ref (typeof({element.Name}) == typeof(object) ? ref System.Runtime.CompilerServices.Unsafe.As<object, {element.Name}>(ref item) : ref {held}));",
+            written, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AParameterDeclaredWithUnknownIsAlreadyObjectAndHasNoRelay()
+    {
+        var box = shape.Fragment.Class("Box");
+        _ = DeclarationFragments.Parameter(box, box.Scope, "T");
+        var bump = DeclarationFragments.Method(box, "Bump", shape.Integer);
+        bump.ParametersList.Add(Lent("item", UnknownType.Instance));
+        using var relays = UnknownLocationRelays.Enter([Call(View(box), bump)]);
+
+        Assert.Null(UnknownLocationRelays.Name(View(box), bump));
+    }
+
+    [Fact]
+    public void ADefaultTheClassClosesWithUnknownHasNoRelay()
+    {
+        shape.Slot.ParametersList.Add(Lent("item", shape.Slot.ReturnType));
+        var two = shape.Fragment.Class("Two");
+        _ = DeclarationFragments.Parameter(two, two.Scope, "S");
+        two.BaseAbstractTypes.Add(new ConstructedType(shape.Contract, [UnknownType.Instance]));
+        using var relays = UnknownLocationRelays.Enter([Call(View(two), shape.Slot)]);
+
+        Assert.Null(UnknownLocationRelays.Name(View(two), shape.Slot));
+    }
+
+    [Fact]
+    public void ADefaultWhoseClosingIsSpelledDynamicIsCalledAsTheClassRestatesIt()
+    {
+        var other = DeclarationFragments.Parameter(shape.Contract, shape.Contract.Scope, "F");
+        shape.Slot.ParametersList.Add(Lent("item", other));
+        var two = shape.Fragment.Class("Two");
+        var element = DeclarationFragments.Parameter(two, two.Scope, "S");
+        var list = shape.Fragment.Class("Chain");
+        _ = DeclarationFragments.Parameter(list, list.Scope, "V");
+        two.BaseAbstractTypes.Add(new ConstructedType(shape.Contract, [View(list), element]));
+        using var relays = UnknownLocationRelays.Enter([Call(View(two), shape.Slot)]);
+
+        Assert.Contains("return ((dynamic)this).Pick(ref ", Emit(two), StringComparison.Ordinal);
     }
 
     [Fact]

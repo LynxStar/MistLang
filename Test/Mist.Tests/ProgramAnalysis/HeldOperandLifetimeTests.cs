@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -110,6 +111,35 @@ public sealed class HeldOperandLifetimeTests
 
         Assert.True(plan.HoldsOperand(fresh));
         Assert.Equal(!suspends, emitted.Contains(".Drop();", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("statement")]
+    [InlineData("return")]
+    [InlineData("declaration")]
+    [InlineData("condition")]
+    public void AStackOnlyOperandOfASuspendingBodyIsHeldForItsOwnExpression(string holder)
+    {
+        var make = new Method("MakeLease", f.Lease, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var keep = new Method("Keep", f.Boolean, [new Parameter("lease", f.Lease), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var call = f.Call(keep, f.Call(make), f.Call(f.Risky));
+        Statement first = holder switch
+        {
+            "statement" => Run(call),
+            "return" => new ReturnStatement(call, f.Boolean, false),
+            "declaration" => Declare(f.Local("kept", f.Boolean), call),
+            _ => new IfStatement(call, HandBuiltModel.Block(Run(Drop(f.Local("inner", f.Task)))), null),
+        };
+        var body = HandBuiltModel.Block(first, Run(Drop(f.Local("pending", f.Task))));
+        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+
+        var emitted = "";
+        BodyEmitter.WithCleanupAwaits(asynchronous: true, () => emitted = Emitted(body));
+
+        var ended = emitted.IndexOf(".Drop();", StringComparison.Ordinal);
+        Assert.True(ended >= 0 && ended < emitted.IndexOf("await ", StringComparison.Ordinal), emitted);
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
     }
 
     [Fact]

@@ -62,7 +62,7 @@ internal static partial class BodyEmitter
         CapturedReceivers.EmitCellBinding(local, writer);
         if(declaration.Initializer is { } value)
         {
-            EmitWithInitializerReceivers(declaration, receivers, () =>
+            EmitWithInitializerReceivers(declaration.Captures, value, receivers, () =>
                 EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration),
                     () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type, construction: construction), writer), writer, diagnostics);
         }

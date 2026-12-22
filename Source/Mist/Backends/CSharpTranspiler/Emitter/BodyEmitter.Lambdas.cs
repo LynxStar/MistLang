@@ -172,7 +172,7 @@ internal static partial class BodyEmitter
             {
                 EmitLambdaBindings(lambda, call, localFunction is null, writer);
                 DeclareKeptLocals(result, writer);
-                List<(string?, string)> held = [.. LifetimeLowering.Lend(result, writer).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
+                List<(string?, string)> held = [.. LifetimeLowering.Lend(result, writer, awaited).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
                 EmitWrapped(held, 0, () =>
                 {
                     if(awaited)

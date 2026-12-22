@@ -45,6 +45,9 @@ internal static class LifetimeLowering
     [ThreadStatic]
     private static Dictionary<object, List<(string Temp, string Flag, IMistType Type)>>? renewed;
 
+    [ThreadStatic]
+    private static Dictionary<Expression, List<Expression>>? apart;
+
     public static LifetimePlan Active => active ?? LifetimePlan.Empty;
 
     public static bool HoldsSwitchField(Expression root)
@@ -123,6 +126,7 @@ internal static class LifetimeLowering
         lent = new Dictionary<Expression, (string, string)>(ReferenceEqualityComparer.Instance);
         lending = new HashSet<Statement>(ReferenceEqualityComparer.Instance);
         renewed = new Dictionary<object, List<(string, string, IMistType)>>(ReferenceEqualityComparer.Instance);
+        apart = new Dictionary<Expression, List<Expression>>(ReferenceEqualityComparer.Instance);
         receivers = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         choices = new Dictionary<ArgumentSelection, string>();
         return new Body();
@@ -151,7 +155,13 @@ internal static class LifetimeLowering
         var held = once.Where(value => !unheld.Contains(value))
             .Concat(LentValues.HeldBy(statement).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
             .Select(value => Hold(value, writer)).ToList();
-        var repeated = LentValues.Repeated(statement).Select(value => Hold(value, writer)).ToList();
+        foreach(var (root, owed) in suspends ? BodyEmitter.RegionsApart(statement) : [])
+        {
+            apart![root] = owed;
+        }
+
+        var repeated = LentValues.Repeated(statement).Where(value => !apart!.Values.Any(owed => owed.Contains(value)))
+            .Select(value => Hold(value, writer)).ToList();
 
         if(repeated.Count > 0)
         {
@@ -171,14 +181,14 @@ internal static class LifetimeLowering
         return [.. held, .. repeated];
     }
 
-    public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer)
+    public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer, bool awaitFollows = false)
     {
         if(lent is null)
         {
             return [];
         }
 
-        var suspends = BodyEmitter.MaySuspendHolding(root);
+        var suspends = BodyEmitter.MaySuspendHolding(root, awaitFollows);
         var switchOwners = BodyWalker.DescendantsAndSelf(root).OfType<SwitchExpression>().Select(Active.SwitchFieldOwner).ToList();
         return [.. LentValues.Within(root).Where(value => !switchOwners.Contains(value))
             .Concat(LentValues.HeldWithin([root]).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
@@ -192,11 +202,17 @@ internal static class LifetimeLowering
             return [];
         }
 
-        var receivers = LentValues.InitializerReceivers(initializer).Distinct<Expression>(ReferenceEqualityComparer.Instance).ToList();
+        var operands = BodyEmitter.MaySuspendHolding(declaration) ? BodyEmitter.StackOnlyOperands(initializer) : [];
+        var receivers = LentValues.InitializerReceivers(initializer).Concat(operands).Distinct<Expression>(ReferenceEqualityComparer.Instance).ToList();
         return (receivers.Count > 0 && !AnonymousReach.HasDefaultWitness(declaration.Local.Type))
             || (declaration.Local.IsRef && (!BodyEmitter.CanScopeRefInitializer || !receivers.Exists(receiver => RefStructs.Is(receiver.Type))))
             ? []
             : receivers;
+    }
+
+    internal static List<Expression>? OwedApart(Expression root)
+    {
+        return apart?.GetValueOrDefault(root);
     }
 
     internal static void ForgetInitializerReceivers(IEnumerable<Expression> values)
@@ -690,6 +706,7 @@ internal static class LifetimeLowering
             lent = null;
             lending = null;
             renewed = null;
+            apart = null;
             receivers = null;
             choices = null;
         }

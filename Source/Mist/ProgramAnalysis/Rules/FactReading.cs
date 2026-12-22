@@ -329,7 +329,8 @@ internal sealed class FactReading(LiftedReturns lifted)
             BinaryOperatorKind.Multiply when right.Variables.Length == 0 => left.Scale(right.Constant),
             _ => null,
         };
-        if(term is not null && Exactness.Holds(operation, term, state.Bag))
+        if(term is not null && Exactness.Converts(operation.Left.Type, operation.Type, left, state.Bag)
+            && Exactness.Converts(operation.Right.Type, operation.Type, right, state.Bag) && Exactness.Holds(operation, term, state.Bag))
         {
             return term;
         }

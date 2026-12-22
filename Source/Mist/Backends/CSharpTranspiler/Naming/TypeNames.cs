@@ -1,3 +1,5 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+
 namespace Mist.Backends.CSharpTranspiler.Naming;
 
 /// <summary>
@@ -43,7 +45,8 @@ internal static class TypeNames
 
     private static string Written(TypeReference reference)
     {
-        return deferring ? reference.Encoded() : reference.FullName;
+        var spelled = reference with { NamespaceName = IdentifierSpelling.Namespace(reference.NamespaceName) };
+        return deferring ? spelled.Encoded() : spelled.FullName;
     }
 
     private sealed class Deferral(bool outer) : IDisposable

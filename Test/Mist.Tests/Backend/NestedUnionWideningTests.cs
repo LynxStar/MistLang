@@ -143,6 +143,21 @@ public sealed class NestedUnionWideningTests
         AssertStays(stays, container, copy);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AContainerThatConfinesAConstructorConstraintInputKeepsTheCopy(bool confines)
+    {
+        StoreContainerParameter();
+        ConstrainNestedToConstructorTaking(inner.TypeParametersList[0]);
+        var container = Close(middle, confines ? hidden : source.Built.Type("Int32"));
+        var copy = CloseWithin(container, hidden, source.Built.Type("Int32"));
+
+        using var specialization = UnionSpecialization.Enter(source.Built.Model, new DiagnosticBag());
+
+        AssertStays(confines, container, copy);
+    }
+
     [Fact]
     public void AProtectedContainerInADerivedTypeConfinesTheInheritedArgument()
     {

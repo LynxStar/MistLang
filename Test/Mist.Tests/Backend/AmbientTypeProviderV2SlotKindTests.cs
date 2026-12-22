@@ -25,15 +25,22 @@ public sealed class AmbientTypeProviderV2SlotKindTests(AmbientTypeProviderV2Inte
     [InlineData("RequiredBase", "Size", "Required")]
     [InlineData("DefaultedBase", "Label", "Defaulted")]
     [InlineData("OverridingDerived", "Size", "Defaulted")]
+    [InlineData("ShelfImplementer", "Title", "None")]
+    [InlineData("CovariantSealing", "Title", "Sealed")]
+    [InlineData("CovariantOpen", "Title", "Defaulted")]
     public void AClassProperty_CarriesTheSlotKindOfItsAccessor(string type, string property, string expected)
     {
         Assert.Equal(expected, fixture.Type(type).PropertiesList.Single(member => member.Name == property).SlotKind.ToString());
     }
 
-    [Fact]
-    public void AClassIndexer_CarriesTheSlotKindOfItsAccessor()
+    [Theory]
+    [InlineData("DefaultedBase", "Defaulted")]
+    [InlineData("ShelfImplementer", "None")]
+    [InlineData("CovariantSealing", "Sealed")]
+    [InlineData("CovariantOpen", "Defaulted")]
+    public void AClassIndexer_CarriesTheSlotKindOfItsAccessor(string type, string expected)
     {
-        Assert.Equal(NativeSlotKind.Defaulted, Assert.Single(fixture.Type("DefaultedBase").IndexersList).SlotKind);
+        Assert.Equal(expected, Assert.Single(fixture.Type(type).IndexersList).SlotKind.ToString());
     }
 
     [Fact]

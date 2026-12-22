@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -13,7 +14,7 @@ namespace Mist.ProgramModel.Construction.Binding.StorageWrites;
 /// One bound body a member's classification reads; the owner is the type the body was written inside.
 /// </summary>
 internal readonly record struct StorageWriteRoot(
-    object Member, StorageAccess Side, object? Root, MistType? Owner, HashSet<TypeParameter> Scope, Constructor? ChainedConstructor = null);
+    object Member, StorageAccess Side, object? Root, MistType? Owner, HashSet<TypeParameter> Scope, object? Chained = null);
 
 /// <summary>
 /// Every body a type parameter is in scope of, across the compilation's Mist source, as trees. A
@@ -130,12 +131,17 @@ internal static class StorageWriteRoots
             return;
         }
 
-        foreach(var field in concrete.FieldsList)
+        if(Defaultability.StatesAZero(concrete))
+        {
+            roots.Add(new StorageWriteRoot(concrete, StorageAccess.Read, Root: null, concrete, typeScope, PurityJudge.ChainedOf(concrete)));
+        }
+
+        foreach(var field in concrete.FieldsList.Where(field => !field.Modifiers.IsStatic))
         {
             GatherInitializer(field, field.Initializer, new(field.Type, field.TypeIsFailed), concrete, typeScope, context, complete, roots);
         }
 
-        foreach(var property in type.PropertiesList)
+        foreach(var property in type.PropertiesList.Where(property => !property.Modifiers.IsStatic))
         {
             GatherInitializer(property, property.Initializer, new(property.Type, property.TypeIsFailed), concrete, typeScope, context, complete, roots);
         }
@@ -216,7 +222,7 @@ internal static class StorageWriteRoots
         Method method, Block body, MistType? owner, HashSet<TypeParameter> scope, List<StorageWriteRoot> roots)
     {
         var constructor = method as Constructor;
-        roots.Add(new StorageWriteRoot(method, StorageAccess.Read, body, owner, scope, constructor?.ChainedConstructor));
+        roots.Add(new StorageWriteRoot(method, StorageAccess.Read, body, owner, scope, ChainOf(constructor)));
 
         if(constructor is not null)
         {
@@ -224,11 +230,18 @@ internal static class StorageWriteRoots
         }
     }
 
+    private static object? ChainOf(Constructor? constructor)
+    {
+        return constructor is { ChainedConstructor: null, ChainArgumentsList.Count: 0, Modifiers.IsStatic: false }
+            ? PurityJudge.ChainedOf(constructor)
+            : constructor?.ChainedConstructor;
+    }
+
     /// <summary>
-    /// An initializer runs in every instance constructor, so its tree is a root of each. A type declaring
-    /// none still runs it in its implicit constructor, which has no member to key, so the root is keyed
-    /// by the type itself -- the callee <see cref="StorageEffects"/> gives a construction that selected
-    /// no constructor.
+    /// An instance initializer runs in every instance constructor, so its tree is a root of each. It also runs in
+    /// the implicit constructor of a type declaring none and in the default a derived one starts from,
+    /// which have no member to key, so the root is keyed by the type itself -- the callee
+    /// <see cref="StorageEffects"/> gives a construction that selected no constructor.
     /// </summary>
     private static void GatherInitializer(
         object member,
@@ -254,7 +267,7 @@ internal static class StorageWriteRoots
 
         var constructors = owner.ConstructorsList.Where(constructor => !constructor.Modifiers.IsStatic).ToList<object>();
 
-        if(constructors.Count == 0)
+        if(Defaultability.StatesAZero(owner))
         {
             constructors.Add(owner);
         }

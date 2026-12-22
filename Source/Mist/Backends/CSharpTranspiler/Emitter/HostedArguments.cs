@@ -1,7 +1,5 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;

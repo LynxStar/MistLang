@@ -442,9 +442,10 @@ internal sealed partial class UnionSpecialization
             }
         }
 
-        var related = DispatchedTogether(model);
-        RequireDispatched(requiredMethods, related);
+        var dispatched = new DispatchedMethods(model, methodOwners);
+        dispatched.RequireSeeded(requiredMethods);
         var calls = Calls(model, requiredMethods);
+        var uses = calls.ToLookup(call => call.Method.SourceDeclaration ?? call.Method, call => call.Arguments);
         var requiredTypes = new HashSet<MemberType>();
         foreach(var op in model.TypesByFQN.Values.OfType<MemberType>().SelectMany(type => type.OperatorsList)
             .Where(op => op.TypeParametersList.Count > 0))
@@ -500,7 +501,7 @@ internal sealed partial class UnionSpecialization
         while(requiredTypes.Count + requiredMethods.Count != before)
         {
             before = requiredTypes.Count + requiredMethods.Count;
-            RequireDispatched(requiredMethods, related);
+            dispatched.Require(requiredMethods, uses);
 
             foreach(var constructed in interner.ConstructedTypes.ToList())
             {
@@ -510,7 +511,7 @@ internal sealed partial class UnionSpecialization
                 }
             }
 
-            foreach(var (method, arguments) in calls)
+            foreach(var (method, arguments, _) in calls)
             {
                 if(requiredMethods.Contains(method))
                 {
@@ -522,7 +523,7 @@ internal sealed partial class UnionSpecialization
             }
         }
 
-        calls = Dispatched(calls, related);
+        calls = Dispatched(calls, dispatched);
         var types = requiredTypes.ToDictionary(type => type, _ => new List<ConstructedType>());
         var methods = requiredMethods.ToDictionary(method => method, _ => new List<IReadOnlyList<IMistType>>());
         var seenByDeclaration = new Dictionary<object, HashSet<string>>();
@@ -601,9 +602,9 @@ internal sealed partial class UnionSpecialization
             admitType(constructed);
         }
 
-        foreach(var (method, arguments) in calls)
+        foreach(var call in calls.Where(call => call.Admits(call.Arguments)))
         {
-            admitMethod(method, arguments);
+            admitMethod(call.Method, call.Arguments);
         }
 
         while(units.Count > 0 && !growth.Unbounded)
@@ -652,11 +653,17 @@ internal sealed partial class UnionSpecialization
                 break;
             }
 
-            foreach(var (method, arguments) in calls)
+            foreach(var call in calls)
             {
+                var (method, arguments, _) = call;
                 if(methods.ContainsKey(method) && arguments.Any(argument => Mentions(argument, sourceWidths)))
                 {
                     var closed = arguments.Select(argument => substitution.Apply(argument, interner)).ToList();
+
+                    if(!call.Admits(closed))
+                    {
+                        continue;
+                    }
 
                     if(IsClosed(closed) && growth.Reaches(method, arguments, closed, substitution, sourceWidths))
                     {

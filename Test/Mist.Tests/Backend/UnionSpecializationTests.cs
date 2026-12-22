@@ -164,6 +164,90 @@ public sealed class UnionSpecializationTests
         Assert.DoesNotContain(lines, line => line.Contains("<T>", StringComparison.Ordinal));
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnInstanceCalledThroughAClassStaysOffTheAbstractAndItsOtherConformers()
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: false);
+        declarations.Call(declarations.Splitting, declarations.Hidden);
+        declarations.Call(declarations.Slot, declarations.Integer);
+
+        using(declarations.Enter())
+        {
+            Assert.Equal(["Hidden", "int"], Instances(declarations.Splitting));
+            Assert.Equal(["int"], Instances(declarations.Slot));
+            Assert.Equal(["int"], Instances(declarations.Sibling));
+        }
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnAbstractDeclaresNoCopyItsSignatureCannotExpose()
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: false);
+        declarations.Call(declarations.Slot, declarations.Hidden);
+        declarations.Call(declarations.Slot, declarations.Integer);
+
+        var emitted = declarations.Emit(declarations.Contract);
+
+        Assert.Contains("Run__Standard_Int32(", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("Run__Probe_Hidden(", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("called", true)]
+    [InlineData("called through a generic helper", true)]
+    [InlineData("not called", false)]
+    [InlineData("called with a type a conformer cannot expose", false)]
+    [InlineData("called through a helper with a type a conformer cannot expose", false)]
+    [InlineData("called with a growing argument", false)]
+    public void ADefaultBodiedSlotJoinsTheMemberThatWritesTheUnionOnlyWhenEveryCopyCanBeWritten(string use, bool joined)
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        declarations.Call(declarations.Splitting, declarations.Integer);
+        switch(use)
+        {
+            case "called":
+                declarations.Call(declarations.Slot, declarations.Integer);
+                break;
+            case "called with a type a conformer cannot expose":
+                declarations.Call(declarations.Slot, declarations.Hidden);
+                break;
+            case "called with a growing argument":
+                declarations.Call(declarations.Slot, declarations.Integer);
+                declarations.CallGrowing(declarations.Slot);
+                break;
+            case "not called":
+                break;
+            default:
+                var helper = declarations.Helper();
+                declarations.Call(declarations.Slot, helper.TypeParametersList[0]);
+                declarations.Call(helper, use.EndsWith("expose", StringComparison.Ordinal) ? declarations.Hidden : declarations.Integer);
+                break;
+        }
+
+        using var specialization = declarations.Enter();
+
+        Assert.True(UnionSpecialization.Specializes(declarations.Splitting));
+        Assert.Equal(joined, UnionSpecialization.Specializes(declarations.Slot));
+        Assert.Equal(joined, UnionSpecialization.Specializes(declarations.Sibling));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AConformerThatWritesNoUnionMayRecurseWithGrowingArgumentsBesideOneThatDoes()
+    {
+        var declarations = new DispatchedUnionDeclarations(defaulted: true);
+        declarations.Call(declarations.Splitting, declarations.Integer);
+        declarations.Call(declarations.Sibling, declarations.Integer);
+        declarations.CallGrowing(declarations.Sibling);
+
+        using var specialization = declarations.Enter();
+
+        Assert.False(UnionSpecialization.Specializes(declarations.Sibling));
+    }
+
     [Theory]
     [Trait("Tier", "2")]
     [InlineData("Duo", true)]
@@ -256,6 +340,11 @@ public sealed class UnionSpecializationTests
         Assert.Contains("Duo", written);
         Assert.DoesNotContain("Spread", written);
         Assert.DoesNotContain("ValueDuo", written);
+    }
+
+    private static IEnumerable<string> Instances(Method method)
+    {
+        return UnionSpecialization.InstancesOf(method).Select(instance => TypeDisplay.Mist(Assert.Single(instance))).Order();
     }
 
     private static IEnumerable<string> Lines(string emitted)

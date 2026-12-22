@@ -246,7 +246,7 @@ internal static partial class TypeEmitter
 
                 if(UnionSpecialization.Specializes(method))
                 {
-                    foreach(var arguments in UnionSpecialization.InstancesOf(method))
+                    foreach(var arguments in UnionSpecialization.CopiesIn(type, method))
                     {
                         using var specializing = Specializing(method, arguments);
                         SeparateMember(writer, ref anyEmitted);
@@ -354,7 +354,7 @@ internal static partial class TypeEmitter
                 using var qualified = inherited.Explicit ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 using var answering = SlotReach.OfRestated(inherited.Method, inherited.Path, diagnostics);
                 using var restating = DefaultMemberDuplication.Writing(inherited);
-                foreach(var arguments in UnionSpecialization.CopiesOf(inherited.Method))
+                foreach(var arguments in UnionSpecialization.RestatedCopies(inherited.Method, inherited.Explicit ? inherited.Method.DeclaringType! : type))
                 {
                     using var copy = Copying(inherited.Method, answer: null, arguments);
                     SeparateMember(writer, ref anyEmitted);

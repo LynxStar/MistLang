@@ -38,7 +38,7 @@ internal static class InheritedDefaultBridges
                 switch(conformance.Mappings[slot])
                 {
                     case MethodMapping method:
-                        foreach(var arguments in UnionSpecialization.CopiesOf(method.Target))
+                        foreach(var arguments in UnionSpecialization.CopiesOf(method.Target, method.Source))
                         {
                             TypeEmitter.SeparateMember(writer, ref anyEmitted);
                             EmitMapping(type, method, arguments, UnionSpecialization.Copied(relay, arguments),
@@ -84,7 +84,7 @@ internal static class InheritedDefaultBridges
                 {
                     if(QualifiedAnswers.Method(baseType, closing, method, substitution, interner: null) is { } answer)
                     {
-                        foreach(var arguments in UnionSpecialization.CopiesOf(method))
+                        foreach(var arguments in UnionSpecialization.CopiesOf(method, answer))
                         {
                             using var copy = TypeEmitter.Copying(method, answer, arguments);
                             TypeEmitter.SeparateMember(writer, ref anyEmitted);
@@ -122,7 +122,7 @@ internal static class InheritedDefaultBridges
                     switch(mapping)
                     {
                         case MethodMapping method:
-                            foreach(var arguments in UnionSpecialization.CopiesOf(method.Target))
+                            foreach(var arguments in UnionSpecialization.CopiesOf(method.Target, method.Source))
                             {
                                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
                                 EmitMapping(type, method, arguments, $"{interfaceName}.{UnionSpecialization.Copied(method.TargetName, arguments)}",

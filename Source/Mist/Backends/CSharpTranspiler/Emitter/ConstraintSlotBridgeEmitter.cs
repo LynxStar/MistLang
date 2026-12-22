@@ -53,7 +53,7 @@ internal static class ConstraintSlotBridgeEmitter
                     continue;
                 }
 
-                foreach(var arguments in UnionSpecialization.CopiesOf(slot))
+                foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
                 {
                     using var copy = TypeEmitter.Copying(slot, source, arguments);
                     SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);

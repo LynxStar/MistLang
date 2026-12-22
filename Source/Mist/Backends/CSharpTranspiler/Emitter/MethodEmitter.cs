@@ -121,7 +121,7 @@ internal static class MethodEmitter
             }
         }
 
-        if(closing is not null)
+        if(closing is not null && UnionSpecialization.Bridges(closing, method, copy))
         {
             var (slot, substitution) = Contract(method, closing);
             using var bridging = TypeEmitter.Copying(slot, method, copy);

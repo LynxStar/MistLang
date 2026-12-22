@@ -1,0 +1,119 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.DeclarationFragments;
+using static Mist.Tests.Helpers.HandBuiltModel;
+
+namespace Mist.Tests.Backend;
+
+internal sealed class DispatchedUnionDeclarations
+{
+    private readonly HandBuiltModel built = new();
+    private readonly CompilationUnit unit = new() { SourcePath = "dispatch.mist" };
+    private readonly MistAssembly assembly;
+    private readonly StructType integer = new("Int32", "Standard", null, null, null) { Modifiers = Public };
+
+    public DispatchedUnionDeclarations(bool defaulted)
+    {
+        assembly = built.Model.AddSelfAssembly("Probe");
+        assembly.CompilationUnits.Add(unit);
+        built.Type("String").Modifiers = Public;
+        Hidden = Declare("Hidden", Accessibility.Internal);
+        Contract = new AbstractType("IRun", "Probe", null, null, null) { Assembly = assembly, Modifiers = Public };
+        Register(Contract);
+        Slot = Run(Contract, writesUnion: !defaulted, defaulted ? Returning(Literal(integer, 0L)) : null);
+        Splitting = Run(Implementing("Splitting", Accessibility.Internal), writesUnion: true, Returning(Literal(integer, 1L)), inBody: defaulted);
+        Sibling = Run(Implementing("Sibling", Accessibility.Public), writesUnion: !defaulted, Returning(Literal(integer, 2L)));
+    }
+
+    public IMistType Integer => integer;
+
+    public ClassType Hidden { get; }
+
+    public AbstractType Contract { get; }
+
+    public Method Slot { get; }
+
+    public Method Splitting { get; }
+
+    public Method Sibling { get; }
+
+    public void Call(Method method, IMistType argument)
+    {
+        built.Model.GenericCalls.Record(method, [argument]);
+    }
+
+    public void CallGrowing(Method caller)
+    {
+        var wrapper = Declare("Wrap<>", Accessibility.Public);
+        wrapper.TypeParametersList.Add(new TypeParameter("V", 0, wrapper.Scope, wrapper));
+        Call(caller, built.Interner.GetOrCreateConstructedType(wrapper, [caller.TypeParametersList[0]]));
+    }
+
+    public Method Helper()
+    {
+        return Run(Declare("Helper", Accessibility.Public), writesUnion: false, Returning(Literal(integer, 3L)));
+    }
+
+    public IDisposable Enter()
+    {
+        var diagnostics = new DiagnosticBag();
+        var scope = UnionSpecialization.Enter(built.Model, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return scope;
+    }
+
+    public string Emit(MemberType type)
+    {
+        using var specialization = Enter();
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        TypeEmitter.EmitTypeBody(type, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
+    }
+
+    private Method Run(MemberType owner, bool writesUnion, Block? body, bool inBody = false)
+    {
+        var parameter = new TypeParameter("T", 0, owner.Scope, null);
+        var union = writesUnion ? built.Interner.GetOrCreateUnionType([parameter, built.Type("String")]) : null;
+        var method = new Method("Run", integer, [new Parameter("value", inBody || union is null ? parameter : union)], Public)
+        {
+            DeclaringType = owner,
+            Body = body,
+        };
+        parameter.DeclaringMethod = method;
+        method.TypeParametersList.Add(parameter);
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
+    private ClassType Implementing(string name, Accessibility access)
+    {
+        var type = Declare(name, access);
+        type.BaseAbstractTypes.Add(Contract);
+        return type;
+    }
+
+    private ClassType Declare(string name, Accessibility access)
+    {
+        var type = Class(name);
+        type.Assembly = assembly;
+        type.Modifiers = Public with { Accessibility = access };
+        Register(type);
+        return type;
+    }
+
+    private void Register(MemberType type)
+    {
+        _ = built.Model.RegisterType(type);
+        unit.Types.Add(type);
+    }
+}

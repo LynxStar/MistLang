@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -9,18 +10,49 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal sealed partial class UnionSpecialization
 {
-    public static IEnumerable<IReadOnlyList<IMistType>?> CopiesOf(Method method)
+    public static IEnumerable<IReadOnlyList<IMistType>?> CopiesOf(Method slot, Method answer)
     {
-        if(!Specializes(method))
+        answer = !Specializes(answer) && answer.SourceDeclaration is { } source ? source : answer;
+        if(Specializes(slot) != Specializes(answer))
         {
-            yield return null;
-            yield break;
+            return [];
         }
 
-        foreach(var arguments in InstancesOf(method))
+        if(!Specializes(slot))
         {
-            yield return arguments;
+            return [null];
         }
+
+        var answered = InstancesOf(answer).Select(arguments => Name(slot, arguments)).ToHashSet(StringComparer.Ordinal);
+        return CopiesIn(slot.DeclaringType!, slot).Where(arguments => answered.Contains(Name(slot, arguments)));
+    }
+
+    public static IEnumerable<IReadOnlyList<IMistType>?> RestatedCopies(Method slot, MemberType writer)
+    {
+        if(!Specializes(slot))
+        {
+            return [null];
+        }
+
+        return CopiesIn(writer, slot);
+    }
+
+    public static IEnumerable<IReadOnlyList<IMistType>> CopiesIn(MemberType writer, Method method)
+    {
+        return SlotFillers.IsDispatched(method)
+            ? InstancesOf(method).Where(arguments => CopyVisibility.Admits(writer, method, arguments))
+            : InstancesOf(method);
+    }
+
+    public static bool Bridges(IMistType closing, Method answer, IReadOnlyList<IMistType>? copy)
+    {
+        var substitution = TypeSubstitution.ForReceiver(closing as ConstructedType);
+        var contract = (closing as ConstructedType)?.Definition ?? closing;
+        var slot = (contract as AbstractType)?.MethodsList.Find(candidate => candidate.Name == answer.Name
+            && candidate.TypeParametersList.Count > 0
+            && SlotSignatures.Answers(candidate, answer, substitution, TypeSubstitution.Empty, interner: null));
+
+        return slot is null || CopiesOf(slot, answer).Any(arguments => copy is null || Name(slot, arguments!) == Name(slot, copy));
     }
 
     public static string Copied(string name, IReadOnlyList<IMistType>? arguments)
@@ -28,58 +60,27 @@ internal sealed partial class UnionSpecialization
         return arguments is null ? IdentifierSpelling.Of(name) : Name(name, arguments);
     }
 
-    private static ILookup<Method, Method> DispatchedTogether(ProgramModelClass model)
+    private static List<MethodUse> Calls(ProgramModelClass model, HashSet<Method> requiredMethods)
     {
-        return SourceTypes.Of(model).OfType<ConcreteType>()
-            .SelectMany(type => SlotFillers.Answers(type, method => method.TypeParametersList.Count > 0 && SlotFillers.IsDispatched(method)))
-            .Where(pair => !ReferenceEquals(pair.Slot, pair.Filler))
-            .Distinct()
-            .SelectMany(pair => new[] { (Method: pair.Slot, Other: pair.Filler), (Method: pair.Filler, Other: pair.Slot) })
-            .ToLookup(pair => pair.Method, pair => pair.Other);
-    }
-
-    private static void RequireDispatched(HashSet<Method> requiredMethods, ILookup<Method, Method> related)
-    {
-        foreach(var method in requiredMethods.Where(related.Contains).ToList())
-        {
-            requiredMethods.UnionWith(DispatchTargets(method, related));
-        }
-    }
-
-    private static List<(Method Method, IReadOnlyList<IMistType> Arguments)> Calls(ProgramModelClass model, HashSet<Method> requiredMethods)
-    {
-        return [.. model.GenericCalls.All().Select(call => (
+        return [.. model.GenericCalls.All().Select(call => new MethodUse(
             call.Method.SourceDeclaration is { } source
                 && (source.DeclaringBlock?.DeclarationNode is not null || requiredMethods.Contains(source))
                 ? source : call.Method,
             call.TypeArguments))];
     }
 
-    private static List<(Method Method, IReadOnlyList<IMistType> Arguments)> Dispatched(
-        List<(Method Method, IReadOnlyList<IMistType> Arguments)> calls, ILookup<Method, Method> related)
+    private static List<MethodUse> Dispatched(List<MethodUse> calls, DispatchedMethods dispatched)
     {
-        return [.. calls.SelectMany(call => related.Contains(call.Method)
-            ? DispatchTargets(call.Method, related).Select(method => (method, call.Arguments))
-            : [call])];
+        return [.. calls.SelectMany(call => dispatched.Fillers(call.Method)
+            .Select(filler => new MethodUse(filler, call.Arguments, call.Method)).Prepend(call))];
     }
 
-    private static IEnumerable<Method> DispatchTargets(Method method, ILookup<Method, Method> related)
+    private sealed record MethodUse(Method Method, IReadOnlyList<IMistType> Arguments, Method? Slot = null)
     {
-        var pending = new Stack<Method>();
-        var visited = new HashSet<Method>();
-        pending.Push(method);
-        while(pending.TryPop(out var target))
+        public bool Admits(IReadOnlyList<IMistType> closing)
         {
-            if(!visited.Add(target))
-            {
-                continue;
-            }
-
-            yield return target;
-            foreach(var other in related[target])
-            {
-                pending.Push(other);
-            }
+            return Slot is null || (CopyVisibility.Admits(Slot.DeclaringType!, Slot, closing)
+                && CopyVisibility.Admits(Method.DeclaringType!, Method, closing));
         }
     }
 }

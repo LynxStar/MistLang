@@ -35,7 +35,7 @@ internal static class ConformanceEmitter
                 switch(mapping)
                 {
                     case MethodMapping method:
-                        foreach(var arguments in UnionSpecialization.CopiesOf(method.Target))
+                        foreach(var arguments in UnionSpecialization.CopiesOf(method.Target, method.Source))
                         {
                             using var copy = TypeEmitter.Copying(method.Target, method.Source, arguments);
                             TypeEmitter.SeparateMember(writer, ref anyEmitted);

@@ -1,6 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -128,9 +129,11 @@ public sealed partial class CloneSlotPurityTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AGetterReturnCountsWhenTheReturnedCallableReachesInvocation(bool reaches)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void AGetterReturnCountsWhenTheReturnedCallableReachesInvocation(bool union, bool reaches)
     {
         var derived = Derived();
         var box = PureBox();
@@ -138,13 +141,14 @@ public sealed partial class CloneSlotPurityTests
         var type = new FunctionType([], f.Int);
         var group = new FunctionReferenceExpression(HandBuiltModel.Node(25),
             new TypeReferenceExpression(HandBuiltModel.Node(), Closed(factory, derived)), touch, type);
-        var property = new Property("GetTouch", type, Public with { IsStatic = true })
+        IMistType declared = union ? f.Model.Interner.GetOrCreateUnionType([type, f.Int]) : type;
+        var property = new Property("GetTouch", declared, Public with { IsStatic = true })
         {
             Scope = new MemberScope(f.Probe.Scope),
             DeclaringType = f.Probe,
             Getter = new PropertyAccessor { ExpressionBody = group },
         };
-        var local = new LocalVariable("target", type);
+        var local = new LocalVariable("target", declared);
         var read = new PropertyReferenceExpression(HandBuiltModel.Node(26), property);
         List<Statement> statements = [new LocalDeclarationStatement(local, read)];
         if(!reaches)

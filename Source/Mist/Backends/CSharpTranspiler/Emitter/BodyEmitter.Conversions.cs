@@ -365,6 +365,11 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(EmitSelectedRefinement(value, slot, writer, diagnostics))
+        {
+            return;
+        }
+
         if(UnionEntry.Unwrapped(value.Type, slot) is { } underlying)
         {
             var through = UnionEntry.Factory(underlying, slot);

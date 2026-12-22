@@ -95,13 +95,51 @@ public sealed class CallableReachabilityTests
         Assert.Equal(escapes && again, invoked.Contains(safe));
     }
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void WritingATupleElementLeavesItsSiblingsUnknown(int? written, bool escapes)
+    {
+        var tuple = new TupleType([callback, callback]);
+        var pair = new LocalVariable("pair", tuple);
+        var stored = Call(new Method("Stored", tuple, [], Public), null, 0);
+        var known = new TupleLiteralExpression(HandBuiltModel.Node(), [Callback(invokes: false), Callback(invokes: false)], [null, null], tuple);
+        var flag = new LocalVariable("flag", new StructType("Boolean", "System", null, null, null));
+        List<Statement> statements =
+        [
+            new LocalDeclarationStatement(pair, stored),
+            new IfStatement(Ref(flag), HandBuiltModel.Block(Write(pair, known)), null),
+        ];
+        if(written is { } index)
+        {
+            statements.Add(new ExpressionStatement(
+                new AssignmentExpression(HandBuiltModel.Node(), Element(pair, tuple, index), Callback(invokes: false), callback)));
+        }
+
+        statements.Add(new ExpressionStatement(
+            new InvocationExpression(HandBuiltModel.Node(), Element(pair, tuple, 1), [risky], f.Int, method: null, parameterTypes: [callable])));
+
+        Assert.Equal(escapes, Reach([.. statements]).Escaped.Any(use => ReferenceEquals(use.Group, risky)));
+    }
+
+    private static MemberAccessExpression Element(LocalVariable pair, TupleType tuple, int index)
+    {
+        var field = tuple.PositionalFields[index];
+        return new MemberAccessExpression(HandBuiltModel.Node(), Ref(pair), field.Name, field.Type, member: new FieldResult(field, tuple, []));
+    }
+
     private static HashSet<FunctionReferenceExpression> Invoked(params Statement[] statements)
     {
+        return [.. Reach(statements).Invoked.Select(use => use.Group)];
+    }
+
+    private static FunctionValueUses.Reachability Reach(params Statement[] statements)
+    {
         var root = new SourceRoot(HandBuiltModel.Block(statements), null, MistAssembly.Synthetic, null);
-        var reachability = FunctionValueUses.FindReachability([root], Array.Empty<SourceRoot>().ToLookup(caller => caller.Root),
+        return FunctionValueUses.FindReachability([root], Array.Empty<SourceRoot>().ToLookup(caller => caller.Root),
             (_, method, closing) => [new FunctionValueUses.Target(method, closing)], (_, _) => [], ImmutableHashSet<object>.Empty,
             includeEscapes: true);
-        return [.. reachability.Invoked.Select(use => use.Group)];
     }
 
     private static FunctionReferenceExpression Group(string name, FunctionType type)

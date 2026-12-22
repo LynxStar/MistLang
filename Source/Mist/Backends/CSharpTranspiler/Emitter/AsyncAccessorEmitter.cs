@@ -59,7 +59,7 @@ internal static class AsyncAccessorEmitter
         }
 
         var nameOf = AsyncAccessors.Name(name, setter, offset);
-        var visibility = AccessorAccess.Level(accessor, modifiers.Accessibility, owner is Property property ? property.DeclaringType : (owner as Indexer)?.DeclaringType);
+        var visibility = AccessorAccess.Level(accessor, modifiers.Accessibility, self ?? (owner as Property)?.DeclaringType ?? (owner as Indexer)?.DeclaringType, owner);
         var receiver = AsyncAccessorReceiver.ForPromoted(owner, accessor, self);
         var prefix = MemberModifierEmitter.Emit(modifiers with { Accessibility = visibility, IsStatic = modifiers.IsStatic || receiver is not null }, false);
         var type = TypeNameEmitter.Emit(result);
@@ -93,7 +93,8 @@ internal static class AsyncAccessorEmitter
             parameters = $"{runtime}.Call {construction}{(parameters.Length == 0 ? "" : $", {parameters}")}";
         }
 
-        using var carried = receiver is null ? null : ReceiverSpelling.Enter(RespelledGroups.OpenOwner(receiver.Owner), qualifiesEveryMember: true, hasCell: receiver.HasCell);
+        using var carried = receiver is null ? null : ReceiverSpelling.Enter(RespelledGroups.OpenOwner(receiver.Owner), qualifiesEveryMember: true, hasCell: receiver.HasCell,
+            isLent: receiver.HasCell && AsyncReceiverSignatures.TakesLoan(accessor));
         writer.WriteLine($"{prefix}async {task}<{type}> {nameOf}({parameters})");
         using(writer.Block())
         {
@@ -122,7 +123,7 @@ internal static class AsyncAccessorEmitter
 
             if(accessor.Body is { } body)
             {
-                BodyEmitter.WithCleanupAwaits(true, () => BodyEmitter.EmitBlock(body, index.Select(parameter => parameter.Name).Concat(setter ? ["value"] : []), writer, diagnostics));
+                BodyEmitter.EmitAwaitingBlock(body, index.Select(parameter => parameter.Name).Concat(setter ? ["value"] : []), writer, diagnostics);
             }
             else if(accessor.ExpressionBody is { } expression)
             {

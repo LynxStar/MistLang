@@ -19,15 +19,15 @@ public sealed class AttributeEmissionTests
     public void AttributesAreEmittedInOrderOnSeparateLines()
     {
         Assert.Equal("[System.MarkAttribute]\n[System.ProxyAttribute]\n", Render(
-            new DeclaredAttribute(Type("MarkAttribute"), [], []),
-            new DeclaredAttribute(Type("ProxyAttribute"), [], [])));
+            new DeclaredAttribute(HandBuiltModel.Node(), Type("MarkAttribute"), [], []),
+            new DeclaredAttribute(HandBuiltModel.Node(), Type("ProxyAttribute"), [], [])));
     }
 
     [Fact]
     public void ParameterAttributesAreEmittedInline()
     {
         var parameter = new Parameter("given", model.Type("Int32"));
-        parameter.DeclaredAttributesList.Add(new DeclaredAttribute(Type("MarkAttribute"), [], []));
+        parameter.DeclaredAttributesList.Add(new DeclaredAttribute(HandBuiltModel.Node(), Type("MarkAttribute"), [], []));
 
         Assert.Equal("[System.MarkAttribute] int given", ParameterEmitter.Emit([parameter], new DiagnosticBag()));
     }
@@ -36,7 +36,7 @@ public sealed class AttributeEmissionTests
     public void PositionalArgumentsKeepTheirOrderBeforeNamedArguments()
     {
         var integer = model.Type("Int32");
-        var attribute = new DeclaredAttribute(Type("RangeAttribute"),
+        var attribute = new DeclaredAttribute(HandBuiltModel.Node(), Type("RangeAttribute"),
             [HandBuiltModel.Literal(integer, 0), HandBuiltModel.Literal(integer, 100)],
             [("Label", HandBuiltModel.Literal(model.Type("String"), "x"))]);
 
@@ -52,7 +52,7 @@ public sealed class AttributeEmissionTests
         IMistType type = constructed ? new ConstructedType(Type("Box<>"), [integer]) : integer;
         var argument = new TypeLiteralExpression(HandBuiltModel.Node(), type, model.Type("Type"));
 
-        Assert.Equal($"[System.ProxyAttribute(typeof({expected}))]\n", Render(new DeclaredAttribute(Type("ProxyAttribute"), [argument], [])));
+        Assert.Equal($"[System.ProxyAttribute(typeof({expected}))]\n", Render(new DeclaredAttribute(HandBuiltModel.Node(), Type("ProxyAttribute"), [argument], [])));
     }
 
     [Fact]
@@ -60,7 +60,68 @@ public sealed class AttributeEmissionTests
     {
         var type = new ConstructedType(Type("TypedAttribute<>"), [model.Type("Int32")]);
 
-        Assert.Equal("[System.TypedAttribute<int>]\n", Render(new DeclaredAttribute(type, [], [])));
+        Assert.Equal("[System.TypedAttribute<int>]\n", Render(new DeclaredAttribute(HandBuiltModel.Node(), type, [], [])));
+    }
+
+    [Fact]
+    public void DotNetFlagsOnAMistEnumIsRefusedAtTheAttribute()
+    {
+        var access = HandBuiltModel.Enum("Access", model.Type("Int32"));
+        access.DeclaredAttributesList.Add(Flags(MistAssemblyKind.Ambient, offset: 7));
+        var diagnostics = new DiagnosticBag();
+
+        EnumEmitter.Emit(access, new CSharpWriter(), diagnostics);
+
+        AssertRefused(diagnostics, "A Mist enum cannot be a flags enum. '[Flags]' applies to .NET enums only.", 7);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DotNetFlagsOnAnotherDeclarationIsRefusedOnceHoweverOftenItIsRendered(bool inline)
+    {
+        var attribute = Flags(MistAssemblyKind.Ambient, offset: 11);
+        var diagnostics = new DiagnosticBag();
+
+        for(var copy = 0; copy < 2; copy++)
+        {
+            if(inline)
+            {
+                _ = AttributeEmitter.Inline([attribute], diagnostics);
+            }
+            else
+            {
+                AttributeEmitter.EmitLines([attribute], new CSharpWriter(), diagnostics);
+            }
+        }
+
+        AssertRefused(diagnostics, "This declaration cannot be a flags enum. '[Flags]' applies to .NET enums only.", 11);
+    }
+
+    [Fact]
+    public void AProgramsOwnFlagsAttributeIsEmittedOnAnEnum()
+    {
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        AttributeEmitter.EmitLines([Flags(MistAssemblyKind.Self)], writer, diagnostics, onEnum: true);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal("[System.FlagsAttribute]\n", writer.ToString().ReplaceLineEndings("\n"));
+    }
+
+    private static DeclaredAttribute Flags(MistAssemblyKind kind, int offset = 0)
+    {
+        var type = new ClassType("FlagsAttribute", "System", null, null, null) { Assembly = new MistAssembly("Declaring", kind) };
+        return new DeclaredAttribute(HandBuiltModel.Node(offset), type, [], []);
+    }
+
+    private static void AssertRefused(DiagnosticBag diagnostics, string message, int offset)
+    {
+        var refusal = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0702", refusal.Number.Value);
+        Assert.Equal(message, refusal.Message);
+        Assert.Equal(offset, Assert.IsType<SourceRange>(refusal.Location).Offset);
     }
 
     private static ClassType Type(string name)

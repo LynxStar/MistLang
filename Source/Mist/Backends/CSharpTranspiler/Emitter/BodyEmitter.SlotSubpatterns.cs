@@ -1,0 +1,215 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+/// <summary>
+/// A property pattern that names a dependent parameter. The closing answers it rather than the object
+/// (<see cref="InstanceSlotReads"/>), so no C# property pattern can name it: the matched value is bound and the
+/// slot, read as <c>value.N</c> is, is tested beside the pattern. What is written after the slot is tested after it, against
+/// the bound value, so a slot guards the members it precedes. A property <see cref="ClosingProperties"/> declares as a C#
+/// indexer has no name a C# pattern could give either, and is tested the same way.
+/// </summary>
+internal static partial class BodyEmitter
+{
+    internal static bool ReadsSlot(Pattern pattern)
+    {
+        return SlotBases.WithRefinements(pattern).Any(node => InstanceSlotReads.Of(node).Any());
+    }
+
+    private static bool RunsStructGetterBesideSlot(Pattern pattern, IMistType scrutinee)
+    {
+        if(!TypeNameEmitter.IsValueKind(scrutinee) || IsBoxedStruct(scrutinee))
+        {
+            return false;
+        }
+
+        var clauses = PropertyClauses(pattern).Where(clause => SameLocationType(scrutinee, clause.NarrowedType)).ToList();
+        return clauses.Exists(clause => InstanceSlotReads.Of(clause).Any())
+            && clauses.Exists(clause => clause.Subpatterns.Any(subpattern => subpattern.Member is PropertyResult { Property.Getter.IsAuto: false }));
+    }
+
+    private static IEnumerable<PropertyPattern> PropertyClauses(Pattern pattern)
+    {
+        return pattern switch
+        {
+            PropertyPattern property => [property],
+            NegatedPattern negated => PropertyClauses(negated.Operand),
+            ConjunctionPattern conjunction => conjunction.Operands.SelectMany(PropertyClauses),
+            DisjunctionPattern disjunction => disjunction.Operands.SelectMany(PropertyClauses),
+            _ => [],
+        };
+    }
+
+    private static (int At, Pattern Tested)? StructBesideSlot(IReadOnlyList<Pattern> operands)
+    {
+        for(var at = 0; at < operands.Count; at++)
+        {
+            var lead = operands[at];
+            if(lead is not (TypeTestPattern or PropertyPattern) || !TypeNameEmitter.IsValueKind(lead.NarrowedType))
+            {
+                continue;
+            }
+
+            var rest = operands.Skip(lead is PropertyPattern ? at : at + 1).ToArray();
+            var tested = rest.Length == 1 ? rest[0] : new ConjunctionPattern(lead.Node, lead.NarrowedType, rest);
+            return PatternTypeTest(lead) is { Refinement: not null } or { TestsAbsence: true } or { MovesScrutinee: true }
+                || (lead is TypeTestPattern { Binding: { } binding } && (LocalNames.PatternLocation(binding) is not null
+                    || ConstructionLowering.TracksStructFields(TypeNameEmitter.Closed(binding.Type))))
+                || !RunsStructGetterBesideSlot(tested, lead.NarrowedType)
+                    ? null
+                    : (at, tested);
+        }
+
+        return null;
+    }
+
+    private static bool EmitStructBesideSlot(ConjunctionPattern conjunction, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var operands = Conjuncts(conjunction).ToArray();
+        if(hoisted is null || StructBesideSlot(operands) is not var (at, tested))
+        {
+            return false;
+        }
+
+        foreach(var operand in operands.Take(at))
+        {
+            EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics);
+            writer.Append(" and ");
+        }
+
+        var lead = operands[at];
+        if(PatternTypeTest(lead) is { } test)
+        {
+            var unbound = new TypeTestPattern(test.Node, test.NarrowedType, binding: null, test.Constituent)
+            {
+                UnionInput = test.UnionInput,
+                Captures = test.Captures,
+                TupleSlotConstituents = test.TupleSlotConstituents,
+            };
+            EmitPattern(unbound, ConjunctionPrecedence, hoisted, writer, diagnostics, matchCarrier: false);
+            writer.Append(" and ");
+        }
+
+        var held = TemporaryName();
+        writer.Append($"{{ }} {held}");
+        hoisted.Add(new HoistedTest(RenderLocatedPattern(tested, held, lead.NarrowedType, diagnostics), ReadsSlot: true));
+        if(lead is TypeTestPattern { Binding: { } binding })
+        {
+            hoisted.Add(new HoistedTest($"{held} is var {LocalNames.Designation(binding)}"));
+        }
+
+        return true;
+    }
+
+    private static bool SlotTested(List<HoistedTest> hoisted)
+    {
+        return hoisted.Any(test => test.ReadsSlot);
+    }
+
+    private static int EmitNativeSubpatterns(PropertyPattern? property, int start, List<string> clause, List<HoistedTest>? hoisted, DiagnosticBag diagnostics)
+    {
+        var tuple = TypeNameEmitter.TupleSlots(property?.NarrowedType) is not null;
+        var next = start;
+        for(; property is not null && next < property.Subpatterns.Count; next++)
+        {
+            var subpattern = property.Subpatterns[next];
+            if(InstanceSlotReads.Through(property, subpattern) is not null || ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType) || (hoisted is not null && SlotTested(hoisted)))
+            {
+                break;
+            }
+
+            using var member = Subject(subpattern.MemberType);
+            var tested = new CSharpWriter();
+            if(tuple)
+            {
+                EmitStoredElementPattern(subpattern.Pattern, hoisted, tested, diagnostics);
+            }
+            else
+            {
+                EmitPattern(subpattern.Pattern, 0, hoisted, tested, diagnostics);
+            }
+
+            clause.Add($"{BaseMembers.PatternForwarder(property, subpattern) ?? IdentifierSpelling.Of(subpattern.MemberName)}: {tested}");
+        }
+
+        return next;
+    }
+
+    private static void HoistFromSlot(PropertyPattern property, int next, string held, List<HoistedTest>? hoisted, DiagnosticBag diagnostics)
+    {
+        if(hoisted is null)
+        {
+            EmissionDiagnostics.Report(diagnostics, "dependent parameter pattern", TypeDisplay.Mist(property.NarrowedType), property.Node);
+            return;
+        }
+
+        while(next < property.Subpatterns.Count)
+        {
+            var subpattern = property.Subpatterns[next];
+            if(SlotRead(property, subpattern, held, diagnostics) is { } read)
+            {
+                using var member = Subject(subpattern.MemberType);
+                hoisted.Add(new HoistedTest(RenderPatternCondition(subpattern.Pattern, read, diagnostics), ReadsSlot: true));
+                next++;
+                continue;
+            }
+
+            var clause = new List<string>();
+            HoistAfterSlot(held, hoisted, nested =>
+            {
+                next = EmitNativeSubpatterns(property, next, clause, nested, diagnostics);
+                return $"{{ {string.Join(", ", clause)} }}";
+            });
+        }
+
+        if(ReferenceEquals(bindingCopies?.Tests, hoisted))
+        {
+            bindingCopies!.Place(held);
+        }
+    }
+
+    private static void EmitListAfterSlot(ListPattern list, List<HoistedTest> hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var held = TemporaryName();
+        writer.Append($"var {held}");
+        HoistAfterSlot(held, hoisted, nested =>
+        {
+            var tested = new CSharpWriter();
+            EmitListPattern(list, nested, tested, diagnostics);
+            return tested.ToString();
+        });
+    }
+
+    private static void HoistAfterSlot(string held, List<HoistedTest> hoisted, Func<List<HoistedTest>, string> render)
+    {
+        var nested = new List<HoistedTest>();
+        using(ReferenceEquals(bindingCopies?.Tests, hoisted) ? new BindingCopies(nested, bindingCopies!.OptionalGuardReceiver) : null)
+        {
+            hoisted.Add(new HoistedTest($"({held} is {render(nested)})"));
+        }
+
+        hoisted.AddRange(nested);
+    }
+
+    private static string? SlotRead(PropertyPattern property, PropertySubpattern subpattern, string held, DiagnosticBag diagnostics)
+    {
+        if(InstanceSlotReads.Through(property, subpattern) is null)
+        {
+            return ClosingProperties.Through(subpattern.Member as PropertyResult, property.NarrowedType, held, diagnostics);
+        }
+
+        var local = new LocalVariable(held, property.NarrowedType);
+        using var named = LocalNames.RenamePatternBinding(local, held);
+        return Render(
+            new MemberAccessExpression(
+                subpattern.Node, new LocalReferenceExpression(subpattern.Node, local), subpattern.MemberName, subpattern.MemberType, member: subpattern.Member),
+            diagnostics);
+    }
+}

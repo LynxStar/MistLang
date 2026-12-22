@@ -56,6 +56,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0648 | Ambiguous inherited type name | Two or more equally near bases contribute a nested type with the same name. Qualify the name with the declaring type and namespace to select the intended type. | Error | Fixed | name: Name, candidates: Sequence&lt;Type&gt; | None |
 | MIST0676 | Unresolved associated type | A two-part type reference through a constrained type parameter must name an associated type declared by one of its constraining interfaces or traits. | Error | Fixed | parameter: Name, name: Name | None |
 | MIST0688 | Duplicate anonymous type member | Each member of an anonymous type needs its own name, whether the name is written or taken from the value it projects. Remove the repeated member or give it another name with 'Name = '. | Error | Fixed | name: Name | None |
+| MIST0700 | Nested type named like type parameter | A nested type repeats the name of a type parameter declared on the type that contains it, so the name inside that type could mean either. Rename the nested type or the type parameter. | Error | Fixed | name: Name, parent: Type | None |
 
 ## TYP
 
@@ -537,6 +538,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0678 | Unbounded pack specialization | A specialization cycle increases the number of elements in a type pack each time around the cycle. The C# backend emits a separate declaration for each pack width and cannot emit this endless family. Break the cycle of growing pack widths. | Error | Fixed | declaration: Symbol, use: Name, pack: Name | None |
 | MIST0679 | Ref struct pattern cleanup crosses await | Scope-exit cleanup uses the matching ref struct after the suspension, but ref structs must stay on the stack. End the binding's scope before awaiting. | Error | Fixed | binding: Name | None |
 | MIST0697 | Stack-only value across an await | A Span, a ReadOnlySpan or any other ref struct must stay on the stack, and C# moves the state of a method that awaits off the stack. A call to a method that awaits is an await of its own, whether or not the source writes one. Finish with the value before the await, or assign it again after the await. To hand the values it views to code that awaits, copy them into an array. The limit is this backend's, not the language's. | Error | Fixed | value: Name, reason: Enum | None |
+| MIST0702 | Flags attribute on Mist declaration | The .NET attribute System.FlagsAttribute marks a .NET enum whose values combine as bits. A Mist enum is a closed set of named variants, not a .NET enum, and no other Mist declaration is a .NET enum either, so the attribute cannot be written on any of them. Remove the attribute. Flags enums declared in .NET libraries can still be used. | Error | Fixed | declaration: Enum | None |
 
 ## CFG
 

@@ -378,17 +378,17 @@ internal sealed class TypeBuilder
     {
         typeDef.Assembly = currentAssembly;
 
+        var declared = typeDef switch
+        {
+            MemberType member => (Storm.Runtime.SyntaxNode?)member.DeclarationNode,
+            TypeAlias alias => alias.DeclarationNode,
+            Newtype newtype => newtype.DeclarationNode,
+            EnumType enumType => enumType.DeclarationNode,
+            _ => null,
+        };
+
         if(!context.ProgramModel.RegisterType(typeDef))
         {
-            var declared = typeDef switch
-            {
-                MemberType member => (Storm.Runtime.SyntaxNode?)member.DeclarationNode,
-                TypeAlias alias => alias.DeclarationNode,
-                Newtype newtype => newtype.DeclarationNode,
-                EnumType enumType => enumType.DeclarationNode,
-                _ => null,
-            };
-
             if(declared is null)
             {
                 context.Diagnostics.ReportTyped(ProgramModelDiagnostics.DuplicateTypeName,
@@ -408,6 +408,13 @@ internal sealed class TypeBuilder
         // whose scope reads NestedTypes rather than keeping a table of its own.
         if(declaringType is not null)
         {
+            if(declared is not null && TypeParameterPopulator.NamedLike(typeDef, declaringType) is { } parameter)
+            {
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.NestedTypeNamedLikeTypeParameter,
+                    (declared as BodyTypeTypeDeclarationNode)?.TypeBody ?? declared, null,
+                    new NameValue(parameter.Name), DiagnosticSnapshot.Type(declaringType));
+            }
+
             declaringType.NestedTypes.Add(typeDef);
         }
         else

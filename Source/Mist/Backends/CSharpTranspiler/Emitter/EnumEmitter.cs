@@ -24,23 +24,25 @@ internal static class EnumEmitter
 {
     public static void Emit(EnumType type, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var accessibility = CarrierVisibility.Spell(type.Modifiers.Accessibility, UnionSpecialization.GrantsAssemblyAccess(type));
+        var accessibility = CarrierVisibility.Spell(type.Modifiers.Accessibility, UnionSpecialization.GrantsAssemblyAccess(type), type.DeclaringType, type);
         var underlying = TypeNameEmitter.Emit(type.UnderlyingType!);
 
         // Sealed because the variants ARE the type's population: a C#-side subclass could mint
         // values no Mist variant names, which every emitted comparison chain assumes cannot exist.
-        AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics);
+        AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics, onEnum: true);
         writer.WriteLine($"{accessibility}sealed record class {IdentifierSpelling.Of(type.Name)}({underlying} Value)");
         using(writer.Block())
         {
+            var inlined = EnumMemberInlining.Of(type);
+
             // A variant with no value was reported during construction, so the compilation is
             // already failing and Roslyn is never reached. Skipped rather than written as a
             // sentinel, which would add a C# error on generated code to a Mist error that names
             // the variant. Declared(type) keeps every other walk consistent with this one.
-            foreach(var member in EnumMemberOrder.Of(type).Where(member => member.Value is not null))
+            foreach(var member in EnumMemberOrder.Of(type, inlined).Where(member => member.Value is not null))
             {
                 writer.Write($"public static readonly {IdentifierSpelling.Of(type.Name)} {EnumMemberSpelling.Of(type, member.Name)} = new {IdentifierSpelling.Of(type.Name)}(");
-                BodyEmitter.EmitExpression(member.Value!, writer, diagnostics);
+                BodyEmitter.EmitEnumValue(member.Value!, inlined, writer, diagnostics);
                 writer.Append(");");
                 writer.AppendLine();
             }

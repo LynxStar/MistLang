@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -149,6 +150,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
                 case InvocationExpression { Parameters: { } parameters } call:
                     JudgeArguments(context, call.Arguments, parameters, call.Method, storage);
+                    JudgeReceiver(context, call, storage);
                     if(call is { Method: { Modifiers.IsStatic: false } method, Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } }
                         && HasOwnedValueReceiver(context, receiver) && level(method) == ThisTier.Borrowed)
                     {
@@ -287,6 +289,26 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
             {
                 JudgeLocationLend(context, arguments[i], storage);
             }
+        }
+    }
+
+    private static void JudgeReceiver(AnalysisContext context, InvocationExpression call, StorageCheck storage)
+    {
+        if(call is not { Signature.ClrReceiver.Direction: ByRefDirection.Ref, Method: { } method } || Operands.ReceiverOf(call) is not { } receiver
+            || OwnedTypes.IsOwnedValue(receiver.Type, context.Model.Clones))
+        {
+            return;
+        }
+
+        var position = $"passed as the ref receiver of '{method.Name}'";
+        var value = call.Receiver is MemberAccessExpression { IsConditional: true } ? "the value read by '?.'" : StorageLocations.NotALocation(receiver);
+        if(value is not null)
+        {
+            context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, receiver.Node, [receiver], new NameValue(value), new EnumValue(position));
+        }
+        else if(ReadonlyLocalReceivers.MutableCall(call, static _ => false, includeDirectParameters: true, context.Model.Clones) is null)
+        {
+            storage(receiver)?.Report(context, position);
         }
     }
 

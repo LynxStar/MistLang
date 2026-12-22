@@ -48,7 +48,7 @@ internal static class ExchangeLowering
         used = true;
         var args = take ? $"{value}, ref {slot}" : $"ref {slot}, {value}";
         var held = flag is null ? "" : $", ref {flag}";
-        return $"{TypeNames.Of("MistExchange")}.{(take ? "TakeInto" : "Assign")}<{type}>({args}, static {old} => {{ {release} }}{held})";
+        return $"{TypeNames.Of("MistExchange")}.{(take ? "TakeInto" : "Assign")}<{type}>({args}, {BodyEmitter.StaticUnlessOwing(release)}{old} => {{ {release} }}{held})";
     }
 
     public static string Conditional(string test, string store, string type)

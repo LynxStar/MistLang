@@ -104,7 +104,7 @@ internal static class BodyWalker
         add<InterpolatedStringExpression>(e => [.. e.Parts]);
         add<InterpolatedStringText>(_ => []);
         add<InterpolatedStringHole>(h => [h.Expression]);
-        add<InvocationExpression>(e => [.. e.Captures.Select(capture => capture.Initializer).Where(initializer => !e.Arguments.Any(argument => ReferenceEquals(argument, initializer))), e.Receiver, .. e.Arguments]);
+        add<InvocationExpression>(e => [.. e.Captures.Select(capture => capture.Initializer).Where(initializer => !e.Arguments.Any(argument => ReferenceEquals(argument, initializer))), e.Receiver, .. EmptySpread.InOrder(e.Arguments, e.EmptySpreads)]);
         add<IsPatternExpression>(e => [e.Scrutinee, e.Pattern]);
         add<LambdaExpression>(e => [e.Result, e.Body]);
         add<LiteralExpression>(_ => []);
@@ -113,7 +113,7 @@ internal static class BodyWalker
         add<MethodGroupExpression>(e => [e.Receiver]);
         add<MethodReferenceExpression>(_ => []);
         add<NamespaceReferenceExpression>(_ => []);
-        add<NewExpression>(e => [.. e.Captures.Select(capture => capture.Initializer), .. e.Arguments, .. e.Initializer]);
+        add<NewExpression>(e => [.. e.Captures.Select(capture => capture.Initializer), .. EmptySpread.InOrder(e.Arguments, e.EmptySpreads), .. e.Initializer]);
         add<ObjectInitializerAssignment>(a => [a.Value]);
         add<PropertyReferenceExpression>(_ => []);
         add<RangeExpression>(e => [e.Start, e.End]);

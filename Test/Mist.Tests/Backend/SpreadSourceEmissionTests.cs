@@ -57,6 +57,76 @@ public sealed class SpreadSourceEmissionTests
         }
     }
 
+    [Fact]
+    public void AnEmptySpreadRunsAheadOfTheStatementAfterTheArgumentsBeforeIt()
+    {
+        var call = new InvocationExpression(Node(), Invoke("Take", number).Receiver, [Invoke("First", number), Invoke("Second", number)], number, null, null)
+        {
+            EmptySpreads = [new EmptySpread(1, new SpreadExpression(Node(), Invoke("None", new TupleType([])), new TupleType([])))],
+        };
+
+        Assert.Equal("Number __e1 = First();\nSystem.ValueTuple __e2 = None();\nreturn Take(__e1, Second());\n", Statement(call));
+    }
+
+    [Theory]
+    [InlineData(0, "(((System.ValueTuple)(None())) is var __e1 ? Take(n, First()) : default!)")]
+    [InlineData(1, "(((System.ValueTuple)(None())) is var __e1 ? Take(n, First()) : default!)")]
+    [InlineData(2, "(((Number)(First())) is var __e1 && ((System.ValueTuple)(None())) is var __e2 ? Take(n, __e1) : default!)")]
+    public void AnEmptySpreadWrittenWhereNoStatementCanRunAheadIsEvaluatedInline(int before, string expected)
+    {
+        var call = new InvocationExpression(
+            Node(), Invoke("Take", number).Receiver,
+            [new LocalReferenceExpression(Node(), new LocalVariable("n", number)), Invoke("First", number)], number, null, null)
+        {
+            EmptySpreads = [new EmptySpread(before, new SpreadExpression(Node(), Invoke("None", new TupleType([])), new TupleType([])))],
+        };
+
+        Assert.Equal(expected, Text(call));
+    }
+
+    [Theory]
+    [InlineData(0, "Number __e1 = First();\nSystem.ValueTuple __e2 = Make();\nreturn Take(__e1, Second());\n")]
+    [InlineData(1, "return Take(First(), Make().Item1, Second());\n")]
+    public void AForwardedPackBetweenArgumentsRunsAheadOnlyWhereItClosesEmpty(int width, string expected)
+    {
+        var pack = new TypeParameter("TArgs", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed };
+        var open = new TupleType([new SpreadType(pack)]);
+        var call = Invoke("Take", number, Invoke("First", number), new SpreadExpression(Node(), Invoke("Make", open), open), Invoke("Second", number));
+        var closing = new LiftedType(Class("Type"), new TypePackValue([.. Enumerable.Repeat<IMistType>(flag, width)]));
+
+        using(TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([pack], [closing])))
+        {
+            Assert.Equal(expected, Statement(call));
+        }
+    }
+
+    [Fact]
+    public void AForwardedPackStoredAheadOfALaterEmptySpreadIsNotEvaluatedAgain()
+    {
+        var pack = new TypeParameter("TArgs", 0, new Scope(null), null) { PackKind = TypePackKind.Unbracketed };
+        var open = new TupleType([new SpreadType(pack)]);
+        var call = new InvocationExpression(
+            Node(), Invoke("Take", number).Receiver, [new SpreadExpression(Node(), Invoke("Make", open), open)], number, null, null)
+        {
+            EmptySpreads = [new EmptySpread(1, new SpreadExpression(Node(), Invoke("None", new TupleType([])), new TupleType([])))],
+        };
+        var closing = new LiftedType(Class("Type"), new TypePackValue([flag]));
+
+        using(TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([pack], [closing])))
+        {
+            Assert.Equal("System.ValueTuple<Flag> __e1 = Make();\nSystem.ValueTuple __e2 = None();\nreturn Take(__e1.Item1);\n", Statement(call));
+        }
+    }
+
+    private static string Statement(Expression value)
+    {
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        BodyEmitter.EmitSequenced(value, "return ", writer, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString().ReplaceLineEndings("\n");
+    }
+
     private static string Text(Expression expression)
     {
         var diagnostics = new DiagnosticBag();

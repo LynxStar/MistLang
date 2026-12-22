@@ -72,6 +72,9 @@ public sealed class UsesTablePatternRouteTests
     [InlineData("unconstrained", true, true, true, true)]
     [InlineData("class", true, true, true, true)]
     [InlineData("struct", false, false, false, true)]
+    [InlineData("a type parameter constrained struct", false, false, false, true)]
+    [InlineData("a type parameter constrained by the name", true, true, true, true)]
+    [InlineData("a type parameter constrained by an ordinary class", false, false, false, false)]
     [InlineData("an abstract type the class lists", true, true, false, false)]
     [InlineData("an ordinary class", false, false, false, false)]
     [InlineData("struct, on an abstract type's own parameter", true, true, true, true)]
@@ -80,12 +83,21 @@ public sealed class UsesTablePatternRouteTests
     {
         var holder = new AbstractType("IHolder<>", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
         var name = new TypeParameter("U", 0, new Scope(null), constraint.EndsWith("own parameter", StringComparison.Ordinal) ? holder : null);
+        var other = new TypeParameter("V", 1, new Scope(null), null);
+        var plain = new ClassType("Plain", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        other.ConstraintsList.Add(constraint switch
+        {
+            "a type parameter constrained by the name" => new TypeConstraint(name),
+            "a type parameter constrained by an ordinary class" => new TypeConstraint(plain),
+            _ => new KeywordConstraint(TypeParameterConstraintKind.Struct),
+        });
         name.ConstraintsList.AddRange(constraint switch
         {
             "unconstrained" => [],
+            _ when constraint.StartsWith("a type parameter", StringComparison.Ordinal) => [new TypeConstraint(other)],
             "class" => [new KeywordConstraint(TypeParameterConstraintKind.Class)],
             "an abstract type the class lists" => [new TypeConstraint(poke)],
-            "an ordinary class" => [new TypeConstraint(new ClassType("Plain", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()))],
+            "an ordinary class" => [new TypeConstraint(plain)],
             _ => (TypeParameterConstraint[])[new KeywordConstraint(TypeParameterConstraintKind.Struct)],
         });
         var pattern = Test(name, u.Local("n", name));

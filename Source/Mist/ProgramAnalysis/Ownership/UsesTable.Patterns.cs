@@ -248,7 +248,7 @@ internal static partial class UsesTable
             UnionType union => (handed.Boxed && Exactly(handed.As, union, view)) || union.Constituents.Any(member => CanBe(handed, member, tested, view)),
             IFunctionType => false,
             TypeParameter open when shaped && OwnedTypeArguments.NeverOwned(open, view.Clones)
-                => (!OwnedTypes.IsStructStorage(open) || (Inner(handed.As) is ITupleType or UnionType && !view.IsOwnedValue(handed.As)))
+                => (!Bounding(open).Exists(OwnedTypes.IsStructStorage) || (Inner(handed.As) is ITupleType or UnionType && !view.IsOwnedValue(handed.As)))
                     && Bounds(open).All(limit => CanBe(handed, limit, tested, view)),
             ITupleType tuple => !shaped || (!handed.Boxed && Inner(handed.As) is ITupleType
                 && (Exactly(handed.As, tuple, view) || (Decided(tested, tuple) && ElementsCanBe(handed, tuple, tested, view)))),
@@ -327,7 +327,7 @@ internal static partial class UsesTable
         return named switch
         {
             UnionType or ITupleType or IFunctionType => false,
-            TypeParameter open => !OwnedTypes.IsStructStorage(open) && Bounds(open).All(limit => Covers(element, limit, view)),
+            TypeParameter open => !Bounding(open).Exists(OwnedTypes.IsStructStorage) && Bounds(open).All(limit => Covers(element, limit, view)),
             _ when Indexability.ArrayElement(named) is { } item
                 => held is TypeParameter ? Covers(element, item, view) : Indexability.ArrayElement(held) is { } inner && Covers(inner, item, view),
             _ => Generic(named) switch
@@ -344,10 +344,26 @@ internal static partial class UsesTable
         };
     }
 
+    private static List<TypeParameter> Bounding(TypeParameter open)
+    {
+        List<TypeParameter> chain = [open];
+
+        for(var next = 0; next < chain.Count; next++)
+        {
+            chain.AddRange(Limits(chain[next]).OfType<TypeParameter>().Where(bound => !chain.Contains(bound)));
+        }
+
+        return chain;
+    }
+
+    private static IEnumerable<IMistType> Limits(TypeParameter open)
+    {
+        return open.ConstraintsList.OfType<TypeConstraint>().Select(bounded => Inner(bounded.ConstraintType));
+    }
+
     private static IEnumerable<IMistType> Bounds(TypeParameter open)
     {
-        return open.ConstraintsList.OfType<TypeConstraint>().Select(bounded => Inner(bounded.ConstraintType))
-            .Where(bound => Indexability.ArrayElement(bound) is null && Generic(bound) is ConcreteType or AbstractType);
+        return Bounding(open).SelectMany(Limits).Where(bound => Indexability.ArrayElement(bound) is null && Generic(bound) is ConcreteType or AbstractType);
     }
 
     private static bool Supplies(HashSet<string> contracts, IMistType held, AbstractType contract)

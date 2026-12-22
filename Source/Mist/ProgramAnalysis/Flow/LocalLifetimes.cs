@@ -96,6 +96,17 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             && PurityJudge.Drops(type, awaitable: false).Any();
     }
 
+    /// <summary>
+    /// A linear type that only inherits what it drops is not <see cref="IsTracked"/>: scope exits release it by a
+    /// whole-body approximation, and a plan follows it only in a body where an assignment replaces such a value.
+    /// </summary>
+    internal static bool InheritsTracked(IMistType type)
+    {
+        var held = OptionalUnion.InnerType(OwnedTypes.Unwrapped(type)) ?? type;
+        return PurityJudge.DefinitionOf(held) is ConcreteType { Discipline: SubstructuralDiscipline.Linear } && !IsTracked(held) && !TaskResult.IsTask(held)
+            && OwnedTypes.Declarations(held).Skip(1).Any(IsTracked);
+    }
+
     internal static bool IsRelevant(IMistType type)
     {
         return !TaskResult.Awaits(type) && !IsTracked(type) && (Members(type) is { Count: > 0 } payloads
@@ -293,6 +304,11 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             plan.Cover(owner, !owners.IsConstructionField(owner) && LifetimeOwners.AutomaticallyDrops(owner));
         }
 
+        foreach(var owner in owners.Followed)
+        {
+            plan.Follow(owner);
+        }
+
         foreach(var held in owners.HeldOperands)
         {
             plan.HoldOperand(held);
@@ -334,7 +350,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                 && ((source is InvocationExpression resize && BorrowedElements.IsRelocation(resize.Method))
                     || (source is LocalReferenceExpression { Local: { Parameter: null } alias } && plan.Tiers.Of(alias) == Holder.Borrowed
                         && OwnedTypes.IsReferenceStorage(assignment.Target.Type) && OwnedTypes.IsOwnedValue(assignment.Target.Type, FlowGraphs.Shared.Clones)));
-            if(!returnedField && (target is null || !ReferenceEquals(Source(assignment.Value, state), target)))
+            if(!returnedField && (target is null ? !InheritsTracked(assignment.Target.Type) : !ReferenceEquals(Source(assignment.Value, state), target)))
             {
                 plan.Replace(assignment, target, holding);
             }
@@ -586,7 +602,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         {
             IndexExpression { Indexer: null } index => OwnedTypes.OwnedArrayElement(index.Receiver.Type, FlowGraphs.Shared.Clones) is not null,
             PropertyReferenceExpression { Property.IsProjectedStorage: true }
-                or MemberAccessExpression { Member: PropertyResult { Property.IsProjectedStorage: true } } => IsTracked(target.Type),
+                or MemberAccessExpression { Member: PropertyResult { Property.IsProjectedStorage: true } } => IsTracked(target.Type) || InheritsTracked(target.Type),
             FieldReferenceExpression { Field: var field } => Keeps(field),
             MemberAccessExpression { Member: FieldResult { Field: var field } } => Keeps(field),
             _ => false,
@@ -595,7 +611,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
     private static bool Keeps(Field field)
     {
-        return !field.Modifiers.IsStatic && (OwnedProvenance.IsOwned(field) || IsTracked(field.Type));
+        return !field.Modifiers.IsStatic && (OwnedProvenance.IsOwned(field) || IsTracked(field.Type) || InheritsTracked(field.Type));
     }
 
     private IEnumerable<Change> Passed(

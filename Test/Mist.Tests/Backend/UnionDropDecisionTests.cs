@@ -213,6 +213,25 @@ public sealed class UnionDropDecisionTests
     }
 
     [Fact]
+    public void AnArrayLeavesAnElementThatInheritsIDisposableAsAnyHolderDoes()
+    {
+        var stream = Disposable("Stream", parent: null);
+        var file = Disposable("File", stream);
+        var holder = HandBuiltModel.Class("Shelf");
+        holder.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        var items = new Field("Items", ArrayOf(new UnionType([f.Shared, file])), OwnershipKind.Unrestricted, default) { DeclaringType = holder };
+        holder.FieldsList.Add(items);
+
+        BodyEmitter.ResetTemporaries();
+
+        Assert.Equal("System.Array.ForEach(xs, __e1 => { __e1.DropHeld(); })", DropInsertion.ScopeExitChain("xs", items.Type));
+        Assert.Equal("System.Array.ForEach(this.Items, __e2 => { __e2.DropHeld(); });", DropInsertion.FieldDrop(items));
+        Assert.Equal("System.Array.ForEach(xs, __e3 => { __e3.Drop(); })", DropInsertion.ScopeExitChain("xs", ArrayOf(new UnionType([f.Shared, stream]))));
+        Assert.Equal("System.Array.ForEach(xs, __e4 => { __e4.Drop(); })", DropInsertion.ScopeExitChain("xs", ArrayOf(f.Shared)));
+        Assert.Null(DropInsertion.ExitAction(ArrayOf(file)));
+    }
+
+    [Fact]
     public void AnExplicitlyImplementedDisposeIsReachedThroughTheInterface()
     {
         var hidden = HandBuiltModel.Class("Listener");
@@ -220,6 +239,11 @@ public sealed class UnionDropDecisionTests
 
         Assert.Equal("((System.IDisposable)x).Dispose()", DropInsertion.DropChain("x", hidden));
         Assert.Equal("((System.IDisposable?)x)?.Dispose()", DropInsertion.DropChain("x", new UnionType([hidden, f.Void])));
+    }
+
+    private ConstructedType ArrayOf(IMistType element)
+    {
+        return new ConstructedType(f.Model.Type("Array<,>"), [element, new LiftedType(f.Int32, 2L)]);
     }
 
     private ClassType Disposable(string name, ClassType? parent)

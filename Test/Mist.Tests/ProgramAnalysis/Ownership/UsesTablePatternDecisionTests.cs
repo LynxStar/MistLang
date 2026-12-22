@@ -155,7 +155,7 @@ public sealed class UsesTablePatternDecisionTests
         Pattern pattern = bound == "a type test" ? Test(contract, name) : Any(contract, name);
         Expression owned = arm == "a named arm" ? UsesFragments.Ref(u.Local("e", u.F.Engine)) : UsesFragments.Call(u.Static("Make", u.F.Engine), null);
 
-        var bind = Assert.Single(u.At(pattern, p.Is(Mixed(contract, owned), pattern), FlowStepKind.Bind));
+        var bind = Assert.Single(u.At(pattern, p.Is(p.Mixed(contract, owned), pattern), FlowStepKind.Bind));
         var refusal = Assert.Single(bind.Refused);
 
         Assert.Equal(RowReason.Shared, refusal.Reason);
@@ -175,8 +175,8 @@ public sealed class UsesTablePatternDecisionTests
         var kept = Test(u.F.Engine, u.Local("n", u.F.Engine, Holder.Borrowed));
         var ordinary = Test(plain, u.Local("z", plain));
 
-        var lease = u.At(kept, p.Is(Mixed(contract, UsesFragments.Ref(u.Local("e", u.F.Engine))), kept), FlowStepKind.Bind);
-        var other = u.At(ordinary, p.Is(Mixed(contract, UsesFragments.Ref(u.Local("e", u.F.Engine))), ordinary), FlowStepKind.Bind);
+        var lease = u.At(kept, p.Is(p.Mixed(contract, UsesFragments.Ref(u.Local("e", u.F.Engine))), kept), FlowStepKind.Bind);
+        var other = u.At(ordinary, p.Is(p.Mixed(contract, UsesFragments.Ref(u.Local("e", u.F.Engine))), ordinary), FlowStepKind.Bind);
 
         Assert.Empty(UsesFragments.Refused(lease));
         Assert.Equal(["e:Borrow"], UsesFragments.Uses(lease));
@@ -207,7 +207,7 @@ public sealed class UsesTablePatternDecisionTests
 
         var generic = u.At(pattern, p.Is(UsesFragments.Ref(u.Local("x", open, Holder.Borrowed)), pattern), FlowStepKind.Bind);
         var local = u.At(pattern, p.Is(UsesFragments.Ref(u.Local("e", u.F.Engine)), pattern), FlowStepKind.Bind);
-        var selected = u.At(pattern, p.Is(Mixed(u.Top, UsesFragments.Ref(u.Local("e", u.F.Engine))), pattern), FlowStepKind.Bind);
+        var selected = u.At(pattern, p.Is(p.Mixed(u.Top, UsesFragments.Ref(u.Local("e", u.F.Engine))), pattern), FlowStepKind.Bind);
 
         Assert.Equal(overParameter ? [RowReason.Shared] : [], UsesFragments.Refused(generic));
         Assert.Equal(overClass ? [RowReason.Shared] : [], UsesFragments.Refused(local));
@@ -263,7 +263,7 @@ public sealed class UsesTablePatternDecisionTests
         var root = matched switch
         {
             "a local" => p.Is(e, pattern),
-            "a value a switch selects" => p.Is(Mixed(contract, e), pattern),
+            "a value a switch selects" => p.Is(p.Mixed(contract, e), pattern),
             _ => p.Is(yielded, tuple),
         };
 
@@ -283,7 +283,7 @@ public sealed class UsesTablePatternDecisionTests
 
         var lease = Pair(kept, contract, u.F.Engine, UsesFragments.Ref(u.Local("e", u.F.Engine)), nested: false);
         var other = Pair(ordinary, contract, u.F.Engine, UsesFragments.Ref(u.Local("e", u.F.Engine)), nested: false);
-        var noOwnedArm = p.Is(Mixed(mixed, UsesFragments.Ref(u.Local("q", mixed))), unowned);
+        var noOwnedArm = p.Is(p.Mixed(mixed, UsesFragments.Ref(u.Local("q", mixed))), unowned);
 
         Assert.DoesNotContain(RowReason.Shared, UsesFragments.Refused(u.At(kept, p.Is(lease.Yielded, lease.Tuple), FlowStepKind.Bind)));
         Assert.Empty(UsesFragments.Refused(u.At(ordinary, p.Is(other.Yielded, other.Tuple), FlowStepKind.Bind)));
@@ -293,7 +293,8 @@ public sealed class UsesTablePatternDecisionTests
     [Theory]
     [InlineData("a function", false, false)]
     [InlineData("a tuple of ordinary elements", false, false)]
-    [InlineData("a tuple with a type parameter", true, false)]
+    [InlineData("a tuple with a type parameter", false, false)]
+    [InlineData("a union of a tuple with a type parameter", false, false)]
     [InlineData("a union of ordinary members", false, false)]
     [InlineData("a union with an abstract member", true, true)]
     public void AFunctionTupleOrUnionNameIsRefusedOnlyWhereAnOwnedValueCanBeOfIt(string named, bool overParameter, bool overClass)
@@ -304,6 +305,7 @@ public sealed class UsesTablePatternDecisionTests
             "a function" => new FunctionType([], u.F.Int32),
             "a tuple of ordinary elements" => OwnedSlotFragments.Tuple(u.F.Int32, u.F.Int32),
             "a tuple with a type parameter" => OwnedSlotFragments.Tuple(new TypeParameter("U", 0, new Scope(null), null), u.F.Int32),
+            "a union of a tuple with a type parameter" => new UnionType([OwnedSlotFragments.Tuple(new TypeParameter("U", 0, new Scope(null), null), u.F.Int32), u.Text]),
             "a union of ordinary members" => new UnionType([plain, u.Text]),
             _ => new UnionType([new AbstractType("IPoke", "Probe", new Scope(null), null, null), u.Text]),
         };
@@ -311,55 +313,93 @@ public sealed class UsesTablePatternDecisionTests
         var open = LendingConventionTests.Type("owned type parameter");
 
         var generic = u.At(pattern, p.Is(UsesFragments.Ref(u.Local("x", open, Holder.Borrowed)), pattern), FlowStepKind.Bind);
-        var selected = u.At(pattern, p.Is(Mixed(u.Top, UsesFragments.Ref(u.Local("e", u.F.Engine))), pattern), FlowStepKind.Bind);
+        var selected = u.At(pattern, p.Is(p.Mixed(u.Top, UsesFragments.Ref(u.Local("e", u.F.Engine))), pattern), FlowStepKind.Bind);
 
         Assert.Equal(overParameter ? [RowReason.Shared] : [], UsesFragments.Refused(generic));
         Assert.Equal(overClass ? [RowReason.Shared] : [], UsesFragments.Refused(selected));
     }
 
     [Theory]
-    [InlineData("a tuple", "declared in Mist", false)]
-    [InlineData("a tuple", "supplied by .NET", true)]
-    [InlineData("an array", "declared in Mist", false)]
-    [InlineData("an array", "supplied by .NET", true)]
-    [InlineData("an array", "listed by the array's declaration", true)]
-    public void ATupleOrAnArrayASwitchSelectsIsRefusedUnderAnAbstractNameOnlyWhereItCanBeOfThatType(string held, string contract, bool refused)
+    [InlineData("a tuple", "Probe.IPoke", null, false)]
+    [InlineData("a tuple", "System.IDisposable", null, false)]
+    [InlineData("a tuple", "System.ICloneable", null, false)]
+    [InlineData("a tuple", "System.IComparable", null, true)]
+    [InlineData("a tuple", "System.Collections.IStructuralEquatable", null, true)]
+    [InlineData("a tuple", "System.IEquatable<>", "Object", false)]
+    [InlineData("an array", "Probe.IPoke", null, false)]
+    [InlineData("an array", "System.IDisposable", null, false)]
+    [InlineData("an array", "System.IComparable", null, false)]
+    [InlineData("an array", "System.ICloneable", null, true)]
+    [InlineData("an array", "System.Collections.IStructuralEquatable", null, true)]
+    [InlineData("an array", "System.Collections.Generic.IList<>", "Object", true)]
+    [InlineData("an array", "System.Collections.Generic.IList<>", "String", false)]
+    [InlineData("an array", "Standard.IEnumerable<>", "Object", true)]
+    [InlineData("an array", "Standard.IEnumerable<>", "String", false)]
+    public void ATupleOrAnArrayASwitchSelectsIsRefusedUnderAnAbstractNameOnlyWhereItCanBeOfThatType(string held, string contract, string? closedWith, bool refused)
     {
         var (array, listed) = Arrays();
-        IMistType name = contract switch
-        {
-            "declared in Mist" => new AbstractType("IPoke", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()),
-            "supplied by .NET" => new AbstractType("IStructuralEquatable", "System.Collections", new Scope(null), null, null),
-            _ => new ConstructedType(listed, [u.Text]),
-        };
+        var separator = contract.LastIndexOf('.');
+        var definition = contract.StartsWith("Standard.", StringComparison.Ordinal)
+            ? listed
+            : new AbstractType(contract[(separator + 1)..], contract[..separator], new Scope(null), null,
+                contract.StartsWith("Probe.", StringComparison.Ordinal) ? DeclarationFragments.At<BodyTypeTypeDeclarationNode>() : null);
+        IMistType name = closedWith is null ? definition : new ConstructedType(definition, [new ClassType(closedWith, "System", new Scope(null), null, null)]);
         IMistType value = held == "a tuple" ? OwnedSlotFragments.Tuple(u.F.Engine, u.F.Int32) : array(u.F.Engine);
         var pattern = Test(name, u.Local("s", name));
 
-        var selected = u.At(pattern, p.Is(Mixed(u.Top, UsesFragments.Ref(u.Local("t", value))), pattern), FlowStepKind.Bind);
+        var selected = u.At(pattern, p.Is(p.Mixed(u.Top, UsesFragments.Ref(u.Local("t", value))), pattern), FlowStepKind.Bind);
 
         Assert.Equal(refused ? [RowReason.Shared] : [], UsesFragments.Refused(selected));
     }
 
     [Theory]
-    [InlineData("an abstract type", "an owned class", true, true)]
+    [InlineData("an abstract type its element lists", "an owned class", true, true)]
+    [InlineData("an optional abstract type its element lists", "an owned class", true, true)]
+    [InlineData("an abstract type", "an owned class", false, true)]
     [InlineData("an abstract type", "an owned struct", false, true)]
     [InlineData("System.Object", "an owned class", true, true)]
+    [InlineData("System.Object", "a union with an owned member", false, true)]
+    [InlineData("System.ValueType", "an owned class", false, false)]
     [InlineData("a class declared in Mist", "an owned class", false, false)]
-    public void AnArrayNameIsRefusedOnlyOverAnArrayWhoseElementIsHeldByReferenceAndCanBeTheNamesElement(string named, string element, bool overArray, bool overParameter)
+    [InlineData("a union of an abstract type its element lists", "an owned class", false, false)]
+    [InlineData("a type parameter", "an owned class", true, true)]
+    [InlineData("a type parameter constrained struct", "an owned class", false, false)]
+    public void AnArrayNameIsRefusedOnlyOverAnArrayWhoseElementIsHeldByReferenceAndIsDeclaredToBeTheNamesElement(string named, string element, bool overArray, bool overParameter)
     {
         var (array, _) = Arrays();
+        var contract = new AbstractType("IPoke", "Probe", new Scope(null), null, null);
+        var motor = OwnedSlotFragments.Class("Motor", new MemberModifiers { IsOwned = true });
+        var free = new TypeParameter("U", 0, new Scope(null), null);
+        if(named.Contains("its element lists", StringComparison.Ordinal))
+        {
+            motor.BaseAbstractTypes.Add(contract);
+        }
+
+        if(named == "a type parameter constrained struct")
+        {
+            free.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+        }
+
         IMistType item = named switch
         {
-            "an abstract type" => new AbstractType("IPoke", "Probe", new Scope(null), null, null),
-            "System.Object" => new ClassType("Object", "System", new Scope(null), null, null),
-            _ => new ClassType("Plain", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()),
+            "an optional abstract type its element lists" => new UnionType([contract, u.F.Model.Type("Void")]),
+            "a union of an abstract type its element lists" => new UnionType([contract, u.Text]),
+            "System.Object" or "System.ValueType" => new ClassType(named["System.".Length..], "System", new Scope(null), null, null),
+            "a class declared in Mist" => new ClassType("Plain", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()),
+            _ when named.StartsWith("a type parameter", StringComparison.Ordinal) => free,
+            _ => contract,
         };
         var name = array(item);
-        var value = array(element == "an owned class" ? u.F.Engine : LendingConventionTests.Type("linear struct"));
+        var value = array(element switch
+        {
+            "an owned class" => motor,
+            "an owned struct" => LendingConventionTests.Type("linear struct"),
+            _ => new UnionType([motor, u.Text]),
+        });
         var pattern = Test(name, u.Local("s", name));
         var open = LendingConventionTests.Type("owned type parameter");
 
-        var selected = u.At(pattern, p.Is(Mixed(u.Top, UsesFragments.Ref(u.Local("a", value))), pattern), FlowStepKind.Bind);
+        var selected = u.At(pattern, p.Is(p.Mixed(u.Top, UsesFragments.Ref(u.Local("a", value))), pattern), FlowStepKind.Bind);
         var generic = u.At(pattern, p.Is(UsesFragments.Ref(u.Local("x", open, Holder.Borrowed)), pattern), FlowStepKind.Bind);
 
         Assert.Equal(overArray ? [RowReason.Shared] : [], UsesFragments.Refused(selected));
@@ -392,30 +432,9 @@ public sealed class UsesTablePatternDecisionTests
 
         Expression scrutinee = value is TypeParameter
             ? UsesFragments.Ref(u.Local("x", value, Holder.Borrowed))
-            : Mixed(u.Top, UsesFragments.Ref(u.Local("t", value)));
+            : p.Mixed(u.Top, UsesFragments.Ref(u.Local("t", value)));
 
         Assert.Equal(refused ? [RowReason.Shared] : [], UsesFragments.Refused(u.At(pattern, p.Is(scrutinee, pattern), FlowStepKind.Bind)));
-    }
-
-    [Theory]
-    [InlineData("the same positions", true)]
-    [InlineData("an ordinary position the value cannot be", false)]
-    [InlineData("another length", false)]
-    public void ATupleNameIsRefusedOverATupleASwitchSelectsOnlyWhereEveryElementCanBeItsPosition(string named, bool refused)
-    {
-        var contract = new AbstractType("IPoke", "Probe", new Scope(null), null, null);
-        var name = named switch
-        {
-            "the same positions" => OwnedSlotFragments.Tuple(contract, u.F.Int32),
-            "an ordinary position the value cannot be" => OwnedSlotFragments.Tuple(contract, HandBuiltModel.Struct("Meter")),
-            _ => OwnedSlotFragments.Tuple(contract, u.F.Int32, u.F.Int32),
-        };
-        var value = OwnedSlotFragments.Tuple(u.F.Engine, u.F.Int32);
-        var pattern = Test(name, u.Local("w", name));
-
-        var selected = u.At(pattern, p.Is(Mixed(u.Top, UsesFragments.Ref(u.Local("t", value))), pattern), FlowStepKind.Bind);
-
-        Assert.Equal(refused ? [RowReason.Shared] : [], UsesFragments.Refused(selected));
     }
 
     private (Func<IMistType, ConstructedType> Of, AbstractType Listed) Arrays()
@@ -436,19 +455,12 @@ public sealed class UsesTablePatternDecisionTests
 
         if(!nested)
         {
-            return (tuple, Mixed(mixed, literal));
+            return (tuple, p.Mixed(mixed, literal));
         }
 
         var outer = OwnedSlotFragments.Tuple(mixed, u.F.Int32);
         var holder = OwnedSlotFragments.Literal(OwnedSlotFragments.Tuple(literal.Type, u.F.Int32), literal, HandBuiltModel.Literal(u.F.Int32, 5L));
 
-        return (Tuple(outer, null, false, tuple, Any(u.F.Int32)), Mixed(outer, holder));
-    }
-
-    private SwitchExpression Mixed(IMistType type, Expression owned)
-    {
-        return Switch(
-            UsesFragments.Ref(u.Local("first", p.Boolean)), type,
-            Arm(Any(p.Boolean), owned), Arm(Any(p.Boolean), UsesFragments.Ref(u.Local("other", type))));
+        return (Tuple(outer, null, false, tuple, Any(u.F.Int32)), p.Mixed(outer, holder));
     }
 }

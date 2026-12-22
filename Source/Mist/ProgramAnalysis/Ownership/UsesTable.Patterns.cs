@@ -25,7 +25,23 @@ internal static partial class UsesTable
 {
     private readonly record struct Matched(Stands Stands, object At, IMistType Type, object? Member);
 
+    private readonly record struct Leaf(IMistType Type, IMistType As, bool Boxed = false);
+
     private const string ClrRoot = "System.Object";
+
+    private static readonly HashSet<string> TupleContracts =
+    [
+        "System.IComparable", "System.IComparable<>", "System.IEquatable<>", "System.Collections.IStructuralComparable",
+        "System.Collections.IStructuralEquatable", "System.Runtime.CompilerServices.ITuple",
+    ];
+
+    private static readonly HashSet<string> ArrayContracts =
+    [
+        "System.ICloneable", "System.Collections.IList", "System.Collections.ICollection", "System.Collections.IEnumerable",
+        "System.Collections.IStructuralComparable", "System.Collections.IStructuralEquatable", "System.Collections.Generic.IList<>",
+        "System.Collections.Generic.ICollection<>", "System.Collections.Generic.IEnumerable<>",
+        "System.Collections.Generic.IReadOnlyList<>", "System.Collections.Generic.IReadOnlyCollection<>",
+    ];
 
     private static Row[] Patterns()
     {
@@ -120,17 +136,18 @@ internal static partial class UsesTable
         return [new Call { Uses = uses, Starts = [named], Handoff = handoff, BindingTierLimit = limit }];
     }
 
-    // What a name is handed is asked of every value its position can hold: the scrutinee's own type and, for each leaf a
-    // selecting scrutinee yields, as <see cref="HandedType"/> reads one, that leaf's type at the name's tuple position. A
-    // union's test names one of the union's members, so there the name's own type says whether an Owned_Value is bound; an
-    // optional binds what it holds. A pattern written 'owned' is the Tier rule's to refuse. <see cref="CanBe"/> answers by
-    // what the emitted test can pass. MIST0553 lets an Owned_Type name no ordinary base, so the classes above an Owned_Value
-    // that keep no ownership are the ones .NET supplies unnamed, and no Owned_Value is a function, an enum or a delegate.
-    // A tuple's test is exact, so a tuple name holds only a tuple converted to it element by element, and what a type
-    // parameter stands for only where the name has a type parameter of its own; an array's test is covariant in an element
-    // held by reference. An abstract name takes the MIST0193 answer for a type declared owned and
-    // <see cref="PatternAnalyzer.Underived"/> for a tuple or an array. A type parameter is closed with any of these, and a
-    // newtype's conformances are not its source's, so each of those two is taken to be whatever its storage allows.
+    // What a name is handed is asked of every value its position can hold: the scrutinee's own type and each leaf a
+    // selecting scrutinee yields, as <see cref="HandedType"/> reads one. A union's test names one of the union's members,
+    // so there the name's own type says whether an Owned_Value is bound; an optional binds what it holds. A pattern written
+    // 'owned' is the Tier rule's to refuse. <see cref="CanBe"/> answers by what the emitted test can pass, which is asked
+    // of the value as the conversions on its way left it: a tuple is rebuilt as each tuple it is converted to, and a union
+    // converted to anything else stays the union, which no member's test reaches. A tuple's test and a value-held array
+    // element's are exact; an array's is covariant in an element held by reference, by that element's own declaration.
+    // Where the test's own input is a closed tuple the C# compiler decides it, so there a tuple name is answered element
+    // by element. MIST0553 lets an Owned_Type name no ordinary base, so the classes above an Owned_Value are the ones .NET
+    // supplies unnamed, and MIST0536 keeps every type parameter <see cref="OwnedTypeArguments.NeverOwned"/> admits off an
+    // Owned_Value, so such a name is whatever its constraints leave. A newtype's conformances are not its source's, and a
+    // type parameter that holds the value is closed with any Owned_Type, so each is taken to be whatever its storage allows.
     private static IMistType? SharedBy(Pattern pattern, LocalVariable name, Matched matched, Stands stands, BodyView view)
     {
         if(Moves(pattern) || name.Type is ErrorType || OwnedTypes.IsOwnedType(name.Type, view.Clones))
@@ -141,69 +158,211 @@ internal static partial class UsesTable
         var held = stands.As is StandsAs.Places or StandsAs.Temporary;
         var handed = held || matched.Member is TupleElement ? Leaves(pattern, view) : [];
 
-        return (held ? handed.Prepend(matched.Type) : handed)
-            .FirstOrDefault(type => Inner(type) is var bound and not UnionType && view.IsOwnedValue(bound) && CanBe(type, name.Type, view)) is { } owned
-                ? Inner(owned)
-                : null;
+        return (held ? handed.Prepend(new Leaf(matched.Type, matched.Type)) : handed)
+            .Where(leaf => (leaf.Boxed || Inner(leaf.Type) is not UnionType) && view.IsOwnedValue(Inner(leaf.Type)) && CanBe(leaf, name.Type, matched.Type, view))
+            .Select(leaf => Inner(leaf.Type))
+            .FirstOrDefault();
     }
 
-    private static IEnumerable<IMistType> Leaves(Pattern pattern, BodyView view)
+    private static IEnumerable<Leaf> Leaves(Pattern pattern, BodyView view)
     {
         return view.Taker(pattern) switch
         {
-            IsPatternExpression test => Operands.Selected(test.Scrutinee).Select(leaf => leaf.Type),
-            SwitchArm arm when view.Taker(arm) is SwitchExpression switched => Operands.Selected(switched.Scrutinee).Select(leaf => leaf.Type),
+            IsPatternExpression test => Yielded(test.Scrutinee),
+            SwitchArm arm when view.Taker(arm) is SwitchExpression switched => Yielded(switched.Scrutinee),
             PropertySubpattern or ListPatternElement => [],
-            TuplePattern tuple when PositionOf(tuple, pattern) is { } element => Leaves(tuple, view).Select(Inner).OfType<ITupleType>()
-                .Where(yielded => element.Index < yielded.ElementTypes.Count).Select(yielded => yielded.ElementTypes[element.Index]),
+            TuplePattern tuple when PositionOf(tuple, pattern) is { } element => Leaves(tuple, view).SelectMany(leaf => At(leaf, element.Index)),
             Pattern outer => Leaves(outer, view),
             _ => [],
         };
     }
 
-    private static bool CanBe(IMistType handed, IMistType name, BodyView view)
+    private static IEnumerable<Leaf> Yielded(Expression expression)
     {
-        var bound = Inner(handed);
+        IReadOnlyList<Expression> sources = expression switch
+        {
+            ImplicitConversionExpression { Operator: null } conversion => [conversion.Operand],
+            CastExpression { Operator: null } cast => [cast.Operand],
+            AsExpression converted => [converted.Operand],
+            SwitchExpression choice => [.. choice.Arms.Select(arm => arm.Result)],
+            CoalesceExpression coalesce => [coalesce.Left, coalesce.Right],
+            _ => [],
+        };
+
+        return sources.Count == 0
+            ? [new Leaf(expression.Type, expression.Type)]
+            : sources.SelectMany(source => Yielded(source).Select(leaf => Carried(leaf, source.Type, expression.Type)));
+    }
+
+    private static Leaf Carried(Leaf leaf, IMistType from, IMistType to)
+    {
+        return leaf.Boxed ? leaf
+            : Inner(from) is UnionType && Inner(to) is not UnionType ? leaf with { As = from, Boxed = true }
+            : leaf with { As = Entered(leaf.As, to) };
+    }
+
+    private static IMistType Entered(IMistType met, IMistType target)
+    {
+        if(Inner(met) is not ITupleType held)
+        {
+            return met;
+        }
+
+        var tuples = Inner(target) switch
+        {
+            ITupleType tuple => [tuple],
+            UnionType union => union.Constituents.Select(Inner).OfType<ITupleType>()
+                .Where(member => ConversionClassifier.Classify(held, member) is ConversionKind.Identity or ConversionKind.Implicit),
+            _ => [],
+        };
+
+        return tuples.FirstOrDefault(tuple => tuple.ElementTypes.Count == held.ElementTypes.Count) ?? met;
+    }
+
+    private static IEnumerable<Leaf> At(Leaf leaf, int index)
+    {
+        if(Inner(leaf.Type) is not ITupleType held || index >= held.ElementTypes.Count)
+        {
+            return [];
+        }
+
+        var element = held.ElementTypes[index];
+
+        return [new Leaf(element, !leaf.Boxed && ElementAt(leaf.As, held, index) is { } met ? Entered(element, met) : element)];
+    }
+
+    private static IMistType? ElementAt(IMistType type, ITupleType like, int index)
+    {
+        return Inner(type) is ITupleType tuple && tuple.ElementTypes.Count == like.ElementTypes.Count ? tuple.ElementTypes[index] : null;
+    }
+
+    private static bool CanBe(Leaf handed, IMistType name, IMistType tested, BodyView view)
+    {
+        var bound = Inner(handed.Type);
         var named = Inner(name);
-        var shaped = ReferenceEquals(Ancestry.Unwrap(OptionalUnion.InnerType(handed) ?? handed), bound);
+        var shaped = ReferenceEquals(Ancestry.Unwrap(OptionalUnion.InnerType(handed.Type) ?? handed.Type), bound);
 
         return named switch
         {
-            _ when bound is UnionType => true,
-            UnionType union => union.Constituents.Any(member => CanBe(handed, member, view)),
+            _ when bound is UnionType && !handed.Boxed => true,
+            UnionType union => (handed.Boxed && Exactly(handed.As, union, view)) || union.Constituents.Any(member => CanBe(handed, member, tested, view)),
             IFunctionType => false,
-            ITupleType tuple => !shaped || bound switch
+            TypeParameter open when shaped && OwnedTypeArguments.NeverOwned(open, view.Clones)
+                => (!OwnedTypes.IsStructStorage(open) || (Inner(handed.As) is ITupleType or UnionType && !view.IsOwnedValue(handed.As)))
+                    && Bounds(open).All(limit => CanBe(handed, limit, tested, view)),
+            ITupleType tuple => !shaped || (!handed.Boxed && Inner(handed.As) is ITupleType
+                && (Exactly(handed.As, tuple, view) || (Decided(tested, tuple) && ElementsCanBe(handed, tuple, tested, view)))),
+            _ when Indexability.ArrayElement(named) is { } item => shaped && !handed.Boxed && bound switch
             {
-                ITupleType held => held.ElementTypes.Count == tuple.ElementTypes.Count
-                    && held.ElementTypes.Zip(tuple.ElementTypes).All(pair => CanBeAt(pair.First, pair.Second, view)),
-                TypeParameter => !OwnedTypes.IsReferenceStorage(bound) && CastAnalyzer.TypeParameters(tuple).Any(),
-                _ => false,
+                TypeParameter => !OwnedTypes.IsStructStorage(bound) && Covers(bound, item, view),
+                _ => Indexability.ArrayElement(bound) is { } held && Covers(held, item, view),
             },
-            _ when Indexability.ArrayElement(named) is { } item => shaped && bound switch
-            {
-                TypeParameter => !OwnedTypes.IsStructStorage(bound) && CanBe(bound, item, view),
-                _ => Indexability.ArrayElement(bound) is { } held && (!view.IsOwnedValue(held) || (!OwnedTypes.IsStructStorage(Inner(held)) && CanBe(held, item, view))),
-            },
-            _ => (named is ConstructedType constructed ? constructed.Definition : named) switch
+            _ => Generic(named) switch
             {
                 ClassType { IsSealed: false, DeclarationNode: null } supplied => supplied.FullyQualifiedName switch
                 {
                     ClrRoot => true,
-                    "System.ValueType" => !shaped || !OwnedTypes.IsReferenceStorage(bound),
-                    "System.Array" => !shaped || bound is TypeParameter || Indexability.ArrayElement(bound) is not null,
+                    "System.ValueType" => !shaped || handed.Boxed || !OwnedTypes.IsReferenceStorage(bound),
+                    "System.Array" => !shaped || (!handed.Boxed && (bound is TypeParameter || Indexability.ArrayElement(bound) is not null)),
                     _ => false,
                 },
                 ConcreteType => false,
-                AbstractType contract => !shaped || bound is TypeParameter
-                    || (OwnedDeclarations.IsOwned(bound) ? PatternAnalyzer.CanMatch(bound, named, interner: null) : PatternAnalyzer.Underived(bound, contract)),
+                AbstractType contract => !shaped || (!handed.Boxed && bound switch
+                {
+                    TypeParameter => true,
+                    ITupleType => Supplies(TupleContracts, bound, contract) && Arguments(named).All(argument => Exactly(handed.As, argument, view)),
+                    _ when Indexability.ArrayElement(bound) is { } held
+                        => Supplies(ArrayContracts, bound, contract) && Arguments(named).All(argument => Covers(held, argument, view)),
+                    _ => OwnedDeclarations.IsOwned(bound) ? PatternAnalyzer.CanMatch(bound, named, interner: null) : PatternAnalyzer.Underived(bound, contract),
+                }),
                 _ => true,
             },
         };
     }
 
-    private static bool CanBeAt(IMistType held, IMistType named, BodyView view)
+    private static bool Decided(IMistType tested, ITupleType name)
     {
-        return view.IsOwnedValue(held) ? CanBe(held, named, view) : PatternAnalyzer.CanMatch(held, named, interner: null);
+        return Inner(tested) is ITupleType && !CastAnalyzer.TypeParameters(tested).Concat(CastAnalyzer.TypeParameters(name)).Any();
+    }
+
+    private static bool ElementsCanBe(Leaf handed, ITupleType name, IMistType tested, BodyView view)
+    {
+        return Inner(handed.Type) is ITupleType held && held.ElementTypes.Count == name.ElementTypes.Count
+            && Enumerable.Range(0, held.ElementTypes.Count).All(index => view.IsOwnedValue(held.ElementTypes[index])
+                ? CanBe(At(handed, index).Single(), name.ElementTypes[index], ElementAt(tested, held, index) ?? name.ElementTypes[index], view)
+                : PatternAnalyzer.CanMatch(held.ElementTypes[index], name.ElementTypes[index], interner: null));
+    }
+
+    private static bool Exactly(IMistType met, IMistType name, BodyView view)
+    {
+        return (Inner(met), Inner(name)) switch
+        {
+            (ITupleType left, ITupleType right) => left.ElementTypes.Count == right.ElementTypes.Count
+                && left.ElementTypes.Zip(right.ElementTypes).All(pair => Exactly(pair.First, pair.Second, view)),
+            var (left, right) => !view.IsOwnedValue(met) && (Unsettled(left) || Unsettled(right) || ConversionRelation.IsIdentity(left, right)
+                || ConversionClassifier.AgreesUpToUnknownValues(left, right) || ConversionClassifier.AgreesUpToUnknownValues(right, left)),
+        };
+    }
+
+    private static bool Unsettled(IMistType type)
+    {
+        return Comparability.IsIndeterminate(type) || CastAnalyzer.TypeParameters(type).Any();
+    }
+
+    private static bool Covers(IMistType element, IMistType name, BodyView view)
+    {
+        var held = Inner(element);
+        var named = Inner(name);
+
+        if(!view.IsOwnedValue(element) || ConversionRelation.IsIdentity(held, named) || (named is TypeParameter free && !OwnedTypeArguments.NeverOwned(free, view.Clones)))
+        {
+            return true;
+        }
+
+        if(held is UnionType || OwnedTypes.IsStructStorage(held))
+        {
+            return false;
+        }
+
+        return named switch
+        {
+            UnionType or ITupleType or IFunctionType => false,
+            TypeParameter open => !OwnedTypes.IsStructStorage(open) && Bounds(open).All(limit => Covers(element, limit, view)),
+            _ when Indexability.ArrayElement(named) is { } item
+                => held is TypeParameter ? Covers(element, item, view) : Indexability.ArrayElement(held) is { } inner && Covers(inner, item, view),
+            _ => Generic(named) switch
+            {
+                ClassType { IsSealed: false, DeclarationNode: null } supplied
+                    => supplied.FullyQualifiedName == ClrRoot
+                        || (supplied.FullyQualifiedName == "System.Array" && (held is TypeParameter || Indexability.ArrayElement(held) is not null)),
+                ConcreteType => false,
+                AbstractType contract => held is TypeParameter || (Indexability.ArrayElement(held) is { } inner
+                    ? Supplies(ArrayContracts, held, contract) && Arguments(named).All(argument => Covers(inner, argument, view))
+                    : PatternAnalyzer.IsAlways(held, named)),
+                _ => true,
+            },
+        };
+    }
+
+    private static IEnumerable<IMistType> Bounds(TypeParameter open)
+    {
+        return open.ConstraintsList.OfType<TypeConstraint>().Select(bounded => Inner(bounded.ConstraintType))
+            .Where(bound => Indexability.ArrayElement(bound) is null && Generic(bound) is ConcreteType or AbstractType);
+    }
+
+    private static bool Supplies(HashSet<string> contracts, IMistType held, AbstractType contract)
+    {
+        return contract.DeclarationNode is null ? contracts.Contains(contract.FullyQualifiedName) : PatternAnalyzer.Underived(held, contract);
+    }
+
+    private static IReadOnlyList<IMistType> Arguments(IMistType type)
+    {
+        return type is ConstructedType constructed ? constructed.TypeArguments : [];
+    }
+
+    private static IMistType Generic(IMistType type)
+    {
+        return type is ConstructedType constructed ? constructed.Definition : type;
     }
 
     private static Stands? FreshResult(Matched matched, BodyView view)

@@ -77,7 +77,7 @@ internal static class PlainConstituent
 
     private static bool Casts(IMistType from, IMistType to)
     {
-        return Same(from, to) || Requirement.IsIntegral(Bare(to)) || RealRequirement.KindOf(to) is not null || Bare(to) is ClassType or AbstractType;
+        return Same(from, to) || Requirement.IsIntegral(Bare(to)) || RealRequirement.KindOf(to) is not null || Definition(to) is ClassType or AbstractType;
     }
 
     private static IMistType? MostSpecific(List<IMistType> constituents)

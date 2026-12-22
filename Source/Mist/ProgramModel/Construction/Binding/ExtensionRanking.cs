@@ -13,6 +13,8 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// The receivers are compared as the use closes them, and where they close alike, by whether one pattern is an
 /// instance of the other. A bare type parameter closes to the receiver itself, so its closed type says nothing
 /// about how specific the block is. A block whose constraints the closing breaks beats nothing.
+/// A tie between namespaces that reaches <see cref="HasRival"/> is between two imported ones, because lookup keeps
+/// only the enclosing namespace's method where the use is written inside it (Requirement 27.3).
 /// </summary>
 internal static class ExtensionRanking
 {
@@ -56,6 +58,18 @@ internal static class ExtensionRanking
         return OverloadSignature.Of(left, TypeSubstitution.Empty, interner) is { } signature
             && signature == OverloadSignature.Of(right, TypeSubstitution.Empty, interner)
             && OverloadSignature.Conditions(left).SequenceEqual(OverloadSignature.Conditions(right));
+    }
+
+    public static bool InDifferentNamespaces(IOverload left, IOverload right)
+    {
+        return left is Method { ReceiverBlock: { } mine } && right is Method { ReceiverBlock: { } theirs }
+            && !string.Equals(mine.NamespaceName, theirs.NamespaceName, StringComparison.Ordinal);
+    }
+
+    public static bool HasRival<T>(List<T> tied, TypeInterner interner)
+        where T : class, IOverload
+    {
+        return tied.Skip(1).Any(other => InDifferentNamespaces(tied[0], other) && SameSignature(tied[0], other, interner));
     }
 
     private static bool IsInstance(IMistType pattern, ExtensionBlock general, TypeInterner interner)

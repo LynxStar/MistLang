@@ -172,7 +172,8 @@ internal static partial class OverloadResolution
         var maximal = Maximal(applicable, arguments, interner, lambdas);
 
         var tied = Methods(maximal);
-        if(maximal.Count == 1 || (!AreDistinguishable(tied) && DefaultOverloads.TiedClosings(tied).Count < 2))
+        if(maximal.Count == 1
+            || (!AreDistinguishable(tied) && !ExtensionRanking.HasRival(tied, interner) && DefaultOverloads.TiedClosings(tied).Count < 2))
         {
             return Winner(maximal[0]);
         }
@@ -248,6 +249,7 @@ internal static partial class OverloadResolution
                         || (j < i
                             && ReferenceEquals(closed[i].Method.DeclaringType, closed[j].Method.DeclaringType)
                             && !DifferentDefaultClosings(closed[i].Method, closed[j].Method)
+                            && !ExtensionRanking.InDifferentNamespaces(closed[i].Method, closed[j].Method)
                             && OverloadSignature.Repeats(closed[i].Method, closed[j].Method)));
             }
 

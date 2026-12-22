@@ -34,7 +34,7 @@ internal static partial class BodyEmitter
 
         if(StorageLocations.NotALocation(compound.Target) is not null)
         {
-            return FlagChangeThroughAccessors(compound.Target, change, diagnostics);
+            return FlagChangeThroughAccessors(compound, change, diagnostics);
         }
 
         return MayWriteConstructedContents(compound.Target)
@@ -49,8 +49,9 @@ internal static partial class BodyEmitter
         return FlagChanges.Change(location, Render(change.Flags, diagnostics), Render(change.On, diagnostics));
     }
 
-    private static string FlagChangeThroughAccessors(Expression target, FlagChangeExpression change, DiagnosticBag diagnostics)
+    private static string FlagChangeThroughAccessors(CompoundAssignmentExpression compound, FlagChangeExpression change, DiagnosticBag diagnostics)
     {
+        var target = compound.Target;
         var receivers = BoundParts(target);
         if(AsyncAccessors.UsesStorage(target))
         {
@@ -64,6 +65,12 @@ internal static partial class BodyEmitter
         return WithBoundParts(target, parts, diagnostics, () =>
         {
             var on = Render(change.On, diagnostics);
+            if(UnsafeReach.Compound(compound, operand => RenderAt(operand, PostfixPrecedence, diagnostics),
+                old => FlagChanges.With(old, Render(change.Flags, diagnostics), on)) is { } reached)
+            {
+                return $"({reached}, {on}).Item2";
+            }
+
             var updated = new LocalReferenceExpression(change.Node, new LocalVariable("updated", change.FlagsType));
             boundParts = new Dictionary<Expression, string>(boundParts ?? [], ReferenceEqualityComparer.Instance)
             {

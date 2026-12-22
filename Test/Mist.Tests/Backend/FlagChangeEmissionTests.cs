@@ -80,6 +80,18 @@ public sealed class FlagChangeEmissionTests
             Change(Item(Call("Load", holder), Call("Next", model.Type("Int32"))), Constant("Read"), Call("On", Boolean)));
     }
 
+    [Theory]
+    [InlineData("property", "h, (object?)null, (__t, __k) => __Out_Probe_Holder_get_Marks(__t), (__t, __k, __v) => __Out_Probe_Holder_set_Marks(__t, __v)")]
+    [InlineData("indexer", "h, 0, (__t, __k) => __Out_Probe_Holder_get_Item(__t, __k), (__t, __k, __v) => __Out_Probe_Holder_set_Item(__t, __k, __v)")]
+    public void APrivateAccessorAConversionReachesIsCalledOnceEachWay(string target, string reached)
+    {
+        var bound = reached.Replace("h, ", "__e1, ", StringComparison.Ordinal);
+        AssertReached($"(h switch {{ var __e1 => (__Out_Updated({bound}, __o => MistFlags.With(__o, Probe.Access.Read, true), false), true).Item2 }})",
+            Change(Target(target, Accessibility.Private), Constant("Read"), On(true)));
+        AssertReached($"((h, Wanted(), On()) switch {{ (var __e1, var __e2, var __e3) => (__Out_Updated({bound}, __o => MistFlags.With(__o, __e2, __e3), false), __e3).Item2 }})",
+            Change(Target(target, Accessibility.Private), Call("Wanted", access), Call("On", Boolean)));
+    }
+
     [Fact]
     public void AFlagsVariableTheGetterCouldChangeIsReadAheadOfIt()
     {
@@ -161,6 +173,18 @@ public sealed class FlagChangeEmissionTests
         AssertEmits(expected, write(later));
     }
 
+    private void AssertReached(string expected, Expression change)
+    {
+        var diagnostics = new DiagnosticBag();
+        var copy = HandBuiltModel.Class("Copy");
+        using var promotion = AsyncPromotion.Enter(model.Model);
+        using var reach = UnsafeReach.Enter(copy, HandBuiltModel.Conversion(copy, holder, copy), "Out", diagnostics);
+
+        Assert.Equal(expected, Render(change));
+        AssertEmits($"_ = {expected};", change);
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
     private static void AssertEmits(string expected, Expression expression)
     {
         var diagnostics = new DiagnosticBag();
@@ -185,7 +209,7 @@ public sealed class FlagChangeEmissionTests
         return new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.SetFlags, change, Boolean, null, IncrementForm.None) { ResultType = access };
     }
 
-    private Expression Target(string target)
+    private Expression Target(string target, Accessibility reach = Accessibility.Public)
     {
         var held = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("h", holder));
         var first = HandBuiltModel.Literal(model.Type("Int32"), 0L);
@@ -195,8 +219,8 @@ public sealed class FlagChangeEmissionTests
             "writable ref" => new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("x", access) { IsRef = true }),
             "field" => Held(held),
             "element" => new IndexExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("items", f.Array(access))), first, access),
-            "property" => Marks(held),
-            _ => Item(held, first),
+            "property" => Marks(held, reach),
+            _ => Item(held, first, reach),
         };
     }
 
@@ -206,16 +230,21 @@ public sealed class FlagChangeEmissionTests
         return new MemberAccessExpression(HandBuiltModel.Node(), receiver, field.Name, access, member: new FieldResult(field, holder, []));
     }
 
-    private MemberAccessExpression Marks(Expression receiver)
+    private MemberAccessExpression Marks(Expression receiver, Accessibility reach = Accessibility.Public)
     {
-        var property = new Property("Marks", access, DeclarationFragments.Public) { DeclaringType = holder, Getter = new PropertyAccessor(), Setter = new PropertyAccessor() };
+        var property = new Property("Marks", access, DeclarationFragments.Public) { DeclaringType = holder, Getter = Accessor(reach), Setter = Accessor(reach) };
         return new MemberAccessExpression(HandBuiltModel.Node(), receiver, property.Name, access, member: new PropertyResult(property, holder, []));
     }
 
-    private IndexExpression Item(Expression receiver, Expression index)
+    private IndexExpression Item(Expression receiver, Expression index, Accessibility reach = Accessibility.Public)
     {
-        var indexer = new Indexer(access, [new Parameter("at", model.Type("Int32"))], DeclarationFragments.Public) { DeclaringType = holder, Getter = new PropertyAccessor(), Setter = new PropertyAccessor() };
+        var indexer = new Indexer(access, [new Parameter("at", model.Type("Int32"))], DeclarationFragments.Public) { DeclaringType = holder, Getter = Accessor(reach), Setter = Accessor(reach) };
         return new IndexExpression(HandBuiltModel.Node(), receiver, index, access) { Indexer = indexer };
+    }
+
+    private static PropertyAccessor Accessor(Accessibility reach)
+    {
+        return new PropertyAccessor { Accessibility = reach, Body = reach == Accessibility.Private ? HandBuiltModel.Block() : null };
     }
 
     private LiteralExpression On(bool on)

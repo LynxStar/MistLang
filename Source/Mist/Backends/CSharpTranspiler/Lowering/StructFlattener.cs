@@ -170,6 +170,7 @@ internal sealed class StructFlattener
 
         return new Property(property.Name, property.Type, property.Modifiers)
         {
+            DeclaringType = property.DeclaringType,
             Getter = property.Getter,
             Setter = new PropertyAccessor
             {

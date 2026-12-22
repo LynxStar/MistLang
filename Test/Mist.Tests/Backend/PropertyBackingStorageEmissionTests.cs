@@ -70,6 +70,16 @@ public sealed class PropertyBackingStorageEmissionTests
     }
 
     [Fact]
+    public void PropertyAWritableStructAbsorbedFromAReadonlyOne_DeclaresAWritableBackingField()
+    {
+        var holder = HandBuiltModel.Struct("Holder");
+        holder.Modifiers = Public with { IsReadonly = true };
+        var property = Declare(holder, autoGetter: false, bodiedSetter: false);
+
+        Assert.StartsWith("private int __Count_field;\n", Emit(property, HandBuiltModel.Struct("Wider")), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void NarrowedSetter_KeepsItsAccessibilityOverTheDeclaredBackingField()
     {
         var property = Declare(HandBuiltModel.Class("Holder"), autoGetter: true, bodiedSetter: true, setterAccess: Accessibility.Private);
@@ -112,12 +122,12 @@ public sealed class PropertyBackingStorageEmissionTests
         return property;
     }
 
-    private static string Emit(Property property)
+    private static string Emit(Property property, StructType? self = null)
     {
         var writer = new CSharpWriter();
         var bag = new DiagnosticBag();
 
-        PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, bag);
+        PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, bag, self: self);
 
         Assert.Empty(bag.ToImmutableArray());
         return writer.ToString().Replace("\r\n", "\n", StringComparison.Ordinal);

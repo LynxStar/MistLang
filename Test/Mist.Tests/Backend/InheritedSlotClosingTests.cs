@@ -102,6 +102,33 @@ public sealed class InheritedSlotClosingTests
         Assert.Equal([SlotAnchors.TargetParameter(m)], carriers);
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnAbsorbedPropertyWhoseInitializerReadsAValueRoutedSlot_IsDeclaredWithoutIt_AndOneOverALiteralKeepsIt()
+    {
+        var (root, n) = Generic("Root<>", "N");
+        AddProperty(root, "Held", Cell(n), new PropertyAccessor { IsAuto = true }).Initializer =
+            new NewExpression(HandBuiltModel.Node(), Cell(n), [], null, [], null);
+        var (leaf, m) = Generic("Leaf<>", "M");
+        leaf.BaseType = new ConstructedType(root, [m]);
+        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
+        var absorbed = Assert.Single(new StructFlattener(diagnostics).Flatten(leaf).Properties);
+
+        var literal = emit();
+        using var routes = SlotRoutes.Enter([Assert.Single(cellType!.Value.Struct.TypeParametersList), n, m]);
+        var routed = emit();
+
+        Assert.Contains("Held { get; private set; } = new ", literal, StringComparison.Ordinal);
+        Assert.EndsWith("Held { get; private set; }", routed, StringComparison.Ordinal);
+
+        string emit()
+        {
+            var writer = new CSharpWriter();
+            PropertyEmitter.Emit(absorbed, emitReadonly: false, readonlyGetter: false, writer, diagnostics, self: leaf);
+            return writer.ToString().Trim();
+        }
+    }
+
     private LiftedType Seven()
     {
         return new LiftedType(built.Type("Int32"), 7L);

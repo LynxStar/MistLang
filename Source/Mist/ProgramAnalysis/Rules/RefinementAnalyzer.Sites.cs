@@ -37,10 +37,10 @@ internal sealed partial class RefinementAnalyzer
                 { Node: BinaryExpression { Operator.Modifiers.IsIntrinsic: false } operation } => Operates(operation),
                 { Node: ReturnStatement returned } => Refined(returned.TargetType) || SlotIdentity.OwesThroughOperands(returned.Value, returned.TargetType),
                 { Node: IndexExpression } => true,
-                { Node: InvocationExpression call } => Targets(call.ParameterTypes) || Owed(call.Arguments, call.ParameterTypes) || Lent(call.Parameters)
+                { Node: InvocationExpression call } => Targets(call.ParameterTypes) || Flattened(call.Arguments, call.ParameterTypes, call.Parameters) || Owed(call.Arguments, call.ParameterTypes) || Lent(call.Parameters)
                     || call.ParameterTypes?.Where((type, i) => SlotIdentity.OwesThrough((call.Receiver as MemberAccessExpression)?.Receiver, type, SlotIdentity.Declared(call.Signature, i), OwnSlots.Path(call))).Any() == true,
-                { Node: NewExpression creation } => Targets(creation.ParameterTypes) || Owed(creation.Arguments, creation.ParameterTypes) || Lent(creation.Constructor?.ParametersList),
-                { Node: ObjectInitializerAssignment entry } => Refined(entry.TargetType) || Targets(entry.AddParameterTypes)
+                { Node: NewExpression creation } => Targets(creation.ParameterTypes) || Flattened(creation.Arguments, creation.ParameterTypes, creation.Constructor?.ParametersList) || Owed(creation.Arguments, creation.ParameterTypes) || Lent(creation.Constructor?.ParametersList),
+                { Node: ObjectInitializerAssignment entry } => Refined(entry.TargetType) || Targets(entry.AddParameterTypes) || Flattened([entry.Value], entry.AddParameterTypes, entry.Add?.ParametersList)
                     || SlotIdentity.OwesThroughOperands(entry.Value, entry.TargetType) || Owed([entry.Value], entry.AddParameterTypes),
                 { Node: CastExpression cast } => Refined(cast.ParameterType ?? cast.TargetType) || SlotIdentity.OwesThroughOperands(cast.Operand, cast.ParameterType ?? cast.TargetType),
                 { Node: FunctionReferenceExpression { Type: IFunctionType function } reference } => function.ParameterTypes.Zip(reference.ClosedParameterTypes).Any(pair => SlotIdentity.Owes(pair.First, pair.Second))
@@ -205,6 +205,12 @@ internal sealed partial class RefinementAnalyzer
         private static bool Owed(IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? types)
         {
             return types is not null && arguments.Any(argument => types.Any(type => SlotIdentity.OwesThroughOperands(argument, type)));
+        }
+
+        private bool Flattened(IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? types, IReadOnlyList<Parameter>? parameters)
+        {
+            return ArgumentClosing.HasPack(parameters)
+                && ArgumentClosing.Of(context.Model.TypeInterner, arguments, types, parameters, null, null, null, null, null).Any(argument => Refined(argument.Target));
         }
 
         private static bool Targets(IReadOnlyList<IMistType>? types)

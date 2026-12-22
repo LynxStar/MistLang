@@ -89,7 +89,7 @@ internal static class ParameterProjector
         var direction = DirectionOf(parameter, isRef);
 
         return new ParameterModifier(
-            direction == ByRefDirection.In, isRef, OwnershipKind.Unrestricted, direction);
+            direction == ByRefDirection.In, isRef, OwnershipKind.Unrestricted, direction, IsScopedRef(parameter));
     }
 
     /// <summary>
@@ -144,6 +144,12 @@ internal static class ParameterProjector
         }
 
         return ClrAttributes.Contain(parameter.GetCustomAttributesData(), isReadOnly, requiresLocation);
+    }
+
+    internal static bool IsScopedRef(ParameterInfo parameter)
+    {
+        return parameter.ParameterType.IsByRef
+            && parameter.GetCustomAttributesData().Any(attribute => attribute.AttributeType.FullName == "System.Runtime.CompilerServices.ScopedRefAttribute");
     }
 
     private static bool HasPointerType(Type type)

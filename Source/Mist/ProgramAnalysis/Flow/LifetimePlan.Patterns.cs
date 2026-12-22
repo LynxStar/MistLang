@@ -18,6 +18,7 @@ internal sealed partial class LifetimePlan
     private readonly HashSet<PatternLifetime> failing = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<SwitchExpression> heldSwitches = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<SwitchExpression, Expression> heldFieldOwners = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SwitchExpression, IReadOnlyList<Expression>> heldLeaves = new(ReferenceEqualityComparer.Instance);
 
     public bool HoldsScrutinee(SwitchExpression choice)
     {
@@ -27,6 +28,19 @@ internal sealed partial class LifetimePlan
     internal void HoldSwitch(SwitchExpression choice)
     {
         _ = heldSwitches.Add(choice);
+    }
+
+    public IReadOnlyList<Expression> HeldLeaves(SwitchExpression choice)
+    {
+        return heldLeaves.GetValueOrDefault(choice) ?? [];
+    }
+
+    internal void HoldLeaves(SwitchExpression choice, IReadOnlyList<Expression> leaves)
+    {
+        if(leaves.Count > 0)
+        {
+            heldLeaves[choice] = leaves;
+        }
     }
 
     public Expression? SwitchFieldOwner(SwitchExpression choice)

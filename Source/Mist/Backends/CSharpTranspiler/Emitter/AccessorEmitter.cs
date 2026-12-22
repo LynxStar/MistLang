@@ -2,7 +2,6 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -21,9 +20,9 @@ internal static class AccessorEmitter
         bool isReadonly,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        IMistType? result = null, bool sole = false, StructType? self = null, bool memberReadonly = false, string? narrowed = null, bool init = false)
+        IMistType? result = null, string access = "", StructType? self = null, bool memberReadonly = false, bool init = false)
     {
-        var header = Header(accessor, isSetter, isReadonly, sole, narrowed, init);
+        var header = Header(accessor, isSetter, isReadonly, access, init);
 
         var structure = owner switch
         {
@@ -144,14 +143,14 @@ internal static class AccessorEmitter
         return BodyEmitter.EnterAccessorConstruction(call, receiver);
     }
 
-    public static string EmitBodiless(PropertyAccessor accessor, bool isSetter, string? narrowed = null, bool init = false)
+    public static string EmitBodiless(PropertyAccessor accessor, bool isSetter, string access, bool init = false)
     {
-        return $"{Header(accessor, isSetter, isReadonly: false, narrowed: narrowed, init: init)};";
+        return $"{Header(accessor, isSetter, isReadonly: false, access, init)};";
     }
 
-    public static void EmitOverStorage(PropertyAccessor accessor, bool isSetter, bool isReadonly, string storage, CSharpWriter writer, bool sole = false, string? narrowed = null, bool init = false)
+    public static void EmitOverStorage(PropertyAccessor accessor, bool isSetter, bool isReadonly, string storage, CSharpWriter writer, string access, bool init = false)
     {
-        writer.WriteLine($"{Header(accessor, isSetter, isReadonly, sole, narrowed, init)} => {(isSetter ? $"{storage} = value" : storage)};");
+        writer.WriteLine($"{Header(accessor, isSetter, isReadonly, access, init)} => {(isSetter ? $"{storage} = value" : storage)};");
     }
 
     public static bool IsBodiless(PropertyAccessor? accessor)
@@ -159,15 +158,12 @@ internal static class AccessorEmitter
         return accessor is null or { Body: null, ExpressionBody: null };
     }
 
-    internal static string Header(PropertyAccessor accessor, bool isSetter, bool isReadonly, bool sole = false, string? narrowed = null, bool init = false)
+    internal static string Header(PropertyAccessor accessor, bool isSetter, bool isReadonly, string access, bool init = false)
     {
         var keyword = isSetter
             ? init || accessor.IsInit ? "init" : "set"
             : "get";
 
-        // Public on an accessor means "whatever the member said", so only a narrowing is spelled.
-        var accessibility = !sole && accessor.Accessibility == Accessibility.Private ? narrowed ?? "private " : "";
-
-        return $"{accessibility}{(isReadonly ? "readonly " : "")}{keyword}";
+        return $"{access}{(isReadonly ? "readonly " : "")}{keyword}";
     }
 }

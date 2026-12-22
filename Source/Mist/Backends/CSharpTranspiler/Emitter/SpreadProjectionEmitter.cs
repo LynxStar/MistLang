@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -38,8 +37,9 @@ internal static class SpreadProjectionEmitter
         foreach(var property in (flattened?.Properties ?? (IReadOnlyList<Property>)type.PropertiesList).Where(property => StaticHolders.IsHeld(property, type) == inHolder))
         {
             using var inherited = TypeEmitter.Substituting(flattened?.PropertyPaths.GetValueOrDefault(property));
+            var access = AccessorAccess.Of(property, inHolder, type as StructType);
             EmitFamily(
-                property.Name, property.Type, property.Type, Placed(property.Modifiers, inHolder), WriteBack(property, type), writer, ref anyEmitted);
+                property.Name, property.Type, property.Type, Placed(property.Modifiers, inHolder), WriteBack(property, type, access.Setter), writer, ref anyEmitted, access);
         }
     }
 
@@ -54,17 +54,15 @@ internal static class SpreadProjectionEmitter
     /// setter's own accessibility -- private for the setter a flattened struct gives an inherited
     /// get-only property.
     /// </summary>
-    private static Func<string, string>? WriteBack(Property property, MemberType type)
+    private static Func<string, string>? WriteBack(Property property, MemberType type, string access)
     {
-        if(property.Setter is not { } setter)
+        if(property.Setter is null)
         {
             return null;
         }
 
-        var accessibility = setter.Accessibility == Accessibility.Private ? "private " : "";
-
         var keyword = ReadonlySetters.EmitsInit(property, type) ? "init" : "set";
-        return item => $"{accessibility}{keyword} {{ var aggregate = {IdentifierSpelling.Of(property.Name)}; aggregate.{item} = value; {IdentifierSpelling.Of(property.Name)} = aggregate; }}";
+        return item => $"{access}{keyword} {{ var aggregate = {IdentifierSpelling.Of(property.Name)}; aggregate.{item} = value; {IdentifierSpelling.Of(property.Name)} = aggregate; }}";
     }
 
     private static void EmitFamily(
@@ -74,20 +72,21 @@ internal static class SpreadProjectionEmitter
         MemberModifiers modifiers,
         Func<string, string>? write,
         CSharpWriter writer,
-        ref bool anyEmitted)
+        ref bool anyEmitted,
+        AccessorAccess? access = null)
     {
         if(!SpreadMember.IsSpread(declaredType) || Elements(held) is not { } expansion)
         {
             return;
         }
 
-        var emitted = MemberModifierEmitter.Emit(modifiers, emitReadonly: false);
+        var emitted = MemberModifierEmitter.Emit(modifiers, emitReadonly: false, access: access?.Member);
 
         for(var i = 0; i < expansion.Count; i++)
         {
             var element = TypeNameEmitter.Emit(expansion[i]);
             var item = $"Item{i + 1}";
-            var read = $"get => {IdentifierSpelling.Of(stem)}.{item};";
+            var read = $"{access?.Getter}get => {IdentifierSpelling.Of(stem)}.{item};";
             var accessors = write is null ? read : $"{read} {write(item)}";
 
             TypeEmitter.SeparateMember(writer, ref anyEmitted);

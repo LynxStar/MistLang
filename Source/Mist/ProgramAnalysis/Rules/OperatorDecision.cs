@@ -62,7 +62,7 @@ internal static class OperatorDecision
 
     public static SequenceValue Signatures(IReadOnlyList<ClosedOperator> tied)
     {
-        return new SequenceValue(SlotKind.Symbol, [.. tied.Select(candidate => DiagnosticSnapshot.Symbol(candidate.Declaration, OperatorSelection.Describe(candidate)))]);
+        return new SequenceValue(SlotKind.Symbol, [.. tied.Zip(OperatorSelection.DescribeTied(tied), (candidate, spelled) => DiagnosticSnapshot.Symbol(candidate.Declaration, spelled))]);
     }
 
     public static MistDiagnostic? Conditional(IMistType receiver)

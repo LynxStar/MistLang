@@ -3,7 +3,7 @@ namespace Mist.Common.Diagnostics;
 public static partial class ProgramModelDiagnostics
 {
     public static readonly MistDiagnostic NoMatchingConstructorConstraint = new(
-        DiagnosticNumber.Mint("MIST0693"),
+        DiagnosticNumber.Mint("MIST0699"),
         Title: "No matching constructor constraint",
         Template: "No constructor constraint on type parameter '{parameter}' matches arguments '({arguments})'. Available constructor constraints: {constraints}.",
         Description: "A type parameter can be constructed only through a signature its 'new(...)' constraints promise, because nothing else is known about the type argument's constructors. Declare the constraint, or construct with arguments a declared one accepts.",

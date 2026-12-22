@@ -35,7 +35,7 @@ public sealed class TypeParameterConstructionBindingTests
 
         Assert.True(error.IsReported);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
-        Assert.Equal("MIST0693", diagnostic.Number.Value);
+        Assert.Equal("MIST0699", diagnostic.Number.Value);
         Assert.Equal(41, diagnostic.Position().Start.Column);
         Assert.StartsWith("No constructor constraint on type parameter 'T' matches arguments '(", diagnostic.Message, StringComparison.Ordinal);
         Assert.EndsWith($"Available constructor constraints: {available}.", diagnostic.Message, StringComparison.Ordinal);
@@ -116,7 +116,7 @@ public sealed class TypeParameterConstructionBindingTests
 
         _ = Assert.IsType<ErrorExpression>(Construct(f, Targeted(argument, "text")));
 
-        Assert.Equal("MIST0693", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+        Assert.Equal("MIST0699", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
     [Fact]
@@ -127,7 +127,7 @@ public sealed class TypeParameterConstructionBindingTests
 
         _ = Assert.IsType<ErrorExpression>(Construct(f, Selection("1", "300")));
 
-        Assert.Equal("MIST0693", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+        Assert.Equal("MIST0699", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
     [Theory]
@@ -320,7 +320,7 @@ public sealed class TypeParameterConstructionBindingTests
 
         _ = Assert.IsType<ErrorExpression>(Construct(f, Targets(argument)));
 
-        Assert.Equal("MIST0693", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+        Assert.Equal("MIST0699", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
     [Theory]
@@ -338,7 +338,7 @@ public sealed class TypeParameterConstructionBindingTests
 
         _ = Assert.IsType<ErrorExpression>(Construct(f, Targets(arguments)));
 
-        Assert.Equal("MIST0693", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+        Assert.Equal("MIST0699", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
     [Fact]

@@ -255,6 +255,11 @@ internal static partial class TypeNameEmitter
             return EmitAsPatternType(refined.BaseType);
         }
 
+        if(type is IQualifiedType qualified)
+        {
+            return EmitAsPatternType(qualified.ReferentType);
+        }
+
         var elementTypes = type switch
         {
             NamedTupleType named => named.Underlying.ElementTypes,

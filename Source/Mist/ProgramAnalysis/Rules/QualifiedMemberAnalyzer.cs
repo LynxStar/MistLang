@@ -176,6 +176,11 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
             ? answers.Select(answer => answer.Closing).ToList()
             : DefaultSlots.CompetingClosings(concrete, member, selectedClosing);
 
+        if(closings.Count < 2)
+        {
+            closings = BoundSlots.CompetingBounds(receiver, member);
+        }
+
         var name = member is Property property ? property.Name : ((Method)member).Name;
         return closings.Count < 2 ? null : Ambiguous(name, receiver, at, closings);
     }

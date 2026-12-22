@@ -52,3 +52,38 @@ public class ImplicitImplementer : IDisposable
         GC.SuppressFinalize(this);
     }
 }
+
+public interface IShelf
+{
+    string Title { get; }
+
+    string this[int index] { get; }
+}
+
+public class ShelfImplementer : IShelf
+{
+    public string Title => "";
+
+    public string this[int index] => "";
+}
+
+public abstract class CovariantBase
+{
+    public abstract object Title { get; }
+
+    public abstract object this[int index] { get; }
+}
+
+public class CovariantSealing : CovariantBase
+{
+    public sealed override string Title => "";
+
+    public sealed override string this[int index] => "";
+}
+
+public class CovariantOpen : CovariantBase
+{
+    public override string Title => "";
+
+    public override string this[int index] => "";
+}

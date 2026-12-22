@@ -1,0 +1,268 @@
+$ python3 tools/test-ledger/results/60f9a0f5-f82b0c72/readback.py HEAD   (exit 0)
+{
+ "checkpoint": "d5aad3203b6a25f3667e96171925faccc1fdaa0f",
+ "files": 23,
+ "bytes": 6283955,
+ "all_gzip_mtime_zero": true,
+ "results_recomputed_from_git_equal_committed": true,
+ "tables_regenerated_equal_committed": true,
+ "tracked_files_under_TestResults": 0,
+ "scripts_match_working_tree": true,
+ "file_list": [
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/REPORT.md",
+   "bytes": 34145,
+   "sha256": "962ee6c138dda3d8013531d6a840f1acc294ddd08b050c75a0bbb695ca5096af"
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/TABLES.md",
+   "bytes": 51770,
+   "sha256": "1fe85e5edbfc6076c99219d4eaa64ab8887ca2f0d3c8dd93c7bc11352ee97177"
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/analyze.py",
+   "bytes": 38538,
+   "sha256": "39cf72feb3df2c14da4f42c1236141bf9e61b0a84889225b6f0f5f7cc19622cb"
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/attempts.json.gz",
+   "bytes": 74498,
+   "sha256": "49ccbb4ce3e378e8b60348c69a76820f66201eefd1771f3bcbae17696df61c44",
+   "gzip_mtime_zero": true,
+   "uncompressed_bytes": 568451
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/binary_manifest.py",
+   "bytes": 1177,
+   "sha256": "b57ccce5edff7ca355e9aa6599a34d846811e5e2e4687ce7cd0dec155e695ed9"
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/capture.py",
+   "bytes": 6364,
+   "sha256": "03c174b52068b190ccde75957f955a7507c4d4b4eccfa9bf9e55a6747c81ab5b"
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/environment.json",
+   "bytes": 4901,
+   "sha256": "73d1b43811f124dfa8d7958337d58fac770d7c503ad8dbace57eb2eaa50a1eb4"
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/executions.json.gz",
+   "bytes": 4465853,
+   "sha256": "16b36e431649afbe2f24a409cc1a354a8c1edaa2ad4d6d530079cdf8ff19649a",
+   "gzip_mtime_zero": true,
+   "uncompressed_bytes": 14759891
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/extract.py",
+   "bytes": 20281,
+   "sha256": "400df8e82b601dd7f9574ad343f1dca49c45f637bd6510f053598f2048b4d683"
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/extraction-validation.json",
+   "bytes": 30567,
+   "sha256": "0ddf64f5dc03387cfe7d2f17595e36e691aac6626371d41bdd75cf3990addf9a"
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/owner-patch.json.gz",
+   "bytes": 481447,
+   "sha256": "e948c5e541069ec9aea532a0f039a036ef0aad717de903889125c1cb8be226ce",
+   "gzip_mtime_zero": true,
+   "uncompressed_bytes": 4755784
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/owner-probe/OwnerProbe.csproj",
+   "bytes": 571,
+   "sha256": "8491e706ff20f148db05d3f4c003856158af169c497c54e4d91eec844e3dc4f3"
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/owner-probe/OwnerTemplate.cs",
+   "bytes": 7132,
+   "sha256": "6f20a381fb4201da78f4c88d210b0f33376aec89daca38305eaa38be95564cbe"
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/owner-probe/Program.cs",
+   "bytes": 10296,
+   "sha256": "ffcfc79e9d6512fabe87bc9bfcc393ecf4ed63f291230e8e97ae8dd100acab7b"
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/owner.json.gz",
+   "bytes": 330904,
+   "sha256": "e5e09749b32ae4934dfb7d926aed6d7df63d9ed5e9c1664f6188772fbd1bb361",
+   "gzip_mtime_zero": true,
+   "uncompressed_bytes": 1073475
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/owner_restore.py",
+   "bytes": 462,
+   "sha256": "3c9bc02def8945a3cf0ab74f64a4ed0f7d80b292cb5696f161f08d4c1c58bcad"
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/readback.py",
+   "bytes": 2881,
+   "sha256": "9f864165d0621220251c95f6ea1763186cc59eac92440376b08bfa10b4e60352"
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/recorder.json.gz",
+   "bytes": 222937,
+   "sha256": "54d24ca09d938c995d1d71f8ed195b2b8c4980d058a5e6cda8ecb5d559daffbd",
+   "gzip_mtime_zero": true,
+   "uncompressed_bytes": 2163850
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/recorder/GcRecorder.csproj",
+   "bytes": 390,
+   "sha256": "ff720e1f16d96d938ff26eac803a8f4a7e4bf92ac0701c6eb5bd57b0b5cd2b34"
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/recorder/StartupHook.cs",
+   "bytes": 9027,
+   "sha256": "e6667df15fbace2759ba7639089853e7dbf0d049b90ab769c36e22d80c9530bd"
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/results.json.gz",
+   "bytes": 52768,
+   "sha256": "e38fa63fe4d8839688123a87fe63b0d58e16e47020ac4fd0edd673b8cd23dbe8",
+   "gzip_mtime_zero": true,
+   "uncompressed_bytes": 534655
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/sites.json.gz",
+   "bytes": 423702,
+   "sha256": "4be0d3a71aa3bbc5c34a05e7c92b5c94f4c299ca4957f8862f95617092bdbadd",
+   "gzip_mtime_zero": true,
+   "uncompressed_bytes": 3087613
+  },
+  {
+   "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/tables.py",
+   "bytes": 13344,
+   "sha256": "d91ad4f51cf04225cf67a267644f51d4b31a7ed9936239fed1a1ff7a274c01b2"
+  }
+ ]
+}
+
+$ python3 tools/test-ledger/profile_size.py 60f9a0f51898abc440430ec049799ab9996a195e HEAD   (exit 0)
+{
+  "base": "60f9a0f51898abc440430ec049799ab9996a195e",
+  "checkpoint": "d5aad3203b6a25f3667e96171925faccc1fdaa0f",
+  "budget_bytes": 8388608,
+  "cumulative_unique_blob_bytes": 6283955,
+  "within_budget": true,
+  "blobs": [
+    {
+      "oid": "11e6c024b8094cca0aaccdcd4c992c7def8d6231",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/REPORT.md",
+      "bytes": 34145
+    },
+    {
+      "oid": "450f9adf03c0eabdd48c058dd77f79b91a066b1f",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/TABLES.md",
+      "bytes": 51770
+    },
+    {
+      "oid": "ffd5a9b176fdcccb0bb7684adbdac4e8520a81fd",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/analyze.py",
+      "bytes": 38538
+    },
+    {
+      "oid": "7844a6de6310cb7939eb66045025e5c87b4baeaf",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/attempts.json.gz",
+      "bytes": 74498
+    },
+    {
+      "oid": "483026942e29e07d399dcdc1a248ffa4684dfcf8",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/binary_manifest.py",
+      "bytes": 1177
+    },
+    {
+      "oid": "25723fa33ebe1aa91663faceef5f1806b9a170d3",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/capture.py",
+      "bytes": 6364
+    },
+    {
+      "oid": "d6d205933244adc952a30cee4903337eb4abdd6f",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/environment.json",
+      "bytes": 4901
+    },
+    {
+      "oid": "78099313340e0121d05fbafc742e3c6cc456679b",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/executions.json.gz",
+      "bytes": 4465853
+    },
+    {
+      "oid": "20a94658d46b4333c24f1c821fbd0376c837a041",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/extract.py",
+      "bytes": 20281
+    },
+    {
+      "oid": "aeb0440f14a1982c86300c9d02f48e589f0dce1e",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/extraction-validation.json",
+      "bytes": 30567
+    },
+    {
+      "oid": "f66e58b21b576c1a6153ca7bbad9c92ab2d6c540",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/owner-patch.json.gz",
+      "bytes": 481447
+    },
+    {
+      "oid": "70fb56ddc349122281eb415ee5266a737615e09b",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/owner-probe/OwnerProbe.csproj",
+      "bytes": 571
+    },
+    {
+      "oid": "e63203f48ec0c503b95aca16f4b7bbeecfe79ded",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/owner-probe/OwnerTemplate.cs",
+      "bytes": 7132
+    },
+    {
+      "oid": "73ffead4c41362f1bfec11653f8e526d41241473",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/owner-probe/Program.cs",
+      "bytes": 10296
+    },
+    {
+      "oid": "0703496fcbbe96e807487315fc5999c0aec439fa",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/owner.json.gz",
+      "bytes": 330904
+    },
+    {
+      "oid": "ab07745aafe01a219527ea8516b5d137f17abd14",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/owner_restore.py",
+      "bytes": 462
+    },
+    {
+      "oid": "f5cf957ad95cbf2e73a070c17ea0f083cb1424b2",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/readback.py",
+      "bytes": 2881
+    },
+    {
+      "oid": "4640e3fcaf47135bf75db08eb3d7fd85554aeeb1",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/recorder.json.gz",
+      "bytes": 222937
+    },
+    {
+      "oid": "541b21b504f72524ecb44941ec8141f8aaebd949",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/recorder/GcRecorder.csproj",
+      "bytes": 390
+    },
+    {
+      "oid": "035c851d53c894910302c5d26636091f0d475408",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/recorder/StartupHook.cs",
+      "bytes": 9027
+    },
+    {
+      "oid": "e2e0d1d14e0938ac76ab9b1529d10df1fe8213e9",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/results.json.gz",
+      "bytes": 52768
+    },
+    {
+      "oid": "c0f672f6846d8c68bb97d67d238320b8f2bc8e55",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/sites.json.gz",
+      "bytes": 423702
+    },
+    {
+      "oid": "52d6b351d2bb1396920a750669e3c3974d81e132",
+      "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/tables.py",
+      "bytes": 13344
+    }
+  ]
+}

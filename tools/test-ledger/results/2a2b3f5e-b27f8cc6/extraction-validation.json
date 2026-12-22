@@ -1,0 +1,532 @@
+{
+ "all_valid": true,
+ "extractor_sha256": "76f7d56676f25b55ed47829eff7513065fc1d97982ef21e91da0370f8f4e5d7e",
+ "outputs": [
+  {
+   "bytes": 8677,
+   "path": "attempts.json.gz",
+   "sha256": "53f6d7f84898c31973aa536e0375a22e4b08667f62a8b2024558b7945be1835e",
+   "uncompressed_bytes": 88971
+  },
+  {
+   "bytes": 1354529,
+   "path": "executions.json.gz",
+   "sha256": "63277d07e2e92e377e3833e0cd9925934f6c4350ffac401d56bbcaa74dfc41aa",
+   "uncompressed_bytes": 6740519
+  },
+  {
+   "bytes": 327259,
+   "path": "builds.json.gz",
+   "sha256": "8d4f9eb6e688eeca25edec8e8ec82ee7aef8f47990421c63aecbc9f666314f8f",
+   "uncompressed_bytes": 1257853
+  }
+ ],
+ "schema": 1,
+ "trx_extractor": {
+  "path": "tools/test-ledger/results/60f9a0f5-f82b0c72/extract.py",
+  "sha256": "400df8e82b601dd7f9574ad343f1dca49c45f637bd6510f053598f2048b4d683"
+ },
+ "validations": [
+  {
+   "assembly": "mist.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 167,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "smoke-1",
+   "outcomes": {
+    "Passed": 167
+   },
+   "raw_sha256": "caa05e903ba901a48002d17e7c2449648988058148a5316815660ddf274454dd",
+   "rows": 167
+  },
+  {
+   "assembly": "storm.consumerintegration.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 46,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "probe-1",
+   "outcomes": {
+    "Passed": 46
+   },
+   "raw_sha256": "d08d924070f7809e66e1372c737207f48118188c1df19a6fdb86cd737eae2d12",
+   "rows": 46
+  },
+  {
+   "assembly": "mist.cli.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 331,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "probe-1",
+   "outcomes": {
+    "Passed": 331
+   },
+   "raw_sha256": "d3619cba4448af4bb4827d278542352e849ac8fe5680ef2084982f93da6ad591",
+   "rows": 331
+  },
+  {
+   "assembly": "storm.sourcegenerator.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 918,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "probe-1",
+   "outcomes": {
+    "Passed": 935
+   },
+   "raw_sha256": "88f244b8bd8f53958cdf5fbb8eb0bef681e32df02dc0595f31a8c47303d24cd4",
+   "rows": 935
+  },
+  {
+   "assembly": "mist.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 25450,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "probe-1",
+   "outcomes": {
+    "Passed": 25469
+   },
+   "raw_sha256": "6d2b1098d3c1f60b2459f7f0e3eeac1e89e8405d16ad5a6a22d6bfe554b0a79a",
+   "rows": 25469
+  },
+  {
+   "assembly": "storm.consumerintegration.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 46,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "plain-1",
+   "outcomes": {
+    "Passed": 46
+   },
+   "raw_sha256": "feff172a8ce3b9af318b70b1c9c88ca3c259e383b7fb31fbc6a2503d29beea45",
+   "rows": 46
+  },
+  {
+   "assembly": "mist.cli.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 331,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "plain-1",
+   "outcomes": {
+    "Passed": 331
+   },
+   "raw_sha256": "ca7534d36fc474cdb12e6e8c9d67828bc65762ba105ba1cf6d28fac269a1230a",
+   "rows": 331
+  },
+  {
+   "assembly": "storm.sourcegenerator.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 918,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "plain-1",
+   "outcomes": {
+    "Passed": 935
+   },
+   "raw_sha256": "b64c03abe15b249a337ea1a0481c1d8078ae1a2bee4d1e6daf0f376b18f60502",
+   "rows": 935
+  },
+  {
+   "assembly": "mist.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 25450,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "plain-1",
+   "outcomes": {
+    "Passed": 25469
+   },
+   "raw_sha256": "8897b5958468525fe9da772be3ef8f9d2c33a2201043b5df22fa3acd8785df1a",
+   "rows": 25469
+  },
+  {
+   "assembly": "storm.consumerintegration.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 46,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "plain-2",
+   "outcomes": {
+    "Passed": 46
+   },
+   "raw_sha256": "ffb084b16229921387f4624531d56cc31d951308575f250a3a5779656e273b05",
+   "rows": 46
+  },
+  {
+   "assembly": "mist.cli.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 331,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "plain-2",
+   "outcomes": {
+    "Passed": 331
+   },
+   "raw_sha256": "0bab1b92d9d3cd3ddcaf2b528980e20b348f242c86f723b279dffdfe17c02b83",
+   "rows": 331
+  },
+  {
+   "assembly": "storm.sourcegenerator.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 918,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "plain-2",
+   "outcomes": {
+    "Passed": 935
+   },
+   "raw_sha256": "2674792b9f14d243be2d86beec04d9822112e48e3b7715ba1079affbec78c648",
+   "rows": 935
+  },
+  {
+   "assembly": "mist.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 25450,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "plain-2",
+   "outcomes": {
+    "Passed": 25469
+   },
+   "raw_sha256": "27dcefb1e0102fd8801d0008c94a36978e1bbef54f5e2e97f62c2ffdafe26eaf",
+   "rows": 25469
+  },
+  {
+   "assembly": "storm.consumerintegration.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 46,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "probe-2",
+   "outcomes": {
+    "Passed": 46
+   },
+   "raw_sha256": "422f4170fb24477431982b433866a3732a1766391da82a11badab6e87206eed6",
+   "rows": 46
+  },
+  {
+   "assembly": "mist.cli.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 331,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "probe-2",
+   "outcomes": {
+    "Passed": 331
+   },
+   "raw_sha256": "0dd5590b200a6efd0a8e647facd4b9a2c644990b7f99352b315be60ee9649297",
+   "rows": 331
+  },
+  {
+   "assembly": "storm.sourcegenerator.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 918,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "probe-2",
+   "outcomes": {
+    "Passed": 935
+   },
+   "raw_sha256": "2575a8cfa9aaaff57b560251ba32a6cbe8a20153312e3de957fe26fbdff7ded2",
+   "rows": 935
+  },
+  {
+   "assembly": "mist.tests.dll",
+   "counter_failed_matches": true,
+   "counter_passed_matches": true,
+   "counter_total_matches": true,
+   "definitions": 25450,
+   "exact_roundtrip_of_every_retained_field": true,
+   "kind": "trx",
+   "label": "probe-2",
+   "outcomes": {
+    "Passed": 25469
+   },
+   "raw_sha256": "1b0d94c6d2e91e4aee4259397ad7a5b0959613a59c5c3aac779f1628c1f95ff0",
+   "rows": 25469
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-79746-96af4fbb.tsv",
+   "kind": "builds",
+   "label": "smoke-1",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "498bda0386aa31b8ba2fc315315fd06b63e4089741286d7cf1f1af1627829ef5",
+   "rows": 24,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "files_match": true,
+   "kind": "builds-files",
+   "label": "smoke-1"
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-80067-bdcebc01.tsv",
+   "kind": "builds",
+   "label": "probe-1",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "de35d7087e252927df6c9586593498955e7079b637c8dc116c1fffcd8659e387",
+   "rows": 2657,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-80120-89ed2662.tsv",
+   "kind": "builds",
+   "label": "probe-1",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "56cb39211f00143fab686455c5352151e9c12f804ad5dbd6bb319b7612637cd6",
+   "rows": 1,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-80238-4b82ad21.tsv",
+   "kind": "builds",
+   "label": "probe-1",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "f8144e1f478985f40fa773a557b834f525af3e2f7f534c47288a6f9e250755ff",
+   "rows": 1,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-80253-f2a495f7.tsv",
+   "kind": "builds",
+   "label": "probe-1",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "ccbb48506a4aac1c46a2fa7b93b4fb63ac9f31abbed82d52970ef82a4ad06826",
+   "rows": 1,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-80367-17da44cf.tsv",
+   "kind": "builds",
+   "label": "probe-1",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "ea5c865beb160289e3d1bcf27888a7f9f64f1db59e2ec0dfe9c3fc145c67acbe",
+   "rows": 1,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-80380-5d4037de.tsv",
+   "kind": "builds",
+   "label": "probe-1",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "97d0799f2db67f7a42e255355b74b362534132b317f0224bac75f177b5b52e14",
+   "rows": 1,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-80385-10ea58fb.tsv",
+   "kind": "builds",
+   "label": "probe-1",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "e269474281d3c8a48b3b95b75db7cdc737660591f5b9c4347a000f1e52e7941e",
+   "rows": 1,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "files_match": true,
+   "kind": "builds-files",
+   "label": "probe-1"
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-87282-d5bc9221.tsv",
+   "kind": "builds",
+   "label": "probe-2",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "8e165b436da880b265c6076b62f3db3ee03ef83e1bf0d711f03ce96569b434ad",
+   "rows": 2657,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-87292-92444758.tsv",
+   "kind": "builds",
+   "label": "probe-2",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "5eebb61cb7a57ff90b145ffae270d16189beb6b5920e548c228e1000d6c6c7d6",
+   "rows": 1,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-87455-d96c5c60.tsv",
+   "kind": "builds",
+   "label": "probe-2",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "b8f684315e37157a6d5908f104f272133de83ce6402507256397d6486b996004",
+   "rows": 1,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-87470-c07fe96b.tsv",
+   "kind": "builds",
+   "label": "probe-2",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "d45728a05b894b0d654203fd1b02ccab058d637e352d8da2b0c5bab500e55659",
+   "rows": 1,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-87512-1f7afbb2.tsv",
+   "kind": "builds",
+   "label": "probe-2",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "4d9d2cee437e9501de6904ad2661903a02f83ccdfa378a7377083c00a95c1d0c",
+   "rows": 1,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-87549-f95a1ef6.tsv",
+   "kind": "builds",
+   "label": "probe-2",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "937bab8984199770600d4ffa2b675273e6e4d6e97bafd165033078fee0894728",
+   "rows": 1,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-87557-de7f6254.tsv",
+   "kind": "builds",
+   "label": "probe-2",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "ca825b528a29070c5eff75b89292cd8691aa4a60461ad3cde28e59032f3e91a3",
+   "rows": 1,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "files_match": true,
+   "kind": "builds-files",
+   "label": "probe-2"
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-89588-5836ce24.tsv",
+   "kind": "builds",
+   "label": "harness-2",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "fc4ea8e31ad37c3ef98a437f27aa617a49babf05f0f0243806f3b2764d621555",
+   "rows": 245,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "files_match": true,
+   "kind": "builds-files",
+   "label": "harness-2"
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-91845-ac664a79.tsv",
+   "kind": "builds",
+   "label": "harness-3",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "2c74cdbc0ee6a4a4a8817193ffe2f9e3ed73c8643bc05f1a78f45a7bce34b959",
+   "rows": 245,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "files_match": true,
+   "kind": "builds-files",
+   "label": "harness-3"
+  },
+  {
+   "control_matches": true,
+   "exact_roundtrip_of_every_build_row": true,
+   "file": "builds-93340-07119dcd.tsv",
+   "kind": "builds",
+   "label": "harness-4",
+   "raw_B_line_count_matches": true,
+   "raw_sha256": "c000a769ab7ee4e1a635ea7ba09158d2ee9ca97f9fd6abbdb3dd7c92473498aa",
+   "rows": 245,
+   "trailer_present": true,
+   "trailer_written_count_matches": true
+  },
+  {
+   "files_match": true,
+   "kind": "builds-files",
+   "label": "harness-4"
+  }
+ ]
+}

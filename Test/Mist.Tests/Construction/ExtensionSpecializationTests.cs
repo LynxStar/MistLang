@@ -29,6 +29,7 @@ public sealed class ExtensionSpecializationTests
             Scope = fixture.Block.Scope,
             DeclaringBlock = fixture.Block,
             DeclarationNode = HandBuiltModel.Node(17),
+            ClrReceiver = new ParameterModifier(false, true, OwnershipKind.Unrestricted, ByRefDirection.Ref),
         };
 
         var closed = fixture.Close(declaration, fixture.Integer);
@@ -43,6 +44,7 @@ public sealed class ExtensionSpecializationTests
         Assert.Same(declaration.Scope, closed.Scope);
         Assert.Same(fixture.Block, closed.DeclaringBlock);
         Assert.Same(fixture.Block, closed.ClosedBlock);
+        Assert.Equal(declaration.ClrReceiver, closed.ClrReceiver);
         Assert.Same(fixture.Integer, closed.ReturnType);
         Assert.Same(fixture.Integer, closed.ParametersList[0].Type);
     }

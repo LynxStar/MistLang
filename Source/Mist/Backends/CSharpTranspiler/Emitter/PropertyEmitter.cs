@@ -104,10 +104,11 @@ internal static class PropertyEmitter
             TrackedPropertyEmitter.EmitStore(property, name, property.Modifiers.IsStatic, init, writer);
         }
 
-        if(closing is not null && (self is null || AbsorbedAbstracts.Implements(self, TypeNameEmitter.Closed(closing), property)))
+        if(closing is not null && !SlotBridgeEmitter.Implements(property)
+            && (self is null || AbsorbedAbstracts.Implements(self, TypeNameEmitter.Closed(closing), property)))
         {
             var forwarded = (property.Getter is null ? "" : $"get => this.{name}; ") + (property.Setter is null ? "" : $"set => this.{name} = value; ");
-            writer.WriteLine($"{TupleNameBridgeEmitter.QualifiedType(property, closing) ?? typeName} {MethodEmitter.ExplicitName(closing, property.Name)} {{ {forwarded}}}");
+            writer.WriteLine($"{TupleNameBridgeEmitter.QualifiedType(property, closing) ?? typeName} {MethodEmitter.ClosingName(closing, property.DeclaringType)}.{IdentifierSpelling.Of(property.Name)} {{ {forwarded}}}");
         }
     }
 

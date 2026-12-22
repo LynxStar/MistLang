@@ -137,11 +137,12 @@ internal static class MethodEmitter
             }
         }
 
-        if(closing is not null && (self is null || AbsorbedAbstracts.Implements(self, TypeNameEmitter.Closed(closing), method)) && UnionSpecialization.Bridges(closing, method, copy))
+        if(closing is not null && !SlotBridgeEmitter.Implements(method)
+            && (self is null || AbsorbedAbstracts.Implements(self, TypeNameEmitter.Closed(closing), method)) && UnionSpecialization.Bridges(closing, method, copy))
         {
             var (slot, substitution) = Contract(method, closing);
             using var bridging = TypeEmitter.Copying(slot, method, copy);
-            var name = $"{TypeNameEmitter.Emit(closing)}.{UnionSpecialization.Copied(method.Name, copy)}";
+            var name = $"{ClosingName(closing, method.DeclaringType)}.{UnionSpecialization.Copied(method.Name, copy)}";
             var (bridge, arguments) = Forwarder(slot, method, name, diagnostics, substitution);
             writer.WriteBlankLine();
             using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
@@ -214,9 +215,9 @@ internal static class MethodEmitter
         writer.WriteBlankLine();
     }
 
-    internal static string? ExplicitName(IMistType? closing, string name)
+    internal static string ClosingName(IMistType closing, MemberType? owner)
     {
-        return closing is null ? null : $"{TypeNameEmitter.Emit(closing)}.{IdentifierSpelling.Of(name)}";
+        return TypeNameEmitter.Emit((owner is null ? null : SlotLift.Base(closing, owner)) ?? closing);
     }
 
     private static ClassType? OwnDrop(Method method, MemberType? owner)

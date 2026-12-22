@@ -81,6 +81,35 @@ public sealed class NestedUnionWideningTests
     }
 
     [Theory]
+    [InlineData(true, InPlace)]
+    [InlineData(false, Moved)]
+    public void AWidenedConstructorConstraintInputLeavesTheCopyInPlace(bool widened, string prefix)
+    {
+        ConstrainNestedToConstructorTaking(inner.TypeParametersList[0]);
+        Widen(widened ? hidden : shown);
+        var copy = Close(inner, hidden, shown);
+
+        using var specialization = UnionSpecialization.Enter(source.Built.Model, new DiagnosticBag());
+
+        Assert.StartsWith(prefix, TypeNameEmitter.Emit(copy), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Protected, Moved)]
+    [InlineData(Accessibility.Internal, InPlace)]
+    public void ACopyThatCouldStayStillMovesWhenAMemberReachableBeyondTheAssemblyExposesIt(Accessibility access, string prefix)
+    {
+        ConstrainNestedToConstructorTaking(inner.TypeParametersList[0]);
+        Widen(shown);
+        var copy = Close(inner, shown, source.Built.Type("Int32"));
+        AddMethod(outer, copy, access);
+
+        using var specialization = UnionSpecialization.Enter(source.Built.Model, new DiagnosticBag());
+
+        Assert.StartsWith(prefix, TypeNameEmitter.Emit(copy), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData(true, "Refusal.Root.Outer.Middle.Leaf__")]
     [InlineData(false, Moved)]
     public void AHelperMovesOnlyWithACopyThatMoves(bool widened, string prefix)
@@ -111,6 +140,11 @@ public sealed class NestedUnionWideningTests
         Store(other, Parameter(other, "Q"), Accessibility.Public);
         AddMethod(other, source.Built.Type("Int32"), Accessibility.Public, creates: type);
         _ = Close(other, Declare("Secret", root, Accessibility.Private));
+    }
+
+    private void ConstrainNestedToConstructorTaking(TypeParameter input)
+    {
+        Parameter(Declare("Nested<>", inner), "U").ConstraintsList.Add(new ConstructorConstraint([input]));
     }
 
     private ConstructedType Close(ClassType definition, params IMistType[] arguments)

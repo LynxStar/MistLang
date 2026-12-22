@@ -524,7 +524,8 @@ internal static class ExpressionBinder
         ConcreteType definition, IReadOnlyList<Expression> arguments, Storm.Runtime.SyntaxNode node, BuilderContext context)
     {
         var declaresNone = definition is { IsIntrinsic: false, CloneSource: null, Assembly.Kind: not MistAssemblyKind.Ambient };
-        var choice = new OverloadChoice<Constructor> { Selected = null, NoArityMatch = declaresNone && arguments.Count > 0 };
+        var lacksParameterless = LacksParameterlessConstructor(definition);
+        var choice = new OverloadChoice<Constructor> { Selected = null, NoArityMatch = arguments.Count > 0 ? declaresNone : lacksParameterless };
 
         if(choice.NoArityMatch)
         {
@@ -534,11 +535,20 @@ internal static class ExpressionBinder
             };
 
             choice.FailureExpression = OverloadFailure.Retain(
-                choice, [implicitConstructor], arguments,
+                choice, lacksParameterless ? [] : [implicitConstructor], arguments,
                 $"constructor '{MistType.StripArity(definition.Name)}'", node, context.Diagnostics);
         }
 
         return choice;
+    }
+
+    /// <summary>
+    /// Standard declares the constructors an intrinsic class has, except that <c>ValueTask</c>, a Mist class over a
+    /// CLR struct, keeps the struct's own parameterless one. Asked only of a type that declares none.
+    /// </summary>
+    private static bool LacksParameterlessConstructor(ConcreteType definition)
+    {
+        return definition is ClassType { IsIntrinsic: true } && definition.FullyQualifiedName != WellKnownTypes.ValueTaskGeneric.FullyQualifiedName;
     }
 
     private static Expression BindArrayCreation(ArrayCreationExpressionPrimaryNode node, BindingContext ctx, BuilderContext context)

@@ -98,7 +98,7 @@ internal static class LentValues
 
         var roots = scope switch
         {
-            ExpressionStatement or ReturnStatement => Roots((Statement)scope),
+            Statement statement when HoldsReceivers(statement) => Roots(statement),
             WhileStatement or ForStatement => RepeatedRoots((Statement)scope),
             Expression body => [body],
             _ => [],
@@ -114,7 +114,26 @@ internal static class LentValues
             return [.. Initializing(initializer), .. LoanedBy(declaration, tiers ?? LocalTiers.Current)];
         }
 
-        return In(Roots(statement), statement is ExpressionStatement or ReturnStatement ? node => Receiver(node) : null);
+        return In(Roots(statement), HoldsReceivers(statement) ? node => Receiver(node) : null);
+    }
+
+    /// <summary>
+    /// The receivers a root holds beyond what it lends: an if statement ends them once its condition has run.
+    /// </summary>
+    public static List<Expression> Receivers(Expression root)
+    {
+        var lent = In([root], null);
+        return [.. Within(root).Where(value => !lent.Contains(value))];
+    }
+
+    public static IEnumerable<Expression> Receivers(Statement statement)
+    {
+        return HoldsReceivers(statement) ? Roots(statement).SelectMany(Receivers) : [];
+    }
+
+    private static bool HoldsReceivers(Statement statement)
+    {
+        return statement is ExpressionStatement or ReturnStatement or IfStatement or WithBlockStatement or ForEachStatement or TupleDeconstructionStatement;
     }
 
     public static IEnumerable<Expression> ReadonlyArgumentTemporaries(Expression initializer)
@@ -136,9 +155,13 @@ internal static class LentValues
 
     private static Expression? InitializerReceiver(object node)
     {
-        return node is InvocationExpression { Method.Modifiers.IsRef: false } call && !TaskResult.Awaits(call.Type)
-            ? Receiver(call)
-            : null;
+        return node switch
+        {
+            InvocationExpression { Method.Modifiers.IsRef: false } call when !TaskResult.Awaits(call.Type) => Receiver(call),
+            MemberAccessExpression { Member: not PropertyResult { Property.Modifiers.IsRef: true } } read
+                when !TaskResult.Awaits(read.Type) && !OwnedTypes.IsOwnedValue(read.Type, FlowGraphs.Shared.Clones) => Receiver(read),
+            _ => null,
+        };
     }
 
     public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalTiers tiers)

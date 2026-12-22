@@ -367,7 +367,7 @@ internal static partial class BodyEmitter
     {
         if(initializer is not null)
         {
-            EndLentValues(LentValues.ReadonlyArgumentTemporaries(initializer), writer);
+            EndLentValues(LentValues.ReadonlyArgumentTemporaries(initializer).Concat(LentValues.Receivers(initializer)), writer);
         }
     }
 

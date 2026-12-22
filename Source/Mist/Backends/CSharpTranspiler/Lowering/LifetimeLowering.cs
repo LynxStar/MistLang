@@ -43,7 +43,7 @@ internal static class LifetimeLowering
     private static Dictionary<ArgumentSelection, string>? choices;
 
     [ThreadStatic]
-    private static Dictionary<Block, List<(string Temp, string Flag, IMistType Type)>>? renewed;
+    private static Dictionary<object, List<(string Temp, string Flag, IMistType Type)>>? renewed;
 
     public static LifetimePlan Active => active ?? LifetimePlan.Empty;
 
@@ -122,7 +122,7 @@ internal static class LifetimeLowering
         flags = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         lent = new Dictionary<Expression, (string, string)>(ReferenceEqualityComparer.Instance);
         lending = new HashSet<Statement>(ReferenceEqualityComparer.Instance);
-        renewed = new Dictionary<Block, List<(string, string, IMistType)>>(ReferenceEqualityComparer.Instance);
+        renewed = new Dictionary<object, List<(string, string, IMistType)>>(ReferenceEqualityComparer.Instance);
         receivers = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         choices = new Dictionary<ArgumentSelection, string>();
         return new Body();
@@ -146,7 +146,9 @@ internal static class LifetimeLowering
             : LentValues.Once(statement, Active.Tiers);
         var initializerReceivers = declared is null ? [] : ScopedInitializerReceivers(declared);
         var suspends = BodyEmitter.MaySuspendHolding(statement);
-        var held = once.Where(value => !initializerReceivers.Contains(value))
+        var unheld = statement is IfStatement or WithBlockStatement or ForEachStatement or TupleDeconstructionStatement && suspends
+            ? LentValues.Receivers(statement).Where(receiver => RefStructs.Is(receiver.Type)).ToList() : initializerReceivers;
+        var held = once.Where(value => !unheld.Contains(value))
             .Concat(LentValues.HeldBy(statement).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
             .Select(value => Hold(value, writer)).ToList();
         var repeated = LentValues.Repeated(statement).Select(value => Hold(value, writer)).ToList();
@@ -154,6 +156,16 @@ internal static class LifetimeLowering
         if(repeated.Count > 0)
         {
             renewed[statement is WhileStatement loop ? loop.Body : ((ForStatement)statement).Body] = repeated;
+        }
+
+        for(var branch = statement as IfStatement; branch is not null; branch = branch.ElseBranch as IfStatement)
+        {
+            var ended = branch.ConditionBinds ? [] : LentValues.Receivers(branch.Condition)
+                .Where(lent.ContainsKey).Select(value => (lent[value].Temp, lent[value].Flag, value.Type)).Reverse().ToList();
+            foreach(var exit in new object?[] { branch.ThenBranch, branch.ElseBranch }.OfType<object>().Where(_ => ended.Count > 0))
+            {
+                renewed[exit] = [.. Renewed(exit), .. ended];
+            }
         }
 
         return [.. held, .. repeated];
@@ -212,7 +224,7 @@ internal static class LifetimeLowering
         return lent is not null && lent.TryGetValue(value, out var held) ? held : null;
     }
 
-    public static IReadOnlyList<(string Temp, string Flag, IMistType Type)> Renewed(Block body)
+    public static IReadOnlyList<(string Temp, string Flag, IMistType Type)> Renewed(object body)
     {
         return renewed?.GetValueOrDefault(body) ?? [];
     }

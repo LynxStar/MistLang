@@ -16,6 +16,7 @@ internal static partial class BodyEmitter
 {
     private static void EmitIfOrOwning(IfStatement branch, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        EmitRenewed(branch, writer);
         EmitRefReplays(branch, writer);
         using var emitting = Emitting(branch);
         var bound = LifetimeLowering.Active.Bound(branch);

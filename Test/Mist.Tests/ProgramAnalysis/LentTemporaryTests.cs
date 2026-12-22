@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -71,11 +72,15 @@ public sealed class LentTemporaryTests
     }
 
     [Theory]
-    [InlineData("statement", true)]
-    [InlineData("return", true)]
-    [InlineData("declaration", true)]
-    [InlineData("if", false)]
-    public void AFreshReceiverIsHeldOnlyByARootThatEndsWithIt(string root, bool held)
+    [InlineData("statement")]
+    [InlineData("return")]
+    [InlineData("declaration")]
+    [InlineData("if")]
+    [InlineData("else if")]
+    [InlineData("with")]
+    [InlineData("foreach")]
+    [InlineData("deconstruction")]
+    public void AFreshReceiverIsHeldByTheStatementWhoseExpressionMakesIt(string root)
     {
         var made = f.New(1);
         var call = f.CallOn(made, conditional: false);
@@ -84,11 +89,47 @@ public sealed class LentTemporaryTests
             "statement" => Run(call),
             "return" => Return(call),
             "declaration" => Declare(f.Local("kept", f.Int32), call),
-            _ => new IfStatement(call, HandBuiltModel.Block(), null),
+            "if" => new IfStatement(call, HandBuiltModel.Block(), null),
+            "else if" => f.If(HandBuiltModel.Block(), null) is var first
+                ? new IfStatement(first.Condition, first.ThenBranch, new IfStatement(call, HandBuiltModel.Block(), null)) : null!,
+            "with" => With(call, HandBuiltModel.Block()),
+            "foreach" => new ForEachStatement(f.Local("each", f.Int32), call, HandBuiltModel.Block()),
+            _ => new TupleDeconstructionStatement([f.Local("a", f.Int32), f.Local("b", f.Int32)], f.Tuple(call, HandBuiltModel.Literal(f.Int32, 2))),
         };
 
-        Assert.Equal(held, LentValues.Once(statement).Contains(made));
-        Assert.Equal(held, LentValues.HeldReceivers(statement).Contains(made));
+        Assert.Contains(made, LentValues.Once(statement));
+        Assert.Contains(made, LentValues.HeldReceivers(statement));
+    }
+
+    [Theory]
+    [InlineData("copied field", true)]
+    [InlineData("owned field", false)]
+    [InlineData("call", true)]
+    public void AnInitializerHoldsAFreshReceiverOnlyWhereTheDeclaredLocalKeepsNothingOfIt(string read, bool held)
+    {
+        var holder = f.New(1);
+        var count = new Field("Count", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = f.Token };
+        var twin = new Field("Twin", f.Token, OwnershipKind.Owned, default) { DeclaringType = f.Token };
+        Expression initializer = read switch
+        {
+            "copied field" => new MemberAccessExpression(HandBuiltModel.Node(), holder, "Count", f.Int32, member: new FieldResult(count, f.Token, [])),
+            "owned field" => new MemberAccessExpression(HandBuiltModel.Node(), holder, "Twin", f.Token, member: new FieldResult(twin, f.Token, [])),
+            _ => f.CallOn(holder, conditional: false),
+        };
+
+        Assert.Equal(held, LentValues.InitializerReceivers(initializer).Contains(holder));
+        Assert.Equal(held, LentValues.Initializing(initializer).Contains(holder));
+    }
+
+    [Fact]
+    public void TheReceiversOfAConditionAreWhatItHoldsBeyondWhatItLends()
+    {
+        var receiver = f.New(1);
+        var lent = f.New(2);
+        var condition = new BinaryExpression(HandBuiltModel.Node(), f.CallOn(receiver, conditional: false), BinaryOperatorKind.LogicalAnd, f.Call(f.Peek, lent), f.Boolean);
+
+        Assert.Equal([receiver], LentValues.Receivers(condition));
+        Assert.Contains(lent, LentValues.Within(condition));
     }
 
     [Fact]

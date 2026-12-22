@@ -28,6 +28,10 @@ public sealed class AccessibilityReachTests
     [InlineData("associated type bound", Accessibility.Public, false)]
     [InlineData("indexer parameter", Accessibility.Internal, true)]
     [InlineData("indexer parameter", Accessibility.Public, false)]
+    [InlineData("extension method parameter", Accessibility.Internal, true)]
+    [InlineData("extension method parameter", Accessibility.Public, false)]
+    [InlineData("extension property", Accessibility.Internal, true)]
+    [InlineData("extension property", Accessibility.Public, false)]
     public void ASignatureExposesOnlyTypesAsAccessibleAsItself(string position, Accessibility access, bool refused)
     {
         var fragment = new DeclarationFragments();
@@ -51,6 +55,31 @@ public sealed class AccessibilityReachTests
                 break;
             case "constructor constraint":
                 DeclarationFragments.Parameter(owner, owner.Scope, "T").ConstraintsList.Add(new ConstructorConstraint([hidden]));
+                break;
+            case "extension method parameter":
+            case "extension property":
+                var body = HandBuiltModel.Block();
+                var block = new ExtensionBlock("self", "Refusal", new Scope(null), null) { ResolvedReceiverType = integer };
+                fragment.Extensions.Add(block);
+                fragment.Root = body;
+
+                if(position == "extension property")
+                {
+                    block.PropertiesList.Add(new Property("Shown", hidden, DeclarationFragments.Public)
+                    {
+                        DeclarationNode = HandBuiltModel.Node(30),
+                        Getter = new PropertyAccessor { Body = body },
+                    });
+                }
+                else
+                {
+                    block.MethodsList.Add(new Method("Take", integer, [new Parameter("item", hidden)], DeclarationFragments.Public)
+                    {
+                        DeclarationNode = HandBuiltModel.Node(30),
+                        Body = body,
+                    });
+                }
+
                 break;
             case "method constraint":
                 var method = DeclarationFragments.Method(owner, "Generic", integer);

@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -12,22 +13,23 @@ namespace Mist.ProgramAnalysis;
 /// <summary>
 /// What one body calls the value it is asked about, and whose value each name is. A place is storage inside the value,
 /// so storing to one changes the value, where storing to a local that merely refers to it does not. A local that is also
-/// given something else names the value only where <see cref="ValueFlow"/> finds it may still hold it. A reference a
-/// member returns is a place only when its body returns one, so lending a static or another object's field is not.
+/// given something else names the value only where <see cref="ValueFlow"/> finds it may still hold it. What a call returns
+/// names the value only when the body that runs returns it, or returns a reference to a place in it.
 /// </summary>
 internal sealed class ValueNames
 {
     private readonly ValueBody body;
-    private readonly ReturnedPlaces returned;
+    private readonly ReturnedNames returned;
     private readonly Dictionary<object, object> owners = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> written = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> read = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> returning = new(ReferenceEqualityComparer.Instance);
     private Func<LocalReferenceExpression, bool> holds = static _ => true;
 
-    public ValueNames(ValueBody body, ReturnedPlaces? returned = null)
+    public ValueNames(ValueBody body, ReturnedNames? returned = null)
     {
         this.body = body;
-        this.returned = returned ?? new ReturnedPlaces();
+        this.returned = returned ?? new ReturnedNames();
         Nodes = [.. BodyWalker.DescendantsAndSelf(body.Root)];
 
         foreach(var node in Nodes)
@@ -109,35 +111,64 @@ internal sealed class ValueNames
         };
     }
 
-    public object? ReturnedBy(Expression access)
+    public object? NamedBy(Expression expression, bool byReference)
+    {
+        return byReference ? PlaceOf(expression) : SharedOf(expression);
+    }
+
+    public object? ReturnedBy(Expression access, bool byReference = true)
     {
         var (member, modifiers, receiver) = access switch
         {
             MemberAccessExpression { Member: PropertyResult { Property: { } property } } read => ((object)property, property.Modifiers, read.Receiver),
             PropertyReferenceExpression { Property: var property } => (property, property.Modifiers, null),
+            ExtensionPropertyAccessExpression { Property: var property } extension => (property, property.Modifiers, extension.Receiver),
             IndexExpression { Indexer: { } indexer } index => (indexer, indexer.Modifiers, index.Receiver),
             InvocationExpression { Method: { } method } call => (method, method.Modifiers, Operands.ReceiverOf(call)),
             _ => default,
         };
 
-        if(!modifiers.IsRef)
+        var constrained = ReferenceEquals(body.Value, ValueBody.Constrained);
+        if(modifiers.IsRef != byReference || (constrained && !byReference))
         {
             return null;
         }
 
         var entered = ValueBody.Entered(member);
-        if(entered is { } run && !modifiers.IsStatic && ValueOf(receiver) is { } owner && returned.OwnerIn(run) is not null)
+        if(member is Method nested && !ValueBody.IsMember(nested))
+        {
+            if(ReturnedWithin(nested, byReference) is { } captured)
+            {
+                return captured;
+            }
+        }
+        else if(entered is { } run && !modifiers.IsStatic && ValueOf(receiver) is { } owner && returned.OwnerIn(run, byReference) is not null)
         {
             return owner;
         }
 
-        var handed = access is InvocationExpression { Method: { } callee } invocation ? Handed(callee, invocation.Arguments) : [];
-        return handed.FirstOrDefault(lent => lent.Body is { } given && returned.OwnerIn(given) is not null).Owner
-            ?? (ReferenceEquals(body.Value, ValueBody.Constrained) && entered is { Root: var root } ? returned.OwnerIn(new ValueBody(root, ValueBody.Constrained, false)) : null);
+        return Handed(access).FirstOrDefault(lent => lent.Body is { } given && returned.OwnerIn(given, byReference) is not null).Owner
+            ?? (constrained && entered is { Root: var root } ? returned.OwnerIn(new ValueBody(root, ValueBody.Constrained, false), byReference) : null);
     }
 
-    public IEnumerable<(ValueBody? Body, object Owner, bool IsPlace)> Handed(Method callee, IReadOnlyList<Expression> arguments)
+    public IEnumerable<(ValueBody? Body, object Owner, bool IsPlace)> Handed(object node)
     {
+        var (callee, arguments) = node switch
+        {
+            InvocationExpression { Signature: { } called } call => (called, call.Arguments),
+            NewExpression { Constructor: { } constructor } creation => (constructor, creation.Arguments),
+            BinaryExpression { Operator: { } binary } expression => (binary, [expression.Left, expression.Right]),
+            UnaryExpression { Operator: { } unary } expression => (unary, [expression.Operand]),
+            CastExpression { Operator: { } conversion } expression => (conversion, [expression.Operand]),
+            ImplicitConversionExpression { Operator: { } conversion } expression => (conversion, [expression.Operand]),
+            _ => (null, []),
+        };
+
+        if(callee is null)
+        {
+            yield break;
+        }
+
         for(var i = 0; i < arguments.Count; i++)
         {
             var slot = ValuePack.SlotOf(callee.ParametersList, arguments.Count, i);
@@ -203,10 +234,26 @@ internal sealed class ValueNames
         {
             ThisExpression => ValueOf(null),
             LocalReferenceExpression local => !IsPlace(local.Local) || OwnedTypes.IsStructStorage(local.Local.Type) ? OwnerOf(local) : null,
-            _ when !OwnedTypes.IsValueHolder(expression.Type) => null,
+            AsyncExpression started => ValueOf(started.Operand),
+            AssignmentExpression stored => ValueOf(stored.Value) ?? (stored.IsCoalescing ? ValueOf(stored.Target) : null),
+            _ when TaskResult.Dropped(expression) is { } task => ValueOf(task),
+            _ when !OwnedTypes.IsValueHolder(expression.Type) => ReturnedBy(expression, byReference: false),
             FieldReferenceExpression or BackingFieldReferenceExpression or MemberAccessExpression { Member: FieldResult } => PlaceOf(expression),
             _ => ReturnedBy(expression),
         };
+    }
+
+    private object? ReturnedWithin(Method function, bool byReference)
+    {
+        var declaration = function.SourceDeclaration ?? function;
+        if(declaration.Body is not { } run || !returning.Add(declaration))
+        {
+            return null;
+        }
+
+        var owner = BodyWalker.Returned(run, byReference).Select(value => NamedBy(value, byReference)).FirstOrDefault(named => named is not null);
+        _ = returning.Remove(declaration);
+        return owner;
     }
 
     private object? ConstrainedBy(IMistType type)

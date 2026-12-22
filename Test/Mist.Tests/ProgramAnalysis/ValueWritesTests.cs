@@ -84,6 +84,20 @@ public sealed class ValueWritesTests
     [InlineData("local a function writes after it is given it")]
     [InlineData("local a function gives it")]
     [InlineData("ref local bound to its field last")]
+    [InlineData("member that returns it")]
+    [InlineData("member that returns what another returns")]
+    [InlineData("member that returns it on one path")]
+    [InlineData("property that returns it")]
+    [InlineData("extension property that returns it")]
+    [InlineData("local given what a member returns")]
+    [InlineData("static method that returns the argument it is")]
+    [InlineData("operator that returns the operand it is")]
+    [InlineData("local function that returns it")]
+    [InlineData("local function that returns a local holding it")]
+    [InlineData("local given again what a local function returns")]
+    [InlineData("task of a member that returns it")]
+    [InlineData("assignment that stores it")]
+    [InlineData("ref member of what a member returns")]
     public void AMemberThatChangesTheValueItRunsOnWritesIt(string form)
     {
         Assert.True(ValueWrites.By(Member("Probe", counter, Body(form))));
@@ -112,6 +126,15 @@ public sealed class ValueWritesTests
     [InlineData("local a function reads after it is given another object")]
     [InlineData("parameter given another object first")]
     [InlineData("ref local bound to another object's field last")]
+    [InlineData("member that returns another object")]
+    [InlineData("assignment that stores another object")]
+    [InlineData("member that returns it only read")]
+    [InlineData("member that returns the object a field refers to")]
+    [InlineData("member that returns a copy of a stored struct")]
+    [InlineData("static method that returns the other argument")]
+    [InlineData("local function that returns another object")]
+    [InlineData("members that return each other")]
+    [InlineData("local functions that return each other")]
     public void AMemberThatChangesSomethingElseDoesNotWriteItsValue(string form)
     {
         Assert.False(ValueWrites.By(Member("Probe", counter, Body(form))));
@@ -206,6 +229,15 @@ public sealed class ValueWritesTests
         Assert.Equal(refused, ReadonlyParameterReceivers.WriteThrough(target, new CloneDerivation([])) is not null);
     }
 
+    [Fact]
+    public void AGenericBodyDoesNotFollowWhatAMemberOfAReadonlyConstrainedValueReturns()
+    {
+        var returned = Call(Name(new LocalVariable("t", Constrained())), Giving(new ThisExpression(HandBuiltModel.Node(), counter)));
+
+        Assert.Null(ReadonlyParameterReceivers.WriteThrough(Read(returned, count), new CloneDerivation([])));
+        Assert.Null(ReadonlyParameterReceivers.WriteThrough(Call(returned, Lending("Slot", Own(count))), new CloneDerivation([])));
+    }
+
     private TypeParameter Constrained()
     {
         var type = new TypeParameter("T", 0, new Scope(null), null);
@@ -255,6 +287,32 @@ public sealed class ValueWritesTests
             }, self))],
             "ref local bound to another object's field last" => [new LocalDeclarationStatement(reference, Own(count)), new RefRebindStatement(node, Name(reference), Read(Name(made), count)), Set(Name(reference))],
             "ref local bound to its field last" => [new LocalDeclarationStatement(reference, Read(Name(made), count)), new RefRebindStatement(node, Name(reference), Own(count)), Set(Name(reference))],
+            "member that returns it" => [Set(Read(Call(self, Giving(self)), count))],
+            "member that returns what another returns" => [new ExpressionStatement(Call(Call(self, Giving(Call(self, Giving(self)))), add))],
+            "member that returns it on one path" => [Set(Read(Call(self, Giving(self, new IfStatement(Name(new LocalVariable("b", model.Type("Boolean"))), HandBuiltModel.Block(GiveBack(Name(made))), null))), count))],
+            "property that returns it" => [new ExpressionStatement(Call(Get(self, new Property("Me", counter, default) { Getter = new PropertyAccessor { Body = HandBuiltModel.Block(GiveBack(self)) }, DeclaringType = counter }), add))],
+            "extension property that returns it" => [new ExpressionStatement(Call(new ExtensionPropertyAccessExpression(node, self, ExtensionSelf(), "Probe", counter), add))],
+            "local given what a member returns" => [new LocalDeclarationStatement(alias, Call(self, Giving(self))), Set(Read(Name(alias), count))],
+            "static method that returns the argument it is" => [Set(Read(CallStatic(Returning(given, passed), self), count))],
+            "static method that returns the other argument" => [new LocalDeclarationStatement(alias, self), Set(Read(CallStatic(Returning(given, passed), Name(made)), count))],
+            "operator that returns the operand it is" => [Set(Read(new UnaryExpression(node, UnaryOperatorKind.Negate, self, counter)
+            {
+                Operator = new Operator(OperatorKind.Minus, counter, [given], new MemberModifiers { IsStatic = true }) { Body = HandBuiltModel.Block(GiveBack(Name(passed))), DeclaringType = counter },
+            }, count))],
+            "local function that returns it" => Nested(GiveBack(self)),
+            "local function that returns a local holding it" => [new LocalDeclarationStatement(alias, self), .. Nested(GiveBack(Name(alias)))],
+            "local given again what a local function returns" => [new LocalDeclarationStatement(copied, Name(made)), .. Nested(copied, new LocalDeclarationStatement(alias, self), GiveBack(Name(alias)))],
+            "local function that returns another object" => [new LocalDeclarationStatement(alias, self), .. Nested(GiveBack(Name(made)))],
+            "local functions that return each other" => MutualFunctions(),
+            "task of a member that returns it" => [Set(Read(Call(new AsyncExpression(node, Call(self, Giving(self)), model.Type("Task"), isLift: true), Drop()), count))],
+            "assignment that stores it" => [Set(Read(new AssignmentExpression(node, Name(alias), self, counter), count))],
+            "assignment that stores another object" => [new LocalDeclarationStatement(alias, self), Set(Read(new AssignmentExpression(node, Name(alias), Name(made), counter), count))],
+            "ref member of what a member returns" => [Set(Call(Call(self, Giving(self)), Lending("Slot", Own(count))))],
+            "member that returns another object" => [Set(Read(Call(self, Giving(Name(made))), count))],
+            "member that returns it only read" => [new LocalDeclarationStatement(alias, Call(self, Giving(self))), new ExpressionStatement(Read(Name(alias), count)), new ExpressionStatement(Call(Name(alias), log))],
+            "member that returns the object a field refers to" => [Set(Read(Call(self, Giving(Own(other))), count))],
+            "member that returns a copy of a stored struct" => [new ExpressionStatement(Call(Call(self, Giving(Own(spot))), move))],
+            "members that return each other" => [Set(Read(Call(self, MutualMembers()), count))],
             "own field" => [Set(Own(count))],
             "compound assignment" => [new ExpressionStatement(new CompoundAssignmentExpression(node, Own(count), BinaryOperatorKind.Add, HandBuiltModel.Literal(integer, 1L), integer, null, IncrementForm.None))],
             "exchange" => [new ExpressionStatement(new SwapExpression(node, Own(count), Name(new LocalVariable("n", integer)), model.Type("Void")))],
@@ -324,6 +382,69 @@ public sealed class ValueWritesTests
             Body = HandBuiltModel.Block(Return(Name(new LocalVariable("given", integer) { Parameter = parameter, IsRef = true }))),
             DeclaringType = counter,
         }, place);
+    }
+
+    private Method Giving(Expression value, params Statement[] before)
+    {
+        return new Method("Give", value.Type, [], default) { Body = HandBuiltModel.Block([.. before, GiveBack(value)]), DeclaringType = counter };
+    }
+
+    private Method Returning(Parameter given, LocalVariable passed)
+    {
+        return new Method("Same", counter, [given], new MemberModifiers { IsStatic = true }) { Body = HandBuiltModel.Block(GiveBack(Name(passed))), DeclaringType = counter };
+    }
+
+    private Property ExtensionSelf()
+    {
+        var self = new LocalVariable("self", counter);
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), null) { Receiver = self };
+        return new Property("Mine", counter, default) { Getter = new PropertyAccessor { Body = HandBuiltModel.Block(GiveBack(Name(self))) }, DeclaringBlock = block };
+    }
+
+    private static Method Drop()
+    {
+        var task = new ClassType("Task<>", "Standard", new Scope(null), null, null);
+        return new Method("Drop", HandBuiltModel.Class("Counter"), [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = task };
+    }
+
+    private Method MutualMembers()
+    {
+        var body = HandBuiltModel.Block();
+        var first = new Method("First", counter, [], default) { Body = body, DeclaringType = counter };
+        body.Statements = [GiveBack(Call(new ThisExpression(HandBuiltModel.Node(), counter), Giving(Call(new ThisExpression(HandBuiltModel.Node(), counter), first))))];
+        return first;
+    }
+
+    private Statement[] Nested(params Statement[] body)
+    {
+        var function = new Method("me", counter, [], default) { Body = HandBuiltModel.Block(body) };
+        return [new LocalFunctionStatement(function, []), Set(Read(CallNested(function), count))];
+    }
+
+    private Statement[] Nested(LocalVariable result, params Statement[] body)
+    {
+        var function = new Method("me", counter, [], default) { Body = HandBuiltModel.Block(body) };
+        return [new LocalFunctionStatement(function, []), Give(result, CallNested(function)), Set(Read(Name(result), count))];
+    }
+
+    private Statement[] MutualFunctions()
+    {
+        var body = HandBuiltModel.Block();
+        var first = new Method("first", counter, [], default) { Body = body };
+        var second = new Method("second", counter, [], default) { Body = HandBuiltModel.Block(GiveBack(CallNested(first))) };
+        body.Statements = [GiveBack(CallNested(second))];
+        return [new LocalFunctionStatement(first, []), new LocalFunctionStatement(second, []), Set(Read(CallNested(first), count))];
+    }
+
+    private static InvocationExpression CallNested(Method function)
+    {
+        var named = new MethodGroupExpression(HandBuiltModel.Node(), null, function.Name, [function], null);
+        return new InvocationExpression(HandBuiltModel.Node(), named, [], function.ReturnType, function, []);
+    }
+
+    private static ReturnStatement GiveBack(Expression value)
+    {
+        return new ReturnStatement(value, value.Type);
     }
 
     private static ReturnStatement Return(Expression place)

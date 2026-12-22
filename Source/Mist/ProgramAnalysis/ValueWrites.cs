@@ -31,7 +31,7 @@ internal static class ValueWrites
 
     private static bool Reaches(ValueBody entry)
     {
-        var returned = new ReturnedPlaces();
+        var returned = new ReturnedNames();
         var entered = new HashSet<ValueBody>();
         var pending = new Stack<ValueBody>([entry]);
 
@@ -68,27 +68,15 @@ internal static class ValueWrites
 
     private static IEnumerable<ValueBody?> Calls(object node, ValueNames names)
     {
-        var (callee, arguments) = node switch
-        {
-            InvocationExpression call => (call.Signature, call.Arguments),
-            NewExpression { Constructor: { } constructor } creation => (constructor, creation.Arguments),
-            BinaryExpression { Operator: { } binary } expression => (binary, [expression.Left, expression.Right]),
-            UnaryExpression { Operator: { } unary } expression => (unary, [expression.Operand]),
-            CastExpression { Operator: { } conversion } expression => (conversion, [expression.Operand]),
-            ImplicitConversionExpression { Operator: { } conversion } expression => (conversion, [expression.Operand]),
-            _ => (null, []),
-        };
-
-        var handed = callee is null ? [] : names.Handed(callee, arguments);
-        return Run(node, names).Where(body => body is not null).Concat(handed.Where(lent => lent.IsPlace || lent.Body is not null).Select(lent => lent.Body));
+        return Run(node, names).Where(body => body is not null).Concat(names.Handed(node).Where(lent => lent.IsPlace || lent.Body is not null).Select(lent => lent.Body));
     }
 
     private static IEnumerable<ValueBody?> Run(object node, ValueNames names)
     {
         return node switch
         {
-            InvocationExpression { Method: { Modifiers.IsStatic: false } method } call when IsMember(method) && names.IsReceiver(Operands.ReceiverOf(call)) => [ValueBody.Entered(method)],
-            FunctionReferenceExpression { Method: { Modifiers.IsStatic: false } method } reference when IsMember(method) && names.IsReceiver(reference.Receiver) => [ValueBody.Entered(method)],
+            InvocationExpression { Method: { Modifiers.IsStatic: false } method } call when ValueBody.IsMember(method) && names.IsReceiver(Operands.ReceiverOf(call)) => [ValueBody.Entered(method)],
+            FunctionReferenceExpression { Method: { Modifiers.IsStatic: false } method } reference when ValueBody.IsMember(method) && names.IsReceiver(reference.Receiver) => [ValueBody.Entered(method)],
             PropertyReferenceExpression { Property: { Modifiers.IsStatic: false } property } when names.IsReceiver(null) => Accessed(node, property, names),
             MemberAccessExpression { Member: PropertyResult { Property: { Modifiers.IsStatic: false } property } } access when names.IsReceiver(access.Receiver) => Accessed(node, property, names),
             ExtensionPropertyAccessExpression { Property: { Modifiers.IsStatic: false } property } extension when names.IsReceiver(extension.Receiver) => Accessed(node, property, names),
@@ -103,11 +91,6 @@ internal static class ValueWrites
             SwitchExpression choice when names.IsReceiver(choice.Scrutinee) => choice.Arms.SelectMany(arm => Read(arm.Pattern)).Select(member => ValueBody.Entered(member)),
             _ => [],
         };
-    }
-
-    private static bool IsMember(Method method)
-    {
-        return method.DeclaringType is not null || method.DeclaringBlock is not null;
     }
 
     private static IEnumerable<ValueBody?> Accessed(object node, Property property, ValueNames names)

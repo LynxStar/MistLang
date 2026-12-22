@@ -382,9 +382,10 @@ For each type parameter T with constraints:
 
 When `T` has a readonly constraint, a generic body cannot change a value of type `T` (Requirement 12.3). The readonly receiver rules hold such a value as they hold a readonly parameter, with the same diagnostics:
 - Assigning a field of `T`, running a setter of `T`, or handing a field of `T` to a `ref` that writes it or whose use is not seen is prohibited
-- Writing through a returned `ref` that is known to name a field of `T` is prohibited where the write is. Returning a field of `T` by `ref` is not, since the caller may only read it. `ReturnedPlaces` answers from the bodies that return the `ref`, so a `ref` member of `T` that lends a static or a field of another object can be written through
+- Writing through a returned `ref` that is known to name a field of `T` is prohibited where the write is. Returning a field of `T` by `ref` is not, since the caller may only read it. `ReturnedNames` answers from the bodies that return the `ref`, so a `ref` member of `T` that lends a static or a field of another object can be written through
 - Running a member of `T` that is known to change the value it runs on is prohibited. A readonly class can inherit such a member from a class that is not readonly, and a class bound reaches it
 - Any other member of `T` can be called, whether or not it is declared readonly. `ValueWrites` answers whether a member that is not readonly changes its value, or only logs, counts in a static or changes another object
+- A member that writes through what another member returns changes its value when a body that is known may return the value itself, or the argument that holds it. `ReturnedNames` answers this too, so writing to a new object a member returns is allowed. A generic body does not follow what a member of `T` returns by value
 - An abstract member, a member of `object` and another .NET member are not known, so they can be called, and which other types implement an abstract member never matters
 - A local that held the value counts as the value only where it may still hold it (`ValueFlow`, on the shared flow framework)
 - A struct stored in `T` is part of its value, and an object a field of `T` refers to is not

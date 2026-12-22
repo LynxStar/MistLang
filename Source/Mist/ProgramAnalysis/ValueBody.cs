@@ -32,6 +32,11 @@ internal readonly record struct ValueBody(object Root, object? Value, bool IsPla
             : Seen(declaration.DeclaringType, declaration.Body, declaration.ParametersList[slot], isPlace);
     }
 
+    public static bool IsMember(Method method)
+    {
+        return method.DeclaringType is not null || method.DeclaringBlock is not null;
+    }
+
     private static object? BodyOf(PropertyAccessor? accessor)
     {
         return (object?)accessor?.Body ?? accessor?.ExpressionBody;

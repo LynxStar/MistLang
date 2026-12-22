@@ -1,0 +1,173 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+public sealed class ReadonlySetterEmissionTests
+{
+    private static readonly MemberModifiers Public = new() { Accessibility = Accessibility.Public };
+    private static readonly MemberModifiers Readonly = Public with { IsReadonly = true };
+
+    private readonly HandBuiltModel model = new();
+    private readonly ClassType integer;
+
+    public ReadonlySetterEmissionTests()
+    {
+        integer = model.Type("Int32");
+        integer.Modifiers = new MemberModifiers { IsReadonly = true, IsIntrinsic = true };
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false, false, "set")]
+    [InlineData(false, true, "init")]
+    [InlineData(true, false, "init")]
+    public void ASetterIsSpelledInitWhenTheSourceOrTheReadonlyPropertyMakesItOne(bool declared, bool readonlySetter, string keyword)
+    {
+        Assert.Equal(keyword, AccessorEmitter.Header(new PropertyAccessor { IsAuto = true, IsInit = declared }, isSetter: true, isReadonly: false, init: readonlySetter));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("class", "public int Score { get; init; }")]
+    [InlineData("struct", "public readonly int Score { get; init; }")]
+    [InlineData("readonly struct", "public int Score { get; init; }")]
+    public void AReadonlyPropertySetOnlyByConstructorsIsEmittedInitOnly(string shape, string expected)
+    {
+        ConcreteType owner = shape == "class" ? HandBuiltModel.Class("Owner") : HandBuiltModel.Struct("Owner");
+        owner.Modifiers = new MemberModifiers { IsReadonly = shape == "readonly struct" };
+        var score = Declare(owner, Readonly);
+        owner.ConstructorsList.Add(new Constructor(owner.Name, owner, [], Public) { DeclaringType = owner, Body = HandBuiltModel.Block() });
+
+        Assert.Equal(expected, Emitted([owner], score, owner));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("not readonly", "public int Score { get; set; }")]
+    [InlineData("static", "public static int Score { get; set; }")]
+    [InlineData("setter with its own promise", "public int Score { get; set; }")]
+    [InlineData("async constructor", "public int Score { get; set; }")]
+    public void APropertySetOutsideACSharpConstructorKeepsItsSetter(string reason, string expected)
+    {
+        var owner = HandBuiltModel.Struct("Owner");
+        var modifiers = reason switch { "not readonly" => Public, "static" => Readonly with { IsStatic = true }, _ => Readonly };
+        var score = Declare(owner, modifiers, reason == "setter with its own promise" ? new MemberModifiers { IsLocal = true } : null);
+        owner.ConstructorsList.Add(new Constructor(owner.Name, owner, [], Public with { IsAsync = reason == "async constructor" }) { DeclaringType = owner, Body = HandBuiltModel.Block() });
+
+        Assert.Equal(expected, Emitted([owner], score, owner));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("implemented", false)]
+    [InlineData("inherited", false)]
+    [InlineData("mapped", false)]
+    [InlineData("qualified", false)]
+    [InlineData("CLR base", false)]
+    [InlineData("get-only abstract", true)]
+    [InlineData("init abstract", true)]
+    [InlineData("another name", true)]
+    public void APropertyAnsweringASetAccessorKeepsItsSetter(string shape, bool init)
+    {
+        var owner = HandBuiltModel.Class("Owner");
+        var contract = new AbstractType("IScored", "Probe", new Scope(null), null, null);
+        var score = Declare(owner, shape == "qualified" ? new MemberModifiers { IsReadonly = true } : Readonly, closing: shape == "qualified" ? contract : null);
+        var derived = HandBuiltModel.Class("Derived", owner);
+        var slot = new Property(shape is "mapped" or "another name" ? "Points" : "Score", integer, Public)
+        {
+            DeclaringType = contract,
+            Getter = new PropertyAccessor(),
+            Setter = shape == "get-only abstract" ? null : new PropertyAccessor { IsInit = shape == "init abstract" },
+        };
+        contract.PropertiesList.Add(slot);
+
+        switch(shape)
+        {
+            case "mapped":
+                owner.ConformancesList.Add(new ConformanceDeclaration(owner, contract, "Probe", [new PropertyMapping(score, slot, contract)], [], HandBuiltModel.Node()));
+                break;
+            case "CLR base":
+                var native = HandBuiltModel.Class("Native");
+                native.Assembly = new MistAssembly("System.Runtime", MistAssemblyKind.Ambient);
+                native.PropertiesList.Add(new Property("Score", integer, Public)
+                {
+                    DeclaringType = native,
+                    SlotKind = NativeSlotKind.Defaulted,
+                    Getter = new PropertyAccessor(),
+                    Setter = new PropertyAccessor(),
+                });
+                owner.BaseType = native;
+                break;
+            default:
+                (shape == "inherited" ? derived : owner).BaseAbstractTypes.Add(contract);
+                break;
+        }
+
+        var emitted = Emitted([owner, derived], score, owner).Split('\n')[0].Trim();
+        Assert.EndsWith(init ? " { get; init; }" : " { get; set; }", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AStructThatAbsorbsTheReadonlyPropertyDeclaresAPlainSetterForItsInitializerMethod()
+    {
+        var root = HandBuiltModel.Struct("Root");
+        var score = Declare(root, Readonly);
+        var leaf = HandBuiltModel.Struct("Leaf");
+        leaf.BaseType = root;
+
+        Assert.Equal("public readonly int Score { get; init; }", Emitted([root, leaf], score, root));
+        Assert.Equal("public int Score { get; set; }", Emitted([root, leaf], score, leaf));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true, "global::__MistInitializerAccess.")]
+    [InlineData(false, "__constructed0.Score = __initialized0;")]
+    public void AnInitializerEntryAppliedThroughALambdaReachesTheInitOnlySetterByAccessor(bool isReadonly, string expected)
+    {
+        var owner = HandBuiltModel.Class("Owner");
+        var score = Declare(owner, isReadonly ? Readonly : Public);
+        var node = HandBuiltModel.Node();
+        var value = HandBuiltModel.Literal(integer, 5L);
+        var entry = new ObjectInitializerAssignment(node, "Score", value, integer, member: new PropertyResult(score, owner, []));
+        var allocation = new NewExpression(node, owner, [], null, [entry], []);
+        using var setters = ReadonlySetters.Enter([owner], model.Interner);
+        using var accessors = new InitializerAccessors(new DiagnosticBag());
+
+        Assert.Contains(expected, ConstructorInitializers.Apply(allocation, _ => "created", _ => "5"), StringComparison.Ordinal);
+    }
+
+    private Property Declare(ConcreteType owner, MemberModifiers modifiers, MemberModifiers? promise = null, IMistType? closing = null)
+    {
+        var property = new Property("Score", integer, modifiers)
+        {
+            DeclaringType = owner,
+            DeclarationNode = HandBuiltModel.Node(),
+            ImplementedClosing = closing,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true, OwnModifiers = promise },
+        };
+        owner.PropertiesList.Add(property);
+        return property;
+    }
+
+    private string Emitted(IReadOnlyList<ConcreteType> program, Property property, ConcreteType emittedIn)
+    {
+        using var setters = ReadonlySetters.Enter(program, model.Interner);
+        var members = ReadonlyEmission.For(emittedIn);
+        var writer = new CSharpWriter();
+        PropertyEmitter.Emit(property, members.OnProperty(property), members.OnGetterOf(property), writer, new DiagnosticBag(), self: emittedIn as StructType);
+        return writer.ToString().Trim();
+    }
+}

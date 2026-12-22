@@ -21,7 +21,7 @@ internal static partial class BodyEmitter
             && (!NeedsRequiredConstruction(creation) || (InitializerAccessors.Available && SuppliesRequiredMembers(creation)
                 && (creation.Constructor?.DeclaringType is ConcreteType || UsesImplicitStructConstructor(creation))))
             && (InitializerAccessors.Available
-                || creation.Initializer.All(entry => entry.Member is not PropertyResult { Property.Setter.IsInit: true }));
+                || creation.Initializer.All(entry => ReadonlySetters.InitializedBy(creation, entry) is null));
     }
 
     private static bool NeedsRequiredConstruction(NewExpression creation)
@@ -112,7 +112,7 @@ internal static partial class BodyEmitter
     {
         using var evaluating = AtStatement(entry.Value, writer, diagnostics);
         using var hoisted = EmitHoisted(entry.Value, writer, diagnostics);
-        var init = InitSetter(entry);
+        var init = ReadonlySetters.InitializedBy(creation, entry);
         if(reflectInit)
         {
             var name = TemporaryName();
@@ -135,11 +135,6 @@ internal static partial class BodyEmitter
                 : InitializerAccessors.Set(creation, init, target, value);
             writer.WriteLine(assignment);
         }, writer);
-    }
-
-    private static Property? InitSetter(ObjectInitializerAssignment entry)
-    {
-        return entry.Member is PropertyResult { Property: { Setter.IsInit: true } property } ? property : null;
     }
 
     private static void EmitObjectInitializer(

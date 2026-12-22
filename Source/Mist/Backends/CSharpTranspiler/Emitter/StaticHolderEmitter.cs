@@ -358,7 +358,7 @@ internal static class StaticHolderEmitter
 
         if(tracked)
         {
-            TrackedPropertyEmitter.EmitStore(property, IdentifierSpelling.Of(property.Name), isStatic: false, writer);
+            TrackedPropertyEmitter.EmitStore(property, IdentifierSpelling.Of(property.Name), isStatic: false, init: false, writer);
         }
     }
 

@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -17,7 +18,8 @@ internal static class InitializerWrites
 
     public static string Entry(NewExpression creation, ObjectInitializerAssignment entry, string target, string value)
     {
-        if(entry.Member is not PropertyResult { Property: { Setter.IsInit: true } property, DeclaringType: MemberType declaring })
+        if(ReadonlySetters.InitializedBy(creation, entry) is not { } property
+            || entry.Member is not PropertyResult { DeclaringType: MemberType declaring })
         {
             return UnsafeReach.InitializerEntry(creation, entry, target, value);
         }

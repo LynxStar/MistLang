@@ -21,9 +21,9 @@ internal static class AccessorEmitter
         bool isReadonly,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        IMistType? result = null, bool sole = false, StructType? self = null, bool memberReadonly = false, string? narrowed = null)
+        IMistType? result = null, bool sole = false, StructType? self = null, bool memberReadonly = false, string? narrowed = null, bool init = false)
     {
-        var header = Header(accessor, isSetter, isReadonly, sole, narrowed);
+        var header = Header(accessor, isSetter, isReadonly, sole, narrowed, init);
 
         var structure = owner switch
         {
@@ -144,14 +144,14 @@ internal static class AccessorEmitter
         return BodyEmitter.EnterAccessorConstruction(call, receiver);
     }
 
-    public static string EmitBodiless(PropertyAccessor accessor, bool isSetter, string? narrowed = null)
+    public static string EmitBodiless(PropertyAccessor accessor, bool isSetter, string? narrowed = null, bool init = false)
     {
-        return $"{Header(accessor, isSetter, isReadonly: false, narrowed: narrowed)};";
+        return $"{Header(accessor, isSetter, isReadonly: false, narrowed: narrowed, init: init)};";
     }
 
-    public static void EmitOverStorage(PropertyAccessor accessor, bool isSetter, bool isReadonly, string storage, CSharpWriter writer, bool sole = false, string? narrowed = null)
+    public static void EmitOverStorage(PropertyAccessor accessor, bool isSetter, bool isReadonly, string storage, CSharpWriter writer, bool sole = false, string? narrowed = null, bool init = false)
     {
-        writer.WriteLine($"{Header(accessor, isSetter, isReadonly, sole, narrowed)} => {(isSetter ? $"{storage} = value" : storage)};");
+        writer.WriteLine($"{Header(accessor, isSetter, isReadonly, sole, narrowed, init)} => {(isSetter ? $"{storage} = value" : storage)};");
     }
 
     public static bool IsBodiless(PropertyAccessor? accessor)
@@ -159,10 +159,10 @@ internal static class AccessorEmitter
         return accessor is null or { Body: null, ExpressionBody: null };
     }
 
-    internal static string Header(PropertyAccessor accessor, bool isSetter, bool isReadonly, bool sole = false, string? narrowed = null)
+    internal static string Header(PropertyAccessor accessor, bool isSetter, bool isReadonly, bool sole = false, string? narrowed = null, bool init = false)
     {
         var keyword = isSetter
-            ? accessor.IsInit ? "init" : "set"
+            ? init || accessor.IsInit ? "init" : "set"
             : "get";
 
         // Public on an accessor means "whatever the member said", so only a narrowing is spelled.

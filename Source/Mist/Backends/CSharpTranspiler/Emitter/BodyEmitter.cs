@@ -1185,7 +1185,7 @@ internal static partial class BodyEmitter
             case MemberAccessExpression memberAccess:
                 EmitMemberAccess(
                     memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics,
-                    memberAccess.Member is PropertyResult { Property: var accessed } ? QualifiedCall.Name(QualifiedCall.Receiver(memberAccess), accessed) : null);
+                    memberAccess.Member is PropertyResult { Property: var accessed } ? QualifiedCall.Name(QualifiedCall.Receiver(memberAccess.Receiver), accessed) : null);
                 break;
 
             case ExtensionPropertyAccessExpression closedProperty when ExtensionPropertyCalls.Getter(closedProperty) is { } getter:
@@ -1688,8 +1688,9 @@ internal static partial class BodyEmitter
                     UnsafeReach.Implicit(propertyRef)
                     ?? HeldStorage(propertyRef.Property, null, diagnostics)
                     ?? AbsorbedStorage.Place(propertyRef.Property)
-                    ?? ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic)
-                        + (QualifiedCall.Name(EnclosingType, propertyRef.Property) ?? IdentifierSpelling.Of(propertyRef.Property.Name)));
+                    ?? (QualifiedCall.Name(EnclosingType, propertyRef.Property) is { } answering
+                        ? $"{ReceiverSpelling.This}.{answering}"
+                        : ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic) + IdentifierSpelling.Of(propertyRef.Property.Name)));
                 break;
             case BackingFieldReferenceExpression backing:
                 var storage = BackingStorage.DeclaredField(backing.Property);
@@ -1861,13 +1862,13 @@ internal static partial class BodyEmitter
                 invocation.Method?.Modifiers.IsStatic == true);
         }
         else if(invocation.Receiver is MemberAccessExpression throughClosing
-            && QualifiedCall.Through(QualifiedCall.Receiver(throughClosing), invocation.Method) is { } closing)
+            && QualifiedCall.Through(QualifiedCall.Receiver(throughClosing.Receiver), invocation.Method) is { } closing)
         {
             EmitMemberAccess(throughClosing, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, throughClosing.TypeArguments),
                 writer, diagnostics, OverloadNames.Of(invocation.Method) ?? invocation.Method!.Name, closing);
         }
         else if(invocation.Receiver is MemberAccessExpression qualified
-            && QualifiedCall.Name(QualifiedCall.Receiver(qualified), invocation.Method, invocation.DefaultClosing) is { } hidden)
+            && QualifiedCall.Name(QualifiedCall.Receiver(qualified.Receiver), invocation.Method, invocation.DefaultClosing) is { } hidden)
         {
             EmitMemberAccess(qualified, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, qualified.TypeArguments), writer, diagnostics, hidden,
                 lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
@@ -3181,7 +3182,7 @@ internal static partial class BodyEmitter
     {
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
         var receiverType = CopiedStaticReceiver(reference.Method, reference.Receiver) ?? reference.Receiver?.Type;
-        var name = throughClosing ? OverloadNames.Of(reference.Method) : QualifiedCall.Name(reference.Receiver?.Type ?? EnclosingType, reference.Method, reference.DefaultClosing)
+        var name = throughClosing ? OverloadNames.Of(reference.Method) : QualifiedCall.Name(reference.Receiver is { } receiver ? QualifiedCall.Receiver(receiver) : EnclosingType, reference.Method, reference.DefaultClosing)
             ?? CollidingName(reference.Method, reference.DefaultClosing ?? receiverType, reference.Receiver);
         return CalleeName(name ?? LocalNames.Of(reference.Method), arguments, parameters) + AbstractDispatch.RouteTypeArguments(name, EmitTypeArguments(arguments, parameters));
     }

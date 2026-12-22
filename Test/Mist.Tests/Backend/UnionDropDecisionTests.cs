@@ -194,6 +194,46 @@ public sealed class UnionDropDecisionTests
         Assert.Equal("", Emitted(new UnionType([Text, f.Model.Type("Int32")])));
     }
 
+    [Fact]
+    public void AHolderLeavesAMemberThatInheritsIDisposableAndAWithScopeReleasesIt()
+    {
+        var stream = Disposable("Stream", parent: null);
+        var file = Disposable("File", stream);
+        var mixed = new UnionType([stream, file]);
+        var holder = HandBuiltModel.Class("Pocket");
+        holder.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        foreach(var (name, type) in new (string, IMistType)[] { ("Direct", stream), ("Inherited", file), ("Maybe", new UnionType([file, f.Void])), ("Either", mixed) })
+        {
+            holder.FieldsList.Add(new Field(name, type, OwnershipKind.Unrestricted, default) { DeclaringType = holder });
+        }
+
+        Assert.Equal(["this.Direct.Dispose();", "this.Either.DropHeld();"], DropInsertion.DroppableFields(holder).Select(DropInsertion.FieldDrop));
+        Assert.Equal("u.Drop()", DropInsertion.DropChain("u", mixed));
+        Assert.Equal("f?.Dispose()", DropInsertion.DropChain("f", new UnionType([file, f.Void])));
+    }
+
+    [Fact]
+    public void AnExplicitlyImplementedDisposeIsReachedThroughTheInterface()
+    {
+        var hidden = HandBuiltModel.Class("Listener");
+        hidden.HasDrop = hidden.IsDisposableDrop = true;
+
+        Assert.Equal("((System.IDisposable)x).Dispose()", DropInsertion.DropChain("x", hidden));
+        Assert.Equal("((System.IDisposable?)x)?.Dispose()", DropInsertion.DropChain("x", new UnionType([hidden, f.Void])));
+    }
+
+    private ClassType Disposable(string name, ClassType? parent)
+    {
+        var type = parent is null ? HandBuiltModel.Class(name) : HandBuiltModel.Class(name, parent);
+        type.HasDrop = type.IsDisposableDrop = true;
+        if(parent is null)
+        {
+            type.MethodsList.Add(new Method("Dispose", f.Void, [], new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = type });
+        }
+
+        return type;
+    }
+
     private static ClassType Droppable(string name, SubstructuralDiscipline discipline, IMistType returns)
     {
         var type = HandBuiltModel.Class(name);

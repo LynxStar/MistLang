@@ -10,6 +10,11 @@ internal static partial class BodyEmitter
     private static void EmitTuplePattern(
         TuplePattern tuple, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(tuple.TestedType is { } named)
+        {
+            ReportUnstatedArguments(named, heldSubject, tuple.Node, diagnostics);
+        }
+
         var matched = MatchedElements(tuple);
         using var elements = Subject(null);
         var (widthMissed, tested) = PackTuplePatterns.Lowering(tuple);

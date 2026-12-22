@@ -2,6 +2,7 @@ using System.Globalization;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
@@ -12,20 +13,48 @@ namespace Mist.ProgramAnalysis.Rules;
 /// Each arm is a box of <see cref="Admitted"/> sets over scrutinee leaves, including nested tuple elements.
 /// A witness lies outside every box. An unreadable arm ends the search with no verdict because it may
 /// admit anything. A leaf with no domain accepts only a catch-all and renders as `_` in a witness.
+/// A union element some arm looks into is searched once per constituent, each as a leaf of that constituent's
+/// type that <see cref="ConstituentCoverage"/> reads its arms for, and renders as the constituent's name.
+/// A constituent's leaf, and each element's leaf of a tuple constituent, ranges over the values its refinement admits,
+/// and has no domain where that cannot be read.
 /// </summary>
 internal static class FiniteCoverage
 {
     private const int WitnessLimit = 8;
     private const int BoxLimit = 512;
     private const int CellBudget = 20_000;
+    private const int SelectionLimit = 64;
 
-    public static IReadOnlyList<string>? Missing(IMistType scrutinee, IEnumerable<Pattern> arms)
+    public static IReadOnlyList<string>? Missing(IMistType scrutinee, IEnumerable<Pattern> arms, TypeInterner? interner = null, bool held = false)
     {
-        if(Shape.Of(scrutinee) is not { } shape)
-        {
-            return null;
-        }
+        var patterns = arms.ToList();
+        var selection = new Selection(interner);
+        var witnesses = new List<string>();
+        var open = false;
 
+        do
+        {
+            if(Shape.Of(scrutinee, patterns, selection, held) is not { } shape || selection.Count > SelectionLimit)
+            {
+                return null;
+            }
+
+            if(Missing(shape, patterns) is { } found)
+            {
+                witnesses.AddRange(found.Where(witness => !witnesses.Contains(witness)));
+            }
+            else
+            {
+                open = true;
+            }
+        }
+        while(witnesses.Count < WitnessLimit && selection.Advance());
+
+        return witnesses.Count > 0 || !open ? witnesses : null;
+    }
+
+    private static List<string>? Missing(Shape shape, IReadOnlyList<Pattern> arms)
+    {
         var boxes = new List<Admitted[]>();
 
         foreach(var arm in arms)
@@ -43,6 +72,33 @@ internal static class FiniteCoverage
         var budget = CellBudget;
 
         return Search(shape, leaves, 0, boxes, new string[leaves.Count], witnesses, ref budget) ? witnesses : null;
+    }
+
+    /// <summary>
+    /// A class, an abstract type and `unknown` each hold values of types the program never names, so no finite
+    /// set of plain tests for types beneath one covers it (switch-expressions Requirement 6.4). A test whose
+    /// type is not known to lie beneath stays unreadable, since it may be a base this model does not record.
+    /// </summary>
+    internal static bool TestsNarrower(IMistType type, Pattern pattern)
+    {
+        return pattern is TypeTestPattern test
+            && IsOpen(type)
+            && ConstituentCoverage.Of(test, type, null) == ConstituentReach.None
+            && (Unaliased(type) is UnknownType || PatternAnalyzer.IsAlways(test.NarrowedType, type));
+    }
+
+    private static IMistType Unaliased(IMistType type)
+    {
+        return type is TypeAlias { AliasedType: { } aliased } ? Unaliased(aliased) : type;
+    }
+
+    private static bool IsOpen(IMistType type)
+    {
+        return Unaliased(type) switch
+        {
+            ConstructedType constructed => IsOpen(constructed.Definition),
+            var held => held is UnknownType or ClassType or AbstractType,
+        };
     }
 
     private static IReadOnlyList<Admitted[]>? Read(Pattern pattern, Shape shape)
@@ -164,7 +220,7 @@ internal static class FiniteCoverage
     {
         for(var i = depth; i < leaves.Count; i++)
         {
-            chosen[i] = "_";
+            chosen[i] = leaves[i].Unsearched;
         }
 
         if(depth == 0 && leaves.Count > 0 && leaves[0].Points() is { } points)
@@ -183,16 +239,34 @@ internal static class FiniteCoverage
 
     private abstract class Shape
     {
-        public static Shape? Of(IMistType type)
+        public static Shape? Of(IMistType type, IReadOnlyList<Pattern> arms, Selection selection, bool held = false, bool element = false)
         {
             return type switch
             {
                 ErrorType => null,
-                TypeAlias { AliasedType: { } aliased } => Of(aliased),
-                INamedTupleType named => Of(named.Underlying),
-                ITupleType tuple => new Product(tuple, [.. tuple.ElementTypes.Select(element => Of(element) ?? new Leaf(element))]),
-                _ => new Leaf(type),
+                TypeAlias { AliasedType: { } aliased } => Of(aliased, arms, selection, held, element),
+                INamedTupleType named => Of(named.Underlying, arms, selection, held, element),
+                ITupleType tuple => new Product(tuple, [.. tuple.ElementTypes.Select((part, index)
+                    => Of(part, [.. At(arms, index, tuple.ElementTypes.Count)], selection, held, element: true) ?? new Leaf(part))]),
+                UnionType union when arms.Any(arm => !IsWhole(arm, union)) => new Leaf(selection.Pick(union), selection),
+                _ => new Leaf(type, held && !element ? selection : null, held),
             };
+        }
+
+        public static bool IsWhole(Pattern pattern, IMistType type)
+        {
+            return pattern is CatchAllPattern || (pattern is TypeTestPattern { Refinement: null } test && ConversionRelation.IsIdentity(test.NarrowedType, type));
+        }
+
+        private static IEnumerable<Pattern> At(IEnumerable<Pattern> arms, int index, int count)
+        {
+            return arms.SelectMany(arm => arm switch
+            {
+                TuplePattern tuple when tuple.Elements.Count == count => [tuple.Elements[index]],
+                DisjunctionPattern disjunction => At(disjunction.Operands, index, count),
+                ConjunctionPattern conjunction => At(conjunction.Operands, index, count),
+                _ => [],
+            });
         }
 
         public abstract IEnumerable<Leaf> Leaves();
@@ -206,31 +280,104 @@ internal static class FiniteCoverage
         }
     }
 
-    private sealed class Leaf(IMistType type) : Shape
+    private sealed class Selection(TypeInterner? interner)
+    {
+        private readonly List<int> picks = [];
+        private readonly List<int> sizes = [];
+        private int next;
+
+        public TypeInterner? Interner { get; } = interner;
+
+        public long Count => sizes.Aggregate(1L, (product, size) => Math.Min(product * size, int.MaxValue));
+
+        public IMistType Pick(UnionType union)
+        {
+            if(next == picks.Count)
+            {
+                picks.Add(0);
+                sizes.Add(union.Constituents.Count);
+            }
+
+            return union.Constituents[picks[next++]];
+        }
+
+        public bool Advance()
+        {
+            next = 0;
+
+            for(var i = picks.Count - 1; i >= 0; i--)
+            {
+                if(++picks[i] < sizes[i])
+                {
+                    return true;
+                }
+
+                picks[i] = 0;
+            }
+
+            return false;
+        }
+    }
+
+    private sealed class Leaf(IMistType type, Selection? selected = null, bool held = false) : Shape
     {
         public IMistType Type { get; } = type;
 
-        public Admitted? Domain { get; } = MatchedValues.Domain(type);
+        public Admitted? Domain { get; } = (held || selected is not null) && Requirement.Refined(type) is not null ? MatchedValues.Held(type) : MatchedValues.Domain(type);
 
         public Admitted Everything => Domain ?? Admitted.Everything;
 
+        public string Unsearched => selected is null ? "_" : TypeDisplay.Mist(Type);
+
         public Admitted? Admits(Pattern pattern)
         {
+            if(selected is not null)
+            {
+                if(pattern is DisjunctionPattern disjunction)
+                {
+                    var joined = Admitted.Nothing;
+
+                    foreach(var operand in disjunction.Operands)
+                    {
+                        if(Admits(operand) is not { } read)
+                        {
+                            return null;
+                        }
+
+                        joined = joined.Or(read);
+                    }
+
+                    return joined;
+                }
+
+                switch(ConstituentCoverage.Of(pattern, Type, selected.Interner))
+                {
+                    case ConstituentReach.Whole:
+                        return Everything;
+
+                    case ConstituentReach.None:
+                        return Admitted.Nothing;
+                }
+            }
+
             if(Domain is not null)
             {
                 return MatchedValues.Admits(pattern, Type);
             }
 
-            return pattern is CatchAllPattern || (pattern is TypeTestPattern { Refinement: null } test && ConversionRelation.IsIdentity(test.NarrowedType, Type))
-                ? Admitted.Everything
-                : null;
+            if(IsWhole(pattern, Type))
+            {
+                return Admitted.Everything;
+            }
+
+            return TestsNarrower(Type, pattern) ? Admitted.Nothing : null;
         }
 
         public IEnumerable<long>? Points()
         {
             var unrefined = Requirement.Unrefined(Type);
 
-            if(Domain is null || (unrefined is not EnumType && unrefined.FullyQualifiedName != WellKnownTypes.Boolean.FullyQualifiedName))
+            if(Domain is null || selected is not null || (unrefined is not EnumType && unrefined.FullyQualifiedName != WellKnownTypes.Boolean.FullyQualifiedName))
             {
                 return null;
             }
@@ -271,7 +418,7 @@ internal static class FiniteCoverage
 
         public string Describe(Interval cell)
         {
-            return Domain is null ? "_" : Describe(cell.Low > 0 ? cell.Low : cell.High < 0 ? cell.High : 0);
+            return selected is not null || Domain is null ? Unsearched : Describe(cell.Low > 0 ? cell.Low : cell.High < 0 ? cell.High : 0);
         }
 
         public string Describe(long value)

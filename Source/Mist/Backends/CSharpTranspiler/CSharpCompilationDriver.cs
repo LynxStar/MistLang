@@ -299,7 +299,7 @@ public sealed class CSharpCompilationDriver
         }
 
         // Write a .runtimeconfig.json so `dotnet <dll>` knows which runtime to use
-        WriteRuntimeConfig(runtimeConfigPath, referencePaths);
+        WriteRuntimeConfig(runtimeConfigPath, RuntimeFrameworkRule.Shared(referencePaths, frameworkReferences));
 
         var deployment = RuntimeAssetDeployment.Plan(
             binDirectory, referencePaths, runtimeAssets, externalAssemblies, runtimeIdentifiers, DeploymentFiles.Instance);
@@ -409,7 +409,7 @@ public sealed class CSharpCompilationDriver
         }
     }
 
-    private static void WriteRuntimeConfig(string path, ImmutableArray<string> additionalReferencePaths = default)
+    private static void WriteRuntimeConfig(string path, ImmutableArray<string> sharedFrameworks)
     {
         var tfm = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription;
         // Extract version like "10.0.3" from ".NET 10.0.3"
@@ -417,24 +417,20 @@ public sealed class CSharpCompilationDriver
         var parts = version.Split('.');
         var majorMinor = parts.Length >= 2 ? $"{parts[0]}.{parts[1]}" : version;
 
-        var includeAspNetCore = !additionalReferencePaths.IsDefaultOrEmpty &&
-            additionalReferencePaths.Any(p =>
-                p.Contains("Microsoft.AspNetCore.App", StringComparison.OrdinalIgnoreCase));
+        var frameworks = string.Join(",\n", sharedFrameworks.Select(name => $$"""
+                  {
+                    "name": "{{name}}",
+                    "version": "{{version}}"
+                  }
+            """));
 
-        var json = includeAspNetCore
+        var json = sharedFrameworks.Length > 1
             ? $$"""
                 {
                   "runtimeOptions": {
                     "tfm": "net{{majorMinor}}",
                     "frameworks": [
-                      {
-                        "name": "Microsoft.NETCore.App",
-                        "version": "{{version}}"
-                      },
-                      {
-                        "name": "Microsoft.AspNetCore.App",
-                        "version": "{{version}}"
-                      }
+                {{frameworks}}
                     ]
                   }
                 }

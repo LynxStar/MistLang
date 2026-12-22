@@ -39,8 +39,9 @@ internal static class StructFieldInitializers
             var flag = state is not null && StateKey(slot) is { } key
                 ? $"{ConstructionLowering.Runtime()}.State.Field(ref {state}, {key})"
                 : null;
-            BodyEmitter.EmitSequenced(initializer, $"this.{BackingStorage.Slot(slot)} = ", writer, diagnostics,
-                slot: slot.Type, construction: flag);
+            using var stamps = BodyEmitter.RegisterStamps(initializer, writer);
+            StatementHost.EmitInPlace(initializer, writer, () => BodyEmitter.EmitSequenced(
+                initializer, $"this.{BackingStorage.Slot(slot)} = ", writer, diagnostics, slot: slot.Type, construction: flag));
         }
     }
 

@@ -18,6 +18,7 @@ public class Program
             finally
             {
                 MistContext.Pop<MemoryStream>();
+                ms.Dispose();
             }
         }
     }

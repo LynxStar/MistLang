@@ -107,6 +107,38 @@ public sealed class FactAlternativesTests
     }
 
     [Theory]
+    [InlineData("spaced constant arms", 7, true)]
+    [InlineData("spaced constant arms", 12, true)]
+    [InlineData("one arm of spaced constants", 9, true)]
+    [InlineData("spaced constant arms", 7, false)]
+    [InlineData("one arm of spaced constants", 9, false)]
+    public void ArmsTestedOnAnotherValueKeepARelationBetweenTwoValues(string arms, int constants, bool safe)
+    {
+        var h = new HandBuiltRefinements();
+        var a = new LocalVariable("a", h.Int);
+        var b = new LocalVariable("b", h.Int);
+        var j = new LocalVariable("j", h.Int);
+        var k = new LocalVariable("k", h.Int);
+        var either = h.Binary(compare(a, BinaryOperatorKind.Equal, j), BinaryOperatorKind.LogicalOr, compare(a, BinaryOperatorKind.Equal, k));
+        var condition = h.And(h.And(compare(j, BinaryOperatorKind.LessThan, b), compare(k, safe ? BinaryOperatorKind.LessThan : BinaryOperatorKind.LessThanOrEqual, b)), either);
+        var spaced = Enumerable.Range(1, constants).Select(Pattern (arm) => h.Compare(h.Int, ComparisonKind.Equal, arm * 10L)).ToList();
+        IReadOnlyList<Pattern> tested = arms == "spaced constant arms" ? spaced : [new DisjunctionPattern(HandBuiltModel.Node(), h.Int, spaced)];
+        var switched = new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(h.Int, "n"),
+            [.. tested.Append(new CatchAllPattern(HandBuiltModel.Node(), h.Int, null)).Select(pattern => new SwitchArm(HandBuiltModel.Node(), pattern, null, HandBuiltRefinements.Read(a)))],
+            h.Refine(h.Int, ComparisonKind.LessThan, HandBuiltRefinements.Read(b)));
+
+        var findings = h.Built.Analyze(new RefinementAnalyzer(), HandBuiltModel.Block(HandBuiltRefinements.If(condition, HandBuiltRefinements.Evaluate(switched))));
+
+        Assert.Equal(safe ? 0 : tested.Count + 1, findings.Count);
+        Assert.All(findings, finding => Assert.Equal("MIST0272", finding.Number.Value));
+
+        Expression compare(LocalVariable left, BinaryOperatorKind kind, LocalVariable right)
+        {
+            return h.Binary(HandBuiltRefinements.Read(left), kind, HandBuiltRefinements.Read(right));
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void ABooleanLocalSelectsItsInitializerAlternative(bool holds)

@@ -59,11 +59,11 @@ internal sealed partial class FactFlow
             {
                 if(!holds)
                 {
-                    state = state with { Bag = state.Bag.AddAlternatives(denial) };
+                    state = state with { Bag = required.Bounds.IsEmpty ? Within(state.Bag, term, required.Values.Not()) : state.Bag.AddAlternatives(denial) };
                 }
                 else
                 {
-                    state = state with { Bag = state.Bag.AddAlternatives(ContractReader.Intervals(required.Values, term)) };
+                    state = state with { Bag = Within(state.Bag, term, required.Values) };
                     foreach(var bound in required.Bounds)
                     {
                         if(reading.Symbol(ref state, bound) is { } symbol)
@@ -97,6 +97,19 @@ internal sealed partial class FactFlow
         }
 
         return state;
+    }
+
+    // One fact about a value read alone, however many intervals the pattern leaves: alternatives multiply with every
+    // disjunction the path already holds, and past the cap the bag keeps no relation between two values.
+    private static Bag Within(Bag bag, Term term, Admitted values)
+    {
+        if(term is not { Constant.IsZero: true, Variables: [var value] } || !term.Multipliers[0].IsOne)
+        {
+            return bag.AddAlternatives(ContractReader.Intervals(values, term));
+        }
+
+        return values.IsEverything ? bag : bag.Add(Fact.In(value, new IntegralSet(values.Intervals.Select(interval =>
+            new IntegralInterval(interval.Low == long.MinValue ? null : interval.Low, interval.High == long.MaxValue ? null : interval.High)))));
     }
 
     private static FactState LearnSidePattern(FactState state, Expression scrutinee, Pattern pattern, bool holds)

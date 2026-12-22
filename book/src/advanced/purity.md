@@ -268,7 +268,7 @@ proven.Length=5
 
 As with [readonly inference](../object-model/readonly.md#readonly-inference), a declared promise is the sturdier one. An inferred promise disappears silently when the body changes, and the error then lands on the caller that relied on it. Declare the promise on members other code depends on.
 
-An abstract member that declares a promise requires it of every implementation; one that declares nothing keeps exactly the promises every implementation in the program keeps. A member with no Mist body (intrinsic, CLR-projected or extern) keeps only what its Mist declaration states, since the compiler cannot see what it touches. A CLR member with no Mist declaration keeps no promise at all.
+An abstract member that declares a promise requires it of every implementation; one that declares nothing keeps exactly the promises every implementation in the program keeps. A member with no Mist body (intrinsic, CLR-projected or extern) keeps only what its Mist declaration states, since the compiler cannot see what it touches. A CLR member with no Mist declaration keeps no `local` or `pure` promise. It is `readonly` only when .NET marks it so, or when it is one of the few .NET members the compiler is certain change nothing. So `foreach` and `Count` work on a `readonly` .NET `Dictionary` parameter, while `ContainsKey` is refused, because it runs the key type's own equality, which may write.
 
 ## Standard's Promises
 

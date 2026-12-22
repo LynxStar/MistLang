@@ -296,3 +296,18 @@ The owner clarified the depth of the rule on 2026-12-12. “Something readonly c
 
 1. FOR ALL valid readonly member declarations, parsing the source then printing the syntax tree back to source then parsing again SHALL produce an equivalent syntax tree (round-trip property).
 2. FOR ALL valid readonly block statements, parsing the source then printing the syntax tree back to source then parsing again SHALL produce an equivalent syntax tree (round-trip property).
+
+### Requirement 21: Readonly Members of .NET Types
+
+**User Story:** As a Mist developer, I want to enumerate and count a .NET collection through a readonly view, so that `foreach` works over a `readonly Dictionary<string, int>` parameter while the compiler still refuses every call it is not certain changes nothing.
+
+#### Acceptance Criteria
+
+1. WHEN .NET marks a member readonly, THE Compiler SHALL treat it as readonly.
+2. WHEN a member is on the compiler's list of .NET members certain to change nothing, THE Compiler SHALL treat it as readonly. The list names each member with its exact parameter types, so another overload, or a member a later .NET version adds, is not on it.
+3. THE Compiler SHALL treat every other .NET member as able to write, and SHALL refuse it through a readonly view and in a readonly context like any other member that is not readonly. A member left off the list is refused even where it happens to change nothing.
+4. THE list SHALL hold only members that .NET's documentation or source shows write nothing anyone can observe. A listed member cannot be overridden, runs no code the program supplies, gives no writable access to the object's storage, and writes to no argument, an `out` argument included.
+5. A member that runs the program's own equality, hashing or comparer SHALL NOT be on the list, since that code may write. Enumerating a `readonly Dictionary<string, int>` parameter and reading its `Count` therefore work, while `ContainsKey` on it is refused: it runs the key's equality and hashing, or the comparer the dictionary was created with.
+6. WHEN a listed property or indexer has a setter, only its getter SHALL be readonly.
+7. Being on the list SHALL say nothing about `local` or `pure`: a local or pure scope refuses a listed member unless its Mist declaration states that promise (purity Requirement 9).
+8. A member of a third-party package SHALL NOT be on the list.

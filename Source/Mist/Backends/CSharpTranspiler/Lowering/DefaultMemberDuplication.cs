@@ -48,10 +48,10 @@ internal static class DefaultMemberDuplication
             ? fillers.Where(filler => filler.Method is { ImplementedClosing: null } method && !ReferenceEquals(method.DeclaringType, type)).ToList()
             : [];
         var seen = new List<IMistType>();
-        var reached = AbstractInheritance.ReachedWithPath(type.BaseAbstractTypes, interner: null)
+        var reached = AbstractInheritance.ReachedWithPath(AbsorbedAbstracts.Declared(type), interner: null)
             .Select(entry => (entry, ThroughWith: false));
         var seenDefinitions = new HashSet<AbstractType>();
-        var mappings = type.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>().ToList();
+        var mappings = AbsorbedAbstracts.Conformances(type).SelectMany(conformance => conformance.Mappings).OfType<MethodMapping>().ToList();
 
         if(includeExplicit && type is ClassType)
         {

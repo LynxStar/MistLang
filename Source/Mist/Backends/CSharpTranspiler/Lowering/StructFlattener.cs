@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -84,7 +85,7 @@ internal sealed class StructFlattener
                 // structs are not polymorphic -- a base-typed value holding a converted derived
                 // value IS a base value, by copy -- so static dispatch to the derived body is the
                 // correct reading rather than a limitation.
-                if(!DeclaresSignature(structType, inheritedMethod))
+                if(!DeclaresSignature(structType, path, inheritedMethod, methodPaths.GetValueOrDefault(inheritedMethod)))
                 {
                     methods.Add(inheritedMethod);
                 }
@@ -92,7 +93,7 @@ internal sealed class StructFlattener
 
             foreach(var inheritedProperty in inheritedProperties)
             {
-                if(DeclaresProperty(structType, inheritedProperty))
+                if(DeclaresProperty(structType, path, inheritedProperty, propertyPaths.GetValueOrDefault(inheritedProperty)))
                 {
                     continue;
                 }
@@ -141,11 +142,13 @@ internal sealed class StructFlattener
         }
     }
 
-    private static bool DeclaresProperty(StructType structType, Property candidate)
+    private static bool DeclaresProperty(
+        StructType structType, IReadOnlyList<ConstructedType> path, Property candidate, IReadOnlyList<ConstructedType>? reached)
     {
         foreach(var declared in structType.PropertiesList)
         {
-            if(string.Equals(declared.Name, candidate.Name, StringComparison.Ordinal))
+            if(string.Equals(declared.Name, candidate.Name, StringComparison.Ordinal)
+                && Closing(declared.ImplementedClosing, path) == Closing(candidate.ImplementedClosing, reached))
             {
                 return true;
             }
@@ -163,7 +166,7 @@ internal sealed class StructFlattener
     /// </summary>
     internal static Property Inheritable(Property property)
     {
-        if(property.Modifiers.IsStatic || property.Setter is { IsInit: false })
+        if(property.Modifiers.IsStatic || property.ImplementedClosing is not null || property.Setter is { IsInit: false })
         {
             return property;
         }
@@ -239,17 +242,25 @@ internal sealed class StructFlattener
         }
     }
 
-    private static bool DeclaresSignature(StructType structType, Method candidate)
+    private static bool DeclaresSignature(
+        StructType structType, IReadOnlyList<ConstructedType> path, Method candidate, IReadOnlyList<ConstructedType>? reached)
     {
         foreach(var declared in structType.MethodsList)
         {
-            if(SignatureKey(declared) == SignatureKey(candidate))
+            if(SignatureKey(declared) == SignatureKey(candidate)
+                && Closing(declared.ImplementedClosing, path) == Closing(candidate.ImplementedClosing, reached))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private static string? Closing(IMistType? implemented, IReadOnlyList<ConstructedType>? path)
+    {
+        return implemented is null ? null
+            : TypeSubstitution.ForPath(receiver: null, path ?? [], interner: null).Apply(implemented, interner: null).FullyQualifiedName;
     }
 
     /// <summary>

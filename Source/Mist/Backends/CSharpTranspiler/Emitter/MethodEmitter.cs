@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -39,7 +40,8 @@ internal static class MethodEmitter
 
         var receiver = AsyncStructReceiver.NeedsCell(method) ? RespelledGroups.OpenOwner(self!) : null;
         if(receiver is not null && self is StructType structure && AsyncPromotion.Interner is { } interner
-            && ContextCalls.Answers(structure, interner).Any(answer => ReferenceEquals(answer.Answer.Member, method)))
+            && ConformanceAnalyzer.ReceiverChain(structure).Any(link =>
+                ContextCalls.Answers(link.Type, interner).Any(answer => ReferenceEquals(answer.Answer.Member, method))))
         {
             EmitSlotReceiver(method, receiver, writer, diagnostics);
         }

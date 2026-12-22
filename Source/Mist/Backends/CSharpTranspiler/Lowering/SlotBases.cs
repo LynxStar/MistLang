@@ -502,10 +502,7 @@ internal sealed partial class SlotBases : IDisposable
 
     private static IEnumerable<(AbstractType Abstract, IMistType Closing)> Reached(MemberType type, TypeInterner? interner)
     {
-        var roots = type.BaseAbstractTypes.Cast<IMistType>()
-            .Concat((type as ConcreteType)?.ConformancesList.Select(conformance => conformance.AbstractType) ?? []);
-
-        return ConformanceAnalyzer.ReachedTypes(roots, interner, type).Select(each => (each.Abstract, each.Type));
+        return ConformanceAnalyzer.ReachedTypes(SlotLift.Reached(type), interner, type).Select(each => (each.Abstract, each.Type));
     }
 
     private static IEnumerable<IMistType> OrdinaryArguments(ConstructedType closing)

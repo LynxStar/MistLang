@@ -14,9 +14,9 @@ internal static class ConformanceEmitter
 {
     public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
-        var reached = new HashSet<string>(type.BaseAbstractTypes.Select(TypeNameEmitter.Emit), StringComparer.Ordinal);
+        var reached = new HashSet<string>(AbsorbedAbstracts.Declared(type).Select(TypeNameEmitter.Emit), StringComparer.Ordinal);
 
-        foreach(var conformance in type.ConformancesList)
+        foreach(var conformance in AbsorbedAbstracts.Conformances(type))
         {
             if(!reached.Add(TypeNameEmitter.Emit(conformance.AbstractType)))
             {

@@ -41,7 +41,7 @@ internal static class SlotBridgeEmitter
 
             foreach(var method in definition.MethodsList)
             {
-                if(method.Body is not null || !type.MethodsList.Any(own => own.Name == method.Name))
+                if(method.Body is not null || !(type is StructType ? fillers.Select(filler => filler.Method) : type.MethodsList).Any(own => own?.Name == method.Name))
                 {
                     continue;
                 }

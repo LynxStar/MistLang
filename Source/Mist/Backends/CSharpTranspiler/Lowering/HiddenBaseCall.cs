@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -15,14 +16,20 @@ internal static class HiddenBaseCall
         var closingClass = AbstractDispatch.Bounds(receiver).FirstOrDefault(bound =>
             (bound is ConstructedType constructed ? constructed.Definition : bound) is ClassType);
 
-        if(selected is null || selected.Modifiers.IsIntrinsic
-            || (selected.DeclaringType as ClassType ?? AbstractDispatch.Restating(selected, closingClass) as ClassType) is not { } owner)
+        if(selected is null || selected.Modifiers.IsIntrinsic)
         {
             return null;
         }
 
         var start = OptionalUnion.InnerType(receiver) ?? receiver;
         var concrete = closingClass ?? DefaultSlots.ConcreteReceiver(start);
+        var restating = RestatingClass(concrete, selected);
+
+        if((selected.DeclaringType as ClassType ?? AbstractDispatch.Restating(selected, closingClass) as ClassType ?? restating) is not { } owner)
+        {
+            return null;
+        }
+
         var checkDeclarations = !selected.Modifiers.IsClrProjected
             && (closingClass is not null || ReferenceEquals(concrete, start));
         var hiddenByDeclaration = false;
@@ -32,7 +39,7 @@ internal static class HiddenBaseCall
         {
             if(ReferenceEquals(candidate, owner))
             {
-                return hiddenByDeclaration || (hiddenByDefault && ConformanceAnswers.FillsSlot(concrete, selected))
+                return hiddenByDeclaration || (hiddenByDefault && (restating is not null || ConformanceAnswers.FillsSlot(concrete, selected)))
                     ? TypeNameEmitter.Closed(reached) : null;
             }
 
@@ -54,5 +61,40 @@ internal static class HiddenBaseCall
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// The class whose public copy of a default answers a call on <paramref name="concrete"/>. A member that fills the
+    /// slot answers instead of the default, and a copy under a generated name cannot be hidden, so neither has one.
+    /// </summary>
+    private static ClassType? RestatingClass(IMistType concrete, Method selected)
+    {
+        var slot = selected.SourceDeclaration ?? selected;
+
+        if(slot is not { Body: not null, Modifiers.IsStatic: false, DeclaringType: AbstractType } || AbstractDispatch.Dispatched(slot))
+        {
+            return null;
+        }
+
+        foreach(var (candidate, _, substitution) in ConformanceAnalyzer.ReceiverChain(concrete))
+        {
+            if(candidate is not ClassType owner
+                || DefaultMemberDuplication.For(owner, owner.MethodsList).Find(entry => !entry.Explicit && ReferenceEquals(entry.Method, slot)) is not { } copy)
+            {
+                continue;
+            }
+
+            return copy.RoutedClosing || Filled(concrete, slot, substitution.Apply(copy.Closing, interner: null)) ? null : owner;
+        }
+
+        return null;
+    }
+
+    private static bool Filled(IMistType concrete, Method slot, IMistType closing)
+    {
+        var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
+
+        return QualifiedAnswers.Reached(concrete).Any(reached => ContextKeys.Same(reached.Closing, closing)
+            && ConformanceAnswers.Method(slot, reached.Substitution, fillers, reached.Conformance, interner: null, concrete, reached.Closing) is not null);
     }
 }

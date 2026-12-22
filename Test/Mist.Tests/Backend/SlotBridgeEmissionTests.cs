@@ -44,6 +44,67 @@ public sealed class SlotBridgeEmissionTests
         Assert.Empty(diagnostics.Admitted);
     }
 
+    [Theory]
+    [InlineData("declared", "Probe.ITransform<int, string> Probe.IConverter<int>.Again(int input) => this.Again(input);")]
+    [InlineData("inherited", "Probe.ITransform<int, string> Probe.IConverter<int>.Again(int input) => this.Again(input);")]
+    [InlineData("hidden", "Probe.ITransform<int, string> Probe.IConverter<int>.Again(int input) => ((Parent)this).Again(input);")]
+    [InlineData("overload", "")]
+    [InlineData("absent", "")]
+    [InlineData("qualified", "")]
+    public void ADefaultedSlotReturn_IsBridgedOnlyToAMemberThatFillsTheSlot(string filler, string expected)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        Defaulted(converter, slot);
+        var (implementor, nested) = Implementor(converter);
+        var parent = HandBuiltModel.Class("Parent");
+        implementor.BaseType = parent;
+        var result = new ConstructedType(nested, [built.Type("String")]);
+
+        if(filler is "inherited" or "hidden")
+        {
+            _ = Member(parent, "Again", result, new Parameter("input", built.Type("Int32")));
+        }
+
+        if(filler is "hidden" or "overload")
+        {
+            _ = Member(implementor, "Again", result, new Parameter("input", built.Type("Int64")));
+        }
+
+        if(filler is "declared")
+        {
+            _ = Member(implementor, "Again", result, new Parameter("input", built.Type("Int32")));
+        }
+
+        if(filler is "qualified")
+        {
+            implementor.MethodsList.Add(new Method("Again", result, [new Parameter("input", built.Type("Int32"))], Public)
+            {
+                DeclaringType = implementor,
+                ImplementedClosing = implementor.BaseAbstractTypes[0],
+            });
+        }
+
+        var (bridge, diagnostics) = Bridge(implementor);
+
+        Assert.Equal(expected, bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Fact]
+    public void ADefaultedSlot_IsBridgedWhereADerivedClassImplementsItsAbstractAgain()
+    {
+        var (converter, slot) = Converter(declaration: null);
+        Defaulted(converter, slot);
+        var (parent, nested) = Implementor(converter);
+        var derived = HandBuiltModel.Class("Derived", parent);
+        _ = Member(derived, "Again", new ConstructedType(nested, [built.Type("String")]), new Parameter("input", built.Type("Int32")));
+
+        var (bridge, diagnostics) = Bridge(derived, reimplemented: InheritedDefaultConformances.ReimplementedBy(derived).ToList());
+
+        Assert.Equal("Probe.ITransform<int, string> Probe.IConverter<int>.Again(int input) => this.Again(input);", bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
     [Fact]
     public void AGenericSlotReturn_DeclaresAndForwardsTheSlotsMethodTypeParameters()
     {
@@ -220,6 +281,15 @@ public sealed class SlotBridgeEmissionTests
         return (implementor, nested);
     }
 
+    private void Defaulted(AbstractType converter, TypeSlot slot)
+    {
+        converter.MethodsList.Add(new Method("Again", Converted(slot), [new Parameter("input", converter.TypeParametersList[0])], Public)
+        {
+            DeclaringType = converter,
+            Body = HandBuiltModel.Block(),
+        });
+    }
+
     private static Method Member(MemberType owner, string name, IMistType result, params Parameter[] parameters)
     {
         var method = new Method(name, result, [.. parameters], Public) { DeclaringType = owner };
@@ -236,7 +306,7 @@ public sealed class SlotBridgeEmissionTests
         return method;
     }
 
-    private (string Bridge, DiagnosticBag Diagnostics) Bridge(ClassType implementor, bool packs = false)
+    private (string Bridge, DiagnosticBag Diagnostics) Bridge(ClassType implementor, bool packs = false, IReadOnlyList<IMistType>? reimplemented = null)
     {
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag(PipelineStage.Backend);
@@ -244,7 +314,7 @@ public sealed class SlotBridgeEmissionTests
 
         using(AsyncPromotion.Enter(built.Model))
         {
-            SlotBridgeEmitter.Emit(implementor, writer, diagnostics, ref any);
+            SlotBridgeEmitter.Emit(implementor, writer, diagnostics, ref any, reimplemented);
             if(packs)
             {
                 PackSlotBridgeEmitter.Emit(implementor, writer, diagnostics, ref any);

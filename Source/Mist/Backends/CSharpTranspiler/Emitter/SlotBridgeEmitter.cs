@@ -24,7 +24,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class SlotBridgeEmitter
 {
     public static void Emit(
-        ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+        ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted,
+        IReadOnlyList<IMistType>? reimplemented = null, IReadOnlyCollection<(Method Slot, string Signature)>? explicitDispatchers = null)
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
 
@@ -67,6 +68,44 @@ internal static class SlotBridgeEmitter
             foreach(var property in definition.PropertiesList)
             {
                 EmitProperty(type, reached, definition, property, substitution, fillers, writer, diagnostics, ref anyEmitted);
+            }
+        }
+
+        EmitFilledDefaults(type, reimplemented ?? [], explicitDispatchers ?? [], fillers, writer, diagnostics, ref anyEmitted);
+    }
+
+    /// <summary>
+    /// C# reports a required slot whose return type nothing matches, but keeps the interface's default for one that has a
+    /// body, so every abstract the type implements is searched here, a base class's that it implements again included. A
+    /// slot that also takes an erased parameter keeps its default: no forwarder can narrow the argument.
+    /// </summary>
+    private static void EmitFilledDefaults(
+        ConcreteType type, IReadOnlyList<IMistType> reimplemented, IReadOnlyCollection<(Method Slot, string Signature)> explicitDispatchers,
+        IReadOnlyList<ConformanceAnalyzer.Filler> fillers, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    {
+        var bridged = explicitDispatchers.Select(dispatch => dispatch.Signature).ToHashSet(StringComparer.Ordinal);
+
+        foreach(var (reached, definition, substitution) in ConformanceAnalyzer.ReachedTypes(SlotLift.Reached(type).Concat(reimplemented), interner: null, type))
+        {
+            foreach(var slot in definition.MethodsList)
+            {
+                if(slot is not { Body: not null, Modifiers.IsStatic: false } || SlotLift.Erased(slot.ReturnType) is null
+                    || slot.ParametersList.Exists(parameter => SlotLift.Erased(parameter.Type) is not null)
+                    || AbstractDispatch.Dispatched(slot) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
+                    || QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is not null
+                    || ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, type) is not { Member: var source }
+                    || ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is not null)
+                {
+                    continue;
+                }
+
+                var interfaceName = TypeNameEmitter.Emit(SlotLift.Base(reached, type) ?? reached);
+
+                foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
+                {
+                    using var copy = TypeEmitter.Copying(slot, source, arguments);
+                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+                }
             }
         }
     }

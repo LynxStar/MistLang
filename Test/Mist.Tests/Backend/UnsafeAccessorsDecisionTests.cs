@@ -64,9 +64,9 @@ public sealed class UnsafeAccessorsDecisionTests
     {
         var gauge = HandBuiltModel.Struct("Gauge");
 
-        _ = accessors.Property(Property(gauge, "Level"), gauge, isSetter: true, refTarget: true);
+        _ = accessors.Property(Property(gauge, "Level"), gauge, isSetter: true);
 
-        Assert.Equal("private static extern void __Out_Probe_Gauge_set_Level(ref Gauge __target, int value);", Assert.Single(accessors.Declarations)[1]);
+        Assert.Equal("private static extern void __Out_Probe_Gauge_set_Level(in Gauge __target, int value);", Assert.Single(accessors.Declarations)[1]);
     }
 
     [Theory]

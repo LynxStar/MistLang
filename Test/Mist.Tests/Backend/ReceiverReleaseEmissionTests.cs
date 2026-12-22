@@ -239,7 +239,7 @@ public sealed class ReceiverReleaseEmissionTests
     private static string EmitSuspending(params Statement[] statements)
     {
         var emitted = "";
-        BodyEmitter.WithCleanupAwaits(asynchronous: true, () => emitted = Emit(statements));
+        BodyEmitter.WithCleanupAwaits(asynchronous: true, body: null, () => emitted = Emit(statements));
         return emitted;
     }
 

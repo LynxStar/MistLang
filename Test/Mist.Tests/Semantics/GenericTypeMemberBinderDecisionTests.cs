@@ -160,6 +160,33 @@ public sealed class GenericTypeMemberBinderDecisionTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
+    /// <summary>
+    /// A static method group named as a value owns the capture of the closing it is reached through, as a call
+    /// through it does (runtime-dependent-values Requirement 1.2).
+    /// </summary>
+    [Fact]
+    public void AMethodGroupThroughARuntimeClosingOwnsTheClosingsCapture()
+    {
+        using var target = f.Binding.PushTargetType(new FunctionType([], f.Built.Type("Int32")));
+
+        var reference = Assert.IsType<FunctionReferenceExpression>(f.Bind(Access("n", "Read")));
+
+        Assert.Equal("Read", reference.Method.Name);
+        var capture = Assert.Single(reference.Captures);
+        Assert.Equal("n", Assert.IsType<LocalReferenceExpression>(capture.Initializer).Local.Name);
+        Assert.Same(capture.Value, SlotOf(Assert.IsType<TypeReferenceExpression>(reference.Receiver)));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void ACallThroughARuntimeClosingOwnsTheCaptureOnce()
+    {
+        var bound = Assert.IsType<InvocationExpression>(f.Bind(Access("n", "Read"), new InvocationSuffixPostfixSuffixNode()));
+
+        _ = Assert.Single(bound.Captures);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
     private static GenericTypeMemberAccessExpressionPrimaryNode Access(string value, string member, string type = "Holder")
     {
         var primary = BindingFragments.At<GenericTypeMemberAccessExpressionPrimaryNode>();

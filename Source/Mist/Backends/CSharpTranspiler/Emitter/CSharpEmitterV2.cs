@@ -164,6 +164,7 @@ internal sealed partial class CSharpEmitterV2
         }
 
         using var witnesses = ClosingWitnesses.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
+        using var representation = StampRepresentation.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var bases = SlotBases.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var receiverSignatures = AsyncReceiverSignatures.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var ceiling = DelegateCeiling.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
@@ -176,6 +177,8 @@ internal sealed partial class CSharpEmitterV2
 
         using var nullability = NativeSlotNullability.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var stamping = StorageStamping.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var declared = ErasedArguments.Enter(SourceTypes.Of(model)
+            .Concat(model.TypesByFQN.Values.OfType<MistType>().Where(type => !type.Assembly.HasMistSource)));
         using var demand = CloneDemand.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var carriedOperators = CarriedOperatorUses.Enter();
         using var initializerAccessors = new InitializerAccessors(diagnostics);
@@ -301,7 +304,7 @@ internal sealed partial class CSharpEmitterV2
         }
 
         pathSegments.Add(fileName);
-        files.Add(Path.Combine([.. pathSegments]), writer.ToString(), emittableTypes, statements);
+        files.Add(files.Vacant(Path.Combine([.. pathSegments])), writer.ToString(), emittableTypes, statements);
     }
 
     /// <summary>

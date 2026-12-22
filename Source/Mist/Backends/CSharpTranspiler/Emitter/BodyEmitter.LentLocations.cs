@@ -12,6 +12,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -192,7 +193,25 @@ internal static partial class BodyEmitter
     {
         var source = LocationOperand(argument);
         return !blockingAwaits && source is CoalesceExpression or SwitchExpression
-            && !LendingConvention.AllowsPrivateCopy(source.Type) && !SelectionOwnsScrutinee(source);
+            && !LendingConvention.AllowsPrivateCopy(source.Type) && (!SelectionOwnsScrutinee(source) || YieldsHeldBinding(source));
+    }
+
+    /// <summary>
+    /// An arm's owning binding that the statement holds outlives the switch, so the selection can be
+    /// resumed by tag as long as no other leaf reaches into storage the switch itself releases.
+    /// </summary>
+    private static bool YieldsHeldBinding(Expression source)
+    {
+        var leaves = Operands.Selected(source).ToList();
+        if(!leaves.Exists(leaf => leaf is LocalReferenceExpression && NeedsHeldLocation(leaf)))
+        {
+            return false;
+        }
+
+        var bindings = BodyWalker.DescendantsAndSelf(source).OfType<Pattern>().Select(pattern => pattern.Binding).OfType<LocalVariable>()
+            .ToHashSet(ReferenceEqualityComparer.Instance);
+        return leaves.TrueForAll(leaf => NeedsHeldLocation(leaf)
+            || !BodyWalker.DescendantsAndSelf(leaf).OfType<LocalReferenceExpression>().Any(read => bindings.Contains(read.Local)));
     }
 
     private static bool SelectionOwnsScrutinee(Expression source)
@@ -259,6 +278,7 @@ internal static partial class BodyEmitter
             CompoundAssignmentExpression compound
                 when IsDirectLocation(compound.Target) && SameLocationType(compound.Target.Type, compound.Type)
                 => (LocationKind.CompoundAssignment, true),
+            LocalReferenceExpression when NeedsHeldLocation(source) => (LocationKind.Temporary, false),
             _ when IsDirectLocation(source) => (LocationKind.Direct, true),
             _ => (LocationKind.Temporary, false),
         };

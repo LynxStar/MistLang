@@ -122,8 +122,17 @@ internal static partial class DropInsertion
 
     private static bool Droppable(IMistType type)
     {
-        return ExitAction(type) is not null || IsDroppableParameter(type) || IsOwnedParameter(type) || TaskResult.Awaits(type)
+        return (ExitAction(type) is not null && !LeftByHolder(type)) || IsDroppableParameter(type) || IsOwnedParameter(type) || TaskResult.Awaits(type)
             || (Collapsed(type) is { } one && Droppable(one));
+    }
+
+    private static bool LeftByHolder(IMistType type)
+    {
+        type = TypeNameEmitter.Closed(type);
+        return UnionMembers.Of(type) is { } members
+            ? members.Any(DropSynthesis.InheritsDisposal)
+                && members.All(member => DropSynthesis.InheritsDisposal(member) || (ExitAction(member) is null && !TaskResult.IsTask(member)))
+            : DropSynthesis.InheritsDisposal(type);
     }
 
     public static bool IsDroppableParameter(IMistType type)
@@ -164,6 +173,6 @@ internal static partial class DropInsertion
                 : TaskReleases.Completion(held, type, blocking: true);
         }
 
-        return $"{DropChain(held, type, construction: state)};";
+        return $"{HeldChain(held, type, state)};";
     }
 }

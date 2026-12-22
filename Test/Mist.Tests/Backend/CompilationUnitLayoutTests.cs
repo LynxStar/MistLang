@@ -73,6 +73,22 @@ public sealed class CompilationUnitLayoutTests : IDisposable
         Assert.Contains("public class Nested", File.ReadAllText(Path.Combine(outputDir, "Probe", "Data", "Stores", "Model.cs")));
     }
 
+    [Theory]
+    [InlineData("Shared", "Shared")]
+    [InlineData("Shared", "shared")]
+    public void ProjectsSharingANamespaceRootAndASourcePath_AreEmittedApart(string firstRoot, string secondRoot)
+    {
+        var first = model.AddReferenceAssembly(firstRoot, "/a/mist.toml", assemblyName: "A");
+        var second = model.AddReferenceAssembly(secondRoot, "/b/mist.toml", assemblyName: "B");
+        UnitOf(first, "Value.mist", "Data").Types.Add(Class("ValueA", "Shared", first));
+        UnitOf(second, "Value.mist", "Data").Types.Add(Class("ValueB", "Shared", second));
+
+        Transpile();
+
+        Assert.Contains("public class ValueA", File.ReadAllText(Path.Combine(outputDir, firstRoot, "Data", "Value.cs")));
+        Assert.Contains("public class ValueB", File.ReadAllText(Path.Combine(outputDir, secondRoot, "Data", "Value.2.cs")));
+    }
+
     [Fact]
     public void ImportsAreRootedAndScopedToTheFilesThatDeclareThem()
     {
@@ -92,16 +108,21 @@ public sealed class CompilationUnitLayoutTests : IDisposable
 
     private CompilationUnit Unit(string sourcePath, string relativePath = "", params string[] usings)
     {
+        return UnitOf(self, sourcePath, relativePath, usings);
+    }
+
+    private static CompilationUnit UnitOf(MistAssembly assembly, string sourcePath, string relativePath = "", params string[] usings)
+    {
         var unit = new CompilationUnit { SourcePath = sourcePath, RelativePath = relativePath, Usings = [.. usings] };
-        self.CompilationUnits.Add(unit);
+        assembly.CompilationUnits.Add(unit);
         return unit;
     }
 
-    private ClassType Class(string name, string namespaceName)
+    private ClassType Class(string name, string namespaceName, MistAssembly? assembly = null)
     {
         var type = new ClassType(name, namespaceName, new Scope(null), null, null)
         {
-            Assembly = self,
+            Assembly = assembly ?? self,
             Modifiers = new MemberModifiers { Accessibility = Accessibility.Public },
         };
         _ = model.RegisterType(type);

@@ -286,6 +286,12 @@ internal static class UnionCarrierEmitter
         return TypeNameEmitter.EmitAsPatternType(constituent);
     }
 
+    internal static bool AnswersForEveryEntry(UnionType union, IMistType constituent)
+    {
+        return UnionCarrierNames.TestAccessor(constituent, union) == UnionCarrierNames.NarrowingAccessor(constituent, union)
+            && TestsPayload(union, constituent);
+    }
+
     private static bool TestsPayload(UnionType union, IMistType constituent)
     {
         if(Requirement.Unrefined(TypeNameEmitter.Closed(constituent)) is IFunctionType { IsPure: true }

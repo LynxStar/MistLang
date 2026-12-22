@@ -47,6 +47,15 @@ internal static class ClrNullability
         return Context(member) is { } context && context is not (Nullable or Oblivious);
     }
 
+    public static bool OutMayBeNull(ParameterInfo parameter)
+    {
+        const string maybeNull = "System.Diagnostics.CodeAnalysis.MaybeNullAttribute";
+        const string maybeNullWhen = "System.Diagnostics.CodeAnalysis.MaybeNullWhenAttribute";
+
+        return !ResultIsNonNull(parameter, parameter.Member)
+            || CustomAttributes(parameter).Any(attribute => attribute.AttributeType.FullName is maybeNull or maybeNullWhen);
+    }
+
     /// <summary>
     /// A value type's flag, its own or its context's, was written for the references around it or for the
     /// T it closes.

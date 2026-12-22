@@ -53,6 +53,10 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
                         new SequenceValue(SlotKind.Symbol, [.. conversion.AmbiguousOperators.Select(candidate => DiagnosticSnapshot.Symbol(candidate, CastAnalyzer.Signature(candidate)))]));
                     break;
 
+                case ReturnStatement { Value: null, Node: { } at, TargetType: { } result } when Assignability.JudgeBareReturn(result) is { } missing:
+                    context.Report(missing, at, [], DiagnosticSnapshot.Type(result));
+                    break;
+
                 case InvocationExpression call when context.HasFailure(call.Receiver):
                     continue;
             }

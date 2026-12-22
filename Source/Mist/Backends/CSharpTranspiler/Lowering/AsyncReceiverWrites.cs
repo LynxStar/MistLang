@@ -179,7 +179,7 @@ internal static class AsyncReceiverWrites
         private TypeSubstitution? Closing(MemberType? owner)
         {
             return conformer is not null && owner is AbstractType
-                ? ConformanceAnalyzer.Reached(conformer.BaseAbstractTypes, AsyncPromotion.Interner, conformer)
+                ? ConformanceAnalyzer.Reached(AbsorbedAbstracts.WithWithheld(conformer), AsyncPromotion.Interner, conformer)
                     .FirstOrDefault(entry => ReferenceEquals(entry.Abstract, owner)).Substitution
                 : null;
         }

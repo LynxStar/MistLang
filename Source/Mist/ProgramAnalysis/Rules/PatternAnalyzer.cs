@@ -29,7 +29,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             switch(node)
             {
                 case IsPatternExpression test:
-                    Judge(context, test.Pattern, test.Scrutinee.Type, test.Scrutinee, tests);
+                    Judge(context, test.Pattern, test.Scrutinee.Type, test.Scrutinee, tests, asks: true);
                     break;
 
                 case SwitchExpression switchExpression:
@@ -54,7 +54,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         JudgeClosings(context, tests);
     }
 
-    private static void Judge(AnalysisContext context, Pattern root, IMistType input, Expression about, ErasedTests tests)
+    private static void Judge(AnalysisContext context, Pattern root, IMistType input, Expression about, ErasedTests tests, bool asks = false)
     {
         foreach(var (pattern, flowing) in Flatten(root, input, context.Model.TypeInterner))
         {
@@ -62,7 +62,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             {
                 case TypeTestPattern test:
                     Note(tests, flowing, test.NarrowedType);
-                    JudgeTypeTest(context, test, flowing, about);
+                    JudgeTypeTest(context, test, flowing, about, asksOnly: asks && test.Binding is null && ReferenceEquals(test, root));
                     break;
 
                 case ComparisonPattern comparison:
@@ -215,10 +215,10 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         return extension?.Name ?? parameter.Name;
     }
 
-    private static void JudgeTypeTest(AnalysisContext context, TypeTestPattern test, IMistType input, Expression about)
+    private static void JudgeTypeTest(AnalysisContext context, TypeTestPattern test, IMistType input, Expression about, bool asksOnly)
     {
         var tested = test.Constituent ?? test.NarrowedType;
-        var finding = TypeFinding(test, input, context.Model.TypeInterner);
+        var finding = TypeFinding(test, input, context.Model.TypeInterner, asksOnly);
 
         if(finding is { } descriptor)
         {
@@ -228,7 +228,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         }
     }
 
-    internal static MistDiagnostic? TypeFinding(TypeTestPattern test, IMistType input, TypeInterner interner)
+    internal static MistDiagnostic? TypeFinding(TypeTestPattern test, IMistType input, TypeInterner interner, bool asksOnly = false)
     {
         var tested = test.Constituent ?? test.NarrowedType;
 
@@ -254,17 +254,19 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
         var held = OptionalLifting.NonVoidPortion(input, interner);
 
-        if(ConversionRelation.CopiesAClone(held, tested) || ConversionRelation.CopiesAClone(tested, held))
+        if(ConversionRelation.CopiesAClone(held, tested) || ConversionRelation.CopiesAClone(tested, held)
+            || (!asksOnly && !ContextKeys.IsOpen(held) && InheritedAbstracts.Withholds(held, tested)))
         {
             return ProgramAnalysisDiagnostics.PatternNeverMatches;
         }
 
-        if(OptionalUnion.IsVoid(tested) || input is UnionType || tested is UnionType || Comparability.IsIndeterminate(input) || Comparability.IsIndeterminate(tested))
-        {
-            return null;
-        }
+        return OptionalUnion.IsVoid(tested) || CanMatch(input, tested, interner) ? null : ProgramAnalysisDiagnostics.PatternNeverMatches;
+    }
 
-        return Possible(input, tested, interner) ? null : ProgramAnalysisDiagnostics.PatternNeverMatches;
+    internal static bool CanMatch(IMistType input, IMistType tested, TypeInterner? interner)
+    {
+        return input is UnionType || tested is UnionType || Comparability.IsIndeterminate(input) || Comparability.IsIndeterminate(tested)
+            || Possible(input, tested, interner);
     }
 
     private static void JudgeComparison(AnalysisContext context, ComparisonPattern comparison, IMistType input, Expression about)
@@ -414,7 +416,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             : Equals(first, second);
     }
 
-    private static bool Possible(IMistType input, IMistType tested, TypeInterner interner)
+    private static bool Possible(IMistType input, IMistType tested, TypeInterner? interner)
     {
         if(ConversionClassifier.Classify(input, tested, interner) is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified
             || ConversionClassifier.Classify(tested, input, interner) is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified)
@@ -453,8 +455,31 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     private static bool CanShareAnAbstract(IMistType left, IMistType right)
     {
-        return (Definition(left) is AbstractType && IsOpenClass(right))
-            || (Definition(right) is AbstractType && IsOpenClass(left));
+        return MayGain(left, right) || MayGain(right, left);
+    }
+
+    private static bool MayGain(IMistType open, IMistType gained)
+    {
+        return Definition(gained) is AbstractType contract && IsOpenClass(open)
+            && (Indexability.ArrayElement(open) is null || Underived(open, contract)
+                || CastAnalyzer.TypeParameters(open).Concat(CastAnalyzer.TypeParameters(gained)).Any());
+    }
+
+    /// <summary>
+    /// Whether a tuple or an array can be of <paramref name="contract"/>. Nothing derives from either, so it has the
+    /// abstract types its own declaration lists, under any closing, and the interfaces .NET gives it, none of which
+    /// is declared in Mist. <see cref="MayGain"/> still admits an array test that names a type parameter, which the
+    /// emitted program decides when it runs.
+    /// </summary>
+    internal static bool Underived(IMistType held, AbstractType contract)
+    {
+        return contract.DeclarationNode is null || Lists(held, contract, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+    }
+
+    private static bool Lists(IMistType type, AbstractType contract, HashSet<IMistType> seen)
+    {
+        return ConversionRelation.Bases(type).Any(listed => ReferenceEquals(Definition(listed), contract)
+            || (seen.Add(Definition(listed)) && Lists(listed, contract, seen)));
     }
 
     private static bool IsOpenClass(IMistType type)

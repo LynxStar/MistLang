@@ -256,6 +256,196 @@ public sealed class NestedUnionSpecializationTests
         Assert.Contains($"\n    private readonly struct {UnionCarrierNames.CarrierName(mixed)}", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(Accessibility.Private, false, "Probe.Outer.__MistUnion")]
+    [InlineData(Accessibility.Public, false, "Probe.Outer.Middle.Leaf__")]
+    [InlineData(Accessibility.Private, true, "Probe.Outer.Middle.Leaf__")]
+    public void AHelperNamedOnlyByACopyNestedInARelocatedOneMovesWithIt(Accessibility argumentAccess, bool unmetCondition, string prefix)
+    {
+        var outer = Declare("Outer");
+        var unit = new CompilationUnit { SourcePath = "outer.mist" };
+        unit.Types.Add(outer);
+        built.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
+        var token = Declare("Token", outer);
+        token.Modifiers = Public with { Accessibility = argumentAccess };
+        var middle = Declare("Middle", outer);
+        var leaf = Declare("Leaf<>", middle);
+        leaf.Modifiers = Public with { Accessibility = Accessibility.Private };
+        var inner = Declare("Inner<>", middle);
+        var nested = Declare("Nested<>", inner);
+        var text = built.Type("String");
+        AddUnionField(leaf, AddParameter(leaf, "P"), text);
+        AddUnionField(inner, AddParameter(inner, "T"), text);
+        AddUnionField(nested, AddParameter(nested, "Q"), text);
+        var helper = built.Interner.GetOrCreateConstructedType(leaf, [integer]);
+        var copy = built.Interner.GetOrCreateConstructedType(inner, [token]);
+        _ = built.Interner.GetOrCreateConstructedType(nested, [unmetCondition ? Declare("Held") : boolean], copy);
+        var creation = new NewExpression(HandBuiltModel.Node(), helper, [], null, [], []);
+        var go = new Method("Go", integer, [], Public)
+        {
+            DeclarationNode = HandBuiltModel.Node(),
+            DeclaringType = nested,
+            Body = HandBuiltModel.Block(new ExpressionStatement(creation), new ReturnStatement(HandBuiltModel.Literal(integer, 1), integer)),
+        };
+        nested.MethodsList.Add(go);
+        if(unmetCondition)
+        {
+            var condition = new TypeParameter("Q", 0, nested.Scope, nested) { EnclosingParameter = nested.TypeParametersList[0] };
+            condition.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+            go.EnclosingConditions.Add(condition);
+        }
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.StartsWith(prefix, TypeNameEmitter.Emit(helper), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Public, "Probe.Outer.__MistUnion")]
+    [InlineData(Accessibility.Private, "Probe.Outer.Middle.Inner__")]
+    public void ACopysConstructorConstraintMovesItOnlyWhenAnExposedConstructorTakesTheFactory(Accessibility access, string prefix)
+    {
+        var (_, inner, token) = DeclareStoring(Accessibility.Private);
+        var made = AddParameter(inner, "K", ordinal: 1);
+        made.ConstraintsList.Add(new ConstructorConstraint([inner.TypeParametersList[0]]));
+        inner.ConstructorsList.Add(new Constructor(".ctor", inner, [], Public with { Accessibility = access }) { DeclaringType = inner });
+        var copy = built.Interner.GetOrCreateConstructedType(inner, [token, integer]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.StartsWith(prefix, TypeNameEmitter.Emit(copy), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, "Probe.Outer.Middle.Inner__")]
+    [InlineData(false, "Probe.Outer.__MistUnion")]
+    public void AProtectedConstructorsFactoryMovesTheCopyOnlyWhenItDoesNotDeriveFromTheArgumentsOwner(bool derives, string prefix)
+    {
+        var (_, inner, token) = DeclareStoring(Accessibility.Private);
+        token.Modifiers = Public with { Accessibility = Accessibility.Protected };
+        inner.BaseType = derives ? token.DeclaringType : null;
+        AddParameter(inner, "K", ordinal: 1).ConstraintsList.Add(new ConstructorConstraint([inner.TypeParametersList[0]]));
+        inner.ConstructorsList.Add(new Constructor(".ctor", inner, [], Public with { Accessibility = Accessibility.Protected }) { DeclaringType = inner });
+        var copy = built.Interner.GetOrCreateConstructedType(inner, [token, integer]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.StartsWith(prefix, TypeNameEmitter.Emit(copy), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AConstructorConstraintOfASeparatelySpecializedNestedTypeMovesNeitherTheCopyNorAHelper()
+    {
+        var (middle, inner, token) = DeclareStoring(Accessibility.Private);
+        var text = built.Type("String");
+        var leaf = Declare("Leaf<>", middle);
+        leaf.Modifiers = Public with { Accessibility = Accessibility.Private };
+        AddUnionField(leaf, AddParameter(leaf, "P"), text);
+        var helper = built.Interner.GetOrCreateConstructedType(leaf, [integer]);
+        var moving = Declare("Moving<>", middle);
+        AddUnionField(moving, AddParameter(moving, "M"), text);
+        foreach(var (owner, input) in new (ClassType, IMistType)[] { (inner, inner.TypeParametersList[0]), (moving, helper) })
+        {
+            var nested = Declare("Nested<>", owner);
+            var parameter = AddParameter(nested, "U");
+            parameter.ConstraintsList.Add(new ConstructorConstraint([input]));
+            AddUnionField(nested, parameter, text);
+        }
+
+        var copy = built.Interner.GetOrCreateConstructedType(inner, [token]);
+        var moved = built.Interner.GetOrCreateConstructedType(moving, [token]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.StartsWith("Probe.Outer.Middle.Inner__", TypeNameEmitter.Emit(copy), StringComparison.Ordinal);
+        Assert.StartsWith("Probe.Outer.__MistUnion", TypeNameEmitter.Emit(moved), StringComparison.Ordinal);
+        Assert.StartsWith("Probe.Outer.Middle.Leaf__", TypeNameEmitter.Emit(helper), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("a separately specialized nested type")]
+    [InlineData("an uncalled specialized method")]
+    [InlineData("a called specialized method's constraint")]
+    [InlineData("a method whose condition the copy does not meet")]
+    [InlineData("the copy's own constraint")]
+    public void AProtectedArgumentNamedOnlyWhereTheCopyWritesNothingDoesNotMoveIt(string place)
+    {
+        var (_, inner, hidden) = DeclareStoring(Accessibility.Private);
+        var shown = Declare("Shown", (ClassType)hidden.DeclaringType!);
+        shown.Modifiers = Public with { Accessibility = Accessibility.Protected };
+        var argument = AddParameter(inner, "B", ordinal: 1);
+        var text = built.Type("String");
+        IMistType[] arguments = [hidden, shown];
+        switch(place)
+        {
+            case "a separately specialized nested type":
+                var nested = Declare("Nested<>", inner);
+                AddUnionField(nested, AddParameter(nested, "Q"), argument);
+                break;
+            case "an uncalled specialized method":
+                var generic = AddMethod(inner, argument);
+                var own = new TypeParameter("U", 0, inner.Scope, null) { DeclaringMethod = generic };
+                generic.TypeParametersList.Add(own);
+                generic.ParametersList.Add(new Parameter("u", built.Interner.GetOrCreateUnionType([own, text])));
+                break;
+            case "a called specialized method's constraint":
+                var called = AddMethod(inner, integer);
+                var bounded = new TypeParameter("U", 0, inner.Scope, null) { DeclaringMethod = called };
+                bounded.ConstraintsList.Add(new TypeConstraint(argument));
+                called.TypeParametersList.Add(bounded);
+                called.ParametersList.Add(new Parameter("u", built.Interner.GetOrCreateUnionType([bounded, text])));
+                built.Model.GenericCalls.Record(called, [integer]);
+                break;
+            case "a method whose condition the copy does not meet":
+                var condition = new TypeParameter("A", 0, inner.Scope, inner) { EnclosingParameter = inner.TypeParametersList[0] };
+                condition.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+                AddMethod(inner, argument).EnclosingConditions.Add(condition);
+                break;
+            default:
+                AddParameter(inner, "K", ordinal: 2).ConstraintsList.Add(new TypeConstraint(argument));
+                arguments = [hidden, shown, integer];
+                break;
+        }
+
+        var copy = built.Interner.GetOrCreateConstructedType(inner, arguments);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.StartsWith("Probe.Outer.Middle.Inner__", TypeNameEmitter.Emit(copy), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnArgumentNamedByASeparatelySpecializedNestedTypeStillMovesTheCopy()
+    {
+        var (_, inner, token) = DeclareStoring(Accessibility.Private);
+        var nested = Declare("Nested<>", inner);
+        AddUnionField(nested, AddParameter(nested, "Q"), inner.TypeParametersList[0]);
+        var copy = built.Interner.GetOrCreateConstructedType(inner, [token]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.StartsWith("Probe.Outer.__MistUnion", TypeNameEmitter.Emit(copy), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWidenedHelperGrantsAccessToWhatACopyNestedInItExposes()
+    {
+        var (middle, inner, token) = DeclareStoring(Accessibility.Public);
+        var hidden = Public with { Accessibility = Accessibility.Private };
+        var helper = Declare("Helper", middle);
+        var named = Declare("Named", middle);
+        helper.Modifiers = named.Modifiers = hidden;
+        var nested = Declare("Nested<>", helper);
+        AddUnionField(nested, AddParameter(nested, "Q"), named);
+        _ = built.Interner.GetOrCreateConstructedType(nested, [integer]);
+        inner.FieldsList.Add(new Field("Held", helper, OwnershipKind.Unrestricted, hidden) { DeclaringType = inner });
+        _ = built.Interner.GetOrCreateConstructedType(inner, [token]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.True(UnionSpecialization.GrantsAssemblyAccess(named));
+    }
+
     [Fact]
     public void ARelocatedBodyRetainsProtectedAccessInheritedThroughAClosedBase()
     {
@@ -375,9 +565,28 @@ public sealed class NestedUnionSpecializationTests
         return type;
     }
 
-    private static TypeParameter AddParameter(ClassType owner, string name)
+    private (ClassType Middle, ClassType Inner, ClassType Token) DeclareStoring(Accessibility access)
     {
-        var parameter = new TypeParameter(name, 0, owner.Scope, owner);
+        var outer = Declare("Outer");
+        var token = Declare("Token", outer);
+        token.Modifiers = Public with { Accessibility = Accessibility.Private };
+        var middle = Declare("Middle", outer);
+        var inner = Declare("Inner<>", middle);
+        var union = built.Interner.GetOrCreateUnionType([AddParameter(inner, "T"), built.Type("String")]);
+        inner.FieldsList.Add(new Field("Value", union, OwnershipKind.Unrestricted, Public with { Accessibility = access }) { DeclaringType = inner });
+        return (middle, inner, token);
+    }
+
+    private Method AddMethod(ClassType owner, IMistType parameter)
+    {
+        var method = new Method("Pick", integer, [new Parameter("value", parameter)], Public) { DeclarationNode = HandBuiltModel.Node(), DeclaringType = owner };
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
+    private static TypeParameter AddParameter(ClassType owner, string name, int ordinal = 0)
+    {
+        var parameter = new TypeParameter(name, ordinal, owner.Scope, owner);
         owner.TypeParametersList.Add(parameter);
         return parameter;
     }

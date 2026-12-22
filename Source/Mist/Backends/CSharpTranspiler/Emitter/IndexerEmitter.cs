@@ -4,13 +4,15 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static class IndexerEmitter
 {
     public static void Emit(
-        Indexer indexer, bool emitReadonly, bool readonlyGetter, CSharpWriter writer, DiagnosticBag diagnostics)
+        Indexer indexer, bool emitReadonly, bool readonlyGetter, CSharpWriter writer, DiagnosticBag diagnostics, StructType? absorbing = null,
+        (string Interface, Indexer Slot)? answering = null)
     {
         foreach(var parameter in indexer.ParametersList)
         {
@@ -18,8 +20,12 @@ internal static class IndexerEmitter
                 && LendingConvention.LocatedStruct(TypeNameEmitter.Closed(parameter.Type))
                 && (parameter.DeclarationNode ?? indexer.DeclarationNode) is { } at)
             {
-                AsyncLentLocations.Refuse("this[]", at,
-                    "the indexer cannot take a borrowed struct by location. Use a named method with a borrowed parameter", diagnostics);
+                if(absorbing is null)
+                {
+                    AsyncLentLocations.Refuse("this[]", at,
+                        "the indexer cannot take a borrowed struct by location. Use a named method with a borrowed parameter", diagnostics);
+                }
+
                 return;
             }
         }
@@ -43,8 +49,8 @@ internal static class IndexerEmitter
             }
         }
 
-        var metadataName = IndexerMetadataName.Of(indexer.DeclaringType);
-        if(metadataName != "Item")
+        var metadataName = IndexerMetadataName.Of(absorbing ?? indexer.DeclaringType);
+        if(metadataName != "Item" && answering is null)
         {
             writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.IndexerName")}(\"{metadataName}\")]");
         }
@@ -57,7 +63,7 @@ internal static class IndexerEmitter
 
         var access = AccessorAccess.Of(indexer);
         var memberReadonly = emitReadonly || (asyncSetter && readonlyGetter);
-        var modifiers = MemberModifierEmitter.Emit(indexer.Modifiers, memberReadonly, fillsNativeSlot, access.Member);
+        var modifiers = answering is null ? MemberModifierEmitter.Emit(indexer.Modifiers, memberReadonly, fillsNativeSlot, access.Member) : "";
         var type = RefKeywords.For(indexer.Modifiers.IsRef, indexer.Modifiers.ReturnsReadonlyRef) + TypeNameEmitter.Emit(indexer.Type);
         var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics, isIndexer: true);
 
@@ -67,15 +73,15 @@ internal static class IndexerEmitter
         }
 
         AttributeEmitter.EmitLines(indexer.DeclaredAttributesList, writer, diagnostics);
-        writer.WriteLine($"{modifiers}{type} this[{parameters}]");
+        writer.WriteLine($"{modifiers}{type} {(answering is { } named ? $"{named.Interface}." : "")}this[{parameters}]");
         using(writer.Block())
         {
-            if(indexer.Getter is { } getter && !asyncGetter)
+            if(indexer.Getter is { } getter && !asyncGetter && answering is not { Slot.Getter: null })
             {
                 AccessorEmitter.Emit(getter, indexer, isSetter: false, readonlyGetter && !asyncSetter, writer, diagnostics, indexer.Type, access.Getter, memberReadonly: memberReadonly);
             }
 
-            if(indexer.Setter is { } setter && !asyncSetter)
+            if(indexer.Setter is { } setter && !asyncSetter && answering is not { Slot.Setter: null })
             {
                 AccessorEmitter.Emit(setter, indexer, isSetter: true, isReadonly: false, writer, diagnostics, access: access.Setter, memberReadonly: memberReadonly);
             }

@@ -16,40 +16,34 @@ internal static class ConformanceEmitter
     {
         var reached = new HashSet<string>(type.BaseAbstractTypes.Select(TypeNameEmitter.Emit), StringComparer.Ordinal);
 
-        foreach(var conformance in type.ConformancesList)
+        var own = type.ConformancesList.Where(conformance => reached.Add(TypeNameEmitter.Emit(conformance.AbstractType))).SelectMany(conformance => conformance.Mappings);
+
+        foreach(var mapping in own.Concat(AbsorbedAbstracts.InheritedMappings(type)))
         {
-            if(!reached.Add(TypeNameEmitter.Emit(conformance.AbstractType)))
+            if((mapping is MethodMapping dispatched && AbstractDispatch.Dispatches(type, dispatched))
+                || (mapping is PropertyMapping keyed && ClosingProperties.IsKeyed(keyed.Target)))
             {
                 continue;
             }
 
-            foreach(var mapping in conformance.Mappings)
+            var interfaceName = TypeNameEmitter.Emit(mapping.Declarer);
+
+            switch(mapping)
             {
-                if((mapping is MethodMapping dispatched && AbstractDispatch.Dispatches(type, dispatched))
-                    || (mapping is PropertyMapping keyed && ClosingProperties.IsKeyed(keyed.Target)))
-                {
-                    continue;
-                }
-
-                var interfaceName = TypeNameEmitter.Emit(mapping.Declarer);
-
-                switch(mapping)
-                {
-                    case MethodMapping method:
-                        foreach(var arguments in UnionSpecialization.CopiesOf(method.Target, method.Source))
-                        {
-                            using var copy = TypeEmitter.Copying(method.Target, method.Source, arguments);
-                            TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                            EmitMethod(type, method, interfaceName, writer, diagnostics);
-                        }
-
-                        break;
-
-                    case PropertyMapping property:
+                case MethodMapping method:
+                    foreach(var arguments in UnionSpecialization.CopiesOf(method.Target, method.Source))
+                    {
+                        using var copy = TypeEmitter.Copying(method.Target, method.Source, arguments);
                         TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                        EmitProperty(property, interfaceName, writer);
-                        break;
-                }
+                        EmitMethod(type, method, interfaceName, writer, diagnostics);
+                    }
+
+                    break;
+
+                case PropertyMapping property:
+                    TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                    EmitProperty(property, interfaceName, writer);
+                    break;
             }
         }
     }

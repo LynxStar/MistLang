@@ -36,6 +36,20 @@ public sealed class DelegateInvocationEmissionTests
         Assert.Equal("Fixture.Callback", TypeNameEmitter.Emit(call.Receiver.Type));
     }
 
+    [Theory]
+    [InlineData(false, "((System.Func<int, int>)((int x) => x))(value)")]
+    [InlineData(true, "((System.Func<int, int>)(static (int x) => x))(value)")]
+    public void AnInvokedLambdaIsCastToItsDelegateTypeBeforeItsArguments(bool isStatic, string expected)
+    {
+        var integer = Type("Int32", "Standard");
+        var parameter = new LocalVariable("x", integer);
+        var lambda = new LambdaExpression(null!, [parameter], new LocalReferenceExpression(null!, parameter), null, isStatic,
+            new FunctionType([integer], integer));
+        var call = new InvocationExpression(null!, lambda, [Local("value", integer)], integer, null, [integer]);
+
+        Assert.Equal(expected, BodyEmitter.Render(call, new DiagnosticBag()));
+    }
+
     [Fact]
     public void GenericInvokeCoercionUsesTheClosedArgumentTarget()
     {

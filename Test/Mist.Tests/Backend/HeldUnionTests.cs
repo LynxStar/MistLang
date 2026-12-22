@@ -169,6 +169,25 @@ public sealed class HeldUnionTests
         Assert.Equal("(boxed is var __e1 && __closing_T.Enter(__e1) is T t && __closing_T.Is(t))", Emit(expression));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("t", "boxed is T { } t && __closing_T.Is(t)", "boxed is var __e1 && __closing_T.Enter(__e1) is T { } t && __closing_T.Is(t)")]
+    [InlineData(null, "boxed is T { } __e1 && __closing_T.Is(__e1)", "boxed is var __e1 && __closing_T.Enter(__e1) is T { } __e2 && __closing_T.Is(__e2)")]
+    public void AnUnknownMatchedByAPropertyPatternOfAFilledParameter_EntersTheUnionAgain(string? binding, string plain, string entered)
+    {
+        var heading = new TypeTestPattern(HandBuiltModel.Node(), open, null);
+        var test = new PropertyPattern(HandBuiltModel.Node(), open, [], binding is null ? null : new LocalVariable(binding, open), heading);
+        var boxed = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("boxed", UnknownType.Instance));
+        var expression = new IsPatternExpression(HandBuiltModel.Node(), boxed, test, model.Type("Boolean"));
+        using var witnesses = ClosingWitnesses.Enter([open]);
+
+        Assert.Equal($"({plain})", Emit(expression));
+
+        using var held = HeldUnions.Enter([open], [open]);
+
+        Assert.Equal($"({entered})", Emit(expression));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AUnionsWitnessEntersItsPayload_OnlyWhereSomeTestBindsTheParameter()

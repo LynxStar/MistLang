@@ -37,7 +37,7 @@ internal static partial class BodyEmitter
         return true;
     }
 
-    private static bool EmitEnteredUnion(TypeTestPattern test, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static bool EmitEnteredUnion(Pattern test, List<HoistedTest>? hoisted, CSharpWriter writer, Action<List<HoistedTest>, CSharpWriter> emitTest)
     {
         if(hoisted is null || HeldUnions.Entered(test, matchedSubject) is not { } parameter)
         {
@@ -48,7 +48,7 @@ internal static partial class BodyEmitter
         var entered = new CSharpWriter();
         var tests = new List<HoistedTest>();
         writer.Append($"var {value}");
-        EmitBoundTypeTest(test, tests, entered, diagnostics);
+        emitTest(tests, entered);
         hoisted.Add(new HoistedTest($"{SlotReach.Read(parameter)}.Enter({value}) is {entered}"));
         hoisted.AddRange(tests);
         return true;

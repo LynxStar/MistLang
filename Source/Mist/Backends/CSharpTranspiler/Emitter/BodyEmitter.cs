@@ -2406,7 +2406,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(!EmitEnteredUnion(typeTest, hoisted, writer, diagnostics))
+        if(!EmitEnteredUnion(typeTest, hoisted, writer, (tests, entered) => EmitBoundTypeTest(typeTest, tests, entered, diagnostics)))
         {
             EmitBoundTypeTest(typeTest, hoisted, writer, diagnostics);
         }
@@ -2647,6 +2647,15 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(!EmitEnteredUnion(property, hoisted, writer, (tests, entered) => EmitHeadedProperty(property, tests, entered, diagnostics)))
+        {
+            EmitHeadedProperty(property, hoisted, writer, diagnostics);
+        }
+    }
+
+    private static void EmitHeadedProperty(
+        PropertyPattern property, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         var bound = DeferPatternCopy(property.Binding, hoisted)
             ?? (property.Binding is { } whole && LocalNames.PatternLocation(whole) is null ? LocalNames.Of(whole) : null);
         if(property.TypeTest is not null)

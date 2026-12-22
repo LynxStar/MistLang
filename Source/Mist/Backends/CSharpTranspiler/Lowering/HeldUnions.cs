@@ -20,7 +20,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// type holds for the value as it stands, and a bare constant is not a type test, so neither is redirected. Closings
 /// are followed through forwarding and slot answers, and a program that closes no such parameter with a union emits
 /// the C# it would without this. An <c>unknown</c> so holds the object and never the carrier, so a test that binds it
-/// as the parameter asks the closing's witness to enter the union again.
+/// as the parameter, or heads a property pattern with it, asks the closing's witness to enter the union again.
 /// </summary>
 internal sealed class HeldUnions : IDisposable
 {
@@ -66,7 +66,7 @@ internal sealed class HeldUnions : IDisposable
         return Enter(nodes.SelectMany(Subjects).Select(Parameter)
             .Concat(targets.Concat(nodes.SelectMany(Conversions)).SelectMany(pair => Boxed(pair.From, pair.To)))
             .OfType<TypeParameter>().Where(filled.Contains),
-            nodes.OfType<TypeTestPattern>().Select(Bound).OfType<TypeParameter>()
+            nodes.OfType<Pattern>().Select(Rebuilt).OfType<TypeParameter>()
                 .Where(parameter => filled.Contains(parameter) && ClosingWitnesses.IsWitnessed(parameter)));
     }
 
@@ -119,9 +119,9 @@ internal sealed class HeldUnions : IDisposable
             : [];
     }
 
-    public static TypeParameter? Entered(TypeTestPattern test, IMistType? subject)
+    public static TypeParameter? Entered(Pattern test, IMistType? subject)
     {
-        return subject is not null && BodyEmitter.Unaliased(subject) is UnknownType && Bound(test) is { } parameter && bound?.Contains(parameter) == true
+        return subject is not null && BodyEmitter.Unaliased(subject) is UnknownType && Rebuilt(test) is { } parameter && bound?.Contains(parameter) == true
             ? parameter
             : null;
     }
@@ -216,9 +216,11 @@ internal sealed class HeldUnions : IDisposable
         };
     }
 
-    private static TypeParameter? Bound(TypeTestPattern test)
+    private static TypeParameter? Rebuilt(Pattern test)
     {
-        return test is { Binding: not null, TestsAbsence: false } ? BodyEmitter.Unaliased(TypeNameEmitter.Closed(test.NarrowedType)) as TypeParameter : null;
+        return test is TypeTestPattern { Binding: not null } or PropertyPattern && Asked(test) is { } asked
+            ? BodyEmitter.Unaliased(TypeNameEmitter.Closed(asked)) as TypeParameter
+            : null;
     }
 
     private static TypeParameter? Stored(IMistType type)

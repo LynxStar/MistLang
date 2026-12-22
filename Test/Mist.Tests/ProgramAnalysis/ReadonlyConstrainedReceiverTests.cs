@@ -33,6 +33,12 @@ public sealed class ReadonlyConstrainedReceiverTests
     private readonly Indexer item;
     private readonly Method bump;
     private readonly Method peek;
+    private readonly Method log;
+    private readonly Property logged;
+    private readonly Indexer logging;
+    private readonly AbstractType shape = new("Shape", "Probe", new Scope(null), null, null);
+    private readonly Method slot;
+    private readonly Property slotted;
 
     public ReadonlyConstrainedReceiverTests()
     {
@@ -53,9 +59,19 @@ public sealed class ReadonlyConstrainedReceiverTests
         item = new Indexer(integer, [new Parameter("i", integer, default)], default) { Getter = new PropertyAccessor { Body = writes }, DeclaringType = bound };
         bump = new Method("Bump", integer, [], default) { Body = writes, DeclaringType = bound };
         peek = new Method("Peek", integer, [], new MemberModifiers { IsReadonly = true }) { DeclaringType = bound };
-        bound.FieldsList.AddRange([count, inner, spot]);
-        bound.PropertiesList.AddRange([level, loud, size]);
-        bound.MethodsList.AddRange([bump, peek]);
+        var calls = new Field("Calls", integer, default, new MemberModifiers { IsStatic = true }) { DeclaringType = bound };
+        var logs = HandBuiltModel.Block(new ExpressionStatement(Assign(new FieldReferenceExpression(HandBuiltModel.Node(), calls))));
+        log = new Method("Log", integer, [], default) { Body = logs, DeclaringType = bound };
+        logged = new Property("Logged", integer, default) { Getter = new PropertyAccessor { Body = logs }, DeclaringType = bound };
+        logging = new Indexer(integer, [new Parameter("i", integer, default)], default) { Getter = new PropertyAccessor { Body = logs }, DeclaringType = bound };
+        slot = new Method(bump.Name, integer, [], default) { DeclaringType = shape };
+        slotted = new Property(loud.Name, integer, default) { Getter = new PropertyAccessor(), DeclaringType = shape };
+        shape.MethodsList.Add(slot);
+        shape.PropertiesList.Add(slotted);
+        bound.BaseAbstractTypes.Add(shape);
+        bound.FieldsList.AddRange([count, inner, spot, calls]);
+        bound.PropertiesList.AddRange([level, loud, size, logged]);
+        bound.MethodsList.AddRange([bump, peek, log]);
         bound.IndexersList.Add(item);
         point.FieldsList.Add(x);
         point.PropertiesList.Add(total);
@@ -100,6 +116,13 @@ public sealed class ReadonlyConstrainedReceiverTests
     [InlineData("nested pattern on what a field refers to")]
     [InlineData("pattern on a field of a stored struct")]
     [InlineData("tuple pattern on a value beside the constrained one")]
+    [InlineData("call that writes only a static")]
+    [InlineData("getter that writes only a static")]
+    [InlineData("indexer that writes only a static")]
+    [InlineData("property pattern that writes only a static")]
+    [InlineData("call of a member of object")]
+    [InlineData("call of an abstract slot a class fills with a write")]
+    [InlineData("getter of an abstract slot a class fills with a write")]
     [Trait("Tier", "2")]
     public void AReadOfAReadonlyConstrainedValueAndAUseOfWhatItRefersToAreAdmitted(string form)
     {
@@ -183,6 +206,13 @@ public sealed class ReadonlyConstrainedReceiverTests
             "field" => Assign(Read(t, count)),
             "field of a stored struct" => Assign(Read(Read(t, spot), x)),
             "exchange" => new SwapExpression(node, Read(t, count), new LocalReferenceExpression(node, new LocalVariable("other", integer)), model.Type("Void")),
+            "call that writes only a static" => Call(t, log),
+            "getter that writes only a static" => Get(t, logged),
+            "indexer that writes only a static" => new IndexExpression(node, t, HandBuiltModel.Literal(integer, 1L), integer) { Indexer = logging },
+            "property pattern that writes only a static" => Test(t, new PropertyPattern(node, t.Type, [Subpattern(logged)])),
+            "call of a member of object" => Call(t, new Method("ToString", integer, [], default) { DeclaringType = model.Type("Object") }),
+            "call of an abstract slot a class fills with a write" => Call(t, slot),
+            "getter of an abstract slot a class fills with a write" => Get(t, slotted),
             "readonly call" => Call(t, peek),
             "field read" => Read(t, count),
             "auto getter" => Get(t, level),
@@ -192,7 +222,7 @@ public sealed class ReadonlyConstrainedReceiverTests
             _ => throw new ArgumentOutOfRangeException(nameof(form)),
         };
 
-        return model.Analyze(new ReadonlyAnalyzer(), HandBuiltModel.Block(new ExpressionStatement(site)));
+        return model.Analyze(new ReadonlyAnalyzer(), HandBuiltModel.Block(new ExpressionStatement(site)), types: [shape, bound]);
     }
 
     private LocalReferenceExpression Local(TypeParameterConstraintKind constraint, bool readonlyParameter)

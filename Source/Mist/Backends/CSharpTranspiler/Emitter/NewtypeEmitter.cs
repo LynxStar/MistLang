@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Types;
@@ -112,6 +113,6 @@ internal static class NewtypeEmitter
 
     private static string AccessibilityKeyword(Newtype type)
     {
-        return MemberModifierEmitter.Spell(type.Modifiers.Accessibility);
+        return CarrierVisibility.Spell(type.Modifiers.Accessibility, UnionSpecialization.GrantsAssemblyAccess(type));
     }
 }

@@ -145,9 +145,9 @@ internal sealed partial class UnionSpecialization
         return active?.dependencies?.Placement(instance);
     }
 
-    internal static bool GrantsAssemblyAccess(ConstructedType instance)
+    internal static bool GrantsAssemblyAccess(IMistType type)
     {
-        return active?.dependencies?.GrantsAssemblyAccess(instance) == true;
+        return active?.dependencies?.GrantsAssemblyAccess(type) == true;
     }
 
     public static IEnumerable<ConstructedType> RelocatedInScope(MemberType owner)

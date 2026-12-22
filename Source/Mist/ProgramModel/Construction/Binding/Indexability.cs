@@ -91,18 +91,10 @@ internal static class Indexability
     /// </summary>
     public static IMistType? SoleParameterType(IMistType receiverType, TypeInterner interner)
     {
-        var receiver = Unwrapped(receiverType);
         IMistType? sole = null;
 
-        foreach(var (indexer, path) in Reachable(receiver, includeProjectedRange: false))
+        foreach(var (_, type) in Written(receiverType, interner))
         {
-            if(indexer.ParametersList is not [var parameter])
-            {
-                continue;
-            }
-
-            var closed = TypeSubstitution.ForPath(receiver as ConstructedType, path, interner).Apply(parameter.Type, interner);
-            var type = indexer.Modifiers.IsIntrinsic ? ConversionRelation.Unrefined(closed) : closed;
             if(sole is not null && !ReferenceEquals(sole, type))
             {
                 return null;
@@ -112,6 +104,36 @@ internal static class Indexability
         }
 
         return sole;
+    }
+
+    public static Indexer? Taking(IMistType receiverType, IMistType written, TypeInterner interner)
+    {
+        return Written(receiverType, interner).FirstOrDefault(given => ReferenceEquals(given.Type, written)).Indexer;
+    }
+
+    public static IMistType? WrittenAgainst(OverloadChoice<Indexer>? choice, TypeInterner interner)
+    {
+        return choice is { Selected: { ParametersList: [var parameter] } selected }
+            ? Written(selected, choice.Substitution.Apply(parameter.Type, interner))
+            : null;
+    }
+
+    private static IEnumerable<(Indexer Indexer, IMistType Type)> Written(IMistType receiverType, TypeInterner interner)
+    {
+        var receiver = Unwrapped(receiverType);
+
+        foreach(var (indexer, path) in Reachable(receiver, includeProjectedRange: false))
+        {
+            if(indexer.ParametersList is [var parameter])
+            {
+                yield return (indexer, Written(indexer, TypeSubstitution.ForPath(receiver as ConstructedType, path, interner).Apply(parameter.Type, interner)));
+            }
+        }
+    }
+
+    private static IMistType Written(Indexer indexer, IMistType closed)
+    {
+        return indexer.Modifiers.IsIntrinsic ? ConversionRelation.Unrefined(closed) : closed;
     }
 
     private static (MistType? Owner, MistAssembly? Assembly) AccessSite(Scope scope)

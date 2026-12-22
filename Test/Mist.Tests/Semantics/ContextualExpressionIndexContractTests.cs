@@ -291,6 +291,52 @@ public sealed class ContextualExpressionIndexContractTests
         Assert.Same(f.Built.Type(arm == "default" ? written : arm), Assert.Single(selection.Arms).Result.Type);
     }
 
+    [Theory]
+    [InlineData("Int16", "String", "Int16", "switch of 1", true, "Int16")]
+    [InlineData("Pos", "String", "Pos", "switch of 1", true, "Pos")]
+    [InlineData("Pos", "String", "Small", "switch of 1", true, "Pos")]
+    [InlineData("Regex", "Int32", "Regex", "text", true, "Regex")]
+    [InlineData("Regex", "String", "Regex", "text", true, "Regex")]
+    [InlineData("Regex", "String", "Regex", "switch of text", true, "Regex")]
+    [InlineData("String", "Int32", "String", "switch of 1", false, "Int32")]
+    public void AnIndexOverDifferingIndexersKeepsTheEnclosingTargetOnlyWhereItFitsAnIndexer(
+        string key, string other, string target, string form, bool keyed, string written)
+    {
+        var f = new BindingFragments();
+        var refinements = new Dictionary<string, IMistType>
+        {
+            ["Pos"] = HandBuiltModel.Refined(f.Built.Type("Int32"), "Pos"),
+            ["Small"] = HandBuiltModel.Refined(f.Built.Type("Int32"), "Small"),
+        };
+        var widget = HandBuiltModel.Class("Widget");
+        var first = new Indexer(named(target), [new Parameter("key", named(key))], DeclarationFragments.Public) { DeclaringType = widget };
+        var second = new Indexer(named(target), [new Parameter("other", named(other))], DeclarationFragments.Public) { DeclaringType = widget };
+        widget.IndexersList.Add(first);
+        widget.IndexersList.Add(second);
+        _ = f.Local("n", f.Built.Type("Int32"));
+        PrimaryNode leaf = form.EndsWith("text", StringComparison.Ordinal)
+            ? new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"a+\"") }
+            : Integer("1");
+
+        Expression bound;
+        using(f.Binding.PushTargetType(named(target)))
+        {
+            bound = IndexBinder.Bind(
+                Index(form.StartsWith("switch", StringComparison.Ordinal) ? Switch(leaf) : BindingFragments.Expression(leaf)),
+                HandBuiltModel.Literal(widget), f.Binding, f.Builder);
+        }
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        var index = Assert.IsType<IndexExpression>(bound);
+        Assert.Same(keyed ? first : second, index.Indexer);
+        Assert.Same(named(written), index.Index.Type);
+
+        IMistType named(string name)
+        {
+            return refinements.GetValueOrDefault(name) ?? f.Built.Type(name);
+        }
+    }
+
     private static ExpressionNode Switch(PrimaryNode result)
     {
         var selection = BindingFragments.At<SwitchExpressionSuffixPostfixSuffixNode>();

@@ -207,72 +207,6 @@ internal static class ArgumentBinder
         return value;
     }
 
-    /// <summary>
-    /// An index is written against the one parameter type the receiver's indexers give it, as an argument is against
-    /// its parameter, with two exceptions. An element access also takes an Index or a Range where its indexer
-    /// takes a position, and a switch is the one form a target retypes, so a switch that is an Index or a Range of
-    /// itself stays one. And where the indexers give no one type, none is chosen until the index is bound, so a
-    /// form that cannot be written without a target keeps that of the position the element access sits in.
-    /// </summary>
-    internal static Expression BindIndex(ExpressionNode expression, IMistType? parameterType, BindingContext ctx, BuilderContext context)
-    {
-        var written = Unparenthesized(expression);
-        if(PrimaryOf(written) is TupleLiteralExpressionPrimaryNode tuple)
-        {
-            using(ctx.PushTargetType(null))
-            {
-                return BindUnsettledTuple(tuple, ctx, context);
-            }
-        }
-
-        if(parameterType is null && (written is LambdaFormExpressionNode
-            || ((ctx.TargetType is not null || ctx.TargetTypeIsFailed) && UntargetedType(expression, ctx, context) is null)))
-        {
-            return ExpressionBinder.BindExpression(expression, ctx, context);
-        }
-
-        var positional = parameterType is not null && HoldsSwitch(expression) && UntargetedType(expression, ctx, context) is { } own
-            && (Indexability.IsIndex(own) || Indexability.IsRange(own));
-
-        using(ctx.PushTargetType(positional ? null : parameterType))
-        {
-            return ExpressionBinder.BindExpression(expression, ctx, context);
-        }
-    }
-
-    /// <summary>
-    /// A trial declares into a scope of its own, so a pattern's binding is not met a second time by the binding
-    /// that follows it.
-    /// </summary>
-    private static IMistType? UntargetedType(ExpressionNode expression, BindingContext ctx, BuilderContext context)
-    {
-        Expression bound = null!;
-        var enclosing = ctx.Scope;
-        ctx.Scope = new BodyScope(enclosing);
-
-        try
-        {
-            using(ctx.PushTargetType(null))
-            {
-                var trial = context.Diagnostics.Withhold(() => bound = context.ProgramModel.Discarding(
-                    () => ExpressionBinder.BindExpression(expression, ctx, context)));
-                var failed = trial.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error) || PriorFailure.Of(bound);
-                trial.Discard();
-
-                return failed ? null : bound.Type;
-            }
-        }
-        finally
-        {
-            ctx.Scope = enclosing;
-        }
-    }
-
-    private static bool HoldsSwitch(SyntaxNode node)
-    {
-        return node is SwitchExpressionSuffixPostfixSuffixNode || node.Children().Any(child => child is not null && HoldsSwitch(child));
-    }
-
     internal static Expression BindUnsettledTuple(
         TupleLiteralExpressionPrimaryNode tuple, BindingContext ctx, BuilderContext context, bool deferOtherContexts = true)
     {
@@ -334,7 +268,7 @@ internal static class ArgumentBinder
         }
     }
 
-    private static ExpressionNode Unparenthesized(ExpressionNode expression)
+    internal static ExpressionNode Unparenthesized(ExpressionNode expression)
     {
         while(PrimaryOf(expression) is ParenthesizedExpressionPrimaryNode parenthesized)
         {
@@ -355,7 +289,7 @@ internal static class ArgumentBinder
         };
     }
 
-    private static PrimaryNode? PrimaryOf(ExpressionNode expression)
+    internal static PrimaryNode? PrimaryOf(ExpressionNode expression)
     {
         return expression.AsAssignmentOrNull() is { Group0: null } bare
             && AssignmentTargets.BarePostfix(bare.Target) is { Suffix.IsDefaultOrEmpty: true } value

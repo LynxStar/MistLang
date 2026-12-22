@@ -216,7 +216,7 @@ internal static class ConstructorEmitter
                 var call = new CSharpWriter();
                 if(!hosts && owing is not null)
                 {
-                    StatementHost.EmitTelling(value, owing, call, diagnostics);
+                    StatementHost.EmitTelling(value, owing, constructor, call, diagnostics);
                 }
                 else if(!hosts)
                 {
@@ -228,7 +228,7 @@ internal static class ConstructorEmitter
                     hosted.Add(host);
                 }
 
-                substitutions.Bind(value, operand is null ? call.ToString() : ChainOperands.Capturing(operand, call.ToString()));
+                substitutions.Bind(value, operand is null ? call.ToString() : ChainOperands.Capturing(operand, call.ToString()), entered: !hosts && owing?.Location is not null);
             }
 
             foreach(var (parameter, flag) in clauseFlags)

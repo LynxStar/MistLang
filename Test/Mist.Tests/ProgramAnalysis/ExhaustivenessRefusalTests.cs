@@ -26,14 +26,17 @@ public sealed class ExhaustivenessRefusalTests
     [InlineData("only-a-guarded-catch-all", "_")]
     [InlineData("only-constants-over-an-unbounded-type", "_")]
     [InlineData("optional-bool-covered-only-by-values", "void")]
-    [InlineData("optional-string-covered-only-by-constants", "void")]
+    [InlineData("optional-string-covered-only-by-constants", "string, void")]
     [InlineData("tuple-cell-reached-only-through-a-guard", "(false, false)")]
     [InlineData("tuple-of-bools-missing-a-cell", "(false, false)")]
     [InlineData("tuple-of-enums-missing-a-cell", "(Blue, Blue)")]
     [InlineData("tuple-of-ints-with-a-gap", "(0, _)")]
     [InlineData("tuple-with-an-enum-type-test", "(Red, false), (Green, false), (Blue, false)")]
     [InlineData("tuple-with-only-guarded-arms", "(false, _), (true, _)")]
+    [InlineData("union-constituent-partially-covered-by-a-constant", "int")]
     [InlineData("union-constituent-reached-only-through-a-guard", "int")]
+    [InlineData("union-constituent-tested-and-bounded", "int")]
+    [InlineData("union-covered-only-by-a-bounded-test", "int, string")]
     [InlineData("union-missing-a-constituent", "string")]
     [InlineData("union-missing-a-refined-constituent", "Big")]
     public void MissingCaseKeepsItsDiagnosticAndNamesAWitness(string caseName, string witnesses)
@@ -84,7 +87,8 @@ public sealed class ExhaustivenessRefusalTests
     [InlineData("tuple-with-a-relational-enum-element")]
     [InlineData("tuple-with-an-unreadable-element")]
     [InlineData("union-constituent-covered-after-its-guarded-arm")]
-    [InlineData("union-constituent-partially-covered-by-a-constant")]
+    [InlineData("union-constituent-partitioned-by-relational-arms")]
+    [InlineData("union-constituent-tested-and-bound")]
     [InlineData("union-of-refined-constituents-each-tested")]
     [InlineData("optional-refinement-and-its-absence")]
     public void ACoveringOrUnreadableArmSetIsNotReported(string caseName)
@@ -344,6 +348,11 @@ public sealed class ExhaustivenessRefusalTests
             return new TuplePattern(HandBuiltModel.Node(), elements, type, null, null);
         }
 
+        ConjunctionPattern bounded()
+        {
+            return new ConjunctionPattern(HandBuiltModel.Node(), integer, [new TypeTestPattern(HandBuiltModel.Node(), integer, null, integer), compare(ComparisonKind.GreaterThan, 100)]) { UnionInput = (UnionType)union };
+        }
+
         TypeTestPattern absent()
         {
             return new TypeTestPattern(HandBuiltModel.Node(), nothing, null) { TestsAbsence = true };
@@ -421,6 +430,31 @@ public sealed class ExhaustivenessRefusalTests
                 [
                     arm(new TypeTestPattern(HandBuiltModel.Node(), integer, null, integer), guard),
                     arm(new TypeTestPattern(HandBuiltModel.Node(), integer, null, integer)),
+                    arm(new TypeTestPattern(HandBuiltModel.Node(), text, null, text)),
+                ];
+                break;
+            case "union-covered-only-by-a-bounded-test":
+                input = union;
+                arms = [arm(bounded())];
+                break;
+            case "union-constituent-tested-and-bounded":
+                input = union;
+                arms = [arm(bounded()), arm(new TypeTestPattern(HandBuiltModel.Node(), text, null, text))];
+                break;
+            case "union-constituent-tested-and-bound":
+                input = union;
+                arms =
+                [
+                    arm(new ConjunctionPattern(HandBuiltModel.Node(), integer, [new TypeTestPattern(HandBuiltModel.Node(), integer, null, integer), any(integer, "n")]) { UnionInput = (UnionType)union }),
+                    arm(new TypeTestPattern(HandBuiltModel.Node(), text, null, text)),
+                ];
+                break;
+            case "union-constituent-partitioned-by-relational-arms":
+                input = union;
+                arms =
+                [
+                    arm(new ComparisonPattern(HandBuiltModel.Node(), union, ComparisonKind.LessThan, HandBuiltModel.Literal(integer, 0L))),
+                    arm(new ComparisonPattern(HandBuiltModel.Node(), union, ComparisonKind.GreaterThanOrEqual, HandBuiltModel.Literal(integer, 0L))),
                     arm(new TypeTestPattern(HandBuiltModel.Node(), text, null, text)),
                 ];
                 break;

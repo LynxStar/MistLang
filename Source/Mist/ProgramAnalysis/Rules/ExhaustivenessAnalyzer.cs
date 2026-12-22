@@ -13,8 +13,9 @@ namespace Mist.ProgramAnalysis.Rules;
 /// <summary>
 /// Report only proven missing values. <see cref="FiniteCoverage"/> gives no verdict for an unreadable arm;
 /// on unbounded inputs only guarded or constant arms prove a gap, since finitely many constants cannot cover it.
-/// For unions, a guarded arm covers no constituent (switch-expressions Requirement 6.5).
-/// Type tests must cover the constituent's type. For other patterns, a possible match leaves the verdict open.
+/// For unions, a guarded arm covers no constituent (switch-expressions Requirement 6.5), and each constituent is
+/// judged as a scrutinee of its own over the arms <see cref="ConstituentCoverage"/> finds reaching it.
+/// Type tests must cover the constituent's type.
 /// <para>
 /// A type test that differs from the type it meets only in a dependent slot compares the slot when the
 /// program runs, and is emitted as a `when` (runtime-dependent-values Requirement 9.2), so it is read as a
@@ -77,9 +78,35 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
 
     private static IReadOnlyList<string> MissingUnion(UnionType union, IReadOnlyList<Pattern> patterns, TypeInterner? interner)
     {
-        return [.. union.Constituents
-            .Where(constituent => !patterns.Any(pattern => CoversOrMayMatch(pattern, constituent, interner)))
-            .Select(TypeDisplay.Mist)];
+        return [.. union.Constituents.Where(constituent => Misses(constituent, patterns, interner)).Select(TypeDisplay.Mist)];
+    }
+
+    private static bool Misses(IMistType constituent, IReadOnlyList<Pattern> patterns, TypeInterner? interner)
+    {
+        var reading = new List<Pattern>();
+
+        foreach(var pattern in patterns)
+        {
+            var reach = pattern switch
+            {
+                TypeTestPattern test => ConstituentCoverage.Covers(constituent, test) ? ConstituentReach.Whole : ConstituentReach.None,
+                TuplePattern { Constituent: { } selected }
+                    => ReferenceEquals(selected, constituent) || ConversionRelation.IsIdentity(selected, constituent) ? ConstituentReach.Whole : ConstituentReach.None,
+                _ => ConstituentCoverage.Of(pattern, constituent, interner),
+            };
+
+            if(reach == ConstituentReach.Whole)
+            {
+                return false;
+            }
+
+            if(reach == ConstituentReach.Read)
+            {
+                reading.Add(pattern);
+            }
+        }
+
+        return FiniteCoverage.Missing(constituent, reading) is { } missing ? missing.Count > 0 : reading.TrueForAll(IsConstant);
     }
 
     private static bool CoversAll(Pattern pattern, IMistType scrutinee)
@@ -90,42 +117,16 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
                     || (ConversionClassifier.AgreesUpToProof(scrutinee, test.NarrowedType) && !SlotIdentity.Compares(scrutinee, test.NarrowedType))));
     }
 
-    private static bool CoversOrMayMatch(Pattern pattern, IMistType constituent, TypeInterner? interner)
-    {
-        return pattern switch
-        {
-            TypeTestPattern test => !SlotIdentity.Compares(constituent, test.NarrowedType) && CoversType(constituent, test.NarrowedType),
-            TuplePattern { Constituent: { } selected } => ReferenceEquals(selected, constituent) || ConversionRelation.IsIdentity(selected, constituent),
-            ComparisonPattern comparison => !OptionalUnion.IsVoid(constituent) && Comparability.Compares(comparison, constituent, interner),
-            _ => true,
-        };
-    }
-
-    private static bool CoversType(IMistType constituent, IMistType tested)
-    {
-        // A Result payload pattern naming a union payload whole covers each constituent it names.
-        if(ReferenceEquals(constituent, tested) || ConversionRelation.IsIdentity(constituent, tested)
-            || (tested is UnionType payload && payload.Constituents.Any(part => ReferenceEquals(part, constituent))))
-        {
-            return true;
-        }
-
-        if(!PatternAnalyzer.IsAlways(Requirement.Unrefined(constituent), Requirement.Unrefined(tested)))
-        {
-            return false;
-        }
-
-        return Requirement.Refined(tested) is null
-            || (Requirement.OfType(tested) is { Bounds.Length: 0 } target
-                && Requirement.OfType(constituent) is { Bounds.Length: 0 } source
-                && source.Values.IsSubsetOf(target.Values));
-    }
-
     private static bool OnlyConstants(IReadOnlyList<SwitchArm> arms, IMistType scrutinee)
     {
         return arms.All(arm => arm.Guard is not null
-            || Flatten([arm.Pattern]).All(pattern => pattern is ComparisonPattern { Kind: ComparisonKind.Equal }
+            || Flatten([arm.Pattern]).All(pattern => IsConstant(pattern)
                 || (pattern is TypeTestPattern test && SlotIdentity.Compares(scrutinee, test.NarrowedType))));
+    }
+
+    private static bool IsConstant(Pattern pattern)
+    {
+        return pattern is ComparisonPattern { Kind: ComparisonKind.Equal };
     }
 
     private static IEnumerable<Pattern> Flatten(IEnumerable<Pattern> patterns)

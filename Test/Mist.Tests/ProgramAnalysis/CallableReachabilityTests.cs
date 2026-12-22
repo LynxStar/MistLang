@@ -18,12 +18,14 @@ public sealed class CallableReachabilityTests
     private readonly FunctionType callable;
     private readonly FunctionReferenceExpression risky;
     private readonly FunctionReferenceExpression safe;
+    private readonly FunctionType callback;
 
     public CallableReachabilityTests()
     {
         callable = new FunctionType([], f.Int);
         risky = Group("Risky", callable);
         safe = Group("Safe", callable);
+        callback = new FunctionType([callable], f.Int);
     }
 
     [Theory]
@@ -56,6 +58,43 @@ public sealed class CallableReachabilityTests
         Assert.Equal(reaches, invoked.Contains(risky));
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void AReenteredNestedCallKeepsTheArgumentItsEscapedClosureHolds(bool again, bool escapes)
+    {
+        var action = new LocalVariable("action", callback);
+        var input = new LocalVariable("input", callable);
+        var forwarded = new LocalVariable("forwarded", callable);
+        var helper = new Method("Helper", f.Int, [new Parameter(input.Name, callable)], Public)
+        {
+            Body = escapes ? HandBuiltModel.Block(Outside(Lambda(Invoke(action, Ref(input))))) : HandBuiltModel.Block(),
+        };
+        var relay = new Method("Relay", f.Int, [new Parameter(forwarded.Name, callable)], Public)
+        {
+            Body = HandBuiltModel.Block(new ExpressionStatement(Call(helper, null, 0, Ref(forwarded)))),
+        };
+        List<Statement> statements =
+        [
+            new LocalDeclarationStatement(action, Callback(invokes: false)),
+            new LocalFunctionStatement(helper, [input]),
+            new LocalFunctionStatement(relay, [forwarded]),
+            new ExpressionStatement(Call(relay, null, 0, risky)),
+        ];
+        if(again)
+        {
+            statements.Add(new ExpressionStatement(Call(relay, null, 0, safe)));
+        }
+
+        statements.Add(Write(action, Callback(invokes: true)));
+
+        var invoked = Invoked([.. statements]);
+
+        Assert.Equal(escapes, invoked.Contains(risky));
+        Assert.Equal(escapes && again, invoked.Contains(safe));
+    }
+
     private static HashSet<FunctionReferenceExpression> Invoked(params Statement[] statements)
     {
         var root = new SourceRoot(HandBuiltModel.Block(statements), null, MistAssembly.Synthetic, null);
@@ -69,6 +108,13 @@ public sealed class CallableReachabilityTests
     {
         var method = new Method(name, type.ReturnType, [], Public) { Scope = new MethodScope(null) };
         return new FunctionReferenceExpression(HandBuiltModel.Node(), null, method, type);
+    }
+
+    private LambdaExpression Callback(bool invokes)
+    {
+        var argument = new LocalVariable("argument", callable);
+        Expression result = invokes ? Invoke(argument) : HandBuiltModel.Literal(f.Int, 0);
+        return new LambdaExpression(HandBuiltModel.Node(), [argument], result, null, false, callback);
     }
 
     private LambdaExpression Lambda(Expression result)

@@ -115,16 +115,27 @@ internal static partial class UsesTable
         return [new Call { Uses = uses, Starts = [named], Handoff = handoff, BindingTierLimit = limit }];
     }
 
-    // A union's test names one of the union's members, so there the name's own type says whether an Owned_Value is bound;
-    // an optional binds what it holds. A pattern written 'owned' is the Tier rule's to refuse.
+    // A scrutinee that selects hands what any arm does, as <see cref="HandedType"/> reads it. A union's test names one of
+    // the union's members, so there the name's own type says whether an Owned_Value is bound; an optional binds what it
+    // holds. A pattern written 'owned' is the Tier rule's to refuse. <see cref="NamesNoOwnedValue"/> stands on MIST0553:
+    // an Owned_Type names no ordinary base, so the one ordinary class an Owned_Value can be is a base .NET supplies
+    // unnamed, as System.Object is, and that is never a struct, a sealed class or a class declared in Mist.
     private static IMistType? SharedBy(Pattern pattern, LocalVariable name, Matched matched, Stands stands, BodyView view)
     {
-        var bound = Inner(matched.Type);
+        if(Moves(pattern) || stands.As is not (StandsAs.Places or StandsAs.Temporary) || name.Type is ErrorType
+            || OwnedTypes.IsOwnedType(name.Type, view.Clones) || NamesNoOwnedValue(name.Type))
+        {
+            return null;
+        }
 
-        return !Moves(pattern) && stands.As is StandsAs.Places or StandsAs.Temporary && bound is not UnionType && view.IsOwnedValue(bound)
-            && name.Type is not ErrorType && !OwnedTypes.IsOwnedType(name.Type, view.Clones)
-                ? bound
-                : null;
+        var handed = matched is { Member: null, At: Expression scrutinee } ? Operands.Selected(scrutinee).Select(leaf => leaf.Type).Prepend(matched.Type) : [matched.Type];
+
+        return handed.Select(Inner).FirstOrDefault(bound => bound is not UnionType && view.IsOwnedValue(bound));
+    }
+
+    private static bool NamesNoOwnedValue(IMistType name)
+    {
+        return Definition(Inner(name)) is StructType or { IsSealed: true } or { DeclarationNode: not null };
     }
 
     private static Stands? FreshResult(Matched matched, BodyView view)

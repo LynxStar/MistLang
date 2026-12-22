@@ -1,7 +1,10 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -137,5 +140,75 @@ public sealed class UsesTablePatternDecisionTests
         Assert.Empty(UsesFragments.Refused(ofUnion));
         Assert.Equal(["x:Read"], UsesFragments.Uses(ofUnion));
         Assert.Empty(UsesFragments.Refused(writtenOwned));
+    }
+
+    [Theory]
+    [InlineData("a named arm", "a type test")]
+    [InlineData("a temporary arm", "a type test")]
+    [InlineData("a named arm", "a catch-all")]
+    public void AnOwnedValueASwitchSelectsIsRefusedAsSharedUnderAnAbstractName(string arm, string bound)
+    {
+        var contract = new AbstractType("IPoke", "Probe", new Scope(null), null, null);
+        var name = u.Local("p", contract);
+        Pattern pattern = bound == "a type test" ? Test(contract, name) : Any(contract, name);
+        Expression owned = arm == "a named arm" ? UsesFragments.Ref(u.Local("e", u.F.Engine)) : UsesFragments.Call(u.Static("Make", u.F.Engine), null);
+
+        var bind = Assert.Single(u.At(pattern, p.Is(Mixed(contract, owned), pattern), FlowStepKind.Bind));
+        var refusal = Assert.Single(bind.Refused);
+
+        Assert.Equal(RowReason.Shared, refusal.Reason);
+        Assert.Same(pattern, refusal.At);
+        Assert.Same(name, refusal.Subject);
+        Assert.Same(u.F.Engine, refusal.ValueType);
+        Assert.Same(contract, refusal.TargetType);
+        Assert.Empty(bind.Uses);
+        Assert.Equal(new Place(name), Assert.Single(bind.Starts));
+    }
+
+    [Fact]
+    public void ANameThatKeepsTheOwnershipOrIsAnOrdinaryClassIsNotRefusedOverASwitchThatSelectsAnOwnedValue()
+    {
+        var contract = new AbstractType("IPoke", "Probe", new Scope(null), null, null);
+        var plain = new ClassType("Plain", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        var kept = Test(u.F.Engine, u.Local("n", u.F.Engine, Holder.Borrowed));
+        var ordinary = Test(plain, u.Local("z", plain));
+
+        var lease = u.At(kept, p.Is(Mixed(contract, UsesFragments.Ref(u.Local("e", u.F.Engine))), kept), FlowStepKind.Bind);
+        var other = u.At(ordinary, p.Is(Mixed(contract, UsesFragments.Ref(u.Local("e", u.F.Engine))), ordinary), FlowStepKind.Bind);
+
+        Assert.Empty(UsesFragments.Refused(lease));
+        Assert.Equal(["e:Borrow"], UsesFragments.Uses(lease));
+        Assert.Empty(UsesFragments.Refused(other));
+    }
+
+    [Theory]
+    [InlineData("a class declared in Mist", false)]
+    [InlineData("a sealed class", false)]
+    [InlineData("a struct", false)]
+    [InlineData("a class with no declaration", true)]
+    public void AClassOrStructNameIsRefusedOverAnOwnedValueOnlyWhereItCanBeAnUnnamedBase(string named, bool refused)
+    {
+        IMistType type = named switch
+        {
+            "a class declared in Mist" => new ClassType("Plain", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()),
+            "a sealed class" => new ClassType("Text", "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsSealed = true } },
+            "a struct" => HandBuiltModel.Struct("Meter"),
+            _ => u.Top,
+        };
+        var pattern = Test(type, u.Local("s", type));
+        var open = LendingConventionTests.Type("owned type parameter");
+
+        var generic = u.At(pattern, p.Is(UsesFragments.Ref(u.Local("x", open, Holder.Borrowed)), pattern), FlowStepKind.Bind);
+        var local = u.At(pattern, p.Is(UsesFragments.Ref(u.Local("e", u.F.Engine)), pattern), FlowStepKind.Bind);
+
+        Assert.Equal(refused ? [RowReason.Shared] : [], UsesFragments.Refused(generic));
+        Assert.Equal(refused ? [RowReason.Shared] : [], UsesFragments.Refused(local));
+    }
+
+    private SwitchExpression Mixed(IMistType type, Expression owned)
+    {
+        return Switch(
+            UsesFragments.Ref(u.Local("first", p.Boolean)), type,
+            Arm(Any(p.Boolean), owned), Arm(Any(p.Boolean), UsesFragments.Ref(u.Local("other", type))));
     }
 }

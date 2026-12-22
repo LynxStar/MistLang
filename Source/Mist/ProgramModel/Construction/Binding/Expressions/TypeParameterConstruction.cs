@@ -15,8 +15,8 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// The choice names no constructor: a constraint promises a signature, and which constructor answers it is each
 /// type argument's. Arguments keep their natural types wherever a signature accepts those, and only the ones it
 /// does not are bound again against it, as an ordinary constructor's parameter would have bound them. Where no
-/// fitting signature is the narrowest, C# still chooses for a lambda or a switch, whose emitted form takes the
-/// slot's type, but cannot for an array, whose element type is already written, so an array is refused.
+/// fitting signature is better than the rest, a call that holds an array literal is refused, since its written
+/// element type fixes no signature, and any other is left for C# to judge.
 /// </summary>
 internal static class TypeParameterConstruction
 {
@@ -69,8 +69,7 @@ internal static class TypeParameterConstruction
             return null;
         }
 
-        var preferred = fitting.Find(signature => fitting.TrueForAll(other => ReferenceEquals(signature, other)
-            || signature.Zip(other).All(pair => IsNarrower(pair.First, pair.Second, interner))));
+        var preferred = ConstraintSignatureOrder.Best(fitting, arguments, interner);
 
         if(preferred is null)
         {
@@ -80,15 +79,6 @@ internal static class TypeParameterConstruction
         return [.. arguments.Select((argument, i) => ConstructorConstraintSelection.Fits(argument, preferred[i], interner)
             ? argument
             : Trial(written[i], preferred[i], ctx, context, keep: true).Bound)];
-    }
-
-    private static bool IsNarrower(IMistType left, IMistType right, TypeInterner interner)
-    {
-        return ConversionRelation.IsWithin(left, right)
-            || (LiteralBinder.ArrayElementType(left) is { } leftElement && LiteralBinder.ArrayElementType(right) is { } rightElement
-                && IsNarrower(leftElement, rightElement, interner))
-            || (ContextualLambdaTarget.Of(left, interner) is { } leftShape && ContextualLambdaTarget.Of(right, interner) is { } rightShape
-                && IsNarrower(leftShape.ReturnType, rightShape.ReturnType, interner));
     }
 
     private static bool HoldsArray(Expression value, TypeInterner interner)

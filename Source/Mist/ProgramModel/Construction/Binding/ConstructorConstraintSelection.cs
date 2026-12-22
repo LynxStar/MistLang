@@ -28,21 +28,11 @@ internal static class ConstructorConstraintSelection
             return exact[0];
         }
 
-        var applicable = matching.Where(i => applies(i, ConversionRelation.IsImplicit)).ToList();
-        if(applicable.Count == 0)
-        {
-            applicable = matching.Where(i => applies(i, (from, to) =>
-                ConversionRelation.IsImplicit(from, to) || ConversionClassifier.AgreesUpToUnknownValues(from, to))).ToList();
-        }
-
+        var applicable = matching.Where(i => signatures[i].Zip(arguments)
+            .All(pair => ConversionRelation.IsImplicit(closed(pair.Second), closed(pair.First)))).ToList();
         var preferred = applicable.Where(i => applicable.All(j => i == j
             || signatures[i].Zip(signatures[j]).All(pair => ConversionRelation.IsWithin(pair.First, pair.Second)))).ToList();
         return preferred.Count == 1 ? preferred[0] : -1;
-
-        bool applies(int index, Func<IMistType, IMistType, bool> converts)
-        {
-            return signatures[index].Zip(arguments).All(pair => converts(closed(pair.Second), closed(pair.First)));
-        }
 
         IMistType closed(IMistType type)
         {

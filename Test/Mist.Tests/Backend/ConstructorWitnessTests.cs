@@ -51,26 +51,6 @@ public sealed class ConstructorWitnessTests
     }
 
     [Fact]
-    [Trait("Tier", "1")]
-    public void SizedArrayArgument_SelectsTheFactoryTakingItsElementsAtAnyLength()
-    {
-        var slots = new HandBuiltSlots();
-        var anyLength = new UnknownValueType(slots.Int);
-        var parameter = Parameter(shapes.Type("Factory"));
-        parameter.ConstraintsList.Add(new ConstructorConstraint([slots.Closed(slots.Array, shapes.String, anyLength)]));
-        parameter.ConstraintsList.Add(new ConstructorConstraint([slots.ArrayOf(anyLength)]));
-
-        Assert.Equal(1, ConstructorWitnesses.ForCreation(creation(slots.ArrayOf(slots.Literal(2))))?.Index);
-        Assert.Equal(0, ConstructorWitnesses.ForCreation(creation(slots.Closed(slots.Array, shapes.String, slots.Literal(2))))?.Index);
-        Assert.Null(ConstructorWitnesses.ForCreation(creation(slots.Closed(slots.Array, shapes.Inner(), slots.Literal(2)))));
-
-        NewExpression creation(IMistType argument)
-        {
-            return new NewExpression(HandBuiltModel.Node(), parameter, [HandBuiltModel.Literal(argument, 0L)], null, [], null);
-        }
-    }
-
-    [Fact]
     [Trait("Tier", "2")]
     public void InitializerWithoutASuppliedFactory_AssignsToTheResultOfTheConstraintsFactoryCall()
     {

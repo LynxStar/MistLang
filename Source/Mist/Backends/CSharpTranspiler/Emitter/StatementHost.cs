@@ -10,10 +10,10 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
 /// A value with no statement of its own -- a field or property initializer, an argument chained to a base or
-/// sibling constructor -- that needs statements run ahead of it. They run in a private static method called
-/// where the value stood, taking the constructor parameters the value reads. Static because C# lets none of
-/// these positions read the instance; a method rather than a lambda because a lambda captures, and a
-/// by-reference parameter cannot be captured.
+/// sibling constructor -- that needs statements, a stamped default's registration among them, run ahead of
+/// it. They run in a private static method called where the value stood, taking the constructor parameters
+/// the value reads. Static because C# lets none of these positions read the instance; a method rather than a
+/// lambda because a lambda captures, and a by-reference parameter cannot be captured.
 /// </summary>
 internal static class StatementHost
 {
@@ -37,7 +37,8 @@ internal static class StatementHost
         }
 
         var plan = LifetimeLowering.SwitchFieldPlan([value]);
-        if(plan is null && !BodyEmitter.NeedsStatements(value, discarded: false)
+        var stamps = BodyEmitter.StampRegistrations(value);
+        if(plan is null && stamps.Count == 0 && !BodyEmitter.NeedsStatements(value, discarded: false)
             && ((construction is null && !constructionValue) || !BodyWalker.DescendantsAndSelf(value).OfType<InvocationExpression>()
                 .Any(call => call.Method is { } method && ConstructionLowering.TracksCall(method))))
         {
@@ -60,7 +61,7 @@ internal static class StatementHost
         var read = Read(value, parameters);
 
         writer.Append($"{name}({string.Join(", ", read.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name)))})");
-        return new Hosted(name, value, type, read, constructor, plan, construction, constructionValue);
+        return new Hosted(name, value, type, read, constructor, plan, construction, constructionValue, stamps);
     }
 
     public static void EmitMethods(IEnumerable<Hosted> hosted, CSharpWriter writer, DiagnosticBag diagnostics, bool instance = false)
@@ -76,6 +77,7 @@ internal static class StatementHost
             using(writer.Block())
             {
                 using var lifetimes = method.Lifetimes is { } plan ? LifetimeLowering.Enter(plan) : null;
+                using var stamps = BodyEmitter.RegisterStamps(method.Stamps, writer);
                 BodyEmitter.EmitSequenced(method.Value, "return ", writer, diagnostics, slot: method.Type,
                     construction: method.Construction, constructionValue: method.ConstructionValue);
             }
@@ -105,5 +107,6 @@ internal static class StatementHost
 
     internal sealed record Hosted(
         string Name, Expression Value, IMistType Type, IReadOnlyList<Parameter> Parameters,
-        Constructor? Constructor = null, LifetimePlan? Lifetimes = null, string? Construction = null, bool ConstructionValue = false);
+        Constructor? Constructor = null, LifetimePlan? Lifetimes = null, string? Construction = null, bool ConstructionValue = false,
+        IReadOnlyList<string>? Stamps = null);
 }

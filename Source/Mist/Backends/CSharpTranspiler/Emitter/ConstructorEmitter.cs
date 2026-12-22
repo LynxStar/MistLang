@@ -167,7 +167,7 @@ internal static class ConstructorEmitter
             using var substitutions = new UnitHoisting.Hoisting([], []);
             foreach(var argument in hostedArguments.Distinct<Expression>(ReferenceEqualityComparer.Instance))
             {
-                if(!StatementHost.NeedsStatements(argument, inlineClones: true))
+                if(!StatementHost.NeedsStatements(argument, inlineClones: true) && !RegistersStamps(argument, constructor))
                 {
                     continue;
                 }
@@ -295,5 +295,17 @@ internal static class ConstructorEmitter
 
         return MemberModifierEmitter.Emit(
             new MemberModifiers { Accessibility = accessibility }, emitReadonly: false);
+    }
+
+    /// <summary>
+    /// Hosting moves an argument out of the constructor, so it is asked for only where the hosted method can still
+    /// read everything the argument reads and hand its value back.
+    /// </summary>
+    private static bool RegistersStamps(Expression argument, Constructor constructor)
+    {
+        var position = constructor.ChainArgumentsList.FindIndex(candidate => ReferenceEquals(candidate, argument));
+        var lent = position >= 0 && constructor.ChainedConstructor?.ParametersList.ElementAtOrDefault(position)?.Modifier.IsRef == true;
+        return !lent && !RefStructs.Is(argument.Type) && !BodyEmitter.ReadsHiddenValues(argument)
+            && BodyEmitter.StampRegistrations(argument).Count > 0;
     }
 }

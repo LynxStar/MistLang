@@ -27,10 +27,10 @@ public sealed class NestedUnionWideningTests
     private readonly DeclarationFragments source = new();
     private readonly ClassType root;
     private readonly ClassType outer;
-    private readonly ClassType middle;
+    private ClassType middle;
     private readonly ClassType hidden;
     private readonly ClassType shown;
-    private readonly ClassType inner;
+    private ClassType inner;
 
     public NestedUnionWideningTests()
     {
@@ -127,6 +127,70 @@ public sealed class NestedUnionWideningTests
         Assert.StartsWith(prefix, TypeNameEmitter.Emit(helper), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, false)]
+    public void AContainerThatConfinesTheExposedArgumentKeepsTheCopy(bool overPrivate, bool overProtected, bool stays)
+    {
+        StoreContainerParameter();
+        AddMethod(inner, inner.TypeParametersList[1], Accessibility.Public);
+        var container = Close(middle, overPrivate ? hidden : overProtected ? shown : source.Built.Type("Int32"));
+        var copy = CloseWithin(container, hidden, shown);
+
+        using var specialization = UnionSpecialization.Enter(source.Built.Model, new DiagnosticBag());
+
+        AssertStays(stays, container, copy);
+    }
+
+    [Fact]
+    public void AProtectedContainerInADerivedTypeConfinesTheInheritedArgument()
+    {
+        middle = Declare("Box<>", Declare("Derived", outer));
+        ((ClassType)middle.DeclaringType!).BaseType = outer;
+        inner = Declare("Inner<,>", middle);
+        Store(inner, Parameter(inner, "A"), Accessibility.Private);
+        _ = Parameter(inner, "B");
+        Store(middle, Parameter(middle, "M"), Accessibility.Public);
+        AddMethod(inner, inner.TypeParametersList[1], Accessibility.Public);
+        var container = Close(middle, shown);
+        var copy = CloseWithin(container, hidden, shown);
+
+        using var specialization = UnionSpecialization.Enter(source.Built.Model, new DiagnosticBag());
+
+        AssertStays(stays: true, container, copy);
+    }
+
+    [Fact]
+    public void ACopyStaysInAContainerWhoseOwnMoveConfinesIt()
+    {
+        Store(middle, Parameter(middle, "M"), Accessibility.Private);
+        AddMethod(middle, Parameter(middle, "K"), Accessibility.Public);
+        AddMethod(inner, inner.TypeParametersList[1], Accessibility.Public);
+        var container = Close(middle, hidden, shown);
+        var copy = CloseWithin(container, hidden, shown);
+
+        using var specialization = UnionSpecialization.Enter(source.Built.Model, new DiagnosticBag());
+
+        AssertStays(stays: true, container, copy);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AWidenedContainerNoLongerConfinesTheCopy(bool widened)
+    {
+        StoreContainerParameter(Accessibility.Private);
+        AddMethod(inner, inner.TypeParametersList[1], Accessibility.Public);
+        var container = Close(middle, hidden);
+        var copy = CloseWithin(container, source.Built.Type("Int32"), shown);
+        Widen(widened ? container : source.Built.Type("Int32"));
+
+        using var specialization = UnionSpecialization.Enter(source.Built.Model, new DiagnosticBag());
+
+        AssertStays(!widened, container, copy);
+    }
+
     private ClassType Declare(string name, ClassType? declaring = null, Accessibility access = Accessibility.Public)
     {
         var type = source.Class(name, declaring, access);
@@ -150,6 +214,22 @@ public sealed class NestedUnionWideningTests
     private ConstructedType Close(ClassType definition, params IMistType[] arguments)
     {
         return source.Built.Interner.GetOrCreateConstructedType(definition, arguments);
+    }
+
+    private void StoreContainerParameter(Accessibility access = Accessibility.Public)
+    {
+        Store(middle, Parameter(middle, "M"), access);
+    }
+
+    private ConstructedType CloseWithin(ConstructedType container, params IMistType[] arguments)
+    {
+        return source.Built.Interner.GetOrCreateConstructedType(inner, arguments, container);
+    }
+
+    private static void AssertStays(bool stays, ConstructedType container, ConstructedType copy)
+    {
+        var holder = TypeNameEmitter.Emit(container);
+        Assert.Equal(stays, TypeNameEmitter.Emit(copy).StartsWith($"{holder}.Inner__", StringComparison.Ordinal));
     }
 
     private void AddMethod(ClassType owner, IMistType parameter, Accessibility access, IMistType? creates = null)

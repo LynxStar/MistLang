@@ -20,7 +20,7 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
         return ForPayload(instance, UnionSpecialization.MovesFurther(instance) ? FurtherNames.Counted : FurtherNames.Ignored);
     }
 
-    public static NestedUnionPlacement? ForPayload(ConstructedType instance, FurtherNames further)
+    public static NestedUnionPlacement? ForPayload(ConstructedType instance, FurtherNames further, Func<CarrierVisibility.Site, bool>? isConfined = null)
     {
         if(instance.Definition is not MemberType { DeclaringType: MemberType parent } definition
             || definition.Modifiers.Accessibility == Accessibility.Private
@@ -60,7 +60,7 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
             bool exposed(CarrierVisibility.Site site)
             {
                 return (!settled && site == leading && Names(instance, DeclaredTypes(definition, exposedOnly: true, copy: null), site))
-                    || (!sheltering.Exists(site.IsInheritedBy) && NamesFurther(instance, definition, site, further));
+                    || (!sheltering.Exists(site.IsInheritedBy) && isConfined?.Invoke(site) != true && NamesFurther(instance, definition, site, further));
             }
 
             if(skipped.Count > 0 && owned.FirstOrDefault(exposed) is { } restriction)

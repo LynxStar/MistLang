@@ -38,6 +38,8 @@ internal sealed partial class NestedUnionDependencies
                 return moved;
             }
 
+            var refused = needed.Select(Key).ToHashSet();
+            _ = needed.RemoveAll(instance => Places(instance).Skip(1).Any(place => refused.Contains(Key(place))));
             moving.UnionWith(needed.Select(Key));
             moved.AddRange(needed);
             _ = staying.RemoveAll(needed.Contains);
@@ -58,7 +60,35 @@ internal sealed partial class NestedUnionDependencies
     private bool IsRefusedInPlace(ConstructedType instance)
     {
         var refused = IsWithinAssembly(instance) ? NestedUnionPlacement.FurtherNames.RefusedInAssembly : NestedUnionPlacement.FurtherNames.RefusedBeyondAssembly;
-        return NestedUnionPlacement.ForPayload(instance, refused) != NestedUnionPlacement.ForPayload(instance, NestedUnionPlacement.FurtherNames.Ignored);
+        return NestedUnionPlacement.ForPayload(instance, refused, restriction => IsConfined(instance, restriction))
+            != NestedUnionPlacement.ForPayload(instance, NestedUnionPlacement.FurtherNames.Ignored);
+    }
+
+    private bool IsConfined(ConstructedType instance, CarrierVisibility.Site restriction)
+    {
+        foreach(var place in Places(instance))
+        {
+            if(EmittedSite(place) is not { } site)
+            {
+                return false;
+            }
+
+            var owned = site.IsOwnedBy(restriction.Owner, restriction.Construction);
+            var access = EmittedAccess(place);
+            if(access == Accessibility.Private
+                || (access == Accessibility.Protected && restriction.Access == Accessibility.Protected
+                    && (owned || restriction.IsInheritedBy((IMistType?)site.Construction ?? site.Owner))))
+            {
+                return true;
+            }
+
+            if(owned)
+            {
+                return false;
+            }
+        }
+
+        return false;
     }
 
     private bool IsWithinAssembly(IMistType type)

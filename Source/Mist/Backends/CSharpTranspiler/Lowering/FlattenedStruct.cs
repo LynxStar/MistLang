@@ -67,10 +67,8 @@ internal sealed record FlattenedStruct(
 /// generic ancestor's type parameter is substituted.
 /// </param>
 /// <param name="Accessibility">
-/// The accessibility to emit, which is <see cref="Accessibility.Private"/> wherever the
-/// declaration said <c>protected</c>. C# rejects a protected struct member outright, and after
-/// flattening nothing outside the struct reads the field, so private is both legal and the
-/// narrowest thing that works.
+/// The accessibility to emit, which <see cref="StructAccessibility"/> decides wherever the
+/// declaration said <c>protected</c>.
 /// </param>
 internal sealed record FlattenedField(
     Field Field,

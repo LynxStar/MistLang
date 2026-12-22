@@ -113,6 +113,6 @@ internal static class NewtypeEmitter
 
     private static string AccessibilityKeyword(Newtype type)
     {
-        return CarrierVisibility.Spell(type.Modifiers.Accessibility, UnionSpecialization.GrantsAssemblyAccess(type));
+        return CarrierVisibility.Spell(type.Modifiers.Accessibility, UnionSpecialization.GrantsAssemblyAccess(type), type.DeclaringType);
     }
 }

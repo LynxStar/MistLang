@@ -39,7 +39,7 @@ internal static class SpreadProjectionEmitter
         {
             using var inherited = TypeEmitter.Substituting(flattened?.PropertyPaths.GetValueOrDefault(property));
             EmitFamily(
-                property.Name, property.Type, property.Type, Placed(property.Modifiers, inHolder), WriteBack(property), writer, ref anyEmitted);
+                property.Name, property.Type, property.Type, Placed(StructAccessibility.Of(property.Modifiers, type), inHolder), WriteBack(property), writer, ref anyEmitted);
         }
     }
 

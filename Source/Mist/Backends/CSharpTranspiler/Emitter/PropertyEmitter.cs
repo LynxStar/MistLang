@@ -30,7 +30,7 @@ internal static class PropertyEmitter
         using var constructionScope = property.Modifiers.IsStatic ? ConstructorWitnesses.NativeScope() : null;
         var remaining = asyncGetter ? property.Setter : asyncSetter ? property.Getter : null;
         var ownModifiers = remaining is { Accessibility: ProgramModel.Model.Enums.Accessibility.Private }
-            ? property.Modifiers with { Accessibility = remaining.Accessibility } : property.Modifiers;
+            ? property.Modifiers with { Accessibility = remaining.Accessibility } : StructAccessibility.Of(property.Modifiers, self ?? property.DeclaringType);
         var memberReadonly = emitReadonly || (asyncSetter && readonlyGetter);
         var closing = property.ImplementedClosing;
         var modifiers = MemberModifierEmitter.Emit(closing is null ? ownModifiers : ownModifiers with { Accessibility = ProgramModel.Model.Enums.Accessibility.Public }, memberReadonly, fillsNativeSlot);

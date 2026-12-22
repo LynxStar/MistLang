@@ -269,6 +269,12 @@ internal static partial class BodyEmitter
                 writer.Append(")");
                 break;
 
+            case var _ when OverloadPinning.IntegralSwitch(argument) is not null:
+                writer.Append("(");
+                EmitCoerced(argument, target, writer, diagnostics);
+                writer.Append(")");
+                break;
+
             default:
                 EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
                 break;

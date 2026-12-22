@@ -423,6 +423,13 @@ internal static partial class BodyEmitter
             return held.Temp;
         }
 
+        if(HeldFieldOwner(source) is { } owner && LifetimeLowering.LentAt(owner) is { } holder)
+        {
+            EmitSequenced(owner, "_ = ", writer, diagnostics);
+            using var bound = new BoundCallScope(new Dictionary<Expression, string>(ReferenceEqualityComparer.Instance) { [owner] = holder.Temp });
+            return RenderDirectLocation(source, diagnostics, replayStable: true);
+        }
+
         if(ResumeSelection(source, writer, diagnostics, later) is { } selection)
         {
             return selection;

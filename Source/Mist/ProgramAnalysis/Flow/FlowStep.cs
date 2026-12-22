@@ -12,7 +12,8 @@ namespace Mist.ProgramAnalysis.Flow;
 /// Match carries a switch arm after the complete pattern matches and before the guard. Select precedes its result.
 /// Leave carries the ending block or for-initializer scope on every exit path, so leases and drop obligations
 /// can end there. Assume carries a condition and AssumePresence carries an optional operand at each outgoing
-/// path's head; <see cref="Holds"/> gives the condition's truth or the operand's presence.
+/// path's head; <see cref="Holds"/> gives the condition's truth or the operand's presence, and on the Evaluate that
+/// follows a logical operator or a pattern test the answer it gave on that path.
 /// Run carries a node whose operation runs before steps that follow it: a construction between its arguments and
 /// its initializer entries, a pattern test or a switch arm after the scrutinee and before the pattern's steps, a list
 /// pattern before its elements, a property subpattern, a tuple element (as its <see cref="TupleElement"/>) or a list

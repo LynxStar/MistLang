@@ -113,6 +113,30 @@ internal sealed record Requirement(Admitted Values, ImmutableArray<SymbolicBound
         }
     }
 
+    // Admitted ends at long's last value, so a comparison against it reads the same as no bound for a type that goes further.
+    public static bool ComparesWith(Pattern? predicate, long constant)
+    {
+        return predicate switch
+        {
+            ComparisonPattern comparison => Constant(comparison.Bound) == constant,
+            ConjunctionPattern conjunction => conjunction.Operands.Any(operand => ComparesWith(operand, constant)),
+            DisjunctionPattern disjunction => disjunction.Operands.Any(operand => ComparesWith(operand, constant)),
+            NegatedPattern negated => ComparesWith(negated.Operand, constant),
+            TypeTestPattern test => ComparesWith(test.Refinement, constant) || Names(test.NarrowedType, constant),
+            _ => false,
+        };
+    }
+
+    private static bool Names(IMistType type, long constant)
+    {
+        return type switch
+        {
+            RefinedType refined => refined.Closing.Count > 0 || ComparesWith(refined.Predicate, constant) || Names(refined.BaseType, constant),
+            TypeAlias { AliasedType: { } aliased } => Names(aliased, constant),
+            _ => false,
+        };
+    }
+
     public static Requirement? OfReal(IMistType type)
     {
         return RealRequirement.KindOf(type) is not { } kind ? null : OfType(type, kind) ?? (Refined(type) is null ? Anything : null);

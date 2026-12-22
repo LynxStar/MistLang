@@ -139,4 +139,28 @@ internal static class ReadonlyStorage
             ? constructor.Modifiers.IsStatic
             : !constructor.Modifiers.IsStatic && target is FieldReferenceExpression or MemberAccessExpression { Receiver: ThisExpression };
     }
+
+    /// <summary>
+    /// A readonly property is set as a readonly field is assigned (readonly-contexts Requirement 5.1). An
+    /// <c>init</c> accessor is left to <see cref="AccessorDecision.Write"/>, and a setter that states a promise
+    /// of its own in place of <c>readonly</c> (purity Requirement 1.5) is an ordinary setter.
+    /// </summary>
+    public static bool SetsOutsideConstruction(Property property, Expression target, object? member)
+    {
+        return property is { Modifiers.IsReadonly: true, Setter: { IsInit: false } setter }
+            && ReadonlyInference.Declared(setter, property.Modifiers).IsReadonly
+            && !Constructs(property, target, member);
+    }
+
+    private static bool Constructs(Property property, Expression target, object? member)
+    {
+        if(member is not Constructor { DeclaringType: { } built } constructor || !ReferenceEquals(property.DeclaringType, built))
+        {
+            return false;
+        }
+
+        return property.Modifiers.IsStatic
+            ? constructor.Modifiers.IsStatic
+            : !constructor.Modifiers.IsStatic && target is PropertyReferenceExpression or MemberAccessExpression { Receiver: ThisExpression };
+    }
 }

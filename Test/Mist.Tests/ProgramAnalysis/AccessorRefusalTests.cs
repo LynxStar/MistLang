@@ -61,6 +61,24 @@ public sealed class AccessorRefusalTests
 
         Assert.True(diagnostic.Number.Value == expected, $"{caseName}: expected {expected}, got {diagnostic.Number.Value}");
     }
+
+    [Theory]
+    [InlineData("Derived", null, null)]
+    [InlineData("Derived", "Derived", null)]
+    [InlineData("Derived", "Counter", "MIST0216")]
+    [InlineData("Counter", "Counter", null)]
+    [InlineData("Probe", "Derived", "MIST0216")]
+    public void AProtectedAccessorIsReachedInADerivationThroughAReceiverOfThatDerivation(string owner, string? receiver, string? expected)
+    {
+        var declaring = HandBuiltModel.Class("Counter");
+        var types = new[] { declaring, HandBuiltModel.Class("Derived", declaring), HandBuiltModel.Class("Probe") }.ToDictionary(type => type.Name);
+        var accessor = new PropertyAccessor { Accessibility = Accessibility.Protected };
+        var through = receiver is null ? null : types[receiver];
+
+        Assert.Equal(expected, AccessorDecision.Read(accessor, types[owner], MistAssembly.Synthetic, Accessibility.Public, declaring, through)?.Number.Value);
+        Assert.Equal(expected, AccessorDecision.Write(accessor, false, false, types[owner], MistAssembly.Synthetic, Accessibility.Public, declaring, through)?.Number.Value);
+    }
+
     [Fact]
     public void AdmittedAccessAndCoveredMemberFailuresRemainSilent()
     {

@@ -113,7 +113,34 @@ internal static class RefinementClosings
                 is RefinementArgument or UnknownType or UnknownValueType ? slot : null;
         }
 
-        return member is null || HoldsStorage(member) ? Slot(type)?.Parameter : null;
+        if(member is null)
+        {
+            return Slot(type)?.Parameter;
+        }
+
+        return HoldsStorage(member) ? Slot(type)?.Parameter ?? UnknownStorage(type, member) : null;
+    }
+
+    private static TypeParameter? UnknownStorage(IMistType type, LookupResult member)
+    {
+        var substitution = TypeSubstitution.ForMember(Ancestry.Unwrap(type) as ConstructedType, member, interner: null);
+        var declaring = member switch
+        {
+            FieldResult field => field.DeclaringType,
+            PropertyResult property => property.DeclaringType,
+            _ => null,
+        };
+
+        for(var owner = declaring as MemberType; owner is not null; owner = owner.DeclaringType as MemberType)
+        {
+            if(owner.TypeParametersList.Find(parameter => parameter is { IsDependent: true, IsPack: false }
+                && substitution.Apply(parameter, interner: null) is UnknownType or UnknownValueType) is { } slot)
+            {
+                return slot;
+            }
+        }
+
+        return null;
     }
 
     private static TypeParameter? SlotRead(LookupResult member)

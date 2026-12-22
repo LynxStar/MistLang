@@ -130,6 +130,27 @@ public sealed class SlotBasesDiscoveryDecisionTests
         Assert.Equal(writes, forward.WritesProperty);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFromEndIndexForwardsTheCountBesideItsIndexer(bool fromEnd)
+    {
+        var count = new Property("Count", slots.Int, DeclarationFragments.Public) { DeclaringType = tag };
+        var indexer = new Indexer(slots.Int, [new Parameter("i", slots.Int)], DeclarationFragments.Public) { DeclaringType = tag };
+        tag.PropertiesList.Add(count);
+        var index = new IndexExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(slots.Closed(tag, UnknownType.Instance), "t"),
+            HandBuiltModel.Literal(slots.Int, 1), slots.Int)
+        {
+            Indexer = indexer,
+            FromEnd = fromEnd ? new CountedIndexer(indexer, slots.Int, count) : null,
+        };
+
+        var discovered = SlotBases.Discover(Program(new ExpressionStatement(index)));
+
+        object[] expected = fromEnd ? [indexer, count] : [indexer];
+        Assert.Equal(expected, discovered.Forwarded[tag].Select(forward => forward.Member));
+    }
+
     [Fact]
     public void EveryClosingAPatternsMemberReadsYieldHasItsDeclarationBasedUnlessItIsValueRouted()
     {

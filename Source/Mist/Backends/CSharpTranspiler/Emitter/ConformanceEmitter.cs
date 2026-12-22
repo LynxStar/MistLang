@@ -25,7 +25,8 @@ internal static class ConformanceEmitter
 
             foreach(var mapping in conformance.Mappings)
             {
-                if(mapping is MethodMapping dispatched && AbstractDispatch.Dispatches(type, dispatched))
+                if((mapping is MethodMapping dispatched && AbstractDispatch.Dispatches(type, dispatched))
+                    || (mapping is PropertyMapping keyed && ClosingProperties.IsKeyed(keyed.Target)))
                 {
                     continue;
                 }

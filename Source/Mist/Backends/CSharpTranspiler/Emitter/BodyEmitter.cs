@@ -2274,7 +2274,7 @@ internal static partial class BodyEmitter
 
         if(EmitTupleSlotTest(typeTest, property: null, hoisted, writer, diagnostics)
             || EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics)
-            || EmitWitnessMembership(typeTest, hoisted, writer))
+            || EmitWitnessMembership(typeTest, hoisted, writer) || EmitUnknownClosingTest(typeTest, property: null, hoisted, writer, diagnostics))
         {
             return;
         }
@@ -2514,7 +2514,8 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if((property.TypeTest is { } tupleTest && EmitTupleSlotTest(tupleTest, property, hoisted, writer, diagnostics))
+        if((property.TypeTest is { } tupleTest
+                && (EmitTupleSlotTest(tupleTest, property, hoisted, writer, diagnostics) || EmitUnknownClosingTest(tupleTest, property, hoisted, writer, diagnostics)))
             || EmitViewedProperty(property, hoisted, writer, diagnostics))
         {
             return;
@@ -2632,13 +2633,7 @@ internal static partial class BodyEmitter
         var bound = property.Binding is { } whole ? LocalNames.Of(whole) : TemporaryName();
         writer.Append($"not null and var {bound}");
 
-        foreach(var subpattern in property.Subpatterns)
-        {
-            var (text, nested) = RenderPattern(subpattern.Pattern, diagnostics);
-
-            hoisted.Add(new HoistedTest($"((dynamic){bound}).{IdentifierSpelling.Of(subpattern.MemberName)} is {text}"));
-            hoisted.AddRange(nested);
-        }
+        AddDynamicMemberTests(property.Subpatterns, bound, hoisted, diagnostics);
     }
 
     private static int PatternPrecedence(Pattern pattern)

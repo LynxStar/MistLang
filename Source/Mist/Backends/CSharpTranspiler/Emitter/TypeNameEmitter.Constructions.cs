@@ -45,7 +45,7 @@ internal static partial class TypeNameEmitter
 
         if(ContainsUnknown(constructed, includeUnknownType: !nominalArguments) || ReachesUnknownValue(constructed))
         {
-            return "dynamic";
+            return Dynamic;
         }
 
         if(constructed.Definition is ConcreteType { IsIntrinsic: true } intrinsic && ClrSpelling.Spelling(intrinsic) is { } substituted)
@@ -241,7 +241,7 @@ internal static partial class TypeNameEmitter
 
         var outer = Emit(enclosing);
 
-        if(outer == "dynamic")
+        if(outer == Dynamic)
         {
             return outer;
         }

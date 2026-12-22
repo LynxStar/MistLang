@@ -9,6 +9,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class TypeNameEmitter
 {
+    public const string Dynamic = "dynamic";
+
     [ThreadStatic]
     private static Frame? substituting;
 
@@ -267,10 +269,12 @@ internal static partial class TypeNameEmitter
             _ => null,
         };
 
-        return elementTypes is null
-            ? EmitUnannotated(type)
-            : ValueTupleNesting.Spelled([.. Expand(elementTypes).Select(Emit)])
-            ;
+        if(elementTypes is not null)
+        {
+            return ValueTupleNesting.Spelled([.. Expand(elementTypes).Select(Emit)]);
+        }
+
+        return UnknownClosings.Of(type) is null ? EmitUnannotated(type) : Emit(UnknownType.Instance);
     }
 
     internal static bool ContainsUnknown(IMistType type, bool includeUnknownType = true)

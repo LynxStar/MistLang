@@ -31,7 +31,7 @@ internal static partial class BodyEmitter
 
     private static bool NeedsClosingComparison(IMistType tested, bool checksTupleSlots)
     {
-        return RuntimeSlots(tested).Count > 0 || AbstractClosingEmitter.Closing(tested) is not null
+        return RuntimeSlots(tested).Count > 0 || UnknownClosings.Of(tested) is not null || AbstractClosingEmitter.Closing(tested) is not null
             || (SlotBases.Answered(tested) is { } based && SlotBases.Counts(based))
             || (checksTupleSlots && Unaliased(TypeNameEmitter.Closed(tested)) is ITupleType tuple
                 && TypeNameEmitter.Expand(tuple.ElementTypes).Any(element => NeedsClosingComparison(element, checksTupleSlots)));
@@ -129,6 +129,13 @@ internal static partial class BodyEmitter
             }
 
             return comparisons;
+        }
+
+        if(UnknownClosings.Of(tested) is { } unknown)
+        {
+            comparisons.Add(UnknownClosings.Test(unknown, bound));
+            bound = $"(({TypeNameEmitter.Dynamic}){bound})";
+            comparisons.AddRange(ErasedShape.LiteralSlots(unknown).Select(slot => $"{bound}.{slot.Member} == {slot.Literal}"));
         }
 
         foreach(var (slot, argument) in RuntimeSlots(tested))

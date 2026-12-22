@@ -21,7 +21,7 @@ internal sealed partial class RefinementAnalyzer
             return graph.Blocks.SelectMany(block => block.Steps).Any(step => sites.OwesProof(step.Node) || step switch
             {
                 { Kind: FlowStepKind.Evaluate, Node: Expression met }
-                    when sites.TargetOf(met) is { OwesRefinement: true } owed && Refined(owed.Type) => true,
+                    when sites.TargetOf(met) is { OwesRefinement: true } owed && Refined(owed.Type) && !EntersPlain(met, owed) => true,
                 { Kind: FlowStepKind.Evaluate, Node: Expression element } when tupleSites.Contains(element) => true,
                 { Node: ForEachStatement loop } => Iterated(loop) is { } read && OwesElement(read),
                 { Node: TupleDeconstructionStatement deconstruction } => Deconstructed(deconstruction).Any(OwesElement),
@@ -212,6 +212,11 @@ internal sealed partial class RefinementAnalyzer
         {
             return ArgumentClosing.HasPack(parameters)
                 && ArgumentClosing.Of(context.Model.TypeInterner, arguments, types, parameters, null, null, null, null, null).Any(argument => Refined(argument.Target));
+        }
+
+        private static bool EntersPlain(Expression value, ClosingSites.Target owed)
+        {
+            return owed.AdmitsPlain && PlainConstituent.Takes(owed.Type, value);
         }
 
         private static bool Targets(IReadOnlyList<IMistType>? types)

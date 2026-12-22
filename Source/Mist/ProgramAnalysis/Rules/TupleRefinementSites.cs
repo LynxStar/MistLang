@@ -24,7 +24,8 @@ internal static class TupleRefinementSites
             ResultConstructionExpression { Payload: TupleLiteralExpression payload } result when ResultTypes.Of(result.Type) is { } cases
                 => Of(payload, cases.PayloadType(result.Case), interner),
             TupleDeconstructionStatement { Initializer: TupleLiteralExpression literal } deconstruction when literal.Elements.Count == deconstruction.Targets.Count
-                => literal.Elements.Zip(deconstruction.Targets).SelectMany(pair => Slot(pair.First, pair.Second.Type, interner)),
+                => literal.Elements.Zip(deconstruction.Targets).Where(pair => !PlainConstituent.Takes(pair.Second.Type, pair.First))
+                    .SelectMany(pair => Slot(pair.First, pair.Second.Type, interner)),
             _ => [],
         });
 

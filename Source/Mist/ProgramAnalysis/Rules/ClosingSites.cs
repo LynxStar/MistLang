@@ -30,7 +30,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// </summary>
 internal sealed class ClosingSites
 {
-    public readonly record struct Target(IMistType Type, SlotMeeting? Meeting, bool OwesRefinement = false);
+    public readonly record struct Target(IMistType Type, SlotMeeting? Meeting, bool OwesRefinement = false, bool AdmitsPlain = false);
 
     public static readonly ClosingSites None = new();
 
@@ -64,7 +64,7 @@ internal sealed class ClosingSites
                     break;
 
                 case CoalesceExpression coalesce:
-                    sites.targets[coalesce.Right] = new Target(coalesce.Type, null, OwesRefinement: true);
+                    sites.targets[coalesce.Right] = new Target(coalesce.Type, null, OwesRefinement: true, AdmitsPlain: true);
                     break;
 
                 case ArrayLiteralExpression literal:
@@ -178,7 +178,7 @@ internal sealed class ClosingSites
             if(root.Root is Expression expression && Declaration(root) is { Type: { } type, Site: var site })
             {
                 var meeting = SlotMeeting.Fit with { Declared = type, TargetSite = site };
-                sites.targets[expression] = new Target(type, meeting, OwesRefinement: true);
+                sites.targets[expression] = new Target(type, meeting, OwesRefinement: true, AdmitsPlain: root.Member is Indexer);
                 if(HasTuple(expression))
                 {
                     sites.MeetTuple(expression, type, meeting, context.Model.TypeInterner);

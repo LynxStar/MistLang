@@ -113,7 +113,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         {
             // What an assignment or an increment yields is known only once its own step has run.
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression { Type: not ErrorType } met }
-                && sites.TargetOf(met) is { OwesRefinement: true } owed && !refused.Contains(met))
+                && sites.TargetOf(met) is { OwesRefinement: true } owed && !EntersPlain(met, owed) && !refused.Contains(met))
             {
                 NeedRefinement(state, met, owed.Type, met, onConstraint: null, measured: null, Reading.None);
             }

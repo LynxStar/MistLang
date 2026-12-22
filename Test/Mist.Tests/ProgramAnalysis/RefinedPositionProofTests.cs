@@ -346,6 +346,50 @@ public sealed class RefinedPositionProofTests
         AssertReportedAtTheValue(findings, expected);
     }
 
+    [Theory]
+    [InlineData("coalesce fallback", "violating literal", "Int32", null)]
+    [InlineData("coalesce fallback", "unproven local", "Int32", null)]
+    [InlineData("coalesce fallback", "violating literal", "Int64", "MIST0271")]
+    [InlineData("indexer getter", "violating literal", "Int32", null)]
+    [InlineData("indexer getter", "unproven local", "Int32", null)]
+    [InlineData("indexer getter", "unproven local", "Int64", "MIST0272")]
+    [InlineData("deconstructed literal", "violating literal", "Int32", null)]
+    [InlineData("deconstructed literal", "unproven local", "Int32", null)]
+    [InlineData("deconstructed literal", "violating literal", "Int64", "MIST0271")]
+    [InlineData("default entry", "violating literal", "Int32", "MIST0271")]
+    [InlineData("deconstructed variable", "unproven local", "Int32", "MIST0272")]
+    public void AValueOwesNoProofWhereItEntersAUnionAsItsPlainConstituent(string position, string written, string plain, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
+        var union = h.Built.Interner.GetOrCreateUnionType([positive, h.Built.Type(plain)]);
+        var value = Value(h, written, positive);
+        var pair = h.Built.Interner.GetOrCreateTupleType([value.Type, h.Int]);
+
+        var findings = position switch
+        {
+            "coalesce fallback" => h.Built.Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(new CoalesceExpression(
+                HandBuiltModel.Node(3), HandBuiltRefinements.Local(h.Built.Interner.GetOrCreateUnionType([union, h.Built.Type("Void")]), "maybe", offset: 3), value, union))),
+            "indexer getter" => h.Built.Analyze(new RefinementAnalyzer(), value, member: new Indexer(union, [new Parameter("i", h.Int)], default)
+            {
+                Getter = new PropertyAccessor { ExpressionBody = value },
+            }),
+            "default entry" => h.Built.Analyze(new RefinementAnalyzer(), [new SourceRoot(value, null, MistAssembly.Synthetic, Member: null)
+            {
+                Initializes = new Field("R", union, default, new MemberModifiers()),
+                DefaultOverridePath = ["R"],
+            }]),
+            _ => h.Built.Analyze(new RefinementAnalyzer(), new TupleDeconstructionStatement(
+                [new LocalVariable("a", union), new LocalVariable("b", h.Int)],
+                position == "deconstructed variable"
+                    ? HandBuiltRefinements.Local(pair, "pair", offset: 24)
+                    : new TupleLiteralExpression(HandBuiltModel.Node(3), [value, h.Literal(2L, offset: 3)], [null, null], pair))
+            { HasExplicitTypes = true }),
+        };
+
+        AssertReportedAtTheValue(findings, expected);
+    }
+
     private static Expression Value(HandBuiltRefinements h, string value, IMistType refined)
     {
         return value switch

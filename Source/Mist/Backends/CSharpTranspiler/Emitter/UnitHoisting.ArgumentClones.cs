@@ -26,7 +26,8 @@ internal static partial class UnitHoisting
 
         var delayed = operands.Where(operand => ArgumentCloneSource(operand) is not null).Select(operand => operand.Expression)
             .ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
-        var start = operands.FindIndex(operand => delayed.Contains(operand.Expression));
+        var start = operands.FindIndex(operand => delayed.Contains(operand.Expression)
+            || EvaluatesSpread(operand.Expression));
         var planner = new Planner(null, branchTaken: false);
         return new InlineArguments(operands[start].Expression, planner.InlineSpills(operands, start, end), delayed);
     }
@@ -78,6 +79,18 @@ internal static partial class UnitHoisting
 
             return Steps;
         }
+    }
+
+    private static bool EvaluatesSpread(Expression argument)
+    {
+        return argument switch
+        {
+            SpreadSourceExpression => true,
+            MemberAccessExpression access => EvaluatesSpread(access.Receiver),
+            ImplicitConversionExpression conversion => EvaluatesSpread(conversion.Operand),
+            CloneExpression clone => EvaluatesSpread(clone.Source),
+            _ => false,
+        };
     }
 
     private static int ArgumentCloneBoundary(Expression expression, List<Operand> operands)

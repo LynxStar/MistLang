@@ -37,6 +37,7 @@ internal static class ProgramAnalysisRunner
         new OwnedTypeArgumentAnalyzer(),
         new AnonymousTypeArgumentAnalyzer(),
         new DefaultabilityAnalyzer(),
+        new BaseClosingAnalyzer(),
         new UnknownClosureAnalyzer(),
         new StaticThroughRefinementAnalyzer(),
         new ConformanceAnalyzer(),

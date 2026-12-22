@@ -11,6 +11,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -87,6 +88,58 @@ public sealed class ConstructorConstraintInterfaceEmissionTests
         Assert.Equal(parameters, ConstructorConstraintInterfaces.DeclaredParameters(signature));
     }
 
+    [Theory]
+    [InlineData("Factory", "public interface __IConstruct_0<T, TArg0>")]
+    [InlineData("Builder", "public interface __IConstruct_0<T, TArg0>")]
+    [InlineData("Sized", "public interface __IConstruct_int<T>")]
+    public void AConstraintDeclaredInsideNestedTypes_DeclaresTheInterfaceItsClauseNames(string typeName, string declared)
+    {
+        ConstructorConstraintInterfaces.Reset();
+        var outer = HandBuiltModel.Class("Outer");
+        var middle = Nested("Middle", outer);
+        _ = Declaration(typeName, middle);
+        _ = EmitDeclaration(outer);
+
+        Assert.Equal([declared], DeclaredInterfaces());
+    }
+
+    [Fact]
+    public void ANestedConstraintBuiltThroughAFactory_DeclaresNoInterface()
+    {
+        ConstructorConstraintInterfaces.Reset();
+        var outer = HandBuiltModel.Class("Outer");
+        var sized = Declaration("Sized", outer);
+        using var witnesses = ClosingWitnesses.Enter([], sized.TypeParametersList);
+        _ = EmitDeclaration(outer);
+
+        Assert.False(ConstructorConstraintInterfaces.Used());
+    }
+
+    [Fact]
+    public void SignaturesApartOnlyInPunctuation_NameDifferentInterfaces()
+    {
+        var run = HandBuiltModel.Class("Boxint");
+        run.Assembly = box.Assembly;
+
+        Assert.NotEqual(
+            ConstructorConstraintInterfaces.InterfaceName([run]),
+            ConstructorConstraintInterfaces.InterfaceName([new ConstructedType(box, [integer])]));
+    }
+
+    private static List<string> DeclaredInterfaces()
+    {
+        var writer = new CSharpWriter();
+        ConstructorConstraintInterfaces.Emit(writer);
+        return Lines(writer.ToString()).FindAll(line => line.StartsWith("public interface", StringComparison.Ordinal));
+    }
+
+    private static ClassType Nested(string name, ClassType owner)
+    {
+        var nested = new ClassType(name, "Probe", new Scope(null), owner, null);
+        owner.NestedTypes.Add(nested);
+        return nested;
+    }
+
     private IMistType[] Signature(string name)
     {
         return name switch
@@ -98,9 +151,10 @@ public sealed class ConstructorConstraintInterfaceEmissionTests
         };
     }
 
-    private ClassType Declaration(string name)
+    private ClassType Declaration(string name, ClassType? owner = null)
     {
-        var declaration = HandBuiltModel.Class(name == "Builder" ? name : name == "Sized" ? "Sized<>" : $"{name}<,>");
+        var arityName = name == "Builder" ? name : name == "Sized" ? "Sized<>" : $"{name}<,>";
+        var declaration = owner is null ? HandBuiltModel.Class(arityName) : Nested(arityName, owner);
         var product = new TypeParameter("T", 0, declaration.Scope, declaration);
         product.ConstraintsList.Add(new ConstructorConstraint(Signature(name)));
 

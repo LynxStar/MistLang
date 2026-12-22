@@ -223,6 +223,12 @@ internal static partial class TypeEmitter
                 using var statics = property.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
                 using var copied = property.Modifiers.IsStatic ? BodyEmitter.CopyingStatics(type, property.DeclaringType) : null;
                 SeparateMember(writer, ref anyEmitted);
+                if(ClosingProperties.IsKeyed(property))
+                {
+                    ClosingProperties.EmitDeclaration(property, writer);
+                    continue;
+                }
+
                 PropertyEmitter.Emit(
                     property, readonlyMembers.OnProperty(property), readonlyMembers.OnGetterOf(property),
                     writer, diagnostics, type is AbstractType abstractType && InterfaceHiding.Hides(property, abstractType),

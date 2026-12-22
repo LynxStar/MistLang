@@ -13,7 +13,9 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// was bound to, through every such name between it and the scrutinee. To the full expression it is
 /// <see cref="Surviving"/>: the names of its own that own a value its result is reached through, as temporaries,
 /// because the arm's End leaves exactly the places the arm stands as and the full expression ends them. So a result
-/// that is a field of such a name keeps the name alive without the field ever being ended on its own.
+/// that is a field of such a name keeps the name alive without the field ever being ended on its own. A name lent by
+/// a selection that yields no one place stands for each of them and stays their Lease (<see cref="Stands.Leases"/>):
+/// none of them is the one a Move would leave Moved.
 /// </summary>
 internal static partial class UsesTable
 {
@@ -25,7 +27,7 @@ internal static partial class UsesTable
             : all.TrueForAll(operand => operand.As == StandsAs.Nothing) ? StandsAs.Nothing
             : StandsAs.Copy;
 
-        return new Stands(stands, places, [.. all.SelectMany(operand => operand.First)]);
+        return new Stands(stands, places, [.. all.SelectMany(operand => operand.First)]) { Leases = [.. all.SelectMany(operand => operand.Leases)] };
     }
 
     private static ImmutableArray<Call> Arming(SwitchArm node, BodyView view)
@@ -81,17 +83,37 @@ internal static partial class UsesTable
             return result;
         }
 
-        ImmutableArray<Place> places = [.. result.Places.SelectMany(place => BoundTo(arm, place, view)).Distinct()];
+        var bound = result.Places.SelectMany(place => BoundTo(arm, place, view).Select(found => (found.Place, Lease: result.LeaseOf(place) ?? found.Lease))).ToList();
+        ImmutableArray<Place> places = [.. bound.Select(found => found.Place).Distinct()];
         var owned = places.All(place => !place.IsField && BinderOf(arm, place) is not null && OwnsItsValue(place, view));
 
-        return new Stands(owned ? StandsAs.Temporary : StandsAs.Places, places, result.First);
+        return new Stands(owned ? StandsAs.Temporary : StandsAs.Places, places, result.First)
+        {
+            Leases = [.. bound.Where(found => found.Lease is not null).Select(found => (found.Place, found.Lease!.Value))],
+        };
     }
 
-    private static IEnumerable<Place> BoundTo(SwitchArm arm, Place place, BodyView view)
+    private static IEnumerable<(Place Place, Place? Lease)> BoundTo(SwitchArm arm, Place place, BodyView view)
     {
-        var lenders = BinderOf(arm, place) is { } binder && !OwnsItsValue(place, view) ? Scrutinee(binder, view).Stands.Places : [];
+        if(BinderOf(arm, place) is not { } binder || OwnsItsValue(place, view) || Scrutinee(binder, view) is not { Stands.Places: { IsEmpty: false } lenders } matched)
+        {
+            return [(place, null)];
+        }
 
-        return lenders.IsEmpty ? [place] : lenders.SelectMany(lender => BoundTo(arm, Rerooted(place, new Place(place.Root), lender), view));
+        var leased = !place.IsField && !NamesOnePlace(matched.At);
+
+        return lenders.SelectMany(lender => BoundTo(arm, Rerooted(place, new Place(place.Root), lender), view))
+            .Select(found => (found.Place, leased || found.Lease is not null ? place : (Place?)null));
+    }
+
+    private static bool NamesOnePlace(object scrutinee)
+    {
+        return scrutinee is not Expression selection || SelectedPlaces.Resolved(selection) switch
+        {
+            SwitchExpression or CoalesceExpression => false,
+            LocalReferenceExpression { Local: var name } => !Within(selection).OfType<Pattern>().Any(pattern => ReferenceEquals(pattern.Binding, name)),
+            _ => true,
+        };
     }
 
     private static Stands Surviving(SwitchArm arm, BodyView view)

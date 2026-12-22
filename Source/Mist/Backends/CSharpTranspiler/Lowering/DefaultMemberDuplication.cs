@@ -93,7 +93,7 @@ internal static class DefaultMemberDuplication
                 }
 
                 // The generated name preserves each interface's own dispatch and keeps direct struct calls unboxed.
-                if(type is StructType && split)
+                if(type is StructType && split && !AbstractDispatch.Dispatched(method))
                 {
                     var needsStorage = method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, type);
                     var name = needsStorage ? null : IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}");

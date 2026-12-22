@@ -294,7 +294,9 @@ public sealed class RefinementValueRefusalTests
     [InlineData("violating number", "String", "MIST0271")]
     [InlineData("unknown number", "String", "MIST0272")]
     [InlineData("unknown number", "Int64", "MIST0272")]
-    public void AUnionMemberWithNoPredicateTakesEveryValueOfItsOwnTypeOnly(string held, string plain, string? expected)
+    [InlineData("unknown byte", "Int32", null)]
+    [InlineData("unknown byte", "Int64", "MIST0272")]
+    public void AUnionMemberWithNoPredicateTakesEveryValueThatEntersAsItsType(string held, string plain, string? expected)
     {
         var h = new HandBuiltRefinements();
         var text = held.EndsWith("text", StringComparison.Ordinal);
@@ -303,9 +305,9 @@ public sealed class RefinementValueRefusalTests
         {
             "unmatched text" => h.Literal("nope"),
             "violating number" => h.Literal(-7L),
-            _ => HandBuiltRefinements.Local(text ? h.String : h.Int),
+            _ => HandBuiltRefinements.Local(text ? h.String : held == "unknown byte" ? h.Built.Type("Byte") : h.Int),
         };
-        var known = Requirement.Constant(value) is { } constant ? Admitted.Exactly(constant) : Admitted.Everything;
+        var known = Requirement.Constant(value) is { } constant ? Admitted.Exactly(constant) : held == "unknown byte" ? Admitted.Between(0, 255) : Admitted.Everything;
 
         Assert.Equal(expected, RefinementDecision.Judge(value, target, known, LiteralValue.Of(value))?.Number.Value);
     }

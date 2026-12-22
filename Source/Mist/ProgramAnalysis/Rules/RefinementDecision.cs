@@ -56,14 +56,18 @@ internal static class RefinementDecision
             : ProgramAnalysisDiagnostics.RefinementUnproven;
     }
 
-    // A union member with no predicate that is the value's own type is satisfied by every such value
-    // (refinement-types Requirement 10.2). One the value only converts to is not: an int enters 'Percent | long'
-    // as an int, which no type test of the union then accepts unless Percent's predicate holds.
+    // A union member with no predicate that is the type the value enters the union as is satisfied by every such value
+    // (refinement-types Requirement 10.2). A wider one is not: an int enters 'Percent | long' as an int, which no type
+    // test of the union then accepts unless Percent's predicate holds, while a byte enters 'Percent | int' as an int.
     internal static List<IMistType> Considered(IMistType target, IMistType valueType, Expression? value)
     {
         var constituents = target is UnionType union ? union.Constituents : [target];
         var held = Requirement.Unrefined(valueType);
-        if(constituents.Any(constituent => Requirement.Refined(constituent) is null && ConversionClassifier.Classify(held, constituent) is ConversionKind.Identity))
+        var taking = constituents.Select(Requirement.Unrefined).Where(member => ConversionClassifier.Classify(held, member) is ConversionKind.Identity or ConversionKind.Implicit).ToList();
+        var entered = taking.FirstOrDefault(member => ConversionClassifier.Classify(held, member) is ConversionKind.Identity)
+            ?? taking.FirstOrDefault(member => taking.All(other => ConversionClassifier.Classify(member, other) is ConversionKind.Identity or ConversionKind.Implicit))
+            ?? held;
+        if(constituents.Any(constituent => Requirement.Refined(constituent) is null && ConversionClassifier.Classify(entered, constituent) is ConversionKind.Identity))
         {
             return [];
         }

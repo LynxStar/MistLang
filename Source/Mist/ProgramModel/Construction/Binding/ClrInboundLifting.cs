@@ -1,5 +1,7 @@
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -17,9 +19,10 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// the first fact to the second place.
 /// </para>
 /// <para>
-/// Applied only where a member's type is a RESULT. Parameters, inference and alias expansion
-/// substitute through the same machinery and must not lift: Mist has no null to send, and a union
-/// on a parameter gives overload resolution more candidates to be ambiguous between.
+/// Applied only where a member's type is a RESULT, which an <c>out</c> parameter is too. Other
+/// parameters, inference and alias expansion substitute through the same machinery and must not lift:
+/// Mist has no null to send, and a union on a parameter gives overload resolution more candidates to
+/// be ambiguous between.
 /// </para>
 /// </summary>
 internal static class ClrInboundLifting
@@ -54,15 +57,21 @@ internal static class ClrInboundLifting
     }
 
     public static List<IMistType> Parameters(
-        IReadOnlyList<Parameter> parameters, List<IMistType> substituted, IReadOnlyList<Expression> arguments, TypeInterner interner)
+        IReadOnlyList<Parameter> parameters, List<IMistType> substituted, IReadOnlyList<Expression> arguments, IMistType voidType, TypeInterner interner)
     {
         return substituted.Select((type, i) => i < parameters.Count && i < arguments.Count
-            ? Parameter(parameters[i], type, arguments[i].Type, interner)
+            ? Written(parameters[i], Parameter(parameters[i], type, arguments[i].Type, interner), voidType, interner)
             : type).ToList();
     }
 
     public static IMistType Parameter(Parameter parameter, IMistType substituted, IMistType? argument, TypeInterner interner)
     {
+        if(parameter.ClrLeavesNull && argument is not null && HoldsNull(substituted)
+            && OptionalUnion.InnerType(argument) is { } inner && ConversionRelation.IsIdentity(inner, substituted))
+        {
+            return argument;
+        }
+
         if(!parameter.IsClrProjected
             || substituted is not ConstructedType { TypeArguments: [var element, var length] } array
             || Indexability.ArrayElement(array) is null
@@ -76,6 +85,24 @@ internal static class ClrInboundLifting
         }
 
         return interner.GetOrCreateConstructedType(array.Definition, [held, length], array.Enclosing);
+    }
+
+    /// <summary>
+    /// Whether the CLR type a Mist type is written as admits null.
+    /// </summary>
+    internal static bool HoldsNull(IMistType type)
+    {
+        return ConversionRelation.Unrefined(type) switch
+        {
+            FunctionType or EnumType { Assembly.HasMistSource: true } => true,
+            TypeParameter parameter => parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Class }),
+            var plain => IsReferenceType(plain),
+        };
+    }
+
+    private static IMistType Written(Parameter parameter, IMistType closed, IMistType voidType, TypeInterner interner)
+    {
+        return parameter.ClrLeavesNull && HoldsNull(closed) ? OptionalLifting.Lift(closed, voidType, interner) : closed;
     }
 
     private static IMistType Unaliased(IMistType type)

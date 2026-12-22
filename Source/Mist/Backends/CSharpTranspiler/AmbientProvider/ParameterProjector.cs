@@ -44,11 +44,13 @@ internal static class ParameterProjector
                 return null;
             }
 
-            var projected = new Parameter(param.Name ?? "", paramType, BuildModifier(param))
+            var modifier = BuildModifier(param);
+            var projected = new Parameter(param.Name ?? "", paramType, modifier)
             {
                 IsFlattened = IsParams(param) && ParamsCollection.ElementOf(paramType) is not null,
                 HasNativeDefault = HasDefault(param),
                 ClrDeclaresNullable = ClrNullability.ParameterIsNullable(param),
+                ClrLeavesNull = modifier.Direction == ByRefDirection.Out && ClrNullability.OutMayBeNull(param),
                 IsClrProjected = true,
             };
             AttributeProjector.Project(param, projected.AttributesList, scope, resolver);

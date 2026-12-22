@@ -117,6 +117,9 @@ internal static class EnumerableElement
         if(type is ConstructedType constructed)
         {
             var definition = constructed.Definition;
+            var closing = constructed.Enclosing is { } enclosing
+                ? substitution.ThroughPath([enclosing], interner: null)
+                : substitution;
 
             if(definition is MemberType generic)
             {
@@ -124,10 +127,10 @@ internal static class EnumerableElement
                     .Select(argument => substitution.Apply(argument, interner: null))
                     .ToList();
 
-                substitution = substitution.Extend(TypeSubstitution.ForParameters(generic.TypeParametersList, closed));
+                closing = closing.Extend(TypeSubstitution.ForParameters(generic.TypeParametersList, closed));
             }
 
-            return Search(definition, substitution, depth + 1);
+            return Search(definition, closing, depth + 1);
         }
 
         if(type is not MemberType member)

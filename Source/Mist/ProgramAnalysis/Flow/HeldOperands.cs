@@ -6,9 +6,8 @@ namespace Mist.ProgramAnalysis.Flow;
 
 /// <summary>
 /// A fresh linear operand stays its full expression's until the operation that takes it runs, so a later
-/// operand that throws or propagates leaves while its end is still owed. An argument is held only where it is
-/// itself the fresh value: a selection hands each leaf on where it is chosen, and holding one too would end it
-/// twice. A receiver the member takes is held at the leaf that was chosen, which is handed on with the call.
+/// operand that throws or propagates leaves while its end is still owed. A selection is held at the leaf that was
+/// chosen, never as a whole: a leaf that names a place stays its owner's, and holding it too would end it twice.
 /// </summary>
 internal static class HeldOperands
 {
@@ -16,7 +15,7 @@ internal static class HeldOperands
     {
         return node switch
         {
-            InvocationExpression invocation => OfCall(invocation).Concat(OfReceiver(invocation)),
+            InvocationExpression invocation => OfCall(invocation),
             NewExpression creation
                 => Held(creation.Arguments, i => LocalLifetimes.Hands(creation.Arguments, creation.Constructor?.ParametersList, i)),
             ArrayLiteralExpression literal
@@ -34,29 +33,24 @@ internal static class HeldOperands
         return Held(operands, i => i < taken || LocalLifetimes.Hands(call.Arguments, call.Parameters, i - taken));
     }
 
-    public static IEnumerable<Expression> OfReceiver(InvocationExpression call)
+    public static IEnumerable<Expression> At(IReadOnlyList<Expression> operands, int index)
     {
-        var operands = OwnedReceivers.OperandsOf(call);
-        if(operands.Count == call.Arguments.Count || LocalLifetimes.Settled(operands, 0) == 0
-            || Operands.Unwrapped(operands[0]) is not { } receiver || receiver is not (SwitchExpression or CoalesceExpression))
+        if(LocalLifetimes.Settled(operands, index) == index)
         {
             return [];
         }
 
-        return Operands.Selected(receiver).SelectMany<Expression, Expression>(leaf => PatternBindings.Temporary(leaf) ? [leaf]
-            : leaf is LocalReferenceExpression ? PatternBindings.YieldedOwners(receiver, leaf) : []);
+        return Operands.Unwrapped(operands[index]) switch
+        {
+            SwitchExpression or CoalesceExpression => Operands.Selected(operands[index]).SelectMany<Expression, Expression>(leaf =>
+                PatternBindings.Temporary(leaf) ? [leaf] : leaf is LocalReferenceExpression ? PatternBindings.YieldedOwners(operands[index], leaf) : []),
+            var whole => LocalLifetimes.IsTracked(whole.Type) && whole is NewExpression or CloneExpression
+                or InvocationExpression { Signature.Modifiers.IsRef: not true, Method: not { ReturnsWholeLoan: true } } ? [whole] : [],
+        };
     }
 
     private static IEnumerable<Expression> Held(IReadOnlyList<Expression> operands, Func<int, bool> taken)
     {
-        for(var i = 0; i < operands.Count; i++)
-        {
-            var operand = Operands.Unwrapped(operands[i]);
-            if(operand is NewExpression or CloneExpression or InvocationExpression { Signature.Modifiers.IsRef: not true, Method: not { ReturnsWholeLoan: true } }
-                && LocalLifetimes.IsTracked(operand.Type) && LocalLifetimes.Settled(operands, i) != i && taken(i))
-            {
-                yield return operand;
-            }
-        }
+        return Enumerable.Range(0, operands.Count).Where(taken).SelectMany(i => At(operands, i));
     }
 }

@@ -22,20 +22,25 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal sealed class HeldUnions : IDisposable
 {
-    private const string Runtime = "MistUnion";
+    internal const string Runtime = "MistUnion";
 
     [ThreadStatic]
     private static HashSet<TypeParameter>? tested;
 
-    private readonly HashSet<TypeParameter>? previous;
+    [ThreadStatic]
+    private static HashSet<TypeParameter>? filled;
 
-    private HeldUnions(HashSet<TypeParameter> parameters)
+    private readonly (HashSet<TypeParameter>? Tested, HashSet<TypeParameter>? Filled) previous;
+
+    private HeldUnions(HashSet<TypeParameter> parameters, HashSet<TypeParameter> closed)
     {
-        previous = tested;
-        tested = parameters;
+        previous = (tested, filled);
+        (tested, filled) = (parameters, closed);
     }
 
-    public static bool Used => tested is { Count: > 0 };
+    public static bool Used => tested is { Count: > 0 } || Enters;
+
+    public static bool Enters => UnknownLocationRelays.Lent.Any(IsFilled);
 
     public static string Contract => TypeNames.Of($"{Runtime}.ICarrier");
 
@@ -44,13 +49,19 @@ internal sealed class HeldUnions : IDisposable
         var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
         var filled = Filled(SlotSensitivity.Closings(model, roots), SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0));
 
-        return Enter(filled.Count == 0 ? [] : roots.SelectMany(BodyWalker.DescendantsAndSelf).SelectMany(Subjects)
-            .Select(Parameter).OfType<TypeParameter>().Where(filled.Contains));
+        return new HeldUnions(filled.Count == 0 ? [] : roots.SelectMany(BodyWalker.DescendantsAndSelf).SelectMany(Subjects)
+            .Select(Parameter).OfType<TypeParameter>().Where(filled.Contains).ToHashSet<TypeParameter>(ReferenceEqualityComparer.Instance), filled);
     }
 
     public static IDisposable Enter(IEnumerable<TypeParameter> parameters)
     {
-        return new HeldUnions(new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance));
+        var filled = new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance);
+        return new HeldUnions(filled, filled);
+    }
+
+    public static bool IsFilled(IMistType type)
+    {
+        return Parameter(BodyEmitter.Unaliased(TypeNameEmitter.Closed(type))) is { } parameter && filled?.Contains(parameter) == true;
     }
 
     public static HashSet<TypeParameter> Filled(
@@ -112,18 +123,27 @@ internal sealed class HeldUnions : IDisposable
             using(writer.Block())
             {
                 writer.WriteLine("object Payload { get; }");
+                if(Enters)
+                {
+                    writer.WriteLine("object? Enter(object? value);");
+                }
             }
 
             writer.WriteBlankLine();
             writer.WriteLine("public static object? Held(object? value) => value is ICarrier carrier ? carrier.Payload : value;");
             writer.WriteBlankLine();
             writer.WriteLine("public static object? Held<TAsked>(object? value) => value is TAsked ? value : Held(value);");
+            if(Enters)
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine("public static T Enter<T>(object? value) => (T)(default(T) is ICarrier carrier ? carrier.Enter(value) : value)!;");
+            }
         }
     }
 
     public void Dispose()
     {
-        tested = previous;
+        (tested, filled) = previous;
     }
 
     private static bool HoldsCarrier(IMistType argument, HashSet<TypeParameter> filled)

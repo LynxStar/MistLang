@@ -413,6 +413,7 @@ internal static partial class TypeEmitter
                 if(concrete is ClassType conformer)
                 {
                     UnknownClosingRelays.Emit(conformer, writer, diagnostics, ref anyEmitted);
+                    UnknownLocationRelays.Emit(conformer, writer, diagnostics, ref anyEmitted);
                     InheritedDefaultBridges.EmitInherited(conformer, reimplemented, writer, diagnostics, ref anyEmitted);
                 }
 
@@ -423,7 +424,7 @@ internal static partial class TypeEmitter
                 }
 
                 ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers);
-                SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers);
+                SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers, reimplemented);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 TupleNameBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);

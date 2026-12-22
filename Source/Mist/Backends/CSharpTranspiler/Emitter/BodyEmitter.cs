@@ -891,8 +891,22 @@ internal static partial class BodyEmitter
         }
     }
 
+    [ThreadStatic]
+    private static Expression? spelledEntry;
+
     internal static void EmitExpression(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(!ReferenceEquals(expression, spelledEntry) && SlotPredicates.Entering(expression, expression.Type) is var (opening, closing))
+        {
+            var enclosing = spelledEntry;
+            spelledEntry = expression;
+            writer.Append(opening);
+            EmitSubExpression(expression, PrefixPrecedence, writer, diagnostics);
+            writer.Append(closing);
+            spelledEntry = enclosing;
+            return;
+        }
+
         using var patterns = LocalNames.EnterPatterns();
         if(BoundPart(expression, writer) || TryEmitEndingValue(expression, writer, diagnostics))
         {
@@ -1649,6 +1663,11 @@ internal static partial class BodyEmitter
                     EmitSubExpression(closingTarget, PrefixPrecedence, writer, diagnostics);
                     writer.Append(").");
                 }
+                else if(functionRef.Receiver is { } view && !functionRef.Method.Modifiers.IsStatic && TypeNameEmitter.Emit(view.Type) == "dynamic")
+                {
+                    writer.Append(RespelledGroups.Lambda(functionRef, Render(view, diagnostics), diagnostics));
+                    break;
+                }
                 else if(functionRef.Receiver is { } plainTarget)
                 {
                     EmitExpression(plainTarget, writer, diagnostics);
@@ -1876,6 +1895,12 @@ internal static partial class BodyEmitter
         {
             EmitReachedCallee(invocation, based, reach, writer, diagnostics);
             marker = BaseMembers.MarkerArgument(reach);
+        }
+        else if(invocation is { Receiver: MemberAccessExpression lending, DefaultClosing: null }
+            && UnknownLocationRelays.Name(lending.Receiver.Type, invocation.Method) is { } relay)
+        {
+            EmitMemberAccess(lending, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, lending.TypeArguments), writer, diagnostics, relay,
+                lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
         }
         else if(invocation.Receiver is MemberAccessExpression hiddenCallee
             && (QualifiedCall.ThroughSelectedDefault(hiddenCallee.Receiver.Type, invocation.Method, invocation.DefaultClosing)
@@ -2122,7 +2147,7 @@ internal static partial class BodyEmitter
             }
             else if(!EmitClrDelegate(arm.Result, switchExpression.Type, writer, diagnostics))
             {
-                EmitEntering(arm.Result, switchExpression.Type, writer, diagnostics);
+                EmitArmResult(arm, switchExpression.Type, writer, diagnostics);
             }
         });
 

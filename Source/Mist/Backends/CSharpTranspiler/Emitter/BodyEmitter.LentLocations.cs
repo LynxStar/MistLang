@@ -24,6 +24,11 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static bool awaitsCleanup;
 
+    [ThreadStatic]
+    private static bool holdsLocations;
+
+    internal static bool AwaitsReleases => awaitsCleanup && !blockingAwaits && !holdsLocations;
+
     private static void EmitStoredLocal(LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows,
         IEnumerable<Statement>? following = null)
     {
@@ -68,18 +73,37 @@ internal static partial class BodyEmitter
         }
     }
 
-    internal static void WithCleanupAwaits(bool asynchronous, Action emit)
+    internal static void WithCleanupAwaits(bool asynchronous, object? body, Action emit)
     {
-        var outer = awaitsCleanup;
-        awaitsCleanup = asynchronous;
+        var outer = (awaitsCleanup, holdsLocations);
+        (awaitsCleanup, holdsLocations) = (asynchronous, asynchronous && body is not null && HoldsLocations(body));
         try
         {
             emit();
         }
         finally
         {
-            awaitsCleanup = outer;
+            (awaitsCleanup, holdsLocations) = outer;
         }
+    }
+
+    // C# keeps neither a ref local nor a stack-only value across an await, so an inserted drop completes in place beside one.
+    private static bool HoldsLocations(object body)
+    {
+        var tiers = LocalTiers.Current;
+        return BodyWalker.DescendantsAndSelf(body).Any(node => node switch
+        {
+            LocalReferenceExpression { Local: var local } => local.IsRef || RefStructs.Is(local.Type)
+                || StructLeases.Of(local, tiers, addressable: true, asynchronous: false) is StructLease.Location or StructLease.ReadonlyLocation
+                || StructLeases.PatternUsesLocation(local, tiers, switchHoldsValue: false),
+            ForEachStatement loop => RefStructs.Is(loop.Collection.Type),
+            _ => false,
+        });
+    }
+
+    private static bool AwaitsEndingValue(Expression expression)
+    {
+        return AwaitsReleases && LifetimeLowering.Active.EndsAtStatement(expression) && DropInsertion.AwaitsDrop(expression.Type);
     }
 
     private static string ReleaseLocal(LocalVariable local, bool dropsResult = false)
@@ -96,7 +120,7 @@ internal static partial class BodyEmitter
             return $"await {call};";
         }
 
-        return ConstructionLowering.Guard(local, LocalSlot(local), local.Type, blockingAwaits, dropsResult);
+        return ConstructionLowering.Guard(local, LocalSlot(local), local.Type, blockingAwaits, dropsResult, AwaitsReleases);
     }
 
     private static void EmitLocalReceiver(Method? callee, bool more, CSharpWriter writer)

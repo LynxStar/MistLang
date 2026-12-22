@@ -19,7 +19,7 @@ internal static class TaskReleases
         {
             var taken = BodyEmitter.TemporaryName();
             var completed = blocking ? $"{name}{(single ? ".AsTask()" : "")}.GetAwaiter().GetResult()" : $"(await {name})";
-            var release = TaskResult.Awaits(result) ? Completion(taken, result, blocking, dropsResult) : $"{DropInsertion.DropChain(taken, result)};";
+            var release = TaskResult.Awaits(result) ? Completion(taken, result, blocking, dropsResult) : DropInsertion.Release(taken, result, awaits: !blocking);
             return $"if ({completed} is {{ }} {taken}) {{ {release} }}";
         }
 

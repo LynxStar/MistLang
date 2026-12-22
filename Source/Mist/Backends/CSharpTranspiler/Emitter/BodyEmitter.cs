@@ -143,10 +143,12 @@ internal static partial class BodyEmitter
 
             LocalNames.EmitOwnedParameterCells(method, spell, writer);
             var writeBacks = CapturedReceivers.EmitParameters(method, spell, writer);
-            writeBacks.AddRange(Held(method, body, spell, holder, writer));
 
-            WithCleanupAwaits(AsyncPromotion.EmitsAsync(method),
-                () => EmitWrapped(writeBacks, 0, () => EmitBlock(body, writer, diagnostics), writer));
+            WithCleanupAwaits(AsyncPromotion.EmitsAsync(method), body, () =>
+            {
+                writeBacks.AddRange(Held(method, body, spell, holder, writer));
+                EmitWrapped(writeBacks, 0, () => EmitBlock(body, writer, diagnostics), writer);
+            });
         }
         finally
         {
@@ -205,7 +207,7 @@ internal static partial class BodyEmitter
             var name = LocalNames.ParameterCell(parameter) is { } cell
                 ? $"{cell}.Value"
                 : spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name);
-            held.Add((flag, ConstructionLowering.Guard(parameter, CapturedReceivers.ParameterRead(parameter) ?? name, parameter.Type, blockingAwaits)));
+            held.Add((flag, ConstructionLowering.Guard(parameter, CapturedReceivers.ParameterRead(parameter) ?? name, parameter.Type, blockingAwaits, awaitsDrop: AwaitsReleases)));
         }
 
         if(owner is not null)
@@ -213,7 +215,7 @@ internal static partial class BodyEmitter
             foreach(var (field, release) in Enumerable.Reverse(DropInsertion.ReleasedFields(method, owner, LifetimeLowering.Active)))
             {
                 var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(field, owned: true, writer) : null;
-                held.Add((flag, DropInsertion.FieldDrop(field, constructionReceiver)));
+                held.Add((flag, DropInsertion.FieldDrop(field, constructionReceiver, AwaitsReleases)));
             }
         }
 
@@ -325,7 +327,7 @@ internal static partial class BodyEmitter
 
                 foreach(var target in deconstruction.Targets.Where(target => LifetimeLowering.Active.ReleaseOf(target) is not LifetimeRelease.None))
                 {
-                    held.Add((LifetimeLowering.Flag(target, owned: true, writer), Released(LocalSlot(target), target.Type)));
+                    held.Add((LifetimeLowering.Flag(target, owned: true, writer), DropInsertion.EndChain(LocalSlot(target), target.Type, blockingAwaits, awaitsDrop: AwaitsReleases)));
                 }
 
                 EmitWrapped(held, 0, () =>
@@ -1013,7 +1015,7 @@ internal static partial class BodyEmitter
 
                 using(writer.Block())
                 {
-                    WithCleanupAwaits(false, () => EmitReturningUnit(false, asyncBlock.Body, writer, diagnostics));
+                    WithCleanupAwaits(false, null, () => EmitReturningUnit(false, asyncBlock.Body, writer, diagnostics));
                 }
 
                 writer.Append(asyncBlock.IsValueTask ? "))" : ")");

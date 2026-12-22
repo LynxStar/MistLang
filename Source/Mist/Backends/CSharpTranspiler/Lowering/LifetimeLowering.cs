@@ -435,6 +435,13 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
+            writer.WriteLine($"public static {TypeNames.Of("System.Threading.Tasks.Task")} EndedAsync<T>(T value, {TypeNames.Of("System.Func")}<T, {TypeNames.Of("System.Threading.Tasks.Task")}> end)");
+            using(writer.Block())
+            {
+                writer.WriteLine("return end(value);");
+            }
+
+            writer.WriteBlankLine();
             writer.WriteLine("public static T Handed<T>(T value, scoped ref bool owned, bool enters = true) where T : allows ref struct");
             using(writer.Block())
             {
@@ -664,7 +671,7 @@ internal static class LifetimeLowering
                     writer.WriteLine($"if (construction is {{ }} state && value is not null && value.GetType().GetMethod(\"{name}\", flags, [typeof({state})]) is {{ }} tracked)");
                     using(writer.Block())
                     {
-                        writer.WriteLine($"_ = tracked.Invoke(value, {TypeNames.Of("System.Reflection.BindingFlags")}.DoNotWrapExceptions, null, [state], null);");
+                        writer.WriteLine($"Completed(tracked.Invoke(value, {TypeNames.Of("System.Reflection.BindingFlags")}.DoNotWrapExceptions, null, [state], null));");
                         writer.WriteLine("return;");
                     }
                 }
@@ -672,7 +679,24 @@ internal static class LifetimeLowering
                 writer.WriteLine($"if (value is not null && value.GetType().GetMethod(\"Drop\", flags, {TypeNames.Of("System.Type")}.EmptyTypes) is {{ }} drop)");
                 using(writer.Block())
                 {
-                    writer.WriteLine($"_ = drop.Invoke(value, {TypeNames.Of("System.Reflection.BindingFlags")}.DoNotWrapExceptions, null, null, null);");
+                    writer.WriteLine($"Completed(drop.Invoke(value, {TypeNames.Of("System.Reflection.BindingFlags")}.DoNotWrapExceptions, null, null, null));");
+                }
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("private static void Completed(object? returned)");
+            using(writer.Block())
+            {
+                writer.WriteLine($"if (returned is {TypeNames.Of("System.Threading.Tasks.Task")} task)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("task.GetAwaiter().GetResult();");
+                }
+
+                writer.WriteLine($"else if (returned is {TypeNames.Of("System.Threading.Tasks.ValueTask")} pending)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("pending.AsTask().GetAwaiter().GetResult();");
                 }
             }
         }

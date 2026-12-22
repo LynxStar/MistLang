@@ -269,10 +269,10 @@ internal static partial class ConstructionLowering
         return locals?.GetValueOrDefault(storage);
     }
 
-    public static string Guard(object storage, string value, IMistType type, bool blocking, bool dropsResult = false)
+    public static string Guard(object storage, string value, IMistType type, bool blocking, bool dropsResult = false, bool awaitsDrop = false)
     {
         var state = FlagOf(storage);
-        var release = DropInsertion.EndChain(value, type, blocking, state, dropsResult);
+        var release = DropInsertion.EndChain(value, type, blocking, state, dropsResult, awaitsDrop);
         return state is null ? release : $"if ({state}) {{ {release} }}";
     }
 

@@ -27,6 +27,14 @@ internal static partial class BodyEmitter
         }
 
         LifetimeLowering.RequireRuntime();
+        if(AwaitsEndingValue(expression))
+        {
+            writer.Append($"await {TypeNames.Of("MistOwnership")}.EndedAsync(");
+            EmitUnmarked(expression, writer, diagnostics);
+            writer.Append($", static async {ended} => {{ {DropInsertion.EndChain(ended, expression.Type, blocking: true, awaitsDrop: true)} }})");
+            return true;
+        }
+
         writer.Append($"{TypeNames.Of("MistOwnership")}.Ended(");
         EmitUnmarked(expression, writer, diagnostics);
         writer.Append($", static {ended} => {{ {DropInsertion.EndChain(ended, expression.Type, blocking: true, dropsResult: EndedValues.OwesResult(expression))} }})");

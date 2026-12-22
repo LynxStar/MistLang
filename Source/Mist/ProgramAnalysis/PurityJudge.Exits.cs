@@ -413,7 +413,13 @@ internal static partial class PurityJudge
         {
             yield return (declared, false);
 
-            foreach(var drop in Drops(Closed(declared.ReturnType, concrete, type as ConstructedType), awaitable: false, visited))
+            var returned = declared.ReturnType;
+            while(TaskResult.Of(returned) is { } result)
+            {
+                returned = result;
+            }
+
+            foreach(var drop in Drops(Closed(returned, concrete, type as ConstructedType), awaitable: false, visited))
             {
                 yield return drop;
             }

@@ -91,7 +91,7 @@ internal static partial class BodyEmitter
                 writer.Append($"{ConstructionLowering.Runtime()}.Remember<{TypeNameEmitter.Emit(target)}>(");
             }
 
-            WithCleanupAwaits(lambda.IsAsync, () => EmitLambdaBody(lambda, call, writer, diagnostics, localFunction));
+            WithCleanupAwaits(lambda.IsAsync, lambda.Result ?? (object?)lambda.Body, () => EmitLambdaBody(lambda, call, writer, diagnostics, localFunction));
 
             if(track && localFunction is null)
             {

@@ -93,7 +93,7 @@ internal static partial class DropInsertion
         return null;
     }
 
-    public static string EndChain(string value, IMistType type, bool blocking, string? construction = null, bool dropsResult = false)
+    public static string EndChain(string value, IMistType type, bool blocking, string? construction = null, bool dropsResult = false, bool awaitsDrop = false)
     {
         var closed = TypeNameEmitter.Closed(type);
         if(!ReferenceEquals(closed, type) && OwnedTypes.CanCarryLinear(type) && !Releases(closed))
@@ -101,7 +101,14 @@ internal static partial class DropInsertion
             return "";
         }
 
-        return TaskResult.Awaits(closed) ? TaskReleases.Completion(value, closed, blocking, dropsResult) : $"{ScopeExitChain(value, type, construction)};";
+        if(TaskResult.Awaits(closed))
+        {
+            return TaskReleases.Completion(value, closed, blocking, dropsResult);
+        }
+
+        return awaitsDrop && AwaitsDrop(closed) && (construction is null || UnionDropEmitter.Carrier(closed) is null)
+            ? AwaitedDrop(value, closed, construction)
+            : $"{ScopeExitChain(value, type, construction)};";
     }
 
     /// <summary>
@@ -114,7 +121,7 @@ internal static partial class DropInsertion
     /// declares one, and a limit is cheaper than proving none can.
     /// </para>
     /// </summary>
-    public static string DropChain(string receiver, IMistType type, int depth = 0, bool absentable = false, string? construction = null)
+    public static string DropChain(string receiver, IMistType type, int depth = 0, bool absentable = false, string? construction = null, bool awaits = false)
     {
         if(ResultDropEmitter.Release(receiver, type) is { } structural)
         {
@@ -169,7 +176,7 @@ internal static partial class DropInsertion
 
         var access = absentable ? "?." : ".";
         var call = $"{receiver}{access}{action}({arguments})";
-        var returned = DropReturns(type);
+        var returned = TaskOfDrop(type) is { } task ? CompleteTask(ref call, task, type, awaits && !absentable) : DropReturns(type);
 
         return depth < ChainLimit && returned is not null && ExitAction(returned) is not null
             ? DropChain($"({call})", returned, depth + 1, absentable)

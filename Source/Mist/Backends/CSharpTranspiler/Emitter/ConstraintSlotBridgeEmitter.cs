@@ -32,7 +32,7 @@ internal static class ConstraintSlotBridgeEmitter
             foreach(var slot in definition.MethodsList)
             {
                 if(slot.Modifiers.IsStatic
-                    || SlotLift.Erased(slot.ReturnType) is not null
+                    || SlotBridgeEmitter.Owns(type, reached, slot, substitution)
                     || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null)
                 {
                     continue;
@@ -45,8 +45,12 @@ internal static class ConstraintSlotBridgeEmitter
                     continue;
                 }
 
+                var closing = TupleNameBridgeEmitter.Closing(type, definition, substitution);
+                var renamed = TupleNameBridgeEmitter.Differ(slot, source, closing, filler.Substitution)
+                    && ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is null
+                    && QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is null;
                 var same = !Bridges(slot, source, substitution, filler.Substitution);
-                if(same && (SamePassing(slot, source)
+                if(same && !renamed && (SamePassing(slot, source)
                     || QualifiedAnswers.At(type, reached, slot) is { Member: Method { DeclaringType: ConcreteType } }))
                 {
                     continue;
@@ -55,10 +59,15 @@ internal static class ConstraintSlotBridgeEmitter
                 foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
                 {
                     using var copy = TypeEmitter.Copying(slot, source, arguments);
-                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, renamed ? closing : substitution, bridged, writer, diagnostics, ref anyEmitted);
                 }
             }
         }
+    }
+
+    public static bool Diverges(Method slot, Method source, TypeSubstitution substitution, TypeSubstitution inherited)
+    {
+        return Bridges(slot, source, substitution, inherited) || !SamePassing(slot, source);
     }
 
     public static bool Bridges(Method slot, Method source, TypeSubstitution substitution, TypeSubstitution inherited)

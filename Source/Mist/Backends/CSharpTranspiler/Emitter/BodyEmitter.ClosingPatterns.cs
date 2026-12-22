@@ -31,7 +31,7 @@ internal static partial class BodyEmitter
 
     private static bool NeedsClosingComparison(IMistType tested, bool checksTupleSlots)
     {
-        return RuntimeSlots(tested).Count > 0 || AbstractClosingEmitter.Closing(tested) is not null
+        return RuntimeSlots(tested).Count > 0 || UnknownClosings.Of(tested) is not null || AbstractClosingEmitter.Closing(tested) is not null
             || (SlotBases.Answered(tested) is { } based && SlotBases.Counts(based))
             || (checksTupleSlots && Unaliased(TypeNameEmitter.Closed(tested)) is ITupleType tuple
                 && TypeNameEmitter.Expand(tuple.ElementTypes).Any(element => NeedsClosingComparison(element, checksTupleSlots)));
@@ -131,6 +131,14 @@ internal static partial class BodyEmitter
             return comparisons;
         }
 
+        var unknown = UnknownClosings.Of(tested);
+        if(unknown is not null)
+        {
+            comparisons.Add(UnknownClosings.Test(unknown, bound));
+            bound = $"(({TypeNameEmitter.Dynamic}){bound})";
+            comparisons.AddRange(ErasedShape.LiteralSlots(unknown).Select(slot => $"{bound}.{slot.Member} == {slot.Literal}"));
+        }
+
         foreach(var (slot, argument) in RuntimeSlots(tested))
         {
             var member = based is not null ? SlotBases.Getter(slot) : LengthErasure.IsLengthSlot(slot) ? "Length" : SlotRoutes.Hidden(slot);
@@ -158,6 +166,7 @@ internal static partial class BodyEmitter
             comparisons.Add(SlotBaseEmitter.Counted(based, bound, argument => SlotValue(argument, diagnostics)));
         }
 
-        return comparisons;
+        // A comparison read through dynamic is dynamic itself, and C# proves no pattern variable assigned across one.
+        return unknown is null ? comparisons : [comparisons[0], .. comparisons.Skip(1).Select(comparison => $"(bool)({comparison})")];
     }
 }

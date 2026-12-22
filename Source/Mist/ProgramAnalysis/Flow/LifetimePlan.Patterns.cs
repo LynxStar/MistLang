@@ -70,6 +70,12 @@ internal sealed partial class LifetimePlan
         return bindings.GetValueOrDefault(test);
     }
 
+    public bool EndsMatched(object match)
+    {
+        return BindingAt(match) is not null || (match is SwitchExpression choice
+            && (HoldsScrutinee(choice) || HeldLeaves(choice).Count > 0 || choice.Arms.Any(arm => BindingAt(arm) is not null)));
+    }
+
     public bool AwaitsPatternExit(object test)
     {
         return BindingAt(test) is RelevantPatternLifetime lifetime && TaskResult.Awaits(lifetime.Site.Binding.Type);

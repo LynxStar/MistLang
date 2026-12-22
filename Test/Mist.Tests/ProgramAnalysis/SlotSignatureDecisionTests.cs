@@ -32,6 +32,26 @@ public sealed class SlotSignatureDecisionTests
     }
 
     [Theory]
+    [InlineData("x", "y", "Int32", true)]
+    [InlineData(null, null, "Int32", true)]
+    [InlineData("a", "b", "String", false)]
+    public void ATuplesElementNamesNeverCountAtAnyDepth(string? first, string? second, string element, bool answers)
+    {
+        IMistType filled = built.Interner.GetOrCreateTupleType([Int, built.Type(element)]);
+        var slot = named(built.Interner.GetOrCreateTupleType([Int, Int]), "a", "b");
+        var filler = first is null ? filled : named(filled, first, second);
+
+        Assert.Equal(answers, SlotSignatures.Agree(slot, filler));
+        Assert.Equal(answers, SlotSignatures.Agree(
+            built.Interner.GetOrCreateTupleType([slot, Int]), built.Interner.GetOrCreateTupleType([filler, Int])));
+
+        static NamedTupleType named(IMistType tuple, params string?[] names)
+        {
+            return new NamedTupleType((TupleType)tuple, names);
+        }
+    }
+
+    [Theory]
     [InlineData(OwnershipKind.Unrestricted, OwnershipKind.Borrowed, false)]
     [InlineData(OwnershipKind.Borrowed, OwnershipKind.Borrowed, true)]
     [InlineData(OwnershipKind.Borrowed, OwnershipKind.Unrestricted, true)]

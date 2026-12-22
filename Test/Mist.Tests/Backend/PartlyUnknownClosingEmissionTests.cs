@@ -96,7 +96,7 @@ public sealed partial class PartlyUnknownClosingEmissionTests
         var b = pair.TypeParametersList[1];
         var closing = slots.Closed(pair, UnknownType.Instance, slots.Literal(3));
         var read = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(closing, "p"), b.Name, slots.Int, member: new TypeResult(b));
-        using var routes = Routed([(pair, closing.TypeArguments)], SlotRoutes.ReadThroughUnknown(read) is { } slot ? [slot] : []);
+        using var routes = Routed([(pair, closing.TypeArguments)], SlotRoutes.ReadThroughUnknown(read));
         using var bases = SlotBases.Enter([pair], [pair]);
 
         Assert.False(SlotRoutes.IsValueRouted(b));

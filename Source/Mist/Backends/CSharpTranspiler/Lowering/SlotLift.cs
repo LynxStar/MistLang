@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -293,6 +294,11 @@ internal static class SlotLift
         return TypeSubstitution
             .ForParameters(slot.TypeParametersList, constructed.TypeArguments)
             .Apply(bound, interner: null);
+    }
+
+    public static bool ErasesResult(IMistType type)
+    {
+        return Erased(OptionalUnion.InnerType(type) ?? type) is not null;
     }
 
     /// <summary>

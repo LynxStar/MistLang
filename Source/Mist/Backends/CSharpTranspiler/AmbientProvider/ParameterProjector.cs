@@ -66,7 +66,7 @@ internal static class ParameterProjector
         const string paramCollection = "System.Runtime.CompilerServices.ParamCollectionAttribute";
 
         return !parameter.ParameterType.IsByRef
-            && parameter.GetCustomAttributesData().Any(attribute => attribute.AttributeType.FullName is paramArray or paramCollection);
+            && ClrAttributes.Contain(parameter.GetCustomAttributesData(), paramArray, paramCollection);
     }
 
     /// <summary>
@@ -83,7 +83,7 @@ internal static class ParameterProjector
     /// The CLR carries no ownership tier. IsReadonly FOLLOWS THE DIRECTION rather than being decided
     /// beside it, so the two cannot disagree.
     /// </summary>
-    private static ParameterModifier BuildModifier(ParameterInfo parameter)
+    internal static ParameterModifier BuildModifier(ParameterInfo parameter)
     {
         var isRef = parameter.ParameterType.IsByRef;
         var direction = DirectionOf(parameter, isRef);
@@ -143,15 +143,7 @@ internal static class ParameterProjector
             }
         }
 
-        foreach(var attribute in parameter.GetCustomAttributesData())
-        {
-            if(attribute.AttributeType.FullName is isReadOnly or requiresLocation)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return ClrAttributes.Contain(parameter.GetCustomAttributesData(), isReadOnly, requiresLocation);
     }
 
     internal static bool IsScopedRef(ParameterInfo parameter)

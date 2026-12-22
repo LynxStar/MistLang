@@ -11,7 +11,8 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
 /// The constructor constraints of a type parameter are the overloads <c>new T(...)</c> selects from. Where no
-/// constraint takes the arguments by Mist's conversions there are no candidates, so the arguments keep their own types.
+/// constraint takes the arguments by Mist's conversions there are no candidates, so the arguments keep their own
+/// types; unless they cannot be bound that way either, when the ordinary selection says what is wrong with them.
 /// </summary>
 internal static class TypeParameterConstruction
 {
@@ -26,7 +27,9 @@ internal static class TypeParameterConstruction
             return [];
         }
 
-        return IsSettled(parameter, declared, argumentList, node, ctx, context) ? declared : [];
+        return IsSettled(parameter, declared, argumentList, node, ctx, context) || !BindsUntargeted(parameter, argumentList, node, ctx, context)
+            ? declared
+            : [];
     }
 
     private static bool IsSettled(
@@ -39,6 +42,14 @@ internal static class TypeParameterConstruction
             || (!failed && choice.Selected is { } selected && arguments.Zip(selected.ParametersList).All(pair =>
                 pair.First is not SpreadExpression
                 && Assignability.Judge(pair.First, pair.Second.Type, context.ProgramModel.TypeInterner) is null));
+    }
+
+    private static bool BindsUntargeted(
+        TypeParameter parameter, ArgumentListNode argumentList, SyntaxNode node, BindingContext ctx, BuilderContext context)
+    {
+        var (arguments, _, failed) = Trial(parameter, [], argumentList, node, ctx, context);
+
+        return !failed && !arguments.Any(argument => argument is ErrorExpression);
     }
 
     private static (IReadOnlyList<Expression> Arguments, OverloadChoice<Constructor> Choice, bool Failed) Trial(

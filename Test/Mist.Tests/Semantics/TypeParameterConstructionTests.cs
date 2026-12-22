@@ -71,6 +71,51 @@ public sealed class TypeParameterConstructionTests
         Assert.Contains("(Left), (Right)", diagnostic.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AMethodGroupIsConvertedToTheFunctionTheSelectedSignatureTakes(int signatures)
+    {
+        var integer = f.Built.Type("Int32");
+        var function = f.Built.Interner.GetOrCreateFunctionType([integer], f.Built.Type("Int64"));
+        Constrain([.. new IMistType[] { function, f.Built.Interner.GetOrCreateFunctionType([f.Built.Type("String")], integer) }.Take(signatures)]);
+
+        var creation = Assert.IsType<NewExpression>(Construct(Group(f.Built.Type("Int64"), integer)));
+
+        var reference = Assert.IsType<FunctionReferenceExpression>(Assert.Single(creation.Arguments));
+        Assert.Equal("Take", reference.Method.Name);
+        Assert.Same(function, reference.Type);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(1, "MIST0387")]
+    [InlineData(2, "MIST0390")]
+    public void AMethodGroupNoSignatureTakes_IsRefusedAtTheExpression(int signatures, string expected)
+    {
+        var integer = f.Built.Type("Int32");
+        var interner = f.Built.Interner;
+        Constrain([.. new IMistType[] { interner.GetOrCreateFunctionType([integer], integer), interner.GetOrCreateFunctionType([integer], f.Built.Type("Int64")) }.Take(signatures)]);
+
+        _ = Construct(Group(f.Built.Type("String"), f.Built.Type("String")));
+
+        Assert.Equal(expected, Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Fact]
+    public void AValueEnteringAResultIsConvertedToTheSignaturesType()
+    {
+        var definition = new ClassType("Result<,>", "Standard", new Scope(null), null, null);
+        definition.TypeParametersList.AddRange([new TypeParameter("T", 0, definition.Scope, definition), new TypeParameter("E", 1, definition.Scope, definition)]);
+        var result = f.Built.Interner.GetOrCreateConstructedType(definition, [f.Built.Type("Int32"), f.Built.Type("String")]);
+        Constrain(result);
+
+        var creation = Assert.IsType<NewExpression>(Construct(Number("5")));
+
+        Assert.Same(result, Assert.Single(creation.Arguments).Type);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
     private void Constrain(params IMistType[] signatures)
     {
         parameter.ConstraintsList.AddRange(signatures.Select(signature => new ConstructorConstraint([signature])));
@@ -92,6 +137,16 @@ public sealed class TypeParameterConstructionTests
     private static ExpressionNode Value(string name)
     {
         return BindingFragments.Expression(BindingFragments.Identifier(name));
+    }
+
+    private ExpressionNode Group(IMistType returns, IMistType taken)
+    {
+        var owner = HandBuiltModel.Class("Owner");
+        _ = BindingFragments.Member(owner, "Take", returns, taken);
+        Declare("owner", owner);
+        var member = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
+        member.Name = BindingFragments.Token("Take");
+        return BindingFragments.Expression(BindingFragments.Identifier("owner"), member);
     }
 
     private static ExpressionNode Number(string lexeme)

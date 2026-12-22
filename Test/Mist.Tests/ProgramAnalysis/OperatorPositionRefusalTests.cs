@@ -111,7 +111,7 @@ public sealed class OperatorPositionRefusalTests
             _ => ErrorType.Instance,
         };
 
-        Assert.Equal(refused ? "MIST0690" : null, OperatorDecision.Coalescing(type, assigns: false)?.Number.Value);
+        Assert.Equal(refused ? "MIST0693" : null, OperatorDecision.Coalescing(type, assigns: false)?.Number.Value);
         Assert.Equal(assignmentRefused ? "MIST0691" : null, OperatorDecision.Coalescing(type, assigns: true)?.Number.Value);
     }
 

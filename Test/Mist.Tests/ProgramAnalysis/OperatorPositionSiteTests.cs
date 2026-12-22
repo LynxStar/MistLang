@@ -42,7 +42,7 @@ public sealed class OperatorPositionSiteTests
     [InlineData("unknown-binary", "MIST0201")]
     [InlineData("conditional", "MIST0205")]
     [InlineData("unknown-member", "MIST0202")]
-    [InlineData("coalesced-value", "MIST0690")]
+    [InlineData("coalesced-value", "MIST0693")]
     [InlineData("coalescing-assigned-value", "MIST0691")]
     public void OperatorReportsAtTheRefusedExpression(string shape, string expected)
     {

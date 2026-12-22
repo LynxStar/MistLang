@@ -129,7 +129,7 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("type", SlotKind.Type)]);
 
     public static readonly MistDiagnostic CoalescingNonOptional = new(
-        DiagnosticNumber.Mint("MIST0690"),
+        DiagnosticNumber.Mint("MIST0693"),
         Title: "Coalescing a non-optional value",
         Template: "Void-coalescing operator '??' requires the left operand to be of type 'T | void', but found '{type}'.",
         Description: "The '??' operator supplies its right operand when the left one is 'void', and the left operand's type has no 'void' alternative, so the fallback could never be used. Use the left operand alone, or give it an optional type.",

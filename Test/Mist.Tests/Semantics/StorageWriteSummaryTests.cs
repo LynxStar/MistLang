@@ -2,6 +2,7 @@
 // by hand -- effects read off each tree, edges substituted the way each site closes its callee, and the
 // fixed point over them.
 
+using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.StorageWrites;
 using Mist.ProgramModel.Construction.Resolution;
@@ -277,6 +278,83 @@ public sealed partial class StorageWriteSummaryTests
         Assert.Empty(writes[(makePlain, StorageAccess.Read)]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnImplicitChainRunsTheBaseConstructorAndItsInitializers(bool writesInBody)
+    {
+        var baseType = new Generic("Base", "X");
+        var write = Assign(new FieldReferenceExpression(Node(), baseType.Value), new FieldReferenceExpression(Node(), baseType.Value));
+        var baseConstructor = baseType.Constructor([], writesInBody ? Body(write) : Body());
+        baseType.Count.Initializer = writesInBody ? null : write;
+        var unwritten = Derived("Unwritten", baseType);
+        var noClause = unwritten.Constructor([], Body());
+        var shared = Derived("Shared", baseType);
+        var sharedConstructor = shared.Constructor([], Body(), isStatic: true);
+        var undeclared = Derived("Undeclared", baseType);
+        var grandchild = Derived("Grandchild", undeclared);
+        var outer = new Generic("Outer", "U");
+        var makeUnwritten = outer.Method("MakeUnwritten", [], Body(New(unwritten, outer.T, noClause)));
+        var makeGrandchild = outer.Method("MakeGrandchild", [], Body(New(grandchild, outer.T, constructor: null)));
+
+        var writes = Gather(baseType, unwritten, shared, undeclared, grandchild, outer);
+
+        Assert.Equal(Set(baseType.T), writes[(baseConstructor, StorageAccess.Read)]);
+        Assert.Equal(Set(unwritten.T), writes[(noClause, StorageAccess.Read)]);
+        Assert.Empty(writes[(sharedConstructor, StorageAccess.Read)]);
+        Assert.Equal(Set(undeclared.T), writes[(undeclared.Type, StorageAccess.Read)]);
+        Assert.Equal(Set(outer.T), writes[(makeUnwritten, StorageAccess.Read)]);
+        Assert.Equal(Set(outer.T), writes[(makeGrandchild, StorageAccess.Read)]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADefaultStartedFromTheBasesDefaultRunsItsInitializersAndNotItsConstructor(bool writesInInitializer)
+    {
+        var baseType = new Generic("Base", "X");
+        var write = Assign(new FieldReferenceExpression(Node(), baseType.Value), new FieldReferenceExpression(Node(), baseType.Value));
+        var baseConstructor = baseType.Constructor([], Body(write));
+        baseType.Type.DefaultBlock = new DefaultBlock([], BindingFragments.At<DefaultBlockDeclarationNode>());
+        baseType.Count.Initializer = writesInInitializer ? write : null;
+        var derived = Derived("Derived", baseType);
+
+        var writes = Gather(baseType, derived);
+
+        Assert.Equal(Set(baseType.T), writes[(baseConstructor, StorageAccess.Read)]);
+        Assert.Equal(writesInInitializer ? Set(derived.T) : Set(), writes[(derived.Type, StorageAccess.Read)]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstructionRunsNoStaticInitializer(bool isStatic)
+    {
+        var fieldBase = new Generic("FieldBase", "X");
+        var fieldConstructor = fieldBase.Constructor([], Body());
+        fieldBase.Field("Tag", Int32, isStatic).Initializer = Assign(new FieldReferenceExpression(Node(), fieldBase.Value), new FieldReferenceExpression(Node(), fieldBase.Value));
+        var propertyBase = new Generic("PropertyBase", "X");
+        propertyBase.AutoProperty("Tag", Int32, isStatic).Initializer = Assign(new FieldReferenceExpression(Node(), propertyBase.Value), new FieldReferenceExpression(Node(), propertyBase.Value));
+        var fieldDerived = Derived("FieldDerived", fieldBase);
+        var propertyDerived = Derived("PropertyDerived", propertyBase);
+        var outer = new Generic("Outer", "U");
+        var makeField = outer.Method("MakeField", [], Body(New(fieldDerived, outer.T, constructor: null)));
+        var makeProperty = outer.Method("MakeProperty", [], Body(New(propertyDerived, outer.T, constructor: null)));
+
+        var writes = Gather(fieldBase, propertyBase, fieldDerived, propertyDerived, outer);
+
+        Assert.Equal(isStatic ? Set() : Set(fieldBase.T), writes[(fieldConstructor, StorageAccess.Read)]);
+        Assert.Equal(isStatic ? Set() : Set(outer.T), writes[(makeField, StorageAccess.Read)]);
+        Assert.Equal(isStatic ? Set() : Set(outer.T), writes[(makeProperty, StorageAccess.Read)]);
+    }
+
+    private Generic Derived(string name, Generic baseType)
+    {
+        var derived = new Generic(name, "D");
+        derived.Type.BaseType = Interner.GetOrCreateConstructedType(baseType.Type, [derived.T]);
+        return derived;
+    }
+
     private Dictionary<(object, StorageAccess), HashSet<TypeParameter>> Solve(IReadOnlyList<StorageWriteRoot> roots)
     {
         return StorageWriteSummaries.Solve(roots, fragments.Builder);
@@ -294,6 +372,7 @@ public sealed partial class StorageWriteSummaryTests
             complete.UnionWith(generic.Type.MethodsList);
             complete.UnionWith(generic.Type.ConstructorsList);
             complete.UnionWith(generic.Type.FieldsList);
+            complete.UnionWith(generic.Type.PropertiesList);
         }
 
         return Solve(StorageWriteRoots.Gather(fragments.Builder, complete));
@@ -396,9 +475,9 @@ public sealed partial class StorageWriteSummaryTests
             return FieldOf(receiver, Count, Type);
         }
 
-        public Field Field(string name, IMistType type)
+        public Field Field(string name, IMistType type, bool isStatic = false)
         {
-            var field = new Field(name, type, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = Type };
+            var field = new Field(name, type, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsStatic = isStatic }) { DeclaringType = Type };
             Type.FieldsList.Add(field);
             return field;
         }
@@ -439,9 +518,9 @@ public sealed partial class StorageWriteSummaryTests
             return conversion;
         }
 
-        public Constructor Constructor(IReadOnlyList<Parameter> parameters, Block? body)
+        public Constructor Constructor(IReadOnlyList<Parameter> parameters, Block? body, bool isStatic = false)
         {
-            var constructor = new Constructor(Type.Name, Type, [.. parameters], DeclarationFragments.Public)
+            var constructor = new Constructor(Type.Name, Type, [.. parameters], DeclarationFragments.Public with { IsStatic = isStatic })
             {
                 DeclaringType = Type,
                 Scope = new MethodScope(Type.Scope),
@@ -458,6 +537,17 @@ public sealed partial class StorageWriteSummaryTests
                 DeclaringType = Type,
                 Getter = new PropertyAccessor { Body = getter },
                 Setter = new PropertyAccessor { Body = setter },
+            };
+            Type.PropertiesList.Add(property);
+            return property;
+        }
+
+        public Property AutoProperty(string name, IMistType type, bool isStatic)
+        {
+            var property = new Property(name, type, DeclarationFragments.Public with { IsStatic = isStatic })
+            {
+                DeclaringType = Type,
+                Getter = new PropertyAccessor { IsAuto = true },
             };
             Type.PropertiesList.Add(property);
             return property;

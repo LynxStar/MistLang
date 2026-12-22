@@ -19,7 +19,7 @@ internal sealed class StubAmbientTypeSource : IAmbientTypeSource
 
     public void BuildAndRegister(ProgramModelClass programModel)
     {
-        StandardInteropAmbient.RegisterException(programModel);
+        StandardInteropAmbient.Register(programModel);
     }
 
     public Type? FindClrType(string fullName)

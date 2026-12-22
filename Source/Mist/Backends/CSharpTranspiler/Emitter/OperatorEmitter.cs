@@ -40,7 +40,6 @@ internal static class OperatorEmitter
 
         if(CarriedOperator.BorrowsAtLocation(op))
         {
-            AttributeEmitter.EmitLines(op.DeclaredAttributesList, writer, diagnostics);
             CarriedOperator.Emit(op, writer, diagnostics);
             return;
         }

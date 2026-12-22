@@ -1,0 +1,83 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+[Trait("Tier", "2")]
+public sealed class SpelledUnionEntryTests
+{
+    private readonly HandBuiltRefinements h = new();
+    private readonly SlotRefinements refinements = new();
+    private readonly IMistType small;
+    private readonly UnionType smallOrByte;
+
+    public SpelledUnionEntryTests()
+    {
+        small = h.Refine(h.Int, ComparisonKind.LessThan, 10L, "Small");
+        smallOrByte = new UnionType([small, h.Built.Type("Byte")]);
+    }
+
+    [Fact]
+    public void AValueIsCastToTheConstituentAnalysisNamed()
+    {
+        var value = h.Literal(200);
+        refinements.Enter(value, h.Built.Type("Byte"), smallOrByte);
+
+        Assert.Equal("((byte)200)", Entering(value, smallOrByte));
+        Assert.Equal("200", Entering(h.Literal(200), smallOrByte));
+    }
+
+    [Fact]
+    public void AConstituentSharingItsSpellingIsEnteredThroughItsFactory()
+    {
+        var value = h.Literal(3000);
+        var union = new UnionType([small, h.Int]);
+        refinements.Enter(value, h.Int, union);
+
+        Assert.Equal($"{UnionCarrierNames.CarrierName(union)}.{UnionCarrierNames.EntryFactory(h.Int, union)}(3000)", Entering(value, union));
+    }
+
+    [Fact]
+    public void AnArmItsFactoryAlreadyMakesTheCarrierIsNotCastToIt()
+    {
+        var taken = h.Literal("nope");
+        var union = new UnionType([h.Regex("[A-Z][1-9]", "Seat"), h.String]);
+        refinements.Enter(taken, h.String, union);
+        var choice = new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(h.Int, "n"),
+            [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), h.Int, null), null, taken)], union);
+
+        Assert.Equal(
+            $"n switch {{ var _ => {UnionCarrierNames.CarrierName(union)}.{UnionCarrierNames.EntryFactory(h.String, union)}(\"nope\") }}", Entering(choice, union));
+    }
+
+    [Fact]
+    public void AnArmEntersTheCarrierBeforeTheArmsShareAType()
+    {
+        var taken = h.Literal(200);
+        refinements.Enter(taken, h.Built.Type("Byte"), smallOrByte);
+        var choice = new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(h.Int, "n"),
+        [
+            new SwitchArm(HandBuiltModel.Node(), h.Compare(h.Int, ComparisonKind.Equal, 1), null, taken),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), h.Int, null), null, HandBuiltRefinements.Local(small, "s")),
+        ], smallOrByte);
+
+        Assert.Equal("n switch { 1 => ((Union_Byte_Int32)(((byte)200))), var _ => s }", Entering(choice, smallOrByte));
+    }
+
+    private string Entering(Expression value, IMistType slot)
+    {
+        using var entries = SlotPredicates.Enter(refinements);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.EmitEntering(value, slot, writer, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
+    }
+}

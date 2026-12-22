@@ -115,7 +115,7 @@ internal sealed partial class RefinementAnalyzer
                 }
 
                 after = after with { Bindings = after.Bindings.Set(left, value) };
-                Need(after, new LocalReferenceExpression(lent.Node, left), holder, lent, onConstraint: Requirement.IsAnonymous(holder) ? left.Name : null);
+                Need(after, new LocalReferenceExpression(lent.Node, left), holder, lent, onConstraint: Requirement.IsAnonymous(holder) ? left.Name : null, plain: PlainEntry.None);
             }
 
             bool passed(object? name)

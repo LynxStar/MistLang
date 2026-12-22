@@ -18,7 +18,7 @@ internal static partial class BodyEmitter
 
         var conversion = loop.ElementConversion;
         var yielded = conversion is null ? EnumerableElement.Of(loop.Collection.Type) : null;
-        var based = yielded is null ? null : EnteringBase(yielded, loop.Variable.Type);
+        var based = yielded is null ? null : SlotPredicates.Entering(loop.Variable, yielded) ?? EnteringBase(yielded, loop.Variable.Type);
         var copy = BoxedTuples.CopiesBinding(loop.Variable);
         var writable = LendingConvention.Located(loop.Variable.Type);
         var name = LocalNames.Identifier(loop.Variable);

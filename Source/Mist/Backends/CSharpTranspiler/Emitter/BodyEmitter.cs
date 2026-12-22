@@ -891,8 +891,22 @@ internal static partial class BodyEmitter
         }
     }
 
+    [ThreadStatic]
+    private static Expression? spelledEntry;
+
     internal static void EmitExpression(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(!ReferenceEquals(expression, spelledEntry) && SlotPredicates.Entering(expression, expression.Type) is var (opening, closing))
+        {
+            var enclosing = spelledEntry;
+            spelledEntry = expression;
+            writer.Append(opening);
+            EmitSubExpression(expression, PrefixPrecedence, writer, diagnostics);
+            writer.Append(closing);
+            spelledEntry = enclosing;
+            return;
+        }
+
         using var patterns = LocalNames.EnterPatterns();
         if(BoundPart(expression, writer) || TryEmitEndingValue(expression, writer, diagnostics))
         {
@@ -2126,7 +2140,7 @@ internal static partial class BodyEmitter
             }
             else if(!EmitClrDelegate(arm.Result, switchExpression.Type, writer, diagnostics))
             {
-                EmitEntering(arm.Result, switchExpression.Type, writer, diagnostics);
+                EmitArmResult(arm, switchExpression.Type, writer, diagnostics);
             }
         });
 

@@ -13,11 +13,10 @@ public class Program
 
     public static void Main()
     {
-        Console.WriteLine(DelaySafely(0).Inspect() switch
+        Console.WriteLine(DelaySafely(0) switch
         {
-            (true, var value) => $"completed={value}",
-            (false, var error) => error.Message,
-            _ => "unreachable"
+            int value => $"completed={value}",
+            Error error => error.Message
         });
     }
 }

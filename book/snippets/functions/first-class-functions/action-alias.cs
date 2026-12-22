@@ -7,7 +7,7 @@ public class Program
     public static void Main(string[] args)
     {
         System.Action<string> printer = (string msg) => System.Console.WriteLine($"[LOG] {msg}");
-        System.Action doNothing = () => 
+        System.Action doNothing = () =>
         {
         }
 ;

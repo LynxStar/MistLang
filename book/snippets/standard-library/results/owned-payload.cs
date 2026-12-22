@@ -20,45 +20,59 @@ public class Ticket
 
 public class Program
 {
-    public static Union_String_Ticket Reserve(int seat)
+    public static Result__Snippet_Ticket__Standard_String Reserve(int seat)
     {
         if (seat < 1)
         {
-            return "no such seat";
+            return Result__Snippet_Ticket__Standard_String.Failure("no such seat");
         }
-        return new Snippet.Ticket(seat);
+        return Result__Snippet_Ticket__Standard_String.Success(new Ticket(seat));
     }
 
     public static void Main()
     {
-        Union_String_Ticket reservation = Reserve(12);
-        var __e1309 = true;
+        Result__Snippet_Ticket__Standard_String reservation = Reserve(12);
+        var __e1 = true;
         try
         {
             {
                 {
-                    Snippet.Ticket ticket = default!;
-                    var __e1310 = false;
+                    Ticket ticket = default!;
+                    var __e2 = false;
                     try
                     {
-                        if ((__e1309 && reservation.AsTicketOrNull is Snippet.Ticket __e1311 && MistOwnership.Bound(__e1311, out ticket) && !(__e1309 = false) && (__e1310 = true)))
+                        if ((__e1 && reservation.Value.AsTicketOrNull is Ticket __e3 && MistOwnership.Bound(__e3, out ticket) && !(__e1 = false) && (__e2 = true)))
                         {
                             System.Console.WriteLine(System.FormattableString.Invariant($"reserved seat {ticket.Seat}"));
                         }
                     }
                     finally
                     {
-                        if (__e1310)
+                        if (__e2)
                         {
-                            __e1310 = false; ticket.Drop();
+                            __e2 = false; ticket.Drop();
                         }
                     }
                 }
             }
+            Result__Snippet_Ticket__Standard_String refused = Reserve(0);
+            try
+            {
+                {
+                    if (refused.Value.AsStringOrNull is string reason)
+                    {
+                        System.Console.WriteLine($"refused: {reason}");
+                    }
+                }
+            }
+            finally
+            {
+                refused.Drop();
+            }
         }
         finally
         {
-            if (__e1309)
+            if (__e1)
             {
                 reservation.Drop();
             }

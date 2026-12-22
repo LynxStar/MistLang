@@ -16,6 +16,32 @@ public sealed class ConstructedDefaultabilityTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void ADependentClosingNeedsASlotValueToHaveADefault(bool isStruct)
+    {
+        var slots = new HandBuiltSlots();
+        var type = HandBuiltSlots.Generic(shapes.Type("Tag", isStruct), "N", slots.Int);
+
+        Assert.False(Defaultability.HasDefault(Construct(type, UnknownType.Instance)));
+        Assert.False(Defaultability.HasDefault(Construct(type, new UnknownValueType(slots.Int))));
+        Assert.True(Defaultability.HasDefault(Construct(type, slots.Literal(4))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnImplicitConstructorNeedsADefaultForItsClosedFieldType(bool isStruct)
+    {
+        var slots = new HandBuiltSlots();
+        var tag = HandBuiltSlots.Generic(shapes.Type("Tag", isStruct), "N", slots.Int);
+        var box = shapes.Box();
+
+        Assert.False(Defaultability.HasImplicitConstructor(Construct(box, Construct(tag, UnknownType.Instance))));
+        Assert.True(Defaultability.HasImplicitConstructor(Construct(box, Construct(tag, slots.Literal(4)))));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void TypeParameter_HasADefaultExactlyUnderItsDefaultConstraint(bool constrained)
     {
         var parameter = Parameter(shapes.Type("Maker"), defaultConstrained: constrained);

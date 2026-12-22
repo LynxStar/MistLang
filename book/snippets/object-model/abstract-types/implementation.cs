@@ -7,7 +7,7 @@ public interface IDescribable
     string Describe();
 }
 
-public class Person : Snippet.IDescribable
+public class Person : IDescribable
 {
     private string name;
     private int age;

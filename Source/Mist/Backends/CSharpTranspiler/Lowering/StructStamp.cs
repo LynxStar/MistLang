@@ -1,0 +1,234 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Lowering;
+
+/// <summary>
+/// The value every element of an array creation or a stack allocation starts from when the element holds a
+/// value-routed struct by value, at any depth, or a struct whose hidden fields keep a closing witness: the type's
+/// own default where the backend synthesizes one, so a declared default is honoured as definite-assignment
+/// Requirement 4.1b asks, and otherwise the struct built from its parts, each part the CLR zero it would have had
+/// with the hidden fields filled in. Built once where the storage is made, with the closing written out in full; a
+/// witnessed type parameter, whose closing the body cannot write, starts from its witness's stamp. The element's
+/// hidden fields are what make its stamp differ from the CLR zero the storage would otherwise keep.
+/// </summary>
+internal static class StructStamp
+{
+    public static string? ForStaticStorage(IMistType type, DiagnosticBag diagnostics)
+    {
+        return RefinementClosings.StorageNeedsValue(TypeNameEmitter.Closed(type)) ? null : Of(type, diagnostics);
+    }
+
+    public static string? Of(IMistType element, DiagnosticBag diagnostics)
+    {
+        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
+
+        if(closed is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter))
+        {
+            return $"{SlotReach.Read(parameter)}.Stamp()";
+        }
+
+        return Needed(closed) ? Build(closed, diagnostics) : null;
+    }
+
+    public static bool Stamps(IMistType element)
+    {
+        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
+
+        return (closed is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter)) || Needed(closed);
+    }
+
+    public static IEnumerable<ConstructorFactoryWitness> FactoryReads(IMistType element)
+    {
+        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
+        return Needed(closed) ? PartFactoryReads(closed, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)) : [];
+    }
+
+    private static IEnumerable<ConstructorFactoryWitness> PartFactoryReads(IMistType type, HashSet<IMistType> seen)
+    {
+        if(!seen.Add(type))
+        {
+            return [];
+        }
+
+        return type switch
+        {
+            TupleType tuple => tuple.ElementTypes.SelectMany(element => PartFactoryReads(element, seen)),
+            NamedTupleType named => named.ElementTypes.SelectMany(element => PartFactoryReads(element, seen)),
+            _ when DefaultSynthesis.DeclarationWithDefault(type) is not null => ConstructorWitnesses.ReadsForDefault(type),
+            ConstructedType { Definition: StructType definition } constructed when Needed(type)
+                => PartFactoryReads(definition, TypeSubstitution.ForReceiver(constructed), type, seen),
+            StructType definition when Needed(type) => PartFactoryReads(definition, TypeSubstitution.Empty, type, seen),
+            _ => [],
+        };
+    }
+
+    private static IEnumerable<ConstructorFactoryWitness> PartFactoryReads(
+        StructType definition, TypeSubstitution closing, IMistType type, HashSet<IMistType> seen)
+    {
+        return ConstructorWitnesses.ReadsForCreation(type)
+            .Concat(Members(definition, closing).SelectMany(member => PartFactoryReads(member, seen)));
+    }
+
+    private static bool HoldsWitnessed(IMistType type, HashSet<IMistType> seen, bool includeFactories = false)
+    {
+        if(!seen.Add(type))
+        {
+            return false;
+        }
+
+        return BodyEmitter.Unaliased(type) switch
+        {
+            TypeParameter parameter => ClosingWitnesses.IsWitnessed(parameter),
+            ConstructedType { Definition: StructType definition } constructed => ClosingWitnesses.Stored(definition).Count > 0
+                || (includeFactories && ConstructorWitnesses.RequiredBy(constructed).Any(factory => ClosingWitnesses.IsFactored(factory.Parameter)))
+                || Members(definition, TypeSubstitution.ForReceiver(constructed)).Any(member => HoldsWitnessed(member, seen, includeFactories)),
+            StructType definition when includeFactories => Members(definition, TypeSubstitution.Empty)
+                .Any(member => HoldsWitnessed(member, seen, includeFactories)),
+            TupleType tuple => tuple.ElementTypes.Any(element => HoldsWitnessed(element, seen, includeFactories)),
+            NamedTupleType named => named.ElementTypes.Any(element => HoldsWitnessed(element, seen, includeFactories)),
+            _ => false,
+        };
+    }
+
+    private static IEnumerable<IMistType> Members(StructType definition, TypeSubstitution closing)
+    {
+        return definition.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => closing.Apply(field.Type, interner: null))
+            .Concat(definition.PropertiesList.Where(property => property.Modifiers is { IsStatic: false } && property.HasBackingStorage)
+                .Select(property => closing.Apply(property.Type, interner: null)));
+    }
+
+    public static bool Needed(IMistType type)
+    {
+        return HeldByValue(type) is not null || HoldsWitnessed(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance), includeFactories: true);
+    }
+
+    public static ConstructedType? HeldByValue(IMistType type)
+    {
+        return HeldByValue(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+    }
+
+    public static ConstructedType? ZeroedOutsideRefinement(IMistType type, bool checkedOnReturn = false)
+    {
+        return HeldByValue(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance), checkedOnReturn ? Checked.OnReturn : Checked.Anchored);
+    }
+
+    public static bool ZeroesOutsideRefinement(IMistType type, bool checkedOnReturn = false)
+    {
+        return ZeroedOutsideRefinement(type, checkedOnReturn) is not null || HoldsWitnessed(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+    }
+
+    private static bool Valid(ConstructedType closing, Checked valid)
+    {
+        if(valid == Checked.OnReturn && RunTimeClosings.Qualifies(closing))
+        {
+            return true;
+        }
+
+        return valid != Checked.Never && SlotRoutes.ValueRouted(closing.Definition).All(slot => SlotRoutes.IsAnchored(slot)
+            && !RunTimeClosings.IsUnnamedRefinement(SlotRoutes.Argument(closing, slot) ?? slot)
+            && (SlotRoutes.Argument(closing, slot) is not TypeParameter { IsDependent: true } parameter
+                || !SlotRoutes.IsValueRouted(parameter) || SlotRoutes.IsAnchored(parameter)));
+    }
+
+    private enum Checked
+    {
+        Never,
+        Anchored,
+        OnReturn,
+    }
+
+    private static string Build(IMistType type, DiagnosticBag diagnostics)
+    {
+        return type switch
+        {
+            TupleType tuple => $"({string.Join(", ", tuple.ElementTypes.Select(element => Part(element, diagnostics)))})",
+            NamedTupleType named => $"({string.Join(", ", named.ElementTypes.Select(element => Part(element, diagnostics)))})",
+            _ => DefaultSynthesis.Expression(type) ?? FromParts(type, diagnostics),
+        };
+    }
+
+    private static string Part(IMistType member, DiagnosticBag diagnostics)
+    {
+        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(member));
+
+        if(closed is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter))
+        {
+            return $"{SlotReach.Read(parameter)}.Stamp()";
+        }
+
+        return Needed(closed)
+            ? Build(closed, diagnostics)
+            : DefaultSynthesis.StorageZero(closed) ?? $"default({TypeNameEmitter.Emit(closed)})";
+    }
+
+    private static string FromParts(IMistType type, DiagnosticBag diagnostics)
+    {
+        if(((type as ConstructedType)?.Definition ?? type) is not StructType definition)
+        {
+            return EmissionDiagnostics.Fallback("struct stamp", TypeDisplay.Mist(type), "default");
+        }
+
+        var flattened = new StructFlattener(diagnostics).Flatten(definition);
+        var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
+        var arguments = BodyEmitter.SlotValues(type, diagnostics);
+        arguments.AddRange(DefaultWitnesses.Arguments(DefaultWitnesses.Stored(definition), type) ?? []);
+        arguments.AddRange(ConstructorWitnesses.Arguments(ConstructorWitnesses.RequiredBy(type), type));
+
+        foreach(var member in StructAncestorFactory.MemberTypes(flattened))
+        {
+            arguments.Add(Part(closing.Apply(member, interner: null), diagnostics));
+        }
+
+        arguments.Add($"default({StructAncestorFactory.MarkerType})");
+
+        return $"{TypeNameEmitter.Emit(type)}.{StructAncestorFactory.Name(flattened)}({string.Join(", ", arguments)})";
+    }
+
+    private static ConstructedType? HeldByValue(IMistType type, HashSet<IMistType> seen, Checked valid = Checked.Never)
+    {
+        if(!seen.Add(type))
+        {
+            return null;
+        }
+
+        var inner = valid == Checked.OnReturn ? Checked.Anchored : valid;
+
+        return BodyEmitter.Unaliased(type) switch
+        {
+            ConstructedType { Definition: StructType definition } constructed => SlotRoutes.ValueRouted(definition).Count > 0
+                && !Valid(constructed, valid)
+                ? constructed
+                : HeldByValue(definition, TypeSubstitution.ForReceiver(constructed), seen, inner),
+            StructType definition => HeldByValue(definition, TypeSubstitution.Empty, seen, inner),
+            TupleType tuple => tuple.ElementTypes.Select(element => HeldByValue(element, seen, inner)).FirstOrDefault(found => found is not null),
+            NamedTupleType named => named.ElementTypes.Select(element => HeldByValue(element, seen, inner)).FirstOrDefault(found => found is not null),
+            _ => null,
+        };
+    }
+
+    private static ConstructedType? HeldByValue(StructType definition, TypeSubstitution closing, HashSet<IMistType> seen, Checked valid)
+    {
+        foreach(var field in definition.FieldsList)
+        {
+            if(!field.Modifiers.IsStatic && HeldByValue(closing.Apply(field.Type, interner: null), seen, valid) is { } inField)
+            {
+                return inField;
+            }
+        }
+
+        foreach(var property in definition.PropertiesList)
+        {
+            if(property.Modifiers is { IsStatic: false } && property.HasBackingStorage
+                && HeldByValue(closing.Apply(property.Type, interner: null), seen, valid) is { } inProperty)
+            {
+                return inProperty;
+            }
+        }
+
+        return null;
+    }
+}

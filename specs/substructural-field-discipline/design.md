@@ -116,66 +116,7 @@ if (substructuralCount > 1)
 
 ### 4. DropAnalyzer — Compatibility Matrix (`ValidateFieldContainment`)
 
-The existing method is rewritten to use the matrix instead of the binary `IsOwnedType` check:
-
-```csharp
-private static void ValidateFieldContainment(ISymbol typeSymbol, ISemanticModel model, DiagnosticBag diagnostics)
-{
-    var containerType = typeSymbol.DeclaredType;
-    if (containerType is null) return;
-
-    var memberScope = GetMemberScope(containerType);
-    if (memberScope is null) return;
-
-    var containerDiscipline = GetContainerDiscipline(containerType);
-
-    foreach (var member in memberScope.Members)
-    {
-        if (member.Kind != SymbolKind.Field) continue;
-
-        var fieldType = member.DeclaredType;
-        if (fieldType is null) continue;
-
-        var fieldDiscipline = GetEffectiveFieldDiscipline(fieldType);
-
-        // Type parameter fields with no substructural constraint in substructural containers → error
-        if (fieldType is TypeParameterType tpType &&
-            containerDiscipline != SubstructuralDiscipline.None)
-        {
-            if (!HasSubstructuralConstraint(tpType))
-            {
-                ReportUnconstrainedTypeParameter(typeSymbol, member, tpType, containerDiscipline, model, diagnostics);
-                continue;
-            }
-        }
-
-        if (!IsFieldCompatible(containerDiscipline, fieldDiscipline))
-        {
-            ReportIncompatibleField(typeSymbol, member, containerDiscipline, fieldDiscipline, model, diagnostics);
-        }
-    }
-}
-```
-
-**Key helper — `GetContainerDiscipline`:** Returns the container's discipline. For `owned` containers with no substructural modifier, returns `None` (unrestricted rules apply per Requirement 1 AC 5).
-
-**Key helper — `GetEffectiveFieldDiscipline`:** For concrete types, resolves through `ConstructedType` to get discipline. For `TypeParameterType`, reads the constraint to determine effective discipline (linear constraint → `Linear`, affine → `Affine`, relevant → `Relevant`, no constraint → `None`).
-
-**Key helper — `IsFieldCompatible`:** Pure function implementing the matrix:
-
-```csharp
-private static bool IsFieldCompatible(SubstructuralDiscipline container, SubstructuralDiscipline field)
-{
-    if (field == SubstructuralDiscipline.None) return true; // unrestricted fields always OK
-    return container switch
-    {
-        SubstructuralDiscipline.Linear => true, // linear holds anything
-        SubstructuralDiscipline.Affine => field == SubstructuralDiscipline.Affine,
-        SubstructuralDiscipline.Relevant => field == SubstructuralDiscipline.Relevant,
-        _ => false, // unrestricted/owned holds only unrestricted
-    };
-}
-```
+Use the concrete containment decision for the disciplines admitted by the declaration's bounds. The compiler checks a field at its declaration, including the backing storage of a property. Both `where T : affine` and `where T : relevant` admit the linear discipline. A fixed affine or relevant owner therefore fails the owning-field check even if all written uses happen to choose its own discipline. A projected linear owner can contain an owned linear element. When an array retains a borrowed element, the referent's Drop obligation stays with the lender.
 
 ### 5. Diagnostic Messages
 
@@ -189,7 +130,7 @@ Three message templates keyed by container discipline:
 
 Unconstrained type parameter message:
 
-"{Discipline} type '{Container}' contains field '{Field}' of unconstrained type parameter '{T}'. Add a substructural constraint (e.g., 'where {T} : {suggested_constraint}') to ensure the field's discipline is compatible."
+The diagnostic names the field and asks for a bound whose admitted disciplines all fit the owner.
 
 All use the existing `MIST_DROP_FIELD_NOT_OWNED (historical)` diagnostic ID.
 
@@ -282,14 +223,7 @@ public sealed class TypeParameterConstraints
 
 ### Discipline Resolution for Type Parameters
 
-When resolving the effective discipline of a `TypeParameterType` for field containment or constraint satisfaction:
-
-```
-TypeParameterType.Constraints?.HasLinearConstraint == true   → Linear
-TypeParameterType.Constraints?.HasAffineConstraint == true   → Affine
-TypeParameterType.Constraints?.HasRelevantConstraint == true → Relevant
-otherwise                                                     → None (unrestricted)
-```
+Requirements 3 and 4 define the admitted disciplines and their use in the field check. An owned constraint without a Drop discipline admits no substructural obligation under ownership v3.
 
 ### Constraint Satisfaction Lattice
 
@@ -327,7 +261,7 @@ graph TD
 
 ### Property 4: Generic Field Containment
 
-*For any* substructural container (linear, affine, or relevant) that declares a field whose type is a type parameter `T`: if `T` has no substructural constraint, the DropAnalyzer SHALL emit a diagnostic indicating the parameter needs a constraint; if `T` has a substructural constraint, the DropAnalyzer SHALL apply the discipline-compatibility matrix using the constraint's discipline as the field's effective discipline.
+*For any* substructural container (linear, affine, or relevant) that declares a field whose type is a type parameter `T`: if `T` has no substructural constraint, the DropAnalyzer SHALL emit a diagnostic indicating the parameter needs a constraint; if `T` has a substructural constraint, the DropAnalyzer SHALL apply the discipline-compatibility matrix to every discipline the constraint permits.
 
 **Validates: Requirements 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 3.9**
 

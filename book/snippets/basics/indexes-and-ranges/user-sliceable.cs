@@ -74,12 +74,12 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Shelf shelf = new Snippet.Shelf();
+        Shelf shelf = new Shelf();
         foreach (string book in shelf[1..3])
         {
             System.Console.WriteLine(book);
         }
-        Snippet.Tape tape = new Snippet.Tape();
+        Tape tape = new Tape();
         System.Console.WriteLine(tape[2..5]);
         System.Console.WriteLine(tape[^3..]);
         {

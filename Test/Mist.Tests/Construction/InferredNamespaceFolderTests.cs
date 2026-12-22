@@ -17,7 +17,35 @@ public sealed class InferredNamespaceFolderTests
 {
     private const string Root = "Root";
 
-    private static readonly string ProjectFolder = Path.GetFullPath("/project");
+    private static readonly string ProjectFolder = OperatingSystem.IsWindows() ? @"C:\project" : "/project";
+
+    public static TheoryData<string> ExternalFiles()
+    {
+        var paths = new TheoryData<string>
+        {
+            Path.GetFullPath(Path.Combine(ProjectFolder, "..", "other", "Value.mist")),
+            Path.GetFullPath(Path.Combine(ProjectFolder, "..", "Value.mist")),
+        };
+        if(OperatingSystem.IsWindows())
+        {
+            paths.Add(@"Z:\other\Value.mist");
+        }
+
+        return paths;
+    }
+
+    [Theory]
+    [MemberData(nameof(ExternalFiles))]
+    public void FilesOutsideTheProjectUseOnlyTheNamespaceRoot(string path)
+    {
+        var f = new Construction();
+
+        var (fileNamespace, type) = f.Build(path, ProjectFolder);
+
+        Assert.Equal(Root, fileNamespace);
+        Assert.Equal("Root.Value", type.FullyQualifiedName);
+        Assert.Equal([Root], f.Model.Namespaces.Keys);
+    }
 
     [Theory]
     [InlineData("", "Root")]

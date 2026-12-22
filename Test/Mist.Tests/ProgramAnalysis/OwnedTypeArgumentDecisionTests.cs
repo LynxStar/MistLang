@@ -1,7 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -187,13 +187,13 @@ public sealed class OwnedTypeArgumentDecisionTests
     [InlineData("ordinary-class", "ArrayElement", null)]
     [InlineData("relevant-class", "ArrayElement", null)]
     [InlineData("ref-struct", "ArrayElement", null)]
-    [InlineData("engine", "ArrayElement", "MIST0538")]
-    [InlineData("optional-engine", "ArrayElement", "MIST0538")]
-    [InlineData("owned-parameter", "ArrayElement", "MIST0538")]
-    [InlineData("token", "ArrayElement", "MIST0458")]
-    [InlineData("optional-token", "ArrayElement", "MIST0458")]
-    [InlineData("affine", "ArrayElement", "MIST0458")]
-    [InlineData("linear-parameter", "ArrayElement", "MIST0458")]
+    [InlineData("engine", "ArrayElement", null)]
+    [InlineData("optional-engine", "ArrayElement", null)]
+    [InlineData("owned-parameter", "ArrayElement", null)]
+    [InlineData("token", "ArrayElement", null)]
+    [InlineData("optional-token", "ArrayElement", null)]
+    [InlineData("affine", "ArrayElement", null)]
+    [InlineData("linear-parameter", "ArrayElement", null)]
     [InlineData("token", "StackElement", "MIST0538")]
     [InlineData("engine", "FunctionParameter", "MIST0538")]
     [InlineData("engine", "FunctionResult", "MIST0538")]
@@ -202,8 +202,8 @@ public sealed class OwnedTypeArgumentDecisionTests
     [InlineData("ordinary-class", "FunctionParameter", null)]
     [InlineData("alias-placeholder", "ArrayElement", null)]
     [InlineData("spread-of-engine", "FunctionParameter", "MIST0538")]
-    [InlineData("spread-of-token", "ArrayElement", "MIST0458")]
-    public void AnOrdinaryContainerRefusesAnOwnedValueElement(string element, string written, string? expected)
+    [InlineData("spread-of-token", "ArrayElement", null)]
+    public void TheStoragePositionDeterminesWhichElementsItCanHold(string element, string written, string? expected)
     {
         var position = Enum.Parse<ElementPosition>(written);
         Assert.Equal(expected, OwnedTypeArguments.Element(s.Of(element), position, s.Clones)?.Descriptor.Number.Value);
@@ -228,12 +228,13 @@ public sealed class OwnedTypeArgumentDecisionTests
 
     [Theory]
     [MemberData(nameof(ArrayElementCases))]
-    public void AnArrayRefusesOnlyLinearAndAffineElementsThatAreNotRefStructs(string shape, SubstructuralDiscipline discipline)
+    public void AnArrayCarriesItsElementDisciplineAndOnlyOwnsOwningElements(string shape, SubstructuralDiscipline discipline)
     {
         var element = shape == "type-parameter" ? Constrained(discipline) : new LifetimeFragments().DisciplinedValue(shape, discipline);
-        var refused = discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine && shape != "ref-struct";
+        var array = s.ArrayOf(element);
 
-        Assert.Equal(refused ? "MIST0458" : null, OwnedTypeArguments.Element(element, ElementPosition.ArrayElement, new CloneDerivation([]))?.Descriptor.Number.Value);
+        Assert.Equal(discipline, OwnedTypes.DisciplineOf(array));
+        Assert.Equal(OwnedTypes.IsOwnedValue(element, s.Clones), OwnedTypes.IsOwnedType(array, s.Clones));
     }
 
     [Theory]
@@ -242,7 +243,7 @@ public sealed class OwnedTypeArgumentDecisionTests
     [InlineData("optional", "engine", null)]
     [InlineData("pending", "engine", null)]
     [InlineData("pending", "list", "MIST0537")]
-    [InlineData("array", "engine", "MIST0538")]
+    [InlineData("array", "engine", null)]
     [InlineData("action", "engine", "MIST0538")]
     [InlineData("clonable", "ordinary-class", null)]
     public void AnAliasIsJudgedByWhatItsUseExpandsTo(string alias, string argument, string? expected)
@@ -260,7 +261,7 @@ public sealed class OwnedTypeArgumentDecisionTests
     [InlineData("holder", "int", null)]
     [InlineData("shelf", "list", "MIST0537")]
     [InlineData("shelf", "int", null)]
-    [InlineData("holder-of-array", "engine", "MIST0538")]
+    [InlineData("holder-of-array", "engine", "MIST0536")]
     public void ANewtypeIsJudgedByWhatItsUseExpandsToWhetherItIsClonedOrNot(string newtype, string argument, string? expected)
     {
         var definition = s.Newtype(newtype);
@@ -311,7 +312,7 @@ public sealed class OwnedTypeArgumentDecisionTests
     [InlineData("list-of-engine", true)]
     [InlineData("list-of-int", false)]
     [InlineData("optional-list-of-engine", true)]
-    [InlineData("engine-array", true)]
+    [InlineData("engine-array", false)]
     [InlineData("engine", false)]
     public void RefusesWithinFindsARefusedPositionInsideAType(string shape, bool refused)
     {
@@ -502,10 +503,7 @@ public sealed class OwnedTypeArgumentDecisionTests
     }
 
     [Theory]
-    [InlineData("engine", "ArrayElement", "An array element cannot be of the owned type 'Engine':")]
     [InlineData("engine", "StackElement", "A stack buffer element cannot be of the owned type 'Engine':")]
-    [InlineData("token", "ArrayElement", "An array cannot hold linear elements of type 'Token':")]
-    [InlineData("affine", "ArrayElement", "An array cannot hold affine elements of type 'Lease':")]
     public void AnElementRefusalNamesItsPositionOrDisciplineAndTheElementType(string element, string written, string expected)
     {
         var refusal = OwnedTypeArguments.Element(s.Of(element), Enum.Parse<ElementPosition>(written), s.Clones);
@@ -567,6 +565,31 @@ public sealed class OwnedTypeArgumentDecisionTests
         }
 
         return parameter;
+    }
+
+    [Theory]
+    [InlineData("token", "string", null)]
+    [InlineData("int", "string", null)]
+    [InlineData("token", "list", "MIST0537")]
+    [InlineData("int", "list", null)]
+    public void AnAliasOverTheOrdinaryProjectionIsJudgedByTheProjectionItsUseSelects(string argument, string error, string? expected)
+    {
+        var result = new ClassType("Result<,>", "Standard", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public with { IsOwned = true } };
+        var slot = new TypeParameter("T", 0, result.Scope, result) { ProjectedOwnership = OwnershipKind.Owned };
+        slot.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Owned));
+        result.TypeParametersList.Add(slot);
+        result.TypeParametersList.Add(new TypeParameter("E", 1, result.Scope, result));
+        var ordinary = new ClassType("ResultʹOwnedʹUnrestricted<,>", "Standard", result.Scope, null, null)
+        { ProjectionSource = result, ProjectionMode = OwnershipKind.Unrestricted, IsUndisciplinedProjection = true };
+        ordinary.TypeParametersList.Add(new TypeParameter("T", 0, ordinary.Scope, ordinary) { ProjectedOwnership = OwnershipKind.Unrestricted });
+        ordinary.TypeParametersList.Add(new TypeParameter("E", 1, ordinary.Scope, ordinary));
+        result.UndisciplinedProjections.Add(OwnershipKind.Unrestricted, ordinary);
+        var alias = new TypeAlias("Result", "Standard", new Scope(null), null, DeclarationFragments.At<TypeAliasDeclarationNode>()) { Modifiers = DeclarationFragments.Public };
+        var placeholder = new TypeParameter("T", 0, alias.Scope, alias);
+        alias.TypeParametersList.Add(placeholder);
+        alias.AliasedType = new ConstructedType(ordinary, [placeholder, s.Of(error)]);
+
+        Assert.Equal(expected, OwnedTypeArguments.Expansion(alias, Closing(alias, s.Of(argument)), s.Clones).SingleOrDefault()?.Descriptor.Number.Value);
     }
 
     private static TypeArgumentClosing Closing(IHasTypeParameters definition, IMistType argument)

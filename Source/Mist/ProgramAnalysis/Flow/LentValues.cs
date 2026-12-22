@@ -23,7 +23,7 @@ internal static class LentValues
         return parameter.Modifier is { IsRef: true, IsReadonly: true, Direction: ByRefDirection.In }
             && !ForeignMembers.Is(callee) && OwnedTypes.IsOwnedValue(argument.Type, clones)
             && Operands.Selected(argument).All(leaf => leaf is NewExpression or CloneExpression
-                or InvocationExpression { Signature.Modifiers.IsRef: not true } or ReplaceExpression || IsConversionCall(leaf));
+                or InvocationExpression { Signature.Modifiers.IsRef: not true } or ReplaceExpression { DisplacesLoan: false } || IsConversionCall(leaf));
     }
 
     public static IEnumerable<(Expression Value, Parameter Parameter)> Of(object node)
@@ -43,19 +43,26 @@ internal static class LentValues
             _ => ([], null),
         };
 
-        for(var i = 0; i < arguments.Count && parameters is not null && i < parameters.Count; i++)
+        for(var i = 0; i < arguments.Count && parameters is not null; i++)
         {
-            var byLocation = LendingConvention.ByLocation(parameters[i]);
-            var readonlyTemporary = ReadonlyTemporary(arguments[i], parameters[i], CallArguments.Callee(node), FlowGraphs.Shared.Clones);
+            var slot = ValuePack.SlotOf(parameters, arguments.Count, i);
+            if(slot >= parameters.Count)
+            {
+                continue;
+            }
+
+            var parameter = parameters[slot];
+            var byLocation = LendingConvention.LendsStorage(parameter, arguments[i].Type);
+            var readonlyTemporary = ReadonlyTemporary(arguments[i], parameter, CallArguments.Callee(node), FlowGraphs.Shared.Clones);
             if(!byLocation && !readonlyTemporary && (node is not (InvocationExpression or NewExpression)
-                || parameters[i].Modifier is not { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed }))
+                || parameter.Modifier is not { IsRef: false, Ownership: OwnershipKind.Frozen or OwnershipKind.Borrowed }))
             {
                 continue;
             }
 
             foreach(var leaf in Fresh(arguments[i], byLocation || readonlyTemporary))
             {
-                yield return (leaf, parameters[i]);
+                yield return (leaf, parameter);
             }
         }
     }
@@ -80,12 +87,15 @@ internal static class LentValues
     }
 
     /// <summary>
-    /// A temporary used only as a receiver is held for its full expression alone, so only a root that is a whole
-    /// statement's value, a loop's condition or step, or a body's expression holds one; a declaration or an
-    /// <c>if</c> would hold it for what follows.
+    /// A temporary used only as a receiver is held for its full expression alone.
     /// </summary>
     public static IEnumerable<Expression> HeldReceivers(object scope)
     {
+        if(scope is LocalDeclarationStatement { Initializer: { } initializer })
+        {
+            return InitializerReceivers(initializer);
+        }
+
         var roots = scope switch
         {
             ExpressionStatement or ReturnStatement => Roots((Statement)scope),
@@ -99,10 +109,12 @@ internal static class LentValues
 
     public static List<Expression> Once(Statement statement, LocalTiers? tiers = null)
     {
-        var receivers = statement is ExpressionStatement or ReturnStatement;
-        return statement is LocalDeclarationStatement declaration
-            ? [.. In(Roots(statement), receivers), .. LoanedBy(declaration, tiers ?? LocalTiers.Current)]
-            : In(Roots(statement), receivers);
+        if(statement is LocalDeclarationStatement { Initializer: { } initializer } declaration)
+        {
+            return [.. Initializing(initializer), .. LoanedBy(declaration, tiers ?? LocalTiers.Current)];
+        }
+
+        return In(Roots(statement), statement is ExpressionStatement or ReturnStatement ? node => Receiver(node) : null);
     }
 
     public static IEnumerable<Expression> ReadonlyArgumentTemporaries(Expression initializer)
@@ -114,7 +126,19 @@ internal static class LentValues
 
     public static List<Expression> Initializing(Expression initializer)
     {
-        return In([initializer], receivers: false);
+        return In([initializer], InitializerReceiver);
+    }
+
+    public static IEnumerable<Expression> InitializerReceivers(Expression initializer)
+    {
+        return Nodes([initializer]).Select(InitializerReceiver).OfType<Expression>();
+    }
+
+    private static Expression? InitializerReceiver(object node)
+    {
+        return node is InvocationExpression { Method.Modifiers.IsRef: false } call && !TaskResult.Awaits(call.Type)
+            ? Receiver(call)
+            : null;
     }
 
     public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalTiers tiers)
@@ -133,9 +157,10 @@ internal static class LentValues
         return Operands.Selected(value).Where(leaf => LocalLifetimes.IsTracked(leaf.Type)
             && (leaf switch
             {
+                InvocationExpression { Method.ReturnsWholeLoan: true } => false,
                 InvocationExpression { Signature.Modifiers.IsRef: true } => !byLocation,
                 NewExpression or CloneExpression or InvocationExpression => true,
-                ReplaceExpression => true,
+                ReplaceExpression replace => !replace.DisplacesLoan,
                 CompoundAssignmentExpression compound => byLocation && StorageLocations.NotALocation(compound.Target) is not null,
                 _ => IsConversionCall(leaf),
             }));
@@ -150,12 +175,12 @@ internal static class LentValues
 
     public static List<Expression> Within(Expression root)
     {
-        return In([root], receivers: true);
+        return In([root], node => Receiver(node));
     }
 
     public static List<Expression> Repeated(Statement statement)
     {
-        return In(RepeatedRoots(statement), receivers: true);
+        return In(RepeatedRoots(statement), node => Receiver(node));
     }
 
     private static IReadOnlyList<Expression> RepeatedRoots(Statement statement)
@@ -173,6 +198,7 @@ internal static class LentValues
         return statement switch
         {
             ExpressionStatement evaluated => [evaluated.Expression],
+            RefRebindStatement rebind => [rebind.Source],
             LocalDeclarationStatement { Initializer: { } initializer } => [initializer],
             ReturnStatement { Value: { } returned } => [returned],
             TupleDeconstructionStatement deconstruction => [deconstruction.Initializer],
@@ -194,7 +220,7 @@ internal static class LentValues
         var carrier = node switch
         {
             ResultPropagationExpression propagation => propagation.Operand,
-            InvocationExpression call when call.Method?.Name == "Inspect" => ResultTransfers.Source(call),
+            MemberAccessExpression { MemberName: "Value" } read => ResultTransfers.Source(read),
             _ => null,
         };
         return carrier is not null && ResultTypes.Of(carrier.Type) is not null && LocalLifetimes.IsTracked(carrier.Type)
@@ -202,14 +228,21 @@ internal static class LentValues
                 ? carrier : null;
     }
 
-    private static List<Expression> In(IReadOnlyList<Expression> roots, bool receivers)
+    private static List<Expression> In(IReadOnlyList<Expression> roots, Func<object, Expression?>? receiverOf)
     {
         var lent = new List<Expression>();
+        var ownership = receiverOf is not null ? FlowGraphs.Shared.Check() : null;
+        var switchOwners = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
 
         foreach(var node in Nodes(roots))
         {
             lent.AddRange(Of(node).Select(found => found.Value));
-            if(receivers && Receiver(node) is { } receiver && !lent.Contains(receiver))
+            if(node is SwitchExpression choice && ownership?.SwitchFieldOwner(choice) is { } owner)
+            {
+                _ = switchOwners.Add(owner);
+            }
+
+            if(receiverOf?.Invoke(node) is { } receiver && !switchOwners.Contains(receiver) && !lent.Contains(receiver))
             {
                 lent.Add(receiver);
             }

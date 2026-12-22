@@ -1,10 +1,10 @@
 # Results
 
 `Result<T, E>` carries either a success of type `T` or a failure of type `E`.
-`Result<T>` abbreviates `Result<T, Error>`. The internal tag distinguishes the
-alternatives even when their payload types are identical, optional, `void`, or
-another Result. It is a sealed class with private construction and readonly tagged
-storage. There is no default Result, unchecked payload accessor, or
+`Result<T>` abbreviates `Result<T, Error>`. It is a sealed class with private
+construction. `Value` holds the active payload as `T | E`, and `IsSuccess`
+records which alternative it is, even when the payload types are identical,
+optional, `void`, or another Result. There is no default Result and no
 implicit conversion from a Result to its success payload.
 
 A declared Result destination accepts a payload that fits exactly one alternative.
@@ -15,10 +15,15 @@ factory. These operations construct a case; applying them to an existing Result
 creates a deliberate outer layer. Ordinary Result assignment preserves its case
 and layers. A plain `var` binding does not turn a payload into a Result.
 
-`Inspect()` returns `(True, T) | (False, E)`, with literal bool refinements in
-the tag position. Matching the tag binds the corresponding payload from the same
-snapshot. A different Result, or a later assignment to the original, cannot
-borrow that proof.
+A type pattern on a Result tests its active payload: `result is int value`
+matches an `int` payload, and a `switch` can name each alternative. A `var`
+pattern, a discard, or a pattern naming the Result's own type sees the whole
+Result. When the alternatives share a type, as in `Result<string, string>`, the
+pattern establishes only the type; read `IsSuccess` to tell success from failure.
+A pattern can also bind an optional or union payload whole, as
+`result is int? value` does for a `Result<int?, string>`. One `switch` can mix
+payload arms with an arm naming the whole Result, and it still evaluates the
+Result once.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -37,7 +42,7 @@ Postfix `!` evaluates one Result once, yields its success payload, or returns
 its failure from the nearest callable. That callable's return destination must
 accept the error, including an admitted error-union constituent. For a Result
 return, only its error alternative is considered.
-Use inspection and an explicit mapping when the error types differ. Constructors
+Match the error and map it explicitly when the error types differ. Constructors
 cannot propagate failures; use a Result-returning factory. Lambdas, local
 functions, and async bodies each use their own return destination. Propagation
 performs ordinary context restoration and owed cleanup.
@@ -53,11 +58,13 @@ is not a successful identity value. Prefix `!` remains logical negation.
 | `Result<T, E>.Success(T value)` | Explicit success construction |
 | `Result<T, E>.Failure(E error)` | Explicit failure construction |
 | `value.AsSuccess()` / `value.AsFailure()` | Select a case using a Result destination |
-| `result.Inspect()` | Correlated tuple inspection after one receiver evaluation |
-| `Error.Message` | Shared abstract error contract |
-| `new MessageError(message)` | Ordinary general-purpose error carrying a message |
+| `result is T value` / `result switch` | Test the active payload |
+| `result.IsSuccess` | Which alternative is active |
+| `IError.Message` | Shared abstract error contract |
+| `new Error(message)` | Default concrete error carrying a message |
+| `error.GetOriginalException()` | The CLR exception an `Error` was converted from, or `void` |
 
-Domain error types can carry additional structured data and conform to `Error`
+Domain error types can carry additional structured data and conform to `IError`
 through the ordinary abstract-type mechanisms. They do not inherit from a CLR
 exception.
 
@@ -77,10 +84,11 @@ a check of a property or call does not prove a later evaluation.
 
 Standard declares arithmetic composition for all numeric types in Result/value,
 value/Result and Result/Result arrangements. Native integer and decimal error
-channels retain their types. Concrete overloads provide `Result<T, Error>` for shared Error contracts and
-Standard CLR exception adaptation. Generic overloads retain the input error
-domain or an explicit union of domains, adding a native numeric error when needed.
-Different error destinations can be mapped explicitly through inspection. These declarations preserve one Result layer, evaluate both
+channels retain their types. Generic overloads retain the input error domain exactly, or an explicit union
+of two domains, adding a native numeric error only when the operation can fail: `Result<int, System.Exception> + int`
+stays `Result<int, System.Exception>`. Where the operation can fail (integer `/` and `%`, decimal arithmetic),
+operands already in `Result<T, Error>` stay in that shared Error contract.
+Different error destinations can be mapped explicitly by matching the error. These declarations preserve one Result layer, evaluate both
 operands before entering the operator, and select the left failure when both fail.
 A final grouped postfix `!` propagates from the caller; operators themselves do
 not cause an implicit return from it.
@@ -102,11 +110,13 @@ not cause an implicit return from it.
 
 ## Returning an Owned Value or an Error
 
-A `Result` cannot hold an owned value unless it is copyable: its type
-cannot change, is neither `linear` nor `affine`, and has no `Drop()`. Use a
-union when the success case gives the caller ownership. Here `Reserve` gives the caller
-either a linear ticket or an error string. The `is owned` pattern moves
-the ticket to its own local. That local releases the seat exactly once.
+A Result can carry an owned success, such as a linear ticket, when it is
+declared `owned` and its error is an ordinary or unchangeable type. Here
+`Reserve` gives the caller either a ticket or an error string. The `is owned`
+pattern consumes the Result and moves the ticket to its own local, which
+releases the seat exactly once. A failed match leaves the Result live, so its
+own cleanup still runs. An error type that is neither owned nor unchangeable,
+such as `System.Exception`, cannot accompany an owned success.
 
 {{#tabs }}
 {{#tab name="Mist" }}

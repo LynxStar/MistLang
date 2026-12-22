@@ -182,6 +182,18 @@ public sealed class OwnershipReportDecisionTests
             "a function value can be called after the value it captured has been moved or has ended"], Args(captured));
     }
 
+    [Theory]
+    [InlineData(false, "g[1]")]
+    [InlineData(true, "g[^1]")]
+    public void AnElementRefusalNamesTheDirectionOfItsIndex(bool fromEnd, string expected)
+    {
+        var place = new Place(g).Field(new ElementPosition(fromEnd, (Int128)1));
+
+        var found = Single(new Refusal(Use(place, UseAction.Read, gRef), Moved: place), r.View());
+
+        Assert.Equal([expected, "moved"], Args(found));
+    }
+
     [Fact]
     public void APropertyStoredInPlaceIsSpelledAsAMemberOfItsHolder()
     {

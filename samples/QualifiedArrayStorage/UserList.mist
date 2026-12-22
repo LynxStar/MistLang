@@ -1,0 +1,123 @@
+using Standard;
+
+namespace QualifiedArrayStorage;
+
+public @discipline class UserList<@discipline T>
+{
+    private (T | void)[] backing;
+    private int count;
+
+    public UserList()
+    {
+        this.backing = new Array<T | void, 2>(i => void);
+    }
+
+    public bool Add(T value) with @discipline(value)
+    {
+        if (this.count == this.backing.Length)
+        {
+            this.Grow();
+        }
+
+        var index = this.count;
+        if (index >= 0 && index < this.backing.Length && this.backing[index] is void)
+        {
+            this.StoreAt(index, value);
+            this.count = index + 1;
+            return true;
+        }
+
+        return false;
+    }
+
+    public int Capacity() { return this.backing.Length; }
+
+    private void Grow()
+    {
+        var capacity = this.backing.Length;
+        var next = 2147483647;
+        if (capacity <= 1073741823)
+        {
+            next = capacity * 2;
+        }
+
+        if (next >= 0 && this.backing.Length < next)
+        {
+            this.backing = Array<T | void, next>.FromSource(this.backing);
+        }
+    }
+
+    private void StoreAt(int index, T value) with @discipline(value)
+        where index >= 0
+        where backing[index] is void
+    {
+        if (index < this.backing.Length)
+        {
+            this.backing[index] = value;
+        }
+    }
+
+    public T? RemoveFirst() with borrowed
+        where T : owned
+    {
+        if (this.count == 0 || this.backing.Length == 0)
+        {
+            return void;
+        }
+
+        owned var first = this.backing[0] =: void;
+        var index = 1;
+        while (index > 0 && index < this.count && index < this.backing.Length)
+        {
+            this.backing[index - 1] :=: this.backing[index];
+            index += 1;
+        }
+
+        this.count -= 1;
+        return first;
+    }
+
+    public void Reverse()
+    {
+        var left = 0;
+        var right = this.count - 1;
+        while (left >= 0 && left < right && right < this.backing.Length)
+        {
+            this.backing[left] :=: this.backing[right];
+            left += 1;
+            right -= 1;
+        }
+    }
+
+    public void ReplaceAt(int index, T value) with @discipline(value)
+    {
+        if (index >= 0 && index < this.count && index < this.backing.Length)
+        {
+            this.backing[index] =: value;
+        }
+    }
+
+    public void Clear()
+    {
+        var i = 0;
+        while (i >= 0 && i < this.count && i < this.backing.Length)
+        {
+            this.backing[i] =: void;
+            i += 1;
+        }
+
+        this.count = 0;
+    }
+
+    public void Drop()
+    {
+        if (this.backing.Length == 0 || this.backing[0] is void)
+        {
+            Console.WriteLine("list dropped empty");
+        }
+        else
+        {
+            Console.WriteLine("list dropped with item");
+        }
+    }
+}

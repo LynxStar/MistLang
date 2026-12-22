@@ -1,11 +1,10 @@
-using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -16,16 +15,81 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static void EmitResumedRef(LocalDeclarationStatement declaration, IEnumerable<Statement>? following,
+    private static void EmitRefRebind(RefRebindStatement rebind, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(rebind.Local is not { } local || LocalNames.AliasWasRefused(local))
+        {
+            return;
+        }
+
+        using var bound = BindAtStatement(rebind.Source, writer, diagnostics);
+        using var hoisted = EmitHoisted(UnitHoisting.Plan(rebind.Source, location: true, readOnly: local.IsReadonly), writer, diagnostics);
+        using var throughBase = LocatingThroughBase(rebind.Source);
+        var name = LocalNames.Identifier(local);
+        var flag = ConstructionLowering.FlagOf(local);
+        var reference = flag is not null ? ConstructionReferenceCall(rebind.Source) : null;
+        var pairedLocation = flag is not null && reference is null ? ConstructedAliasLocation(rebind.Source, local.IsReadonly, diagnostics) : null;
+        var result = reference is not null || pairedLocation is not null ? TemporaryName() : null;
+        if(result is not null)
+        {
+            writer.WriteLine($"var {result} = {ConstructionLowering.Runtime()}.Call.Create();");
+        }
+
+        writer.Write($"{name} = ref ");
+        if(reference is not null && result is not null)
+        {
+            EmitConstructionReferenceCall(reference, result, writer, diagnostics);
+        }
+        else if(pairedLocation is not null)
+        {
+            writer.Append($"{ConstructionLowering.Runtime()}.ReturnLocation({result}, {pairedLocation})");
+        }
+        else
+        {
+            EmitExpression(rebind.Source, writer, diagnostics);
+        }
+
+        writer.Append(";");
+        writer.AppendLine();
+        if(flag is not null)
+        {
+            var source = result is null
+                ? ConstructionFlag(LocationOperand(rebind.Source), RenderLocation(rebind.Source, diagnostics))
+                : $"{result}.ResultReference";
+            writer.WriteLine($"{flag} = ref {source ?? $"{ConstructionLowering.Runtime()}.Call.Create().ResultReference"};");
+        }
+    }
+
+    private static bool EmitResumedRef(LocalDeclarationStatement declaration, IReadOnlyList<Statement>? following,
         DiagnosticBag diagnostics)
     {
         var local = declaration.Local;
+        var hasRebind = following is not null && HasRebind(following, local);
+        var resume = hasRebind ? RefReadsResumed(following!, local) : null;
+        if(resume?.Rebind is { } crossing)
+        {
+            LocalNames.RefusedAlias(local);
+            diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, crossing.Node, null,
+                new NameValue(local.Name), new EnumValue("it is rebound and used across an await"));
+            return true;
+        }
+
         var lender = StructLeases.ResumableLender(declaration.Initializer, LifetimeLowering.Active.Tiers);
-        var reason = RefReplayRefusal(lender, local, following);
+        var reason = RefReplayRefusal(lender, local, following, native: hasRebind);
         if(reason is null)
         {
-            LocalNames.BindLocationAlias(local, lender!);
-            return;
+            if(!hasRebind)
+            {
+                LocalNames.BindLocationAlias(local, lender!);
+                return true;
+            }
+
+            if(resume is not null && PlanRefReplay(resume, local, lender!))
+            {
+                return false;
+            }
+
+            reason = "its replay would need to choose between the original and rebound locations at the same use";
         }
 
         if((local.DeclarationNode ?? declaration.Initializer?.Node) is { } at)
@@ -34,9 +98,29 @@ internal static partial class BodyEmitter
             diagnostics.ReportAtNodeTyped(BackendDiagnostics.LentLocationInAsync, at, null,
                 new NameValue(local.Name), new EnumValue(reason));
         }
+
+        return true;
     }
 
-    private static string? RefReplayRefusal(LocalVariable? lender, LocalVariable local, IEnumerable<Statement>? following)
+    private static bool HasRebind(IEnumerable<object> following, LocalVariable local)
+    {
+        return following.SelectMany(BodyWalker.DescendantsAndSelf).OfType<RefRebindStatement>()
+            .Any(rebind => ReferenceEquals(rebind.Local, local));
+    }
+
+    private static void EmitRefReplays(Statement statement, CSharpWriter writer, bool after = false)
+    {
+        foreach(var (alias, lender) in LocalNames.RefReplays(statement, after))
+        {
+            writer.WriteLine($"{LocalNames.Identifier(alias)} = ref {LocalSlot(lender)};");
+            if(ConstructionLowering.FlagOf(alias) is { } aliasState && ConstructionLowering.FlagOf(lender) is { } lenderState)
+            {
+                writer.WriteLine($"{aliasState} = ref {lenderState};");
+            }
+        }
+    }
+
+    private static string? RefReplayRefusal(LocalVariable? lender, LocalVariable local, IReadOnlyList<Statement>? following, bool native)
     {
         if(lender is null)
         {
@@ -53,15 +137,14 @@ internal static partial class BodyEmitter
             return "its remaining scope cannot be replayed";
         }
 
-        var statements = following.ToList();
-        var refusal = ReplayRefusal(statements, local);
+        var refusal = ReplayRefusal(following, local, includePatternExits: native);
         if(refusal is not null)
         {
             return refusal;
         }
 
-        return local.IsReadonly
-            ? statements.SelectMany(BodyWalker.DescendantsAndSelf).Select(node => ReadonlyUseRefusal(node, local)).FirstOrDefault(reason => reason is not null)
+        return local.IsReadonly && !native
+            ? following.SelectMany(BodyWalker.DescendantsAndSelf).Select(node => ReadonlyUseRefusal(node, local)).FirstOrDefault(reason => reason is not null)
             : null;
     }
 
@@ -83,8 +166,8 @@ internal static partial class BodyEmitter
             CompoundAssignmentExpression compound when RefStorage(compound.Target, local) => qualification,
             ReplaceExpression replace when RefStorage(replace.Slot, local) => qualification,
             SwapExpression swap when RefStorage(swap.Left, local) || RefStorage(swap.Right, local) => qualification,
-            InvocationExpression call when RefArgumentsUse(call.Arguments, call.Parameters, local) => locationArgument,
-            NewExpression creation when RefArgumentsUse(creation.Arguments, creation.Constructor?.ParametersList, local) => locationArgument,
+            InvocationExpression call when RefArgumentsUse(call.Arguments, call.Signature, call.ParameterTypes, local) => locationArgument,
+            NewExpression creation when RefArgumentsUse(creation.Arguments, creation.Constructor, creation.ParameterTypes, local) => locationArgument,
             LocalDeclarationStatement { Local: { IsRef: true, IsReadonly: false }, Initializer: { } initializer }
                 when RefStorage(initializer, local) => qualification,
             ReturnStatement { IsRef: true, Value: { } value } when RefStorage(value, local) => qualification,
@@ -110,40 +193,46 @@ internal static partial class BodyEmitter
         };
     }
 
-    private static bool RefArgumentsUse(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, LocalVariable local)
+    private static bool RefArgumentsUse(IReadOnlyList<Expression> arguments, Method? method,
+        IReadOnlyList<IMistType>? targets, LocalVariable local)
     {
-        return parameters is not null && arguments.Where((_, index) =>
+        if(method is null)
+        {
+            return false;
+        }
+
+        var declaration = AsyncPromotion.Declaration(method);
+        var parameters = declaration.ParametersList;
+        for(var index = 0; index < arguments.Count; index++)
         {
             var slot = ValuePack.SlotOf(parameters, arguments.Count, index);
-            return slot < parameters.Count && LendingConvention.PassesLocation(parameters[slot]);
-        }).Any(argument => RefStorage(argument, local));
+            var source = LocationOperand(arguments[index]);
+            if(slot >= parameters.Count || !RefStorage(source, local))
+            {
+                continue;
+            }
+
+            var parameter = parameters[slot];
+            var target = targets is not null && slot < targets.Count ? targets[slot] : null;
+            if(ArgumentKeywords.BorrowsByRef(parameter, method)
+                ? PlanArgument(arguments, index, target).KindFor(source, readOnly: false) != LocationKind.Temporary
+                : AsyncLentLocations.PassesLocation(declaration, parameter))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
-    private static bool RefReadsResumed(IReadOnlyList<Statement> following, LocalVariable local)
+    internal static Expression? EvaluatedAwait(object node, bool awaitsConditionalTasks)
     {
-        if(!following.Any(statement => Reads(statement, local)))
+        return node switch
         {
-            return false;
-        }
-
-        var body = new Block(new BlockNode()) { Statements = following };
-        var nodes = BodyWalker.DescendantsAndSelf(body, false,
-                (node, nested) => nested || node is LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true })
-            .Where(entry => !entry.State).Select(entry => entry.Node).ToList();
-        var awaits = nodes.OfType<Expression>()
-            .Where(expression => CompletesPromoted(expression) || TaskResult.Dropped(expression) is not null)
-            .ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
-        var deferred = DeferredAwaits(nodes);
-        if(awaits.Count == 0 && deferred.Count == 0)
-        {
-            return false;
-        }
-
-        var graph = FlowGraphBuilder.Build(body);
-        var flow = FlowSolution<RefAwaitState>.Solve(graph, new RefSuspension(awaits, deferred), RefAwaitState.Before);
-        var resumed = false;
-        flow.Replay((state, step) => resumed |= state.Awaited && UsesRef(step, local));
-        return resumed;
+            Expression expression when CompletesPromoted(expression) || TaskResult.Dropped(expression) is not null => expression,
+            ExpressionStatement { Expression: var call } when awaitsConditionalTasks && DropInsertion.CompletesConditionalTaskImmediately(call) => call,
+            _ => null,
+        };
     }
 
     private static Dictionary<object, object> DeferredAwaits(IEnumerable<object> nodes)
@@ -177,7 +266,7 @@ internal static partial class BodyEmitter
         if(step.Node is NewExpression creation)
         {
             return step.Kind == (creation.Initializer.Count > 0 ? FlowStepKind.Run : FlowStepKind.Evaluate)
-                && RefArgumentsUse(creation.Arguments, creation.Constructor?.ParametersList, local);
+                && RefArgumentsUse(creation.Arguments, creation.Constructor, creation.ParameterTypes, local);
         }
 
         if(step.Kind != FlowStepKind.Evaluate)
@@ -193,49 +282,12 @@ internal static partial class BodyEmitter
             CompoundAssignmentExpression compound => RefStorage(compound.Target, local),
             ReplaceExpression replace => RefStorage(replace.Slot, local),
             SwapExpression swap => RefStorage(swap.Left, local) || RefStorage(swap.Right, local),
-            InvocationExpression call => RefArgumentsUse(call.Arguments, call.Parameters, local)
+            InvocationExpression call => RefArgumentsUse(call.Arguments, call.Signature, call.ParameterTypes, local)
                 || (call.Receiver is MemberAccessExpression access && !TypeNameEmitter.IsReferenceKind(access.Receiver.Type)
                     && RefStorage(access.Receiver, local)),
             IndexExpression index => !TypeNameEmitter.IsReferenceKind(index.Receiver.Type) && RefStorage(index.Receiver, local),
             LocalFunctionStatement or LambdaExpression or AsyncBlockExpression or AsyncExpression { IsLift: true } => Reads(step.Node, local),
             _ => false,
         };
-    }
-
-    private readonly record struct RefAwaitState(bool Awaited, ImmutableHashSet<object> Pending)
-    {
-        public static RefAwaitState Before { get; } = new(false, ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance));
-
-        public static RefAwaitState After { get; } = Before with { Awaited = true };
-    }
-
-    private sealed class RefSuspension(HashSet<Expression> awaits, Dictionary<object, object> deferred) : IFlowLattice<RefAwaitState>
-    {
-        public RefAwaitState Join(RefAwaitState left, RefAwaitState right)
-        {
-            return left.Awaited || right.Awaited ? RefAwaitState.After : new RefAwaitState(false, left.Pending.Union(right.Pending));
-        }
-
-        public bool Same(RefAwaitState left, RefAwaitState right)
-        {
-            return left.Awaited == right.Awaited && left.Pending.SetEquals(right.Pending);
-        }
-
-        public RefAwaitState Transfer(RefAwaitState state, FlowStep step)
-        {
-            if(state.Awaited || (step.Kind == FlowStepKind.Evaluate && step.Node is Expression expression && awaits.Contains(expression))
-                || (step.Kind == FlowStepKind.Leave && state.Pending.Contains(step.Node)))
-            {
-                return RefAwaitState.After;
-            }
-
-            if(step.Kind is FlowStepKind.Declare or FlowStepKind.Introduce or FlowStepKind.End
-                && deferred.TryGetValue(step.Node, out var scope))
-            {
-                return state with { Pending = state.Pending.Add(scope) };
-            }
-
-            return state;
-        }
     }
 }

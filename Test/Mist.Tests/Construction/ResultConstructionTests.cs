@@ -62,18 +62,6 @@ public sealed class ResultConstructionTests
     }
 
     [Fact]
-    public void OptionalVoidAndNestedPayloadsKeepDistinctTaggedTuples()
-    {
-        var optional = shapes.Built.Interner.GetOrCreateUnionType([shapes.Integer, shapes.Void]);
-        foreach(var payload in new[] { shapes.Text, optional, shapes.Void, shapes.Result(shapes.Integer, shapes.Text) })
-        {
-            var inspection = shapes.Inspection(payload, payload);
-            Assert.Equal(2, inspection.Constituents.Count);
-            Assert.NotSame(inspection.Constituents[0], inspection.Constituents[1]);
-        }
-    }
-
-    [Fact]
     public void AResultCannotBeDefaultConstructed()
     {
         var result = shapes.Result(shapes.Integer, shapes.Text);

@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -16,22 +17,25 @@ public sealed class PatternHandoffPathTests
     private readonly LifetimeFragments f = new();
 
     [Fact]
-    public void ALaterArmThatMovesAnAliasOfASwitchTemporaryIsMarked()
+    public void ALaterArmCanPassItsTemporaryBindingToAnOwningCall()
     {
-        var scrutinee = f.Call(Maybe());
-        var moved = f.Local("moved", f.Token, OwnershipKind.Owned);
-        var aliased = f.Local("aliased", f.Token);
-        var first = new SwitchArm(HandBuiltModel.Node(), MovingPattern(moved), f.Condition(), HandBuiltModel.Literal(f.Int32, 1));
-        var argument = Ref(aliased);
-        var second = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, aliased), null, f.Call(f.Take, argument));
+        f.Holder.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = f.Holder });
+        var make = new Method("MakeUnion", new UnionType([f.Holder, f.Token]), [], new MemberModifiers { IsStatic = true, IsOwned = true });
+        var take = new Method("Take", f.Int32, [new Parameter("token", f.Token)], new MemberModifiers { IsStatic = true });
+        var scrutinee = f.Call(make);
+        var moved = f.Local("moved", f.Holder, OwnershipKind.Owned);
+        var binding = f.Local("binding", f.Token);
+        var first = new SwitchArm(HandBuiltModel.Node(), MovingPattern(moved), null, HandBuiltModel.Literal(f.Int32, 1));
+        var second = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), f.Token, binding), null, f.Call(take, Ref(binding)));
         var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee, [first, second], f.Int32);
         var declaration = Declare(f.Local("n", f.Int32), choice);
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(declaration));
 
-        var handoff = Assert.Single(plan.Bound(first));
-        Assert.True(handoff.Temporary);
-        Assert.Contains(plan.MarksAfter(argument), mark => ReferenceEquals(mark.Owner, scrutinee) && !mark.Owned);
+        Assert.Same(scrutinee, Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(first))).Holder);
+        Assert.Same(scrutinee, Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(second))).Holder);
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(moved));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(binding));
     }
 
     [Theory]
@@ -72,7 +76,7 @@ public sealed class PatternHandoffPathTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, f.New(1)), statement));
 
-        var handoff = Assert.Single(plan.Bound(scope));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(scope)));
         Assert.Same(source, handoff.Holder);
         Assert.Same(handoff, plan.Taken(host == "switch-arm" ? arm : test));
         Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(binding));
@@ -87,7 +91,7 @@ public sealed class PatternHandoffPathTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(loop));
 
-        Assert.Same(current, Assert.Single(plan.Bound(loop)).Holder);
+        Assert.Same(current, Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(loop))).Holder);
     }
 
     [Fact]
@@ -101,7 +105,7 @@ public sealed class PatternHandoffPathTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(source, f.New(1)), branch));
 
-        var handoff = Assert.Single(plan.Bound(branch));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(branch)));
         Assert.Same(moving, handoff.Site.Pattern);
         Assert.Same(source, handoff.Holder);
     }
@@ -120,7 +124,7 @@ public sealed class PatternHandoffPathTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(maybe, f.New(1)), Declare(fallback, f.New(2)), branch));
 
-        var handoff = Assert.Single(plan.Bound(branch));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(branch)));
         Assert.True(handoff.Temporary);
         Assert.Same(selection, handoff.Holder);
         Assert.Contains(plan.MarksAfter(left), mark => ReferenceEquals(mark.Owner, maybe));
@@ -135,7 +139,7 @@ public sealed class PatternHandoffPathTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(f.Local("ok", lambda.Type), lambda)));
 
-        var handoff = Assert.Single(plan.Bound(test));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(test)));
         Assert.True(handoff.Temporary);
         Assert.NotEqual(LifetimeRelease.None, plan.ReleaseOf(handoff.Site.Binding));
     }
@@ -183,7 +187,7 @@ public sealed class PatternHandoffPathTests
 
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(slot, f.New(1)), branch));
 
-        var handoff = Assert.Single(plan.Bound(branch));
+        var handoff = Assert.IsType<PatternHandoff>(Assert.Single(plan.Bound(branch)));
         Assert.True(handoff.Temporary);
         Assert.Same(scrutinee, handoff.Holder);
     }

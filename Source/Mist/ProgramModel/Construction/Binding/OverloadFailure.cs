@@ -133,10 +133,20 @@ internal static class OverloadFailure
     internal static string DescribeSignatures<T>(IReadOnlyList<T> candidates)
         where T : class, IOverload
     {
-        var signatures = candidates
-            .Select(c => $"({string.Join(", ", c.ParametersList.Select(p => TypeDisplay.Mist(p.Type)))})");
+        return string.Join(", ", candidates.Select(DescribeSignature));
+    }
 
-        return string.Join(", ", signatures);
+    private static string DescribeSignature(IOverload candidate)
+    {
+        var signature = $"({string.Join(", ", candidate.ParametersList.Select(parameter => TypeDisplay.Mist(parameter.Type)))})";
+        if(candidate is not Method method || (method.ConstraintOverloadName is null && method.EnclosingConditions.Count == 0))
+        {
+            return signature;
+        }
+
+        var clauses = method.TypeParametersList.Concat(method.EnclosingConditions).Where(parameter => parameter.ConstraintsList.Count > 0)
+            .Select(parameter => $" where {parameter.Name} : {string.Join(", ", parameter.ConstraintsList.Select(constraint => constraint is TypeConstraint bound ? TypeDisplay.Mist(bound.ConstraintType) : constraint.Kind.ToString().ToLowerInvariant()))}");
+        return signature + string.Concat(clauses);
     }
 
     private static SymbolValue SnapshotCallee<T>(IReadOnlyList<T> candidates, string description)
@@ -149,7 +159,6 @@ internal static class OverloadFailure
         where T : class, IOverload
     {
         return new SequenceValue(SlotKind.Symbol,
-            [.. candidates.Select(candidate => DiagnosticSnapshot.Symbol(candidate,
-                $"({string.Join(", ", candidate.ParametersList.Select(parameter => TypeDisplay.Mist(parameter.Type)))})"))]);
+            [.. candidates.Select(candidate => DiagnosticSnapshot.Symbol(candidate, DescribeSignature(candidate)))]);
     }
 }

@@ -17,7 +17,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Circle bigCircle = new Snippet.Circle(10);
+        Circle bigCircle = new Circle(10);
         if (bigCircle is { Radius: > 5 })
         {
             System.Console.WriteLine("Found a circle with radius > 5");

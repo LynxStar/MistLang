@@ -40,6 +40,11 @@ internal static partial class DropInsertion
             return ExitAction(one);
         }
 
+        if(ArrayPayload(type) is { } element && Droppable(element))
+        {
+            return "Drop";
+        }
+
         if(ResultDropEmitter.Needed(type) || UnionDropEmitter.Carrier(type) is not null)
         {
             return "Drop";
@@ -56,6 +61,11 @@ internal static partial class DropInsertion
         }
 
         return Declares(type) || SynthesizesDrop(type) || InheritedDrop(type) is not null ? "Drop" : null;
+    }
+
+    private static IMistType? ArrayPayload(IMistType type)
+    {
+        return OwnedTypes.DroppableArrayElement(type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones);
     }
 
     public static bool ReleasesInstalled(IMistType type)
@@ -82,9 +92,15 @@ internal static partial class DropInsertion
         return null;
     }
 
-    public static string EndChain(string value, IMistType type, bool blocking)
+    public static string EndChain(string value, IMistType type, bool blocking, string? construction = null)
     {
-        return TaskResult.Awaits(type) ? TaskReleases.Completion(value, type, blocking) : $"{ScopeExitChain(value, type)};";
+        var closed = TypeNameEmitter.Closed(type);
+        if(!ReferenceEquals(closed, type) && OwnedTypes.CanCarryLinear(type) && !Releases(closed))
+        {
+            return "";
+        }
+
+        return TaskResult.Awaits(closed) ? TaskReleases.Completion(value, closed, blocking) : $"{ScopeExitChain(value, type, construction)};";
     }
 
     /// <summary>
@@ -97,7 +113,7 @@ internal static partial class DropInsertion
     /// declares one, and a limit is cheaper than proving none can.
     /// </para>
     /// </summary>
-    public static string DropChain(string receiver, IMistType type, int depth = 0, bool absentable = false)
+    public static string DropChain(string receiver, IMistType type, int depth = 0, bool absentable = false, string? construction = null)
     {
         if(ResultDropEmitter.Release(receiver, type) is { } structural)
         {
@@ -106,17 +122,26 @@ internal static partial class DropInsertion
 
         if(Collapsed(type) is { } one)
         {
-            return DropChain(receiver, one, depth, absentable || !OwnedTypes.IsValue(one));
+            return DropChain(receiver, one, depth, absentable || !OwnedTypes.IsValue(one), construction);
         }
 
+        type = TypeNameEmitter.Closed(type);
         if(IsDroppableParameter(type) || IsOwnedParameter(type))
         {
-            return LifetimeLowering.Release(receiver);
+            return LifetimeLowering.Release(receiver, ConstructionLowering.CarriesFieldState(type) ? construction : null);
         }
 
         if(Optional(type) is { } inner)
         {
-            return DropChain(receiver, inner, depth, absentable: true);
+            return DropChain(receiver, inner, depth, absentable: true, construction);
+        }
+
+        if(ArrayPayload(type) is { } element && Droppable(element))
+        {
+            var item = BodyEmitter.TemporaryName();
+            var release = TaskResult.Awaits(element) ? TaskReleases.Completion(item, element, blocking: true) : $"{DropChain(item, element)};";
+            var source = absentable ? $"({receiver} ?? System.Array.Empty<{TypeNameEmitter.Emit(element)}>())" : receiver;
+            return $"System.Array.ForEach({source}, {item} => {{ {release} }})";
         }
 
         if(ExitAction(type) is not { } action)
@@ -130,7 +155,14 @@ internal static partial class DropInsertion
             return receiver;
         }
 
-        var call = absentable ? $"{receiver}?.{action}()" : $"{receiver}.{action}()";
+        var arguments = construction is not null && PassesConstructionToDrop(type) ? construction : "";
+        if(arguments.Length > 0)
+        {
+            action = ConstructionLowering.DropName(action);
+        }
+
+        var access = absentable ? "?." : ".";
+        var call = $"{receiver}{access}{action}({arguments})";
         var returned = DropReturns(type);
 
         return depth < ChainLimit && returned is not null && ExitAction(returned) is not null
@@ -139,11 +171,23 @@ internal static partial class DropInsertion
             ;
     }
 
-    public static string ScopeExitChain(string receiver, IMistType type)
+    public static string ScopeExitChain(string receiver, IMistType type, string? construction = null)
     {
-        return UnionDropEmitter.Carrier(type) is { } union && UnionDropEmitter.NarrowsAtScopeExit(union)
-            ? $"{receiver}.{UnionDropEmitter.ScopeExit}()"
-            : DropChain(receiver, type);
+        if(UnionDropEmitter.Carrier(type) is not { } union || !UnionDropEmitter.NarrowsAtScopeExit(union))
+        {
+            return DropChain(receiver, type, construction: construction);
+        }
+
+        return construction is not null && PassesConstructionToDrop(union)
+            ? $"{receiver}.{ConstructionLowering.DropName(UnionDropEmitter.ScopeExit)}({construction})"
+            : $"{receiver}.{UnionDropEmitter.ScopeExit}()";
+    }
+
+    private static bool PassesConstructionToDrop(IMistType type)
+    {
+        return (ConstructionLowering.TracksStructFields(type) && SynthesizesDrop(type))
+            || ConstructionLowering.TracksDeclaredDrop(type)
+            || (UnionDropEmitter.Carrier(type) is { } union && ConstructionLowering.Tracks(union) && ConstructionLowering.CarriesFieldState(union));
     }
 
     private static IMistType? Collapsed(IMistType type)
@@ -280,13 +324,14 @@ internal static partial class DropInsertion
     public static LifetimeRelease ReleaseOf(
         LocalDeclarationStatement declaration, IReadOnlyList<Statement> remainder, LifetimePlan lifetimes, bool awaitFollows = false)
     {
-        if(!Releases(declaration.Local.Type))
+        if(declaration.Local.IsRef || !Releases(TypeNameEmitter.Closed(declaration.Local.Type)))
         {
             return LifetimeRelease.None;
         }
 
         var clones = CloneDemand.Clones ?? FlowGraphs.Shared.Clones;
-        if(HoldsLeaseCopy(declaration, lifetimes, lent: StructLeases.Held(declaration, lifetimes.Tiers, clones, awaitFollows).Any()))
+        if((awaitFollows && BodyEmitter.ResumesByCopy(declaration, lifetimes.Tiers, remainder))
+            || HoldsLeaseCopy(declaration, lifetimes, lent: StructLeases.Held(declaration, lifetimes.Tiers, clones, awaitFollows).Any()))
         {
             return LifetimeRelease.AtExit;
         }
@@ -304,8 +349,14 @@ internal static partial class DropInsertion
 
     public static LifetimeRelease ReleaseOf(LocalDeclarationStatement declaration, LifetimePlan lifetimes, bool awaitFollows = false)
     {
+        if(declaration.Local.IsRef)
+        {
+            return LifetimeRelease.None;
+        }
+
         var lent = StructLeases.Held(declaration, lifetimes.Tiers, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows).Any();
-        return Releases(declaration.Local.Type) && HoldsLeaseCopy(declaration, lifetimes, lent) ? LifetimeRelease.AtExit : lifetimes.ReleaseOf(declaration);
+        return Releases(declaration.Local.Type) && ((awaitFollows && BodyEmitter.ResumesByCopy(declaration, lifetimes.Tiers, null))
+            || HoldsLeaseCopy(declaration, lifetimes, lent)) ? LifetimeRelease.AtExit : lifetimes.ReleaseOf(declaration);
     }
 
     private static bool HoldsLeaseCopy(LocalDeclarationStatement declaration, LifetimePlan lifetimes, bool lent)
@@ -325,13 +376,27 @@ internal static partial class DropInsertion
     }
 
     /// <summary>
-    /// A statement that PRODUCES a task and keeps it nowhere. An assignment is not one however
-    /// task-typed it is -- `this.Pending = task;` hands the task to a field, which takes the
-    /// obligation with it, and hoisting it would await a value the type is still holding.
+    /// A statement whose discarded task must complete at scope exit. A sync conditional call
+    /// completes at the statement even though the model still carries the optional task. An
+    /// assignment such as `this.Pending = task;` transfers the obligation to the field.
     /// </summary>
     public static bool IsDiscardedTask(Expression expression)
     {
-        return EndedValues.Discard(expression) is DiscardedLifetime.Scope;
+        return !CompletesConditionalTaskImmediately(expression) && EndedValues.Discard(expression) is DiscardedLifetime.Scope;
+    }
+
+    public static bool CompletesConditionalTaskImmediately(Expression expression)
+    {
+        return expression is InvocationExpression
+        {
+            InAsyncContext: false,
+            Receiver: MemberAccessExpression { IsConditional: true },
+            Method: { } method,
+        }
+            && TaskResult.IsTask(method.ReturnType)
+            && !TaskResult.IsDrop(method)
+            && OptionalUnion.InnerType(expression.Type) is { } inner
+            && TaskResult.IsTask(inner);
     }
 
     public static bool IsAwaitable(IMistType type)

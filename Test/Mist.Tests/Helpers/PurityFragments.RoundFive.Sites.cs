@@ -304,11 +304,12 @@ internal sealed partial class PurityFragments
     private IReadOnlyList<Diagnostic> ReadonlyMemberInterpolatingAMistIFormattable()
     {
         var loud = new ClassType("Loud", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>(40));
-        loud.BaseAbstractTypes.Add(new AbstractType("IFormattable", "System", new Scope(null), null, null));
+        var (contract, slot) = FormattingFragments.Formattable(text);
+        loud.BaseAbstractTypes.Add(contract);
         var hits = Field(loud, "hits", integer);
         _ = Method(loud, "ToString", text, Public, HandBuiltModel.Block(
             new ExpressionStatement(Assign(new FieldReferenceExpression(Node(), hits), Literal(integer, 1L))),
-            new ReturnStatement(Literal(text, "loud"), text)), Input("format", text), Input("provider", text));
+            new ReturnStatement(Literal(text, "loud"), text)), Input("format", text), Input("provider", slot.ParametersList[1].Type));
         var viewer = HandBuiltModel.Class("Viewer");
         var l = Field(viewer, "l", loud);
         var interpolated = new InterpolatedStringExpression(Node(), [new InterpolatedStringHole(new FieldReferenceExpression(Node(37), l))], text);

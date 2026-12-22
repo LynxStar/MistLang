@@ -9,7 +9,7 @@ public class GenericBox<T>
 
     public GenericBox(T v)
     {
-        this.value = v;
+        MistǀReceiver<T>.Rebind(ref this.value, v);
     }
 
     public string Describe()
@@ -22,8 +22,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.GenericBox<int> intBox = new Snippet.GenericBox<int>(42);
-        Snippet.GenericBox<string> strBox = new Snippet.GenericBox<string>("Mist");
+        GenericBox<int> intBox = new GenericBox<int>(42);
+        GenericBox<string> strBox = new GenericBox<string>("Mist");
     }
 
     public Program()

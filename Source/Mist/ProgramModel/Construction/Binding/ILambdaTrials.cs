@@ -16,5 +16,5 @@ internal interface ILambdaTrials
 
     bool Fits(UnboundLambdaExpression lambda, IMistType parameterType);
 
-    IMistType ComparedType(UnboundLambdaExpression lambda, IMistType left, IMistType right);
+    int Compare(UnboundLambdaExpression lambda, IMistType left, IMistType right);
 }

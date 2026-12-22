@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 
@@ -37,6 +38,6 @@ internal static class TaskReleases
     public static string Complete(string task)
     {
         TaskCombinators.Completes();
-        return $"MistTasks.Complete({task})";
+        return $"{TypeNames.Of("MistTasks")}.Complete({task})";
     }
 }

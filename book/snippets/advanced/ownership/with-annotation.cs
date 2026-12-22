@@ -35,7 +35,7 @@ public class WithAnnotationDemo
 {
     public static void Main()
     {
-        Snippet.Resource res = new Snippet.Resource(42, 1);
+        Resource res = new Resource(42, 1);
         System.Console.WriteLine(System.FormattableString.Invariant($"peek={res.PeekId()}"));
         res.Upgrade();
         System.Console.WriteLine(System.FormattableString.Invariant($"retired at priority {res.Retire()}"));

@@ -4,7 +4,7 @@ namespace Snippet;
 
 public class BorrowedDemo
 {
-    public static void MutatePair(Snippet.Pair p)
+    public static void MutatePair(Pair p)
     {
         p.SetX(999);
         System.Console.WriteLine($"borrowed mutated={p.Describe()}");
@@ -12,7 +12,7 @@ public class BorrowedDemo
 
     public static void Run()
     {
-        Snippet.Pair p = new Snippet.Pair(1, 2);
+        Pair p = new Pair(1, 2);
         MutatePair(p);
         System.Console.WriteLine($"owner after return={p.Describe()}");
     }

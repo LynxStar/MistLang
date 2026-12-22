@@ -55,23 +55,6 @@ public sealed class UnionDisciplineDecisionTests
     }
 
     [Fact]
-    public void AResultInspectionKeepsItsPayloadReading()
-    {
-        Assert.Equal(SubstructuralDiscipline.Linear, ResultTransfers.Discipline(new ResultModel().Inspection(f.Token, Text)));
-        Assert.Equal(SubstructuralDiscipline.Linear, ResultTransfers.Discipline(new ResultModel().Inspection(f.Once, f.Shared)));
-    }
-
-    [Fact]
-    public void AResultInspectionIsNoUnionOfMembers()
-    {
-        var inspection = new ResultModel().Inspection(f.Token, Text);
-
-        Assert.Null(UnionMembers.Union(inspection));
-        Assert.Null(UnionMembers.Of(inspection));
-        Assert.NotNull(UnionMembers.Of(Optional(f.Token)));
-    }
-
-    [Fact]
     public void AConstrainedTypeParameterMemberCountsAsItsConstraint()
     {
         var box = HandBuiltModel.Class("ABox");

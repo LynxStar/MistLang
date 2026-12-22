@@ -34,9 +34,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Season weather = Snippet.Season.Winter;
-        Snippet.Season region = Snippet.Season.Summer;
-        string advisory = (weather, region) switch { (var __e1309, var __e1310) when __e1309 == Snippet.Season.Winter && __e1310 == Snippet.Season.Winter => "stay indoors", (var __e1311, var __e1312) when __e1311 == Snippet.Season.Summer && __e1312 == Snippet.Season.Summer => "stay hydrated", (var __e1313, var _) when __e1313 == Snippet.Season.Winter => "pack warm layers", (var _, var __e1314) when __e1314 == Snippet.Season.Winter => "expect cold snap", var _ => "no advisory" };
+        Season weather = Season.Winter;
+        Season region = Season.Summer;
+        string advisory = (weather, region) switch { (var __e1, var __e2) when __e1 == Season.Winter && __e2 == Season.Winter => "stay indoors", (var __e3, var __e4) when __e3 == Season.Summer && __e4 == Season.Summer => "stay hydrated", (var __e5, var _) when __e5 == Season.Winter => "pack warm layers", (var _, var __e6) when __e6 == Season.Winter => "expect cold snap", var _ => "no advisory" };
         System.Console.WriteLine($"advisory: {advisory}");
     }
 

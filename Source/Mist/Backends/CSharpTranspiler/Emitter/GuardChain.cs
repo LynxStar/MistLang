@@ -20,13 +20,14 @@ internal static class GuardChain
             : [expression];
     }
 
-    public static List<List<Expression>> Split(Expression chain, BinaryOperatorKind kind = BinaryOperatorKind.LogicalAnd)
+    public static List<List<Expression>> Split(Expression chain, BinaryOperatorKind kind = BinaryOperatorKind.LogicalAnd,
+        Func<Expression, bool>? startsScope = null)
     {
         var guards = new List<List<Expression>>();
 
         foreach(var link in Links(chain, kind))
         {
-            if(guards.Count == 0 || !UnitHoisting.Plan(link).IsEmpty)
+            if(guards.Count == 0 || startsScope?.Invoke(link) == true || !UnitHoisting.Plan(link).IsEmpty)
             {
                 guards.Add([]);
             }
@@ -37,7 +38,7 @@ internal static class GuardChain
         return guards;
     }
 
-    public static void EmitBreaks(List<List<Expression>> guards, CSharpWriter writer, DiagnosticBag diagnostics)
+    public static void EmitBreaks(List<List<Expression>> guards, CSharpWriter writer, DiagnosticBag diagnostics, Action? beforeBreak = null)
     {
         foreach(var guard in guards)
         {
@@ -45,6 +46,7 @@ internal static class GuardChain
 
             using(writer.Block())
             {
+                beforeBreak?.Invoke();
                 writer.WriteLine("break;");
             }
 

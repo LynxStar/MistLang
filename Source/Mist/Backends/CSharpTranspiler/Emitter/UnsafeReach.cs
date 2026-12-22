@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -28,19 +29,22 @@ internal sealed class UnsafeReach : IDisposable
     private readonly IMistType receiver;
     private readonly IMistType result;
     private readonly UnsafeAccessors accessors;
+    private readonly MemberType? relocatedTo;
+    private readonly UnsafeReach? previous;
     private int initializers;
 
-    private UnsafeReach(ConcreteType home, IMistType receiver, IMistType result, string prefix, DiagnosticBag diagnostics)
+    private UnsafeReach(
+        ConcreteType home, IMistType receiver, IMistType result, string prefix, DiagnosticBag diagnostics, MemberType? relocatedTo = null)
     {
         this.home = home;
         this.receiver = receiver;
         this.result = result;
+        this.relocatedTo = relocatedTo;
         accessors = new UnsafeAccessors(home, prefix, diagnostics);
+        previous = current;
     }
 
     public IReadOnlyList<IReadOnlyList<string>> Declarations => accessors.Declarations;
-
-    public IEnumerable<AccessorHolder> Holders => accessors.Holders;
 
     public static UnsafeReach Enter(ConcreteType home, CastOperator conversion, string prefix, DiagnosticBag diagnostics)
     {
@@ -48,9 +52,32 @@ internal sealed class UnsafeReach : IDisposable
         return current;
     }
 
+    public static UnsafeReach Enter(ConcreteType home, ConstructedType instance, MemberType relocatedTo, DiagnosticBag diagnostics)
+    {
+        current = new UnsafeReach(home, instance, instance, "NestedUnion", diagnostics, relocatedTo);
+        return current;
+    }
+
+    public void Emit(CSharpWriter writer)
+    {
+        foreach(var declaration in Declarations)
+        {
+            writer.WriteBlankLine();
+            foreach(var line in declaration)
+            {
+                writer.WriteLine(line);
+            }
+        }
+
+        foreach(var holder in accessors.Holders)
+        {
+            holder.Place(home, writer);
+        }
+    }
+
     public void Dispose()
     {
-        current = null;
+        current = previous;
     }
 
     public static IMistType Closed(MemberType declaring)
@@ -153,14 +180,15 @@ internal sealed class UnsafeReach : IDisposable
     {
         if(current is not { } reach
             || Definition(creation.Type) is not MemberType created
-            || !creation.Initializer.Any(entry => entry.Member is { } member && !reach.Reaches(member, created)))
+            || !creation.Initializer.Any(entry => entry.Member is { } member
+                && ConstructorInitializers.TrackedSetter(entry) is null && !reach.Reaches(member, created)))
         {
             return null;
         }
 
         var helper = reach.accessors.Helper("Initialized", name =>
         [
-            $"private static __T {name}<__T>(__T target, System.Action<__T> initialize)",
+            $"private static __T {name}<__T>(__T target, {TypeNames.Of("System.Action")}<__T> initialize)",
             "{",
             "    initialize(target);",
             "    return target;",
@@ -170,14 +198,22 @@ internal sealed class UnsafeReach : IDisposable
         return (helper, $"__initialized{reach.initializers++}");
     }
 
-    public static string Entry(NewExpression creation, ObjectInitializerAssignment entry, string target, string value)
+    public static string InitializerEntry(NewExpression creation, ObjectInitializerAssignment entry, string target, string value)
     {
-        var reach = current!;
-        var created = (MemberType)Definition(creation.Type);
+        if(ConstructorInitializers.TrackedSetter(entry) is { } setter)
+        {
+            return $"{target}.{setter} = {value};";
+        }
 
         if(entry.MemberName is not { } name)
         {
             return $"{target}.Add({value});";
+        }
+
+        var assignment = $"{target}.{IdentifierSpelling.Of(name)} = {value};";
+        if(current is not { } reach || Definition(creation.Type) is not MemberType created)
+        {
+            return assignment;
         }
 
         return entry.Member switch
@@ -186,7 +222,7 @@ internal sealed class UnsafeReach : IDisposable
                 => $"{reach.accessors.Field(field, ClosedOwner(field.DeclaringType!, creation.Type))}({target}) = {value};",
             PropertyResult { Property: var property } when !reach.Reaches(Narrowest(property), false, property.DeclaringType, created)
                 => reach.Write(property, ClosedOwner(property.DeclaringType!, creation.Type), target, value) + ";",
-            _ => $"{target}.{name} = {value};",
+            _ => assignment,
         };
     }
 
@@ -346,7 +382,7 @@ internal sealed class UnsafeReach : IDisposable
 
         var helper = reach.accessors.Helper("Bound", name =>
         [
-            $"private static __TResult {name}<__TTarget, __TResult>(__TTarget target, System.Func<__TTarget, __TResult> bind)",
+            $"private static __TResult {name}<__TTarget, __TResult>(__TTarget target, {TypeNames.Of("System.Func")}<__TTarget, __TResult> bind)",
             "{",
             "    return bind(target);",
             "}",
@@ -359,7 +395,7 @@ internal sealed class UnsafeReach : IDisposable
     {
         return accessors.Helper("When", name =>
         [
-            $"private static void {name}<__T>(__T target, System.Action<__T> act)",
+            $"private static void {name}<__T>(__T target, {TypeNames.Of("System.Action")}<__T> act)",
             "{",
             "    if(target is not null)",
             "    {",
@@ -373,7 +409,7 @@ internal sealed class UnsafeReach : IDisposable
     {
         var helper = accessors.Helper("Coalesced", name =>
         [
-            $"private static __T {name}<__TTarget, __TKey, __T>(__TTarget target, __TKey key, System.Func<__TTarget, __TKey, __T> get, System.Action<__TTarget, __TKey, __T> set, System.Func<__T> value)",
+            $"private static __T {name}<__TTarget, __TKey, __T>(__TTarget target, __TKey key, {TypeNames.Of("System.Func")}<__TTarget, __TKey, __T> get, {TypeNames.Of("System.Action")}<__TTarget, __TKey, __T> set, {TypeNames.Of("System.Func")}<__T> value)",
             "{",
             "    var existing = get(target, key);",
             "    if(existing is not null)",
@@ -394,7 +430,7 @@ internal sealed class UnsafeReach : IDisposable
     {
         var helper = accessors.Helper("Updated", name =>
         [
-            $"private static __T {name}<__TTarget, __TKey, __T>(__TTarget target, __TKey key, System.Func<__TTarget, __TKey, __T> get, System.Action<__TTarget, __TKey, __T> set, System.Func<__T, __T> operate, bool postfix)",
+            $"private static __T {name}<__TTarget, __TKey, __T>(__TTarget target, __TKey key, {TypeNames.Of("System.Func")}<__TTarget, __TKey, __T> get, {TypeNames.Of("System.Action")}<__TTarget, __TKey, __T> set, {TypeNames.Of("System.Func")}<__T, __T> operate, bool postfix)",
             "{",
             "    var old = get(target, key);",
             "    var updated = operate(old);",
@@ -418,6 +454,24 @@ internal sealed class UnsafeReach : IDisposable
 
     private bool Reaches(Accessibility accessibility, bool isStatic, MemberType? declaring, IMistType? receiverType)
     {
+        if(relocatedTo is not null)
+        {
+            if(accessibility is not (Accessibility.Private or Accessibility.Protected))
+            {
+                return true;
+            }
+
+            for(var skipped = home.DeclaringType; skipped is not null && skipped != relocatedTo; skipped = skipped.DeclaringType)
+            {
+                if(ReferenceEquals(skipped, declaring))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         return declaring is null || accessibility switch
         {
             Accessibility.Public => true,
@@ -514,7 +568,7 @@ internal sealed class UnsafeReach : IDisposable
 
     private static string Leading(bool isStatic, Func<string>? renderReceiver)
     {
-        return isStatic ? "null" : renderReceiver?.Invoke() ?? ReceiverSpelling.Carrier;
+        return isStatic ? "null" : renderReceiver?.Invoke() ?? ReceiverSpelling.This;
     }
 
     private static string Present(Storm.Runtime.SyntaxNode node)

@@ -14,7 +14,7 @@ public class Program
         int aliasedId = 100;
         int rawId = aliasedId;
         int plainInt = 7;
-        Snippet.Program.PrintUserId(plainInt);
+        Program.PrintUserId(plainInt);
     }
 
     public Program()

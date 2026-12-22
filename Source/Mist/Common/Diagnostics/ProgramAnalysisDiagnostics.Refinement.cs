@@ -191,4 +191,44 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("predicate", SlotKind.Name), new Slot("value", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic ClosingNotProven = new(
+        DiagnosticNumber.Mint("MIST0640"),
+        Title: "Closing not proven",
+        Template: "'{source}' is not proven to be '{target}': '{left}' and '{right}' are not proven identical{case}{holding}.",
+        Description: "The value's type and the type it meets differ only in the values of dependent slots, and nothing on this path proves the two values identical. A slot nested in an array's element or a type argument must match exactly, because the container is shared, so a call's own value, which is exactly the value its dependent parameter had at the call, never fits a slot written with a name that stands for every value of its refinement. Close both types with the same value, or declare the variable with the type that admits every value of the slot. Where a call's result initializes a local, declare the local with 'var'; where it is assigned, keep it in a new local declared with 'var'; where it is returned from a method or passed to a parameter of the program's own method written with the refinement, write that type with a dependent parameter of the method, as the called method does.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("left", SlotKind.Name), new Slot("right", SlotKind.Name), new Slot("case", SlotKind.Optional, SlotKind.Name), new Slot("holding", SlotKind.Optional, SlotKind.Name)]);
+
+    public static readonly MistDiagnostic ClosingRefinementNotProven = new(
+        DiagnosticNumber.Mint("MIST0641"),
+        Title: "Closing refinement not proven",
+        Template: "'{source}' is not proven to be '{target}': '{left}' is not proven to lie in '{refinement}'{case}.",
+        Description: "The value's type and the type it meets differ only in dependent slots, and nothing on this path proves that what the value's slot holds lies inside the refinement the expected type's slot stands for. Test the value against the narrower closing with 'is', or declare the variable with a type whose slot admits every value it may hold.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("left", SlotKind.Name), new Slot("refinement", SlotKind.Name), new Slot("case", SlotKind.Optional, SlotKind.Name)]);
+
+    public static readonly MistDiagnostic StaticThroughRefinement = new(
+        DiagnosticNumber.Mint("MIST0630"),
+        Title: "Static through refinement",
+        Template: "'{member}' is reached through '{type}', which names no single value of '{parameter}', and {uses} '{what}'{through}.",
+        Description: "A static method or computed property reached through a closing whose dependent slot is written with a refinement type runs with no value for that slot. It is admitted only when nothing it runs depends on the value: its signature names none of the declaration's dependent parameters, and neither its body nor any body it calls within the declaration reads one or reads or writes the declaration's static storage, of which each value has its own. The declaration's static constructor, and for a computed property its static initializers, run once for each value as well, so a member that would run them is refused too. Name a value in the slot instead.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("parameter", SlotKind.Name), new Slot("uses", SlotKind.Enum), new Slot("what", SlotKind.Name), new Slot("through", SlotKind.Optional, SlotKind.Name)]);
+
+    public static readonly MistDiagnostic AbstractValueWidens = new(
+        DiagnosticNumber.Mint("MIST0633"),
+        Title: "Abstract value widens",
+        Template: "A value held as '{source}' cannot widen to '{target}'. Write the method over the slot, as '{suggestion}'.",
+        Description: "A value held as a closing of an abstract converts to another closing of the same abstract only where the expected closing's refinement lies inside the one it is held as, as an abstract's type argument never widens. Its object may implement the abstract at more closings, and the wider type could hold any of them. A method that takes any closing is written over the slot with a dependent parameter, which binds the value's own.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("suggestion", SlotKind.Name)]);
 }

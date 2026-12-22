@@ -4,7 +4,7 @@ using Snippet;
 
 string message = "Hello from Mist!";
 int total = 0;
-Snippet.Point origin = new Snippet.Point(0, 0);
+Point origin = new Point(0, 0);
 
 namespace Snippet
 {

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -14,9 +15,18 @@ internal static partial class BodyEmitter
         }
 
         using var emission = EmissionDiagnostics.Enter(diagnostics, expression.Node);
-        LifetimeLowering.RequireRuntime();
         var ended = TemporaryName();
-        writer.Append("MistOwnership.Ended(");
+        if(ConstructionLowering.Tracks(TypeNameEmitter.Closed(expression.Type)))
+        {
+            writer.Append($"{ConstructionLowering.Runtime()}.Release(");
+            EmitConstructionValue(expression, expression.Type, writer, diagnostics);
+            var state = ConstructionLowering.CarriesFieldState(expression.Type) ? TemporaryName() : "_";
+            writer.Append($", static ({ended}, {state}) => {{ {DropInsertion.EndChain(ended, expression.Type, blocking: true, state)} }})");
+            return true;
+        }
+
+        LifetimeLowering.RequireRuntime();
+        writer.Append($"{TypeNames.Of("MistOwnership")}.Ended(");
         EmitUnmarked(expression, writer, diagnostics);
         writer.Append($", static {ended} => {{ {DropInsertion.EndChain(ended, expression.Type, blocking: true)} }})");
         return true;

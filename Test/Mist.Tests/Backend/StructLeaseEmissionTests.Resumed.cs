@@ -7,13 +7,95 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
+using Mist.Tests.ProgramAnalysis;
 using static Mist.Tests.Helpers.CloneFragments;
 
 namespace Mist.Tests.Backend;
 
 public sealed partial class StructLeaseEmissionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACopyableStructSwitchUsesItsSelectedLocationAcrossAwait(bool argument)
+    {
+        var structure = HandBuiltModel.OwnedStruct("Gauge");
+        var first = Ref(new LocalVariable("first", model.Type("Boolean")));
+        var selected = Select(first, Ref(new LocalVariable("left", structure)), Ref(new LocalVariable("right", structure)));
+        var lease = Binding(structure);
+        Block body;
+        if(argument)
+        {
+            var integer = model.Type("Int32");
+            var call = Static("Bump", model.Type("Void"), Borrowed("p", structure), new Parameter("k", integer));
+            body = HandBuiltModel.Block(new ExpressionStatement(Call(call, null, 0, selected,
+                LifetimeFragments.Drop(new LocalVariable("pending", new LifetimeFragments().ValueTaskOf(integer))))));
+        }
+        else
+        {
+            body = HandBuiltModel.Block(new LocalDeclarationStatement(lease, selected), EmitAwait(),
+                new ExpressionStatement(Call(Bump(structure), null, 0, Ref(lease))));
+        }
+
+        var (code, diagnostics) = Emit(body, Tiers(lease, Holder.Borrowed));
+
+        Assert.Empty(diagnostics);
+        Assert.Contains("is true ? 0 :", code);
+        Assert.Matches(@"(?s)is var (__e\d+);.*await pending;.*Bump\(ref \(\1 == 0 \? ref left : ref right\)", code);
+    }
+
+    [Fact]
+    public void ABorrowedSwitchLocalWithAnIndirectLenderRequiresARewriteBeforeAwait()
+    {
+        var structure = HandBuiltModel.OwnedStruct("Gauge");
+        var f = new LifetimeFragments();
+        var field = OwnedSlotFragments.Hold(f.Box, "Field", structure);
+        var source = OwnedSlotFragments.Access(Ref(new LocalVariable("box", f.Box)), field);
+        var choice = Select(Ref(new LocalVariable("first", model.Type("Boolean"))), source, Ref(new LocalVariable("other", structure)));
+        var lease = Binding(structure);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(lease, choice), EmitAwait(),
+            new ExpressionStatement(Call(Bump(structure), null, 0, Ref(lease))));
+
+        var (_, diagnostics) = Emit(body, Tiers(lease, Holder.Borrowed));
+
+        AssertLeaseReason(diagnostics, "the selected lender cannot be reacquired after suspension. Keep the lease and its uses on the same side of the await");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CloneDemandAndEmissionAgreeWhenAnIndirectLeaseCrossesAnAwait(bool crossesAwait)
+    {
+        var (type, clones) = StructCopyDecisionTests.Mixed("mixed");
+        var structure = (StructType)type;
+        structure.Modifiers = structure.Modifiers with { IsOwned = true };
+        model.Model.Clones = clones;
+        var parameter = LendingConventionTests.Declared(type, "borrowed");
+        var source = new LocalVariable("lender", type) { Parameter = parameter };
+        var lease = Binding(type);
+        var field = IntegerField(structure);
+        var declaration = new LocalDeclarationStatement(lease, Ref(source));
+        var read = Return(Access(Ref(lease), field));
+        var body = crossesAwait ? HandBuiltModel.Block(declaration, EmitAwait(), read) : HandBuiltModel.Block(declaration, read);
+        var tiers = Tiers(lease, Holder.Borrowed);
+        var assembly = model.Model.AddSelfAssembly("Probe");
+        var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
+        assembly.CompilationUnits.Add(unit);
+        unit.Types.Add(structure);
+        structure.Assembly = assembly;
+        structure.MethodsList.Add(new Method("Probe", field.Type, [parameter], Public with { IsStatic = true, IsAsync = true }) { Body = body, DeclaringType = structure });
+
+        using var demand = CloneDemand.Enter(model.Model, tiers: tiers);
+        using var lifetimes = LifetimeLowering.Enter(new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = tiers });
+        var (code, diagnostics) = Emit(body, tiers);
+
+        Assert.Empty(diagnostics);
+        Assert.Equal(crossesAwait, CloneDemand.Constructs(structure));
+        Assert.Contains(crossesAwait ? "lease = lender.__CopyOwned()" : "lease = ref lender", code, StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData(false, "new Chit()")]
     [InlineData(true, "Make()")]
@@ -112,6 +194,22 @@ public sealed partial class StructLeaseEmissionTests
         var (_, diagnostics) = Emit(body, tiers);
 
         AssertLeaseReason(diagnostics, LenderReason);
+    }
+
+    [Fact]
+    public void APlainFieldBorrowKeepsTheLocationWhenTheLeaseCrossesAnAwait()
+    {
+        var structure = HandBuiltModel.OwnedStruct("Plain");
+        var lease = Binding(structure);
+        var box = HandBuiltModel.Class("Box");
+        var field = new Field("Kept", structure, default, Public) { DeclaringType = box };
+        var source = Access(Ref(new LocalVariable("box", box)), field);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(lease, source), EmitAwait(), Return(Access(Ref(lease), IntegerField(structure))));
+
+        var (code, diagnostics) = Emit(body, Tiers(lease, Holder.Borrowed));
+
+        Assert.Empty(diagnostics);
+        Assert.Matches(@"(?s)var lease = new MistAsyncLoan<Plain>\(.*box .*is var (__e\d+).*=> ref \1\.Kept.*await pending;\s+return lease\.Value\.N;", code);
     }
 
     [Fact]

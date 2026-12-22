@@ -7,8 +7,6 @@ internal sealed class RejectedLocalFunctionScope(Scope parent, TypeParameterList
 {
     private readonly HashSet<string> names = Names(parameters);
 
-    internal bool ReturnTypeIsFailed { get; set; }
-
     protected override LookupResult LookupSelf(LookupRequest request)
     {
         var stem = MistType.StripArity(request.Name.Split('.')[0]);

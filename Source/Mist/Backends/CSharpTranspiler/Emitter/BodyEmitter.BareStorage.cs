@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Statements;
@@ -22,13 +23,38 @@ internal static partial class BodyEmitter
         }
 
         writer.Append($"{keyword} {TypeNameEmitter.Emit(elementType)}[");
-        EmitExpression(size, writer, diagnostics);
+        EmitSize(keyword, size, writer, diagnostics);
         writer.Append(fill switch
         {
             null => "]",
             { Value: { } value } => $"], {value})",
             _ => "])",
         });
+    }
+
+    /// <summary>
+    /// C# takes a <c>stackalloc</c> size only where it converts to <c>int</c> implicitly, while <c>new T[n]</c> takes a
+    /// <c>uint</c>, <c>long</c> or <c>ulong</c> as it is. Analysis has proven such a size inside <c>int</c>'s range
+    /// (<see cref="ProgramAnalysis.Refinements.ArraySizes"/>), so the narrowing loses nothing.
+    /// </summary>
+    private static void EmitSize(string keyword, Expression size, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(keyword != "stackalloc" || !Wide(size.Type))
+        {
+            EmitExpression(size, writer, diagnostics);
+            return;
+        }
+
+        writer.Append("(int)(");
+        EmitExpression(size, writer, diagnostics);
+        writer.Append(")");
+    }
+
+    private static bool Wide(IMistType size)
+    {
+        return DependentDomains.Primitive(size)?.FullyQualifiedName is { } primitive
+            && (primitive == WellKnownTypes.UInt32.FullyQualifiedName || primitive == WellKnownTypes.Int64.FullyQualifiedName
+                || primitive == WellKnownTypes.UInt64.FullyQualifiedName);
     }
 
     /// <summary>

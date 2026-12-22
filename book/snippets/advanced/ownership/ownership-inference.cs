@@ -38,22 +38,22 @@ public class OwnershipInferenceDemo
 {
     public static void Main()
     {
-        Snippet.Counter counter = new Snippet.Counter(0);
+        Counter counter = new Counter(0);
         counter.Increment();
         {
-            Snippet.Counter view = counter;
+            Counter view = counter;
             System.Console.WriteLine($"view={view.Describe()}");
         }
         {
-            Snippet.Counter editor = counter;
+            Counter editor = counter;
             editor.Increment();
         }
         System.Console.WriteLine($"after editor={counter.Describe()}");
-        Snippet.Counter last = counter;
+        Counter last = counter;
         last.Increment();
         System.Console.WriteLine($"last={last.Describe()}");
-        Snippet.Label first = new Snippet.Label("draft");
-        Snippet.Label second = first;
+        Label first = new Label("draft");
+        Label second = first;
         second.Text = "final";
         System.Console.WriteLine($"first={first.Text}, second={second.Text}");
     }

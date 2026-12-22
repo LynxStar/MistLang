@@ -55,7 +55,7 @@ internal sealed class LifetimeOwners
 
     public IEnumerable<object> All => homes.Keys;
 
-    public List<PatternHandoff> Patterns { get; } = [];
+    public List<PatternLifetime> Patterns { get; } = [];
 
     public IEnumerable<(WithBlockStatement Scope, object Owner)> Scopes => scopes.Values;
 
@@ -124,12 +124,16 @@ internal sealed class LifetimeOwners
                     owners.Scope(scope);
                     break;
 
+                case RefRebindStatement { Local: { } rebound }:
+                    _ = owners.references.Remove(rebound);
+                    break;
+
                 case IsPatternExpression test when owners.OwnerOf(test.Scrutinee) is { } tested:
                     owners.Alias(test.Pattern, tested);
                     break;
 
                 case SwitchExpression choice:
-                    if(owners.Bindings.ResumesTemporary(choice))
+                    if(owners.Bindings.HoldsSelectedScrutinee(choice) || owners.Bindings.ResumesTemporary(choice))
                     {
                         owners.TransferSelection(choice.Scrutinee);
                     }
@@ -169,6 +173,11 @@ internal sealed class LifetimeOwners
     public bool IsHome(object owner, object node)
     {
         return homes.TryGetValue(owner, out var home) && ReferenceEquals(home, node);
+    }
+
+    public bool HasHomeIn(object owner, IReadOnlySet<object> nodes)
+    {
+        return homes.TryGetValue(owner, out var home) && nodes.Contains(home);
     }
 
     public Expression? ElementOf(LocalVariable target)
@@ -397,6 +406,12 @@ internal sealed class LifetimeOwners
             return;
         }
 
+        if(site.ReleasesCallResult)
+        {
+            Patterns.Add(new RelevantPatternLifetime(site));
+            return;
+        }
+
         if(!LocalLifetimes.IsTracked(binding.Type))
         {
             if(site.Test is SwitchArm arm && OwnedTypes.IsOwnedValue(binding.Type, FlowGraphs.Shared.Clones))
@@ -408,12 +423,12 @@ internal sealed class LifetimeOwners
         }
 
         var holder = OwnerOf(site.Scrutinee);
-        if(site.ResumingSwitch && Operands.Unwrapped(site.Scrutinee) is SwitchExpression or CoalesceExpression)
+        if(site.SwitchCustody && Operands.Unwrapped(site.Scrutinee) is SwitchExpression or CoalesceExpression)
         {
             holder = homes.ContainsKey(site.Scrutinee) ? site.Scrutinee : null;
         }
 
-        var temporary = holder is null && (site.ResumingSwitch || (!IsView(site.Scrutinee)
+        var temporary = holder is null && (site.SwitchCustody || (!IsView(site.Scrutinee)
             && Operands.Selected(site.Scrutinee).All(leaf => EndedValues.IsTemporary(leaf) || OwnerOf(leaf) is not null)));
         if(holder is null && !temporary)
         {

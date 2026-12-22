@@ -127,6 +127,9 @@ public class Program
         CompoundAssignment.Program.RunDemo();
         FlowFacts.Program.RunDemo();
         AutomaticClone.Program.RunDemo();
+        QualifiedArrayStorage.Program.RunDemo();
         ExplicitClosingImplementations.Program.RunDemo();
+        LendableComposites.Program.RunDemo();
+        RuntimeDependentValues.Program.RunDemo();
     }
 }

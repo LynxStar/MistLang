@@ -2,7 +2,7 @@ using Standard;
 
 using Snippet;
 
-Snippet.Settings s = Snippet.Settings.__CreateDefault();
+Settings s = Settings.__CreateDefault();
 
 namespace Snippet
 {

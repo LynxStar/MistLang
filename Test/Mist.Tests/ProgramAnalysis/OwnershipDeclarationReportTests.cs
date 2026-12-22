@@ -90,11 +90,13 @@ public sealed class OwnershipDeclarationReportTests
 
     [Theory]
     [InlineData(SubstructuralDiscipline.Linear, "Linear class 'D' cannot derive from owned class 'B': a value held as its base is not dropped at the end of its scope, so the drop it owes would never run.")]
+    [InlineData(SubstructuralDiscipline.Affine, "Affine class 'D' cannot derive from owned class 'B': the base permits repeated calls to Drop() on the same value, but an affine value may be dropped at most once.")]
     [InlineData(SubstructuralDiscipline.None, null)]
     public void AClassWhoseDropObligationDiffersFromItsBaseIsRefusedNamingBoth(SubstructuralDiscipline derived, string? message)
     {
         var parent = fragment.Class("B");
         parent.Modifiers = DeclarationFragments.Public with { IsOwned = true };
+        _ = DeclarationFragments.Method(parent, "Drop", fragment.Built.Type("Void"));
         var type = fragment.Class("D");
         type.BaseType = parent;
         type.Modifiers = DeclarationFragments.Public with { IsOwned = derived == SubstructuralDiscipline.None, Discipline = derived };

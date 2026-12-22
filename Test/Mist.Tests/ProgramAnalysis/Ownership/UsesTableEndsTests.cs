@@ -67,7 +67,7 @@ public sealed class UsesTableEndsTests
     }
 
     [Fact]
-    public void ABorrowedNameOfAStructEndsTheCopyItHoldsAndATaskLocalIsAwaited()
+    public void LeavingReleasesAStructLeaseAndAwaitsATaskLocal()
     {
         var b = u.Local("b", u.Blade, Holder.Borrowed);
         var t = u.Local("t", u.Pending);
@@ -77,8 +77,8 @@ public sealed class UsesTableEndsTests
 
         var left = s.At(FlowStepKind.Leave, block);
 
-        Assert.Equal([["~Block"], ["~t"], ["~b", "b:End"]], StatementUsesFragments.Told(left));
-        Assert.Equal(Holder.Owner, Assert.Single(left[2].Uses).Holder);
+        Assert.Equal([["~Block"], ["~t"], ["~b"]], StatementUsesFragments.Told(left));
+        Assert.Empty(left[2].Uses);
     }
 
     [Fact]

@@ -1,5 +1,7 @@
 using System.Runtime.CompilerServices;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
@@ -7,13 +9,35 @@ namespace Mist.ProgramModel.Construction.Resolution;
 
 internal sealed class TypeInterner
 {
+    private readonly Dictionary<(TypeParameter Receiver, TypeSlot Slot, IMistType Closing, TypeListKey Arguments), AssociatedType> associatedTypes = [];
     private readonly Dictionary<ConstructedTypeKey, ConstructedType> constructedTypes = [];
     private readonly Dictionary<UnionTypeKey, UnionType> unionTypes = [];
     private readonly Dictionary<TypeListKey, TupleType> tupleTypes = [];
-    private readonly Dictionary<(TypeListKey Shape, bool IsPure), FunctionType> functionTypes = [];
-    private readonly Dictionary<string, AnonymousType> anonymousTypes = [];
+    private readonly Dictionary<(TypeListKey Shape, bool IsPure, IMistType? ClrDelegateType), FunctionType> functionTypes = [];
+    private readonly Dictionary<AnonymousTypeKey, AnonymousType> anonymousTypes = [];
     private readonly Dictionary<LiftedTypeKey, LiftedType> liftedTypes = [];
     private readonly Dictionary<IMistType, UnknownValueType> unknownValueTypes = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<(IMistType Domain, IMistType Refinement, IMistType? Contract, TypeParameter? Slot), RefinementArgument> refinementArguments = [];
+    private readonly Dictionary<(IMistType Referent, OwnershipKind Ownership), QualifiedType> qualifiedTypes = [];
+
+    public IMistType GetOrCreateQualifiedType(IMistType type, OwnershipKind ownership)
+    {
+        if(type is ErrorType || ownership == OwnershipKind.Unrestricted)
+        {
+            return type;
+        }
+
+        var referent = type is QualifiedType qualified ? qualified.ReferentType : type;
+        var key = (referent, ownership);
+
+        if(!qualifiedTypes.TryGetValue(key, out var result))
+        {
+            result = new QualifiedType(referent, ownership);
+            qualifiedTypes[key] = result;
+        }
+
+        return result;
+    }
 
     /// <summary>
     /// The overloads exist so a caller cannot choose the CLR box. Identity is keyed on
@@ -59,6 +83,21 @@ internal sealed class TypeInterner
         return GetOrCreateLifted(domain, value);
     }
 
+    /// <summary>
+    /// What reading a dependent slot closed by <paramref name="argument"/> yields: the value lifted in the
+    /// slot's own primitive, not the literal's. An integral literal lifts as an int whatever it closes, and a
+    /// long slot's read is still a long; the closing itself keeps the literal's lift, which is its identity.
+    /// </summary>
+    public IMistType ReadOf(TypeParameter slot, IMistType argument)
+    {
+        return slot is { IsDependent: true, IsPack: false, Domain: { } domain }
+            && argument is LiftedType lifted
+            && DependentDomains.Primitive(domain) is { } primitive
+            && DependentDomains.Holds(primitive, lifted.Value)
+                ? GetOrCreateLifted(primitive, lifted.Value)
+                : argument;
+    }
+
     private LiftedType GetOrCreateLifted(IMistType type, object value)
     {
         var key = new LiftedTypeKey(type, value);
@@ -94,22 +133,50 @@ internal sealed class TypeInterner
         return unknownValue;
     }
 
+    public RefinementArgument GetOrCreateRefinement(IMistType domain, IMistType refinement, IMistType? contract, TypeParameter? slot = null)
+    {
+        var key = (domain, refinement, contract, slot);
+
+        if(refinementArguments.TryGetValue(key, out var existing))
+        {
+            return existing;
+        }
+
+        var argument = new RefinementArgument(domain, refinement, contract, slot);
+        refinementArguments[key] = argument;
+        return argument;
+    }
+
     /// <summary>
     /// The interner does not normalize inputs — callers pass types exactly as resolved.
     /// Structurally equivalent types that differ only by decoration (e.g., named vs unnamed
     /// tuples) will produce distinct interned instances. The type checker handles equivalence.
     /// </summary>
-    public ConstructedType GetOrCreateConstructedType(
-        IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing = null)
+    public AssociatedType GetOrCreateAssociatedType(
+        TypeParameter receiver, TypeSlot slot, IMistType closing, IReadOnlyList<IMistType> arguments)
     {
-        var key = new ConstructedTypeKey(definition, typeArguments, enclosing);
+        var key = (receiver, slot, closing, new TypeListKey(arguments));
+        if(!associatedTypes.TryGetValue(key, out var type))
+        {
+            type = new AssociatedType(receiver, slot, closing, arguments);
+            associatedTypes.Add(key, type);
+        }
+
+        return type;
+    }
+
+    public ConstructedType GetOrCreateConstructedType(
+        IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing = null, int? clrNonVectorArrayRank = null)
+    {
+        (definition, typeArguments) = ClassType.Project(definition, typeArguments);
+        var key = new ConstructedTypeKey(definition, typeArguments, enclosing, clrNonVectorArrayRank);
 
         if(constructedTypes.TryGetValue(key, out var existing))
         {
             return existing;
         }
 
-        var constructed = new ConstructedType(definition, typeArguments, enclosing);
+        var constructed = new ConstructedType(definition, typeArguments, enclosing, clrNonVectorArrayRank);
         constructedTypes[key] = constructed;
         return constructed;
     }
@@ -171,10 +238,11 @@ internal sealed class TypeInterner
         return tuple;
     }
 
-    public FunctionType GetOrCreateFunctionType(IReadOnlyList<IMistType> parameterTypes, IMistType returnType, bool isPure = false)
+    public FunctionType GetOrCreateFunctionType(
+        IReadOnlyList<IMistType> parameterTypes, IMistType returnType, bool isPure = false, IMistType? clrDelegateType = null)
     {
-        var function = new FunctionType(parameterTypes, returnType, isPure);
-        var key = (new TypeListKey(function.TypeArgumentsInSourceOrder()), isPure);
+        var function = new FunctionType(parameterTypes, returnType, isPure, clrDelegateType);
+        var key = (new TypeListKey(function.TypeArgumentsInSourceOrder()), isPure, clrDelegateType);
 
         if(functionTypes.TryGetValue(key, out var existing))
         {
@@ -185,21 +253,18 @@ internal sealed class TypeInterner
         return function;
     }
 
-    /// <summary>
-    /// Keyed on the type's own NAME rather than on a type list, since the shape includes the member
-    /// names and the name is already built from both halves in order.
-    /// </summary>
     public AnonymousType GetOrCreateAnonymousType(
         IReadOnlyList<string> memberNames, IReadOnlyList<IMistType> memberTypes)
     {
-        var anonymous = new AnonymousType(memberNames, memberTypes);
+        var key = new AnonymousTypeKey(memberNames, memberTypes);
 
-        if(anonymousTypes.TryGetValue(anonymous.FullyQualifiedName, out var existing))
+        if(anonymousTypes.TryGetValue(key, out var existing))
         {
             return existing;
         }
 
-        anonymousTypes[anonymous.FullyQualifiedName] = anonymous;
+        var anonymous = new AnonymousType(memberNames, memberTypes);
+        anonymousTypes[key] = anonymous;
         return anonymous;
     }
 
@@ -255,18 +320,21 @@ internal sealed class TypeInterner
         private readonly IMistType definition;
         private readonly IMistType[] typeArguments;
         private readonly ConstructedType? enclosing;
+        private readonly int? clrNonVectorArrayRank;
         private readonly int hashCode;
 
         public ConstructedTypeKey(
-            IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing)
+            IMistType definition, IReadOnlyList<IMistType> typeArguments, ConstructedType? enclosing, int? clrNonVectorArrayRank)
         {
             this.definition = definition;
             this.typeArguments = typeArguments.ToArray();
             this.enclosing = enclosing;
+            this.clrNonVectorArrayRank = clrNonVectorArrayRank;
 
             var hash = new HashCode();
             hash.Add(RuntimeHelpers.GetHashCode(definition));
             hash.Add(enclosing is null ? 0 : RuntimeHelpers.GetHashCode(enclosing));
+            hash.Add(clrNonVectorArrayRank);
 
             foreach(var arg in this.typeArguments)
             {
@@ -278,7 +346,8 @@ internal sealed class TypeInterner
 
         public bool Equals(ConstructedTypeKey other)
         {
-            if(!ReferenceEquals(definition, other.definition) || !ReferenceEquals(enclosing, other.enclosing))
+            if(!ReferenceEquals(definition, other.definition) || !ReferenceEquals(enclosing, other.enclosing)
+                || clrNonVectorArrayRank != other.clrNonVectorArrayRank)
             {
                 return false;
             }
@@ -408,6 +477,44 @@ internal sealed class TypeInterner
         public override bool Equals(object? obj)
         {
             return obj is TypeListKey other && Equals(other);
+        }
+
+        public override int GetHashCode()
+        {
+            return hashCode;
+        }
+    }
+
+    private readonly struct AnonymousTypeKey : IEquatable<AnonymousTypeKey>
+    {
+        private readonly string[] names;
+        private readonly TypeListKey types;
+        private readonly int hashCode;
+
+        public AnonymousTypeKey(IReadOnlyList<string> names, IReadOnlyList<IMistType> types)
+        {
+            this.names = names.ToArray();
+            this.types = new TypeListKey(types);
+
+            var hash = new HashCode();
+            hash.Add(this.types);
+
+            foreach(var name in this.names)
+            {
+                hash.Add(name, StringComparer.Ordinal);
+            }
+
+            hashCode = hash.ToHashCode();
+        }
+
+        public bool Equals(AnonymousTypeKey other)
+        {
+            return types.Equals(other.types) && names.AsSpan().SequenceEqual(other.names);
+        }
+
+        public override bool Equals(object? obj)
+        {
+            return obj is AnonymousTypeKey other && Equals(other);
         }
 
         public override int GetHashCode()

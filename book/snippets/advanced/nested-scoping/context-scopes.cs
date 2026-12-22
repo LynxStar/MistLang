@@ -29,14 +29,14 @@ public class ContextScopeDemo
             MistContext.Push<string>(prefix);
             try
             {
-                Snippet.Logger.Log("message 1");
+                Logger.Log("message 1");
                 {
                     {
                         var prefix_1 = "INNER";
                         MistContext.Push<string>(prefix_1);
                         try
                         {
-                            Snippet.Logger.Log("message 2");
+                            Logger.Log("message 2");
                         }
                         finally
                         {
@@ -44,7 +44,7 @@ public class ContextScopeDemo
                         }
                     }
                 }
-                Snippet.Logger.Log("message 3");
+                Logger.Log("message 3");
             }
             finally
             {

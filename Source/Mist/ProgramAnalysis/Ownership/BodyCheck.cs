@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -76,10 +77,33 @@ internal static class BodyCheck
         var shape = BodyView.Over(body.Roots, tiers.Of, body.This, signatures, clones) with
         {
             Body = body.Body,
+            SlotIndex = SlotIndices.Resolve(flows, steps),
             Parameters = body.Parameters,
+            InConstructor = body.Member is Constructor,
+            ReturnsWholeLoan = body.Member is Method { ReturnsWholeLoan: true },
+            ReturnedLoan = body.Member is Method { ReturnedLoanParameter: { } source } ? body.Parameters[source] : null,
             Returns = body.Returns,
             Initializes = body.Initializes,
         };
+
+        var entry = OwnershipState.Empty;
+        if(body.Member is Method method && method.EmptyStorageConditions.Count > 0)
+        {
+            entry = entry.WithSlotFacts([.. method.EmptyStorageConditions.Select(condition =>
+                new SlotFact(BodyView.ThisPlace.Field(condition.Field), body.Parameters[condition.IndexParameter])).SelectMany(slot => new[] { slot, slot with { RequiresVoid = false } })]);
+        }
+
+        if(body.This == Holder.Dropping && body.Member is Method { DeclaringType: { } owner } drop)
+        {
+            foreach(var field in OwnedTypes.RetainedBackingFields(owner, clones))
+            {
+                var storage = BodyView.ThisPlace.Field(field);
+                var mode = (BorrowedElements.InArray(field.Type) ?? BorrowedElements.Lease(field.Type))!.Ownership;
+                var action = Levels.OfArgument(ParameterModifier.ForQualification(mode))!.Value;
+                var tier = OwnershipTable.Granted(action)!.Value;
+                entry = entry.After(new Use(new Place(field), tier, action, drop, new RetainedBy(storage, tier)));
+            }
+        }
 
         while(true)
         {
@@ -94,7 +118,7 @@ internal static class BodyCheck
 
             var walked = body.Nesting == Nesting.None ? raw : raw.ToDictionary(pair => pair.Key, pair => AsTheOwner(pair.Value, body, tiers));
             var dropReads = new List<Use>();
-            var (refused, rows) = Walk(flows, chain, body.Body, walked, view, dropReads.Add);
+            var (refused, rows) = Walk(flows, chain, body.Body, walked, view, entry, dropReads.Add);
 
             if(tiers.Charge(refused.Select(found => found.Refusal), view))
             {
@@ -103,7 +127,12 @@ internal static class BodyCheck
 
             var annotation = new OwnershipAnnotation(
                 tiers.Inferred,
-                body.Roots.SelectMany(Within).OfType<CloneExpression>().ToImmutableDictionary(clone => clone, clone => UsesTable.IsCloneCall(clone, view)));
+                body.Roots.SelectMany(Within).OfType<CloneExpression>().ToImmutableDictionary(clone => clone, clone => UsesTable.IsCloneCall(clone, view)))
+            {
+                SwitchFieldOwners = steps.Where(step => step.Kind == FlowStepKind.EndSelection).Select(step => (SwitchExpression)step.Node)
+                    .Select(choice => (Choice: choice, Owner: UsesTable.SwitchFieldOwner(choice, view))).Where(held => held.Owner is not null)
+                    .ToImmutableDictionary(held => held.Choice, held => held.Owner!),
+            };
 
             var (allFresh, unfresh) = UsesTable.ReturnFreshness(view);
             var unconditional = raw.Values.SelectMany(calls => calls).SelectMany(used => used.Uses).Where(use => use.DropTargets.IsEmpty);
@@ -119,7 +148,7 @@ internal static class BodyCheck
     }
 
     private static (ImmutableArray<Found<Refusal>> Uses, ImmutableArray<Found<RowRefusal>> Rows) Walk(
-        List<(object Root, FlowGraph Graph)> flows, FlowStep? chain, object? body, Dictionary<FlowStep, ImmutableArray<Call>> calls, BodyView view, Action<Use> dropRead)
+        List<(object Root, FlowGraph Graph)> flows, FlowStep? chain, object? body, Dictionary<FlowStep, ImmutableArray<Call>> calls, BodyView view, OwnershipState entry, Action<Use> dropRead)
     {
         var walk = new OwnershipWalk(step => calls[step], view.Order);
         var uses = new List<Found<Refusal>>();
@@ -127,7 +156,7 @@ internal static class BodyCheck
         var rows = calls.SelectMany(pair => pair.Value.SelectMany(call => call.Refused)
             .Where(IsCapture)
             .Select(refusal => new Found<RowRefusal>(pair.Key, refusal))).ToList();
-        var state = OwnershipState.Empty;
+        var state = entry;
 
         void judge(OwnershipState entering, FlowStep step)
         {

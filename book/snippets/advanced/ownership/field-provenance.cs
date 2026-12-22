@@ -20,10 +20,10 @@ public class Node
 
 public class Slot
 {
-    public Snippet.Node Current;
+    public Node Current;
     public int Count;
 
-    public Slot(Snippet.Node first)
+    public Slot(Node first)
     {
         this.Count = default(int);
         this.Current = first;
@@ -40,10 +40,10 @@ public class FieldProvenanceDemo
 {
     public static void Main()
     {
-        Snippet.Slot s = new Snippet.Slot(new Snippet.Node(1));
-        s.Current = new Snippet.Node(2);
+        Slot s = new Slot(new Node(1));
+        s.Current = new Node(2);
         s.Count = 2;
-        Snippet.Node spare = new Snippet.Node(3);
+        Node spare = new Node(3);
         s.Current = spare;
         System.Console.WriteLine($"provenance={s.Describe()}");
     }

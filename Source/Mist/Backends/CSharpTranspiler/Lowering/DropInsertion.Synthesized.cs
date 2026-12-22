@@ -91,12 +91,33 @@ internal static partial class DropInsertion
 
     public static List<InstanceStorage> DroppableStorage(ConcreteType type)
     {
-        return [.. InstanceStorage.Of(type).Where(slot => Droppable(slot.Type)).OrderBy(slot => slot.DeclarationNode?.Span.Start ?? int.MaxValue)];
+        return [.. InstanceStorage.Of(type).Where(slot => Droppable(TypeNameEmitter.Closed(slot.Type))).OrderBy(slot => slot.DeclarationNode?.Span.Start ?? int.MaxValue)];
     }
 
-    public static string StorageDrop(InstanceStorage slot)
+    public static string StorageDrop(InstanceStorage slot, string? ownerState = null)
     {
-        return slot.Field is { } field ? FieldDrop(field) : SlotDrop($"{ReceiverSpelling.This}.{BackingStorage.Slot(slot)}", slot.Type);
+        if(slot.Field is { } field)
+        {
+            return FieldDrop(field, ownerState);
+        }
+
+        var value = $"{ReceiverSpelling.This}.{BackingStorage.Slot(slot)}";
+        if(slot.Property is { } property && PropertyDropState(property, ownerState) is { } state)
+        {
+            return $"if ({state}) {{ {SlotDrop(value, slot.Type, state)} }}";
+        }
+
+        return SlotDrop(value, slot.Type);
+    }
+
+    private static string? PropertyDropState(Property property, string? ownerState)
+    {
+        if(ConstructionLowering.TracksStructProperty(property))
+        {
+            return ownerState is null ? null : $"{ownerState}.Field({ConstructionLowering.PropertyKey(property)})";
+        }
+
+        return ConstructionLowering.TracksPropertyStorage(property) ? $"{ReceiverSpelling.This}.{ConstructionLowering.PropertyState(property)}" : null;
     }
 
     private static bool Droppable(IMistType type)
@@ -118,10 +139,22 @@ internal static partial class DropInsertion
 
     public static string FieldDrop(Field field)
     {
-        return SlotDrop($"{ReceiverSpelling.This}.{IdentifierSpelling.Of(field.Name)}", field.Type);
+        return FieldDrop(field, null);
     }
 
-    private static string SlotDrop(string held, IMistType type)
+    public static string FieldDrop(Field field, string? ownerState)
+    {
+        var value = $"{ReceiverSpelling.This}.{IdentifierSpelling.Of(field.Name)}";
+        var type = TypeNameEmitter.Closed(field.Type);
+        var state = ConstructionLowering.TracksInstance(field, type)
+            ? $"{ReceiverSpelling.This}.{ConstructionLowering.FieldName(field)}"
+            : ownerState is not null && ConstructionLowering.Carries(type)
+                ? $"{ownerState}.Field({ConstructionLowering.FieldKey(field)})" : null;
+        var release = SlotDrop(value, field.Type, state);
+        return state is null ? release : $"if ({state}) {{ {release} }}";
+    }
+
+    private static string SlotDrop(string held, IMistType type, string? state = null)
     {
         if(TaskResult.Awaits(type) && UnionDropEmitter.Carrier(type) is null)
         {
@@ -131,6 +164,6 @@ internal static partial class DropInsertion
                 : TaskReleases.Completion(held, type, blocking: true);
         }
 
-        return $"{DropChain(held, type)};";
+        return $"{DropChain(held, type, construction: state)};";
     }
 }

@@ -15,16 +15,16 @@ public class Session
 
 public class Desk
 {
-    private Snippet.Session current;
+    private Session current;
 
     public Desk()
     {
-        this.current = new Snippet.Session(1);
+        this.current = new Session(1);
     }
 
     public void Renew()
     {
-        Snippet.Program.Rotate(ref this.current);
+        Program.Rotate(ref this.current);
     }
 
     public int CurrentId()
@@ -35,25 +35,25 @@ public class Desk
 
 public class Program
 {
-    public static void Touch(Snippet.Session s)
+    public static void Touch(Session s)
     {
         s.Id = s.Id + 100;
     }
 
-    public static void Rotate(ref Snippet.Session s)
+    public static void Rotate(ref Session s)
     {
-        Snippet.Session old = MistExchange.Replace<Snippet.Session>(new Snippet.Session(s.Id + 1), ref s);
+        Session old = MistExchange.Replace<Session>(new Session(s.Id + 1), ref s);
         System.Console.WriteLine(System.FormattableString.Invariant($"retired session {old.Id}"));
     }
 
     public static void Main()
     {
-        Snippet.Session session = new Snippet.Session(7);
+        Session session = new Session(7);
         Touch(session);
         System.Console.WriteLine(System.FormattableString.Invariant($"same object, changed: {session.Id}"));
         Rotate(ref session);
         System.Console.WriteLine(System.FormattableString.Invariant($"a different object now: {session.Id}"));
-        Snippet.Desk desk = new Snippet.Desk();
+        Desk desk = new Desk();
         desk.Renew();
         System.Console.WriteLine(System.FormattableString.Invariant($"desk holds session {desk.CurrentId()}"));
     }

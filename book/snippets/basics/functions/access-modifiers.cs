@@ -29,7 +29,7 @@ public class Account
 
     public static void Main(string[] args)
     {
-        Snippet.Account acct = new Snippet.Account(100);
+        Account acct = new Account(100);
         acct.Deposit(50);
         System.Console.WriteLine(System.FormattableString.Invariant($"Balance: {acct.GetBalance()}"));
     }

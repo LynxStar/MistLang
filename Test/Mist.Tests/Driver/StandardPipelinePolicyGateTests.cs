@@ -2,6 +2,7 @@ using Mist.Backends.Contracts;
 using Mist.Common.Diagnostics;
 using Mist.Driver;
 using Mist.Driver.Contracts;
+using Mist.ProgramAnalysis;
 using Mist.Tests.Helpers;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
@@ -60,8 +61,10 @@ public sealed class StandardPipelinePolicyGateTests
                 {
                     bag.ReportAt(Warning, new Absent(AbsenceReason.Unavailable));
                 }
+
+                return new SlotRefinements();
             },
-            (_, _, _) => Ran("emit", new Emission(new CompilerResult(true, null, []), 0)));
+            (_, _, _, _) => Ran("emit", new Emission(new CompilerResult(true, null, []), 0)));
 
         var options = new CompilerOptions("probe", [], new BackendId("csharp"), "out", "bin", "Probe", "Probe");
         var result = pipeline.Execute(new PipelineInput(new MistCompilation([]), [], options, diagnostics, resolution));

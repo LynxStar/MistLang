@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -23,7 +25,7 @@ internal static class DefaultSynthesis
     /// fields and no properties that factory's constructor takes its marker ALONE, so one marker serving
     /// both would put two identical signatures on the same type.
     /// </summary>
-    public const string MarkerType = $"{ConstructorConstraintInterfaces.Namespace}.__DefaultInit";
+    public static string MarkerType => TypeNames.Of(ConstructorConstraintInterfaces.Namespace, MarkerTypeName);
 
     public const string MarkerTypeName = "__DefaultInit";
 
@@ -34,7 +36,7 @@ internal static class DefaultSynthesis
     /// <c>default</c> of one: only its storage starts from its base's zero, through
     /// <see cref="StorageZero"/>, after DefaultabilityAnalyzer has held that zero against the predicate.
     /// </summary>
-    public static string? Expression(IMistType type)
+    public static string? Expression(IMistType type, string? construction = null)
     {
         type = TypeNameEmitter.Closed(type);
 
@@ -45,12 +47,12 @@ internal static class DefaultSynthesis
 
         if(type is TypeParameter parameter && DefaultWitnesses.IsWitnessed(parameter))
         {
-            return $"{DefaultConstraintWitness.Name(parameter)}()";
+            return $"{BodyEmitter.ReadDefault(parameter)}()";
         }
 
-        if(Defaultability.DeclarationOf(type) is { } declaration && IsDefaultable(declaration))
+        if(DeclarationWithDefault(type) is { } declaration)
         {
-            return DefaultWitnesses.FactoryArguments(declaration, type) is { } witnesses ? Factory(type, witnesses) : null;
+            return DefaultWitnesses.FactoryArguments(declaration, type) is { } witnesses ? Factory(type, witnesses, construction) : null;
         }
 
         // An enum is defaultable exactly when it designates a variant, there being no other way to
@@ -61,9 +63,16 @@ internal static class DefaultSynthesis
             ;
     }
 
-    private static string Factory(IMistType type, List<string> witnesses)
+    public static ConcreteType? DeclarationWithDefault(IMistType type)
     {
-        return $"{TypeNameEmitter.Emit(type)}.{FactoryName}({string.Join(", ", witnesses)})";
+        return Defaultability.DeclarationOf(type) is { } declaration
+            && RefinementClosings.UnspecifiedSlot(type) is null && IsDefaultable(declaration) ? declaration : null;
+    }
+
+    private static string Factory(IMistType type, List<string> witnesses, string? construction = null)
+    {
+        var arguments = BodyEmitter.SlotValues(type, diagnostics: null).Concat(witnesses);
+        return $"{TypeNameEmitter.Emit(type)}.{FactoryName}({string.Join(", ", construction is null ? arguments : arguments.Prepend(construction))})";
     }
 
     public static string? StorageZero(IMistType type)

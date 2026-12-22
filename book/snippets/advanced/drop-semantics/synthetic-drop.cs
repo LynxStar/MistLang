@@ -20,13 +20,13 @@ public class Handle
 
 public class Session
 {
-    private Snippets.Handle Conn;
-    private Snippets.Handle Log;
+    private Handle Conn;
+    private Handle Log;
 
     public Session(int connId, int logId)
     {
-        this.Conn = new Snippets.Handle(connId);
-        this.Log = new Snippets.Handle(logId);
+        this.Conn = new Handle(connId);
+        this.Log = new Handle(logId);
     }
 
     public void Drop()
@@ -40,7 +40,7 @@ public class Program
 {
     public static void Main()
     {
-        Snippets.Session session = new Snippets.Session(1, 2);
+        Session session = new Session(1, 2);
         try
         {
             System.Console.WriteLine("Session active");

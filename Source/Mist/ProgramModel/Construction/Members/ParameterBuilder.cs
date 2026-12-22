@@ -67,6 +67,11 @@ internal sealed class ParameterBuilder
             }
         }
 
+        if(scope is MemberScope member)
+        {
+            member.Parameters = parameters;
+        }
+
         return parameters;
     }
 
@@ -84,6 +89,19 @@ internal sealed class ParameterBuilder
         var written = (param.OwnershipSpecifier as WrittenOwnershipSpecifierParameterOwnershipSpecifierNode)?.Specifier;
         var ownership = isSlotBorrow ? OwnershipKind.Borrowed : MemberTypeBuilder.ResolveOwnership(written);
         var isRef = param.RefModifier is not null || isSlotBorrow;
+        var type = resolution.Type;
+        if(ownership == OwnershipKind.Unrestricted && type is QualifiedType { ReferentType: TypeParameter { ProjectedOwnership: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef } referent })
+        {
+            type = referent;
+            var projected = ParameterModifier.ForQualification(referent.ProjectedOwnership.Value);
+            ownership = projected.Ownership;
+            isRef |= projected.IsRef;
+            isReadonly |= projected.IsReadonly;
+        }
+        else if(ownership == OwnershipKind.Unrestricted && type is TypeParameter { ProjectedOwnership: OwnershipKind.Owned })
+        {
+            ownership = OwnershipKind.Owned;
+        }
 
         // For a Mist parameter the direction follows from what was written, since the language has
         // one by-ref spelling and `readonly ref` is the only readonly one. It is recorded anyway so
@@ -99,7 +117,7 @@ internal sealed class ParameterBuilder
                 ? ByRefDirection.None
                 : isReadonly ? ByRefDirection.In : ByRefDirection.Ref);
 
-        var parameter = new Parameter(name, resolution.Type, modifier)
+        var parameter = new Parameter(name, type, modifier)
         {
             IsFlattened = param.ParamsModifier is not null,
             IsFailed = resolution.IsFailed,

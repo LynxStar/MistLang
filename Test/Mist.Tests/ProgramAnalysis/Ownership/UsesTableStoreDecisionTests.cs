@@ -44,6 +44,20 @@ public sealed class UsesTableStoreDecisionTests
         Assert.Equal(level, refused.Holder);
     }
 
+    [Fact]
+    public void ABorrowedCopyableStructReceiverCannotBeReassigned()
+    {
+        var plain = HandBuiltModel.OwnedStruct("Plain");
+        u.This = Holder.Borrowed;
+        var self = new ThisExpression(HandBuiltModel.Node(), plain);
+        var assigned = Assign(self, Ref(u.Local("spare", plain)));
+
+        var refused = Assert.Single(Assert.Single(f.At(assigned)).Refused);
+
+        Assert.Equal(RowReason.LeaseNameAssigned, refused.Reason);
+        Assert.Same(self, refused.At);
+    }
+
     // The same store where 'this' is held as its owner holds it -- an owned member, or the type's own Drop() -- is an
     // Owning_Slot assigned an Owned_Value: a Replace (ownership-v3 Requirement 21.3 and 21.4).
     [Theory]

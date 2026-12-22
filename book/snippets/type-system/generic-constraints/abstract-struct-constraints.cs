@@ -12,14 +12,14 @@ internal interface IRepository<T>
 
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
 internal struct Holder<T>
-    where T : Snippet.IPrintable
+    where T : IPrintable
 {
     public T Value;
 
     public Holder(T value)
     {
         this.Value = default(Holder<T>).Value!;
-        this.Value = value;
+        MistǀReceiver<T>.Rebind(ref this.Value, value);
     }
 
     private Holder(T p0, Mist.Emission.CSharp.__StructInit marker)

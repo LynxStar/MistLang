@@ -29,6 +29,29 @@ internal static class OverloadPinning
         return callee is not null && !parameter.Modifier.IsRef ? CastFor(argument, target, callee is Operator || Overloaded(callee)) : null;
     }
 
+    public static string? CastForArgument(Expression argument, Parameter parameter, IMistType closedTarget, Method? callee)
+    {
+        if(argument is not TupleLiteralExpression)
+        {
+            return CastFor(argument, parameter, closedTarget, callee);
+        }
+
+        return CastForArgument(argument, parameter.Type, closedTarget,
+            callee is not null && !parameter.Modifier.IsRef && Overloaded(callee));
+    }
+
+    public static string? CastForArgument(Expression argument, IMistType declaredTarget, IMistType closedTarget, bool overloaded)
+    {
+        if(argument is not TupleLiteralExpression tuple)
+        {
+            return CastFor(argument, argument is LambdaExpression or FunctionReferenceExpression ? closedTarget : declaredTarget, overloaded);
+        }
+
+        return overloaded && !UnknownUnions.Widens(tuple.Type, closedTarget) && NeedsTupleTarget(tuple, closedTarget)
+            ? TypeNameEmitter.Emit(closedTarget)
+            : null;
+    }
+
     public static string? CastFor(Expression argument, IMistType target, bool overloaded)
     {
         if(!overloaded || UnknownUnions.Widens(argument.Type, target))
@@ -51,6 +74,23 @@ internal static class OverloadPinning
         }
 
         return target is not (UnknownType or MemberType or ConstructedType { Definition: MemberType }) || Mentions(target) ? null : TypeNameEmitter.Emit(target);
+    }
+
+    private static bool NeedsTupleTarget(TupleLiteralExpression tuple, IMistType target)
+    {
+        if(TypeNameEmitter.TupleSlots(target) is not { } slots || slots.Count != tuple.Elements.Count)
+        {
+            return false;
+        }
+
+        return tuple.Elements.Zip(slots).Any(pair => pair.First switch
+        {
+            LambdaExpression lambda => CastFor(lambda, pair.Second, overloaded: true) is not null,
+            TupleLiteralExpression nested => NeedsTupleTarget(nested, pair.Second),
+            _ => pair.First.Type is TypeParameter
+                && !ConversionRelation.IsWithin(pair.First.Type, pair.Second)
+                && ConversionClassifier.IsFree(pair.First.Type, pair.Second, interner: null),
+        });
     }
 
     public static bool Overloaded(Indexer indexer)

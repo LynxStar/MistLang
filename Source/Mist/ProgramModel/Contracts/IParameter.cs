@@ -10,4 +10,8 @@ public interface IParameter
     IMistType Type { get; }
 
     ParameterModifier Modifier { get; }
+
+    OwnershipKind RetainedOwnership { get; }
+
+    bool IsRetainedByReceiver { get; }
 }

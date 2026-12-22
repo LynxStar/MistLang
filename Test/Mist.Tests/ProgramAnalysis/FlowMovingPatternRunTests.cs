@@ -31,7 +31,8 @@ public sealed class FlowMovingPatternRunTests
             (Kind.Evaluate, scrutinee), (Kind.Run, test), (Kind.Run, moving), (Kind.Bind, moving), (Kind.End, test),
             (Kind.Leave, then), (Kind.End, statement), (Kind.Leave, body));
         Shows(Along(graph, 1),
-            (Kind.Evaluate, scrutinee), (Kind.Run, test), (Kind.End, test), (Kind.End, statement), (Kind.Leave, otherwise), (Kind.Leave, body));
+            (Kind.Evaluate, scrutinee), (Kind.Run, test), (Kind.End, test), (Kind.End, statement),
+            (Kind.Leave, otherwise), (Kind.End, statement), (Kind.Leave, body));
     }
 
     [Fact]
@@ -63,7 +64,8 @@ public sealed class FlowMovingPatternRunTests
         var graph = FlowGraphBuilder.Build(choice);
 
         Shows(Along(graph, 0),
-            (Kind.Evaluate, scrutinee), (Kind.Run, chosen), (Kind.Run, moving), (Kind.Bind, moving), (Kind.Evaluate, one), (Kind.End, chosen), (Kind.End, choice));
+            (Kind.Evaluate, scrutinee), (Kind.Run, chosen), (Kind.Run, moving), (Kind.Bind, moving), (Kind.Match, chosen),
+            (Kind.Evaluate, one), (Kind.End, chosen), (Kind.End, choice));
         Shows(Along(graph, 1),
             (Kind.Evaluate, scrutinee), (Kind.Run, chosen), (Kind.End, chosen),
             (Kind.Run, fallback), (Kind.Evaluate, two), (Kind.End, fallback), (Kind.End, choice));

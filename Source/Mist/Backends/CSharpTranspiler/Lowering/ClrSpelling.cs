@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -6,10 +7,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
 /// What the backend writes for a Standard type the CLR already has. An intrinsic type is never
-/// emitted as a declaration, so every mention of one is a name the emitter SUBSTITUTES, and a
-/// substituted name is spelled in full, a keyword counting as such; CSharpEmitterV2.EmitUsings says
-/// why no directive covers one. The metadata name beside it is what <see cref="IntrinsicSupply"/>
-/// looks the type up by, so the audit and the emitter cannot name two different types.
+/// emitted as a declaration, so every mention of one is a name the emitter SUBSTITUTES: a keyword, or
+/// the CLR type's full name, which <see cref="TypeNames"/> shortens like any other. The metadata name
+/// beside it is what <see cref="IntrinsicSupply"/> looks the type up by, so the audit and the emitter
+/// cannot name two different types.
 /// <see cref="AmbientProvider.WellKnownTypeMap"/> maps the other direction, CLR to Mist, for the
 /// types that arrive from metadata.
 /// </summary>
@@ -55,12 +56,17 @@ internal static class ClrSpelling
 
     public static string? Spelling(IMistType definition)
     {
-        return ByMistName.GetValueOrDefault(definition.FullyQualifiedName).Spelling;
+        return Written(ByMistName.GetValueOrDefault(definition.FullyQualifiedName).Spelling);
     }
 
     public static string? Spelling(WellKnownType type)
     {
-        return ByMistName.GetValueOrDefault(type.FullyQualifiedName).Spelling;
+        return Written(ByMistName.GetValueOrDefault(type.FullyQualifiedName).Spelling);
+    }
+
+    private static string? Written(string? spelling)
+    {
+        return spelling is not null && spelling.Contains('.') ? TypeNames.Of(spelling) : spelling;
     }
 
     public static string? MetadataName(IMistType definition)

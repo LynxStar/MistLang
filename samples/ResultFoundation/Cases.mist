@@ -26,30 +26,47 @@ public class Cases
 
     public static string DescribeOverlap(Result<string, string> result)
     {
-        return result.Inspect() switch
+        if (result is string text)
         {
-            (true, var value) => $"success length={value.Length}",
-            (false, var error) => $"error length={error.Length}",
-            _ => "unreachable"
-        };
+            if (result.IsSuccess)
+            {
+                return $"success length={text.Length}";
+            }
+
+            return $"error length={text.Length}";
+        }
+
+        return "unreachable";
     }
 
     public static string DescribeOptional(Result<int?, string> result)
     {
-        return result.Inspect() switch
+        if (result.IsSuccess)
         {
-            (true, var value) => $"optional={value ?? -1}",
-            (false, var error) => $"error={error}",
+            return result switch
+            {
+                int value => $"optional={value}",
+                _ => "optional=-1"
+            };
+        }
+
+        return result switch
+        {
+            string error => $"error={error}",
             _ => "unreachable"
         };
     }
 
     public static string DescribeVoid(Result<void, string> result)
     {
-        return result.Inspect() switch
+        if (result.IsSuccess)
         {
-            (true, var value) => $"void={value}",
-            (false, var error) => $"error={error}",
+            return "void=Void";
+        }
+
+        return result switch
+        {
+            string error => $"error={error}",
             _ => "unreachable"
         };
     }
@@ -74,7 +91,7 @@ public class Cases
     {
         if (fail)
         {
-            return new MessageError("shared error");
+            return new Error("shared error");
         }
 
         return 9;
@@ -88,15 +105,14 @@ public class Cases
 
     public static string DescribeShared(Result<string> result)
     {
-        return result.Inspect() switch
+        return result switch
         {
-            (true, var value) => value,
-            (false, var error) => error.Message,
-            _ => "unreachable"
+            string value => value,
+            Error error => error.Message
         };
     }
 
-    public static Result<int, string | MessageError> ErrorUnion(bool fail)
+    public static Result<int, string | Error> ErrorUnion(bool fail)
     {
         return Program.Read(fail)!;
     }
@@ -123,10 +139,18 @@ public class Cases
 
     public static string DescribeName(Result<string?, string> result)
     {
-        return result.Inspect() switch
+        if (result.IsSuccess)
         {
-            (true, var value) => value ?? "absent",
-            (false, var error) => error,
+            return result switch
+            {
+                string value => value,
+                _ => "absent"
+            };
+        }
+
+        return result switch
+        {
+            string error => error,
             _ => "unreachable"
         };
     }
@@ -175,13 +199,12 @@ public class Cases
         return value;
     }
 
-    public static Result<int, MessageError> Mapped(bool fail)
+    public static Result<int, Error> Mapped(bool fail)
     {
-        return Program.Read(fail).Inspect() switch
+        return Program.Read(fail) switch
         {
-            (true, var value) => value.AsSuccess(),
-            (false, var error) => new MessageError(error).AsFailure(),
-            _ => new MessageError("unreachable").AsFailure()
+            int value => value.AsSuccess(),
+            string error => new Error(error).AsFailure()
         };
     }
 
@@ -209,12 +232,12 @@ public class Cases
 
     public static string DescribeVoidOverlap(Result<void, void> value)
     {
-        return value.Inspect() switch
+        if (value.IsSuccess)
         {
-            (true, var payload) => "void overlap success",
-            (false, var payload) => "void overlap failure",
-            _ => "unreachable"
-        };
+            return "void overlap success";
+        }
+
+        return "void overlap failure";
     }
 
     public static string DirectError(bool fail)
@@ -291,23 +314,17 @@ public class Cases
         with string outer = "outer";
         Console.WriteLine(Program.Describe(Context(true)));
         Console.WriteLine(Current());
-        Console.WriteLine(Mapped(true).Inspect() switch
+        Console.WriteLine(Mapped(true) switch
         {
-            (true, var value) => $"mapped success={value}",
-            (false, var error) => $"mapped error={error.Message}",
-            _ => "unreachable"
+            int value => $"mapped success={value}",
+            Error error => $"mapped error={error.Message}"
         });
         var union = ErrorUnion(true);
-        Console.WriteLine(union.Inspect() switch
+        Console.WriteLine(union switch
         {
-            (true, var value) => $"union success={value}",
-            (false, var error) => error switch
-            {
-                string message => $"union error={message}",
-                MessageError problem => problem.Message,
-                _ => "unreachable"
-            },
-            _ => "unreachable"
+            int value => $"union success={value}",
+            string message => $"union error={message}",
+            Error problem => problem.Message
         });
     }
 }

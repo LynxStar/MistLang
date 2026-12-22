@@ -25,7 +25,9 @@ internal sealed class AnalysisContext(
     AnalysisModel? scopedModel = null,
     AnalysisScope? program = null,
     ExpressionFailures? failures = null,
-    FlowGraphs? graphs = null)
+    FlowGraphs? graphs = null,
+    SlotRefinements? refinements = null,
+    PurityInference? purity = null)
 {
     private readonly FlowGraphs graphs = graphs ?? FlowGraphs.Shared;
 
@@ -34,6 +36,10 @@ internal sealed class AnalysisContext(
     private readonly DiagnosticBag diagnostics = Announce(diagnostics);
 
     public AnalysisModel Model { get; } = scopedModel ?? new AnalysisModel(model, scope, sourcePaths);
+
+    public PurityInference Purity => field ??= purity ?? new PurityInference(this);
+
+    public SlotRefinements Refinements { get; } = refinements ?? new();
 
     /// <summary>
     /// Every type and body with Mist source, whatever this scope judges. A rule that follows calls reads
@@ -115,6 +121,11 @@ internal sealed class AnalysisContext(
             return AccessDirection.Read;
         }
 
+        return AssignmentDirection(assignment);
+    }
+
+    public static AccessDirection AssignmentDirection(Expression assignment)
+    {
         return assignment is AssignmentExpression { IsCoalescing: false } ? AccessDirection.Write : AccessDirection.ReadWrite;
     }
 

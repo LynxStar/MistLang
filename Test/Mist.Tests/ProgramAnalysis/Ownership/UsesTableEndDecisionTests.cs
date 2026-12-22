@@ -22,7 +22,7 @@ public sealed class UsesTableEndDecisionTests
     }
 
     [Fact]
-    public void ABorrowedNameOfAStructThatAPatternBindsIsALeaseAndOnlyADeclaredOneEndsTheCopyItHolds()
+    public void APatternAndADeclaredBorrowBothReleaseOnlyTheLease()
     {
         var bound = u.Local("n", u.Blade, Holder.Borrowed);
         var declared = u.Local("b", u.Blade, Holder.Borrowed);
@@ -31,7 +31,7 @@ public sealed class UsesTableEndDecisionTests
         var block = HandBuiltModel.Block(StatementUsesFragments.Declare(declared, UsesFragments.Ref(k)));
 
         Assert.Equal([["~n"]], StatementUsesFragments.Told(s.At(FlowStepKind.End, tested)));
-        Assert.Equal([["~Block"], ["~b", "b:End"]], StatementUsesFragments.Told(s.At(FlowStepKind.Leave, block)));
+        Assert.Equal([["~Block"], ["~b"]], StatementUsesFragments.Told(s.At(FlowStepKind.Leave, block)));
     }
 
     [Fact]

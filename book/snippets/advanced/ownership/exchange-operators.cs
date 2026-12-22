@@ -5,9 +5,9 @@ namespace Snippet;
 public class Node
 {
     public int Value;
-    public Snippet.Node? Next;
+    public Node? Next;
 
-    public Node(int value, Snippet.Node? next)
+    public Node(int value, Node? next)
     {
         this.Value = default(int);
         this.Next = null;
@@ -18,19 +18,19 @@ public class Node
 
 public class Stack
 {
-    private Snippet.Node? head;
+    private Node? head;
 
     public void Push(int value)
     {
-        Snippet.Node? rest = MistExchange.Replace<Snippet.Node?>(null, ref this.head);
-        this.head = new Snippet.Node(value, rest);
+        Node? rest = MistExchange.Replace<Node?>(null, ref this.head);
+        this.head = new Node(value, rest);
     }
 
     public int? Pop()
     {
-        Snippet.Node? top = MistExchange.Replace<Snippet.Node?>(null, ref this.head);
+        Node? top = MistExchange.Replace<Node?>(null, ref this.head);
         {
-            if (top is Snippet.Node node)
+            if (top is Node node)
             {
                 MistExchange.Swap(ref this.head, ref node.Next);
                 return node.Value;
@@ -63,20 +63,20 @@ public class Page
 
 public class Logger
 {
-    private Snippet.Page current;
+    private Page current;
     private int pages;
 
     public Logger()
     {
         this.pages = default(int);
-        this.current = new Snippet.Page(1);
+        this.current = new Page(1);
         this.pages = 1;
     }
 
-    public Snippet.Page Rotate()
+    public Page Rotate()
     {
         this.pages = this.pages + 1;
-        return MistExchange.Replace<Snippet.Page>(new Snippet.Page(this.pages), ref this.current);
+        return MistExchange.Replace<Page>(new Page(this.pages), ref this.current);
     }
 
     public int Current()
@@ -89,13 +89,13 @@ public class Program
 {
     public static void Main()
     {
-        Snippet.Stack stack = new Snippet.Stack();
+        Stack stack = new Stack();
         stack.Push(1);
         stack.Push(2);
         stack.Push(3);
         System.Console.WriteLine(System.FormattableString.Invariant($"popped {(object?)stack.Pop() ?? "Void"}, then {(object?)stack.Pop() ?? "Void"}"));
-        Snippet.Logger log = new Snippet.Logger();
-        Snippet.Page finished = log.Rotate();
+        Logger log = new Logger();
+        Page finished = log.Rotate();
         System.Console.WriteLine(System.FormattableString.Invariant($"finished page {finished.Number}, writing page {log.Current()}"));
         int[] slots = new int[] { 10, 20 };
         MistExchange.Swap(ref slots[0], ref slots[1]);

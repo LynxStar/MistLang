@@ -3,7 +3,7 @@ using System;
 
 namespace Snippet;
 
-[System.SerializableAttribute]
+[SerializableAttribute]
 internal class Config
 {
     private string name;
@@ -17,10 +17,10 @@ internal class Config
 
 internal class Service
 {
-    [System.ObsoleteAttribute("use RunV2")]
+    [ObsoleteAttribute("use RunV2")]
     public void Run()
     {
-        System.Console.WriteLine("Service.Run called");
+        Console.WriteLine("Service.Run called");
     }
 
     public Service()
@@ -37,7 +37,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Service svc = new Snippet.Service();
+        Service svc = new Service();
         svc.Run();
     }
 

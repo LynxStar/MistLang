@@ -25,24 +25,39 @@ internal static class CastLowering
     public static bool ByLocation(CastOperator? operation)
     {
         return operation is { Modifiers.IsIntrinsic: false, CopiesClone: false, ClonesThrough: null }
-            && LendingConvention.ByLocation(operation.SourceParameter);
+            && ArgumentKeywords.BorrowsByRef(AsyncPromotion.Declaration(operation).ParametersList[0], operation);
     }
 
     public static string LocationName(CastOperator operation)
     {
         var declaring = (ConcreteType)operation.DeclaringType!;
-        return $"__mistBorrowCast{declaring.CastOperatorsList.IndexOf(operation)}";
+        var index = declaring.CastOperatorsList.IndexOf(operation);
+        return TakesSlotValues(operation) ? $"{SlotAnchors.Stored}BorrowCast{index}" : $"__mistBorrowCast{index}";
     }
 
     public static string LocationCall(
-        CastOperator operation, Expression operand, IMistType? parameter, IMistType result, DiagnosticBag diagnostics)
+        CastOperator operation, Expression operand, IMistType? parameter, IMistType result, TypeSubstitution closing, DiagnosticBag diagnostics)
     {
-        var declaring = UnsafeReach.ClosedOwner(operation.DeclaringType!, parameter ?? operand.Type, result);
+        var routed = TakesSlotValues(operation);
+        var declaring = routed
+            ? OperatorMethods.Owner(operation, result, closing)
+            : UnsafeReach.ClosedOwner(operation.DeclaringType!, parameter ?? operand.Type, result);
         var writer = new CSharpWriter();
-        writer.Append($"{TypeNameEmitter.Emit(declaring)}.{LocationName(operation)}(ref ");
-        BodyEmitter.EmitLocation(operand, writer, diagnostics);
+        writer.Append($"{TypeNameEmitter.Emit(declaring)}.{LocationName(operation)}(");
+
+        foreach(var value in routed ? BodyEmitter.SlotValues(declaring, diagnostics) : [])
+        {
+            writer.Append($"{value}, ");
+        }
+
+        BodyEmitter.EmitArguments([operand], operation.ParametersList, parameter is null ? null : [parameter], writer, diagnostics, operation);
         writer.Append(")");
         return writer.ToString();
+    }
+
+    private static bool TakesSlotValues(CastOperator operation)
+    {
+        return OperatorMethods.Applies(operation) && SlotRoutes.ValueRouted(operation.DeclaringType!).Count > 0;
     }
 
     public static string Argument(CastExpression cast, string operand)
@@ -52,23 +67,19 @@ internal static class CastLowering
             return UnknownUnions.Widening(cast.Operand.Type, cast.Type, operand) ?? operand;
         }
 
-        return cast.Operator is { Modifiers.IsIntrinsic: false } && OverloadPinning.CastFor(cast.Operand, parameter, overloaded: true) is { } pinned
-            ? $"({pinned})({operand})"
-            : Step(cast.Operand.Type, parameter, operand);
+        return Argument(cast.Operand, parameter, cast.Operator, operand);
     }
 
-    public static string Implicit(ImplicitConversionExpression conversion, string operand)
+    public static string Implicit(ImplicitConversionExpression conversion, string operand, DiagnosticBag? diagnostics = null)
     {
         if(conversion is not { Operator: { } called, ParameterType: { } parameter })
         {
             return UnknownUnions.Widening(conversion.Operand.Type, conversion.TargetType, operand) ?? operand;
         }
 
-        var argument = !called.Modifiers.IsIntrinsic && OverloadPinning.CastFor(conversion.Operand, parameter, overloaded: true) is { } pinned
-            ? $"({pinned})({operand})"
-            : Step(conversion.Operand.Type, parameter, operand);
-        var result = ReadsPattern(called, parameter)
-            ? Pattern(argument)
+        var argument = Argument(conversion.Operand, parameter, called, operand);
+        var result = ReadsPattern(called, parameter) ? Pattern(argument)
+            : OperatorMethods.Applies(called) ? OperatorMethods.Call(called, OperatorMethods.Owner(called, conversion.Type, conversion.OperatorClosing), [argument], diagnostics)
             : $"(({TypeNameEmitter.Emit(conversion.Type)})({argument}))";
 
         return Widen(conversion, result);
@@ -99,6 +110,18 @@ internal static class CastLowering
     public static string Pattern(string regex)
     {
         return RegexLowering.PatternOf($"({regex})");
+    }
+
+    private static string Argument(Expression value, IMistType parameter, CastOperator? called, string operand)
+    {
+        if(called is not null && OperatorMethods.HasUnknownSource(called) && OperatorMethods.Applies(called))
+        {
+            return UnknownUnions.Widening(value.Type, parameter, operand) ?? $"({TypeNameEmitter.EmitOptional(parameter)})({operand})";
+        }
+
+        return called is { Modifiers.IsIntrinsic: false } && OverloadPinning.CastFor(value, parameter, overloaded: true) is { } pinned
+            ? $"({pinned})({operand})"
+            : Step(value.Type, parameter, operand);
     }
 
     private static string Step(IMistType from, IMistType parameter, string operand)

@@ -8,8 +8,8 @@ internal class Program
 {
     public static void Main()
     {
-        MyProject.Models.User user = new MyProject.Models.User("Alice");
-        MyProject.Services.UserService service = new MyProject.Services.UserService();
+        User user = new User("Alice");
+        UserService service = new UserService();
         System.Console.WriteLine(service.Greet(user));
     }
 

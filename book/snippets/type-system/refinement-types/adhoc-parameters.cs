@@ -28,9 +28,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        string result = Snippet.Validator.Process(42);
+        string result = Validator.Process(42);
         System.Console.WriteLine(result);
-        string range = Snippet.Validator.Range(5, 500);
+        string range = Validator.Range(5, 500);
         System.Console.WriteLine(range);
     }
 

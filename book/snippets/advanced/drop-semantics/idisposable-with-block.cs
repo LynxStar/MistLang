@@ -8,8 +8,8 @@ public class Program
     public static void Main()
     {
         {
-            var ms = new System.IO.MemoryStream();
-            MistContext.Push<System.IO.MemoryStream>(ms);
+            var ms = new MemoryStream();
+            MistContext.Push<MemoryStream>(ms);
             try
             {
                 ms.WriteByte(42);
@@ -17,7 +17,7 @@ public class Program
             }
             finally
             {
-                MistContext.Pop<System.IO.MemoryStream>();
+                MistContext.Pop<MemoryStream>();
             }
         }
     }

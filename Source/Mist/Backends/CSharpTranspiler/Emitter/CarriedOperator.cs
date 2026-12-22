@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -26,69 +27,84 @@ internal static class CarriedOperator
         return Applies(compound.Operator);
     }
 
-    private static bool Applies(Operator? op)
+    public static bool Applies(Operator? op)
     {
         return op is { Modifiers.IsIntrinsic: false }
-            && (op.DeclaringType is ConcreteType { IsIntrinsic: true } || op.TypeParametersList.Count > 0 || BorrowsAtLocation(op));
+            && (op.DeclaringType is ConcreteType { IsIntrinsic: true } || op.TypeParametersList.Count > 0 || OperatorMethods.Applies(op) || BorrowsAtLocation(op));
     }
 
     public static bool BorrowsAtLocation(Operator op)
     {
-        return op.ParametersList.Any(LendingConvention.ByLocation);
+        return AsyncPromotion.Declaration(op).ParametersList.Any(LendingConvention.ByLocation);
     }
 
     public static string Name(Operator op)
     {
         var prefix = op.DeclaringType is ConcreteType { IsIntrinsic: true } ? op.DeclaringType.Name + "_" : "";
         var instance = UnionSpecialization.CurrentMethod();
-        return prefix + (ReferenceEquals(instance?.Method, op) ? UnionSpecialization.Name(op.Name, instance.Arguments) : op.Name);
+        return prefix + (ReferenceEquals(instance?.Method, op) ? UnionSpecialization.Name(op, instance.Arguments) : op.Name);
     }
 
     public static string Call(BinaryExpression binary, DiagnosticBag diagnostics)
     {
         var op = binary.Operator!;
-        return Call(op, binary.OperatorClosing, binary.ParameterTypes,
-            [Argument(op.ParametersList[0], binary.Left, diagnostics), Argument(op.ParametersList[1], binary.Right, diagnostics)]);
+        return Call(op, binary.OperatorClosing, binary.ParameterTypes, Arguments(op, [binary.Left, binary.Right], binary.ParameterTypes, diagnostics));
     }
 
     public static string Call(UnaryExpression unary, DiagnosticBag diagnostics)
     {
         var op = unary.Operator!;
-        return Call(op, unary.OperatorClosing, unary.ParameterTypes, [Argument(op.ParametersList[0], unary.Operand, diagnostics)]);
+        return Call(op, unary.OperatorClosing, unary.ParameterTypes, Arguments(op, [unary.Operand], unary.ParameterTypes, diagnostics));
     }
 
     public static string Call(CompoundAssignmentExpression compound, string target, DiagnosticBag diagnostics)
     {
         var op = compound.Operator!;
-        var first = LendingConvention.ByLocation(op.ParametersList[0])
-            ? $"ref {target}" : target;
-        return Call(op, compound.OperatorClosing, compound.ParameterTypes, [first, Argument(op.ParametersList[1], compound.Value, diagnostics)]);
-    }
+        var parameters = AsyncPromotion.Declaration(op).ParametersList;
+        var writer = new CSharpWriter();
+        Expression[] arguments = parameters.Count == 1 ? [compound.Target] : [compound.Target, compound.Value];
+        writer.Append(ArgumentKeywords.Prefix(parameters[0], op));
+        BodyEmitter.EmitPreparedArgument(arguments, parameters[0], compound.ParameterTypes?.ElementAtOrDefault(0), target, writer, diagnostics, op);
 
-    private static string Argument(Parameter parameter, Expression operand, DiagnosticBag diagnostics)
-    {
-        if(!LendingConvention.ByLocation(parameter))
+        if(parameters.Count > 1)
         {
-            return BodyEmitter.Render(operand, diagnostics);
+            writer.Append(", ");
+            writer.Append(ArgumentKeywords.Prefix(parameters[1], op));
+            BodyEmitter.EmitFilledArgument(arguments, 1, parameters[1],
+                compound.ParameterTypes?.ElementAtOrDefault(1), writer, diagnostics, op);
         }
 
+        return Call(op, compound.OperatorClosing, compound.ParameterTypes, writer.ToString());
+    }
+
+    private static string Arguments(Operator op, IReadOnlyList<Expression> operands, IReadOnlyList<IMistType>? types, DiagnosticBag diagnostics)
+    {
         var writer = new CSharpWriter();
-        writer.Append(ArgumentKeywords.For(parameter));
-        BodyEmitter.EmitLocation(operand, writer, diagnostics);
+        BodyEmitter.EmitArguments(operands, op.ParametersList, types, writer, diagnostics, op);
         return writer.ToString();
     }
 
-    private static string Call(Operator op, TypeSubstitution closing, IReadOnlyList<IMistType>? parameterTypes, IReadOnlyList<string> operands)
+    private static string Call(Operator op, TypeSubstitution closing, IReadOnlyList<IMistType>? parameterTypes, string operands)
     {
+        if(OperatorMethods.Applies(op))
+        {
+            return OperatorMethods.Call(op, OperatorMethods.Owner(op, converted: null, closing), [operands], diagnostics: null);
+        }
+
         var arguments = op.TypeParametersList.Select(parameter => closing.Apply(parameter, null)).ToArray();
         arguments = arguments.Select(TypeNameEmitter.Closed).ToArray();
 
-        var name = arguments.Length > 0 ? UnionSpecialization.Name(op.Name, arguments) : op.Name;
+        var name = arguments.Length > 0 ? UnionSpecialization.Name(op, arguments) : op.Name;
         var declaring = op.DeclaringType!;
+        if(declaring is ConcreteType { IsIntrinsic: true })
+        {
+            CarriedOperatorUses.Record(op, arguments);
+        }
+
         var owner = declaring is ConcreteType { IsIntrinsic: true }
-            ? "MistIntrinsics." + declaring.Name + "_"
+            ? $"{TypeNames.Of("MistIntrinsics")}." + declaring.Name + "_"
             : TypeNameEmitter.Emit(UnsafeReach.ClosedOwner(declaring, parameterTypes?.ToArray() ?? [])) + ".";
-        return $"{owner}{name}({string.Join(", ", operands)})";
+        return $"{owner}{name}({operands})";
     }
 
     public static void Emit(Operator op, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -98,6 +114,7 @@ internal static class CarriedOperator
             return;
         }
 
+        using var reach = SlotReach.OfOperator(op);
         writer.WriteLine($"public static {MethodEmitter.EmitSignature(op, diagnostics, Name(op))}");
         using(writer.Block())
         {

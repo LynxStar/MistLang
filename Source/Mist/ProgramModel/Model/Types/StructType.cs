@@ -4,7 +4,7 @@ using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.ProgramModel.Model.Types;
 
-internal sealed class StructType(
+internal class StructType(
     string name, string namespaceName, Scope? parentScope, MistType? declaringType, TypeDeclarationNode? declarationNode)
     : ConcreteType(name, namespaceName, parentScope, declaringType, declarationNode),
     IStructType

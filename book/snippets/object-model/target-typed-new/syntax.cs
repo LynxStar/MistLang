@@ -25,7 +25,7 @@ internal class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Point p = new Snippet.Point(3, 4);
+        Point p = new Point(3, 4);
         System.Console.WriteLine(p.Describe());
     }
 

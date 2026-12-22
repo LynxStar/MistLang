@@ -107,16 +107,17 @@ public sealed class UsesTableDeclarationRowsTests
     }
 
     [Fact]
-    public void ABorrowedNameOfAStructHoldsItsOwnCopyAndAnyOtherLeaseOfAStructIsAGrant()
+    public void AStructLoanHoldsItsSourceUntilTheNameEnds()
     {
         var k = u.Local("k", u.Blade);
-        var copied = Assert.Single(s.Declared(StatementUsesFragments.Declare(u.Local("b", u.Blade, Holder.Borrowed), UsesFragments.Ref(k))));
+        var borrowed = u.Local("b", u.Blade, Holder.Borrowed);
+        var lent = Assert.Single(s.Declared(StatementUsesFragments.Declare(borrowed, UsesFragments.Ref(k))));
         var taken = s.Declared(StatementUsesFragments.Declare(u.Local("c", u.Blade, Holder.Borrowed), UsesFragments.New(u.Blade, null, [])));
         var frozen = u.Local("f", u.Blade, Holder.Frozen);
         var viewed = Assert.Single(s.Declared(StatementUsesFragments.Declare(frozen, UsesFragments.Ref(k))));
 
-        Assert.Equal(["k:LiveView", "+b"], StatementUsesFragments.Told(copied));
-        Assert.Null(Assert.Single(copied.Uses).Until);
+        Assert.Equal(["k:Borrow", "+b"], StatementUsesFragments.Told(lent));
+        Assert.Same(borrowed, Assert.Single(lent.Uses).Until);
         Assert.Equal([["tmp:Move", "+c"], ["tmp:End"]], StatementUsesFragments.Told(taken));
         Assert.Equal(["k:Freeze", "+f"], StatementUsesFragments.Told(viewed));
         Assert.Same(frozen, Assert.Single(viewed.Uses).Until);

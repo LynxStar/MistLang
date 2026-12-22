@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -44,6 +45,8 @@ internal static class IntrinsicCalls
         InvariantConversion,
 
         InvariantOrder,
+
+        ClrExceptionKey,
     }
 
     public static bool Respells(Method? callee)
@@ -72,13 +75,15 @@ internal static class IntrinsicCalls
             Respelling.CloneAsSelf => Receiver(callee, receiver),
             Respelling.ArrayEnumerator => ArrayEnumeration.Rewrite(
                 Receiver(callee, receiver),
-                receiverType ?? throw new InvalidOperationException($"ICE: '{callee.Name}' was invoked on an untyped receiver.")),
+                receiverType ?? throw new InvalidOperationException($"ICE: '{callee.Name}' was invoked on an untyped receiver."),
+                conditional),
             Respelling.TaskCombinator => TaskCombinators.Rewrite(callee, arguments),
             Respelling.RegexFullMatch => RegexLowering.IsFullMatch(
                 arguments[0], RegexLowering.PatternOf(Receiver(callee, receiver))),
             Respelling.InvariantCase => $"{Receiver(callee, receiver)}{access}{callee.Name}Invariant()",
-            Respelling.InvariantConversion => $"System.Convert.{callee.Name}({string.Join(", ", arguments)}, {InvariantCulture.Provider})",
+            Respelling.InvariantConversion => $"{TypeNames.Of("System.Convert")}.{callee.Name}({string.Join(", ", arguments)}, {InvariantCulture.Provider})",
             Respelling.InvariantOrder => $"{Receiver(callee, receiver)}{access}Sort({InvariantCulture.Order(receiverType)})",
+            Respelling.ClrExceptionKey => ClrExceptionKeys.Rewrite(callee.Name, arguments),
             _ => throw new InvalidOperationException(
                 $"ICE: '{callee.Name}' is not an invocation the backend respells."),
         };
@@ -117,6 +122,7 @@ internal static class IntrinsicCalls
             { Modifiers.IsStatic: true } when Declares(declaring, "Standard.Convert") && ConvertsText(callee) => Respelling.InvariantConversion,
             { Name: "Sort", ParametersList.Count: 0 } when Declares(declaring, "Standard.List<>") => Respelling.InvariantOrder,
             _ when TaskCombinators.Combines(callee) => Respelling.TaskCombinator,
+            _ when ClrCatch.IsKeyTable(callee) => Respelling.ClrExceptionKey,
             _ => Respelling.None,
         };
     }

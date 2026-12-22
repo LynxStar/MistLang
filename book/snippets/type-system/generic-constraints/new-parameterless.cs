@@ -74,8 +74,8 @@ internal class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Creator<Snippet.Box<Snippet.Widget>> creator = new Snippet.Creator<Snippet.Box<Snippet.Widget>>(() => new Snippet.Box<Snippet.Widget>(() => Snippet.Widget.__CreateDefault()));
-        Snippet.Box<Snippet.Widget> box = creator.Create();
+        Creator<Box<Widget>> creator = new Creator<Box<Widget>>(() => new Box<Widget>(() => Widget.__CreateDefault()));
+        Box<Widget> box = creator.Create();
         System.Console.WriteLine(System.FormattableString.Invariant($"value={box.Value.Value}"));
     }
 

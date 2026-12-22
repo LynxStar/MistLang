@@ -145,7 +145,7 @@ A default method is written just like a regular method declaration, but inside a
 
 ### Overriding Defaults
 
-A concrete type can override a default method by providing its own implementation with the same signature:
+A public instance method fills the slot when its signature matches, whether the concrete type declares it or inherits it from a base class.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -164,7 +164,7 @@ A concrete type can override a default method by providing its own implementatio
 
 ### Dispatch Semantics
 
-Default methods follow Rust-style semantics: calling through a concrete type reference or through an abstract type reference produces identical behavior. There is no "lens" or split dispatch — the same implementation runs either way.
+When a slot has one default available on a concrete type, a call through the concrete type and a call through the abstract type run the same default.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -180,6 +180,8 @@ Default methods follow Rust-style semantics: calling through a concrete type ref
 {{#endtabs }}
 
 Both `dog.Greet()` and `greeter.Greet()` (where `greeter` is typed as `IGreetable`) invoke the same default implementation. If the concrete type overrides the default, the override is used through both paths.
+
+When a concrete type reaches defaults through multiple closings, ordinary overload resolution uses their closed signatures. For example, `Read(7)` selects `Read(int)` over `Read(string)` or `Read(long)`. If resolution leaves two defaults tied, the compiler reports MIST0638. The same rule applies to a type parameter constrained to that concrete type and to defaults supplied by different abstracts. Call through a value typed as one of the closings to select its default. A plain method that matches both slots fills both and is callable on the concrete type. If an inherited method fills one slot and shares its name and parameters with the other slot, a call on the concrete type uses the inherited method. The other slot's default is available through its closing.
 
 ### Restrictions
 
@@ -222,7 +224,7 @@ Each mapping declares that `sourceMember` on the concrete type fulfills `targetS
 
 ### Interaction with Defaults
 
-When the abstract type has default methods, only the required slots (those without bodies) need mappings in the `with` block. Default methods are inherited automatically — just as they would be for a type that directly implements the abstract type.
+An unmapped method with a default uses that default when no class member fills its slot. A call through an abstract type established by a `with` block uses that closing's answer, even if the base class already exposes a default from another closing.
 
 {{#tabs }}
 {{#tab name="Mist" }}

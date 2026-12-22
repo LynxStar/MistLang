@@ -2,7 +2,7 @@ using Standard;
 
 namespace Snippet;
 
-public class FormalCat : Snippet.IGreetable
+public class FormalCat : IGreetable
 {
     private string catName;
 

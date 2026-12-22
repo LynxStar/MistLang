@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -9,22 +10,30 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static void RefuseConditionalLocation(InvocationExpression call, DiagnosticBag diagnostics)
-    {
-        if(call is { Receiver: MemberAccessExpression { IsConditional: true }, Method: { } method }
-            && ExtensionCalls.Carrier(method) is not null && StructReceivers.ByLocation(method) && AsyncLentLocations.AsyncBody(method) is null)
-        {
-            EmissionDiagnostics.Report(diagnostics, "conditional call lending its receiver by location", method.Name, call.Node);
-        }
-    }
-
     private static void EmitCarrierCall(
         InvocationExpression call, MemberAccessExpression callee, string carrier, CSharpWriter writer, DiagnosticBag diagnostics,
         (IReadOnlyList<IMistType>, IReadOnlyList<TypeParameter>?)? typeArguments = null)
     {
+        var usesRuntimeSlots = ReadsSlotsFromOperands(call)
+            || (CallTypeArguments(call) is var (arguments, parameters, _)
+                && RoutedCallSlots(arguments, parameters).Any(slot => slot.Argument is not LiftedType));
+        if(usesRuntimeSlots && (call.Receiver is MemberAccessExpression || LentConversions(call).Count > 0
+            || (call.Method is { } method && AsyncPromotion.Declaration(method).ParametersList.Any(parameter => BorrowedCarrier.PassesLoan(parameter, method)))))
+        {
+            EmitCallWithBindings(call, () => WriteCarrierCall(call, callee, carrier, writer, diagnostics, typeArguments), writer, diagnostics);
+            return;
+        }
+
+        WriteCarrierCall(call, callee, carrier, writer, diagnostics, typeArguments);
+    }
+
+    private static void WriteCarrierCall(
+        InvocationExpression call, MemberAccessExpression callee, string carrier, CSharpWriter writer, DiagnosticBag diagnostics,
+        (IReadOnlyList<IMistType>, IReadOnlyList<TypeParameter>?)? typeArguments)
+    {
         var (arguments, parameters) = typeArguments ?? ExtensionBlockEmitter.CallTypeArguments(call.Method, callee.TypeArguments);
-        writer.Append($"{carrier}.{CalleeName(call.Method!.Name, arguments, parameters)}{EmitTypeArguments(arguments, parameters)}(");
-        var declaredParameters = call.Method.SourceDeclaration?.ParametersList ?? call.Method.ParametersList;
+        var declaredName = call.Method!.Name;
+        writer.Append($"{carrier}.{CalleeName(OverloadNames.Of(call.Method) ?? declaredName, arguments, parameters)}{EmitTypeArguments(arguments, parameters)}(");
         if(!call.Method.Modifiers.IsStatic)
         {
             if(StructReceivers.ByLocation(call.Method))
@@ -34,34 +43,65 @@ internal static partial class BodyEmitter
             }
             else
             {
-                EmitExpression(callee.Receiver, writer, diagnostics);
-                if(ExtensionCalls.NeedsNonNullReceiver(callee.Receiver.Type, call.Method))
+                if(!EmitReceiverEntering(callee.Receiver, (call.Method.SourceDeclaration ?? call.Method).DeclaringBlock?.ResolvedReceiverType, writer, diagnostics)
+                    && ExtensionCalls.NeedsNonNullReceiver(callee.Receiver.Type, call.Method))
                 {
                     writer.Append("!");
                 }
             }
-
-            if(HasArguments(call.Arguments, declaredParameters)
-                || DefaultWitnesses.MethodArguments(call.Method, callee.TypeArguments, callee.Receiver.Type, call.ContextTypes).Count > 0)
-            {
-                writer.Append(", ");
-            }
         }
 
-        EmitWitnesses(call, writer, diagnostics, callee.Receiver.Type);
-        EmitArguments(call.Arguments, declaredParameters, call.ParameterTypes, writer, diagnostics, call.Method);
+        EmitWitnesses(call, writer, diagnostics, afterReceiver: !call.Method.Modifiers.IsStatic, callee.Receiver.Type, call.Parameters);
+        EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics, call.Method);
         writer.Append(")");
     }
 
     private static void EmitAsyncStructCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var method = call.Method!;
         if(call.Receiver is MemberAccessExpression { IsConditional: true })
         {
             AsyncStructReceiver.RefuseConditional(call, writer, diagnostics);
             return;
         }
 
+        if(SlotBindings(call) is { Count: > 0 } bindings)
+        {
+            EmitBoundCall(call, bindings, () => EmitAsyncStructCellCall(call, writer, diagnostics), writer, diagnostics);
+            return;
+        }
+
+        EmitAsyncStructCellCall(call, writer, diagnostics);
+    }
+
+    private static bool EmitAsyncSlotReceiverCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(call.Receiver is not MemberAccessExpression { IsConditional: false } callee
+            || call.DefaultClosing is not null
+            || Requirement.Unrefined(TypeNameEmitter.Closed(callee.Receiver.Type)) is not TypeParameter receiver
+            || AsyncSlotReceiver.Slot(call.Method) is not { } slot
+            || AsyncReceiverStorage.Location(callee.Receiver) is not { } location)
+        {
+            return false;
+        }
+
+        var cell = new CSharpWriter();
+        if(EmitAsyncReceiverCell(location, receiver, cell, diagnostics) is not null)
+        {
+            return false;
+        }
+
+        var type = TypeNameEmitter.Emit(receiver);
+        var arguments = EmitTypeArguments(callee.TypeArguments, slot.TypeParametersList);
+        writer.Append($"{type}.{AsyncSlotReceiver.Name(slot)}{AsyncSlotReceiver.WithReceiver(type, arguments)}({cell}");
+        EmitWitnesses(call, writer, diagnostics, afterReceiver: true);
+        EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics, call.Method);
+        writer.Append(")");
+        return true;
+    }
+
+    private static void EmitAsyncStructCellCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var method = call.Method!;
         var receiver = Operands.ReceiverOf(call);
         var type = receiver is null or ThisExpression
             ? ReceiverSpelling.CellOwner ?? RespelledGroups.OpenOwner(method.DeclaringType!)
@@ -72,8 +112,8 @@ internal static partial class BodyEmitter
             MethodReferenceExpression reference => reference.TypeArguments,
             _ => [],
         };
-        var name = CollidingName(method, type) ?? method.Name;
-        writer.Append($"{TypeNameEmitter.StaticOwner(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
+        var name = QualifiedCall.Name(type, method) ?? CollidingName(method, type, receiver) ?? method.Name;
+        writer.Append($"{TypeNameEmitter.Emit(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
         receiver ??= new ThisExpression(call.Node, type);
         if(EmitAsyncReceiverCell(receiver, type, writer, diagnostics) is { } reason)
         {
@@ -86,12 +126,7 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(HasArguments(call.Arguments, call.Parameters) || DefaultWitnesses.MethodArguments(method, typeArguments, type, call.ContextTypes).Count > 0)
-        {
-            writer.Append(", ");
-        }
-
-        EmitWitnesses(call, writer, diagnostics, type);
+        EmitWitnesses(call, writer, diagnostics, afterReceiver: true, carrierReceiver: type);
         EmitArguments(call.Arguments, call.Parameters, call.ParameterTypes, writer, diagnostics, method);
         writer.Append(")");
     }
@@ -100,7 +135,20 @@ internal static partial class BodyEmitter
     {
         if(AsyncReceiverStorage.Location(receiver) is { } location)
         {
-            return AsyncLentLocations.EmitCell(location, type, writer);
+            var unavailable = AsyncLentLocations.EmitCell(location, type, writer);
+            if(unavailable is not null && UsesAsyncReceiverLoan(type)
+                && EmitProjectedAsyncLoan(location, new AsyncLoanProjection(TypeNameEmitter.Closed(type), IsOptional: false), writer, diagnostics))
+            {
+                return null;
+            }
+
+            return unavailable;
+        }
+
+        if(UsesAsyncReceiverLoan(type) && IsSuspendingPlainSelection(receiver)
+            && EmitProjectedAsyncLoan(receiver, new AsyncLoanProjection(TypeNameEmitter.Closed(type), IsOptional: false), writer, diagnostics))
+        {
+            return null;
         }
 
         if(AsyncReceiverStorage.CopyRefusal(receiver) is { } reason)
@@ -132,5 +180,19 @@ internal static partial class BodyEmitter
             ? ExtensionBlockEmitter.CallTypeArguments(method, [])
             : ([.. block.TypeParametersList, .. reference.TypeArguments], ExtensionBlockEmitter.CarrierTypeParameters(method, block));
         EmitCarrierCall(call, callee, ExtensionCalls.Carrier(method)!, writer, diagnostics, arguments);
+    }
+
+    private static bool EmitReceiverEntering(Expression receiver, IMistType? extended, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(EnteringBase(receiver.Type, extended) is var (opening, closing))
+        {
+            writer.Append(opening);
+            EmitSubExpression(receiver, PrefixPrecedence, writer, diagnostics);
+            writer.Append(closing);
+            return true;
+        }
+
+        EmitExpression(receiver, writer, diagnostics);
+        return false;
     }
 }

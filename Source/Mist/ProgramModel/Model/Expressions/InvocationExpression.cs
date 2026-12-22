@@ -1,6 +1,8 @@
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Expressions;
@@ -31,6 +33,10 @@ internal sealed class InvocationExpression(
     /// </summary>
     public Method? Method { get; } = method;
 
+    public IMistType? DefaultClosing { get; init; }
+
+    public IReadOnlyList<ConstructedType> ReceiverPath { get; init; } = [];
+
     // A value call keeps Method null; its projected Invoke supplies only parameter and result metadata.
     public Method? InvokeMethod { get; init; }
 
@@ -60,6 +66,13 @@ internal sealed class InvocationExpression(
     /// context inserts on a task-returning call, which an explicit <c>await</c> or <c>async</c> undoes.
     /// </summary>
     public bool IsImplicit { get; init; }
+
+    /// <summary>
+    /// The values the call's stated dependent arguments were closed with, and the slot reads an inferred
+    /// dependent parameter took from an argument whose type left the slot unknown, declared before the
+    /// arguments are evaluated.
+    /// </summary>
+    public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
 
     public IReadOnlyList<bool> WrittenRef { get; init; } = [];
 

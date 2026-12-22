@@ -16,7 +16,8 @@ internal static class ClrCatchArguments
             if(i > 0 && argument is SpreadExpression spread)
             {
                 var tuple = (ITupleType)TypeNameEmitter.Closed(spread.Operand.Type);
-                prepared.Add(new Prepared(spread.Operand, tuple, tuple.ElementTypes.Count, true));
+                var width = TypeNameEmitter.Expand(tuple.ElementTypes).Count;
+                prepared.Add(new Prepared(spread.Operand, tuple, width, true));
                 continue;
             }
 

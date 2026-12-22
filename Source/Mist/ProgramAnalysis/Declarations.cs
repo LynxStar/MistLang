@@ -16,6 +16,7 @@ internal static class Declarations
     {
         return type switch
         {
+            TupleNewtype tuple => tuple.NewtypeDeclaration,
             MemberType member => member.DeclarationNode,
             TypeAlias alias => alias.DeclarationNode,
             Newtype newtype => newtype.DeclarationNode,
@@ -38,11 +39,15 @@ internal static class Declarations
 
     public static Accessibility Effective(IMistType type)
     {
-        return type is DeclaredType declared
-            ? Narrowest(
+        if(type is DeclaredType declared)
+        {
+            return Narrowest(
                 ModifiersOf(declared)?.Accessibility ?? Accessibility.Public,
-                declared.DeclaringType is { } outer ? Effective(outer) : Accessibility.Public)
-            : Narrowest(Accessibility.Public, Parts(type).Select(Effective));
+                declared.DeclaringType is { } outer ? Effective(outer) : Accessibility.Public);
+        }
+
+        var enclosing = type is ConstructedType { Enclosing: { } construction } ? Effective(construction) : Accessibility.Public;
+        return Narrowest(enclosing, Parts(type).Select(Effective));
     }
 
     public static IEnumerable<IMistType> Parts(IMistType type)
@@ -57,6 +62,7 @@ internal static class Declarations
             RefinedType refined => [refined.BaseType],
             LiftedType lifted => [lifted.Type],
             UnknownValueType value => [value.Domain],
+            CapturedValue captured => [captured.Domain],
             _ => [],
         };
     }

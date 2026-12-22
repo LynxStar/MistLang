@@ -5,7 +5,6 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
@@ -57,16 +56,9 @@ internal static class OwnedTypeArguments
             return Element(spread.Operand, position, clones);
         }
 
-        if(position == ElementPosition.ArrayElement && RefStructs.Is(element))
+        if(position == ElementPosition.ArrayElement)
         {
             return null;
-        }
-
-        var held = OwnedTypes.DisciplineOf(element);
-
-        if(position == ElementPosition.ArrayElement && held is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine)
-        {
-            return new TypeArgumentRefusal(ProgramAnalysisDiagnostics.ArrayElementDiscipline, [new EnumValue(DisciplineAnalyzer.Display(held)), DiagnosticSnapshot.Type(element)]);
         }
 
         return OwnedTypes.IsOwnedValue(element, clones)
@@ -134,12 +126,6 @@ internal static class OwnedTypeArguments
     {
         if(type is ConstructedType constructed)
         {
-            if(IsArray(constructed.Definition) && constructed.TypeArguments is [var element, ..]
-                && Element(element, ElementPosition.ArrayElement, clones) is not null)
-            {
-                return true;
-            }
-
             if(constructed.Definition is IHasTypeParameters generic && !IsArray(constructed.Definition))
             {
                 if(OpenForm(generic) is { } open)
@@ -180,7 +166,8 @@ internal static class OwnedTypeArguments
 
     private static Demand DemandOf(TypeParameter parameter, IMistType argument, ClosingSite site, MistType? subject, CloneDerivation clones)
     {
-        if(OwnedTypes.IsOwnedType(parameter, clones) || parameter.DeclaringMethod is { DeclaringType.Assembly.Kind: MistAssemblyKind.Ambient })
+        if(OwnedTypes.IsOwnedType(parameter, clones) || parameter.DeclaringMethod is { DeclaringType.Assembly.Kind: MistAssemblyKind.Ambient }
+            || ResultTransfers.Projects(parameter))
         {
             return Demand.None;
         }
@@ -188,6 +175,11 @@ internal static class OwnedTypeArguments
         if(parameter is { DeclaringMethod: null, DeclaringType: AbstractType }
             && ((site is ClosingSite.ImplementsList or ClosingSite.Conformance && subject is { } implementer && OwnedTypes.IsOwnedType(implementer, clones))
                 || (site == ClosingSite.ConstraintBound && ReferenceEquals(argument, subject))))
+        {
+            return Demand.None;
+        }
+
+        if(parameter is { DeclaringMethod: null, Ordinal: 0, DeclaringType: { } declaring } && IsArray(declaring))
         {
             return Demand.None;
         }
@@ -224,7 +216,7 @@ internal static class OwnedTypeArguments
             return demand == Demand.Holdable ? null : OwnedValue(parameter, offered);
         }
 
-        return demand == Demand.Shared ? null : NotHoldable(parameter, offered);
+        return demand == Demand.Shared || OwnedTypes.IsProjectedCompanion(offered) ? null : NotHoldable(parameter, offered);
     }
 
     private static IEnumerable<TypeArgumentRefusal> WalkExpansion(
@@ -272,12 +264,6 @@ internal static class OwnedTypeArguments
 
         if(open is ConstructedType constructed)
         {
-            if(IsArray(constructed.Definition) && constructed.TypeArguments is [var element, ..] && Mentions(element, closing)
-                && Element(closing.Apply(element, interner: null), ElementPosition.ArrayElement, clones) is { } arrayRefusal)
-            {
-                yield return arrayRefusal;
-            }
-
             if(constructed.Definition is IHasTypeParameters generic && !IsArray(constructed.Definition))
             {
                 if(OpenForm(generic) is not null)
@@ -294,6 +280,20 @@ internal static class OwnedTypeArguments
                         finally
                         {
                             _ = expanding.Remove(generic);
+                        }
+                    }
+                }
+                else if(Reprojected(constructed, closing) is { Definition: IHasTypeParameters projected } reprojected)
+                {
+                    // The closing selected another projection, as Result<T> closed over a linear Token does: its parameters judge.
+                    foreach(var (parameter, argument) in projected.TypeParametersList.Zip(reprojected.TypeArguments))
+                    {
+                        foreach(var closed in Elements(parameter, argument))
+                        {
+                            if(Slot(parameter, closed, site, subject, clones) is { } refusal)
+                            {
+                                yield return refusal;
+                            }
                         }
                     }
                 }
@@ -333,6 +333,15 @@ internal static class OwnedTypeArguments
                 yield return nested;
             }
         }
+    }
+
+    private static ConstructedType? Reprojected(ConstructedType open, TypeSubstitution closing)
+    {
+        return open.Definition is ClassType { ProjectionSource: not null }
+            && closing.Apply(open, interner: null) is ConstructedType closed
+            && !ReferenceEquals(closed.Definition, open.Definition)
+                ? closed
+                : null;
     }
 
     private static IMistType? OpenForm(IHasTypeParameters definition)

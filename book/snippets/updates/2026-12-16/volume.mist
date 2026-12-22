@@ -1,0 +1,44 @@
+using Standard;
+
+namespace VolumeExample;
+
+type Percentage = int >= 0 and <= 100;
+
+public class Program
+{
+    public static void SetVolume(Percentage level)
+    {
+        Console.WriteLine($"Volume {level}%");
+    }
+
+    public static void LouderBefore(Percentage level)
+    {
+        if (level <= 90)
+        {
+            var next = level + 10;
+            if (next is Percentage checkedLevel)
+            {
+                SetVolume(checkedLevel);
+            }
+        }
+    }
+
+    public static void Louder(Percentage level)
+    {
+        if (level <= 90)
+        {
+            var next = level + 10;
+            SetVolume(next);
+        }
+    }
+
+    public static void Main()
+    {
+        LouderBefore(80);
+        LouderBefore(90);
+        LouderBefore(95);
+        Louder(80);
+        Louder(90);
+        Louder(95);
+    }
+}

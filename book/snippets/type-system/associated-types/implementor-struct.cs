@@ -8,11 +8,11 @@ public interface IIterator<Cursor>
     Cursor CreateCursor(int pos);
 }
 
-internal class RangeIterator : Snippet.IIterator<Snippet.RangeIterator.Cursor>
+internal class RangeIterator : IIterator<RangeIterator.Cursor>
 {
-    public Snippet.RangeIterator.Cursor CreateCursor(int pos)
+    public RangeIterator.Cursor CreateCursor(int pos)
     {
-        return new Snippet.RangeIterator.Cursor(pos);
+        return new RangeIterator.Cursor(pos);
     }
 
     public RangeIterator()
@@ -51,8 +51,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.RangeIterator iter = new Snippet.RangeIterator();
-        Snippet.RangeIterator.Cursor cursor = iter.CreateCursor(42);
+        RangeIterator iter = new RangeIterator();
+        RangeIterator.Cursor cursor = iter.CreateCursor(42);
         System.Console.WriteLine(System.FormattableString.Invariant($"cursor.Position={cursor.Position}"));
     }
 

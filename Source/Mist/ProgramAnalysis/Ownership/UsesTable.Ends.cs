@@ -14,9 +14,7 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// What ends at an End or a Leave step (ownership-v3 design, "The steps the walk needs"). Every temporary of an
 /// expression and every name of a scope gets its end, taken or not and bound on this path or not: the state table
 /// lets an End stand where nothing is held, so which of them still hold a value is never decided here. An End is
-/// made as the owner's use whatever Tier the name has, because the scope ends the value and not the name: a
-/// <c>borrowed</c> name of a struct uses its own copy at <c>borrowed</c>, and only its scope can end that copy
-/// (Requirement 7.1).
+/// made as the owner's use. Releasing a lease leaves its lender responsible for ending the value.
 /// </summary>
 internal static partial class UsesTable
 {
@@ -27,6 +25,7 @@ internal static partial class UsesTable
             (FlowStepKind.Leave, Block block) => Leaving(block, view),
             (FlowStepKind.Leave, ForStatement loop) => [.. Closing(DeclaredBy(loop.Initializer), loop, view)],
             (FlowStepKind.End, ExpressionStatement statement) => Finished(statement.Expression, view),
+            (FlowStepKind.End, RefRebindStatement rebind) => Finished(rebind.Source, view),
             (FlowStepKind.End, IfStatement test) => [.. Names(Within(test.Condition), view)],
             (FlowStepKind.End, WhileStatement loop) => [.. Names(Within(loop.Condition), view)],
             (FlowStepKind.End, ForStatement loop) => loop.Condition is null ? [] : [.. Names(Within(loop.Condition), view)],
@@ -35,7 +34,9 @@ internal static partial class UsesTable
                 .. loop.GetEnumerator?.ReturnType is { } walker && view.IsOwnedValue(walker) ? Dropped(Stands.Temporary(loop), walker, loop, view) : [],
                 .. Finished(loop.Collection, view),
             ],
-            (FlowStepKind.End, SwitchArm arm) => [.. Names([.. arm.Guard is null ? [] : Within(arm.Guard), .. Within(arm.Pattern)], view, Operand(arm, view).Places)],
+            (FlowStepKind.End, SwitchArm arm) => EndingArm(arm, step.Holds ? step.SelectionTarget : null, view),
+            (FlowStepKind.EndSelection, SwitchExpression choice) => SwitchFieldOwner(choice, view) is { } owner
+                ? [Ending(new Place(owner), owner.Type, owner, view)] : [],
             (FlowStepKind.End, Expression full) => view.Taker(full) switch
             {
                 IfStatement or WhileStatement => Finished(full, view, names: false),
@@ -107,7 +108,7 @@ internal static partial class UsesTable
     {
         var place = Named(at, new Place(name), view);
         var made = view.DeclarationOf(name) ?? name;
-        var owns = view.IsOwnedValue(name.Type) && (Lends(view.HolderOf(place)) is null || (declaredHere && HoldsItsCopy(name, place, view)));
+        var owns = view.IsOwnedValue(name.Type) && (Lends(view.HolderOf(place)) is null || (declaredHere && HoldsValue(name, place, view)));
 
         if(owns)
         {
@@ -117,9 +118,25 @@ internal static partial class UsesTable
         return new Call { Releases = [name], Uses = TaskResult.Awaits(name.Type) ? DropReads(name.Type, made, view) : [] };
     }
 
+    private static ImmutableArray<Call> EndingArm(SwitchArm arm, SwitchExpression? choice, BodyView view)
+    {
+        var names = Names([.. arm.Guard is null ? [] : Within(arm.Guard), .. Within(arm.Pattern)], view, Operand(arm, view).Places);
+        if(choice is null || SwitchFieldOwner(choice, view) is not { } owner)
+        {
+            return [.. names];
+        }
+
+        // A location yielded by the arm remains leased by the result when the switch ends its owner.
+        var chosen = Chosen(arm, view);
+        var places = chosen.As == StandsAs.Places ? chosen.Places.Where(place => ReferenceEquals(place.Root, owner)) : [];
+        return [.. names, .. Made([.. places.Select(place => new Use(place, Holder.Owner, UseAction.Borrow, arm.Result, Until: choice))])];
+    }
+
     private static ImmutableArray<Call> Finished(object full, BodyView view, bool names = true, ImmutableArray<Place> taken = default)
     {
         var nodes = Within(full).ToList();
+        var held = nodes.OfType<SwitchExpression>().Select(choice => SwitchFieldOwner(choice, view)).OfType<Expression>()
+            .ToHashSet<object>(ReferenceEqualityComparer.Instance);
         var ended = new List<(Place Place, IMistType? Type)>();
 
         foreach(var node in nodes)
@@ -129,7 +146,8 @@ internal static partial class UsesTable
                 continue;
             }
 
-            foreach(var place in made.Places.Where(place => !ended.Exists(known => known.Place == place) && (taken.IsDefault || !taken.Contains(place))))
+            foreach(var place in made.Places.Where(place => !held.Contains(place.Root) && !ended.Exists(known => known.Place == place)
+                && (taken.IsDefault || !taken.Contains(place))))
             {
                 ended.Add((place, Yields(place.Root) ?? Yields(node)));
             }

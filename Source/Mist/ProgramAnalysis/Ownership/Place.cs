@@ -13,6 +13,8 @@ internal readonly struct Place(object root, ImmutableArray<object> path = defaul
 
     public ImmutableArray<object> Path { get; } = path.IsDefault ? [] : path;
 
+    internal static readonly object ArrayElements = new();
+
     public bool IsField => Path.Length > 0;
 
     public Place Field(object field)

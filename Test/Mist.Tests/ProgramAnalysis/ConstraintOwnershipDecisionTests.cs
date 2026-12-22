@@ -2,6 +2,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -51,6 +52,17 @@ public sealed class ConstraintOwnershipDecisionTests
         var argument = new UnionType([Type("Payload", discipline, owned), HandBuiltModel.Struct("Void")]);
 
         Assert.Equal(admitted, ConstraintAnalyzer.Satisfies(argument, new KeywordConstraint(kind), fragment.Built.Interner, Clones));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALendableCompositeDoesNotSatisfyOwned(bool withClass)
+    {
+        IMistType other = withClass ? Type("Box", SubstructuralDiscipline.None) : new StructType("Void", "Standard", new Scope(null), null, null);
+        var argument = new UnionType([HandBuiltModel.OwnedStruct("Gauge"), other]);
+
+        Assert.False(ConstraintAnalyzer.Satisfies(argument, new KeywordConstraint(TypeParameterConstraintKind.Owned), fragment.Built.Interner, Clones));
     }
 
     [Fact]

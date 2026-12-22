@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -31,11 +32,11 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class InvariantCulture
 {
-    public const string Provider = "System.Globalization.CultureInfo.InvariantCulture";
+    public static string Provider => $"{TypeNames.Of("System.Globalization.CultureInfo")}.InvariantCulture";
 
-    public const string RegexOption = "System.Text.RegularExpressions.RegexOptions.CultureInvariant";
+    public static string RegexOption => $"{TypeNames.Of("System.Text.RegularExpressions.RegexOptions")}.CultureInvariant";
 
-    private const string StringOrder = "System.StringComparer.InvariantCulture";
+    private static string StringOrder => $"{TypeNames.Of("System.StringComparer")}.InvariantCulture";
 
     private const string ConsoleName = "Standard.Console";
 
@@ -135,7 +136,7 @@ internal static class InvariantCulture
         }
 
         used = true;
-        return $"MistInvariant.Optional({receiver})";
+        return $"{TypeNames.Of("MistInvariant")}.Optional({receiver})";
     }
 
     public static bool WritesText(IMistType type)
@@ -194,7 +195,7 @@ internal static class InvariantCulture
 
     public static string Provided(string interpolated)
     {
-        return $"System.FormattableString.Invariant({interpolated})";
+        return $"{TypeNames.Of("System.FormattableString")}.Invariant({interpolated})";
     }
 
     public static string? Order(IMistType? listType)
@@ -206,7 +207,7 @@ internal static class InvariantCulture
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine("internal static class MistInvariant");
 
         using(writer.Block())
@@ -218,8 +219,8 @@ internal static class InvariantCulture
                 writer.WriteLine("return value switch");
                 writer.WriteLine("{");
                 writer.WriteLine("    null => \"\",");
-                writer.WriteLine("    System.Runtime.CompilerServices.ITuple tuple => Tuple(tuple),");
-                writer.WriteLine($"    System.IFormattable formattable => formattable.ToString(null, {Provider}),");
+                writer.WriteLine($"    {TypeNames.Of("System.Runtime.CompilerServices.ITuple")} tuple => Tuple(tuple),");
+                writer.WriteLine($"    {TypeNames.Of("System.IFormattable")} formattable => formattable.ToString(null, {Provider}),");
                 writer.WriteLine("    _ when Pair(value) is { } pair => pair,");
                 writer.WriteLine("    _ => ByType(value),");
                 writer.WriteLine("};");
@@ -230,8 +231,8 @@ internal static class InvariantCulture
 
             using(writer.Block())
             {
-                writer.WriteLine("var current = System.Globalization.CultureInfo.CurrentCulture;");
-                writer.WriteLine($"System.Globalization.CultureInfo.CurrentCulture = {Provider};");
+                writer.WriteLine($"var current = {TypeNames.Of("System.Globalization.CultureInfo")}.CurrentCulture;");
+                writer.WriteLine($"{TypeNames.Of("System.Globalization.CultureInfo")}.CurrentCulture = {Provider};");
                 writer.WriteBlankLine();
                 writer.WriteLine("try");
 
@@ -244,7 +245,7 @@ internal static class InvariantCulture
 
                 using(writer.Block())
                 {
-                    writer.WriteLine("System.Globalization.CultureInfo.CurrentCulture = current;");
+                    writer.WriteLine($"{TypeNames.Of("System.Globalization.CultureInfo")}.CurrentCulture = current;");
                 }
             }
 
@@ -257,34 +258,34 @@ internal static class InvariantCulture
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static System.Collections.Generic.Comparer<T> Comparer<T>()");
+            writer.WriteLine($"public static {TypeNames.Of("System.Collections.Generic.Comparer")}<T> Comparer<T>()");
 
             using(writer.Block())
             {
-                writer.WriteLine("return System.Collections.Generic.Comparer<T>.Create(static (a, b) => a is string x && b is string y");
-                writer.WriteLine("    ? string.Compare(x, y, System.StringComparison.InvariantCulture)");
-                writer.WriteLine("    : System.Collections.Generic.Comparer<T>.Default.Compare(a, b));");
+                writer.WriteLine($"return {TypeNames.Of("System.Collections.Generic.Comparer")}<T>.Create(static (a, b) => a is string x && b is string y");
+                writer.WriteLine($"    ? string.Compare(x, y, {TypeNames.Of("System.StringComparison")}.InvariantCulture)");
+                writer.WriteLine($"    : {TypeNames.Of("System.Collections.Generic.Comparer")}<T>.Default.Compare(a, b));");
             }
 
             writer.WriteBlankLine();
             writer.WriteLine(
-                "public static System.Collections.Generic.Comparer<T> ByValue<T, V>(System.Func<T, V> value, System.Collections.Generic.IComparer<V> order)");
+                $"public static {TypeNames.Of("System.Collections.Generic.Comparer")}<T> ByValue<T, V>({TypeNames.Of("System.Func")}<T, V> value, {TypeNames.Of("System.Collections.Generic.IComparer")}<V> order)");
 
             using(writer.Block())
             {
-                writer.WriteLine("return System.Collections.Generic.Comparer<T>.Create((a, b) => order.Compare(value(a), value(b)));");
+                writer.WriteLine($"return {TypeNames.Of("System.Collections.Generic.Comparer")}<T>.Create((a, b) => order.Compare(value(a), value(b)));");
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static System.Collections.Generic.Comparer<T> Elements<T>(params System.Collections.IComparer[] items)");
+            writer.WriteLine($"public static {TypeNames.Of("System.Collections.Generic.Comparer")}<T> Elements<T>(params {TypeNames.Of("System.Collections.IComparer")}[] items)");
 
             using(writer.Block())
             {
-                writer.WriteLine("return System.Collections.Generic.Comparer<T>.Create((a, b) =>");
+                writer.WriteLine($"return {TypeNames.Of("System.Collections.Generic.Comparer")}<T>.Create((a, b) =>");
                 writer.WriteLine("{");
                 writer.Indent();
-                writer.WriteLine("var x = (System.Runtime.CompilerServices.ITuple)a!;");
-                writer.WriteLine("var y = (System.Runtime.CompilerServices.ITuple)b!;");
+                writer.WriteLine($"var x = ({TypeNames.Of("System.Runtime.CompilerServices.ITuple")})a!;");
+                writer.WriteLine($"var y = ({TypeNames.Of("System.Runtime.CompilerServices.ITuple")})b!;");
                 writer.WriteBlankLine();
                 writer.WriteLine("for(var i = 0; i < items.Length; i++)");
 
@@ -307,7 +308,7 @@ internal static class InvariantCulture
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("private static string Tuple(System.Runtime.CompilerServices.ITuple tuple)");
+            writer.WriteLine($"private static string Tuple({TypeNames.Of("System.Runtime.CompilerServices.ITuple")} tuple)");
 
             using(writer.Block())
             {
@@ -331,7 +332,7 @@ internal static class InvariantCulture
             {
                 writer.WriteLine("var type = value.GetType();");
                 writer.WriteBlankLine();
-                writer.WriteLine("if(!type.IsGenericType || type.GetGenericTypeDefinition() != typeof(System.Collections.Generic.KeyValuePair<,>))");
+                writer.WriteLine($"if(!type.IsGenericType || type.GetGenericTypeDefinition() != typeof({TypeNames.Of("System.Collections.Generic.KeyValuePair")}<,>))");
 
                 using(writer.Block())
                 {
@@ -482,15 +483,15 @@ internal static class InvariantCulture
             used = true;
             var absent = OptionalUnion.InnerType(Unwrap(TypeNameEmitter.Closed(element))) is null ? "" : "?";
             var value = TypeNameEmitter.Emit(source) + absent;
-            var order = Is(source, WellKnownTypes.String) ? StringOrder : $"System.Collections.Generic.Comparer<{value}>.Default";
+            var order = Is(source, WellKnownTypes.String) ? StringOrder : $"{TypeNames.Of("System.Collections.Generic.Comparer")}<{value}>.Default";
 
-            return $"MistInvariant.ByValue<{TypeNameEmitter.Emit(element)}, {value}>(static item => item{absent}.Value, {order})";
+            return $"{TypeNames.Of("MistInvariant")}.ByValue<{TypeNameEmitter.Emit(element)}, {value}>(static item => item{absent}.Value, {order})";
         }
 
         if(compared is TypeParameter or UnknownType)
         {
             used = true;
-            return $"MistInvariant.Comparer<{TypeNameEmitter.Emit(element)}>()";
+            return $"{TypeNames.Of("MistInvariant")}.Comparer<{TypeNameEmitter.Emit(element)}>()";
         }
 
         var items = compared switch
@@ -513,15 +514,15 @@ internal static class InvariantCulture
         }
 
         used = true;
-        var each = items.Select((item, i) => comparers[i] ?? $"System.Collections.Generic.Comparer<{TypeNameEmitter.Emit(item)}>.Default");
+        var each = items.Select((item, i) => comparers[i] ?? $"{TypeNames.Of("System.Collections.Generic.Comparer")}<{TypeNameEmitter.Emit(item)}>.Default");
 
-        return $"MistInvariant.Elements<{TypeNameEmitter.Emit(element)}>({string.Join(", ", each)})";
+        return $"{TypeNames.Of("MistInvariant")}.Elements<{TypeNameEmitter.Emit(element)}>({string.Join(", ", each)})";
     }
 
     private static string Helper(string value)
     {
         used = true;
-        return $"MistInvariant.Text({value})";
+        return $"{TypeNames.Of("MistInvariant")}.Text({value})";
     }
 
     private static Kind Classify(IMistType type)
@@ -566,6 +567,7 @@ internal static class InvariantCulture
             RefinedType refined => Unwrap(refined.BaseType),
             LiftedType lifted => Unwrap(lifted.Type),
             UnknownValueType unknownValue => Unwrap(unknownValue.Domain),
+            CapturedValue captured => Unwrap(captured.Domain),
             _ => type,
         };
     }

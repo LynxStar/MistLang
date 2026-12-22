@@ -1,5 +1,4 @@
 using Mist.ProgramAnalysis.Rules;
-using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -124,7 +123,7 @@ public sealed class ArmContainmentTests
         Pattern test(IMistType type, IMistType? constituent = null)
         {
             return new TypeTestPattern(HandBuiltModel.Node(), type, null, constituent,
-                PatternBinder.ComposeRefinement(type, HandBuiltModel.Node(), refined => refined.Predicate));
+                RefinementPattern.Compose(type, HandBuiltModel.Node(), refined => refined.Predicate));
         }
 
         Pattern absent()

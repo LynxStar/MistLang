@@ -84,7 +84,7 @@ internal sealed class DeclarationTierAnalyzer : IProgramAnalyzer
     internal static string LeaseFieldReason(DeclarationSite site, IMistType? holder, CloneDerivation clones)
     {
         return site.Kind == SiteKind.StaticField ? "a static field is never owned, and takes no tier"
-            : !OwnedTypes.IsOwnedType(site.Type, clones) ? $"'{TypeDisplay.Mist(site.Type)}' is an ordinary type, which takes no tier"
+            : !OwnedTypes.TakesTier(site.Type, clones) ? $"'{TypeDisplay.Mist(site.Type)}' is an ordinary type, which takes no tier"
             : holder is not null && !OwnedTypes.IsOwnedType(holder, clones) ? $"'{TypeDisplay.Mist(holder)}' is an ordinary type, so its fields take no tier"
             : "a field of an owned type is owned";
     }

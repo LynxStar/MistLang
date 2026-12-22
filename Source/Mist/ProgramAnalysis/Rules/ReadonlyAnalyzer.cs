@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -24,12 +25,13 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
-        var inference = new PurityInference(context);
+        var inference = context.Purity;
+        inference.Prepare();
         var promises = new FormatPromises();
 
         foreach(var root in context.Bodies)
         {
-            var frame = Frame.For(root);
+            var frame = Frame.For(root, inference);
             Walk(root.Root, frame, context, inference, promises);
 
             if(frame.IsReadonly)
@@ -41,7 +43,9 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         JudgeClosings(context, inference, promises);
     }
 
-    private static void Walk(object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises, object? judged = null)
+    private static void Walk(
+        object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises,
+        object? judged = null, Expression? scrutinee = null)
     {
         if(node is Block { IsReadonly: true } block)
         {
@@ -62,18 +66,20 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
         if(!ReferenceEquals(node, judged))
         {
-            Judge(node, frame, context, inference, promises);
+            Judge(node, frame, context, inference, promises, scrutinee);
         }
 
         foreach(var child in BodyWalker.ChildrenOf(node))
         {
-            Walk(child, frame, context, inference, promises, node is AssignmentExpression assignment && Exchanges.TakeOf(assignment) is { } take ? take : judged);
+            Walk(child, frame, context, inference, promises,
+                node is AssignmentExpression assignment && Exchanges.TakeOf(assignment) is { } take ? take : judged,
+                ReadonlyLocalReceivers.PatternReceiver(node, child, scrutinee));
         }
     }
 
     private static void JudgeExits(object root, object? member, Frame frame, AnalysisContext context, PurityInference inference)
     {
-        foreach(var exit in PurityJudge.ExitDrops(root, member))
+        foreach(var exit in PurityJudge.ExitDropEffects(root, member))
         {
             if(!inference.IsReadonly(exit.Drop) && !inference.Of(exit.Drop).Local)
             {
@@ -82,15 +88,47 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void Judge(object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises)
+    private static void Judge(
+        object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises, Expression? scrutinee)
     {
+        if(node is InvocationExpression { Method: { } method } && TaskResult.IsDrop(method))
+        {
+            return;
+        }
+
         promises.Observe(node);
-        JudgeCounted(node, frame, context, inference);
 
         if(frame.IsReadonly)
         {
             JudgeTriggers(node, frame, context, inference, promises);
         }
+        else if(node is Expression formatted)
+        {
+            JudgeFormatting(formatted, frame, context, inference, promises);
+        }
+
+        if(ReadonlyLocalReceivers.MutableImplicitCall(node, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter) is { } implicitCall)
+        {
+            var expression = node is ForEachStatement loop ? loop.Collection : node as Expression;
+            var at = node switch
+            {
+                Pattern pattern => pattern.Node,
+                PropertySubpattern subpattern => subpattern.Node,
+                _ => expression!.Node,
+            };
+
+            context.Report(implicitCall.Diagnostic, at, expression is null ? [] : [expression],
+                new NameValue(implicitCall.Member), new NameValue(implicitCall.Receiver));
+            return;
+        }
+
+        var memberCall = node is Expression callSite && callSite is InvocationExpression or IndexExpression { Slice.Method: not null }
+            ? ReadonlyLocalReceivers.MutableCall(callSite, inference.IsReadonly, includeDirectParameters: !frame.IsReadonly)
+            : null;
+        var getterCall = node is Expression getterSite && getterSite is MemberAccessExpression { Member: PropertyResult } or ExtensionPropertyAccessExpression or IndexExpression
+            ? ReadonlyLocalReceivers.MutableGetter(getterSite, context.DirectionOf(getterSite), inference.IsReadonlyGetter, inference.IsReadonlyGetter)
+            : null;
+        JudgeCounted(node, frame, context, inference, getterCall?.Member, memberCall is not null);
 
         switch(node)
         {
@@ -125,6 +163,19 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 JudgeEntry(entry, frame, context, inference);
                 break;
 
+            case Expression expression when memberCall is not null || getterCall is not null:
+                if(memberCall is { } namedCall)
+                {
+                    context.Report(namedCall.Diagnostic, expression.Node, [expression], new NameValue(namedCall.Member), new NameValue(namedCall.Receiver));
+                }
+
+                if(getterCall is { } namedGetter)
+                {
+                    context.Report(namedGetter.Diagnostic, expression.Node, [expression], new NameValue(namedGetter.Member), new NameValue(namedGetter.Receiver));
+                }
+
+                break;
+
             case InvocationExpression { Method: null } call when frame.IsReadonly:
                 if(call.Receiver.Type is not IFunctionType { IsPure: true }
                     && !(call.Receiver is LocalReferenceExpression { Local: var holder } && frame.Origins.LambdaHeldBy(holder) is { } held && inference.Of(held).Readonly))
@@ -152,24 +203,6 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
             case ForEachStatement loop when frame.IsReadonly:
                 JudgeLoop(loop, frame, context, inference);
-                break;
-
-            case InvocationExpression { Receiver: MemberAccessExpression { Receiver: var receiver } } call
-                when call.Method is { } reached
-                    && ReadonlyParameterReceivers.RootOf(receiver) is { Local.Parameter.Modifier.IsRef: false } through
-                    && !inference.IsReadonly(reached):
-                context.Report(
-                    ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, call.Node, [call],
-                    new NameValue(reached.Name), new NameValue(ReadonlyParameterReceivers.Describe(receiver, through)));
-                break;
-
-            case IndexExpression { Slice.Method: { } sliceMethod } sliced
-                when !frame.IsReadonly
-                    && ReadonlyParameterReceivers.RootOf(sliced.Receiver) is { Local.Parameter.Modifier.IsRef: false } through
-                    && !inference.IsReadonly(sliceMethod):
-                context.Report(
-                    ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, sliced.Node, [sliced],
-                    new NameValue(sliceMethod.Name), new NameValue(ReadonlyParameterReceivers.Describe(sliced.Receiver, through)));
                 break;
 
             case IndexExpression { Indexer: { } indexer } read when frame.IsReadonly && context.DirectionOf(node).HasFlag(AccessDirection.Read):
@@ -215,12 +248,12 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                     new NameValue($"operator {TypeDisplay.Mist(conversion.TargetType)}"), new NameValue(frame.Describe()));
                 break;
 
-            case CloneExpression { CopiesOwnedFields: false } clone when frame.IsReadonly:
-                if(PurityJudge.CloneOf(clone.Type) is { } copied && !inference.IsReadonly(copied) && !frame.LocalOn(clone.Source, copied, inference))
+            case CloneExpression clone when frame.IsReadonly:
+                if(CloneWrites(clone, frame, context, inference))
                 {
                     context.Report(
                         ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, clone.Node, [clone],
-                        new NameValue(copied.Name), new NameValue(frame.Describe()));
+                        new NameValue("Clone"), new NameValue(frame.Describe()));
                 }
 
                 break;
@@ -254,7 +287,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 JudgeGetter(extension.Property, extension, frame, context, inference);
                 break;
 
-            case PropertySubpattern { IsMemberFailed: false, Member: PropertyResult { Property: { } tested } } subpattern when frame.IsReadonly:
+            case PropertySubpattern subpattern when frame.IsReadonly && PatternCalls.GetterOf(subpattern) is { } tested:
                 if(!inference.IsReadonlyGetter(tested))
                 {
                     context.Report(
@@ -264,6 +297,18 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
                 break;
         }
+    }
+
+    private static bool CloneWrites(CloneExpression clone, Frame frame, AnalysisContext context, PurityInference inference)
+    {
+        bool writes(Method method)
+        {
+            return !inference.IsReadonly(method) && !frame.LocalOn(clone.Source, method, inference);
+        }
+
+        return clone.CopiesOwnedFields
+            ? CloneCalls.ForOwnedFields(clone, context.Model.Clones).Any(call => call.Method is not { } fieldClone || writes(fieldClone))
+            : PurityJudge.CloneOf(clone.Type) is { } method && writes(method);
     }
 
     private static void JudgeTriggers(object node, Frame frame, AnalysisContext context, PurityInference inference, FormatPromises promises)
@@ -290,26 +335,23 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         JudgeFormatting(at, frame, context, inference, promises);
     }
 
-    private static void JudgeCounted(object node, Frame frame, AnalysisContext context, PurityInference inference)
+    private static void JudgeCounted(
+        object node, Frame frame, AnalysisContext context, PurityInference inference, string? namedGetter, bool hasNamedSliceCall)
     {
         if(!frame.IsReadonly)
         {
             return;
         }
 
-        if(node is IndexExpression { FromEnd.Count: { } count } fromEnd)
+        if(node is IndexExpression { } index && (index.FromEnd?.Count ?? index.Slice?.Count) is { } count && namedGetter != count.Name)
         {
-            JudgeGetter(count, fromEnd, frame, context, inference);
+            JudgeGetter(count, index, frame, context, inference);
         }
 
-        if(node is IndexExpression { Slice: { } slice } sliced)
+        if(!hasNamedSliceCall && node is IndexExpression { Slice.Method: { } method } sliced
+            && !inference.IsReadonly(method) && !frame.LocalOn(sliced.Receiver, method, inference))
         {
-            JudgeGetter(slice.Count, sliced, frame, context, inference);
-
-            if(slice.Method is { } method && !inference.IsReadonly(method) && !frame.LocalOn(sliced.Receiver, method, inference))
-            {
-                context.Report(ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, sliced.Node, [sliced], new NameValue(method.Name), new NameValue(frame.Describe()));
-            }
+            context.Report(ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, sliced.Node, [sliced], new NameValue(method.Name), new NameValue(frame.Describe()));
         }
 
         if(node is ListPattern list && MutableRead(list, inference) is { } mutable)
@@ -320,25 +362,13 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
     private static string? MutableRead(ListPattern list, PurityInference inference)
     {
-        if(list.Reads is { } reads)
+        return PatternCalls.Of(list).Select(accessor => accessor switch
         {
-            if(!inference.IsReadonlyGetter(reads.Count))
-            {
-                return reads.Count.Name;
-            }
-
-            if(!inference.IsReadonlyGetter(reads.Indexer))
-            {
-                return "this[]";
-            }
-        }
-
-        return list.Slice switch
-        {
-            { Indexer: { } indexer } when !inference.IsReadonlyGetter(indexer) => "this[]",
-            { Method: { } method } when !inference.IsReadonly(method) => method.Name,
+            Property count when !inference.IsReadonlyGetter(count) => count.Name,
+            Indexer indexer when !inference.IsReadonlyGetter(indexer) => "this[]",
+            Method method when !inference.IsReadonly(method) => method.Name,
             _ => null,
-        };
+        }).FirstOrDefault(name => name is not null);
     }
 
     private static bool AllocatesReadonly(NewExpression allocation, PurityInference inference)
@@ -383,7 +413,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
     private static void JudgeGetter(
         Property property, Expression at, Frame frame, AnalysisContext context, PurityInference inference)
     {
-        if(!inference.IsReadonlyGetter(property) && !frame.LocalOnOwn(property.Getter, property.Modifiers, at, inference))
+        if(property.Getter is { } getter && !inference.IsReadonlyGetter(property) && !frame.LocalOnOwn(getter, property.Modifiers, at, inference))
         {
             context.Report(
                 ProgramAnalysisDiagnostics.ReadonlyContextCallsMutable, at.Node, [at],
@@ -432,8 +462,8 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
         foreach(var (target, value) in stores)
         {
-            if(target is not MemberAccessExpression { Receiver: var receiver } || Written(target) is null || ReadonlyParameterReceivers.RootOf(receiver) is not { } parameter
-                || refused.Add(parameter.Local))
+            if(ReadonlyParameterReceivers.WriteThrough(target) is not { } write
+                || write.Diagnostic != ProgramAnalysisDiagnostics.FieldAssignedOnReadonlyParameter || refused.Add(write.Root.Local))
             {
                 JudgeAssignment(target, value, frame, context, inference);
             }
@@ -453,34 +483,9 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             return;
         }
 
-        if(target is MemberAccessExpression { Receiver: var fieldReceiver }
-            && Written(target) is { } through
-            && ReadonlyParameterReceivers.RootOf(fieldReceiver) is { } parameter)
+        if(ReadonlyParameterReceivers.WriteThrough(target) is { } write)
         {
-            context.Report(
-                ProgramAnalysisDiagnostics.FieldAssignedOnReadonlyParameter, target.Node,
-                [target], new NameValue(through.Name), new NameValue(ReadonlyParameterReceivers.Describe(fieldReceiver, parameter)));
-            return;
-        }
-
-        if(target is MemberAccessExpression { Receiver: var setReceiver }
-            && SetProperty(target) is { } setOnParameter
-            && ReadonlyParameterReceivers.RootOf(setReceiver) is { Local.Parameter.Modifier.IsRef: false } setThrough
-            && !ReadonlyInference.Declared(setOnParameter.Setter, setOnParameter.Modifiers).IsReadonly)
-        {
-            context.Report(
-                ProgramAnalysisDiagnostics.ReadonlyParameterSetsProperty, target.Node,
-                [target], new NameValue(setOnParameter.Name), new NameValue(ReadonlyParameterReceivers.Describe(setReceiver, setThrough)));
-            return;
-        }
-
-        if(target is IndexExpression { Indexer: { } indexedOnParameter } setIndex
-            && ReadonlyParameterReceivers.RootOf(setIndex.Receiver) is { Local.Parameter.Modifier.IsRef: false } indexThrough
-            && !ReadonlyInference.Declared(indexedOnParameter.Setter, indexedOnParameter.Modifiers).IsReadonly)
-        {
-            context.Report(
-                ProgramAnalysisDiagnostics.ReadonlyParameterSetsProperty, target.Node,
-                [target], new NameValue("this[]"), new NameValue(ReadonlyParameterReceivers.Describe(setIndex.Receiver, indexThrough)));
+            write.Report(context, target);
             return;
         }
 
@@ -516,42 +521,11 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             return;
         }
 
-        if(ReadonlyInference.IndexedWriteTargetName(target) is { } reached)
+        if(target is IndexExpression index)
         {
-            if(frame.IsReadonly && !own)
+            if(frame.IsReadonly)
             {
-                context.Report(
-                    ProgramAnalysisDiagnostics.ReadonlyContextWritesThroughIndex, target.Node,
-                    [target], new NameValue(reached), new NameValue(frame.Describe()));
-            }
-
-            return;
-        }
-
-        if(target is IndexExpression { Indexer: null } element)
-        {
-            if(frame.IsReadonly && !own)
-            {
-                context.Report(
-                    ProgramAnalysisDiagnostics.ReadonlyContextWritesThroughIndex, target.Node,
-                    [target], new NameValue(element.Receiver is LocalReferenceExpression handed ? handed.Local.Name : "the value"), new NameValue(frame.Describe()));
-            }
-
-            return;
-        }
-
-        if(target is IndexExpression { Indexer: { } indexer })
-        {
-            if(ReadonlyInference.Declared(indexer.Setter, indexer.Modifiers).IsReadonly)
-            {
-                return;
-            }
-
-            if(frame.IsReadonly && !(own && LocalSetter(indexer.Setter, inference)))
-            {
-                context.Report(
-                    ProgramAnalysisDiagnostics.ReadonlyContextSetsProperty, target.Node,
-                    [target], new NameValue("this[]"), new NameValue(frame.Describe()));
+                JudgeIndexedAssignment(index, own, frame, context, inference);
             }
 
             return;
@@ -573,9 +547,16 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         {
             if(frame.IsReadonly && !frame.BackingFieldExempt)
             {
-                context.Report(
-                    ProgramAnalysisDiagnostics.FieldAssignedInReadonlyMember, target.Node,
-                    [target], new NameValue("field"), new NameValue(frame.MemberName()));
+                if(frame.InReadonlyBlock)
+                {
+                    context.Report(ProgramAnalysisDiagnostics.FieldAssignedInReadonlyBlock, target.Node, [target], new NameValue("field"));
+                }
+                else
+                {
+                    context.Report(
+                        ProgramAnalysisDiagnostics.FieldAssignedInReadonlyMember, target.Node,
+                        [target], new NameValue("field"), new NameValue(frame.MemberName()));
+                }
             }
 
             return;
@@ -611,6 +592,26 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, target.Node,
                 [target], new NameValue(field.Name), field.DeclaringType is { } declaring ? DiagnosticSnapshot.Type(declaring, declaring.Name) : new TypeValue("unavailable", "?"));
         }
+    }
+
+    private static void JudgeIndexedAssignment(IndexExpression index, bool own, Frame frame, AnalysisContext context, PurityInference inference)
+    {
+        if(own && (index.Indexer is null || LocalSetter(index.Indexer.Setter, inference)))
+        {
+            return;
+        }
+
+        var reached = own ? null : ReadonlyInference.IndexedWriteTargetName(index);
+        if(index.Indexer is not null && reached is null)
+        {
+            context.Report(ProgramAnalysisDiagnostics.ReadonlyContextSetsProperty, index.Node,
+                [index], new NameValue("this[]"), new NameValue(frame.Describe()));
+            return;
+        }
+
+        reached ??= index.Receiver is LocalReferenceExpression handed ? handed.Local.Name : "the value";
+        context.Report(ProgramAnalysisDiagnostics.ReadonlyContextWritesThroughIndex, index.Node,
+            [index], new NameValue(reached), new NameValue(frame.Describe()));
     }
 
     private static Property? SetProperty(Expression target)

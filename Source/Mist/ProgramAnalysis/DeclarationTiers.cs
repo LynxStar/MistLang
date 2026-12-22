@@ -40,13 +40,13 @@ internal enum TierFault
 }
 
 internal sealed record DeclarationSite(
-    SiteKind Kind, string Name, IMistType Type, WrittenTier Tier, SyntaxNode? At, bool IsAsync = false, string? Member = null);
+    SiteKind Kind, string Name, IMistType Type, WrittenTier Tier, SyntaxNode? At, bool IsAsync = false, string? Member = null, bool ReturnsWholeLoan = false, bool IsProjectedStorage = false);
 
 internal static class DeclarationTiers
 {
     public static TierFault? Judge(DeclarationSite site, CloneDerivation clones)
     {
-        if(site.Kind is SiteKind.Property or SiteKind.Indexer or SiteKind.IndexerParameter or SiteKind.LocalFunctionResult
+        if(!site.IsProjectedStorage && site.Kind is SiteKind.Property or SiteKind.Indexer or SiteKind.IndexerParameter or SiteKind.LocalFunctionResult
                 or SiteKind.LambdaParameter or SiteKind.OperatorResult or SiteKind.CastResult
             && OwnedTypes.IsOwnedValue(site.Type, clones))
         {
@@ -58,7 +58,7 @@ internal static class DeclarationTiers
             return TierFault.LeaseField;
         }
 
-        if(site.Tier.WritesKeyword && !OwnedTypes.IsOwnedType(site.Type, clones))
+        if(site.Tier.WritesKeyword && !OwnedTypes.TakesTier(site.Type, clones))
         {
             return TierFault.TierOnOrdinaryType;
         }
@@ -74,7 +74,7 @@ internal static class DeclarationTiers
             return TierFault.RefReturnOfOwnedValue;
         }
 
-        if(site is { Kind: SiteKind.Return, IsAsync: false, Tier.Tier: Tier.None or Tier.Borrowed or Tier.Frozen }
+        if(site is { Kind: SiteKind.Return, IsAsync: false, ReturnsWholeLoan: false, Tier.Tier: Tier.None or Tier.Borrowed or Tier.Frozen }
             && OwnedTypes.IsOwnedValue(site.Type, clones))
         {
             return TierFault.ResultNotOwned;

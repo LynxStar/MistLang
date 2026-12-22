@@ -4,6 +4,7 @@ using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -56,6 +57,21 @@ internal static class OwnershipReports
             Report(D.CloneReturnNotFresh, value, view, new NameValue(method.Name), DiagnosticSnapshot.Type(declaring), new NameValue(WhyNotFresh(value))));
     }
 
+    internal static Finding? CloneSlotLevel(ConcreteType concrete, Method slot, Method filler, Signatures signatures, SyntaxNode at)
+    {
+        var available = signatures.Of(slot).Level;
+        var required = signatures.Of(filler).Level;
+
+        if(required <= available || available == ThisTier.None)
+        {
+            return null;
+        }
+
+        return new Finding(D.CloneSlotReceiverLevel, at, [],
+            [DiagnosticSnapshot.Type(concrete), new NameValue(slot.Name), DiagnosticSnapshot.Type(slot.DeclaringType!), new NameValue(filler.Name),
+                new EnumValue(Tier(BodyCheck.Held(required))), new EnumValue(Tier(BodyCheck.Held(available)))]);
+    }
+
     private static string WhyNotFresh(Expression value)
     {
         return Operands.Unwrapped(value) switch
@@ -71,17 +87,20 @@ internal static class OwnershipReports
 
     public static IEnumerable<Finding> Once(IEnumerable<Finding> findings)
     {
-        var kept = new List<Finding>();
-
+        var sites = new Dictionary<SyntaxNode, List<Finding>>(ReferenceEqualityComparer.Instance);
         foreach(var finding in findings)
         {
-            if(!kept.Exists(known => known.Descriptor == finding.Descriptor && Equals(known.At, finding.At) && known.Args.SequenceEqual(finding.Args)))
+            if(!sites.TryGetValue(finding.At, out var kept))
+            {
+                sites.Add(finding.At, kept = []);
+            }
+
+            if(!kept.Exists(known => known.Descriptor == finding.Descriptor && known.Args.SequenceEqual(finding.Args) && known.Related.SequenceEqual(finding.Related)))
             {
                 kept.Add(finding);
+                yield return finding;
             }
         }
-
-        return kept;
     }
 
     private static Finding Walked(FlowStep step, Refusal refusal, BodyView view, object? within)
@@ -228,10 +247,16 @@ internal static class OwnershipReports
             RowReason.AssignmentValueUsed => row is { At: Expression assignment, ValueType: { } type }
                 ? Report(D.AssignmentValueUsed, assignment, view, DiagnosticSnapshot.Type(type))
                 : throw Missing(nameof(D.AssignmentValueUsed), "the assignment whose result is used and its type"),
+            RowReason.RetainedArrayLease => Report(D.RetainedArrayLease, row.At, view, new TextValue((string)row.Subject!)),
+            RowReason.ArrayElementAccess => row.Subject is IMistType array
+                ? Report(D.OwnedArrayElementAccess, row.At, view, DiagnosticSnapshot.Type(array))
+                : throw Missing(nameof(D.OwnedArrayElementAccess), "the type of the owning array"),
             RowReason.Captured => Captured(step, row, view),
             RowReason.OwnedStructCopyUnavailable => row is { At: CloneExpression copy, Subject: CloneRefusal refusal }
                 ? Report(D.NotClonable, copy, view, DiagnosticSnapshot.Type(copy.Type), new NameValue(CopyRefusal(copy, refusal)))
                 : throw Missing(nameof(D.NotClonable), "the inserted copy and its field-copy refusal"),
+            RowReason.ProjectedPropertyOverwrite => Report(D.NotAnOwningSlot, row.At, view, new EnumValue("replace"), new NameValue(Value(row.At)),
+                new EnumValue("an owned projected property can only be initialized on 'this' in its constructor")),
             RowReason.NotAnOwningSlot => Report(D.NotAnOwningSlot, row.At, view, new EnumValue(Verb(UseAction.SlotBorrow)), new NameValue(Value(row.At)),
                 new EnumValue(row.At is Expression slot && Operands.Unwrapped(slot) is ThisExpression ? "'this' is no location of the member" : "a temporary is held in no location")),
             RowReason.OwnedLocationAliasedByRef => Report(D.OwnedLocationAliasedByRef, row.At, view, new NameValue(ReferencePlace(row.At))),
@@ -381,6 +406,8 @@ internal static class OwnershipReports
         var spelled = place.Root switch
         {
             LocalVariable local => local.Name,
+            Field field => field.Name,
+            Property property => property.Name,
             Installed { Scope: IMistType context } => ContextValue(context),
             Installed => "the value this with scope installs",
             var root when ReferenceEquals(root, BodyView.ThisRoot) => "this",
@@ -395,6 +422,8 @@ internal static class OwnershipReports
             {
                 int position when previous is not null && SpreadMember.IsSpread(previous.Type) => $"{path}{position + 1}",
                 int position => $"{path}.{TupleType.PositionalName(position + 1)}",
+                var elements when ReferenceEquals(elements, Place.ArrayElements) => $"{path}[]",
+                ElementPosition position => $"{path}{position}",
                 Field field => $"{path}.{field.Name}",
                 Property property => $"{path}.{property.Name}",
                 _ => throw new NotSupportedException($"ICE: a Place's path holds a {key.GetType().Name}, which no field spelling names."),
@@ -403,8 +432,8 @@ internal static class OwnershipReports
         }
 
         return path.Length == 0 ? spelled
-            : place.Root is LocalVariable or Installed || ReferenceEquals(place.Root, BodyView.ThisRoot) ? spelled + path
-            : $"'{path[1..]}' of {spelled}";
+            : UsesTable.IsHeldByAName(place) ? spelled + path
+            : $"'{path.TrimStart('.')}' of {spelled}";
     }
 
     private static string ContextValue(IMistType context)

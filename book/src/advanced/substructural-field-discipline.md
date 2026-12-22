@@ -33,8 +33,10 @@ The matrix follows from matching container promises against field requirements, 
 | **`owned` with no drop discipline** | ✗ | ✗ | ✗ | ✓ | ✓ | ✗ |
 | **ordinary with no drop discipline** | ✗ | ✗ | ✗ | ✗ | ✓ | ✓ |
 
-A `Task<T>` is relevant, so a relevant type can hold it. An array is
-ordinary and cannot hold owned values, including linear and affine ones.
+A `Task<T>` is relevant, so a relevant type can hold it. An array that owns
+linear or affine values carries their discipline. An array of borrowed pages
+releases its loans when it ends. The original owners drop the pages.
+See [storing owned and borrowed values](ownership.md#storing-owned-and-borrowed-values).
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -115,7 +117,7 @@ Substructural constraints can be combined with other constraints — `where T : 
 
 ## Constraint Satisfaction Subtyping
 
-The constraint decides which types you can give the box.
+For a conventional parameter, the argument must pass both the discipline and ownership checks.
 
 | Type argument | `linear` | `affine` | `relevant` | `owned` |
 |---|---|---|---|---|
@@ -125,9 +127,9 @@ The constraint decides which types you can give the box.
 | Owned with no drop discipline | ✗ | ✗ | ✗ | ✓ |
 | Ordinary with no drop discipline | ✗ | ✗ | ✗ | ✗ |
 
-A `linear` type satisfies an `affine` constraint, because exactly-once (linear) is a stronger guarantee that implies at-most-once (affine). Exactly-once implies at-least-once too, yet a `linear` type does not satisfy a `relevant` constraint: a `linear` type is owned, and a type parameter constrained `relevant` is ordinary, so the generic code would treat its values as shared references. That instantiation is refused with `MIST0536`.
+A `linear` type satisfies an `affine` constraint, because exactly-once (linear) is a stronger guarantee that implies at-most-once (affine). Exactly-once implies at-least-once too, so the discipline check for `relevant` also admits a linear type. A conventional `relevant` parameter permits shared aliases. Its separate ownership check refuses an owned linear argument with `MIST0536`. A projected parameter preserves the actual qualification.
 
-So you can pass a `linear` type to a generic that only requires `affine`, while a relevant box takes a relevant type:
+A linear owner can store either argument admitted by `where T : affine`. Its single Drop satisfies both. An affine owner with the same field fails at its declaration because it may skip the Drop that a linear argument requires. The same rule checks optional fields, owned array elements and property backing storage. A retained borrowed element leaves its Drop obligation with its lender.
 
 {{#tabs }}
 {{#tab name="Mist" }}

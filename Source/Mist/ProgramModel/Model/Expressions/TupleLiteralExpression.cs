@@ -31,5 +31,9 @@ internal sealed class TupleLiteralExpression(
 
     public bool IsTargetTyped { get; init; }
 
+    public IReadOnlyList<IMistType>? ContextualSlots { get; init; }
+
+    public (IMistType Target, IMistType Constituent)? UnionEntry { get; init; }
+
     public override IMistType Type { get; } = type;
 }

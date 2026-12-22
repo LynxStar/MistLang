@@ -58,9 +58,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.FixedArray<int, Const_5> arr = new Snippet.FixedArray<int, Const_5>();
+        FixedArray<int, Const_5> arr = new FixedArray<int, Const_5>();
         System.Console.WriteLine(arr.Describe());
-        Snippet.Matrix<Const_3, Const_4> mat = new Snippet.Matrix<Const_3, Const_4>();
+        Matrix<Const_3, Const_4> mat = new Matrix<Const_3, Const_4>();
         System.Console.WriteLine(System.FormattableString.Invariant($"Matrix<{mat.GetRows()}x{mat.GetCols()}>"));
     }
 

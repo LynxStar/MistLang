@@ -31,7 +31,7 @@ public class Animal
     }
 }
 
-public class Dog : Snippet.Animal
+public class Dog : Animal
 {
     private string breed;
 
@@ -52,7 +52,7 @@ public class Dog : Snippet.Animal
     }
 }
 
-public class GuideDog : Snippet.Dog
+public class GuideDog : Dog
 {
     private string handler;
 

@@ -8,7 +8,7 @@ public class Program
     {
         if (fail)
         {
-            return new MessageError("read failed");
+            return new Error("read failed");
         }
 
         return 41;
@@ -21,11 +21,10 @@ public class Program
 
     public static void Main()
     {
-        Console.WriteLine(Next(false).Inspect() switch
+        Console.WriteLine(Next(false) switch
         {
-            (true, var value) => $"value={value}",
-            (false, var error) => error.Message,
-            _ => "unreachable"
+            int value => $"value={value}",
+            Error error => error.Message
         });
     }
 }

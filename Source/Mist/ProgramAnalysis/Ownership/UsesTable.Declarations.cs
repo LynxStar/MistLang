@@ -1,9 +1,11 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 
@@ -23,6 +25,7 @@ internal static partial class UsesTable
         [
             Row.For<LocalDeclarationStatement>((_, _) => Stands.Nothing, (node, _, view) => Declaring(node, view)),
             Row.For<TupleDeconstructionStatement>((_, _) => Stands.Nothing, Deconstructing),
+            Row.For<RefRebindStatement>((_, _) => Stands.Nothing, (node, _, view) => Rebinding(node, view)),
             Row.Inert<ExpressionStatement>(Stands.Nothing),
             Row.For<ReturnStatement>((_, _) => Stands.Nothing, (node, _, view) => Returning(node, view)),
             Row.Inert<Block>(Stands.Nothing),
@@ -39,10 +42,24 @@ internal static partial class UsesTable
         return OwnershipTable.Lends(tier);
     }
 
-    private static bool HoldsItsCopy(LocalVariable name, Place place, BodyView view)
+    private static bool HoldsValue(LocalVariable name, Place place, BodyView view, Stands? source = null)
     {
-        return view.HolderOf(place) == Holder.Borrowed && RunsInPlace(name.Type)
-            && OwnedTypes.DisciplineOf(name.Type) is not (SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine);
+        if(view.HolderOf(place) != Holder.Borrowed || !RunsInPlace(name.Type))
+        {
+            return false;
+        }
+
+        if(!Located(name, view))
+        {
+            return true;
+        }
+
+        if(source is null && view.DeclarationOf(name) is LocalDeclarationStatement { Initializer: { } initializer })
+        {
+            source = Operand(initializer, view);
+        }
+
+        return source is { As: StandsAs.Temporary };
     }
 
     private static Lending? LenderOf(Expression named, BodyView view)
@@ -72,9 +89,9 @@ internal static partial class UsesTable
         return value.Places.Any(place => place.IsField) || HandsOwned(value, named, view);
     }
 
-    private static bool IsHeldByAName(Place place)
+    internal static bool IsHeldByAName(Place place)
     {
-        return place.Root is LocalVariable or Installed || ReferenceEquals(place.Root, BodyView.ThisRoot);
+        return place.Root is LocalVariable or Installed or Field { } or Property || ReferenceEquals(place.Root, BodyView.ThisRoot);
     }
 
     private static Call RefusedAt(RowReason reason, object at, object? subject, params Place[] starts)
@@ -94,9 +111,14 @@ internal static partial class UsesTable
 
         if(node.Initializer is not { } initializer)
         {
-            return view.IsOwnedValue(local.Type) && Lends(view.HolderOf(place)) is not null
+            return Lends(view.HolderOf(place)) is not null && LocalTiers.Applies(local, view.HolderOf(place), view.Clones, name => BoundFromLease(name, view))
                 ? [RefusedAt(RowReason.LeaseOfUnownedValue, node, local, place)]
                 : [new Call { Starts = [place] }];
+        }
+
+        if(initializer is InvocationExpression { Method.ReturnsWholeLoan: true } or ReplaceExpression { DisplacesLoan: true })
+        {
+            return [new Call { Starts = [place], BindingTierLimit = Holder.Borrowed }];
         }
 
         var value = Operand(initializer, view);
@@ -105,7 +127,28 @@ internal static partial class UsesTable
             : Bound(local, value, HandsOwned(value, initializer, view), initializer, node, view);
         ImmutableArray<Call> held = BindsPendingTask(local, view) ? [new Call { Uses = [new Use(place, view.HolderOf(place), UseAction.LiveView, node, local)] }] : [];
 
+        if(Destination(node, view) is { } destination)
+        {
+            bound = [.. bound.Select(call => call.Starts.Contains(place) ? call with { Destination = destination } : call)];
+        }
+
         return [.. bound, .. held, .. Finished(initializer, view)];
+    }
+
+    private static ImmutableArray<Call> Rebinding(RefRebindStatement node, BodyView view)
+    {
+        if(node.Local is not { } local)
+        {
+            return [];
+        }
+
+        var value = Operand(node.Source, view);
+        var call = LenderOf(node.Source, view) is { } lender
+            ? RefusedAt(EscapingTask(node.Source, lender, "alias"))
+            : !local.IsReadonly && NamesOwnedLocation(value, node.Source, view)
+                ? RefusedAt(RowReason.OwnedLocationAliasedByRef, node.Source, local, Named(node, new Place(local), view))
+                : new Call { Uses = value.As == StandsAs.Copy ? Takes.Location(value, UseAction.LiveView, node.Source, view, local) : [] };
+        return Takes.After([value], call);
     }
 
     private static Call? Aliasing(LocalVariable local, Place place, Stands value, Expression initializer, BodyView view)
@@ -120,7 +163,7 @@ internal static partial class UsesTable
             return RefusedAt(RowReason.OwnedLocationAliasedByRef, initializer, local, place);
         }
 
-        return view.IsOwnedValue(local.Type)
+        return LocalTiers.Applies(local, view.HolderOf(place), view.Clones, name => BoundFromLease(name, view))
             ? null
             : new Call { Uses = value.As == StandsAs.Copy ? Takes.Location(value, UseAction.LiveView, initializer, view, local) : [], Starts = [place] };
     }
@@ -131,26 +174,39 @@ internal static partial class UsesTable
 
         if(!view.IsOwnedValue(local.Type))
         {
+            if(Located(local, view) && !value.Places.IsEmpty)
+            {
+                var tier = view.HolderOf(place);
+                if(Lends(tier) is not null || (BodyTiers.Written(local) is null && LendingConvention.LocatedStruct(local.Type) && value.Places.Any(source => IsLeaseName(source, view))))
+                {
+                    return Takes.After([value], new Call { Uses = For(Takes.Location(value, LentAs(tier), from, view, local), local), Starts = [place] });
+                }
+            }
+
             return owned && local.Type is not ErrorType && !OwnedTypes.IsOwnedType(local.Type, view.Clones)
                 ? [RefusedAt(new RowRefusal(RowReason.Shared, from, local, sourceType ?? HandedType(from, view), local.Type, ValueName: sourceType is null ? ReportOperand.Name(from) : null, ValueRole: sourceType is null ? null : "the enumerated value"), place)]
                 : Takes.After([value], new Call { Uses = owned ? [] : Takes.By(value, UseAction.Read, from, view), Starts = [place] });
         }
 
-        if(HoldsItsCopy(local, place, view) && value.As == StandsAs.Places)
+        var holds = HoldsValue(local, place, view, value);
+        if(holds && value.As == StandsAs.Places)
         {
             return Takes.After([value], Copying(value, from, CloneOf(local.Type), from, view) with { Starts = [place] });
         }
 
-        if(Lends(view.HolderOf(place)) is not { } grant || HoldsItsCopy(local, place, view))
+        if(Lends(view.HolderOf(place)) is not { } grant || holds)
         {
             return Takes.After([value], new Call { Uses = MoveTo(value, from, view, "store", $"in '{local.Name}'"), Starts = [place] });
         }
 
         var unowned = value.As != StandsAs.Nothing && (value.As != StandsAs.Places || value.Places.Any(lender => !IsHeldByAName(lender)));
 
+        var reborrow = grant == UseAction.Borrow && at is LocalDeclarationStatement && !local.IsRef
+            && from is LocalReferenceExpression { Local.IsRef: false } && value.Places.Length == 1;
+        var role = reborrow ? UseRole.Reborrow : UseRole.Operand;
         return unowned && !HeldInPlace(local.Type)
             ? [RefusedAt(RowReason.LeaseOfUnownedValue, from, local, place)]
-            : Takes.After([value], new Call { Uses = For(Takes.By(value, grant, from, view, local), local), Starts = [place] });
+            : Takes.After([value], new Call { Uses = For(Takes.By(value, grant, from, view, local, role), local), Starts = [place] });
     }
 
     private static ImmutableArray<Call> Deconstructing(TupleDeconstructionStatement node, FlowStep step, BodyView view)
@@ -209,10 +265,23 @@ internal static partial class UsesTable
     {
         var value = Operand(returned, view);
         var owned = HandsOwned(value, returned, view);
-        var call = result.IsRef && LenderOf(returned, view) is { } lender ? RefusedAt(EscapingTask(returned, lender, "return"))
+        var whole = view.ReturnsWholeLoan && view.ReturnedLoan is not null;
+        var call = whole ? new Call { Uses = Takes.By(value, UseAction.Borrow, returned, view) }
+            : result.IsRef && LenderOf(returned, view) is { } lender ? RefusedAt(EscapingTask(returned, lender, "return"))
             : result.IsRef && NamesOwnedLocation(value, returned, view) ? RefusedAt(RowReason.OwnedLocationAliasedByRef, returned, result.Type)
             : owned && result.Type is { } target and not ErrorType && !OwnedTypes.IsOwnedType(target, view.Clones) ? RefusedAt(Sharing(returned, target, target, view))
             : new Call { Uses = result.IsRef ? [] : MoveTo(value, returned, view, "return", "from this member") };
+
+        if(view.ReturnedLoan is { } promised)
+        {
+            if(value.Places is not [var holder] || (whole && (returned is not LocalReferenceExpression { Local.IsRef: false }
+                || view.HolderOf(holder) != Holder.Borrowed || value.As != StandsAs.Places)))
+            {
+                return [RetainedRefusal(returned, "the return must identify a loan of the declared input")];
+            }
+
+            call = call with { RequiredLoan = (holder, new Place(promised), returned, whole) };
+        }
 
         return Takes.After([value], call);
     }
@@ -240,6 +309,16 @@ internal static partial class UsesTable
     {
         if(step.Kind == FlowStepKind.Run)
         {
+            if(BorrowedElements.In(node.Collection.Type))
+            {
+                return [RetainedRefusal(node.Collection, "enumerating would export an element lease")];
+            }
+
+            if(OwnedTypes.OwnedArrayElement(node.Collection.Type, view.Clones) is not null)
+            {
+                return [RefusedAt(RowReason.ArrayElementAccess, node.Collection, node.Collection.Type)];
+            }
+
             return node.GetEnumerator is { } made
                 ? CallOf(made, view.Signatures.Of(made), ReceiverOf(node.Collection, view), [], node, view, new CallResult(node, made.ReturnType))
                 : [];

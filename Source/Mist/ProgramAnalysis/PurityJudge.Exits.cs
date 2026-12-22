@@ -44,6 +44,11 @@ internal static partial class PurityJudge
         }
     }
 
+    public static IEnumerable<ExitDrop> ExitDropEffects(object root, object? member, IReadOnlyList<object>? nodes = null)
+    {
+        return ExitDrops(root, member, nodes).Where(exit => !exit.IsAwait);
+    }
+
     public static IEnumerable<ExitDrop> ExitDrops(object root, object? member, IReadOnlyList<object>? nodes = null, LocalTiers? tiers = null)
     {
         if(StartOf(root) is not { } start)
@@ -119,7 +124,10 @@ internal static partial class PurityJudge
 
         var expressed = start as Expression;
         var heldBody = expressed is not null && (root is LambdaExpression || AccessorBody(member, expressed));
-        foreach(var receiver in nodes.Where(node => node is Statement || (heldBody && ReferenceEquals(node, start))).SelectMany(LentValues.HeldReceivers))
+        var ownership = FlowGraphs.Shared.Check();
+        var switchOwners = nodes.OfType<SwitchExpression>().Select(choice => ownership?.SwitchFieldOwner(choice)).OfType<Expression>();
+        var receivers = nodes.Where(node => node is Statement || (heldBody && ReferenceEquals(node, start))).SelectMany(LentValues.HeldReceivers);
+        foreach(var receiver in receivers.Concat(switchOwners).Distinct<Expression>(ReferenceEqualityComparer.Instance))
         {
             foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: false))
             {
@@ -133,7 +141,7 @@ internal static partial class PurityJudge
         {
             var scoped = nodes.ToHashSet(ReferenceEqualityComparer.Instance);
             var ended = planned().Discarded.Where(scoped.Contains)
-                .Concat(lambdaResult is null ? [] : EndedValues.Ending(lambdaResult, scopeless: true));
+                .Concat(lambdaResult is null ? [] : EndedValues.Ending(lambdaResult, scopeless: true).Select(end => end.Value));
             foreach(var value in ended)
             {
                 foreach(var (drop, isAwait) in Ending(value.Type, awaitable: false))
@@ -301,7 +309,7 @@ internal static partial class PurityJudge
     {
         return UnionMembers.Of(type) is { } members
             ? members.Any(DropsAtScopeExit)
-            : DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant };
+            : OwnedTypes.CanCarryLinear(type) || OwnedTypes.DisciplineOf(type) == SubstructuralDiscipline.Relevant;
     }
 
     private static IEnumerable<(Method Drop, bool IsAwait)> Ending(IMistType type, bool awaitable)
@@ -318,6 +326,25 @@ internal static partial class PurityJudge
 
     private static IEnumerable<(Method Drop, bool IsAwait)> Drops(IMistType type, bool awaitable, HashSet<ConcreteType> visited)
     {
+        if(OwnedTypes.DroppableArrayElement(type, FlowGraphs.Shared.Clones) is { } element)
+        {
+            foreach(var member in UnionMembers.Of(element) ?? [element])
+            {
+                foreach(var drop in Drops(member, awaitable: true, visited))
+                {
+                    yield return drop;
+                }
+            }
+
+            yield break;
+        }
+
+        if(type is TypeParameter parameter && (OwnedTypes.CanBeLinear(parameter) || ClassType.IsSharedRelevant(parameter)))
+        {
+            yield return (UnknownDrop, false);
+            yield break;
+        }
+
         if(DefinitionOf(type) is not ConcreteType concrete || !visited.Add(concrete))
         {
             yield break;

@@ -13,7 +13,9 @@ namespace Mist.ProgramAnalysis;
 /// <summary>
 /// The ownership-v3 glossary's Owned_Type, Copyable_Value and Owned_Value. Owned_Type reads only what the type's own
 /// declaration settled -- its modifiers and base chain, a union's or tuple's member list -- so no judgment is recomputed
-/// from an owner (ownership-v3 Requirement 4.1). Copyable reads the field-aware <see cref="CloneDerivation"/>, not
+/// from an owner (ownership-v3 Requirement 4.1). It leaves out a Lendable_Composite, which only <see cref="TakesTier"/>
+/// counts: every other reader asks about a name that writes no Tier, and Requirement 4.4 judges such a name as an
+/// Ordinary_Type. Copyable reads the field-aware <see cref="CloneDerivation"/>, not
 /// <c>Origins.IsUnchangeable</c>, whose struct arm counts every value type and stays purity's, and it walks fields for
 /// drops, since a field whose type drops gives its holder a synthesized <c>Drop()</c> (drop-semantics Requirement 1).
 /// </summary>
@@ -29,9 +31,26 @@ internal static class OwnedTypes
         return type is StructType or ConstructedType { Definition: StructType };
     }
 
+    internal static bool IsReferenceStorage(IMistType type)
+    {
+        return DefinitionOf(Unwrapped(type)) switch
+        {
+            ClassType => true,
+            TypeParameter parameter => parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Class }),
+            _ => false,
+        };
+    }
+
     public static bool IsValueHolder(IMistType type)
     {
         return IsValue(Requirement.Unrefined(type)) || Unwrapped(type) is ITupleType;
+    }
+
+    public static bool IsStructStorage(IMistType type)
+    {
+        return IsValueHolder(type)
+            || (Requirement.Unrefined(type) is TypeParameter parameter
+                && parameter.ConstraintsList.Exists(constraint => constraint.Kind is TypeParameterConstraintKind.Struct or TypeParameterConstraintKind.Stampable));
     }
 
     public static bool IsOwnedType(IMistType type, CloneDerivation clones)
@@ -41,8 +60,20 @@ internal static class OwnedTypes
             UnionType union => union.Constituents.Any(constituent => IsOwnedValue(constituent, clones)),
             ITupleType tuple => tuple.ElementTypes.Any(element => IsOwnedValue(element, clones)),
             TypeParameter parameter => ConstrainedOwned(parameter),
+            var array when Indexability.ArrayElement(array) is { } element => BorrowedElements.Lease(element) is not null || IsOwnedValue(element, clones),
             var unwrapped => OwnedDeclarations.IsOwned(unwrapped),
         };
+    }
+
+    public static IMistType? OwnedArrayElement(IMistType type, CloneDerivation clones)
+    {
+        return Indexability.ArrayElement(Unwrapped(type)) is { } element && IsOwnedValue(element, clones) ? element : null;
+    }
+
+    public static IMistType? DroppableArrayElement(IMistType type, CloneDerivation clones)
+    {
+        return Indexability.ArrayElement(Unwrapped(type)) is { } element
+            && (IsOwnedValue(element, clones) || DisciplineOf(element) == SubstructuralDiscipline.Relevant) ? element : null;
     }
 
     public static bool IsCopyable(IMistType type, CloneDerivation clones)
@@ -53,6 +84,21 @@ internal static class OwnedTypes
     public static bool IsOwnedValue(IMistType type, CloneDerivation clones)
     {
         return IsOwnedType(type, clones) && !IsCopyable(type, clones);
+    }
+
+    public static bool TakesTier(IMistType type, CloneDerivation clones)
+    {
+        return IsOwnedType(type, clones) || IsLendableComposite(type, clones);
+    }
+
+    public static bool IsLendableComposite(IMistType type, CloneDerivation clones)
+    {
+        return Unwrapped(type) switch
+        {
+            UnionType union => LendingConvention.Located(union) && !union.Constituents.Any(constituent => IsOwnedValue(constituent, clones)),
+            ITupleType tuple => LendingConvention.Located(tuple) && !tuple.ElementTypes.Any(element => IsOwnedValue(element, clones)),
+            _ => false,
+        };
     }
 
     private static bool Restricted(IMistType type)
@@ -132,6 +178,45 @@ internal static class OwnedTypes
         return declaration.MethodsList.Find(IsDrop);
     }
 
+    internal static bool MayRetain(IMistType type)
+    {
+        var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
+        return visit(type);
+
+        bool visit(IMistType candidate)
+        {
+            candidate = Unwrapped(candidate);
+            return candidate switch
+            {
+                IQualifiedType => true,
+                UnionType union => union.Constituents.Any(visit),
+                ITupleType tuple => tuple.ElementTypes.Any(visit),
+                TypeParameter parameter => ConstrainedOwned(parameter),
+                _ when Indexability.ArrayElement(candidate) is { } element => visit(element),
+                _ => Closing(candidate as ConstructedType).Any(visit)
+                    || Declarations(candidate).Any(declaration => visited.Add(declaration)
+                        && (declaration is ClassType { ProjectionMode: OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef }
+                            || declaration.FieldsList.Exists(field => OwnedDeclarations.Holds(field) && visit(field.Type)))),
+            };
+        }
+    }
+
+    internal static IEnumerable<Field> RetainedBackingFields(IMistType type, CloneDerivation clones)
+    {
+        var declarations = Declarations(type);
+        if(DefinitionOf(type) is ConcreteType concrete)
+        {
+            declarations = declarations.Concat(clones.SubclassesOf(concrete));
+        }
+
+        var possible = declarations.ToList();
+        return possible.Exists(declaration => declaration.MethodsList.Exists(method => method.ParametersList.Exists(parameter => parameter.IsRetainedByReceiver))
+            || declaration.ConstructorsList.Exists(constructor => constructor.ParametersList.Exists(parameter => parameter.IsRetainedByReceiver)))
+            ? possible.SelectMany(declaration => declaration.FieldsList).Where(field => OwnedDeclarations.Holds(field)
+                && (BorrowedElements.RetainedBacking(field) || BorrowedElements.Lease(field.Type) is not null))
+            : [];
+    }
+
     internal static bool IsDrop(Method method)
     {
         return method is { Name: "Drop", ParametersList.Count: 0, Modifiers.IsStatic: false };
@@ -145,13 +230,21 @@ internal static class OwnedTypes
         });
     }
 
+    internal static bool CanBeLinear(TypeParameter parameter)
+    {
+        return parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint
+        {
+            Kind: TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Affine,
+        });
+    }
+
     public static IMistType? ClassBound(TypeParameter parameter)
     {
         return parameter.ConstraintsList.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType)
             .FirstOrDefault(bound => (bound is ConstructedType constructed ? constructed.Definition : bound) is ClassType { DerivedClone: not null });
     }
 
-    private static IEnumerable<ConcreteType> Declarations(IMistType type)
+    internal static IEnumerable<ConcreteType> Declarations(IMistType type)
     {
         var visited = new HashSet<ConcreteType>(ReferenceEqualityComparer.Instance);
 
@@ -182,29 +275,105 @@ internal static class OwnedTypes
         };
     }
 
-    public static SubstructuralDiscipline DisciplineOf(IMistType type)
+    internal static TypeParameter? ProjectionOrigin(IMistType type)
+    {
+        while(ClassType.DisciplineArgument(type) is { } argument)
+        {
+            type = Unwrapped(argument);
+            if(type is TypeParameter parameter)
+            {
+                return parameter;
+            }
+        }
+
+        return null;
+    }
+
+    public static bool CanCarryLinear(IMistType type)
     {
         return Unwrapped(type) switch
         {
-            UnionType union => UnionMembers.Strictest(union.Constituents.Select(DisciplineOf)),
-            ITupleType tuple => UnionMembers.Strictest(tuple.ElementTypes.Select(DisciplineOf)),
-            TypeParameter parameter => UnionMembers.Strictest(parameter.ConstraintsList.OfType<KeywordConstraint>().Select(constraint => constraint.Kind switch
-            {
-                TypeParameterConstraintKind.Linear => SubstructuralDiscipline.Linear,
-                TypeParameterConstraintKind.Affine => SubstructuralDiscipline.Affine,
-                TypeParameterConstraintKind.Relevant => SubstructuralDiscipline.Relevant,
-                _ => SubstructuralDiscipline.None,
-            })),
-            var unwrapped => UnionMembers.Strictest([ResultTransfers.Discipline(unwrapped), .. Declarations(unwrapped).Select(declaration => declaration.Discipline)]),
+            TypeParameter parameter => CanBeLinear(parameter),
+            UnionType union => union.Constituents.Any(CanCarryLinear),
+            var array when Indexability.ArrayElement(array) is { } element => CanCarryLinear(element),
+            _ => DisciplineOf(type, admitLinearArgument: true) == SubstructuralDiscipline.Linear,
         };
     }
 
-    public static bool UndroppedTuple(IMistType type)
+    public static SubstructuralDiscipline DisciplineOf(IMistType type)
+    {
+        return DisciplineOf(type, admitLinearArgument: false);
+    }
+
+    internal static SubstructuralDiscipline DisciplineOf(IMistType type, bool admitLinearArgument, TypeParameter? atDeclaredBound = null)
+    {
+        var unwrapped = Unwrapped(type);
+        return unwrapped switch
+        {
+            IQualifiedType { Ownership: OwnershipKind.Owned } owned => DisciplineOf(owned.ReferentType, admitLinearArgument, atDeclaredBound),
+            IQualifiedType => SubstructuralDiscipline.None,
+            TypeParameter parameter => ParameterDiscipline(parameter, admitLinearArgument && !ReferenceEquals(parameter, atDeclaredBound)),
+            _ when ClassType.DisciplineArgument(unwrapped) is { } argument => DisciplineOf(argument, admitLinearArgument, atDeclaredBound),
+            SpreadType spread => DisciplineOf(spread.Operand, admitLinearArgument, atDeclaredBound),
+            UnionType union => strictest(union.Constituents),
+            ITupleType tuple => strictest(tuple.ElementTypes),
+            _ when Indexability.ArrayElement(unwrapped) is { } element => DisciplineOf(element, admitLinearArgument, atDeclaredBound),
+            _ when ResultTransfers.Payloads(unwrapped) is { Count: > 0 } payloads => strictest(payloads),
+            _ => UnionMembers.Strictest([Substructural(unwrapped), .. Declarations(unwrapped).Select(declaration => declaration.Discipline)]),
+        };
+
+        SubstructuralDiscipline strictest(IReadOnlyList<IMistType> members)
+        {
+            return UnionMembers.Strictest(members.Select(member => DisciplineOf(member, admitLinearArgument, atDeclaredBound)));
+        }
+    }
+
+    private static SubstructuralDiscipline ParameterDiscipline(TypeParameter parameter, bool admitLinearArgument)
+    {
+        var declared = DeclaredDiscipline(parameter) ?? SubstructuralDiscipline.None;
+        if(admitLinearArgument && parameter.ProjectedOwnership != OwnershipKind.Unrestricted && AdmitsDiscipline(declared, SubstructuralDiscipline.Linear))
+        {
+            return SubstructuralDiscipline.Linear;
+        }
+
+        return declared;
+    }
+
+    internal static SubstructuralDiscipline? DeclaredDiscipline(TypeParameter parameter)
+    {
+        SubstructuralDiscipline? declared = null;
+        foreach(var constraint in parameter.ConstraintsList.OfType<KeywordConstraint>())
+        {
+            switch(constraint.Kind)
+            {
+                case TypeParameterConstraintKind.Linear:
+                    return SubstructuralDiscipline.Linear;
+                case TypeParameterConstraintKind.Affine:
+                    declared = SubstructuralDiscipline.Affine;
+                    break;
+                case TypeParameterConstraintKind.Relevant:
+                    declared = SubstructuralDiscipline.Relevant;
+                    break;
+                case TypeParameterConstraintKind.Owned:
+                    declared ??= SubstructuralDiscipline.None;
+                    break;
+            }
+        }
+
+        return declared;
+    }
+
+    internal static bool AdmitsDiscipline(SubstructuralDiscipline bound, SubstructuralDiscipline argument)
+    {
+        return argument == bound || (argument == SubstructuralDiscipline.Linear && bound is SubstructuralDiscipline.Affine or SubstructuralDiscipline.Relevant);
+    }
+
+    public static bool UndroppedTuple(IMistType type, bool admitLinearArgument = false, TypeParameter? atDeclaredBound = null)
     {
         return Unwrapped(type) switch
         {
-            UnionType union when ResultTransfers.Inspection(union) is null => union.Constituents.Any(UndroppedTuple),
-            ITupleType tuple => DisciplineOf(tuple) != SubstructuralDiscipline.None,
+            UnionType union => union.Constituents.Any(member => UndroppedTuple(member, admitLinearArgument, atDeclaredBound)),
+            ITupleType tuple => DisciplineOf(tuple, admitLinearArgument, atDeclaredBound) != SubstructuralDiscipline.None,
             _ => false,
         };
     }
@@ -215,12 +384,18 @@ internal static class OwnedTypes
         {
             ErrorType or NotProjectedType or UnknownValueType => true,
             SpreadType spread => Holdable(spread.Operand, clones),
-            TypeParameter parameter => ConstrainedOwned(parameter) || IsPlaceholder(parameter),
+            TypeParameter parameter => ConstrainedOwned(parameter) || IsPlaceholder(parameter) || IsProjectedCompanion(parameter),
             var unwrapped when IsOwnedType(unwrapped, clones) || clones.Judge(unwrapped).Kind == CloneKind.Unchangeable => true,
             UnionType union => union.Constituents.All(constituent => Holdable(constituent, clones)),
             ITupleType tuple => tuple.ElementTypes.All(element => Holdable(element, clones)),
             _ => false,
         };
+    }
+
+    // The projection's storage rule binds a companion slot at each closing, so the declaration may hold it.
+    public static bool IsProjectedCompanion(TypeParameter parameter)
+    {
+        return parameter is { DeclaringMethod: null, ProjectedOwnership: null, DeclaringType: ClassType { DisciplineSlot: not null } };
     }
 
     public static bool IsPlaceholder(TypeParameter parameter)

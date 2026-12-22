@@ -45,8 +45,8 @@ public sealed class UnionCarrierEmissionTests
         Assert.DoesNotContain($"implicit operator {Sized}_String(int[] value)", emitted);
         Assert.Contains("public bool IsInt32Array3 => _tag == 1;", emitted);
         Assert.Contains("public bool IsInt32Array5 => _tag == 2;", emitted);
-        Assert.Contains("public int[] AsInt32Array5OrNull => _tag == 2 ? (int[])_value : null;", emitted);
-        Assert.Contains("public string AsStringOrNull => _tag == 3 ? (string)_value : null;", emitted);
+        Assert.Contains("public int[] AsInt32Array5OrNull => _value is int[] { Length: 5 } matched ? matched : null;", emitted);
+        Assert.Contains("public string AsStringOrNull => _value is string matched ? matched : null;", emitted);
     }
 
     [Fact]
@@ -66,6 +66,39 @@ public sealed class UnionCarrierEmissionTests
         Assert.Contains("public static implicit operator Union_Int32_String(int value)", emitted);
         Assert.Contains("public static implicit operator Union_Int32_String(string value)", emitted);
         Assert.DoesNotContain(" From", emitted);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AConjunctionTestsAbsenceAfterNarrowingToAPresentValue(bool numeric, bool insideNegatedTuple)
+    {
+        var node = HandBuiltModel.Node();
+        var present = numeric ? IntegerType : StringType;
+        var nothing = new HandBuiltModel().Type("Void");
+        var union = new UnionType([IntegerType, StringType, nothing]);
+        var test = new TypeTestPattern(node, present, null, present);
+        var absent = new TypeTestPattern(node, nothing, null);
+        var conjunction = new ConjunctionPattern(node, present, [test, new NegatedPattern(node, present, absent)]) { UnionInput = union };
+
+        if(insideNegatedTuple)
+        {
+            var tuple = new TupleType([union, IntegerType]);
+            var tuplePattern = new TuplePattern(node, [conjunction, new CatchAllPattern(node, IntegerType, null)], tuple, null, null);
+            var negated = new NegatedPattern(node, tuple, tuplePattern);
+            var nested = PropertyPatternEmissionTests.Emit(new IsPatternExpression(node, Reference("value", tuple), negated, BooleanType));
+
+            Assert.StartsWith("(value is var __e1 && !(", nested);
+            Assert.Contains("{ AsStringOrNull: string and var __e2 }", nested);
+            Assert.Contains("&& !(((object)__e2 is null or Standard.Void))", nested);
+            return;
+        }
+
+        var emitted = PropertyPatternEmissionTests.Emit(new IsPatternExpression(node, Reference("value", union), conjunction, BooleanType));
+        var type = numeric ? "int" : "string";
+
+        Assert.Equal($"(value is {{ As{present.Name}OrNull: {type} and var __e1 }} && !(((object)__e1 is null or Standard.Void)))", emitted);
     }
 
     [Fact]
@@ -145,7 +178,7 @@ public sealed class UnionCarrierEmissionTests
 
         Assert.Contains("public bool IsInt32_Big_Gt100 => _tag == 1;", emitted);
         Assert.Contains("public bool IsInt32_Small_Lt10 => _tag == 2;", emitted);
-        Assert.Contains(" AsInt32_Small_Lt10OrNull => _tag == 2 ? (int)_value : null;", emitted);
+        Assert.Contains(" AsInt32_Small_Lt10OrNull => _value is int matched ? matched : null;", emitted);
         Assert.Contains($"public static {name} FromInt32_Big_Gt100(int value)\n        => new {name}(1, value);", emitted);
         Assert.Contains($"public static {name} FromInt32_Small_Lt10(int value)\n        => new {name}(2, value);", emitted);
         Assert.DoesNotContain("implicit operator", emitted);
@@ -170,12 +203,16 @@ public sealed class UnionCarrierEmissionTests
     }
 
     [Fact]
-    public void ARefinedValue_EntersAndIsRetrievedThroughItsOwnRefinement()
+    public void ARefinedValue_EntersThroughItsRefinementAndNarrowsThroughItsPredicate()
     {
         var (small, big) = Refinements();
         var either = new UnionType([big, small]);
         var bound = new LocalVariable("s", small);
         var narrowed = new TypeTestPattern(HandBuiltModel.Node(), small, bound, small, small.Predicate);
+        var converted = new AsExpression(HandBuiltModel.Node(7), Reference("value", either), small, AsConversionKind.UnionExtraction, small, OptionalOf(small))
+        {
+            Refinement = small.Predicate,
+        };
         const string name = "Union_Int32_Big_Gt100_Int32_Small_Lt10";
 
         Assert.Equal($"{name} value = {name}.FromInt32_Small_Lt10(small);",
@@ -183,8 +220,21 @@ public sealed class UnionCarrierEmissionTests
         Assert.Equal($"return {name}.FromInt32_Big_Gt100(big);", Statement(new ReturnStatement(Reference("big", big), either)));
         Assert.Equal("value.AsInt32_Small_Lt10OrNull is int and < 10 and var s",
             PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), Reference("value", either), narrowed, BooleanType)));
-        Assert.Equal("value.AsInt32_Small_Lt10OrNull",
-            PropertyPatternEmissionTests.Emit(new AsExpression(HandBuiltModel.Node(), Reference("value", either), small, AsConversionKind.UnionExtraction, small, OptionalOf(small))));
+        Assert.Equal("(value.AsInt32_Small_Lt10OrNull is int __as7 && (__as7 is < 10) ? __as7 : default(int?))",
+            PropertyPatternEmissionTests.Emit(converted));
+    }
+
+    [Fact]
+    public void AUnionConversionRefusesAnUnboundRefinementPredicate()
+    {
+        var target = HandBuiltModel.Refined(IntegerType, "Unbound");
+        var union = new UnionType([target, IntegerType]);
+        var converted = new AsExpression(HandBuiltModel.Node(), Reference("value", union), target, AsConversionKind.UnionExtraction, target, OptionalOf(target));
+        var diagnostics = new DiagnosticBag();
+
+        BodyEmitter.EmitExpression(converted, new CSharpWriter(), diagnostics);
+
+        Assert.Equal(BackendDiagnostics.UnboundRefinementPredicate.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
     }
 
     [Fact]

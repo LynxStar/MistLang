@@ -2,7 +2,7 @@ using Standard;
 
 namespace Snippet;
 
-public class Robot : Snippet.IFullyDescribable
+public class Robot : IFullyDescribable
 {
     private string model;
     private int version;

@@ -117,7 +117,7 @@ public sealed class UsesTableLiteralRowsTests
     {
         var plain = results.Propagate(UsesFragments.Ref(new LocalVariable("r", results.Result(results.Integer, results.Text))), null);
         var owned = new ResultPropagationExpression(
-            HandBuiltModel.Node(), UsesFragments.Ref(g), plain.Result, plain.Inspection, plain.SuccessCase, plain.FailureCase, plain.ErrorValue, plain.FailureReturn);
+            HandBuiltModel.Node(), UsesFragments.Ref(g), plain.Result, plain.ErrorValue, plain.FailureReturn);
 
         Assert.Empty(f.At(plain));
         Assert.Equal([["g:Read"]], f.Told(owned));

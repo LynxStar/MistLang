@@ -19,7 +19,7 @@ internal static class RangeIndexerProjector
         }
 
         var methods = group.Methods.Where(method => method.IsProjectedRangeSlice).ToList();
-        if(methods.Count == 0 || Indexability.Count(owner) is not { } count || HasPublicRangeIndexer(owner, range))
+        if(methods.Count == 0 || Indexability.Count(owner, scope: null) is not { } count || HasPublicRangeIndexer(owner, range))
         {
             return;
         }

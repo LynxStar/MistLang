@@ -1,4 +1,4 @@
-using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -21,12 +21,33 @@ internal static class ResultTransfers
             ResultPropagationExpression propagation => propagation.Operand,
             NewExpression { Arguments: [var payload] } created when ResultTypes.Projection(created.Type) is not null => payload,
             MemberAccessExpression { MemberName: "Payload", Receiver: var receiver } when ResultTypes.Projection(receiver.Type) is not null => receiver,
-            InvocationExpression { Receiver: MemberAccessExpression access, Method.Name: "Inspect" } when ResultTypes.Of(access.Receiver.Type) is not null => access.Receiver,
-            InvocationExpression { Arguments: [var payload], Method: { Name: "Success" or "Failure", DeclaringType.FullyQualifiedName: "Standard.Result<,>" } } => payload,
-            InvocationExpression { Receiver: MemberAccessExpression access, Method: { Name: "AsSuccess" or "AsFailure" } projectionMethod } call
-                when ResultTypes.Projection(call.Type) is not null && StandardProjection(projectionMethod) => access.Receiver,
+            MemberAccessExpression { MemberName: "Value", Receiver: var result } when ResultTypes.Of(result.Type) is not null => result,
+            InvocationExpression { Arguments: [var payload], Method: { Name: "Success" or "Failure", DeclaringType: { } declaring } } when ResultTypes.IsResult(declaring) => payload,
+            InvocationExpression call when Projected(call) is { } payload => payload,
             _ => null,
         };
+    }
+
+    public static Expression? Projected(Expression expression)
+    {
+        return expression is InvocationExpression { Receiver: MemberAccessExpression access, Method: { } method } call
+            && ResultTypes.Projection(call.Type) is not null && IsProjection(method) ? access.Receiver : null;
+    }
+
+    /// <summary>
+    /// The parameter may stand for an owned payload because the projection call never runs on one: converted to a
+    /// Result, <see cref="ResultTypes.Construct(Expression, ResultCase, TypeInterner, ValueTuple{Scope, BuilderContext}?)"/>
+    /// builds from the receiver, and left unconverted, the call still hands an owned receiver to an ordinary parameter,
+    /// which ownership refuses.
+    /// </summary>
+    public static bool Projects(TypeParameter parameter)
+    {
+        return parameter.Scope is ExtensionScope { Block.MethodsList: { Count: > 0 } methods } && methods.TrueForAll(IsProjection);
+    }
+
+    private static bool IsProjection(Method method)
+    {
+        return method.Name is "AsSuccess" or "AsFailure" && ResultTypes.Projection(method.ReturnType) is not null && StandardProjection(method);
     }
 
     private static bool StandardProjection(Method method)
@@ -44,20 +65,30 @@ internal static class ResultTransfers
 
     public static SubstructuralDiscipline Discipline(IMistType type)
     {
+        if(ClassType.DisciplineArgument(type) is { } argument)
+        {
+            return OwnedTypes.DisciplineOf(argument);
+        }
+
         var payloads = Payloads(type);
         if(payloads.Count > 0)
         {
-            return UnionMembers.Strictest(payloads.Select(Discipline));
+            return UnionMembers.Strictest(payloads.Select(Member));
         }
 
         if(UnionMembers.Of(type) is { } members)
         {
-            return UnionMembers.Strictest(members.Select(member => member is TypeParameter parameter ? Constrained(parameter) : Discipline(member)));
+            return UnionMembers.Strictest(members.Select(Member));
         }
 
         return (type is ConstructedType constructed ? constructed.Definition : type) is ConcreteType concrete
             ? concrete.Discipline
             : SubstructuralDiscipline.None;
+    }
+
+    private static SubstructuralDiscipline Member(IMistType member)
+    {
+        return member is TypeParameter parameter ? Constrained(parameter) : Discipline(member);
     }
 
     private static SubstructuralDiscipline Constrained(TypeParameter parameter)
@@ -92,15 +123,6 @@ internal static class ResultTransfers
             return [projection.Payload];
         }
 
-        return Inspection(type) is { } inspection ? inspection.Constituents.Cast<ITupleType>().Select(tuple => tuple.ElementTypes[1]).ToList() : [];
-    }
-
-    public static UnionType? Inspection(IMistType type)
-    {
-        return type is UnionType { Constituents: [ITupleType { ElementTypes: [var first, _] }, ITupleType { ElementTypes: [var second, _] }] } union
-            && Requirement.ValuesOf(first) is { } left && Requirement.ValuesOf(second) is { } right
-            && ((left.Equals(Admitted.Exactly(0)) && right.Equals(Admitted.Exactly(1)))
-                || (left.Equals(Admitted.Exactly(1)) && right.Equals(Admitted.Exactly(0))))
-                ? union : null;
+        return [];
     }
 }

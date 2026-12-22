@@ -12,8 +12,8 @@ public struct Pair<A, B>
     {
         this.First = default(Pair<A, B>).First!;
         this.Second = default(Pair<A, B>).Second!;
-        this.First = first;
-        this.Second = second;
+        MistǀReceiver<A>.Rebind(ref this.First, first);
+        MistǀReceiver<B>.Rebind(ref this.Second, second);
     }
 
     private Pair(A p0, B p1, Mist.Emission.CSharp.__StructInit marker)

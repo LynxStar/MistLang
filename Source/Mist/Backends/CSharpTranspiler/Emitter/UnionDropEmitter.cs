@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -48,29 +49,46 @@ internal static class UnionDropEmitter
         {
             EmitRelease(AwaitAtScopeExit, union, DropInsertion.DropsAtScopeExit, writer, awaits: true);
         }
+
+        if(ConstructionLowering.NeedsTrackedRelease && ConstructionLowering.Tracks(union))
+        {
+            writer.WriteBlankLine();
+            ConstructionLowering.EmitTrackedRelease(union, writer);
+        }
     }
 
     private static void EmitRelease(string name, UnionType union, Func<IMistType, bool> releases, CSharpWriter writer, bool awaits = false)
     {
         writer.WriteBlankLine();
-        writer.WriteLine(awaits ? $"public async System.Threading.Tasks.ValueTask {name}()" : $"public void {name}()");
+        var tracked = !awaits && ConstructionLowering.Tracks(union) && ConstructionLowering.CarriesFieldState(union);
+        const string state = "ǀconstruction";
+        if(tracked)
+        {
+            var hidden = ConstructionLowering.DropName(name);
+            writer.WriteLine($"public void {name}() => {hidden}(true);");
+            writer.WriteLine($"internal void {hidden}({ConstructionLowering.Runtime()}.State {state})");
+        }
+        else
+        {
+            writer.WriteLine(awaits ? $"public async {TypeNames.Of("System.Threading.Tasks.ValueTask")} {name}()" : $"public void {name}()");
+        }
 
         using(writer.Block())
         {
-            for(var i = 0; i < union.Constituents.Count; i++)
+            foreach(var entry in UnionStorage.Members(union))
             {
-                var member = union.Constituents[i];
+                var member = entry.Member;
                 var task = TaskResult.IsTask(member);
                 if((DropInsertion.ExitAction(member) is null && !task) || !releases(member))
                 {
                     continue;
                 }
 
-                var value = $"(({TypeNameEmitter.Emit(member)})_value)";
-                writer.WriteLine($"if (_tag == {i + 1})");
+                var value = $"(({TypeNameEmitter.EmitErased(member)})_value)";
+                writer.WriteLine($"if (_tag == {entry.Tag})");
                 using(writer.Block())
                 {
-                    writer.WriteLine(task ? TaskReleases.Completion(value, member, blocking: !awaits) : $"{DropInsertion.DropChain(value, member)};");
+                    writer.WriteLine(task ? TaskReleases.Completion(value, member, blocking: !awaits) : $"{DropInsertion.DropChain(value, member, construction: tracked ? state : null)};");
                 }
             }
         }

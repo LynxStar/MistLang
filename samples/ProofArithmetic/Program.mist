@@ -5,6 +5,16 @@ namespace ProofArithmetic;
 public type Count = new int;
 public type SmallCount = new short;
 
+public readonly struct MessageError : IError
+{
+    public string Message { get; }
+
+    public MessageError(string message)
+    {
+        Message = message;
+    }
+}
+
 public class Weight
 {
     public int Amount { get; }
@@ -31,21 +41,19 @@ public class Program
 
     public static int Value(Result<int, DivisionError> result)
     {
-        return result.Inspect() switch
+        return result switch
         {
-            (true, var payload) => payload,
-            (false, var error) => -1,
-            _ => -2
+            int payload => payload,
+            DivisionError error => -1
         };
     }
 
     public static string Message(Result<int, DivisionError> result)
     {
-        return result.Inspect() switch
+        return result switch
         {
-            (true, var payload) => "ok",
-            (false, var error) => error.Message,
-            _ => "unreachable"
+            int payload => "ok",
+            DivisionError error => error.Message
         };
     }
 
@@ -173,12 +181,7 @@ public class Program
 
     public static bool Failed<T, E>(Result<T, E> result)
     {
-        return result.Inspect() switch
-        {
-            (true, var value) => false,
-            (false, var error) => true,
-            _ => false
-        };
+        return !result.IsSuccess;
     }
 
     public static ulong UpperConstant() { return 1UL / 18446744073709551615UL; }
@@ -252,21 +255,24 @@ public class Program
 
     public static string Division<T>(Result<T, DivisionError> result)
     {
-        return result.Inspect() switch
+        if (result.IsSuccess)
         {
-            (true, var payload) => "ok",
-            (false, var error) => error.Message,
+            return "ok";
+        }
+
+        return result switch
+        {
+            DivisionError error => error.Message,
             _ => "unreachable"
         };
     }
 
     public static int CountValue(Result<Count, DivisionError> result)
     {
-        return result.Inspect() switch
+        return result switch
         {
-            (true, var value) => (int)value,
-            (false, var error) => -999,
-            _ => -998
+            Count value => (int)value,
+            DivisionError error => -999
         };
     }
 
@@ -278,11 +284,10 @@ public class Program
     public static long LongChain(long a, long b, long c)
     {
         var result = a / b * c;
-        return result.Inspect() switch
+        return result switch
         {
-            (true, var value) => value,
-            (false, var error) => -1L,
-            _ => -2L
+            long value => value,
+            DivisionError error => -1L
         };
     }
 
@@ -294,12 +299,22 @@ public class Program
 
     public static string MixedErrors()
     {
-        Result<int, Error> left = new MessageError("left wins");
+        Result<int, Error> left = new Error("left wins");
         var result = left + RightError();
-        return result.Inspect() switch
+        return result switch
         {
-            (true, var value) => "ok",
-            (false, var error) => error.Message,
+            int value => "ok",
+            DivisionError division => MixedMessage(division),
+            Error general => MixedMessage(general)
+        };
+    }
+
+    public static string MixedMessage(Error | DivisionError error)
+    {
+        return error switch
+        {
+            DivisionError division => division.Message,
+            Error general => general.Message,
             _ => "unreachable"
         };
     }
@@ -308,11 +323,10 @@ public class Program
     {
         Result<int, MessageError> left = new MessageError("custom retained");
         var result = 1 + left;
-        return result.Inspect() switch
+        return result switch
         {
-            (true, var value) => "ok",
-            (false, var error) => error.Message,
-            _ => "unreachable"
+            int value => "ok",
+            MessageError error => error.Message
         };
     }
 
@@ -325,11 +339,11 @@ public class Program
     {
         Result<int, MessageError | DivisionError> left = new MessageError("union retained");
         var result = SumUnion(left);
-        return result.Inspect() switch
+        return result switch
         {
-            (true, var value) => "ok",
-            (false, var error) => UnionMessage(error),
-            _ => "unreachable"
+            int value => "ok",
+            MessageError message => UnionMessage(message),
+            DivisionError division => UnionMessage(division)
         };
     }
 
@@ -337,11 +351,11 @@ public class Program
     {
         Result<int, MessageError> left = new MessageError("domain left wins");
         var result = left + RightError();
-        return result.Inspect() switch
+        return result switch
         {
-            (true, var value) => "ok",
-            (false, var error) => UnionMessage(error),
-            _ => "unreachable"
+            int value => "ok",
+            MessageError message => UnionMessage(message),
+            DivisionError division => UnionMessage(division)
         };
     }
 
@@ -357,11 +371,10 @@ public class Program
 
     public static string Decimals(Result<Decimal, System.Exception> result)
     {
-        return result.Inspect() switch
+        return result switch
         {
-            (true, var payload) => "ok",
-            (false, var error) => error.Message,
-            _ => "unreachable"
+            Decimal payload => "ok",
+            System.Exception error => error.Message
         };
     }
 

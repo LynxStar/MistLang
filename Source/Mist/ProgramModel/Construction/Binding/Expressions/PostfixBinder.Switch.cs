@@ -22,12 +22,23 @@ internal static partial class PostfixBinder
         var armNodes = new List<SwitchArmNode>(1 + node.Arms.SwitchArms.Length) { node.Arms.SwitchArm };
         armNodes.AddRange(node.Arms.SwitchArms);
 
+        var patterns = armNodes.ConvertAll(arm => arm.Pattern);
+        var mixed = ResultPatterns.MixedPayloadArms(scrutinee, patterns, ctx, context);
+        var whole = mixed is null ? null : ResultTypes.Of(scrutinee.Type);
+        scrutinee = mixed is null ? ResultPatterns.Scrutinee(scrutinee, patterns, ctx, context) : scrutinee;
         var arms = new List<SwitchArm>(armNodes.Count);
-        foreach(var armNode in armNodes)
+        for(var i = 0; i < armNodes.Count; i++)
         {
-            if(BindArm(armNode, scrutinee.Type, ctx, context, PriorFailure.Of(scrutinee), ResultTransfers.IsOwned(scrutinee)) is not { } arm)
+            var payload = mixed is not null && mixed[i] ? whole : null;
+            var tested = payload is null ? scrutinee.Type : ResultPatterns.ValueType(payload, context);
+            if(BindArm(armNodes[i], tested, ctx, context, PriorFailure.Of(scrutinee), payload ?? ResultPatterns.Matched(scrutinee)) is not { } arm)
             {
                 return new UnresolvedExpression(node);
+            }
+
+            if(payload is not null)
+            {
+                arm = new SwitchArm(arm.Node, ResultPatterns.ThroughValue(armNodes[i].Pattern, arm.Pattern, payload, context), arm.Guard, arm.Result);
             }
 
             arms.Add(arm);
@@ -52,20 +63,20 @@ internal static partial class PostfixBinder
     /// binds into it.
     /// </summary>
     private static SwitchArm? BindArm(
-        SwitchArmNode node, IMistType scrutineeType, BindingContext ctx, BuilderContext context, bool scrutineeFailed, bool ownsPayload)
+        SwitchArmNode node, IMistType scrutineeType, BindingContext ctx, BuilderContext context, bool scrutineeFailed, ResultTypes? result)
     {
         var enclosing = ctx.Scope;
         ctx.Scope = new BodyScope(enclosing);
-        var arm = BindArmParts(node, scrutineeType, ctx, context, scrutineeFailed, ownsPayload);
+        var arm = BindArmParts(node, scrutineeType, ctx, context, scrutineeFailed, result);
         ctx.Scope = enclosing;
 
         return arm;
     }
 
     private static SwitchArm? BindArmParts(
-        SwitchArmNode node, IMistType scrutineeType, BindingContext ctx, BuilderContext context, bool scrutineeFailed, bool ownsPayload)
+        SwitchArmNode node, IMistType scrutineeType, BindingContext ctx, BuilderContext context, bool scrutineeFailed, ResultTypes? result)
     {
-        if(PatternBinder.Bind(node.Pattern, scrutineeType, ctx, context, scrutineeFailed, ownsPayload) is not { } pattern)
+        if(PatternBinder.Bind(node.Pattern, scrutineeType, ctx, context, scrutineeFailed, result) is not { } pattern)
         {
             return null;
         }
@@ -90,7 +101,7 @@ internal static partial class PostfixBinder
         if(common is null)
         {
             var (first, other) = CommonTypeInference.Disagreement(values);
-            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.SwitchArmsNoCommonType, node, null, DiagnosticSnapshot.Type(first, first.Name), DiagnosticSnapshot.Type(other, other.Name));
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.SwitchArmsNoCommonType, node, null, DiagnosticSnapshot.Type(first), DiagnosticSnapshot.Type(other));
         }
 
         return common;

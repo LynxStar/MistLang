@@ -1,0 +1,40 @@
+using Standard;
+
+public class Program
+{
+    public static Array<int, N> Zeroes<N:ZeroOrPositiveInt>()
+    {
+        return new Array<int, N>(k => 0);
+    }
+
+    public static void Blit<N:ZeroOrPositiveInt>(Array<int, N> source, Array<int, N> target)
+    {
+        for (var i = 0; i < N; i++)
+        {
+            target[i] = source[i];
+        }
+    }
+
+    public static int[n] Ones(readonly ZeroOrPositiveInt n)
+    {
+        return new Array<int, n>(k => 1);
+    }
+
+    public static void Signatures(ZeroOrPositiveInt count)
+    {
+        var a = Ones(count);
+        var b = Zeroes<count>();
+        Blit(a, b);
+        Console.WriteLine($"b: length {b.Length}");
+        if (count > 0)
+        {
+            Console.WriteLine($"b[0] after the copy: {b[0]}");
+        }
+    }
+
+    public static void Main()
+    {
+        Signatures(3);
+        Signatures(0);
+    }
+}

@@ -6,6 +6,8 @@ using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -15,7 +17,15 @@ internal sealed record Knowledge(Admitted Values, ImmutableHashSet<Bound> Bounds
 {
     public static readonly Knowledge Unknown = new(Admitted.Everything, ImmutableHashSet<Bound>.Empty);
 
+    public bool IsAbsent { get; init; }
+
+    public bool NeedsSlotFactsOnRead { get; init; }
+
     public ImmutableHashSet<string> Matches { get; init; } = [];
+
+    public ImmutableHashSet<int> MemberResultSlots { get; init; } = [];
+
+    public ImmutableHashSet<RefinedType> StampedRefinements { get; init; } = [];
 }
 
 internal sealed record FactState(Bindings Bindings, Bag Bag, ImmutableDictionary<Value, StoredRange> Ranges)
@@ -25,12 +35,14 @@ internal sealed record FactState(Bindings Bindings, Bag Bag, ImmutableDictionary
     public FactState? WideningEntry { get; init; }
     public FlowBlock? WideningHeader { get; init; }
     public ImmutableHashSet<object> StableHolders { get; init; } = [];
+    public ImmutableHashSet<object> SeenClosures { get; init; } = [];
 
     public ImmutableDictionary<Value, Knowledge> Details { get; init; } = ImmutableDictionary<Value, Knowledge>.Empty;
     public ImmutableDictionary<object, Term> Results { get; init; } = ImmutableDictionary<object, Term>.Empty;
     public ImmutableDictionary<CompoundAssignmentExpression, Term> CompoundInputs { get; init; } = ImmutableDictionary<CompoundAssignmentExpression, Term>.Empty;
     public IReadOnlySet<object> Unseen { get; init; } = UnseenWrites.None;
     public ImmutableDictionary<LocalVariable, Expression> PatternSources { get; init; } = ImmutableDictionary<LocalVariable, Expression>.Empty;
+    public ImmutableDictionary<SlotCapture, IntegralSet> Kept { get; init; } = ImmutableDictionary<SlotCapture, IntegralSet>.Empty;
 
     public bool TryGetValue(object holder, out Knowledge known)
     {
@@ -55,6 +67,11 @@ internal sealed record FactState(Bindings Bindings, Bag Bag, ImmutableDictionary
         if(Bindings.Get(holder) is not { } value || Unseen.Contains(holder))
         {
             return this;
+        }
+
+        if(Details.GetValueOrDefault(value)?.NeedsSlotFactsOnRead == true)
+        {
+            known = known with { NeedsSlotFactsOnRead = true };
         }
 
         return this with

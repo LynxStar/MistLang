@@ -17,22 +17,22 @@ public class Program
 {
     public static int Read()
     {
-        var count = (Snippet.Counter)MistContext.Peek<Snippet.Counter>();
+        var count = (Counter)MistContext.Peek<Counter>();
         return count.Value;
     }
 
     public static void Bump()
     {
-        var count = (Snippet.Counter)MistContext.Peek<Snippet.Counter>();
+        var count = (Counter)MistContext.Peek<Counter>();
         count.Value = count.Value + 1;
     }
 
     public static void Main()
     {
-        Snippet.Counter counter = new Snippet.Counter(1);
+        Counter counter = new Counter(1);
         {
-            var __e1309 = counter;
-            MistContext.Push<Snippet.Counter>(__e1309);
+            var __e1 = counter;
+            MistContext.Push<Counter>(__e1);
             try
             {
                 System.Console.WriteLine(Read().ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -41,7 +41,7 @@ public class Program
             }
             finally
             {
-                MistContext.Pop<Snippet.Counter>();
+                MistContext.Pop<Counter>();
             }
         }
         System.Console.WriteLine(counter.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));

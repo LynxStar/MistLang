@@ -1,0 +1,83 @@
+using Standard;
+
+namespace FrameExample;
+
+type FrameSize = int >= 1 and <= 4096;
+
+public class Frame<N:FrameSize>
+{
+    public int[N] Samples = new int[N];
+}
+
+public class Program
+{
+    public static int[count] Readings(
+        readonly FrameSize count)
+    {
+        return new Array<int, count>(i => i + 1);
+    }
+
+    public static void Copy<N:FrameSize>(
+        int[N] source, int[N] target)
+    {
+        for (var i = 0; i < N; i++)
+        {
+            target[i] = source[i];
+        }
+    }
+
+    public static void Process(int count)
+    {
+        if (count < 1 || count > 4096)
+        {
+            Console.WriteLine("Invalid frame size");
+            return;
+        }
+
+        var input = Readings(count);
+        var output = new int[count];
+        Copy(input, output);
+        var last = output[count - 1];
+        Console.WriteLine($"Last reading: {last}");
+    }
+
+    public static void CopyIfEqual(
+        FrameSize n, FrameSize m)
+    {
+        var input = Readings(n);
+        var output = new int[m];
+        if (n == m)
+        {
+            Copy(input, output);
+            Console.WriteLine($"Copied {n} readings");
+        }
+    }
+
+    public static void Show(Frame<unknown> frame)
+    {
+        Console.WriteLine($"Size {frame.N}");
+        if (frame.N == 4)
+        {
+            Frame<4> four = frame;
+            var channels = four.Samples.Length;
+            Console.WriteLine($"Channels: {channels}");
+        }
+    }
+
+    public static void Capture(FrameSize count)
+    {
+        var frame = new Frame<count>();
+        Show(frame);
+    }
+
+    public static void Main()
+    {
+        Process(3);
+        Process(120);
+        Process(0);
+        CopyIfEqual(3, 3);
+        CopyIfEqual(3, 5);
+        Capture(4);
+        Capture(120);
+    }
+}

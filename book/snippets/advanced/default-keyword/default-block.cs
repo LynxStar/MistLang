@@ -25,7 +25,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.AppState state = Snippet.AppState.__CreateDefault();
+        AppState state = AppState.__CreateDefault();
         System.Console.WriteLine(System.FormattableString.Invariant($"ErrorCount={state.ErrorCount} Ready={state.Ready} Status={state.Status}"));
     }
 

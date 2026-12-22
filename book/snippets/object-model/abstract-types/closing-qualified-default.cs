@@ -13,14 +13,14 @@ public interface ISized<TN>
     }
 }
 
-public class Half : Snippet.ISized<Const_1>, Snippet.ISized<Const_2>
+public class Half : ISized<Const_1>, ISized<Const_2>
 {
     public int __Size_Half0()
     {
         return 17;
     }
 
-    int Snippet.ISized<Const_1>.Size() => this.__Size_Half0();
+    int ISized<Const_1>.Size() => this.__Size_Half0();
 
     public Half()
     {
@@ -32,14 +32,14 @@ public class Half : Snippet.ISized<Const_1>, Snippet.ISized<Const_2>
     }
 }
 
-public class Single : Snippet.ISized<Const_4>
+public class Single : ISized<Const_4>
 {
     public int __Size_Single0()
     {
         return 41;
     }
 
-    int Snippet.ISized<Const_4>.Size() => this.__Size_Single0();
+    int ISized<Const_4>.Size() => this.__Size_Single0();
 
     public Single()
     {
@@ -55,11 +55,11 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Half half = new Snippet.Half();
-        Snippet.ISized<Const_1> one = half;
-        Snippet.ISized<Const_2> two = half;
+        Half half = new Half();
+        ISized<Const_1> one = half;
+        ISized<Const_2> two = half;
         System.Console.WriteLine(System.FormattableString.Invariant($"{one.Size()}, {two.Size()}"));
-        Snippet.Single single = new Snippet.Single();
+        Single single = new Single();
         System.Console.WriteLine(single.__Size_Single0().ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 

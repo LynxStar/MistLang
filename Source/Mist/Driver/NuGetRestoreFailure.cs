@@ -12,8 +12,8 @@ internal static partial class NuGetRestoreFailure
     [GeneratedRegex(@"^(?:.*?\s:\s*)?(?<severity>error|warning)\s+(?<code>NU[0-9]{4}):\s*(?<message>.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex EntryPattern();
 
-    public static (int ExitCode, string Stdout, string Stderr)? Invoke(
-        Func<(int ExitCode, string Stdout, string Stderr)> restore, string projectPath, DiagnosticBag diagnostics)
+    public static DotnetOutcome? Invoke(
+        Func<DotnetOutcome> restore, string projectPath, DiagnosticBag diagnostics)
     {
         try
         {
@@ -49,8 +49,20 @@ internal static partial class NuGetRestoreFailure
     }
 
     public static PackageResolutionResult Report(
-        ImmutableArray<NuGetPackageReference> packages, string stdout, string stderr, DiagnosticBag diagnostics)
+        ImmutableArray<NuGetPackageReference> packages, string stdout, string stderr, DiagnosticBag diagnostics, bool timedOut = false)
     {
+        var result = new PackageResolutionResult([], [], packages.Length);
+        if(timedOut)
+        {
+            var reason = string.IsNullOrWhiteSpace(stderr) ? "Restore timed out." : stderr.Trim();
+            foreach(var package in packages)
+            {
+                PackageDiagnosticFacts.Network(diagnostics, reason, package: package);
+            }
+
+            return result;
+        }
+
         var entries = Parse(stdout, stderr).Where(entry => entry.Code.NativeSeverity == DiagnosticSeverity.Error).ToList();
         if(entries.Count == 0)
         {
@@ -69,9 +81,24 @@ internal static partial class NuGetRestoreFailure
         }
         else
         {
+            var networkReported = false;
             foreach(var entry in entries)
             {
-                if(entry.Code.Code is "NU1101" or "NU1102" or "NU1103")
+                if(entry.Code.Code == "NU1301")
+                {
+                    if(networkReported)
+                    {
+                        continue;
+                    }
+
+                    foreach(var package in packages)
+                    {
+                        PackageDiagnosticFacts.Network(diagnostics, entry.Message, entry.Code, network: true, package: package);
+                    }
+
+                    networkReported = true;
+                }
+                else if(entry.Code.Code is "NU1101" or "NU1102" or "NU1103")
                 {
                     foreach(var package in packages)
                     {
@@ -80,11 +107,11 @@ internal static partial class NuGetRestoreFailure
                 }
                 else
                 {
-                    PackageDiagnosticFacts.Network(diagnostics, entry.Message, entry.Code, network: entry.Code.Code == "NU1301");
+                    PackageDiagnosticFacts.Network(diagnostics, entry.Message, entry.Code);
                 }
             }
         }
 
-        return new PackageResolutionResult([], [], packages.Length);
+        return result;
     }
 }

@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -19,6 +20,25 @@ public sealed class AsyncStructReceiverTests
 {
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ThePreparedWriteFactDeterminesStorageForTheEmittedSignature(bool writes)
+    {
+        var f = new LifetimeFragments();
+        var receiver = HandBuiltModel.OwnedStruct("Gauge");
+        var declaration = new Method("Read", f.Int32, [], new MemberModifiers { IsAsync = true })
+        {
+            DeclaringType = receiver,
+            Body = HandBuiltModel.Block(),
+        };
+        var closing = new Method("Read", f.Int32, [], default) { SourceDeclaration = declaration, DeclaringType = receiver };
+        using var signatures = AsyncReceiverSignatures.Enter(new Dictionary<(object, StructType), bool> { [(declaration, receiver)] = writes });
+
+        Assert.Equal(writes, AsyncStructReceiver.NeedsCell(closing));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData(true)]
     [InlineData(false)]
     public void TheCalledMembersWriteDeterminesWhetherThisNeedsStorage(bool writes)
@@ -38,11 +58,42 @@ public sealed class AsyncStructReceiverTests
             Body = HandBuiltModel.Block(Return(new InvocationExpression(HandBuiltModel.Node(), target, [], f.Int32, called, []))),
         };
 
+        using var signatures = Plan(f, type, called, method);
+
         Assert.Equal(writes, AsyncStructReceiver.NeedsCell(method));
     }
 
     [Theory]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PlanningLooksThroughAReceiverLentToABorrowedParameter(bool writes)
+    {
+        var f = new LifetimeFragments();
+        var type = Meter(f);
+        type.Modifiers = type.Modifiers with { IsOwned = true };
+        var count = type.FieldsList.Single();
+        var formal = Owned("value", type, OwnershipKind.Borrowed);
+        var node = HandBuiltModel.Node();
+        var field = new MemberAccessExpression(node, Ref(formal), count.Name, f.Int32, member: new FieldResult(count, type, []));
+        var callee = new Method("Observe", f.Int32, [formal], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = type,
+            Body = HandBuiltModel.Block(Return(writes ? new AssignmentExpression(node, field, HandBuiltModel.Literal(f.Int32, 6L), f.Int32) : field)),
+        };
+        var method = new Method("Read", f.Int32, [], new MemberModifiers { IsAsync = true })
+        {
+            DeclaringType = type,
+            DeclaredThisTier = ThisTier.Borrowed,
+            Body = HandBuiltModel.Block(Return(f.Call(callee, new ThisExpression(node, type)))),
+        };
+        using var signatures = Plan(f, type, callee, method);
+
+        Assert.Equal(writes, AsyncStructReceiver.NeedsCell(method));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData(true)]
     [InlineData(false)]
     public void ADefaultUsesTheStructsImplementationToDecideWhetherItWrites(bool writes)
@@ -50,6 +101,7 @@ public sealed class AsyncStructReceiverTests
         var f = new LifetimeFragments();
         var type = Meter(f);
         var (peek, later) = CallsDefault(f, type, writes);
+        using var signatures = Plan(f, type, later);
 
         Assert.Equal(writes, AsyncStructReceiver.RequiresLocation(peek, type));
         Assert.Equal(writes, AsyncStructReceiver.NeedsCell(later));
@@ -62,6 +114,7 @@ public sealed class AsyncStructReceiverTests
         var f = new LifetimeFragments();
         var type = Meter(f);
         var (_, later) = CallsDefault(f, type, writes: false);
+        using var signatures = Plan(f, type, later);
         var field = new MemberAccessExpression(HandBuiltModel.Node(), Ref(f.Local("holder", f.Box)), "Meter", type);
         var call = CallOn(field, later);
         var diagnostics = new DiagnosticBag();
@@ -134,6 +187,72 @@ public sealed class AsyncStructReceiverTests
         Assert.Contains("Meter.Update(m, m)", emitted, StringComparison.Ordinal);
         Assert.Contains("other.Value = new Meter()", emitted, StringComparison.Ordinal);
         Assert.Contains("return @this.Value.Count;", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAsyncStructCallBindsInferredOperandsInOrderAndPassesTheReceiverCell(bool temporaryReceiver)
+    {
+        var slots = new HandBuiltSlots();
+        var box = HandBuiltSlots.Generic(HandBuiltModel.Class("Box<>"), "N", slots.Int);
+        TypeParameterDomainResolver.ProjectValues(box);
+        var node = HandBuiltModel.Node();
+        var meter = HandBuiltModel.Struct("Meter");
+        var hits = new Field("Hits", slots.Int, OwnershipKind.Unrestricted, default) { DeclaringType = meter };
+        meter.FieldsList.Add(hits);
+        var n = slots.Dependent("N");
+        var read = new Method("Read", slots.Int, [new Parameter("tag", slots.Int), new Parameter("b", slots.Closed(box, n))], new MemberModifiers { IsAsync = true })
+        {
+            DeclaringType = meter,
+            Scope = meter.Scope,
+            Body = HandBuiltModel.Block(Run(Store(hits, HandBuiltModel.Literal(slots.Int, 1L)))),
+        };
+        read.TypeParametersList.Add(n);
+        n.DeclaringMethod = read;
+
+        var pick = new Method("Pick", meter, [], new MemberModifiers { IsStatic = true }) { Scope = new Scope(null) };
+        var mark = new Method("Mark", slots.Int, [], new MemberModifiers { IsStatic = true }) { Scope = new Scope(null) };
+        var make = new Method("Make", slots.Closed(box, UnknownType.Instance), [], new MemberModifiers { IsStatic = true }) { Scope = new Scope(null) };
+        var argument = callStatic(make);
+        var slotRead = new MemberAccessExpression(node, argument, "N", slots.Int, member: new TypeResult(box.TypeParametersList[0]));
+        var inferred = new SlotCapture("Make().N", slots.Int, slots.Int, slotRead, 9);
+        var local = new LocalVariable("m", meter);
+        Expression receiver = temporaryReceiver ? callStatic(pick) : Ref(local);
+        var callee = new MemberAccessExpression(node, receiver, read.Name, read.ReturnType, [inferred.Value]);
+        var call = new InvocationExpression(node, callee, [callStatic(mark), argument], read.ReturnType, read, [slots.Int, slots.Closed(box, inferred.Value)]);
+        using var signatures = RequiresCell(read, meter);
+        using var routes = SlotRoutes.Enter([n, box.TypeParametersList[0]]);
+
+        var result = Return(call);
+        var body = temporaryReceiver ? HandBuiltModel.Block(result) : HandBuiltModel.Block(Declare(local, callStatic(pick)), result);
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        BodyEmitter.ResetTemporaries();
+
+        BodyEmitter.EmitBlock(body, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var emitted = writer.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Trim());
+        if(temporaryReceiver)
+        {
+            Assert.Equal(
+                ["return (Pick() switch { var __e1 => (((int)(Mark())) switch { var __e2 => (((Probe.Box)(Make())) switch { var __e3 => "
+                    + "Meter.Read(new System.Runtime.CompilerServices.StrongBox<Meter>(__e1), __e3.__N, __e2, __e3) }) }) });"],
+                emitted);
+            return;
+        }
+
+        Assert.Equal(
+            ["var m = new System.Runtime.CompilerServices.StrongBox<Meter>();", "m.Value = Pick();",
+                "return (((int)(Mark())) switch { var __e1 => (((Probe.Box)(Make())) switch { var __e2 => Meter.Read(m, __e2.__N, __e1, __e2) }) });"],
+            emitted);
+
+        InvocationExpression callStatic(Method method)
+        {
+            return new InvocationExpression(node, new MethodReferenceExpression(node, method), [], method.ReturnType, method, []);
+        }
     }
 
     [Theory]
@@ -232,7 +351,7 @@ public sealed class AsyncStructReceiverTests
     }
 
     [Fact]
-    [Trait("Tier", "1")]
+    [Trait("Tier", "2")]
     public void MutatingASwitchResultDoesNotWriteTheStructItWasReadFrom()
     {
         var f = new LifetimeFragments();
@@ -250,6 +369,8 @@ public sealed class AsyncStructReceiverTests
             DeclaringType = type,
             Body = HandBuiltModel.Block(Run(CallOn(value, bump))),
         };
+
+        using var signatures = Plan(f, type, bump, outer);
 
         Assert.False(AsyncStructReceiver.NeedsCell(outer));
     }
@@ -274,6 +395,7 @@ public sealed class AsyncStructReceiverTests
             DeclaringType = type,
             Body = HandBuiltModel.Block(Run(Store(type.FieldsList.Single(), HandBuiltModel.Literal(f.Int32, 6L)))),
         };
+        using var signatures = RequiresCell(method, type);
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag();
         using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
@@ -296,12 +418,14 @@ public sealed class AsyncStructReceiverTests
 
     [Theory]
     [Trait("Tier", "2")]
-    [InlineData(SubstructuralDiscipline.None, true)]
-    [InlineData(SubstructuralDiscipline.Linear, false)]
-    public void TheAsyncBodyOperatesOnTheCallersStruct(SubstructuralDiscipline discipline, bool promoted)
+    [InlineData(SubstructuralDiscipline.None, true, false)]
+    [InlineData(SubstructuralDiscipline.None, true, true)]
+    [InlineData(SubstructuralDiscipline.Linear, false, false)]
+    public void TheAsyncBodyOperatesOnTheCallersStruct(SubstructuralDiscipline discipline, bool promoted, bool owned)
     {
         var f = new LifetimeFragments();
         var type = (StructType)f.DisciplinedValue("struct", discipline);
+        type.Modifiers = type.Modifiers with { IsOwned = owned };
         var method = new Method("Bump", f.Int32, [], new MemberModifiers { IsAsync = !promoted })
         {
             DeclaringType = type,
@@ -317,6 +441,7 @@ public sealed class AsyncStructReceiverTests
         var call = new InvocationExpression(HandBuiltModel.Node(), member, [], method.ReturnType, method, []);
         var body = HandBuiltModel.Block(Declare(local, Fresh(type)), Run(call), Return(f.Count(local)));
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = RequiresCell(method, type);
         using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
         var diagnostics = new DiagnosticBag();
         var writer = new CSharpWriter();
@@ -326,7 +451,8 @@ public sealed class AsyncStructReceiverTests
 
         Assert.Empty(diagnostics.ToImmutableArray());
         var emitted = writer.ToString();
-        Assert.Contains("StrongBox<Value> @this)", emitted, StringComparison.Ordinal);
+        var carrier = owned ? "MistAsyncLoan" : "StrongBox";
+        Assert.Contains($"{carrier}<Value> @this)", emitted, StringComparison.Ordinal);
         Assert.Contains("@this.Value.Count = 6", emitted, StringComparison.Ordinal);
         Assert.Contains("Value.Bump(m)", emitted, StringComparison.Ordinal);
         Assert.Contains("return m.Value.Count;", emitted, StringComparison.Ordinal);
@@ -389,6 +515,7 @@ public sealed class AsyncStructReceiverTests
         };
         var call = new InvocationExpression(node, new MemberAccessExpression(node, target, method.Name, f.Int32, isConditional: form == "conditional"), [], f.Int32, method, []);
         var diagnostics = new DiagnosticBag();
+        using var signatures = RequiresCell(method, type);
         using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
 
         BodyEmitter.EmitBlock(HandBuiltModel.Block(Run(call)), new CSharpWriter(), diagnostics);
@@ -396,6 +523,20 @@ public sealed class AsyncStructReceiverTests
         var diagnostic = Assert.Single(diagnostics.ToImmutableArray());
         Assert.Equal(BackendDiagnostics.AsyncLenderUnavailable.Number, diagnostic.Number);
         Assert.Equal(new EnumValue(reason), diagnostic.Arguments[1]);
+    }
+
+    private static IDisposable Plan(LifetimeFragments f, StructType type, params Method[] methods)
+    {
+        var unit = new CompilationUnit { SourcePath = "meter.mist" };
+        unit.Types.Add(type);
+        f.Model.Model.AddSelfAssembly("Probe").CompilationUnits.Add(unit);
+        type.MethodsList.AddRange(methods);
+        return AsyncReceiverSignatures.Enter(f.Model.Model);
+    }
+
+    private static IDisposable RequiresCell(Method method, StructType type)
+    {
+        return AsyncReceiverSignatures.Enter(new Dictionary<(object, StructType), bool> { [(method, type)] = true });
     }
 
     private static MemberAccessExpression FieldOf(Expression owner, string name, IMistType type)
@@ -452,12 +593,13 @@ public sealed class AsyncStructReceiverTests
             Body = HandBuiltModel.Block(Return(writes ? Store(count, HandBuiltModel.Literal(f.Int32, 6L)) : Ref(count))),
         });
         var target = new MemberAccessExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), contract), slot.Name, f.Int32);
-        var peek = new Method("Peek", f.Int32, [], default)
+        var peek = new Method("Peek", f.Int32, [], new MemberModifiers { IsAsync = true })
         {
             DeclaringType = contract,
             Body = HandBuiltModel.Block(Return(new InvocationExpression(HandBuiltModel.Node(), target, [], f.Int32, slot, []))),
         };
 
+        contract.MethodsList.Add(peek);
         var later = new Method("Later", f.Int32, [], new MemberModifiers { IsAsync = true })
         {
             DeclaringType = type,

@@ -32,6 +32,11 @@ internal static class ConversionRelation
 
     public static bool IsImplicit(IMistType from, IMistType to)
     {
+        if(TypeIdentity.HasQualification(from) || TypeIdentity.HasQualification(to))
+        {
+            return IsWithin(Unrefined(from), Unrefined(to));
+        }
+
         return ResultTypes.Of(to)?.Select(from, interner: null) is not null
             || IsWithin(Unrefined(from), Unrefined(to)) || CastOperatorSelection.Implicit(from, to, interner: null).Count > 0;
     }
@@ -82,6 +87,14 @@ internal static class ConversionRelation
         from = Structural(from);
         to = Structural(to);
 
+        if(TypeIdentity.HasQualification(from) || TypeIdentity.HasQualification(to))
+        {
+            return TypeIdentity.Same(from, to)
+                || WidensIntoUnion(from, to, copying)
+                || WidensElementwise(from, to, copying)
+                || DropsPurity(from, to);
+        }
+
         if(ResultTypes.Of(from) is not null && ResultTypes.Of(to) is not null)
         {
             return IsIdentity(from, to);
@@ -95,7 +108,7 @@ internal static class ConversionRelation
         // The one containment an indeterminate type does have: a value typed by a type parameter is a
         // value of that same parameter, so an open `T` argument reaches a `T` parameter of the same
         // declaration. Judged by reference, since two declarations may both name theirs `T`.
-        if(from is TypeParameter && ReferenceEquals(from, to))
+        if(from is TypeParameter && (ReferenceEquals(from, to) || (from is AssociatedType && IsIdentity(from, to))))
         {
             return true;
         }
@@ -184,7 +197,7 @@ internal static class ConversionRelation
             yield break;
         }
 
-        foreach(var castOperator in declaring.CastOperatorsList.Concat(declaring.ErrorAdaptation is { } adaptation ? [adaptation] : []))
+        foreach(var castOperator in declaring.CastOperatorsList)
         {
             yield return new ConversionFunction(
                 castOperator,
@@ -207,7 +220,7 @@ internal static class ConversionRelation
     }
 
     /// <summary>
-    /// Compared by name rather than by reference, since interning holds for most pairs but not every
+    /// Usually compared by name, since interning holds for most pairs but not every
     /// construction path, and with tuple element names dropped at every depth, since they are not part
     /// of a type's identity. One hole survives <see cref="IsIndeterminate"/>: a constructed type
     /// interpolates its arguments' names, so the same lifted value over an int and over a byte compares
@@ -218,7 +231,12 @@ internal static class ConversionRelation
         left = Structural(left);
         right = Structural(right);
 
-        if(IsIndeterminate(left) || IsIndeterminate(right))
+        if(TypeIdentity.HasQualification(left) || TypeIdentity.HasQualification(right))
+        {
+            return TypeIdentity.Same(left, right);
+        }
+
+        if((IsIndeterminate(left) && left is not AssociatedType) || (IsIndeterminate(right) && right is not AssociatedType))
         {
             return false;
         }
@@ -226,15 +244,33 @@ internal static class ConversionRelation
         return SameName(left, right);
     }
 
-    private static bool SameName(IMistType left, IMistType right)
+    private static bool SameName(IMistType left, IMistType right, bool anonymousMember = false)
     {
         left = Structural(left);
         right = Structural(right);
 
-        if(string.Equals(left.FullyQualifiedName, right.FullyQualifiedName, StringComparison.Ordinal)
+        if(left is AssociatedType || right is AssociatedType)
+        {
+            return left is AssociatedType source && right is AssociatedType target
+                && ReferenceEquals(source.Receiver, target.Receiver) && ReferenceEquals(source.Slot, target.Slot)
+                && SameNames(source.Arguments, target.Arguments, anonymousMember);
+        }
+
+        if(anonymousMember && ReferenceEquals(left, right))
+        {
+            return true;
+        }
+
+        if(left is AnonymousType || right is AnonymousType)
+        {
+            return left is AnonymousType leftShape && right is AnonymousType rightShape
+                && (ReferenceEquals(leftShape, rightShape) || SameAnonymousShape(leftShape, rightShape));
+        }
+
+        if(!anonymousMember && (string.Equals(left.FullyQualifiedName, right.FullyQualifiedName, StringComparison.Ordinal)
             || (left is DeclaredType { ClrMetadataName: { } leftRuntime }
                 && right is DeclaredType { ClrMetadataName: { } rightRuntime }
-                && string.Equals(leftRuntime, rightRuntime, StringComparison.Ordinal)))
+                && string.Equals(leftRuntime, rightRuntime, StringComparison.Ordinal))))
         {
             return true;
         }
@@ -242,22 +278,39 @@ internal static class ConversionRelation
         return (left, right) switch
         {
             (ConstructedType leftConstructed, ConstructedType rightConstructed) =>
-                SameName(leftConstructed.Definition, rightConstructed.Definition)
-                && SameEnclosing(leftConstructed.Enclosing, rightConstructed.Enclosing)
-                && SameNames(leftConstructed.TypeArguments, rightConstructed.TypeArguments),
-            (ITupleType leftTuple, ITupleType rightTuple) => SameNames(leftTuple.ElementTypes, rightTuple.ElementTypes),
+                SameName(leftConstructed.Definition, rightConstructed.Definition, anonymousMember)
+                && SameEnclosing(leftConstructed.Enclosing, rightConstructed.Enclosing, anonymousMember)
+                && SameNames(leftConstructed.TypeArguments, rightConstructed.TypeArguments, anonymousMember),
+            (ITupleType leftTuple, ITupleType rightTuple) =>
+                SameNames(leftTuple.ElementTypes, rightTuple.ElementTypes, anonymousMember),
+            (FunctionType leftFunction, FunctionType rightFunction) when anonymousMember =>
+                leftFunction.IsPure == rightFunction.IsPure
+                && SameName(leftFunction.ReturnType, rightFunction.ReturnType, anonymousMember)
+                && SameNames(leftFunction.ParameterTypes, rightFunction.ParameterTypes, anonymousMember),
+            (UnionType leftUnion, UnionType rightUnion) when anonymousMember =>
+                SameNames(leftUnion.Constituents, rightUnion.Constituents, anonymousMember),
+            (LiftedType leftLifted, LiftedType rightLifted) when anonymousMember =>
+                leftLifted.Value.Equals(rightLifted.Value) && SameName(leftLifted.Type, rightLifted.Type, anonymousMember),
+            (UnknownValueType leftUnknown, UnknownValueType rightUnknown) when anonymousMember =>
+                SameName(leftUnknown.Domain, rightUnknown.Domain, anonymousMember),
             _ => false,
         };
     }
 
-    private static bool SameEnclosing(ConstructedType? left, ConstructedType? right)
+    private static bool SameAnonymousShape(AnonymousType left, AnonymousType right)
     {
-        return left is null ? right is null : right is not null && SameName(left, right);
+        return left.Fields.Count == right.Fields.Count && left.Fields.Zip(right.Fields).All(pair =>
+            pair.First.Name == pair.Second.Name && SameName(pair.First.Type, pair.Second.Type, anonymousMember: true));
     }
 
-    private static bool SameNames(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right)
+    private static bool SameEnclosing(ConstructedType? left, ConstructedType? right, bool anonymousMember)
     {
-        return left.Count == right.Count && left.Zip(right).All(pair => SameName(pair.First, pair.Second));
+        return left is null ? right is null : right is not null && SameName(left, right, anonymousMember);
+    }
+
+    private static bool SameNames(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right, bool anonymousMember)
+    {
+        return left.Count == right.Count && left.Zip(right).All(pair => SameName(pair.First, pair.Second, anonymousMember));
     }
 
     /// <summary>
@@ -280,7 +333,7 @@ internal static class ConversionRelation
     /// <c>dynamic</c> its emission uses, losing the value semantics that made it a struct.
     /// </para>
     /// </summary>
-    private static bool WidensToUnknownArguments(IMistType from, IMistType to)
+    internal static bool WidensToUnknownArguments(IMistType from, IMistType to)
     {
         if(from is not ConstructedType source
             || to is not ConstructedType target
@@ -336,6 +389,7 @@ internal static class ConversionRelation
             or ErrorType
             or UnknownType
             or UnknownValueType
+            or CapturedValue
             or NotProjectedType
             or LiftedType
             or RefinedType
@@ -411,7 +465,7 @@ internal static class ConversionRelation
     /// (<see cref="ConcreteType.ConformancesList"/>): asserting the type IS an instance of the abstract
     /// is containment, with or without a callable slot.
     /// </summary>
-    private static bool Inherits(IMistType from, IMistType to)
+    public static bool Inherits(IMistType from, IMistType to)
     {
         return Inherits(from, to, new HashSet<string>(StringComparer.Ordinal));
     }

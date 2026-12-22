@@ -6,6 +6,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using SyntaxNode = Storm.Runtime.SyntaxNode;
 
@@ -89,6 +90,62 @@ internal sealed class OwnedTypeArgumentAnalyzer : IProgramAnalyzer
         foreach(var expression in context.Nodes.OfType<Expression>())
         {
             Judge(context, reported, expression);
+        }
+
+        JudgeClosedArrays(context, reported);
+    }
+
+    private static void JudgeClosedArrays(AnalysisContext context, HashSet<(SyntaxNode, object, MistDiagnostic, string)> reported)
+    {
+        var clones = context.Model.Clones;
+        var position = ElementPosition.ArrayElement;
+        var identities = new ClosingIdentity();
+        // A later method closing may revisit an element already exposed by closing its enclosing declaration.
+        var partialClosings = new Dictionary<(Scope Scope, int OpenElement, int ClosedElement), List<ArrayClosing>>();
+        foreach(var use in context.Model.ClosedTypes)
+        {
+            if(use is not
+                {
+                    Derived: true,
+                    Type: ConstructedType { TypeArguments: [var element, ..] } closed,
+                    Open: ConstructedType { TypeArguments: [var openElement, ..] } open,
+                }
+                || !ReferenceEquals(open.Definition, closed.Definition)
+                || !OwnedTypeArguments.IsArray(closed.Definition))
+            {
+                continue;
+            }
+
+            if(OwnedTypeArguments.Element(element, position, clones) is not { } refusal
+                || use.Forms.Any(form => form is ConstructedType { TypeArguments: [var earlierElement, ..] }
+                    && OwnedTypeArguments.Element(earlierElement, position, clones)?.Descriptor == refusal.Descriptor))
+            {
+                continue;
+            }
+
+            if(use is { DeclarationScope: { } scope, ArrayClosing: { } closing })
+            {
+                var key = (scope, identities.Of(openElement), identities.Of(element));
+                var earlier = partialClosings.GetValueOrDefault(key);
+                if(earlier is not null && earlier.Exists(partial => partial.Unbound.Overlaps(closing.Bindings.Keys)
+                    && partial.Bindings.All(pair => closing.Bindings.TryGetValue(pair.Key, out var argument) && identities.Same(pair.Value, argument))))
+                {
+                    continue;
+                }
+
+                if(closing.Unbound.Count > 0)
+                {
+                    if(earlier is null)
+                    {
+                        earlier = [];
+                        partialClosings.Add(key, earlier);
+                    }
+
+                    earlier.Add(closing);
+                }
+            }
+
+            Report(context, reported, use.Node, position, refusal);
         }
     }
 

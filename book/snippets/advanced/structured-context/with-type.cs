@@ -17,7 +17,7 @@ public class Consumers
 {
     public static string GetConfig()
     {
-        var cfg = (Snippet.Config)MistContext.Peek<Snippet.Config>();
+        var cfg = (Config)MistContext.Peek<Config>();
         return cfg.Value;
     }
 
@@ -36,17 +36,17 @@ public class Program
     public static void Main(string[] args)
     {
         {
-            var cfg = new Snippet.Config("production");
-            MistContext.Push<Snippet.Config>(cfg);
+            var cfg = new Config("production");
+            MistContext.Push<Config>(cfg);
             try
             {
                 System.Console.WriteLine(cfg.Value);
-                string result = Snippet.Consumers.GetConfig();
+                string result = Consumers.GetConfig();
                 System.Console.WriteLine(result);
             }
             finally
             {
-                MistContext.Pop<Snippet.Config>();
+                MistContext.Pop<Config>();
             }
         }
     }

@@ -7,7 +7,7 @@ public interface INamed
     string Name();
 }
 
-public class Logger : Snippet.INamed
+public class Logger : INamed
 {
     public string GetLabel()
     {
@@ -23,15 +23,17 @@ public class Logger : Snippet.INamed
         return new Logger();
     }
 
-    string Snippet.INamed.Name() => this.GetLabel();
+    string INamed.Name() => this.GetLabel();
+
+    protected string __conformanceλ536e69707065742e4c6f67676572_0_0() => this.GetLabel();
 }
 
 public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Logger logger = new Snippet.Logger();
-        Snippet.INamed named = logger;
+        Logger logger = new Logger();
+        INamed named = logger;
         System.Console.WriteLine(named.Name());
     }
 

@@ -167,6 +167,15 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("target", SlotKind.Name), new Slot("action", SlotKind.Enum)]);
 
+    public static readonly MistDiagnostic RefRebindRequiresLocal = new(
+        DiagnosticNumber.Mint("MIST0656"),
+        Title: "Ref reassignment requires a ref local",
+        Template: "Only a ref local can be rebound. The name on the left of a ref reassignment must identify a local declared with 'ref' or 'readonly ref'.",
+        Description: "A ref reassignment changes the storage a ref local refers to. Assign without 'ref' to write a value to an ordinary variable or through a writable ref local.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error);
+
     public static readonly MistDiagnostic NotAssignable = new(
         DiagnosticNumber.Mint("MIST0210"),
         Title: "Target not assignable",
@@ -336,4 +345,14 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("element", SlotKind.Type), new Slot("reason", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic OptionalNarrowingInvalidated = new(
+        DiagnosticNumber.Mint("MIST0639"),
+        Title: "Optional narrowing invalidated",
+        Template: "A write can make '{local}' void before this read.",
+        Description: "This read uses the non-void type established by a coalescing assignment. Flow analysis cannot prove the local keeps a value on every path to the read. A write in a loop or through a captured local can clear it. Use an optional read or establish the value where flow analysis can prove it holds.",
+        Category: DiagnosticCategory.Flw,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("local", SlotKind.Name)]);
 }

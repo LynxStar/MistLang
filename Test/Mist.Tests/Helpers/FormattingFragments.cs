@@ -18,7 +18,8 @@ internal sealed class FormattingFragments
     private static readonly MemberModifiers Public = new() { Accessibility = Accessibility.Public };
     private static readonly MemberModifiers Readonly = Public with { IsReadonly = true };
 
-    private readonly AbstractType formattable = new("IFormattable", "System", new Scope(null), null, null);
+    private readonly AbstractType formattable;
+    private readonly Method formatSlot;
     private readonly List<MistType> types = [];
 
     public FormattingFragments()
@@ -28,6 +29,7 @@ internal sealed class FormattingFragments
         Integer = Model.Type("Int32");
         Integer.Modifiers = new MemberModifiers { IsReadonly = true, IsIntrinsic = true };
         Void = Model.Type("Void");
+        (formattable, formatSlot) = Formattable(Text);
         Program = Declare(HandBuiltModel.Class("Program"));
         Box = Formatter("Box", mutates: true);
         Calm = Formatter("Calm", mutates: false, declaredReadonly: true);
@@ -55,6 +57,18 @@ internal sealed class FormattingFragments
     public ClassType Wrapper { get; }
 
     public ClassType SealedWrapper { get; }
+
+    public static (AbstractType Contract, Method Slot) Formattable(IMistType text)
+    {
+        var contract = new AbstractType("IFormattable", "System", null, null, null);
+        var provider = new AbstractType("IFormatProvider", "System", null, null, null);
+        var slot = new Method("ToString", text, [new Parameter("format", text), new Parameter("provider", provider)], Public)
+        {
+            DeclaringType = contract,
+        };
+        contract.MethodsList.Add(slot);
+        return (contract, slot);
+    }
 
     public ConstructedType Constructed(ClassType definition, IMistType argument)
     {
@@ -356,7 +370,7 @@ internal sealed class FormattingFragments
 
     private void AddToString(ClassType type, Block body, bool declaredReadonly)
     {
-        type.MethodsList.Add(new Method("ToString", Text, [new Parameter("format", Text), new Parameter("provider", Text)], declaredReadonly ? Readonly : Public)
+        type.MethodsList.Add(new Method("ToString", Text, formatSlot.ParametersList, declaredReadonly ? Readonly : Public)
         {
             DeclaringType = type,
             Body = body,

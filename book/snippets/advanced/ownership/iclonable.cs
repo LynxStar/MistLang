@@ -2,7 +2,7 @@ using Standard;
 
 namespace Snippet;
 
-public class Tag : Standard.IClonable<Snippet.Tag>
+public class Tag : IClonable<Tag>
 {
     public int Code;
 
@@ -12,9 +12,9 @@ public class Tag : Standard.IClonable<Snippet.Tag>
         this.Code = code;
     }
 
-    public Snippet.Tag Clone()
+    public Tag Clone()
     {
-        return new Snippet.Tag(this.Code);
+        return new Tag(this.Code);
     }
 
     public string Describe()
@@ -23,7 +23,7 @@ public class Tag : Standard.IClonable<Snippet.Tag>
     }
 }
 
-public class Note : Standard.IClonable<Snippet.Note>
+public class Note : IClonable<Note>
 {
     public string Text;
 
@@ -33,28 +33,28 @@ public class Note : Standard.IClonable<Snippet.Note>
         this.Text = text;
     }
 
-    public Snippet.Note Clone()
+    public Note Clone()
     {
-        return new Snippet.Note(this.Text);
+        return new Note(this.Text);
     }
 }
 
 public class IClonableDemo
 {
-    public static Snippet.Tag Keep(Snippet.Tag lent)
+    public static Tag Keep(Tag lent)
     {
-        Snippet.Tag fresh = lent.Clone();
+        Tag fresh = lent.Clone();
         fresh.Code = fresh.Code + 1;
         return fresh;
     }
 
     public static void Main()
     {
-        Snippet.Tag original = new Snippet.Tag(7);
-        Snippet.Tag kept = Keep(original);
+        Tag original = new Tag(7);
+        Tag kept = Keep(original);
         System.Console.WriteLine($"source={original.Describe()}, owned clone={kept.Describe()}");
-        Snippet.Note note = new Snippet.Note("draft");
-        Snippet.Note copy = note.Clone();
+        Note note = new Note("draft");
+        Note copy = note.Clone();
         copy.Text = "final";
         System.Console.WriteLine($"note={note.Text}, copy={copy.Text}");
     }

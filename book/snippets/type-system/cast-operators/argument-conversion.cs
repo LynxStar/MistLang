@@ -4,15 +4,15 @@ namespace Snippet;
 
 public class Program
 {
-    private static void PrintTemperature(Snippet.Fahrenheit f)
+    private static void PrintTemperature(Fahrenheit f)
     {
         System.Console.WriteLine($"Temperature: {f.Describe()}");
     }
 
     public static void Main(string[] args)
     {
-        Snippet.Celsius freezing = new Snippet.Celsius(0.0);
-        PrintTemperature(((Snippet.Fahrenheit)(freezing)));
+        Celsius freezing = new Celsius(0.0);
+        PrintTemperature(((Fahrenheit)(freezing)));
     }
 
     public Program()

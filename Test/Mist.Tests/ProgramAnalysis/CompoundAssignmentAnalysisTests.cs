@@ -247,6 +247,38 @@ public sealed class CompoundAssignmentAnalysisTests
         Assert.Equal(Admitted.Exactly(expected), short_.Values);
     }
 
+    [Theory]
+    [InlineData("++i", 14L, 15L, 15L)]
+    [InlineData("i++", 14L, 14L, 15L)]
+    [InlineData("--i", 14L, 13L, 13L)]
+    [InlineData("i--", 14L, 14L, 13L)]
+    [InlineData("i++", (long)int.MaxValue, (long)int.MaxValue, null)]
+    [InlineData("++i", (long)int.MaxValue, null, null)]
+    public void AnIncrementInsideAnExpressionYieldsTheValueItsStatementFormRecords(string spelling, long start, long? yielded, long? after)
+    {
+        var i = new LocalVariable("i", Integer);
+        var m = new LocalVariable("m", Integer);
+        var compound = new CompoundAssignmentExpression(HandBuiltModel.Node(), Ref(i),
+            spelling.Contains('-', StringComparison.Ordinal) ? BinaryOperatorKind.Subtract : BinaryOperatorKind.Add,
+            HandBuiltModel.Literal(Integer, 1L), Integer, null, spelling.StartsWith('i') ? IncrementForm.Postfix : IncrementForm.Prefix);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(i, HandBuiltModel.Literal(Integer, start)), new LocalDeclarationStatement(m, compound));
+        var solution = FlowSolution<FactState>.Solve(FlowGraphBuilder.Build(body), new FactFlow(BodyHolders.Of(body), new LiftedReturns()), FactFlow.Nothing);
+        var (yieldedValues, afterValues) = (Knowledge.Unknown.Values, Knowledge.Unknown.Values);
+        solution.Replay((state, step) =>
+        {
+            if(step.Kind == FlowStepKind.Leave && ReferenceEquals(step.Node, body))
+            {
+                Assert.True(state.TryGetValue(m, out var known));
+                Assert.True(state.TryGetValue(i, out var held));
+                (yieldedValues, afterValues) = (known.Values, held.Values);
+            }
+        });
+
+        var wide = Admitted.Between(int.MinValue, int.MaxValue);
+        Assert.Equal(yielded is { } value ? Admitted.Exactly(value) : wide, yieldedValues);
+        Assert.Equal(after is { } written ? Admitted.Exactly(written) : wide, afterValues);
+    }
+
     [Fact]
     public void TheFlowEvaluatesTheTargetsPartsThenTheValueThenTheNodeOnce()
     {

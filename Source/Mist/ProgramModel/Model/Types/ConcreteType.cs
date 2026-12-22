@@ -46,6 +46,8 @@ internal abstract class ConcreteType : MemberType, IConcreteType
 
     public bool IsIntrinsic => Modifiers.IsIntrinsic;
 
+    internal bool HasRequiredMembers { get; set; }
+
     /// <summary>
     /// An explicit or synthesized Drop(), or IDisposable.
     /// </summary>
@@ -65,10 +67,6 @@ internal abstract class ConcreteType : MemberType, IConcreteType
     public StorageLayout? ImportedStorage { get; internal set; }
 
     public List<Constructor> ConstructorsList { get; } = [];
-
-    public List<CastOperator> CastOperatorsList { get; } = [];
-
-    internal CastOperator? ErrorAdaptation { get; set; }
 
     public DefaultBlock? DefaultBlock { get; internal set; }
 

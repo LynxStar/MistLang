@@ -36,7 +36,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Direction dir = Snippet.Direction.__CreateDefault();
+        Direction dir = Direction.__CreateDefault();
         System.Console.WriteLine($"direction={dir}");
     }
 

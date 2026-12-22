@@ -36,9 +36,9 @@ public class Money
         this.Cents = cents;
     }
 
-    public PurityTypes.Money Plus(PurityTypes.Money other)
+    public Money Plus(Money other)
     {
-        return new PurityTypes.Money(this.Cents + other.Cents);
+        return new Money(this.Cents + other.Cents);
     }
 }
 
@@ -46,13 +46,13 @@ public class Program
 {
     public static int Counted(int a, int b)
     {
-        PurityTypes.Tally tally = new PurityTypes.Tally(10);
+        Tally tally = new Tally(10);
         tally.Add(a);
         tally.Add(b);
         return tally.Total;
     }
 
-    public static int Combined(PurityTypes.Money a, PurityTypes.Money b)
+    public static int Combined(Money a, Money b)
     {
         return a.Plus(b).Cents;
     }
@@ -60,8 +60,8 @@ public class Program
     public static void Main(string[] args)
     {
         System.Console.WriteLine(System.FormattableString.Invariant($"Counted(3, 4)={Counted(3, 4)}"));
-        PurityTypes.Money price = new PurityTypes.Money(250);
-        PurityTypes.Money tax = new PurityTypes.Money(20);
+        Money price = new Money(250);
+        Money tax = new Money(20);
         System.Console.WriteLine(System.FormattableString.Invariant($"Combined(price, tax)={Combined(price, tax)}"));
     }
 

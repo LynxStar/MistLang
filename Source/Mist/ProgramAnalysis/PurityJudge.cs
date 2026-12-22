@@ -82,19 +82,23 @@ internal readonly record struct ScopeDescription(string Text)
 internal static partial class PurityJudge
 {
     public static IEnumerable<Finding> Judge(
-        object root, ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf)
+        object root, ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf,
+        Func<Method, ScopeKind, Origin, CloneImplementationRefusal?>? refusingImplementation = null)
     {
-        var walk = new Walk(kind, scope, origins, promiseOf);
+        var walk = new Walk(kind, scope, origins, promiseOf, refusingImplementation);
         walk.Run(root);
         return walk.Findings;
     }
 
-    private sealed partial class Walk(ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf)
+    private sealed partial class Walk(
+        ScopeKind kind, ScopeDescription scope, Origins origins, Func<object, Promise> promiseOf,
+        Func<Method, ScopeKind, Origin, CloneImplementationRefusal?>? refusingImplementation)
     {
         private readonly HashSet<object> written = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<object> readBack = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<object> silenced = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<TypeInitializer> initialized = new(ReferenceEqualityComparer.Instance);
+        private readonly List<IndexExpression> deferredViewReads = [];
 
         public List<Finding> Findings { get; } = [];
 
@@ -135,9 +139,11 @@ internal static partial class PurityJudge
                 JudgeNode(node);
             }
 
-            foreach(var exit in ExitDrops(root, origins.Member, nodes))
+            JudgeDeferredViewReads();
+
+            foreach(var exit in ExitDropEffects(root, origins.Member, nodes))
             {
-                _ = JudgeCall(exit.Drop, Origin.Own, $"{(exit.IsAwait ? "await" : "drop")} '{exit.Name}' at scope exit", exit.At, []);
+                _ = JudgeCall(exit.Drop, Origin.Own, $"drop '{exit.Name}' at scope exit", exit.At, []);
             }
         }
 
@@ -236,7 +242,7 @@ internal static partial class PurityJudge
                     JudgeLocalRead(local);
                     break;
 
-                case CloneExpression { CopiesOwnedFields: false } clone:
+                case CloneExpression clone:
                     JudgeClone(clone);
                     break;
 
@@ -336,9 +342,9 @@ internal static partial class PurityJudge
             switch(target)
             {
                 case LocalReferenceExpression local:
-                    if(JudgeLocalWrite(local) && origins.ReferentOf(local.Local) is { } referent)
+                    if(JudgeLocalWrite(local) && origins.ReferentsOf(local.Local).ToList() is [_, ..] referents)
                     {
-                        JudgeStore(value, new Slot(origins.Of(local), origins.IsOwnedSlot(referent), OfThis: false));
+                        JudgeStore(value, new Slot(origins.Of(local), referents.Any(origins.IsOwnedSlot), OfThis: false));
                     }
 
                     break;

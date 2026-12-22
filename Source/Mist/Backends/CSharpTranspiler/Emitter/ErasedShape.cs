@@ -24,8 +24,18 @@ internal static class ErasedShape
     {
         switch(Unwrapped(type))
         {
+            case ConstructedType constructed when SlotBases.Answered(constructed) is not null:
+                return constructed.Definition is AbstractType ? [] : [.. SlotBases.Getters((MemberType)constructed.Definition)
+                    .Where(slot => constructed.TypeArguments[slot.Ordinal] is LiftedType)
+                    .Select(slot => $"{SlotBases.Getter(slot)}: {DependentCarrierNames.Literal(((LiftedType)constructed.TypeArguments[slot.Ordinal]).Value)}")];
+
             case ConstructedType constructed when LengthErasure.ErasedLength(constructed) is { } length:
                 return [$"Length: {length.ToString(CultureInfo.InvariantCulture)}"];
+
+            case ConstructedType constructed when SlotRoutes.ValueRouted(constructed.Definition) is { Count: > 0 } routed && AbstractClosingEmitter.Closing(constructed) is null:
+                return [.. routed
+                    .Where(slot => SlotRoutes.Argument(constructed, slot) is LiftedType)
+                    .Select(slot => $"{SlotRoutes.Hidden(slot)}: {DependentCarrierNames.Literal(((LiftedType)SlotRoutes.Argument(constructed, slot)!).Value)}")];
 
             case ITupleType tuple:
                 var elements = TypeNameEmitter.Expand(tuple.ElementTypes);
@@ -59,20 +69,48 @@ internal static class ErasedShape
         return $"{{ {string.Join(", ", members)} }}";
     }
 
-    public static IMistType? UnstatedElements(IMistType type)
+    public static IMistType? UnstatedElements(IMistType type, bool checksTupleSlots = false)
     {
         return Unwrapped(type) switch
         {
             ConstructedType constructed when LengthErasure.IsLengthIndexed(constructed) =>
-                Subpattern(constructed.TypeArguments[0]) is null
+                Subpattern(constructed.TypeArguments[0]) is null && !RuntimeLength(constructed.TypeArguments[0])
                     ? UnstatedElements(constructed.TypeArguments[0])
                     : constructed,
+            ConstructedType constructed when constructed.TypeArguments.Any(Routed) => constructed,
             ITupleType tuple => TypeNameEmitter.Expand(tuple.ElementTypes)
-                .Select(UnstatedElements)
+                .Select(element => !checksTupleSlots && RuntimeRouted(element) ? tuple : UnstatedElements(element, checksTupleSlots))
                 .FirstOrDefault(found => found is not null),
             UnionType union when OptionalUnion.InnerType(union) is { } inner => UnstatedElements(inner),
             _ => null,
         };
+    }
+
+    /// <summary>
+    /// Whether a value-routed closing sits anywhere in <paramref name="type"/>: a test against a type
+    /// that holds one as an argument could check nothing of the slot, which only the instance carries.
+    /// </summary>
+    private static bool Routed(IMistType type)
+    {
+        return Unwrapped(type) switch
+        {
+            ConstructedType constructed => SlotRoutes.ValueRouted(constructed.Definition).Count > 0 || constructed.TypeArguments.Any(Routed),
+            ITupleType tuple => tuple.ElementTypes.Any(Routed),
+            UnionType union => union.Constituents.Any(Routed),
+            _ => false,
+        };
+    }
+
+    private static bool RuntimeLength(IMistType type)
+    {
+        return Unwrapped(type) is ConstructedType constructed && LengthErasure.RuntimeLength(constructed) is not null;
+    }
+
+    private static bool RuntimeRouted(IMistType type)
+    {
+        return Unwrapped(type) is ConstructedType constructed
+            && SlotRoutes.ValueRouted(constructed.Definition).Any(slot =>
+                SlotRoutes.Argument(constructed, slot) is CapturedValue or TypeParameter);
     }
 
     private static string? Subpattern(IMistType type)

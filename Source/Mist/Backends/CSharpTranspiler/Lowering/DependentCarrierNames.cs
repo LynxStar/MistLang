@@ -1,5 +1,6 @@
 using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -13,6 +14,16 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class DependentCarrierNames
 {
+    [ThreadStatic]
+    private static IReadOnlyDictionary<TypeParameter, string>? parameterNames;
+
+    public static IDisposable RenamingParameters(IReadOnlyDictionary<TypeParameter, string> names)
+    {
+        var enclosing = parameterNames;
+        parameterNames = names;
+        return new ParameterNamesScope(enclosing);
+    }
+
     public static string? Keyword(IMistType domain)
     {
         return DependentDomains.Primitive(domain)?.FullyQualifiedName switch
@@ -38,11 +49,54 @@ internal static class DependentCarrierNames
     /// </summary>
     public static string Parameter(TypeParameter parameter)
     {
+        if(parameterNames?.TryGetValue(parameter, out var mappedName) == true)
+        {
+            return mappedName;
+        }
+
+        if(parameter is AssociatedType associated)
+        {
+            var lifted = SlotLift.Name(associated);
+            if(parameterNames is not null)
+            {
+                foreach(var (candidate, renamed) in parameterNames)
+                {
+                    if(candidate is AssociatedType slot && ReferenceEquals(slot.Receiver, associated.Receiver) && SlotLift.Name(slot) == lifted)
+                    {
+                        return renamed;
+                    }
+                }
+            }
+
+            return lifted;
+        }
+
         if(parameter is PackElementType element && Monomorph.InScope()?.Element(element.Pack, element.Index) is TypeParameter specialized)
         {
             return specialized.Name;
         }
 
+        var name = DeclaredParameter(parameter);
+        if(parameter.DeclaringType is not MemberType { DeclaringType: MemberType } declaring
+            || !declaring.TypeParametersList.Contains(parameter))
+        {
+            return name;
+        }
+
+        var shadowed = false;
+        var depth = 0;
+        for(var outer = declaring.DeclaringType as MemberType; outer is not null; outer = outer.DeclaringType as MemberType)
+        {
+            shadowed |= outer.TypeParametersList.Any(ancestor => DeclaredParameter(ancestor) == name);
+            depth++;
+        }
+
+        // A nested declaration must still be able to spell its enclosing construction after shadowing a parameter.
+        return shadowed ? IdentifierSpelling.Generated("T", $"{depth}_{parameter.Ordinal}") : name;
+    }
+
+    private static string DeclaredParameter(TypeParameter parameter)
+    {
         return parameter.IsDependent && !parameter.IsPack ? $"T{parameter.Name}" : IdentifierSpelling.Of(parameter.Name);
     }
 
@@ -52,11 +106,34 @@ internal static class DependentCarrierNames
     /// </summary>
     public static string? ValueRead(IMistType type)
     {
+        if(type is LiftedType closing)
+        {
+            return Keyword(closing.Type) is { } closingKeyword && DependentDomains.KindOfValue(closing.Value) is not null
+                ? $"(({closingKeyword}){Literal(closing.Value)})"
+                : null;
+        }
+
         if(type is not TypeParameter { IsDependent: true, IsPack: false, Domain: { } domain } parameter)
         {
             return null;
         }
 
+        if(SlotRoutes.IsValueRouted(parameter))
+        {
+            return SlotReach.Read(parameter);
+        }
+
+        return TypeNameEmitter.Closed(parameter) switch
+        {
+            LiftedType lifted => ValueOf(lifted, domain),
+            TypeParameter { IsDependent: true, IsPack: false, Domain: { } closedDomain } closed when !ReferenceEquals(closed, parameter)
+                => SlotRoutes.IsValueRouted(closed) ? SlotReach.Read(closed) : CarrierRead(closed, closedDomain),
+            _ => CarrierRead(parameter, domain),
+        };
+    }
+
+    private static string CarrierRead(TypeParameter parameter, IMistType domain)
+    {
         return DependentDomains.Primitive(domain) is { } primitive && DependentDomains.KindOf(primitive) == DependentKind.Integral
             ? $"(({Keyword(domain)}){Parameter(parameter)}.Value)"
             : $"{Parameter(parameter)}.Value";
@@ -85,7 +162,7 @@ internal static class DependentCarrierNames
     {
         return kind switch
         {
-            DependentKind.Integral => "System.Int128",
+            DependentKind.Integral => TypeNames.Of("System.Int128"),
             DependentKind.Bool => "bool",
             DependentKind.Char => "char",
             _ => null,
@@ -102,6 +179,11 @@ internal static class DependentCarrierNames
     public static string? Carrier(object value)
     {
         return DependentDomains.KindOfValue(value) is null ? null : $"Const_{ValuePart(value)}";
+    }
+
+    public static string? SlotCarrier(TypeParameter parameter, IMistType argument)
+    {
+        return argument is LiftedType lifted && parameter.Domain is { } domain ? Carrier(domain, lifted) : null;
     }
 
     public static string? Carrier(IMistType domain, LiftedType lifted)
@@ -145,6 +227,14 @@ internal static class DependentCarrierNames
             default:
                 var text = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "0";
                 return text.StartsWith('-') ? $"Neg{text[1..]}" : text;
+        }
+    }
+
+    private sealed class ParameterNamesScope(IReadOnlyDictionary<TypeParameter, string>? enclosing) : IDisposable
+    {
+        public void Dispose()
+        {
+            parameterNames = enclosing;
         }
     }
 }

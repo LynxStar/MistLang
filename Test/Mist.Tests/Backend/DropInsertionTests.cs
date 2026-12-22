@@ -46,11 +46,11 @@ public sealed class DropInsertionTests
     }
 
     [Theory]
-    [InlineData(SubstructuralDiscipline.Relevant, false, "AtExit", "AtExit")]
+    [InlineData(SubstructuralDiscipline.Relevant, false, "None", "None")]
     [InlineData(SubstructuralDiscipline.Relevant, true, "AtExit", "AtExit")]
     [InlineData(SubstructuralDiscipline.Linear, false, "None", "None")]
     [InlineData(SubstructuralDiscipline.Linear, true, "None", "None")]
-    public void ABorrowedStructLeaseIsReleasedOnlyWhenItHoldsItsOwnCopy(
+    public void AStoredBorrowHasNoReleaseAndAFreshValueHasOneOwner(
         SubstructuralDiscipline discipline, bool fresh, string inBlock, string asLoopInitializer)
     {
         var type = HandBuiltModel.OwnedStruct("Gauge");
@@ -77,6 +77,23 @@ public sealed class DropInsertionTests
 
         Assert.Equal(LifetimeRelease.AtExit, DropInsertion.ReleaseOf(Declare(s, f.New(1, f.Shared)), [Declare(alias, Ref(s))], LifetimePlan.Empty));
         Assert.Equal(LifetimeRelease.None, DropInsertion.ReleaseOf(Declare(s, f.New(1, f.Shared)), [Run(f.Call(take, Ref(s)))], LifetimePlan.Empty));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AStorageAliasHasNoScopeReleaseAndAValueCopyDoes(bool byRef, bool readOnly)
+    {
+        var type = HandBuiltModel.OwnedStruct("Gauge");
+        type.Modifiers = type.Modifiers with { Discipline = SubstructuralDiscipline.Relevant };
+        type.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = type });
+        var slot = new Field("Slot", type, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true });
+        var local = new LocalVariable("item", type) { IsRef = byRef, IsReadonly = readOnly };
+        var declaration = Declare(local, new FieldReferenceExpression(HandBuiltModel.Node(), slot));
+
+        var expected = byRef ? LifetimeRelease.None : LifetimeRelease.AtExit;
+        Assert.Equal(expected, DropInsertion.ReleaseOf(declaration, [], LifetimePlan.Empty));
     }
 
     [Fact]

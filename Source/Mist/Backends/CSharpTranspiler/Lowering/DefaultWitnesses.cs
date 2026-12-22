@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
-using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -19,7 +20,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <see cref="DefaultConstraintWitness"/> lowers <c>where T : default</c> the same way, under the same
 /// names.
 /// </summary>
-internal static class DefaultWitnesses
+internal static partial class DefaultWitnesses
 {
     [ThreadStatic]
     private static HashSet<TypeParameter>? witnessed;
@@ -32,11 +33,28 @@ internal static class DefaultWitnesses
 
     public static IReadOnlyList<TypeParameter> Stored(ConcreteType declaration)
     {
-        var enclosing = declaration.DeclaringType is ConcreteType outer ? Stored(outer) : [];
+        return HasParametersInScope(declaration) ? new StorageDemand().Of(declaration) : [];
+    }
+
+    private static bool HasParametersInScope(MemberType declaration)
+    {
+        return declaration.TypeParametersList.Count > 0
+            || (declaration.DeclaringType is MemberType outer && HasParametersInScope(outer));
+    }
+
+    private static IEnumerable<TypeParameter> ConstrainedInScope(ConcreteType declaration)
+    {
+        var enclosing = declaration.DeclaringType is ConcreteType outer ? ConstrainedInScope(outer) : [];
         return enclosing.Concat(declaration.TypeParametersList.Where(DefaultConstraintWitness.Constrains)
             .SelectMany<TypeParameter, TypeParameter>(parameter => parameter.IsPack && parameter.PackLength is { } length
                 ? Enumerable.Range(0, length).Select(parameter.ElementAt)
-                : new[] { parameter })).ToList();
+                : new[] { parameter }));
+    }
+
+    private static bool Encloses(MistType? owner, MemberType declaration)
+    {
+        return ReferenceEquals(owner, declaration)
+            || (declaration.DeclaringType is MemberType enclosing && Encloses(owner, enclosing));
     }
 
     public static IReadOnlyList<TypeParameter> StaticParameters(Method method)
@@ -44,15 +62,28 @@ internal static class DefaultWitnesses
         return method is { Modifiers.IsStatic: true, DeclaringType: ConcreteType owner } ? Stored(owner) : [];
     }
 
+    internal static IEnumerable<TypeParameter> CallInputParameters(Method method, IMistType? receiverType, IReadOnlyList<IMistType> typeArguments)
+    {
+        var stored = StaticParameters(method) is { Count: > 0 } parameters && MethodOwner(method, receiverType) is { } closed
+            ? InputParameters(closed, parameters)
+            : [];
+        return stored.Concat(method.TypeParametersList.Zip(typeArguments)
+            .Where(pair => DefaultConstraintWitness.Constrains(pair.First))
+            .SelectMany(pair => TypeParameterReach.Collect(TypeNameEmitter.Closed(pair.Second))));
+    }
+
     public static List<string?> MethodArguments(
         Method method, IReadOnlyList<IMistType> typeArguments, IMistType? receiverType, IReadOnlyList<IMistType>? contextKeys = null)
     {
-        var closed = method.DeclaringType is { } owner && receiverType is not null ? UnsafeReach.ClosedOwner(owner, receiverType) : receiverType;
+        var closed = MethodOwner(method, receiverType);
         var arguments = (closed is null ? [] : Arguments(StaticParameters(method), closed) ?? [])
             .Select(argument => (string?)argument).ToList();
         arguments.AddRange(DefaultConstraintWitness.Arguments(method.TypeParametersList, typeArguments));
-        arguments.AddRange(closed is not null && method.Modifiers.IsStatic && method.DeclaringType is ConcreteType declaring
-            ? ConstructorWitnesses.Arguments(ConstructorWitnesses.Stored(declaring), closed) : []);
+        if(closed is not null && ConstructorWitnesses.StaticParameters(method) is { Count: > 0 } factories)
+        {
+            arguments.AddRange(ConstructorWitnesses.Arguments(factories, closed));
+        }
+
         if(method.DeclaringType?.Assembly.Kind != MistAssemblyKind.Ambient && !method.Modifiers.IsIntrinsic)
         {
             arguments.AddRange(ConstructorWitnesses.Arguments(method.TypeParametersList, typeArguments));
@@ -60,6 +91,11 @@ internal static class DefaultWitnesses
 
         arguments.AddRange(ContextKeyWitnesses.Arguments(method, contextKeys ?? ContextBinding.TypesOf(method)));
         return arguments;
+    }
+
+    private static IMistType? MethodOwner(Method method, IMistType? receiverType)
+    {
+        return method.DeclaringType is { } owner && receiverType is not null ? UnsafeReach.ClosedOwner(owner, receiverType) : receiverType;
     }
 
     public static IReadOnlyList<TypeParameter> ConstructionOf(ConcreteType declaration)
@@ -81,15 +117,21 @@ internal static class DefaultWitnesses
     public static List<string>? FactoryArguments(ConcreteType declaration, IMistType type)
     {
         return Arguments(declaration, type) is { } defaults
-            ? defaults.Concat(ConstructorWitnesses.Arguments(ConstructorWitnesses.Stored(declaration), type)).ToList()
+            ? defaults.Concat(ConstructorWitnesses.Arguments(ConstructorWitnesses.RequiredBy(type), type)).ToList()
             : null;
     }
 
     public static List<string>? ConstructionArguments(ConcreteType declaration, IMistType type)
     {
-        return Arguments(ConstructionOf(declaration), type) is { } defaults
-            ? defaults.Concat(ConstructorWitnesses.Arguments(ConstructorWitnesses.Stored(declaration), type)).ToList()
+        return ConstructionDefaults(declaration, type) is { } defaults
+            ? defaults.Concat(ConstructorWitnesses.Arguments(ConstructorWitnesses.RequiredBy(type), type)).ToList()
             : null;
+    }
+
+    public static List<string>? ConstructionDefaults(ConcreteType declaration, IMistType type, string? witnessReceiver = null)
+    {
+        return Arguments(ConstructionOf(declaration), type, witnessReceiver,
+            requireZeroes: !DefaultSynthesis.NeedsSentinel(declaration));
     }
 
     public static List<string> CompatibilityArguments(ConcreteType declaration, bool factory)
@@ -100,12 +142,13 @@ internal static class DefaultWitnesses
             .Concat(ConstructorWitnesses.DefaultArguments(ConstructorWitnesses.Stored(declaration))).ToList();
     }
 
-    private static string CompatibilityArgument(TypeParameter parameter)
+    private static string CompatibilityArgument(IMistType type)
     {
-        var value = $"default({DependentCarrierNames.Parameter(parameter)})";
-        return TypeNameEmitter.IsValueKind(parameter)
+        var name = type is TypeParameter parameter ? DependentCarrierNames.Parameter(parameter) : TypeNameEmitter.Emit(type);
+        var value = $"default({name})";
+        return TypeNameEmitter.IsValueKind(type)
             ? $"() => {value}"
-            : $"() => {value} ?? throw new System.InvalidOperationException(\"A semantic default witness is required when the CLR default is null.\")";
+            : $"() => {value} ?? throw new {TypeNames.Of("System.InvalidOperationException")}(\"A semantic default witness is required when the CLR default is null.\")";
     }
 
     public static List<string> Parameters(ConcreteType declaration)
@@ -115,8 +158,26 @@ internal static class DefaultWitnesses
 
     public static IDisposable Witnessing(ConcreteType declaration)
     {
+        return Witnessing(Of(declaration));
+    }
+
+    public static IDisposable UsingStored(ConcreteType declaration)
+    {
+        return Witnessing(Stored(declaration));
+    }
+
+    public static IDisposable? UsingStored(Method method, IMistType? receiver)
+    {
+        var declaration = method.Modifiers.IsStatic ? method.DeclaringType : receiver;
+        return method is not Constructor { Modifiers.IsStatic: true } && declaration is ConcreteType concrete
+            ? UsingStored(concrete)
+            : null;
+    }
+
+    private static IDisposable Witnessing(IReadOnlyList<TypeParameter> parameters)
+    {
         var enclosing = witnessed;
-        witnessed = new HashSet<TypeParameter>(Of(declaration), ReferenceEqualityComparer.Instance);
+        witnessed = new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance);
         return new Scope(enclosing);
     }
 
@@ -127,19 +188,29 @@ internal static class DefaultWitnesses
 
     public static List<string>? Arguments(ConcreteType declaration, IMistType type)
     {
-        return Arguments(Of(declaration), type);
+        return Arguments(Of(declaration), type, requireZeroes: true);
     }
 
-    public static List<string>? Arguments(IReadOnlyList<TypeParameter> parameters, IMistType type, string? witnessReceiver = null)
+    public static List<string>? Arguments(
+        IReadOnlyList<TypeParameter> parameters, IMistType type, string? witnessReceiver = null, bool requireZeroes = false)
     {
         var substitution = TypeSubstitution.ForReceiver(type as ConstructedType);
         var arguments = new List<string>();
 
         foreach(var parameter in parameters)
         {
-            if(Argument(substitution.Apply(parameter, interner: null), witnessReceiver) is not { } argument)
+            var product = substitution.Apply(parameter, interner: null);
+            var argument = Argument(product, witnessReceiver);
+            if(argument is null)
             {
-                return null;
+                if(DefaultConstraintWitness.Constrains(parameter)
+                    || (requireZeroes && Defaultability.DeclarationOf(type) is { } declaration && Defaultability.ZeroNeeded(declaration).Contains(parameter)))
+                {
+                    return null;
+                }
+
+                // Retaining a witness for a nested type does not require the enclosing instance to use it.
+                argument = CompatibilityArgument(TypeNameEmitter.Closed(product));
             }
 
             arguments.Add(argument);
@@ -148,14 +219,22 @@ internal static class DefaultWitnesses
         return arguments;
     }
 
+    /// <summary>
+    /// Every instance initializer of a value-routed or witnessed type, whatever it reads: C# refuses an initializer
+    /// that names an instance member, and the hidden slot or witness field is one, so they run in the constructors
+    /// after it is set (<see cref="EmitInitializers"/>). An ordinary type keeps its initializers where they stand.
+    /// </summary>
+    public static bool Deferred(Expression expression, MemberType? declaring)
+    {
+        using var storage = witnessed is null && declaring is ConcreteType concrete ? UsingStored(concrete) : null;
+        return SlotRoutes.Carried(declaring).Count > 0 || Deferred(expression)
+            || (declaring is ConcreteType owner && BodyEmitter.ReadsStoredFactories(expression, owner));
+    }
+
     public static bool Deferred(Expression expression)
     {
-        return BodyWalker.DescendantsAndSelf(expression).OfType<Expression>().Any(node => node switch
+        return BodyWalker.DescendantsAndSelf(expression).OfType<Expression>().Any(node => BodyEmitter.DefaultReads(node).Any(IsWitnessed) || node switch
         {
-            DefaultExpression { Type: TypeParameter parameter } => IsWitnessed(parameter),
-            NewExpression { Type: TypeParameter parameter } allocation => ConstructorWitnesses.For(parameter, allocation.Arguments.Select(argument => argument.Type).ToList()) is not null,
-            NewExpression allocation when Defaultability.DeclarationOf(TypeNameEmitter.Closed(allocation.Type)) is { } declaration
-                => ConstructionOf(declaration).Count > 0 && TypeParameterReach.Collect(TypeNameEmitter.Closed(allocation.Type)).Any(IsWitnessed),
             MethodReferenceExpression reference => reference.TypeArguments.Any(argument => TypeParameterReach.Collect(argument)
                 .Any(parameter => IsWitnessed(parameter) || ConstructorWitnesses.Of([parameter]).Count > 0)),
             MemberAccessExpression access => access.TypeArguments.Any(argument => TypeParameterReach.Collect(argument)
@@ -164,25 +243,38 @@ internal static class DefaultWitnesses
         });
     }
 
+    internal static IEnumerable<TypeParameter> InputParameters(IMistType product, IReadOnlyList<TypeParameter> parameters)
+    {
+        var substitution = TypeSubstitution.ForReceiver(product as ConstructedType);
+        return parameters.SelectMany(parameter => TypeParameterReach.Collect(TypeNameEmitter.Closed(substitution.Apply(parameter, interner: null))));
+    }
+
     public static void EmitInitializers(ConcreteType declaration, CSharpWriter writer, Common.Diagnostics.DiagnosticBag diagnostics)
     {
+        using var within = BodyEmitter.Within(declaration);
+
         foreach(var assignment in DefaultSynthesis.FlattenedAssignments(declaration))
         {
             using var through = TypeEmitter.Substituting(assignment.Path);
 
             var slot = BackingStorage.Slot(assignment.Storage);
+            var storageType = TypeNameEmitter.Closed(assignment.Storage.Type);
 
-            if(assignment.Storage.Initializer is { } initializer && Deferred(initializer))
+            if(assignment.Storage.Initializer is { } initializer && Deferred(initializer, Declaring(assignment.Storage)))
             {
-                BodyEmitter.EmitSequenced(initializer, $"this.{slot} = ", writer, diagnostics);
+                using var lifetimes = LifetimeLowering.EnterSwitchFields([initializer]);
+                var state = ConstructionLowering.InstanceInitializerState(assignment.Storage);
+                BodyEmitter.EmitSequenced(initializer, $"this.{slot} = ", writer, diagnostics,
+                    slot: state is null ? null : assignment.Storage.Type, construction: state);
             }
-            else if(assignment.Storage.Initializer is null && RefinedZero.IsAdmitted(TypeNameEmitter.Closed(assignment.Storage.Type))
+            else if(assignment.Storage.Initializer is null
+                && (storageType is RefinedType refined ? StorageDefaults.Fills(refined) : Defaultability.HasDefault(storageType))
                 && DefaultSynthesis.StorageZero(assignment.Storage.Type) is { } zero)
             {
                 writer.WriteLine($"this.{slot} = {zero};");
             }
             else if(declaration is StructType && assignment.Storage.Initializer is null
-                && Defaultability.IsUndecided(TypeNameEmitter.Closed(assignment.Storage.Type))
+                && Defaultability.IsUndecided(storageType)
                 && (assignment.Storage.Field is not null || (assignment.Storage.Property is { } property
                     && (BackingStorage.DeclaredField(property) is not null
                         || (property.Getter is { IsAuto: true } && AccessorEmitter.IsBodiless(property.Setter))))))
@@ -191,6 +283,11 @@ internal static class DefaultWitnesses
                 writer.WriteLine($"this.{slot} = default({TypeEmitter.EmitTypeName(declaration)}).{slot}!;");
             }
         }
+    }
+
+    public static MemberType? Declaring(InstanceStorage storage)
+    {
+        return storage.Field?.DeclaringType ?? storage.Property?.DeclaringType;
     }
 
     public static void EmitStorage(ConcreteType declaration, CSharpWriter writer)
@@ -228,7 +325,7 @@ internal static class DefaultWitnesses
         if(type is TypeParameter parameter && IsWitnessed(parameter))
         {
             var name = DefaultConstraintWitness.Name(parameter);
-            return witnessReceiver is null ? name : $"{witnessReceiver}.{name}";
+            return witnessReceiver is null ? BodyEmitter.ReadDefault(parameter) : $"{witnessReceiver}.{name}";
         }
 
         return DefaultSynthesis.Expression(type) is { } value ? $"() => {value}" : null;

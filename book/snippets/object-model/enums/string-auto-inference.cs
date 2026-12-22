@@ -56,9 +56,9 @@ public class Program
 {
     public static void Main()
     {
-        string perm = Enums.Permission.Read;
+        string perm = Permission.Read;
         System.Console.WriteLine(perm);
-        string env = Enums.Environment.Staging;
+        string env = Environment.Staging;
         System.Console.WriteLine(env);
     }
 

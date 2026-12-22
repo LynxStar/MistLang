@@ -28,26 +28,26 @@ public class Program
 {
     public static string GetConfig()
     {
-        var config = (Snippet.Config)MistContext.Peek<Snippet.Config>();
+        var config = (Config)MistContext.Peek<Config>();
         return config.Connection;
     }
 
     public static string GetLocale()
     {
-        var locale = (Snippet.Locale)MistContext.Peek<Snippet.Locale>();
+        var locale = (Locale)MistContext.Peek<Locale>();
         return locale.Code;
     }
 
     public static void Main()
     {
         {
-            var config = new Snippet.Config("db-connection");
-            MistContext.Push<Snippet.Config>(config);
+            var config = new Config("db-connection");
+            MistContext.Push<Config>(config);
             try
             {
                 {
-                    var locale = new Snippet.Locale("fr-FR");
-                    MistContext.Push<Snippet.Locale>(locale);
+                    var locale = new Locale("fr-FR");
+                    MistContext.Push<Locale>(locale);
                     try
                     {
                         System.Console.WriteLine(GetConfig());
@@ -55,13 +55,13 @@ public class Program
                     }
                     finally
                     {
-                        MistContext.Pop<Snippet.Locale>();
+                        MistContext.Pop<Locale>();
                     }
                 }
             }
             finally
             {
-                MistContext.Pop<Snippet.Config>();
+                MistContext.Pop<Config>();
             }
         }
     }

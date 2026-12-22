@@ -95,12 +95,24 @@ internal static class StructInitEmitter
 
             TypeEmitter.SeparateMember(writer, ref anyEmitted);
 
-            var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics);
+            using var borrowedCarriers = BodyEmitter.EnterBorrowedCarriers(constructor);
+            var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
+            var construction = ConstructionLowering.TracksConstructor(constructor) ? ConstructionLowering.CallParameter : null;
+            if(construction is not null)
+            {
+                parameters = $"{ConstructionLowering.Runtime()}.Call {construction}{(parameters.Length == 0 ? "" : ", " + parameters)}";
+            }
+
             writer.WriteLine($"private void {names[ancestor.Definition]}({parameters})");
 
             using(writer.Block())
             {
-                EmitChainCall(constructor, ancestor.Definition, names, writer, diagnostics);
+                EmitChainCall(constructor, ancestor.Definition, names, writer, diagnostics, construction);
+                if(construction is not null)
+                {
+                    ConstructionLowering.DeclareParameters(constructor, construction, writer);
+                }
+
                 BodyEmitter.EmitBlock(constructor.Body, constructor.ParametersList.Select(parameter => parameter.Name), writer, diagnostics);
             }
         }
@@ -115,7 +127,8 @@ internal static class StructInitEmitter
         StructType declaringStruct,
         IReadOnlyDictionary<StructType, string> names,
         CSharpWriter writer,
-        DiagnosticBag diagnostics)
+        DiagnosticBag diagnostics,
+        string? construction = null)
     {
         var implicitConstructor = constructor is { ChainKind: ConstructorChainKind.None, Modifiers.IsStatic: false }
             ? ImplicitChains.Of(declaringStruct) as Constructor
@@ -146,20 +159,33 @@ internal static class StructInitEmitter
             name = $"this = new {TypeNameEmitter.Emit(declaringStruct)}";
         }
 
+        var selected = constructor.ChainedConstructor ?? implicitConstructor;
+        var tracked = selected is not null && ConstructionLowering.TracksConstructor(selected);
+        var call = tracked ? BodyEmitter.TemporaryName() : null;
+        var leading = tracked ? $"{ConstructionLowering.Runtime()}.Begin(out var {call})" : "";
         if(implicitConstructor?.ParametersList is [{ IsFlattened: true } parameter])
         {
             var substitution = TypeSubstitution.ForReceiver(declaringStruct.BaseType as ConstructedType);
             var parameterType = substitution.Apply(parameter.Type, interner: null);
-            writer.WriteLine($"{name}({IdentifierSpelling.Of(parameter.Name)}: new {TypeNameEmitter.Emit(parameterType)} {{ }});");
+            var prefix = tracked ? leading + ", " : "";
+            writer.WriteLine($"{name}({prefix}{IdentifierSpelling.Of(parameter.Name)}: new {TypeNameEmitter.Emit(parameterType)} {{ }});");
             return;
         }
 
+        using var lifetimes = LifetimeLowering.EnterSwitchFields(constructor.ChainArgumentsList);
+        using var trackedArguments = ConstructionLowering.EnterChainArguments(constructor, tracked ? construction : null);
         using(BodyEmitter.EmitHoisted(
             UnitHoisting.Plan(constructor.ChainArgumentsList, constructor.ChainedConstructor?.ParametersList), writer, diagnostics))
         {
             writer.Write($"{name}(");
+            writer.Append(leading);
+            if(tracked && BodyEmitter.HasArguments(constructor.ChainArgumentsList, selected?.ParametersList))
+            {
+                writer.Append(", ");
+            }
+
             BodyEmitter.EmitArguments(constructor.ChainArgumentsList, constructor.ChainedConstructor?.ParametersList,
-                constructor.ChainParameterTypes, writer, diagnostics, constructor.ChainedConstructor);
+                constructor.ChainParameterTypes, writer, diagnostics, constructor.ChainedConstructor, call);
             writer.Append(");");
             writer.AppendLine();
         }

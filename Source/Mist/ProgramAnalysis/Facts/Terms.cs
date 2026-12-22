@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Facts;
 
@@ -69,11 +70,17 @@ internal static class Terms
             LocalReferenceExpression local => local.Local,
             FieldReferenceExpression field => field.Field,
             MemberAccessExpression { IsConditional: false, IsFailed: false, Receiver: ThisExpression, Member: FieldResult field } => field.Field,
+            MemberAccessExpression
+            {
+                IsConditional: false, IsFailed: false,
+                Receiver: TypeReferenceExpression { ReferencedType: MemberType },
+                Member: FieldResult { BaseConstructions.Count: 0, Field: { Modifiers.IsStatic: true } field },
+            } => field,
             MemberAccessExpression { IsConditional: false, IsFailed: false, Member: { } member } access
                 when Holder(access.Receiver, bindings) is { } receiver && bindings.Get(receiver) is { } value
                 => new MemberHolder(value, member switch
                 {
-                    FieldResult field => field.Field,
+                    FieldResult field => TupleStorage.PositionalField(access.Receiver.Type, field.Field),
                     PropertyResult property => property.Property,
                     TypeResult type => type.Type,
                     _ => member,

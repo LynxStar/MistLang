@@ -11,8 +11,8 @@ internal class Pair<T>
 
     public Pair(T first, T second)
     {
-        this.First = first;
-        this.Second = second;
+        MistǀReceiver<T>.Rebind(ref this.First, first);
+        MistǀReceiver<T>.Rebind(ref this.Second, second);
     }
 
     public string Describe()
@@ -25,8 +25,8 @@ internal class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Pair<int> intPair = new Snippet.Pair<int>(1, 2);
-        Snippet.Pair<string> strPair = new Snippet.Pair<string>("hello", "world");
+        Pair<int> intPair = new Pair<int>(1, 2);
+        Pair<string> strPair = new Pair<string>("hello", "world");
         System.Console.WriteLine(intPair.Describe());
         System.Console.WriteLine(strPair.Describe());
     }

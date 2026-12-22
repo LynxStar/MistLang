@@ -2,11 +2,11 @@ using Standard;
 
 using Snippet;
 
-static Snippet.Result<Standard.Void> SuccessResult()
+static Result<Void> SuccessResult()
 {
-    return new Snippet.Result<Standard.Void>(Standard.Void.Instance, true);
+    return new Result<Void>(Void.Instance, true);
 }
-Snippet.Result<Standard.Void> success = SuccessResult();
+Result<Void> success = SuccessResult();
 System.Console.WriteLine($"IsSuccess: {success.IsSuccess()}");
 
 namespace Snippet
@@ -20,7 +20,7 @@ namespace Snippet
         public Result(T value, bool success)
         {
             this.success = default(bool);
-            this.value = value;
+            MistǀReceiver<T>.Rebind(ref this.value, value);
             this.success = success;
         }
 

@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.HandBuiltModel;
 
@@ -42,7 +43,7 @@ public sealed class ResultFlowTests
         var payload = new LocalVariable("payload", resource);
         var result = new LocalVariable("result", shapes.Result(resource, shapes.Text));
         var declaration = new LocalDeclarationStatement(payload, Literal(resource));
-        var wrapped = new ResultConstructionExpression(Node(), new LocalReferenceExpression(Node(), payload), (ProgramModel.Model.Types.ConstructedType)result.Type, ProgramModel.Construction.Binding.ResultCase.Success);
+        var wrapped = new ResultConstructionExpression(Node(), new LocalReferenceExpression(Node(), payload), (ConstructedType)result.Type, ProgramModel.Construction.Binding.ResultCase.Success);
         var destination = new LocalDeclarationStatement(result, wrapped);
         var plan = LocalLifetimes.Plan(Block(declaration, destination));
         Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(payload));
@@ -53,7 +54,8 @@ public sealed class ResultFlowTests
     [Fact]
     public void ACorrelationWithoutProofIsRefusedByAnalysis()
     {
-        var inspection = shapes.Inspection(shapes.Integer, shapes.Text);
+        var inspection = new UnionType([
+            shapes.Built.Interner.GetOrCreateTupleType([shapes.True, shapes.Integer]), shapes.Built.Interner.GetOrCreateTupleType([shapes.False, shapes.Text])]);
         var pattern = new TuplePattern(Node(), [], inspection, null, null) { CorrelatedInput = inspection };
         var expression = new IsPatternExpression(Node(), Literal(inspection), pattern, shapes.Boolean);
         var findings = shapes.Built.Analyze(new ResultAnalyzer(), expression);
@@ -78,7 +80,7 @@ public sealed class ResultFlowTests
     }
 
     [Fact]
-    public void AFreshResultInspectionRetainsItsCarrierUntilTheBoundPayloadTransfers()
+    public void AFreshResultMatchRetainsItsCarrierUntilTheBoundPayloadTransfers()
     {
         var resource = Class("Resource");
         resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
@@ -86,11 +88,8 @@ public sealed class ResultFlowTests
         var sourceType = shapes.Result(resource, shapes.Text);
         var source = new InvocationExpression(Node(), Literal(shapes.Integer), [], sourceType, null, null);
         var payload = new LocalVariable("token", resource);
-        var inspected = shapes.Inspect(source);
-        var pattern = new TuplePattern(Node(), [shapes.Tag(true), new CatchAllPattern(Node(), resource, payload)],
-            shapes.Built.Interner.GetOrCreateTupleType([shapes.True, resource]), null, null);
         var returned = new LocalReferenceExpression(Node(), payload);
-        var conditional = new IfStatement(new IsPatternExpression(Node(), inspected, pattern, shapes.Boolean),
+        var conditional = new IfStatement(shapes.Matches(source, resource, payload),
             Block(new ReturnStatement(returned, resource)), null);
         var plan = LocalLifetimes.Plan(Block(conditional));
         Assert.True(plan.Covers(source));

@@ -1,8 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
@@ -25,6 +28,9 @@ internal static class LifetimeLowering
     private static bool used;
 
     [ThreadStatic]
+    private static bool releasesConstruction;
+
+    [ThreadStatic]
     private static Dictionary<Expression, (string Temp, string Flag)>? lent;
 
     [ThreadStatic]
@@ -34,13 +40,55 @@ internal static class LifetimeLowering
     private static Dictionary<object, string>? receivers;
 
     [ThreadStatic]
+    private static Dictionary<ArgumentSelection, string>? choices;
+
+    [ThreadStatic]
     private static Dictionary<Block, List<(string Temp, string Flag, IMistType Type)>>? renewed;
 
     public static LifetimePlan Active => active ?? LifetimePlan.Empty;
 
+    public static bool HoldsSwitchField(Expression root)
+    {
+        return SwitchFields([root]).Any();
+    }
+
+    public static LifetimePlan? SwitchFieldPlan(IReadOnlyList<Expression> roots)
+    {
+        LifetimePlan? plan = null;
+        foreach(var (choice, owner) in SwitchFields(roots))
+        {
+            plan ??= new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>()) { Tiers = LocalTiers.Current };
+            plan.HoldSwitchFieldOwner(choice, owner);
+        }
+
+        return plan;
+    }
+
+    public static Body? EnterSwitchFields(IReadOnlyList<Expression> roots)
+    {
+        return active is null && SwitchFieldPlan(roots) is { } plan ? Enter(plan) : null;
+    }
+
+    private static IEnumerable<(SwitchExpression Choice, Expression Owner)> SwitchFields(IReadOnlyList<Expression> roots)
+    {
+        if(FlowGraphs.Shared.Check() is not { } ownership)
+        {
+            yield break;
+        }
+
+        foreach(var choice in roots.SelectMany(BodyWalker.DescendantsAndSelf).OfType<SwitchExpression>())
+        {
+            if(ownership.SwitchFieldOwner(choice) is { } owner)
+            {
+                yield return (choice, owner);
+            }
+        }
+    }
+
     public static void Reset()
     {
         used = false;
+        releasesConstruction = false;
     }
 
     public static bool Used()
@@ -76,6 +124,7 @@ internal static class LifetimeLowering
         lending = new HashSet<Statement>(ReferenceEqualityComparer.Instance);
         renewed = new Dictionary<Block, List<(string, string, IMistType)>>(ReferenceEqualityComparer.Instance);
         receivers = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
+        choices = new Dictionary<ArgumentSelection, string>();
         return new Body();
     }
 
@@ -95,7 +144,8 @@ internal static class LifetimeLowering
         var once = declared is { Initializer: { } initializer }
             ? [.. LentValues.Initializing(initializer), .. StructLeases.Held(declared, Active.Tiers, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows)]
             : LentValues.Once(statement, Active.Tiers);
-        var held = once.Select(value => Hold(value, writer)).ToList();
+        var initializerReceivers = declared is null ? [] : ScopedInitializerReceivers(declared);
+        var held = once.Where(value => !initializerReceivers.Contains(value)).Select(value => Hold(value, writer)).ToList();
         var repeated = LentValues.Repeated(statement).Select(value => Hold(value, writer)).ToList();
 
         if(repeated.Count > 0)
@@ -109,6 +159,29 @@ internal static class LifetimeLowering
     public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer)
     {
         return lent is null ? [] : [.. LentValues.Within(root).Select(value => Hold(value, writer))];
+    }
+
+    internal static List<Expression> ScopedInitializerReceivers(LocalDeclarationStatement declaration)
+    {
+        if(lent is null || declaration.Initializer is not { } initializer)
+        {
+            return [];
+        }
+
+        var receivers = LentValues.InitializerReceivers(initializer).Distinct<Expression>(ReferenceEqualityComparer.Instance).ToList();
+        return (receivers.Count > 0 && !AnonymousReach.HasDefaultWitness(declaration.Local.Type))
+            || (declaration.Local.IsRef && (!BodyEmitter.CanScopeRefInitializer || !receivers.Exists(receiver => RefStructs.Is(receiver.Type))))
+            ? []
+            : receivers;
+    }
+
+    internal static void ForgetInitializerReceivers(IEnumerable<Expression> values)
+    {
+        foreach(var value in values)
+        {
+            _ = lent?.Remove(value);
+            _ = flags?.Remove(value);
+        }
     }
 
     internal static (string Temp, string Flag, IMistType Type) Hold(Expression value, CSharpWriter writer)
@@ -149,8 +222,10 @@ internal static class LifetimeLowering
             return null;
         }
 
-        if(declaration.Initializer is null && !LocalNames.HasCell(local))
+        if(declaration.Initializer is null && !LocalNames.HasCell(local) && !BodyEmitter.HasSuspendedStorage(local) && CapturedReceivers.Box(local) is null)
         {
+            _ = ConstructionLowering.Declare(local, writer);
+            BodyEmitter.EvaluateAhead(declaration.Captures, writer, diagnostics);
             writer.WriteLine($"{TypeNameEmitter.EmitInferable(local.Type)} {LocalNames.Of(local)} = default!;");
         }
         else
@@ -172,6 +247,16 @@ internal static class LifetimeLowering
         var flag = BodyEmitter.TemporaryName();
         flags[owner] = flag;
         writer.WriteLine($"var {flag} = {(owned ? "true" : "false")};");
+        foreach(var selection in Active.ArgumentSelectionsOf(owner))
+        {
+            if(!choices!.ContainsKey(selection))
+            {
+                var choice = BodyEmitter.TemporaryName();
+                choices.Add(selection, choice);
+                writer.WriteLine($"var {choice} = 0;");
+            }
+        }
+
         return flag;
     }
 
@@ -211,6 +296,41 @@ internal static class LifetimeLowering
         return marks;
     }
 
+    public static (string Slot, int Index)? ChoiceAt(Expression node)
+    {
+        return Active.ArgumentSelectionAt(node) is { } selection && choices?.GetValueOrDefault(selection) is { } slot
+            ? (slot, selection.ChoiceAt(node)) : null;
+    }
+
+    public static IReadOnlyList<(string Flag, string? Condition)> ArgumentHandoffsAfter(Expression node)
+    {
+        if(active is null || active.MarksAfter(node, atArgument: true) is not { Count: > 0 } planned)
+        {
+            return [];
+        }
+
+        var handoffs = new List<(string, string?)>();
+        foreach(var mark in planned)
+        {
+            if(FlagOf(mark.Owner) is not { } flag)
+            {
+                continue;
+            }
+
+            var receiver = mark.Gate is { } gate ? receivers?.GetValueOrDefault(gate) : null;
+            var condition = receiver is null ? null : $"{receiver} is not null";
+            if(mark.Choice is { } choice)
+            {
+                var selected = $"{choices![choice.Selection]} == {choice.OwnerIndex}";
+                condition = condition is null ? selected : $"{condition} && {selected}";
+            }
+
+            handoffs.Add((flag, condition));
+        }
+
+        return handoffs;
+    }
+
     public static void Capture(InvocationExpression call)
     {
         if(receivers is not null && call.Receiver is MemberAccessExpression access && Active.Gates(call))
@@ -222,10 +342,17 @@ internal static class LifetimeLowering
         }
     }
 
-    public static string Release(string value)
+    public static string Release(string value, string? construction = null)
     {
         used = true;
-        return $"MistOwnership.Released({value})";
+        if(construction is not null)
+        {
+            releasesConstruction = true;
+            _ = ConstructionLowering.Runtime();
+        }
+
+        var state = construction is null ? "" : $", {construction}";
+        return $"{TypeNames.Of("MistOwnership")}.Released({value}{state})";
     }
 
     public static string? Captured(Expression receiver)
@@ -237,7 +364,7 @@ internal static class LifetimeLowering
     {
         foreach(var (_, owned, receiver) in marks)
         {
-            writer.Append(owned ? "MistOwnership.Taken(" : receiver is null ? "MistOwnership.Handed(" : $"MistOwnership.HandedTo({receiver}, ");
+            writer.Append(owned ? $"{TypeNames.Of("MistOwnership")}.Taken(" : receiver is null ? $"{TypeNames.Of("MistOwnership")}.Handed(" : $"{TypeNames.Of("MistOwnership")}.HandedTo({receiver}, ");
         }
     }
 
@@ -249,9 +376,29 @@ internal static class LifetimeLowering
         }
     }
 
+    private static void EmitLocationHandoff(CSharpWriter writer, string method, string direction, bool readOnly = false)
+    {
+        var output = direction == "out";
+        var annotation = output ? $"[{TypeNames.Of("System.Diagnostics.CodeAnalysis.UnscopedRef")}] " : "";
+        var result = readOnly ? "ref readonly" : "ref";
+        writer.WriteBlankLine();
+        writer.WriteLine($"public static {result} T {method}<T>({annotation}{direction} T value, scoped ref bool owned, bool enters = true) where T : allows ref struct");
+        using(writer.Block())
+        {
+            if(output)
+            {
+                writer.WriteLine($"{TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.SkipInit(out value);");
+            }
+
+            writer.WriteLine("owned &= !enters;");
+            writer.WriteLine("return ref value;");
+        }
+    }
+
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
+        writer.WriteLine("#nullable enable annotations");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         writer.WriteLine("internal static class MistOwnership");
 
         using(writer.Block())
@@ -264,10 +411,22 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static T Handed<T>(T value, scoped ref bool owned) where T : allows ref struct");
+            writer.WriteLine("public static T Handed<T>(T value, scoped ref bool owned, bool enters = true) where T : allows ref struct");
             using(writer.Block())
             {
-                writer.WriteLine("owned = false;");
+                writer.WriteLine("owned &= !enters;");
+                writer.WriteLine("return value;");
+            }
+
+            EmitLocationHandoff(writer, "HandedRef", "ref");
+            EmitLocationHandoff(writer, "HandedIn", "in", readOnly: true);
+            EmitLocationHandoff(writer, "HandedOut", "out");
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static T Selected<T>(T value, scoped ref int selection, int owner) where T : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("selection = owner;");
                 writer.WriteLine("return value;");
             }
 
@@ -275,35 +434,49 @@ internal static class LifetimeLowering
             writer.WriteLine("public static ref T NoMatchingLocation<T>() where T : allows ref struct");
             using(writer.Block())
             {
-                writer.WriteLine("throw new System.Runtime.CompilerServices.SwitchExpressionException();");
+                writer.WriteLine($"throw new {TypeNames.Of("System.Runtime.CompilerServices.SwitchExpressionException")}();");
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static System.Span<T> PresentPayload<T>(ref T? slot) where T : struct");
+            writer.WriteLine($"public static {TypeNames.Of("System.Span")}<T> PresentPayload<T>(ref T? slot) where T : struct");
             using(writer.Block())
             {
-                writer.WriteLine("return slot.HasValue ? System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref System.Runtime.CompilerServices.Unsafe.AsRef(in System.Nullable.GetValueRefOrDefaultRef(in slot)), 1) : default;");
+                writer.WriteLine($"return slot.HasValue ? {TypeNames.Of("System.Runtime.InteropServices.MemoryMarshal")}.CreateSpan(ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {TypeNames.Of("System.Nullable")}.GetValueRefOrDefaultRef(in slot)), 1) : default;");
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static System.Span<T> PresentLocation<T>(ref T slot)");
+            writer.WriteLine("public static ref T NarrowedPayload<T>(in T? slot) where T : struct");
             using(writer.Block())
             {
-                writer.WriteLine("return slot is null ? default : System.Runtime.InteropServices.MemoryMarshal.CreateSpan(ref slot, 1);");
+                writer.WriteLine("if (!slot.HasValue)");
+                using(writer.Block())
+                {
+                    writer.WriteLine($"throw new {TypeNames.Of("System.InvalidOperationException")}(\"Optional holds no value\");");
+                }
+
+                writer.WriteBlankLine();
+                writer.WriteLine($"return ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {TypeNames.Of("System.Nullable")}.GetValueRefOrDefaultRef(in slot));");
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static System.ReadOnlySpan<T> PresentReadonlyPayload<T>(in T? slot) where T : struct");
+            writer.WriteLine($"public static {TypeNames.Of("System.Span")}<T> PresentLocation<T>(ref T slot)");
             using(writer.Block())
             {
-                writer.WriteLine("return slot.HasValue ? System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(in System.Nullable.GetValueRefOrDefaultRef(in slot), 1) : default;");
+                writer.WriteLine($"return slot is null ? default : {TypeNames.Of("System.Runtime.InteropServices.MemoryMarshal")}.CreateSpan(ref slot, 1);");
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static System.ReadOnlySpan<T> PresentReadonlyLocation<T>(in T slot)");
+            writer.WriteLine($"public static {TypeNames.Of("System.ReadOnlySpan")}<T> PresentReadonlyPayload<T>(in T? slot) where T : struct");
             using(writer.Block())
             {
-                writer.WriteLine("return slot is null ? default : System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(in slot, 1);");
+                writer.WriteLine($"return slot.HasValue ? {TypeNames.Of("System.Runtime.InteropServices.MemoryMarshal")}.CreateReadOnlySpan(in {TypeNames.Of("System.Nullable")}.GetValueRefOrDefaultRef(in slot), 1) : default;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static {TypeNames.Of("System.ReadOnlySpan")}<T> PresentReadonlyLocation<T>(in T slot)");
+            using(writer.Block())
+            {
+                writer.WriteLine($"return slot is null ? default : {TypeNames.Of("System.Runtime.InteropServices.MemoryMarshal")}.CreateReadOnlySpan(in slot, 1);");
             }
 
             writer.WriteBlankLine();
@@ -332,17 +505,97 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static T LendCopy<T>(T value)");
+            writer.WriteLine("public static T[] Held<T>(T[] cell, out T[] held)");
             using(writer.Block())
             {
-                writer.WriteLine("if (value is null || !typeof(T).IsValueType)");
-                using(writer.Block())
-                {
-                    writer.WriteLine("return value;");
-                }
+                writer.WriteLine("held = cell;");
+                writer.WriteLine("return cell;");
+            }
 
-                writer.WriteLine($"var copy = typeof(T).GetMethod(\"{StructCopyEmitter.MethodName}\", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance, System.Type.EmptyTypes);");
-                writer.WriteLine("return copy is null ? value : (T)copy.Invoke(value, null)!;");
+            writer.WriteBlankLine();
+            var cellType = $"{TypeNames.Of("System.Runtime.CompilerServices.StrongBox")}<T>";
+            writer.WriteLine($"public static {cellType} HoldCell<T>({cellType} cell, out {cellType} held)");
+            using(writer.Block())
+            {
+                writer.WriteLine("held = cell;");
+                writer.WriteLine("return cell;");
+            }
+
+            writer.WriteBlankLine();
+            var sourceCell = $"{TypeNames.Of("System.Runtime.CompilerServices.StrongBox")}<TSource>";
+            var project = $"{TypeNames.Of("System.Func")}<TSource, T>";
+            writer.WriteLine($"public static {cellType} ProjectCell<TSource, T>({sourceCell} source, {project} project, out {sourceCell} lender, out {cellType} held)");
+            using(writer.Block())
+            {
+                writer.WriteLine("lender = source;");
+                writer.WriteLine($"held = project is null ? new {cellType}() : new {cellType}(project(source.Value));");
+                writer.WriteLine("return held;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public delegate ref T LoanLocation<T>();");
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static LoanLocation<T> CellLocation<T>({cellType} cell)");
+            using(writer.Block())
+            {
+                writer.WriteLine("return () => ref cell.Value;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static {cellType} ProjectLocation<TSource, T>(LoanLocation<TSource> source, {project} project, out LoanLocation<TSource> lender, out {cellType} held)");
+            using(writer.Block())
+            {
+                writer.WriteLine("lender = source;");
+                writer.WriteLine($"held = project is null ? new {cellType}() : new {cellType}(project(source()));");
+                writer.WriteLine("return held;");
+            }
+
+            EmitSelectedLoan(writer, cellType, project);
+
+            foreach(var family in new[] { "Task", "ValueTask" })
+            {
+                EmitAsyncRestoration(writer, TypeNames.Of($"System.Threading.Tasks.{family}"), returnsValue: false);
+                EmitAsyncRestoration(writer, TypeNames.Of($"System.Threading.Tasks.{family}"), returnsValue: true);
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static bool Unheld<T>(out T[]? held)");
+            using(writer.Block())
+            {
+                writer.WriteLine("held = null;");
+                writer.WriteLine("return true;");
+            }
+
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static TValue Filled<TValue, T>(TValue value, T filled) where TValue : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("return value;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static TResult Restored<TResult, T>(TResult result, ref T lender, T value) where TResult : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("lender = value;");
+                writer.WriteLine("return result;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static TResult Restored<TResult, T>(bool unheld, TResult result, ref T lender, T value) where TResult : allows ref struct");
+            using(writer.Block())
+            {
+                writer.WriteLine("lender = value;");
+                writer.WriteLine("return result;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public static ref TResult RestoredLocation<TResult, T>(ref TResult result, scoped ref T lender, T value)");
+            using(writer.Block())
+            {
+                writer.WriteLine("lender = value;");
+                writer.WriteLine("return ref result;");
             }
 
             writer.WriteBlankLine();
@@ -375,14 +628,27 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static void Released<T>(T value)");
+            var construction = releasesConstruction ? $", {ConstructionLowering.Runtime()}.State? construction = null" : "";
+            writer.WriteLine($"public static void Released<T>(T value{construction})");
             using(writer.Block())
             {
-                writer.WriteLine("var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic;");
-                writer.WriteLine("if (value is not null && value.GetType().GetMethod(\"Drop\", flags, System.Type.EmptyTypes) is { } drop)");
+                writer.WriteLine($"var flags = {TypeNames.Of("System.Reflection.BindingFlags")}.Instance | {TypeNames.Of("System.Reflection.BindingFlags")}.Public | {TypeNames.Of("System.Reflection.BindingFlags")}.NonPublic;");
+                if(releasesConstruction)
+                {
+                    var state = ConstructionLowering.Runtime() + ".State";
+                    var name = ConstructionLowering.DropName("Drop");
+                    writer.WriteLine($"if (construction is {{ }} state && value is not null && value.GetType().GetMethod(\"{name}\", flags, [typeof({state})]) is {{ }} tracked)");
+                    using(writer.Block())
+                    {
+                        writer.WriteLine($"_ = tracked.Invoke(value, {TypeNames.Of("System.Reflection.BindingFlags")}.DoNotWrapExceptions, null, [state], null);");
+                        writer.WriteLine("return;");
+                    }
+                }
+
+                writer.WriteLine($"if (value is not null && value.GetType().GetMethod(\"Drop\", flags, {TypeNames.Of("System.Type")}.EmptyTypes) is {{ }} drop)");
                 using(writer.Block())
                 {
-                    writer.WriteLine("_ = drop.Invoke(value, System.Reflection.BindingFlags.DoNotWrapExceptions, null, null, null);");
+                    writer.WriteLine($"_ = drop.Invoke(value, {TypeNames.Of("System.Reflection.BindingFlags")}.DoNotWrapExceptions, null, null, null);");
                 }
             }
         }
@@ -390,14 +656,18 @@ internal static class LifetimeLowering
 
     internal sealed class Body : IDisposable
     {
+        private readonly IDisposable? patterns = LocalNames.EnterPatterns();
+
         public void Dispose()
         {
+            patterns?.Dispose();
             active = null;
             flags = null;
             lent = null;
             lending = null;
             renewed = null;
             receivers = null;
+            choices = null;
         }
     }
 
@@ -406,6 +676,66 @@ internal static class LifetimeLowering
         public void Dispose()
         {
             _ = flags?.Remove(owner);
+        }
+    }
+
+    private static void EmitSelectedLoan(CSharpWriter writer, string cellType, string project)
+    {
+        var func = TypeNames.Of("System.Func");
+        var action = TypeNames.Of("System.Action");
+        writer.WriteBlankLine();
+        writer.WriteLine($"public sealed class SelectedLoan<T>({cellType} cell, {func}<T> read = null!, {action} restore = null!)");
+        using(writer.Block())
+        {
+            writer.WriteLine($"public static SelectedLoan<T> FromLocation<TSource>(LoanLocation<TSource> source, {project} project, {action}<LoanLocation<TSource>, {cellType}> store, bool defer)");
+            using(writer.Block())
+            {
+                writer.WriteLine($"var cell = defer ? new {cellType}() : new {cellType}(project(source()));");
+                writer.WriteLine("return new SelectedLoan<T>(cell, defer ? () => project(source()) : null!, () => store(source, cell));");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine($"public {cellType} Hold(out SelectedLoan<T> held)");
+            using(writer.Block())
+            {
+                writer.WriteLine("held = this;");
+                writer.WriteLine("return cell;");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public T Fill()");
+            using(writer.Block())
+            {
+                writer.WriteLine("return read is null ? cell.Value : (cell.Value = read());");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine("public void Restore()");
+            using(writer.Block())
+            {
+                writer.WriteLine("restore?.Invoke();");
+            }
+        }
+    }
+
+    private static void EmitAsyncRestoration(CSharpWriter writer, string task, bool returnsValue)
+    {
+        var generic = returnsValue ? "<T>" : "";
+        writer.WriteBlankLine();
+        writer.WriteLine($"public static async {task}{generic} Restoring{generic}({task}{generic} task, {TypeNames.Of("System.Action")} restore)");
+        using(writer.Block())
+        {
+            writer.WriteLine("try");
+            using(writer.Block())
+            {
+                writer.WriteLine(returnsValue ? "return await task.ConfigureAwait(false);" : "await task.ConfigureAwait(false);");
+            }
+
+            writer.WriteLine("finally");
+            using(writer.Block())
+            {
+                writer.WriteLine("restore();");
+            }
         }
     }
 }

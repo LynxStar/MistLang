@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -39,15 +40,16 @@ internal static class UnknownUnions
         {
             var name = $"__part{i}";
             var binding = new LocalVariable(name, constituent);
-            var tested = new TypeTestPattern(pattern.Node, constituent, binding,
-                refinement: constituent is RefinedType refined ? refined.Predicate : null);
+            var testedType = Unaliased(constituent);
+            var tested = new TypeTestPattern(pattern.Node, testedType, binding,
+                refinement: RefinementPattern.Compose(testedType, pattern.Node, static refined => refined.Predicate));
             var entry = UnionEntry.Factory(constituent, union) is { } factory
                 ? $"{factory}({name})"
                 : $"(({carrier})({name}))";
             return $"{condition(tested, "__payload")} ? {entry} : ";
         });
         var bindingText = pattern.Binding is { } bound ? $" {LocalNames.Of(bound)}" : "";
-        var rebuilt = $"((System.Func<object, {carrier}?>)(__payload => __payload is {carrier} __carried ? __carried : "
+        var rebuilt = $"(({TypeNames.Of("System.Func")}<object, {carrier}?>)(__payload => __payload is {carrier} __carried ? __carried : "
             + string.Concat(parts) + $"default({carrier}?)))({value})";
         return $"{rebuilt} is {carrier}{bindingText}";
     }

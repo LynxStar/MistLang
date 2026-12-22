@@ -1,0 +1,66 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Model.Expressions;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+internal static partial class BodyEmitter
+{
+    private static void EmitCoalesce(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(TaggedOptional.VoidArm(coalesce.Left.Type) is not null)
+        {
+            var present = TemporaryName();
+            writer.Append("(");
+            EmitCoalesceTest(coalesce.Left, present, writer, diagnostics);
+            writer.Append($" ? {CoalescedPresent(coalesce, present)} : ");
+            EmitEntering(coalesce.Right, coalesce.Type, writer, diagnostics);
+            writer.Append(")");
+            return;
+        }
+
+        EmitSubExpression(coalesce.Left, CoalescePrecedence + 1, writer, diagnostics);
+        writer.Append(" ?? ");
+        EmitFallback(coalesce, writer, diagnostics);
+    }
+
+    internal static void EmitCoalesceTest(Expression left, string? present, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        EmitSubExpression(left, RelationalPrecedence, writer, diagnostics);
+        if(TaggedOptional.VoidArm(left.Type) is { } tag)
+        {
+            writer.Append(present is null ? $" is {{ Is{tag}: true }}" : $" is {{ Is{tag}: false }} {present}");
+            return;
+        }
+
+        writer.Append(present is null ? " is null" : $" is {{ }} {present}");
+    }
+
+    internal static string CoalescedPresent(CoalesceExpression coalesce, string present)
+    {
+        return TaggedOptional.VoidArm(coalesce.Left.Type) is not null && TaggedOptional.VoidArm(coalesce.Type) is null
+            ? $"{present}.WithoutVoid()"
+            : present;
+    }
+
+    private static void EmitFallback(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var fallback = OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(coalesce.Left.Type))) ?? coalesce.Type;
+
+        if(EmitReencoded(coalesce.Right, fallback, writer, diagnostics))
+        {
+            return;
+        }
+
+        if(EnteringBase(coalesce.Right.Type, fallback) is var (opening, closing))
+        {
+            writer.Append(opening);
+            EmitSubExpression(coalesce.Right, PrefixPrecedence, writer, diagnostics);
+            writer.Append(closing);
+            return;
+        }
+
+        EmitSubExpression(coalesce.Right, CoalescePrecedence, writer, diagnostics);
+    }
+}

@@ -1,11 +1,15 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -38,6 +42,16 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
 
     public ImmutableArray<LocalVariable> Parameters { get; init; } = [];
 
+    public bool InConstructor { get; init; }
+
+    public bool ReturnsWholeLoan { get; init; }
+
+    public LocalVariable? ReturnedLoan { get; init; }
+
+    public Func<LocalReferenceExpression, Int128?> SlotIndex { get; init; } = _ => null;
+
+    public bool HasTrackedElementStores { get; init; }
+
     public object? Body { get; init; }
 
     public Func<object, int> Order { get; init; } = _ => 0;
@@ -55,9 +69,15 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
         var order = new Dictionary<object, int>(ReferenceEqualityComparer.Instance);
         var declarations = new Dictionary<LocalVariable, object>(ReferenceEqualityComparer.Instance);
 
+        var trackedElementStores = false;
+
         foreach(var node in roots.SelectMany(Within))
         {
             _ = order.TryAdd(node, order.Count);
+            trackedElementStores |= (node is InvocationExpression call && (call.Method?.SourceDeclaration ?? call.Method) is { EmptyStorageConditions.Count: > 0 })
+                || (node is AssignmentExpression { Target: IndexExpression { Indexer: null } index }
+                && (BorrowedElements.In(index.Receiver.Type) || (index.Type is UnionType
+                    && OwnedTypes.DroppableArrayElement(index.Receiver.Type, clones) is not null)));
 
             foreach(var local in Declared(node))
             {
@@ -67,6 +87,7 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
 
         return new BodyView(tierOf, self, TakersOf(roots), signatures, clones)
         {
+            HasTrackedElementStores = trackedElementStores,
             Order = node => order.GetValueOrDefault(node is TupleElement element ? element.Tuple : node, int.MaxValue),
             DeclarationOf = local => declarations.GetValueOrDefault(local),
         };
@@ -83,6 +104,12 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
             {
                 _ = takers.TryAdd(child, node);
             }
+
+            // A capture's declaration is a flow step of the node that wrote it, though no walk reaches it.
+            foreach(var capture in SlotCapture.Of(node))
+            {
+                _ = takers.TryAdd(capture.Declaration, node);
+            }
         }
 
         return node => node is TupleElement element ? element.Tuple
@@ -93,13 +120,29 @@ internal sealed record BodyView(Func<LocalVariable, Holder> TierOf, Holder This,
 
     public Holder HolderOf(Place place)
     {
-        return place.Root switch
+        var tier = place.Root switch
         {
             LocalVariable local => TierOf(local),
             Installed installed => installed.Tier,
             var root when ReferenceEquals(root, ThisRoot) => This,
             _ => Holder.Owner,
         };
+
+        foreach(var step in place.Path)
+        {
+            if(BorrowedElements.ProjectedLease(step) is { } loan)
+            {
+                tier = (tier, loan.Ownership) switch
+                {
+                    (Holder.ReadonlyRef, _) or (_, OwnershipKind.ReadonlyRef) => Holder.ReadonlyRef,
+                    (Holder.Frozen, _) or (_, OwnershipKind.Frozen) => Holder.Frozen,
+                    (_, OwnershipKind.Borrowed) => Holder.Borrowed,
+                    _ => tier,
+                };
+            }
+        }
+
+        return tier;
     }
 
     public Statement? StatementOf(object node)

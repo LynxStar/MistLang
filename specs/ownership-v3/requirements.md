@@ -75,21 +75,31 @@ member with no context clause stays transparent.
   - a class or struct declared `owned`, `linear` or `affine` (linear and affine imply owned,
     [drop-semantics](../drop-semantics/requirements.md) Requirement 1);
   - a subclass of an Owned_Type;
-  - a union or tuple with an Owned_Value member (Requirement 4.4);
+  - a union or tuple with an Owned_Value member, and a Lendable_Composite (Requirement 4.4);
+  - an array with an Owned_Value element (Requirement 4.5);
   - a newtype, alias or refinement of an Owned_Type.
 - **Ordinary_Type**: Any type that is not an Owned_Type. Interfaces and other abstract types, `Func`
-  types, arrays, and every type parameter not constrained `owned`, `linear` or `affine` are ordinary.
+  types, arrays of ordinary or copyable elements, and every type parameter not constrained `owned`, `linear` or `affine` are ordinary.
 - **Unchangeable**: As ownership-v2 defines it. `int` and the other primitives are Owned_Types
   (`readonly owned struct`) that are also Unchangeable.
 - **Copyable_Value**: A value of an Unchangeable type that is not `linear` or `affine` and has no
   declared or synthesized `Drop()`. Any copy of it is a unique value.
-- **Owned_Value**: A value of an Owned_Type that is not a Copyable_Value. The restrictions of this spec
-  bind Owned_Values.
+- **Owned_Value**: A value of an Owned_Type that is neither a Copyable_Value nor a value of a
+  Lendable_Composite. The restrictions of this spec bind Owned_Values.
+- **Mutable_Owned_Struct**: A struct declared `owned` that is not declared `readonly`. A change can
+  be made through a `borrowed` name of one. `int` and the other primitives are `readonly`, so they
+  are not Mutable_Owned_Structs.
+- **Lendable_Composite**: A union or tuple that has no Owned_Value type among its members and has
+  among them a Mutable_Owned_Struct or another Lendable_Composite. `Gauge?`, `(Gauge, int)`,
+  `Gauge | Box` and `(Gauge, List<int>)` are Lendable_Composites when `Gauge` is a
+  Mutable_Owned_Struct whose fields are plain numbers and `Box` is an ordinary class. A newtype,
+  alias or refinement of one is one. It is an Owned_Type, so it can be lent, and its values are never
+  Owned_Values (Requirement 4.4).
 - **Shared_Reference**: A reference with no ownership keyword. The compiler cannot know how many
   holders it has, so it assumes the worst case.
 - **Tier**: One of `owned`, `borrowed`, `borrowed ref`, `frozen` or `readonly ref`.
 - **Lease**: A `borrowed`, `borrowed ref`, `frozen` or `readonly ref` binding or parameter. It refers
-  to an Owned_Value without owning it.
+  to an Owned_Value without owning it, or to a value Requirement 1.12 names.
 - **Storage_Location**: As [ref-parameters](../ref-parameters/requirements.md) defines it: a local, a
   parameter, a field or an array element. A property or an indexer is not a Storage_Location.
 - **Owning_Slot**: A Storage_Location that owns its contents:
@@ -140,6 +150,11 @@ value's whole graph is uniquely held and I can trust it without inspecting how i
    - a subclass of an Owned_Type is an Owned_Type, with or without the `owned` modifier;
    - IF an Owned_Type names an ordinary base class, THEN THE Compiler SHALL report a compile error.
      Inside the base's members `this` would be a Shared_Reference.
+   - An affine class SHALL be refused at its declaration if an unrestricted owned base
+     permits repeated calls to an instance `Drop()` on the same receiver. This includes
+     a Drop declared further up the base chain. A base with no such method is compatible
+     with this rule, as is a base whose Drop consumes its receiver. The derived class may
+     declare its own consuming Drop in either compatible case.
 3. THE Compiler SHALL treat every value of an Owned_Type as owned from its creation. That covers:
    - a construction;
    - `default`;
@@ -172,8 +187,13 @@ value's whole graph is uniquely held and I can trust it without inspecting how i
     - the result of an operator or of a conversion operator, which has no position for `owned`.
 
     A read from context is not covered: Requirement 20 governs it.
-12. THE Compiler SHALL apply none of Requirements 2, 5.2, 7.1, 9, 10, 11 and 12 to a Copyable_Value,
-    and SHALL NOT require a Tier on one.
+12. THE Compiler SHALL apply none of Requirements 2, 5.2, 7.1, 9, 10, 11 and 12 to a Copyable_Value
+    or to a value of a Lendable_Composite, and SHALL NOT require a Tier on one, with one exception.
+    A `borrowed`, `frozen` or `readonly ref` name of a Mutable_Owned_Struct, and a `borrowed` or
+    `frozen` name of a Lendable_Composite, SHALL be a Lease of its lender (Requirement 7.1) even
+    though the value is not an Owned_Value, and every rule this spec states for a Lease and for its
+    lender SHALL apply to it as to a Lease of an Owned_Value. A Tier stays optional on such a value:
+    a local or parameter of it with no Tier holds its own copy.
 
 #### Example
 
@@ -291,13 +311,98 @@ the owner.
 
    A `Task` is held by a `relevant` type instead.
 4. A union or tuple type that has an Owned_Value type among its members SHALL be owned, and each of
-   its other members SHALL satisfy criterion 1. Two consequences:
-   - `Node?`, which is `Node | void`, is owned when `Node` is.
-   - `(int, List<int>)` stays ordinary, because `int` is a Copyable_Value type.
+   its other members SHALL satisfy criterion 1. A union or tuple whose members are all
+   Copyable_Value types SHALL itself be a Copyable_Value type. A Lendable_Composite SHALL be an
+   Owned_Type whose values are not Owned_Values. It stands as its Mutable_Owned_Struct member
+   stands when that struct is used on its own, except where a point below says otherwise:
+   - **With no Tier,** as the type of a local, a parameter, a result, a field of an
+     Ordinary_Type, a static field, an element, or an argument for a type parameter with no
+     ownership constraint, it SHALL be judged as an Ordinary_Type is. A local or parameter of it
+     holds its own value.
+   - **With a Tier.** Each Tier SHALL be accepted on a name of it wherever that Tier is accepted on
+     a name of the struct, and none SHALL be required. A `borrowed` or `frozen` name of it is a
+     Lease of its lender (criterion 1.12 and Requirement 7.1), and owes nothing when its scope
+     ends. A value of it is lent from wherever a value of the struct is lent from, whether or not
+     the lender is written `owned`. A `borrowed ref` parameter of it takes any Storage_Location
+     that holds one, with or without a Tier.
+   - **`owned`** on a name of it changes nothing. The name holds its own value as a name with no
+     Tier does, a copy is made wherever its value is handed on, and nothing is Moved from it.
+   - **`readonly ref`** on it SHALL keep the meaning Requirement 3.2 gives it on an Ordinary_Type:
+     a readonly alias of a Storage_Location, and no Lease.
+   - **Where this spec asks whether a type satisfies criterion 1,** it SHALL do so only where
+     each of its members does, a member that is itself a Lendable_Composite being judged the
+     same way. That covers a field of an Owned_Type, another member of an owned union or tuple,
+     and a `TResult` under Requirement 5.4. `Gauge?` satisfies it. `Gauge | Box` and
+     `(Gauge | Box, int)` do not when `Box` is an ordinary changeable class.
+   - **It SHALL NOT close a type parameter constrained `owned`, `linear` or `affine`.**
+
+   Consequences:
+   - `Node?`, which is `Node | void`, is owned when `Node` is, and its values are Owned_Values.
+   - `Gauge?`, `(Gauge, int)`, `Gauge | Box` and `(Gauge, List<int>)` are Lendable_Composites when
+     `Gauge` is a Mutable_Owned_Struct whose fields are plain numbers and `Box` is an ordinary
+     class. A `borrowed Gauge?` or `borrowed Gauge | Box` parameter is accepted and denotes the
+     lender's value (Requirement 7.1). With no keyword, `List<Gauge | Box>` and a parameter, a
+     result and a field of an ordinary class of these types are accepted, and each holds its own
+     value.
+   - `int?` and `(int, List<int>)` stay ordinary and take no Tier, because `int` is a `readonly`
+     struct: nothing can be changed through a name of it.
 
    A union carries its members' disciplines as well as their ownership (Requirement 19).
-5. An array is an Ordinary_Type. So an Owned_Type cannot hold an array field, and an array cannot
-   hold Owned_Values. Both restrictions are Gap G3.
+5. An intrinsic array whose element is an Owned_Value SHALL itself be owned. Each occupied
+   location owns its element. The array carries the element's linear or affine discipline and
+   follows the field-containment rules when stored. An initializer must produce an independently
+   owned value for every invocation. An array literal moves each owned input into storage.
+   Exchange (Requirement 8) preserves ownership across rearrangement and replacement. A plain
+   overwrite of an occupied owned element, a move by reading the index, and an escaping element
+   loan SHALL be refused. A linear array's cleanup SHALL release each remaining element once.
+   An array of ordinary or copyable elements remains ordinary.
+6. An owned array with elements of type `borrowed T` retains an exclusive lease on each
+   supplied lender. An array of `frozen T` retains a freeze. Each lender may read the
+   value and grant further freezes. Writing, borrowing exclusively, moving and consuming
+   Drop are refused until every retained freeze ends. An array of `readonly ref T`
+   can retain a live view of an owned class instance. The owner may write to the
+   instance while a live view is held. Moving, replacing or dropping the instance
+   requires all live views to have ended. A typed array literal can capture named
+   lenders directly. A write to an optional lease-qualified element requires a current
+   proof of absence at that index. A lender must outlive the holder. Dropping the array releases these grants. Each original
+   owner retains its cleanup obligation. A transfer must preserve every retained grant
+   and its lifetime bound.
+   A swap between elements of one local array or a private or readonly array field owned by
+   `this` preserves the holder of both leases. Both slots must be writable through the
+   receiver. Each lender remains leased until its holder ends.
+7. A synchronous instance method may declare `with borrow(value)` on a by-value
+   `borrowed` parameter, or `with frozen(value)` on a by-value `frozen` or `borrowed`
+   parameter. `with readonly ref(value)` retains a live view from a `readonly ref`,
+   `frozen` or `borrowed` input. The parameter determines the access required during the call. The capture
+   determines the lease retained afterwards. The caller must prove that its lender outlives
+   the receiver and must account for that grant until the receiver ends, on every normal
+   return path. Receiver access follows its own `with` clause. Inside the method,
+   the parameter may be stored in a proven-empty slot of the receiver's private or readonly,
+   owned array field holding that mode. A retained exclusive borrow suspends the parameter.
+   A retained freeze permits reads. Omitting the capture clause forbids
+   this store. A consuming drop may dispose of the backing storage but cannot export it
+   with its outstanding leases. An implementation of an abstract method may use a
+   lease parameter only with the access its public slot grants. This applies whether or not
+   the method captures the parameter. Any lease it retains must have the mode declared
+   by that slot.
+8. For a projected class with one `@discipline T`,
+   `with @discipline(value)` on a by-value parameter of that slot applies its
+   closed qualification. An affine bound admits both affine and linear arguments. The
+   shell has the actual argument's discipline in each closing. Every field must fit
+   that shell for every admitted assignment, keeping the projected slot correlated
+   with itself and other parameters independent. A fixed affine shell cannot own a
+   linear element. The owned, borrowed, frozen and readonly ref readings of the declaration
+   must pass the ordinary ownership checks even when only one is instantiated.
+   In `Array<T | void, N>` the same guarded assignment moves an owned input or
+   retains the declared lease on a borrowed, frozen or readonly ref input. Each path through the owning
+   method accounts for the input, including dropping an owned linear input if the method exits without storing it. An owned affine input may be left undropped.
+   A plain relevant class argument selects shared storage when the slot's written constraints admit it.
+   A successful store adds a reference to the backing array. Existing aliases can still read and mutate
+   the value. Each occupied relevant element receives its idempotent `Drop()` when the list drops.
+   The caller's relevant locals retain their ordinary scope-exit drops. `with @discipline(value)`
+   introduces no lease for this reading. A method shared with owning readings can omit its receiver
+   clause and use the existing receiver inference. Explicit affine and linear bounds keep their
+   existing admission rules.
 
 #### Example
 
@@ -339,8 +444,9 @@ not have to be repeated for each owned type.
    Requirement 4.1. So `ValueTask<Engine>`, `ValueTask<int>` and `ValueTask<void>` are accepted, and
    `ValueTask<List<int>>` is refused (Gap G3).
 5. A generic Owned_Type's other type arguments SHALL satisfy Requirement 4.1.
-6. A type parameter whose discipline varies by instantiation, owned in one and ordinary in another, is
-   a generic discipline. Generic disciplines are out of scope.
+6. A projected parameter can be owned in one instantiation and ordinary in another.
+   Apply [generic discipline and borrow contracts](../generic-discipline-and-borrow-contracts/requirements.md)
+   to its fields, captures and conditional members. The ordinary ownership state table still applies.
 
 #### Example
 
@@ -402,10 +508,21 @@ the slot, so that I can tell from the signature whether I get the same object ba
 1. An Object_Borrow `borrowed T` SHALL lend the object, depending on the kind of type:
    - **a class:** it lends the reference. The lender gets the same instance back; the instance may
      have changed, and its owned fields may now hold new instances.
-   - **a struct:** it passes a copy, which is a clone. The `borrowed` name holds that copy, uses
-     it as a `borrowed` holder does, and the copy ends with the name's scope.
-   - **a `linear` or `affine` struct:** it is lent as its Storage_Location and is never copied,
-     because a copy would duplicate a single-holder value (drop-semantics Requirement 1.8).
+   - **a struct:** it lends the lender's value. The `borrowed` name denotes that value, not a copy
+     of it: a change made through the name is a change to the lender's value, and the lender is
+     held while the name lives as a class lender is. A `frozen` or `readonly ref` name of a struct
+     denotes the lender's value in the same way, and no change can be made through it. A `linear`
+     or `affine` struct is an owned struct and is lent the same way.
+   - **a union, an optional or a tuple:** it lends the lender's value, as a struct is lent. A
+     `borrowed` name of one denotes the lender's union, optional or tuple, and a change made
+     through the name, through a pattern variable bound from it or through one of its elements is
+     a change to the lender's value. A `frozen` name of one denotes the lender's value in the same
+     way, and no element, member or field of the value can be written or replaced through it. A
+     member that is an ordinary class stays a Shared_Reference inside it: the object it refers to
+     can still be changed, since no Tier of the name reaches that object. WHEN
+     a value of a member type is lent to a `borrowed` parameter of a union or optional type, as a
+     `Gauge` local is to a `borrowed Gauge | Meter` or a `borrowed Gauge?` parameter, the name
+     SHALL denote the lender's value all the same.
 2. In a member of an owned struct, `this` SHALL denote the receiver's Storage_Location. A member
    whose `this` tier is `borrowed` changes the receiver, not a copy. The receiver is lent in place
    at the member's level, as a class receiver is.
@@ -428,6 +545,15 @@ the slot, so that I can tell from the signature whether I get the same object ba
    ownership-v2 Requirement 9.9. `ref` with `frozen` keeps its warning where the parameter is valid,
    on a Copyable_Value. Criterion 1.7 and Requirement 3.1 judge that parameter as they judge any
    specifier: on an Owned_Value it has no Tier, and on an Ordinary_Type its `frozen` is refused.
+9. A borrow that selects existing storage SHALL keep the selected location as its lender through
+   narrowing, optional or union injection, pattern binding, generic forwarding, a `switch`, a `??`
+   and any combination of them. Evaluate each receiver, index and selector once in language order.
+   Only the selected path supplies the location. A write through the loan SHALL reach that lender
+   and leave unselected lenders unchanged by the borrow. Requirement 21 still checks every
+   possible Place statically.
+10. A temporary with no lender MAY receive storage for its lifetime. A separate copy of an existing
+    lender SHALL NOT hide a write or change what aliases observe, including on exceptional exits.
+    The same rule applies to both struct and class closings of a generic member.
 
 #### Example
 
@@ -491,6 +617,11 @@ so that no owned slot is ever empty and no intrinsic is needed.
    SHALL be handled as a value reaching the end of its scope at that point, under drop-semantics'
    scope-exit rules for its discipline. Where those rules would refuse a value's scope ending
    unconsumed, the operator SHALL be refused.
+   For a relevant value, apply [drop-semantics §4](../drop-semantics/requirements.md#requirement-4-auto-drop-insertion-at-scope-exit)
+   to the construction state as well as the payload. Swap exchanges both states. Take transfers
+   the source state and clears it at the vacated location. Replace yields the old state with the
+   displaced value and installs the new state with its input. An unused result ends at statement
+   exit. A never-constructed default owes no release even after transfer into a local.
 7. FOR an Owned_Value type, an Exchange_Operator is both a write and a move of each location it takes
    from, so:
    - each such location SHALL be an Owning_Slot in the Live state of the ownership truth table;
@@ -615,7 +746,20 @@ it, so that testing never consumes by accident.
    remain permitted. From a Lease of a tuple, each name SHALL be a Lease of its element, at a Tier
    no higher than the source's.
 6. The patterns of a `switch` expression's arms SHALL follow criteria 1 to 4. Mist has no `switch`
-   statement. After an arm whose pattern is written `owned` and whose `when` guard can fail, the scrutinee may have been moved and ended (criterion 3). A later arm that tests or binds the scrutinee SHALL be refused. A discard arm `_` MAY follow; it is the arm that runs when the guard fails. An arm whose pattern is not written `owned` does not move the scrutinee. Where its `when` guard fails, the arm does not run, the `switch` still holds the scrutinee, a temporary included, and a later arm MAY test or bind it. A temporary scrutinee ends with the pattern variable of the arm that runs (criterion 2), or, where that arm binds no name, no later than the end of the `switch`.
+   statement. After an arm whose pattern is written `owned` and whose `when` guard can fail, the
+   scrutinee may have been moved and ended (criterion 3). A later arm that tests or binds the
+   scrutinee SHALL be refused. A discard arm `_` MAY follow. Where the guard of a plain pattern
+   fails, the arm does not run, and a later arm MAY test or bind the scrutinee.
+   - When an arm with a pattern variable runs, a temporary scrutinee SHALL end with that variable
+     (criterion 2).
+   - When a plain pattern, including `var name`, binds a temporary scrutinee and its guard fails,
+     the switch SHALL retain the value if a later arm can test or bind it. If only discard arms
+     follow, the value SHALL end with the binding at the end of the failed guard, before evaluating
+     any discard guard or result.
+   - A temporary scrutinee still held by the switch when an arm runs without binding it SHALL end
+     at switch exit, after evaluation of that arm's result.
+   - A switch SHALL apply the same release points to a temporary yielded by a nested switch or
+     coalescing expression, including a value yielded by the inner arm's own owning binding.
 
 ### Requirement 11: The .NET Boundary
 
@@ -685,6 +829,11 @@ concurrency never duplicates an owner.
    SHALL hold, from the
    block's creation until that task is awaited, every Grant its body takes as an argument under
    criterion 3 or reads from context.
+7. The storage identity required by Requirements 7.9 and 7.10 SHALL survive suspension, including
+   suspension while evaluating a later argument. Selecting an argument with `switch` or `??`
+   differs from selecting a resulting task under criterion 5. A backend refusal for an unsupported
+   location SHALL identify the affected use and give a rewrite that preserves evaluation order.
+   A successful return alone is insufficient if a write is lost on an exceptional exit.
 
 ### Requirement 13: Ownership Inference on Locals and Context Bindings
 
@@ -910,6 +1059,8 @@ resource.
    - the end of a scope, for a linear or relevant member;
    - the end of a `with` block, for any member with a `Drop()`;
    - a value an assignment replaces, or an Exchange_Operator ends (Requirement 8.6).
+   The active member's construction state follows it through injection, selection and extraction.
+   An untouched relevant payload retains its exemption under drop-semantics Requirement 4.
 2. A linear member's `Drop()` SHALL still run exactly once. Moving the union, or moving its payload
    out with `u is owned T x` (Requirement 10.3), SHALL elide the union's own drop on that path, as a
    move elides it for a value held directly.
@@ -1128,7 +1279,7 @@ declaration it names whether it compiles.
    | Where the value is used | Action |
    |---|---|
    | an `owned` parameter, local, field, tuple element or return; a parameter a .NET member declares | Move |
-   | a `borrowed` parameter or name | Borrow. A struct is passed as a `Clone()` call instead, and a `linear` or `affine` struct is lent in place (Requirement 7.1) |
+   | a `borrowed` parameter or name | Borrow. A struct is lent as a class is: the name denotes the lender's value (Requirement 7.1) |
    | a `borrowed ref` parameter | Slot Borrow |
    | a `frozen` parameter or name | Freeze |
    | a `readonly ref` parameter or name | Live View |
@@ -1243,7 +1394,7 @@ declaration it names whether it compiles.
    - A Lease local of a class type SHALL NOT be declared from a Fresh value, from a field of one,
      or from any value nothing owns. A pattern variable that binds a temporary is its owner
      (Requirement 10.2), and the value ends where the pattern's scope ends. An argument is not a declaration: a temporary MAY be lent to a
-     call, and ends after it. A `borrowed` name of a struct type holds its own copy
+     call, and ends after it. A `borrowed` name of a struct type denotes its lender's value
      (Requirement 7.1).
    - A local declared from a construction or an `owned` result is `owned`: nothing else could own
      the value. So is a local declared with no initializer. Requirement 13 chooses a Tier only for

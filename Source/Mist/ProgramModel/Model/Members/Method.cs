@@ -8,6 +8,8 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Model.Members;
 
+internal sealed record EmptyStorageCondition(Field Field, int IndexParameter);
+
 internal class Method(
     string name,
     IMistType returnType,
@@ -18,6 +20,8 @@ internal class Method(
 
     public IMistType ReturnType { get; } = returnType;
 
+    internal bool ReturnTypeIsFailed { get; init; }
+
     public List<Parameter> ParametersList { get; } = parameters;
 
     public MemberModifiers Modifiers { get; } = modifiers;
@@ -25,6 +29,14 @@ internal class Method(
     public SequenceLengthOperation SequenceLengthOperation { get; init; }
 
     public bool IsProjectedRangeSlice { get; init; }
+
+    public bool IsNativeNewSlot { get; init; }
+
+    public int NativeMetadataToken { get; init; }
+
+    public (ConcreteType Owner, int Token)? NativeOverride { get; init; }
+
+    public bool IsClrStaticInterfaceSlot { get; init; }
 
     public bool IsTopLevelProgram { get; init; }
 
@@ -49,6 +61,14 @@ internal class Method(
 
     public List<TypeParameter> TypeParametersList { get; } = [];
 
+    public List<TypeParameter> EnclosingConditions { get; } = [];
+
+    public string? ConstraintOverloadName { get; internal set; }
+
+    public int? ReturnedLoanParameter { get; internal set; }
+
+    public List<EmptyStorageCondition> EmptyStorageConditions { get; } = [];
+
     public List<ContextBinding> ContextBindingsList { get; } = [];
 
     public ThisTier? DeclaredThisTier { get; internal set; }
@@ -71,6 +91,8 @@ internal class Method(
     public bool HasNativeBody { get; init; }
 
     public NativeSlotKind SlotKind { get; init; }
+
+    public bool ReturnsWholeLoan => ReturnedLoanParameter is not null && ReturnOwnership == OwnershipKind.Borrowed;
 
     public OwnershipKind ReturnOwnership { get; init; }
 
@@ -99,8 +121,33 @@ internal class Method(
     // identities remain coherent and whose inferred promises hold for every admitted construction.
     public Method? SourceDeclaration { get; init; }
 
+    /// <summary>A lookup candidate carries its closing while the bound call keeps the declaration's identity.</summary>
+    public IMistType? DefaultClosing { get; private set; }
+
+    public Method? DefaultDeclaration { get; private set; }
+
+    public Method AtDefaultClosing(IMistType closing)
+    {
+        var candidate = (Method)MemberwiseClone();
+        candidate.DefaultClosing = closing;
+        candidate.DefaultDeclaration = this;
+        return candidate;
+    }
+
+    internal Method? ConstraintDeclaration { get; private set; }
+
+    internal Method ForConstraintPath()
+    {
+        var candidate = (Method)MemberwiseClone();
+        candidate.ConstraintDeclaration = this;
+        return candidate;
+    }
+
     IReadOnlyList<ITypeParameter> IGenericDeclaration.TypeParameters => TypeParametersList;
     IReadOnlyList<IContextBinding> IMethod.ContextBindings => ContextBindingsList;
+    IReadOnlyList<(IField Field, int IndexParameter)> IMethod.EmptyStorageConditions =>
+        EmptyStorageConditions.ConvertAll(condition => ((IField)condition.Field, condition.IndexParameter));
+
     IReadOnlyList<IParameter> IMethod.Parameters => ParametersList;
     ThisTier? IMethod.DeclaredThisTier => DeclaredThisTier;
     IReadOnlyList<AttributeData> IHasAttributes.Attributes => AttributesList;

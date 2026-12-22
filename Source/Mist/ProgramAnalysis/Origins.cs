@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -41,6 +42,9 @@ internal enum ScopeKind
 internal sealed partial class Origins
 {
     private readonly Origins? enclosing;
+    private readonly Func<object, bool>? keepsReceiver;
+    private readonly bool assumeExternalThis;
+    private readonly Signatures? signatures;
     private readonly bool capturesAreInputs;
     private readonly IMistType? thisType;
     private readonly HashSet<LocalVariable> declared;
@@ -49,18 +53,23 @@ internal sealed partial class Origins
     private readonly HashSet<LocalVariable> aliased = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> assigned = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<LocalVariable> escaped = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<LocalVariable, Expression> refTargets = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, List<Expression>> refTargets = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LocalVariable> tracingRefOrigins = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Bound> bound = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, Expression> leased = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, LambdaExpression> heldLambdas = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Method, LocalFunctionStatement> functions = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Origin> captures = new(ReferenceEqualityComparer.Instance);
 
-    public Origins(object root, object? member, ScopeKind kind, Origins? enclosing = null, bool capturesAreInputs = false)
+    public Origins(object root, object? member, ScopeKind kind, Origins? enclosing = null, bool capturesAreInputs = false,
+        Func<object, bool>? keepsReceiver = null, Signatures? signatures = null, bool assumeExternalThis = false)
     {
         Kind = kind;
         Member = member;
         this.enclosing = enclosing;
+        this.keepsReceiver = keepsReceiver ?? enclosing?.keepsReceiver;
+        this.assumeExternalThis = assumeExternalThis;
+        this.signatures = signatures ?? enclosing?.signatures;
         this.capturesAreInputs = capturesAreInputs;
         IsClosure = enclosing is not null && root is LambdaExpression or LocalFunctionStatement;
         thisType = enclosing is not null ? enclosing.thisType : ThisTypeOf(member);
@@ -102,7 +111,7 @@ internal sealed partial class Origins
         return expression switch
         {
             NewExpression allocation when IsView(allocation.Type) => Origin.External,
-            NewExpression allocation => OwnedTypes.IsValue(allocation.Type) || !ThisEscapes.Of(allocation) ? Origin.Own : Origin.External,
+            NewExpression allocation => OwnedTypes.IsValue(allocation.Type) || KeepsAllocation(allocation) ? Origin.Own : Origin.External,
             CloneExpression clone => OfClone(clone),
             ArrayCreationExpression or ArrayLiteralExpression or TupleLiteralExpression
                 or AnonymousObjectExpression or StackallocExpression or LambdaExpression
@@ -138,6 +147,11 @@ internal sealed partial class Origins
             IndexExpression { Indexer: null } element => OwnedTypes.IsValue(element.Type) ? Of(element.Receiver) : Origin.External,
             _ => OwnedTypes.IsValue(expression.Type) && !IsView(expression.Type) ? Origin.Own : Origin.External,
         };
+    }
+
+    private bool KeepsAllocation(NewExpression allocation)
+    {
+        return PurityJudge.ConstructorOf(allocation) is not { } constructor || keepsReceiver?.Invoke(constructor) == true;
     }
 
     public static Origin Through(Origin holder, Field field, IMistType? holderType)
@@ -406,9 +420,55 @@ internal sealed partial class Origins
         return IsUnchangeable(from) && !IsUnchangeable(to);
     }
 
-    public Expression? ReferentOf(LocalVariable local)
+    public IEnumerable<Expression> ReferentsOf(LocalVariable local)
     {
-        return refTargets.TryGetValue(local, out var referent) ? referent : null;
+        if(!refTargets.TryGetValue(local, out var targets))
+        {
+            yield break;
+        }
+
+        if(targets is [var only] && only is not LocalReferenceExpression { Local.IsRef: true })
+        {
+            yield return only;
+            yield break;
+        }
+
+        var seen = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance) { local };
+        var pending = new Stack<Expression>(targets);
+        while(pending.TryPop(out var referent))
+        {
+            if(referent is LocalReferenceExpression { Local: { IsRef: true } alias } && refTargets.TryGetValue(alias, out var further))
+            {
+                if(seen.Add(alias))
+                {
+                    foreach(var target in further)
+                    {
+                        pending.Push(target);
+                    }
+                }
+            }
+            else
+            {
+                yield return referent;
+            }
+        }
+    }
+
+    private Origin RefOrigin(LocalVariable local)
+    {
+        if(!tracingRefOrigins.Add(local))
+        {
+            return Origin.External;
+        }
+
+        try
+        {
+            return ReferentsOf(local).Select(OfReferent).DefaultIfEmpty(Origin.External).Aggregate(Worst);
+        }
+        finally
+        {
+            _ = tracingRefOrigins.Remove(local);
+        }
     }
 
     public bool IsOwnedSlot(Expression referent)
@@ -420,7 +480,7 @@ internal sealed partial class Origins
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers: var modifiers } } => modifiers.IsRef,
             PropertyReferenceExpression { Property.Modifiers: var modifiers } => modifiers.IsRef,
             InvocationExpression { Signature.Modifiers.IsRef: true } or IndexExpression { Indexer.Modifiers.IsRef: true } => true,
-            LocalReferenceExpression { Local: { IsRef: true } local } => ReferentOf(local) is { } inner && IsOwnedSlot(inner),
+            LocalReferenceExpression { Local: { IsRef: true } local } => ReferentsOf(local).Any(IsOwnedSlot),
             _ => false,
         };
     }
@@ -452,9 +512,19 @@ internal sealed partial class Origins
         return (Kind, Member) switch
         {
             (ScopeKind.Pure, Constructor or ConcreteType) => Origin.Own,
-            (ScopeKind.Pure, Method { DeclaredThisTier: ThisTier.Frozen }) => Origin.Frozen,
+            (ScopeKind.Pure, Method method) when !assumeExternalThis && ReceiverLevel(method, signatures) == ThisTier.Frozen => Origin.Frozen,
             _ => Origin.External,
         };
+    }
+
+    public ThisTier LevelOf(Method method)
+    {
+        return ReceiverLevel(method, signatures);
+    }
+
+    public static ThisTier ReceiverLevel(Method method, Signatures? signatures = null)
+    {
+        return (signatures ?? FlowGraphs.Shared.Check()?.Signatures)?.Of(method).Level ?? method.DeclaredThisTier ?? ThisTier.None;
     }
 
     private Origin OfLocal(LocalVariable local)
@@ -468,7 +538,7 @@ internal sealed partial class Origins
 
             if(capturesAreInputs)
             {
-                return !local.IsRef && IsOwnCopy(local.Type) && ReadableCapture(local) ? Origin.Frozen : Origin.External;
+                return !local.IsRef && IsOwnCopy(local) && ReadableCapture(local) ? Origin.Frozen : Origin.External;
             }
 
             return enclosing!.OfLocal(local);
@@ -482,14 +552,14 @@ internal sealed partial class Origins
                 && ResultTransfers.Discipline(local.Type) != SubstructuralDiscipline.None => Origin.Own,
             { Ownership: OwnershipKind.Frozen } when assigned.Contains(local) => Origin.External,
             { Ownership: OwnershipKind.Frozen } => leased.TryGetValue(local, out var lender) ? Worst(Origin.Frozen, Of(lender)) : Origin.Frozen,
-            { IsRef: true, Parameter: null } => refTargets.TryGetValue(local, out var target) ? OfReferent(target) : Origin.External,
+            { IsRef: true, Parameter: null } => RefOrigin(local),
             { IsRef: true } => Origin.External,
             { Parameter.IsFlattened: true } when local.Type is not ITupleType && assigned.Contains(local) => Origin.External,
             { Parameter.IsFlattened: true } => local.Type is ITupleType ? Origin.Own : Origin.Frozen,
             _ when bound.TryGetValue(local, out var source) && !assigned.Contains(local) && !aliased.Contains(local) =>
                 source.Narrowed ? Origin.External : source.Unboxed ? Origin.Own : ThroughHops(Of(source.Scrutinee), source.Hops),
-            _ when bound.ContainsKey(local) => IsOwnCopy(local.Type) ? Origin.Own : Origin.External,
-            _ when fresh.Contains(local) || IsOwnCopy(local.Type) => Origin.Own,
+            _ when bound.ContainsKey(local) => IsOwnCopy(local) ? Origin.Own : Origin.External,
+            _ when fresh.Contains(local) || IsOwnCopy(local) => Origin.Own,
             _ => Origin.External,
         };
     }
@@ -538,6 +608,11 @@ internal sealed partial class Origins
         }
 
         return origin;
+    }
+
+    private static bool IsOwnCopy(LocalVariable local)
+    {
+        return IsOwnCopy(local.Type) && !(LocalTiers.Current.Located(local) && LocalTiers.Current.IsLoan(local));
     }
 
     private static bool IsOwnCopy(IMistType type)

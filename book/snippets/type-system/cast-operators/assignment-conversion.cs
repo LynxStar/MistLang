@@ -6,8 +6,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Celsius boiling = new Snippet.Celsius(100.0);
-        Snippet.Fahrenheit boilingF = ((Snippet.Fahrenheit)(boiling));
+        Celsius boiling = new Celsius(100.0);
+        Fahrenheit boilingF = ((Fahrenheit)(boiling));
         System.Console.WriteLine(boilingF.Describe());
     }
 

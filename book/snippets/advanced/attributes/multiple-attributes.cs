@@ -3,8 +3,8 @@ using System;
 
 namespace Snippet;
 
-[System.SerializableAttribute]
-[System.ObsoleteAttribute("combined")]
+[SerializableAttribute]
+[ObsoleteAttribute("combined")]
 internal class Legacy
 {
     public Legacy()
@@ -17,8 +17,8 @@ internal class Legacy
     }
 }
 
-[System.SerializableAttribute]
-[System.ObsoleteAttribute("use NewService")]
+[SerializableAttribute]
+[ObsoleteAttribute("use NewService")]
 internal class OldService
 {
     public OldService()
@@ -35,8 +35,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        System.Console.WriteLine("Multiple attributes in one list: [Serializable, Obsolete]");
-        System.Console.WriteLine("Multiple attribute lists: [Serializable] [Obsolete]");
+        Console.WriteLine("Multiple attributes in one list: [Serializable, Obsolete]");
+        Console.WriteLine("Multiple attribute lists: [Serializable] [Obsolete]");
     }
 
     public Program()

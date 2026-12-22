@@ -23,15 +23,15 @@ public class Program
     public static void Main()
     {
         {
-            var r = new Snippets.Resource("db-conn");
-            MistContext.Push<Snippets.Resource>(r);
+            var r = new Resource("db-conn");
+            MistContext.Push<Resource>(r);
             try
             {
                 System.Console.WriteLine($"using {r.Name}");
             }
             finally
             {
-                MistContext.Pop<Snippets.Resource>();
+                MistContext.Pop<Resource>();
                 r.Drop();
             }
         }

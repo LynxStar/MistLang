@@ -1,0 +1,87 @@
+using Standard;
+
+namespace QueueExample;
+
+public owned class Page
+{
+    public int Number;
+
+    public Page(int number)
+    {
+        this.Number = number;
+    }
+}
+
+public owned class PrintQueue
+{
+    Page? front;
+    Page? back;
+
+    public PrintQueue(
+        owned Page first, owned Page second)
+    {
+        this.front = first;
+        this.back = second;
+    }
+
+    public void Swap()
+    {
+        this.front :=: this.back;
+    }
+
+    public owned Page? TakeFront()
+    {
+        owned Page? next := this.front;
+        return next;
+    }
+
+    public owned Page? ReplaceBack(
+        owned Page replacement)
+    {
+        return this.back =: replacement;
+    }
+}
+
+public class Program
+{
+    public static void Renumber(
+        borrowed Page page, int number)
+    {
+        page.Number = number;
+    }
+
+    public static void StartOver(
+        borrowed ref Page page)
+    {
+        page = new Page(1);
+    }
+
+    public static void Print(owned Page? item)
+    {
+        if (item is Page page)
+        {
+            Console.WriteLine($"Page {page.Number}");
+        }
+        else
+        {
+            Console.WriteLine("Empty");
+        }
+    }
+
+    public static void Main()
+    {
+        owned Page page = new Page(7);
+        Renumber(page, 8);
+        Console.WriteLine($"Edited: {page.Number}");
+        StartOver(ref page);
+        Console.WriteLine($"Replaced: {page.Number}");
+
+        var queue = new PrintQueue(page, new Page(2));
+        queue.Swap();
+        Print(queue.TakeFront());
+        Print(queue.TakeFront());
+        Print(queue.ReplaceBack(new Page(3)));
+        queue.Swap();
+        Print(queue.TakeFront());
+    }
+}

@@ -2,7 +2,7 @@ using Standard;
 
 namespace Snippet;
 
-public class Person : Snippet.IDescribable
+public class Person : IDescribable
 {
     private string name;
     private int age;
@@ -23,16 +23,16 @@ public class Person : Snippet.IDescribable
 
 public class Program
 {
-    private static void PrintDescription(Snippet.IDescribable item)
+    private static void PrintDescription(IDescribable item)
     {
         System.Console.WriteLine(item.Describe());
     }
 
     public static void Main(string[] args)
     {
-        Snippet.Person person = new Snippet.Person("Alice", 30);
-        Snippet.Robot robot = new Snippet.Robot("T-800", 2);
-        Snippet.IDescribable describable = person;
+        Person person = new Person("Alice", 30);
+        Robot robot = new Robot("T-800", 2);
+        IDescribable describable = person;
         PrintDescription(person);
         PrintDescription(robot);
     }

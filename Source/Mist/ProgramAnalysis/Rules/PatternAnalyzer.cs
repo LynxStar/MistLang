@@ -22,7 +22,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
-        var tests = new Dictionary<TypeParameter, TypeTest>(ReferenceEqualityComparer.Instance);
+        var tests = new ErasedTests();
 
         foreach(var node in context.Nodes)
         {
@@ -54,7 +54,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         JudgeClosings(context, tests);
     }
 
-    private static void Judge(AnalysisContext context, Pattern root, IMistType input, Expression about, Dictionary<TypeParameter, TypeTest> tests)
+    private static void Judge(AnalysisContext context, Pattern root, IMistType input, Expression about, ErasedTests tests)
     {
         foreach(var (pattern, flowing) in Flatten(root, input, context.Model.TypeInterner))
         {
@@ -72,20 +72,21 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static IEnumerable<(Pattern Pattern, IMistType Input)> Flatten(Pattern pattern, IMistType input, TypeInterner interner)
+    private static IEnumerable<(Pattern Pattern, IMistType Input)> Flatten(
+        Pattern pattern, IMistType input, TypeInterner interner, UnionType? conjunctionInput = null)
     {
-        yield return (pattern, input);
+        yield return (pattern, TestInput(pattern, input, conjunctionInput));
 
         var nested = pattern switch
         {
             TypeTestPattern { Refinement: { } refinement } test
                 when Comparability.Misordered(refinement) is null && Comparability.Mismatched(refinement, interner) is null
                 => Flatten(refinement, test.NarrowedType, interner),
-            ConjunctionPattern conjunction => Conjuncts(conjunction, input, interner),
-            DisjunctionPattern disjunction => disjunction.Operands.SelectMany(operand => Flatten(operand, input, interner)),
-            NegatedPattern negated => Flatten(negated.Operand, input, interner),
+            ConjunctionPattern conjunction => Conjuncts(conjunction, input, interner, conjunctionInput ?? input as UnionType),
+            DisjunctionPattern disjunction => disjunction.Operands.SelectMany(operand => Flatten(operand, input, interner, conjunctionInput)),
+            NegatedPattern negated => Flatten(negated.Operand, input, interner, conjunctionInput),
             PropertyPattern property
-                => (property.TypeTest is { } typeTest ? Flatten(typeTest, input, interner) : [])
+                => (property.TypeTest is { } typeTest ? Flatten(typeTest, input, interner, conjunctionInput) : [])
                     .Concat(property.Subpatterns.SelectMany(subpattern => Flatten(subpattern.Pattern, subpattern.MemberType, interner))),
             TuplePattern tuple when ElementInputs(tuple, input) is { } elements && elements.Count == tuple.Elements.Count
                 => tuple.Elements.SelectMany((element, i) => Flatten(element, elements[i], interner)),
@@ -101,38 +102,61 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static IEnumerable<(Pattern Pattern, IMistType Input)> Conjuncts(ConjunctionPattern conjunction, IMistType input, TypeInterner interner)
+    internal static IMistType TestInput(Pattern pattern, IMistType input, UnionType? conjunctionInput)
+    {
+        return conjunctionInput is not null
+            && pattern is TypeTestPattern test
+            && (Definition(ConversionRelation.Unrefined(input)) is AbstractType
+                || Definition(ConversionRelation.Unrefined(test.NarrowedType)) is AbstractType)
+            && HeldValueMightMatch(input, test.NarrowedType)
+            && conjunctionInput.Constituents.Any(constituent =>
+                ReferenceEquals(constituent, test.NarrowedType) || ConversionRelation.IsIdentity(constituent, test.NarrowedType))
+            ? conjunctionInput
+            : input;
+    }
+
+    private static IEnumerable<(Pattern Pattern, IMistType Input)> Conjuncts(
+        ConjunctionPattern conjunction, IMistType input, TypeInterner interner, UnionType? conjunctionInput)
     {
         var narrowed = input;
 
         foreach(var operand in conjunction.Operands)
         {
-            foreach(var entry in Flatten(operand, narrowed, interner))
+            foreach(var entry in Flatten(operand, narrowed, interner, conjunctionInput))
             {
                 yield return entry;
             }
 
-            narrowed = operand.NarrowedType;
+            if(ConversionRelation.IsWithin(operand.NarrowedType, narrowed))
+            {
+                narrowed = operand.NarrowedType;
+            }
         }
     }
 
-    private static void Note(Dictionary<TypeParameter, TypeTest> tests, IMistType from, IMistType to)
+    private static void Note(ErasedTests tests, IMistType from, IMistType to)
     {
         foreach(var parameter in CastAnalyzer.HiddenParameters(from, to))
         {
-            _ = tests.TryAdd(parameter, new TypeTest(parameter, from, to));
+            _ = tests.Purity.TryAdd(parameter, new TypeTest(parameter, from, to));
+        }
+
+        if(OptionalUnion.IsVoid(to) || ConversionRelation.IsWithinAsItself(from, to))
+        {
+            return;
+        }
+
+        foreach(var parameter in CastAnalyzer.TypeParameters(from).Concat(CastAnalyzer.TypeParameters(to)))
+        {
+            _ = tests.Ownership.TryAdd(parameter, new TypeTest(parameter, from, to));
         }
     }
 
-    private static void JudgeClosings(AnalysisContext context, Dictionary<TypeParameter, TypeTest> tests)
+    private static void FollowClosings(Dictionary<TypeParameter, TypeTest> tests, IReadOnlyList<TypeArgumentClosing> forwarding)
     {
-        var registry = context.Model.ConstructorConstraintClosures;
-        var forwarding = registry.Closings.Concat(registry.OpenClosings).ToList();
-
         for(var grew = tests.Count > 0; grew;)
         {
             grew = false;
-
             foreach(var closing in forwarding)
             {
                 if(tests.TryGetValue(closing.Parameter, out var test))
@@ -141,12 +165,27 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
                 }
             }
         }
+    }
+
+    private static void JudgeClosings(AnalysisContext context, ErasedTests tests)
+    {
+        var registry = context.Model.ConstructorConstraintClosures;
+        var forwarding = registry.Closings.Concat(registry.OpenClosings).ToList();
+        FollowClosings(tests.Purity, forwarding);
+        FollowClosings(tests.Ownership, forwarding);
 
         var reported = new HashSet<(object, TypeParameter)>();
 
         foreach(var closing in registry.Closings)
         {
-            if(!tests.TryGetValue(closing.Parameter, out var test)
+            if(tests.Ownership.TryGetValue(closing.Parameter, out var checkedType) && TypeIdentity.HasQualification(closing.Argument)
+                && reported.Add((closing.Node, closing.Parameter)))
+            {
+                context.Report(ProgramAnalysisDiagnostics.UntestableElementQualification, closing.Node, [],
+                    DiagnosticSnapshot.Type(checkedType.From), DiagnosticSnapshot.Type(checkedType.To));
+            }
+
+            if(!tests.Purity.TryGetValue(closing.Parameter, out var test)
                 || CastAnalyzer.PureFunctionIn(closing.Argument) is not { } promised
                 || !reported.Add((closing.Node, closing.Parameter)))
             {
@@ -192,6 +231,11 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
     internal static MistDiagnostic? TypeFinding(TypeTestPattern test, IMistType input, TypeInterner interner)
     {
         var tested = test.Constituent ?? test.NarrowedType;
+
+        if(TypeIdentity.RequiresErasedQualification(input, test.NarrowedType))
+        {
+            return ProgramAnalysisDiagnostics.UntestableElementQualification;
+        }
 
         if(CastAnalyzer.HidesPurity(input, test.NarrowedType))
         {
@@ -297,8 +341,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             TypeTestPattern { Refinement: null } wide when later is TypeTestPattern narrow && ReferenceEquals(narrow.Constituent, wide.Constituent)
                 => IsAlways(
                     ConversionClassifier.Normalized(narrow.NarrowedType, interner),
-                    ConversionClassifier.Normalized(wide.NarrowedType, interner),
-                    new HashSet<string>(StringComparer.Ordinal)),
+                    ConversionClassifier.Normalized(wide.NarrowedType, interner)),
             ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression { Value: { } first } }
                 when later is ComparisonPattern { Kind: ComparisonKind.Equal, Bound: LiteralExpression { Value: { } second } }
                 => SameConstant(first, second),
@@ -311,6 +354,11 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
     /// passes, which asks what the value IS: a numeric widening, an implicit operator and a clone's copy each
     /// make a second value, so they count for <see cref="ConversionClassifier"/> and not here.
     /// </summary>
+    internal static bool IsAlways(IMistType narrow, IMistType wide)
+    {
+        return IsAlways(narrow, wide, new HashSet<string>(StringComparer.Ordinal));
+    }
+
     private static bool IsAlways(IMistType narrow, IMistType wide, HashSet<string> visited)
     {
         narrow = ConversionRelation.Unrefined(narrow);
@@ -343,8 +391,39 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             return true;
         }
 
-        return (Definition(input) is AbstractType && IsOpenClass(tested))
-            || (Definition(tested) is AbstractType && IsOpenClass(input));
+        return CanShareAnAbstract(input, tested)
+            || (Definition(input) is AbstractType held && Definition(tested) is AbstractType asked
+                && (SlotReads.Closing(input, asked) is not null || SlotReads.Closing(tested, held) is not null));
+    }
+
+    internal static bool HeldValueMightMatch(IMistType constituent, IMistType tested)
+    {
+        if(ReferenceEquals(constituent, tested) || ConversionRelation.IsIdentity(constituent, tested))
+        {
+            return true;
+        }
+
+        if(Requirement.ValuesOf(constituent) is { } entered && Requirement.ValuesOf(tested) is { } target
+            && entered.And(target).Intervals.IsEmpty)
+        {
+            return false;
+        }
+
+        constituent = ConversionRelation.Unrefined(constituent);
+        tested = ConversionRelation.Unrefined(tested);
+
+        return ConversionRelation.IsIdentity(constituent, tested)
+            || (Definition(tested) is ClassType or AbstractType
+                && (ConversionRelation.Inherits(constituent, tested)
+                    || ConversionRelation.Inherits(tested, constituent)
+                    || (Definition(constituent) is AbstractType && Definition(tested) is AbstractType)
+                    || CanShareAnAbstract(constituent, tested)));
+    }
+
+    private static bool CanShareAnAbstract(IMistType left, IMistType right)
+    {
+        return (Definition(left) is AbstractType && IsOpenClass(right))
+            || (Definition(right) is AbstractType && IsOpenClass(left));
     }
 
     private static bool IsOpenClass(IMistType type)
@@ -371,6 +450,13 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             ITupleType tuple => tuple.ElementTypes,
             _ => null,
         };
+    }
+
+    private sealed class ErasedTests
+    {
+        public Dictionary<TypeParameter, TypeTest> Purity { get; } = new(ReferenceEqualityComparer.Instance);
+
+        public Dictionary<TypeParameter, TypeTest> Ownership { get; } = new(ReferenceEqualityComparer.Instance);
     }
 
     private readonly record struct TypeTest(TypeParameter Parameter, IMistType From, IMistType To);

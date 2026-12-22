@@ -41,6 +41,7 @@ public sealed class QualifiedDependentDomainTests
         var parameter = Assert.Single(owner.TypeParametersList);
 
         Assert.True(parameter.IsDependent);
+        Assert.False(parameter.DomainResolutionFailed);
         Assert.Equal(spelling, parameter.DomainTypeName);
         Assert.Same(expected, parameter.Domain);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
@@ -115,6 +116,7 @@ public sealed class QualifiedDependentDomainTests
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
 
         Assert.True(parameter.IsDependent);
+        Assert.True(parameter.DomainResolutionFailed);
         Assert.Null(parameter.Domain);
         Assert.Equal(spelling, parameter.DomainTypeName);
         Assert.Equal("MIST0298", diagnostic.Number.Value);

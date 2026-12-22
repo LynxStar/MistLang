@@ -35,6 +35,7 @@ internal sealed class BodyHolders
         Dictionary<Method, WriteReach> calls)
     {
         Unseen = unseen;
+        UnseenOptional = unseen;
         this.aliases = aliases;
         this.reached = reached;
         this.storage = storage;
@@ -45,6 +46,36 @@ internal sealed class BodyHolders
     }
 
     public IReadOnlySet<object> Unseen { get; }
+
+    public IReadOnlySet<object> UnseenOptional { get; private init; }
+
+    public IReadOnlySet<object> UnseenOptionalFills { get; private init; } = UnseenWrites.None;
+
+    public BodyHolders WithOptionalWrites(object root, IReadOnlyDictionary<object, HashSet<Expression>> clearing,
+        IReadOnlyDictionary<object, HashSet<Expression>> filling)
+    {
+        var fills = new HashSet<object>(UnseenWrites.Of(root, filling), ReferenceEqualityComparer.Instance);
+        ExpandUnseen(fills, aliases, reached);
+        return WithUnseenOptional(new HashSet<object>(UnseenWrites.Of(root, clearing), ReferenceEqualityComparer.Instance), fills);
+    }
+
+    public BodyHolders WithOutsideOptionalWrites(IReadOnlySet<LocalVariable> writes)
+    {
+        return writes.Count == 0 ? this
+            : WithUnseenOptional(new HashSet<object>(UnseenOptional.Concat(writes), ReferenceEqualityComparer.Instance), UnseenOptionalFills);
+    }
+
+    private BodyHolders WithUnseenOptional(HashSet<object> unseen, IReadOnlySet<object> fills)
+    {
+        ExpandUnseen(unseen, aliases, reached);
+        return new BodyHolders(Unseen, aliases, reached, storage, created, owned, shared, calls)
+        { UnseenOptional = unseen, UnseenOptionalFills = fills };
+    }
+
+    public IEnumerable<object> SameStorage(object holder)
+    {
+        return aliases.TryGetValue(holder, out var group) ? group.Prepend(holder) : [holder];
+    }
 
     public WriteReach Called(Expression expression)
     {
@@ -69,6 +100,9 @@ internal sealed class BodyHolders
                 _ => storage.GetValueOrDefault(holder) ?? WriteReach.Nothing,
             }).Or(WriteReach.Shared(shared.GetValueOrDefault(holder) ?? []))),
             FieldReferenceExpression { Field: var field } => WriteReach.Field(field),
+            // The flow ends the exact holder for a tuple place. Ref-return summaries still need field reach.
+            MemberAccessExpression { Receiver: var receiver } access when TupleStorage.Projection(access) is { } field && TupleStorage.IsByValuePlace(receiver) =>
+                WriteReach.Storage(field.Type),
             MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } => Member(field, receiver),
             IndexExpression { Indexer: null } element when Owned(element.Receiver, owned) => WriteReach.Nothing,
             IndexExpression element => WriteReach.Storage(element.Type, anyField: element.Indexer?.Modifiers.IsRef == true),
@@ -79,6 +113,7 @@ internal sealed class BodyHolders
 
     public WriteReach Member(Field field, Expression receiver, bool nested = false)
     {
+        field = TupleStorage.PositionalField(receiver.Type, field);
         return !field.Modifiers.IsRef && Owned(receiver, owned) ? WriteReach.Storage(field.Type) with { ByRefParameters = false }
             : !nested && Distinct(receiver, created) ? WriteReach.Storage(field.Type) : WriteReach.Field(field);
     }
@@ -162,6 +197,24 @@ internal sealed class BodyHolders
         var reached = Reached(nodes, aliases);
         var functions = Functions(nodes);
         var captured = new HashSet<LocalVariable>(functions.SelectMany(function => function.Reads), ReferenceEqualityComparer.Instance);
+        ExpandUnseen(unseen, aliases, reached);
+
+        var created = Created(nodes, unseen, value => value is NewExpression);
+        var owned = Created(nodes, unseen, value => value is ArrayCreationExpression).Concat(created)
+            .Concat(nodes.OfType<LocalDeclarationStatement>().Select(declaration => declaration.Local)
+                .Where(local => local is { IsRef: false, Parameter: null } && Requirement.Unrefined(local.Type) is StructType))
+            .Concat(nodes.OfType<LocalReferenceExpression>().Select(reference => reference.Local)
+                .Where(local => local is { IsRef: false, Parameter.Modifier: { IsRef: false, Direction: ByRefDirection.None } } && Requirement.Unrefined(local.Type) is StructType))
+            .Where(local => !captured.Contains((LocalVariable)local)).ToHashSet(ReferenceEqualityComparer.Instance);
+        var shared = Shared(nodes, functions, captured, aliases, reached);
+        var holders = new BodyHolders(unseen, aliases, reached, new Dictionary<object, WriteReach>(ReferenceEqualityComparer.Instance), created, owned, shared,
+            Calls(functions, shared));
+        holders.Store(nodes);
+        return holders;
+    }
+
+    private static void ExpandUnseen(HashSet<object> unseen, Dictionary<object, List<object>> aliases, Dictionary<object, List<object>> reached)
+    {
         var pending = new Stack<object>(unseen);
         while(pending.TryPop(out var holder))
         {
@@ -180,19 +233,6 @@ internal sealed class BodyHolders
             _ = unseen.Add(opaque);
             unseen.UnionWith(aliases.TryGetValue(opaque, out var group) ? group : []);
         }
-
-        var created = Created(nodes, unseen, value => value is NewExpression);
-        var owned = Created(nodes, unseen, value => value is ArrayCreationExpression).Concat(created)
-            .Concat(nodes.OfType<LocalDeclarationStatement>().Select(declaration => declaration.Local)
-                .Where(local => local is { IsRef: false, Parameter: null } && Requirement.Unrefined(local.Type) is StructType))
-            .Concat(nodes.OfType<LocalReferenceExpression>().Select(reference => reference.Local)
-                .Where(local => local is { IsRef: false, Parameter.Modifier: { IsRef: false, Direction: ByRefDirection.None } } && Requirement.Unrefined(local.Type) is StructType))
-            .Where(local => !captured.Contains((LocalVariable)local)).ToHashSet(ReferenceEqualityComparer.Instance);
-        var shared = Shared(nodes, functions, captured, aliases, reached);
-        var holders = new BodyHolders(unseen, aliases, reached, new Dictionary<object, WriteReach>(ReferenceEqualityComparer.Instance), created, owned, shared,
-            Calls(functions, shared));
-        holders.Store(nodes);
-        return holders;
     }
 
     private void Store(List<object> nodes)
@@ -205,8 +245,8 @@ internal sealed class BodyHolders
                 {
                     _ when ReturnsRef(initializer) => ReturnedStorage.Of(initializer, this),
                     MemberAccessExpression { Member: FieldResult { Field: { Modifiers.IsRef: false } field }, Receiver: var receiver } when Owned(receiver, owned) =>
-                        WriteReach.Field(field) with { ByRefParameters = false },
-                    MemberAccessExpression { Member: FieldResult { Field: var field } } => WriteReach.Field(field),
+                        WriteReach.Field(TupleStorage.PositionalField(receiver.Type, field)) with { ByRefParameters = false },
+                    MemberAccessExpression { Member: FieldResult { Field: var field }, Receiver: var receiver } => WriteReach.Field(TupleStorage.PositionalField(receiver.Type, field)),
                     IndexExpression { Indexer: null } element when Owned(element.Receiver, owned) => WriteReach.Nothing,
                     _ => WriteReach.Storage(declaration.Local.Type, anyField: initializer is not IndexExpression { Indexer: null }),
                 };

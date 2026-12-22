@@ -13,8 +13,11 @@ internal sealed record VariableResult(LocalVariable Variable) : LookupResult;
 /// See <see cref="FieldResult.BaseConstructions"/>; empty for everything but a nested type reached
 /// through a base of the type the lookup started from.
 /// </param>
+/// <param name="Slot">
+/// The parameter <see cref="Type"/> stands in for, when a scope answers a parameter's name with what closes it.
+/// </param>
 internal sealed record TypeResult(
-    IMistType Type, IReadOnlyList<ConstructedType>? BaseConstructions = null, bool IsFailed = false) : LookupResult;
+    IMistType Type, IReadOnlyList<ConstructedType>? BaseConstructions = null, bool IsFailed = false, TypeParameter? Slot = null) : LookupResult;
 
 /// <summary>Overload resolution is deferred to the invocation site.</summary>
 internal sealed record MethodGroupResult(
@@ -65,7 +68,7 @@ internal sealed record ReceiverResult(IMistType Type) : LookupResult;
 internal sealed record StaticReceiverResult : LookupResult;
 
 /// <summary>Several declarations in one scope, or two imports, matched the same name.</summary>
-internal sealed record AmbiguousResult(IReadOnlyList<LookupResult> Candidates) : LookupResult;
+internal sealed record AmbiguousResult(IReadOnlyList<LookupResult> Candidates, int Depth) : LookupResult;
 
 internal sealed record NotFoundResult : LookupResult;
 /// <summary>

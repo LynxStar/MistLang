@@ -7,7 +7,7 @@ public interface IStrictProcessor
     string Process(int x);
 }
 
-internal class WeakerProcessor : Snippet.IStrictProcessor
+internal class WeakerProcessor : IStrictProcessor
 {
     public string Process(int x)
     {
@@ -24,7 +24,7 @@ internal class WeakerProcessor : Snippet.IStrictProcessor
     }
 }
 
-internal class LenientProcessor : Snippet.IStrictProcessor
+internal class LenientProcessor : IStrictProcessor
 {
     public string Process(int x)
     {
@@ -45,9 +45,9 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.IStrictProcessor weaker = new Snippet.WeakerProcessor();
+        IStrictProcessor weaker = new WeakerProcessor();
         System.Console.WriteLine(weaker.Process(50));
-        Snippet.IStrictProcessor lenient = new Snippet.LenientProcessor();
+        IStrictProcessor lenient = new LenientProcessor();
         System.Console.WriteLine(lenient.Process(50));
     }
 

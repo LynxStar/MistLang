@@ -31,9 +31,85 @@ public sealed class SlotSignatureDecisionTests
         derived.BaseAbstractTypes.Add(show);
     }
 
+    [Theory]
+    [InlineData(OwnershipKind.Unrestricted, OwnershipKind.Borrowed, false)]
+    [InlineData(OwnershipKind.Borrowed, OwnershipKind.Borrowed, true)]
+    [InlineData(OwnershipKind.Borrowed, OwnershipKind.Unrestricted, true)]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Borrowed, false)]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Frozen, true)]
+    public void AnImplementationCanRetainOnlyWhatTheSlotDeclares(OwnershipKind declared, OwnershipKind implemented, bool answers)
+    {
+        var borrowed = LendFragments.Tier("borrowed");
+        var slot = new Method("Add", Int, [new Parameter("value", thing, borrowed) { RetainedOwnership = declared }], default);
+        var filler = new Method("Add", Int, [new Parameter("value", thing, borrowed) { RetainedOwnership = implemented }], default);
+
+        Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty, built.Interner));
+    }
+
+    [Theory]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Borrowed, OwnershipKind.Frozen, false)]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Borrowed, OwnershipKind.Unrestricted, false)]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Owned, OwnershipKind.Unrestricted, false)]
+    [InlineData(OwnershipKind.Borrowed, OwnershipKind.Frozen, OwnershipKind.Frozen, true)]
+    [InlineData(OwnershipKind.Frozen, OwnershipKind.Borrowed, OwnershipKind.Unrestricted, false, false)]
+    [InlineData(OwnershipKind.Borrowed, OwnershipKind.Frozen, OwnershipKind.Unrestricted, true, false)]
+    public void ALeaseParameterAllowsOnlyTheArgumentAccessOfferedByTheSlot(
+        OwnershipKind promised, OwnershipKind required, OwnershipKind retained, bool answers, bool slotCaptures = true)
+    {
+        var input = new Parameter("value", thing, new ParameterModifier(false, false, promised))
+        {
+            RetainedOwnership = slotCaptures ? OwnershipKind.Frozen : OwnershipKind.Unrestricted,
+        };
+        var implementation = new Parameter("value", thing, new ParameterModifier(false, false, required)) { RetainedOwnership = retained };
+        var slot = new Method("Add", Int, [input], default);
+        var filler = new Method("Add", Int, [implementation], default);
+
+        Assert.Equal(answers, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty, built.Interner));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AConditionalFillerRequiresEvidenceFromThePublicSlot(bool promised)
+    {
+        var declared = Owned("E", shape);
+        var implementing = Owned("T", thing);
+        var condition = new TypeParameter("T", 0, thing.Scope, thing) { EnclosingParameter = implementing };
+        condition.ConstraintsList.Add(new TypeConstraint(show));
+        var slot = Declare(shape, "Use", Int, [], Passed("x", declared, ByRefDirection.None));
+        if(promised)
+        {
+            var exposed = new TypeParameter("E", 0, shape.Scope, shape) { EnclosingParameter = declared };
+            exposed.ConstraintsList.Add(new TypeConstraint(show));
+            slot.EnclosingConditions.Add(exposed);
+        }
+
+        var filler = Declare(thing, "Use", Int, [], Passed("x", condition, ByRefDirection.None));
+        filler.EnclosingConditions.Add(condition);
+
+        Assert.Equal(promised, SlotSignatures.Answers(slot, filler, TypeSubstitution.Empty.With(declared, implementing), TypeSubstitution.Empty, built.Interner));
+    }
+
     private IMistType Int => built.Type("Int32");
 
     private IMistType Text => built.Type("String");
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, false, false)]
+    public void OptionalSlotProjectionsAgreeByReceiverAndArguments(bool sameReceiver, bool sameArgument, bool expected)
+    {
+        var held = new TypeSlot("Held<>", 0, shape.Scope, shape);
+        held.TypeParametersList.Add(Owned("Item", shape));
+        var receiver = Owned("T", thing);
+        var other = sameReceiver ? receiver : Owned("T", thing);
+        var left = new AssociatedType(receiver, held, shape, [Int]);
+        var right = new AssociatedType(other, held, shape, [sameArgument ? Int : Text]);
+        var absence = built.Type("Void");
+
+        Assert.Equal(expected, SlotSignatures.Agree(new UnionType([left, absence]), new UnionType([right, absence])));
+    }
 
     [Theory]
     [InlineData(ByRefDirection.Ref, ByRefDirection.Ref, true)]

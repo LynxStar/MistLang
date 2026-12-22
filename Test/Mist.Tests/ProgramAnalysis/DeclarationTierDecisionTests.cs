@@ -1,4 +1,7 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.DeclarationTierFragments;
 
@@ -74,6 +77,23 @@ public sealed class DeclarationTierDecisionTests
     {
         Assert.Null(DeclarationTiers.Judge(Site(SiteKind.Parameter, f.Of(shape), T(tier)), f.Clones));
         Assert.Null(DeclarationTiers.Judge(Site(SiteKind.Local, f.Of(shape), T(tier)), f.Clones));
+    }
+
+    [Theory]
+    [InlineData("optional", "Borrowed")]
+    [InlineData("optional", "Frozen")]
+    [InlineData("optional", "None")]
+    [InlineData("tuple", "Borrowed")]
+    [InlineData("tuple", "None")]
+    public void ATierIsAllowedAndNotRequiredOnALendableComposite(string shape, string tier)
+    {
+        var gauge = HandBuiltModel.OwnedStruct("Gauge");
+        IMistType type = shape == "optional"
+            ? new UnionType([gauge, new StructType("Void", "Standard", new Scope(null), null, null)])
+            : new TupleType([gauge, f.Counter]);
+
+        Assert.Null(DeclarationTiers.Judge(Site(SiteKind.Parameter, type, T(tier)), f.Clones));
+        Assert.Null(DeclarationTiers.Judge(Site(SiteKind.Local, type, T(tier)), f.Clones));
     }
 
     [Theory]

@@ -67,13 +67,13 @@ internal static class DeclarationSites
             CastOperator cast => new DeclarationSite(SiteKind.CastResult, Display(method), cast.TargetType, WrittenTiers.OfResult(cast.Modifiers), method.DeclarationNode),
             _ => new DeclarationSite(
                 SiteKind.Return, method.Name, ResultType(method.ReturnType, method.Modifiers.IsAsync), WrittenTiers.OfResult(method), method.DeclarationNode,
-                IsAsync: method.Modifiers.IsAsync),
+                IsAsync: method.Modifiers.IsAsync, ReturnsWholeLoan: method.ReturnsWholeLoan),
         };
     }
 
     public static DeclarationSite Site(Property property)
     {
-        return new DeclarationSite(SiteKind.Property, property.Name, property.Type, WrittenTiers.OfResult(property.Modifiers), property.DeclarationNode);
+        return new DeclarationSite(SiteKind.Property, property.Name, property.Type, WrittenTiers.OfResult(property.Modifiers), property.DeclarationNode, IsProjectedStorage: property.IsProjectedStorage);
     }
 
     public static DeclarationSite Site(Indexer indexer)
@@ -133,6 +133,11 @@ internal static class DeclarationSites
 
     private static IEnumerable<DeclarationSite> Callable(Method method, IMistType? receiver)
     {
+        if(BorrowedElements.IsRelocation(method))
+        {
+            yield break;
+        }
+
         foreach(var parameter in method.ParametersList)
         {
             yield return Site(parameter, method);

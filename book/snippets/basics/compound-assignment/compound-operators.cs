@@ -31,7 +31,7 @@ public class Program
         text += "b";
         text += 3.ToString(System.Globalization.CultureInfo.InvariantCulture);
         System.Console.WriteLine($"text is {text}");
-        Snippet.Counter counter = new Snippet.Counter();
+        Counter counter = new Counter();
         counter.Total += 7;
         counter.Total *= 2;
         System.Console.WriteLine(System.FormattableString.Invariant($"Total is {counter.Total}"));

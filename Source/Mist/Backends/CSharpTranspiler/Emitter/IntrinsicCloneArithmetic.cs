@@ -1,7 +1,6 @@
-using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -30,23 +29,18 @@ internal static class IntrinsicCloneArithmetic
             _ => "RemainderChecked",
         };
         var suffix = original.Success.Name == "Int32" ? "" : original.Success.Name;
-        var inspection = original.Inspection(null);
-        var success = UnionCarrierNames.ConstituentName(inspection.Constituents.Single(part =>
-            ReferenceEquals(((ITupleType)part).ElementTypes[1], original.Success)), inspection);
-        var failure = UnionCarrierNames.ConstituentName(inspection.Constituents.Single(part =>
-            !ReferenceEquals(((ITupleType)part).ElementTypes[1], original.Success)), inspection);
         var result = TypeNameEmitter.Emit(target.Type);
         writer.WriteLine($"public static {result} operator {op.Symbol}({ParameterEmitter.Emit(op.ParametersList, diagnostics)})");
         using(writer.Block())
         {
-            writer.WriteLine($"var inspected = Standard.ResultArithmetic.{verb}{suffix}({string.Join(", ", operands)}).Inspect();");
-            writer.WriteLine($"if (inspected.Is{failure})");
+            writer.WriteLine($"var checkedResult = {TypeNames.Of("Standard.ResultArithmetic")}.{verb}{suffix}({string.Join(", ", operands)});");
+            writer.WriteLine("if (!checkedResult.IsSuccess)");
             using(writer.Block())
             {
-                writer.WriteLine($"return {result}.Failure(inspected.As{failure}.Item2);");
+                writer.WriteLine($"return {result}.Failure({ResultPayloads.Read("checkedResult", original, ResultCase.Failure)});");
             }
 
-            writer.WriteLine($"return {result}.Success(new {TypeNameEmitter.Emit(target.Success)}(inspected.As{success}.Item2));");
+            writer.WriteLine($"return {result}.Success(new {TypeNameEmitter.Emit(target.Success)}({ResultPayloads.Read("checkedResult", original, ResultCase.Success)}));");
         }
 
         return true;

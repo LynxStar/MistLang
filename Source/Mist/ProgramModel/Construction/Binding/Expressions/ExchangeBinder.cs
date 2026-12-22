@@ -16,19 +16,26 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// </summary>
 internal static class ExchangeBinder
 {
-    public static ReplaceExpression BindReplace(
+    public static Expression BindReplace(
         StormSyntaxNode node, VoidCoalescingNode slotNode, ExpressionNode valueNode, BindingContext ctx, BuilderContext context)
     {
-        var slot = Operand(slotNode, ctx, context);
+        var slot = Operand(slotNode, ctx, context, out var rejectedTypeArguments);
+        if(rejectedTypeArguments)
+        {
+            return slot;
+        }
 
         Expression value;
-        using(ctx.PushTargetType(slot.Type))
+        using(ctx.PushTargetType(AssignmentTargets.ContextualTypeOf(slot), AssignmentTargets.HasFailedType(slot)))
         {
             value = ExpressionBinder.BindExpression(valueNode, ctx, context);
         }
 
         Widen(ctx, slot);
-        return new ReplaceExpression(node, slot, Stored(value, slot, ctx.Scope, context), slot.Type);
+        var target = BorrowedElements.ReplacementType(slot, value);
+        var interner = context.ProgramModel.TypeInterner;
+        value = ImplicitConversions.At(NewtypeLiterals.Admit(value, target, interner)!, target, interner, (ctx.Scope, context));
+        return new ReplaceExpression(node, slot, value, BorrowedElements.DisplacedLoan(slot)?.ReferentType ?? slot.Type);
     }
 
     public static Statement BindStatement(ExchangeStatementNode node, BindingContext ctx, BuilderContext context)
@@ -104,10 +111,15 @@ internal static class ExchangeBinder
 
     private static Expression Operand(VoidCoalescingNode node, BindingContext ctx, BuilderContext context)
     {
+        return Operand(node, ctx, context, out _);
+    }
+
+    private static Expression Operand(VoidCoalescingNode node, BindingContext ctx, BuilderContext context, out bool rejectedTypeArguments)
+    {
         Expression operand;
         using(ctx.PushWriteTarget(AssignmentTargets.AccessNodeOf(node), StorageAccess.ReadWrite))
         {
-            operand = OperatorBinder.BindVoidCoalescing(node, ctx, context);
+            operand = OperatorBinder.BindVoidCoalescing(node, ctx, context, out rejectedTypeArguments);
         }
 
         return operand is LocalReferenceExpression { IsNarrowed: true } reference ? new LocalReferenceExpression(reference.Node, reference.Local) : operand;

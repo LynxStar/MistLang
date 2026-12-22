@@ -155,22 +155,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic FieldTypeParameterUnconstrained = new(
         DiagnosticNumber.Mint("MIST0241"),
         Title: "Unconstrained type parameter field",
-        Template: "{discipline} type '{type}' contains field '{field}' of unconstrained type parameter '{parameter}'. Add a substructural constraint, such as 'where {parameter} : {required}'.",
-        Description: "A disciplined type contains a field whose type parameter has no substructural constraint, so an argument could carry a discipline the container cannot enforce. Add a constraint such as 'where T : affine' matching the container.",
+        Template: "{discipline} type '{type}' contains field '{field}' of unconstrained type parameter '{parameter}'. Constrain '{parameter}' so every admitted discipline fits {required} storage.",
+        Description: "A disciplined type contains a field whose type parameter has no substructural constraint, so an argument could carry a discipline the container cannot enforce. Choose a bound whose admitted disciplines all fit the container.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("discipline", SlotKind.Enum), new Slot("type", SlotKind.Type), new Slot("field", SlotKind.Name), new Slot("parameter", SlotKind.Name), new Slot("required", SlotKind.Enum)]);
-
-    public static readonly MistDiagnostic ArrayElementDiscipline = new(
-        DiagnosticNumber.Mint("MIST0458"),
-        Title: "Disciplined array element",
-        Template: "An array cannot hold {discipline} elements of type '{type}': an array has no substructural discipline and cannot guarantee its elements' drops.",
-        Description: "An array is an unrestricted container with no drop of its own, so it can neither guarantee a linear element its single drop nor keep an affine element to one holder. Manage the disciplined values individually, or hold them in a container whose discipline enforces their rules.",
-        Category: DiagnosticCategory.Own,
-        Policy: PolicyClass.Fixed,
-        DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("discipline", SlotKind.Enum), new Slot("type", SlotKind.Type)]);
 
     public static readonly MistDiagnostic RefOnClass = new(
         DiagnosticNumber.Mint("MIST0242"),
@@ -232,6 +222,16 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic RefStructPatternAcrossAwait = new(
+        DiagnosticNumber.Mint("MIST0679"),
+        Title: "Ref struct pattern cleanup crosses await",
+        Template: "The relevant ref struct pattern binding '{binding}' cannot be kept across an await for scope-exit cleanup.",
+        Description: "Scope-exit cleanup uses the matching ref struct after the suspension, but ref structs must stay on the stack. End the binding's scope before awaiting.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("binding", SlotKind.Name)]);
+
     public static readonly MistDiagnostic RefStructOptional = new(
         DiagnosticNumber.Mint("MIST0248"),
         Title: "Optional ref struct",
@@ -261,6 +261,16 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type)]);
+
+    public static readonly MistDiagnostic RefStructContext = new(
+        DiagnosticNumber.Mint("MIST0646"),
+        Title: "Ref struct in context",
+        Template: "Ref struct '{type}' cannot be installed with 'with' because context values are stored on the heap.",
+        Description: "A with declaration installs a value in an ambient context stack. Keep the ref struct in an ordinary local or pass it directly as a parameter.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type)]);
 
     public static readonly MistDiagnostic FieldAssignedInReadonlyMember = new(
         DiagnosticNumber.Mint("MIST0251"),
@@ -451,6 +461,16 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("value", SlotKind.Name), new Slot("origin", SlotKind.Name)]);
+
+    public static readonly MistDiagnostic RefRebindEscapes = new(
+        DiagnosticNumber.Mint("MIST0657"),
+        Title: "Ref reassignment outlives storage",
+        Template: "Cannot rebind ref local '{name}': the referenced storage ends before the local goes out of scope.",
+        Description: "Assigning a reference to storage in a narrower scope would let the ref local refer to that storage after its lifetime ends. Rebind to storage that outlives the ref local, or declare the alias in the narrower scope.",
+        Category: DiagnosticCategory.Own,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("name", SlotKind.Name)]);
 
     public static readonly MistDiagnostic CapturedBinding = new(
         DiagnosticNumber.Mint("MIST0269"),

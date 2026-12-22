@@ -21,10 +21,10 @@ public class Program
         {
             return "no such seat";
         }
-        return new Snippet.Ticket(seat);
+        return new Ticket(seat);
     }
 
-    public static void Keep(Snippet.Ticket ticket)
+    public static void Keep(Ticket ticket)
     {
         System.Console.WriteLine(System.FormattableString.Invariant($"kept seat {ticket.Seat}"));
     }
@@ -33,14 +33,14 @@ public class Program
     {
         Union_String_Ticket issued = Issue(12);
         {
-            if (issued.AsTicketOrNull is Snippet.Ticket seen)
+            if (issued.AsTicketOrNull is Ticket seen)
             {
                 seen.Seat = seen.Seat + 1;
                 System.Console.WriteLine(System.FormattableString.Invariant($"lent: seat {seen.Seat}"));
             }
         }
         {
-            if (issued.AsTicketOrNull is Snippet.Ticket mine)
+            if (issued.AsTicketOrNull is Ticket mine)
             {
                 Keep(mine);
             }

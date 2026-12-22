@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -153,6 +154,114 @@ public sealed class DependentValueEmissionTests
         var lines = writer.ToString().Split('\n').Select(line => line.Trim()).ToList();
         Assert.Contains("where TN : IConstIntegral", lines);
         Assert.Contains("public static long N => ((long)TN.Value);", lines);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(5L)]
+    [InlineData(7L)]
+    public void AUnionSpecializedTypeProjectsTheLiteralOfItsOwnClosing(long value)
+    {
+        var (box, slot) = Box("Int32");
+        var instance = new ConstructedType(box, [new LiftedType(built.Type("Int32"), value)]);
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        using var specializing = TypeEmitter.Specializing(instance);
+
+        TypeEmitter.EmitTypeBody(box, ConstraintClosureMap.Build(built.Model, diagnostics), built.Model.VariadicUses, writer, diagnostics);
+
+        Assert.Equal($"((int){value})", BodyEmitter.Render(new TypeReferenceExpression(HandBuiltModel.Node(), slot), diagnostics));
+        Assert.Contains($"public static int N => ((int){value});", writer.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("TN.Value", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AUnionSpecializedTypeReadsItsValueRoutedSlotFromStorage()
+    {
+        var (box, slot) = Box("Int32");
+        var instance = new ConstructedType(box, [slot]);
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        using var routes = SlotRoutes.Enter([slot]);
+        using var specializing = TypeEmitter.Specializing(instance);
+
+        TypeEmitter.EmitTypeBody(box, ConstraintClosureMap.Build(built.Model, diagnostics), built.Model.VariadicUses, writer, diagnostics);
+
+        Assert.Equal("__N", BodyEmitter.Render(new TypeReferenceExpression(HandBuiltModel.Node(), slot), diagnostics));
+        Assert.Contains("public readonly int __N;", writer.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("public static int N", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AUnionSpecializedStructKeepsItsAnchorAtEachClosingAndSharesAUnionEntry()
+    {
+        var integer = built.Type("Int32");
+        var cell = HandBuiltModel.Struct("Cell<,>");
+        var key = new TypeParameter("T", 0, cell.Scope, cell);
+        var slot = new TypeParameter("N", 1, cell.Scope, cell) { IsDependent = true, Domain = integer };
+        cell.TypeParametersList.AddRange([key, slot]);
+        _ = built.Model.RegisterType(cell);
+        var self = built.Interner.GetOrCreateConstructedType(cell, [key, slot]);
+        _ = built.Interner.GetOrCreateUnionType([self, built.Type("String")]);
+        var five = built.Interner.GetOrCreateConstructedType(cell, [integer, new LiftedType(integer, 5L)]);
+        var seven = built.Interner.GetOrCreateConstructedType(cell, [integer, new LiftedType(integer, 7L)]);
+        var diagnostics = new DiagnosticBag();
+        using var routes = SlotRoutes.Enter([slot]);
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        var instance = Assert.Single(UnionSpecialization.InstancesOf(cell));
+        var name = UnionSpecialization.Name(instance);
+        var writer = new CSharpWriter();
+        using(TypeEmitter.Specializing(instance))
+        {
+            TypeEmitter.EmitTypeBody(cell, ConstraintClosureMap.Build(built.Model, diagnostics), built.Model.VariadicUses, writer, diagnostics);
+        }
+
+        Assert.Contains($"struct {name}<TN> : {name}ǀ", writer.ToString(), StringComparison.Ordinal);
+        Assert.Contains("where TN : IConstIntegral", writer.ToString(), StringComparison.Ordinal);
+        Assert.Equal($"Probe.{name}<Const_5>", TypeNameEmitter.Emit(five));
+        Assert.Equal($"Probe.{name}<Const_7>", TypeNameEmitter.Emit(seven));
+        Assert.Equal($"Probe.{name}<Anchor_Integral_Min_Max>", TypeNameEmitter.EmitErased(five));
+        Assert.Equal(TypeNameEmitter.EmitErased(five), TypeNameEmitter.EmitErased(seven));
+        _ = Assert.Single(UnionStorage.Members(new UnionType([five, seven])));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, false, "__Nǀcaptured")]
+    [InlineData(false, true, "__Nǀcaptured")]
+    [InlineData(true, false, "__N")]
+    public void ALocalFunctionInAStructReadsTheSlotAvailableToItsMember(bool isStatic, bool isAccessor, string expected)
+    {
+        var integer = built.Type("Int32");
+        var type = HandBuiltModel.Struct("Cell<>");
+        var slot = new TypeParameter("N", 0, type.Scope, type) { IsDependent = true, Domain = integer };
+        type.TypeParametersList.Add(slot);
+        var node = HandBuiltModel.Node();
+        Expression read = isAccessor
+            ? new MemberAccessExpression(node, new ThisExpression(node, type), "N", integer, member: new TypeResult(slot))
+            : new TypeReferenceExpression(node, slot);
+        var nested = new Method("Nested", integer, [], default) { Body = HandBuiltModel.Block(new ReturnStatement(read, integer)) };
+        var body = HandBuiltModel.Block(new LocalFunctionStatement(nested, []));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        using var routes = SlotRoutes.Enter([slot]);
+
+        if(isAccessor)
+        {
+            var property = new Property("Read", integer, default) { DeclaringType = type };
+            AccessorEmitter.Emit(new PropertyAccessor { Body = body }, property, isSetter: false, isReadonly: true, writer, diagnostics, integer);
+        }
+        else
+        {
+            var member = new Method("Read", integer, [], new MemberModifiers { IsStatic = isStatic }) { DeclaringType = type };
+            BodyEmitter.EmitMethodBody(member, body, writer, diagnostics);
+        }
+
+        var code = writer.ToString();
+        Assert.Equal(!isStatic, code.Contains("var __Nǀcaptured = this.__N;", StringComparison.Ordinal));
+        Assert.Contains($"return {expected};", code, StringComparison.Ordinal);
     }
 
     private (ClassType Box, TypeParameter Size) Box(string domain)

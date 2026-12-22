@@ -14,11 +14,10 @@ public class Program
         int proven = 20 / 4;
         decimal rounded = 1m / 3m;
         var uncertain = Scaled(20, 0, 3);
-        var description = uncertain.Inspect() switch
+        var description = uncertain switch
         {
-            (true, var value) => $"success={value}",
-            (false, var error) => error.Message,
-            _ => "unreachable"
+            int value => $"success={value}",
+            DivisionError error => error.Message
         };
         Console.WriteLine($"{proven}; {rounded}; {description}");
     }

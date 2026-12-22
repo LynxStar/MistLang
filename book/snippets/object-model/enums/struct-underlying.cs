@@ -33,16 +33,16 @@ public readonly struct Vec2
     }
 }
 
-public sealed record class CardinalDir(Snippet.Vec2 Value)
+public sealed record class CardinalDir(Vec2 Value)
 {
-    public static readonly CardinalDir Up = new CardinalDir(new Snippet.Vec2(0, 1));
-    public static readonly CardinalDir Down = new CardinalDir(new Snippet.Vec2(0, -1));
-    public static readonly CardinalDir Left = new CardinalDir(new Snippet.Vec2(-1, 0));
-    public static readonly CardinalDir Right = new CardinalDir(new Snippet.Vec2(1, 0));
+    public static readonly CardinalDir Up = new CardinalDir(new Vec2(0, 1));
+    public static readonly CardinalDir Down = new CardinalDir(new Vec2(0, -1));
+    public static readonly CardinalDir Left = new CardinalDir(new Vec2(-1, 0));
+    public static readonly CardinalDir Right = new CardinalDir(new Vec2(1, 0));
 
-    public static implicit operator Snippet.Vec2(CardinalDir e) => e.Value;
+    public static implicit operator Vec2(CardinalDir e) => e.Value;
 
-    public static explicit operator CardinalDir?(Snippet.Vec2 value)
+    public static explicit operator CardinalDir?(Vec2 value)
     {
         if(Equals(value, CardinalDir.Up.Value)) return CardinalDir.Up;
         if(Equals(value, CardinalDir.Down.Value)) return CardinalDir.Down;

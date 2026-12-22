@@ -7,7 +7,7 @@ public interface IRank<T>
     int Rank();
 }
 
-public class Knight : Snippet.IRank<Snippet.Knight>
+public class Knight : IRank<Knight>
 {
     public int Rank()
     {
@@ -24,7 +24,7 @@ public class Knight : Snippet.IRank<Snippet.Knight>
     }
 }
 
-public class Rook : Snippet.IRank<Snippet.Rook>
+public class Rook : IRank<Rook>
 {
     public int Rank()
     {
@@ -45,7 +45,7 @@ public class Program
 {
     public static void Main(string[] cmdArgs)
     {
-        Snippet.Ladder_2<Snippet.Knight, Snippet.Rook> ladder = new Snippet.Ladder_2<Snippet.Knight, Snippet.Rook>();
+        Ladder_2<Knight, Rook> ladder = new Ladder_2<Knight, Rook>();
         System.Console.WriteLine(System.FormattableString.Invariant($"width={ladder.Width()}"));
     }
 

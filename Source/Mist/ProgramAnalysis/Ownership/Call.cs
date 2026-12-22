@@ -14,7 +14,29 @@ internal sealed record Call
 
     public object? Continues { get; init; }
 
+    public Holder? BindingTierLimit { get; init; }
+
     public ImmutableArray<object> Releases { get; init; } = [];
+
+    public SlotChange? SlotChange { get; init; }
+
+    public SlotFact? ProvenSlot { get; init; }
+
+    public (SlotFact Slot, object At)? RequiredSlot { get; init; }
+
+    public (Place Holder, Place Lender, object At, bool Whole)? RequiredLoan { get; init; }
+
+    public bool RequiresRestore { get; init; }
+
+    public (Place Source, Place Destination, object At)? ForwardLoan { get; init; }
+
+    public (Place Origin, Place Alias, object At)? ReturnToField { get; init; }
+
+    public ImmutableArray<Place> MayCarryFrom { get; init; } = [];
+
+    public RetainedDestination? Destination { get; init; }
+
+    public bool InvalidatesStorage { get; init; }
 
     public ImmutableArray<Use> Uses { get; init; } = [];
 

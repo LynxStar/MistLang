@@ -19,14 +19,14 @@ internal class Animal
 }
 
 internal class AnimalHandler<T>
-    where T : Snippet.Animal
+    where T : Animal
 {
     [System.Diagnostics.CodeAnalysis.AllowNull]
     public T Animal;
 
     public AnimalHandler(T animal)
     {
-        this.Animal = animal;
+        MistǀReceiver<T>.Rebind(ref this.Animal, animal);
     }
 
     public string GetSpeciesName()

@@ -1,6 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -10,6 +12,18 @@ internal static class IndexerEmitter
     public static void Emit(
         Indexer indexer, bool emitReadonly, bool readonlyGetter, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        foreach(var parameter in indexer.ParametersList)
+        {
+            if(LendingConvention.AllowsPrivateCopy(parameter)
+                && LendingConvention.LocatedStruct(TypeNameEmitter.Closed(parameter.Type))
+                && (parameter.DeclarationNode ?? indexer.DeclarationNode) is { } at)
+            {
+                AsyncLentLocations.Refuse("this[]", at,
+                    "the indexer cannot take a borrowed struct by location. Use a named method with a borrowed parameter", diagnostics);
+                return;
+            }
+        }
+
         var fillsNativeSlot = NativeSlotFills.Fills(indexer);
         var asyncGetter = AsyncPromotion.IsPromoted(indexer.Getter);
         var asyncSetter = AsyncPromotion.IsPromoted(indexer.Setter);
@@ -32,7 +46,7 @@ internal static class IndexerEmitter
         var metadataName = IndexerMetadataName.Of(indexer.DeclaringType);
         if(metadataName != "Item")
         {
-            writer.WriteLine($"[System.Runtime.CompilerServices.IndexerName(\"{metadataName}\")]");
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.IndexerName")}(\"{metadataName}\")]");
         }
 
         if(IntrinsicCloneEmitter.Forwards(indexer.Modifiers, indexer.DeclaringType))
@@ -46,8 +60,13 @@ internal static class IndexerEmitter
             ? indexer.Modifiers with { Accessibility = remaining.Accessibility } : indexer.Modifiers;
         var memberReadonly = emitReadonly || (asyncSetter && readonlyGetter);
         var modifiers = MemberModifierEmitter.Emit(ownModifiers, memberReadonly, fillsNativeSlot);
-        var type = TypeNameEmitter.Emit(indexer.Type);
-        var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics);
+        var type = RefKeywords.For(indexer.Modifiers.IsRef, indexer.Modifiers.ReturnsReadonlyRef) + TypeNameEmitter.Emit(indexer.Type);
+        var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics, isIndexer: true);
+
+        if(OverloadNames.Marker(indexer) is { } marker)
+        {
+            parameters = $"{OverloadNames.MarkerParameter(marker)}, {parameters}";
+        }
 
         AttributeEmitter.EmitLines(indexer.DeclaredAttributesList, writer, diagnostics);
         writer.WriteLine($"{modifiers}{type} this[{parameters}]");

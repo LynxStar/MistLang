@@ -18,7 +18,7 @@ internal sealed partial class FactFlow
 
         if(left.Bindings.Values.Count != right.Bindings.Values.Count || left.Results.Count != right.Results.Count
             || left.CompoundInputs.Count != right.CompoundInputs.Count || left.Bag.Common.Length != right.Bag.Common.Length
-            || left.Bag.Alternatives.Length != right.Bag.Alternatives.Length)
+            || left.Bag.Alternatives.Length != right.Bag.Alternatives.Length || !left.SeenClosures.SetEquals(right.SeenClosures))
         {
             return false;
         }
@@ -38,11 +38,11 @@ internal sealed partial class FactFlow
             return ReferenceEquals(mine.Type, theirs.Type);
         }
 
-        foreach(var holder in left.Bindings.Order)
+        bool sameBinding(object holder, object other)
         {
             var mine = left.Bindings.Values[holder];
-            if(right.Bindings.Get(holder) is not { } theirs
-                || ((left.StableHolders.Contains(holder) || right.StableHolders.Contains(holder)) && !ReferenceEquals(mine, theirs)) || !pair(mine, theirs))
+            if(right.Bindings.Get(other) is not { } theirs
+                || ((left.StableHolders.Contains(holder) || right.StableHolders.Contains(other)) && !ReferenceEquals(mine, theirs)) || !pair(mine, theirs))
             {
                 return false;
             }
@@ -51,6 +51,34 @@ internal sealed partial class FactFlow
             var b = right.Details.GetValueOrDefault(theirs) ?? Knowledge.Unknown;
             if(!a.Values.Equals(b.Values) || !a.Bounds.SetEquals(b.Bounds) || !Equals(a.Length, b.Length) || !Equals(a.Slice, b.Slice)
                 || a.RefusedSlice != b.RefusedSlice || !Equals(a.Literal, b.Literal) || !Equals(a.IndexValue, b.IndexValue) || !Equals(a.Real, b.Real) || !a.Matches.SetEquals(b.Matches))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        foreach(var holder in left.Bindings.Order)
+        {
+            if(holder is not MemberHolder && !sameBinding(holder, holder))
+            {
+                return false;
+            }
+        }
+
+        foreach(var (expression, result) in left.Results)
+        {
+            if(result.Variables is [var mine] && right.Results.GetValueOrDefault(expression)?.Variables is [var theirs]
+                && !pair(mine, theirs))
+            {
+                return false;
+            }
+        }
+
+        foreach(var member in left.Bindings.Order.OfType<MemberHolder>())
+        {
+            var owner = forward.GetValueOrDefault(member.Receiver) ?? member.Receiver;
+            if(!pair(member.Receiver, owner) || !sameBinding(member, member with { Receiver = owner }))
             {
                 return false;
             }
@@ -113,6 +141,10 @@ internal sealed partial class FactFlow
         return !left.Results.Any(entry => !right.Results.TryGetValue(entry.Key, out var other) || !term(entry.Value, other))
             && !left.CompoundInputs.Any(entry => !right.CompoundInputs.TryGetValue(entry.Key, out var other) || !term(entry.Value, other))
             && forward.All(pair => left.Details.GetValueOrDefault(pair.Key) is var a && right.Details.GetValueOrDefault(pair.Value) is var b
-                && Equals(a?.Literal, b?.Literal) && (a?.Matches ?? []).SetEquals(b?.Matches ?? []));
+                && (a?.IsAbsent ?? false) == (b?.IsAbsent ?? false)
+                && (a?.NeedsSlotFactsOnRead ?? false) == (b?.NeedsSlotFactsOnRead ?? false)
+                && Equals(a?.Literal, b?.Literal) && (a?.Matches ?? []).SetEquals(b?.Matches ?? [])
+                && (a?.MemberResultSlots ?? []).SetEquals(b?.MemberResultSlots ?? [])
+                && (a?.StampedRefinements ?? []).SetEquals(b?.StampedRefinements ?? []));
     }
 }

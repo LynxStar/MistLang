@@ -34,7 +34,7 @@ internal sealed class DelegateResolver
     public ResolvedDelegate ResolveDelegate<TNode>(TNode node, Scope scope, IMethodHost host, string memberName)
         where TNode : SyntaxNode, IDelegateNode
     {
-        var modifiers = ModifierBuilder.ForMember(node, context.Diagnostics, host as MistType);
+        var modifiers = ModifierBuilder.ForMember(node, context.Diagnostics, host);
 
         var parameters = parameterBuilder.Resolve(node.Parameters, scope);
         var body = ResolveBody(node.Body);
@@ -48,7 +48,7 @@ internal sealed class DelegateResolver
         where TNode : SyntaxNode, IFullDelegateNode
     {
         var baseDelegate = ResolveDelegate(node, scope, host, memberName);
-        var (contextBindings, thisTier) = ResolveWithClauses(node.WithClauses, scope, host);
+        var (contextBindings, thisTier) = ResolveWithClauses(node.WithClauses, scope, host, baseDelegate, node is MethodDeclarationNode or ConstructorDeclarationNode);
 
         return new ResolvedFullDelegate(baseDelegate, contextBindings, thisTier);
     }
@@ -56,7 +56,9 @@ internal sealed class DelegateResolver
     private (List<ContextBinding> contextBindings, ThisTier? thisTier) ResolveWithClauses(
         ImmutableArray<WithClauseNode> withClauses,
         Scope scope,
-        IMethodHost host)
+        IMethodHost host,
+        ResolvedDelegate callable,
+        bool method)
     {
         var contextBindings = new List<ContextBinding>();
         ThisTier? thisTier = null;
@@ -70,6 +72,35 @@ internal sealed class DelegateResolver
         {
             switch(clause)
             {
+                case ProjectedCaptureClauseWithClauseNode projected:
+                    var input = callable.Parameters.Find(p => p.Name == projected.Parameter.Lexeme);
+                    if(method && !callable.Modifiers.IsStatic && !callable.Modifiers.IsAsync && host is ClassType
+                        && input is { Type: TypeParameter slot, IsRetainedByReceiver: false, IsFlattened: false, DeclarationNode: { OwnershipSpecifier: null, RefModifier: null, Modifier: null } }
+                        && ReferenceEquals(slot.DeclaringType, host) && slot.ProjectedOwnership is not null
+                        && withClauses.OfType<ProjectedCaptureClauseWithClauseNode>().Count(clause => clause.Parameter.Lexeme == input.Name) == 1)
+                    {
+                        input.RetainedOwnership = slot.ProjectedOwnership.Value;
+                    }
+                    else
+                    {
+                        context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidDisciplineProjection, projected, null,
+                            new TextValue("capture must name a parameter of the projected slot on a synchronous instance method"));
+                    }
+
+                    break;
+
+                case LiveCaptureClauseWithClauseNode live:
+                    captureParameter(live.Parameter.Lexeme, OwnershipKind.ReadonlyRef, live);
+                    break;
+                case ReceiverCaptureClauseWithClauseNode capture:
+                    captureParameter(capture.Parameter.Lexeme, capture.CaptureKind.Lexeme switch
+                    {
+                        "borrow" => OwnershipKind.Borrowed,
+                        "frozen" => OwnershipKind.Frozen,
+                        _ => OwnershipKind.Unrestricted,
+                    }, capture);
+                    break;
+
                 case ThisTierWithClauseWithClauseNode tierClause:
                     thisTier = MapOwnershipSpecifierToThisTier(tierClause.Tier);
                     if(thisTier is null)
@@ -90,6 +121,27 @@ internal sealed class DelegateResolver
         }
 
         return (contextBindings, thisTier);
+
+        void captureParameter(string name, OwnershipKind mode, WithClauseNode clause)
+        {
+            var parameter = callable.Parameters.Find(p => p.Name == name);
+            if(method && !callable.Modifiers.IsStatic && !callable.Modifiers.IsAsync && host is MemberType
+                && parameter is { IsRetainedByReceiver: false, IsFlattened: false }
+                && parameter.Modifier switch
+                {
+                    { IsRef: true, IsReadonly: true, Ownership: OwnershipKind.Unrestricted } => mode == OwnershipKind.ReadonlyRef,
+                    { IsRef: false, Ownership: OwnershipKind.Frozen } => mode is OwnershipKind.Frozen or OwnershipKind.ReadonlyRef,
+                    { IsRef: false, Ownership: OwnershipKind.Borrowed } => mode is OwnershipKind.Borrowed or OwnershipKind.Frozen or OwnershipKind.ReadonlyRef,
+                    _ => false,
+                })
+            {
+                parameter.RetainedOwnership = mode;
+            }
+            else
+            {
+                context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidReceiverCapture, clause, null, new NameValue(name));
+            }
+        }
     }
 
     internal static string RefThisTierRemedy(IMethodHost host)

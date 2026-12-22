@@ -28,7 +28,7 @@ public class Consumers
 {
     public static string GetLocale()
     {
-        var loc = (Snippet.Locale)MistContext.Peek<Snippet.Locale>();
+        var loc = (Locale)MistContext.Peek<Locale>();
         return loc.Language;
     }
 
@@ -47,16 +47,16 @@ public class Program
     public static void Main(string[] args)
     {
         {
-            var __e1309 = new Snippet.Locale("en-US");
-            MistContext.Push<Snippet.Locale>(__e1309);
+            var __e1 = new Locale("en-US");
+            MistContext.Push<Locale>(__e1);
             try
             {
-                string result = Snippet.Consumers.GetLocale();
+                string result = Consumers.GetLocale();
                 System.Console.WriteLine(result);
             }
             finally
             {
-                MistContext.Pop<Snippet.Locale>();
+                MistContext.Pop<Locale>();
             }
         }
     }

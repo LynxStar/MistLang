@@ -14,15 +14,15 @@ public class Outer
 
     public int ExposeViaInner()
     {
-        Snippet.Outer.Inner inner = new Snippet.Outer.Inner(this);
+        Outer.Inner inner = new Outer.Inner(this);
         return inner.ReadSecret();
     }
 
     private class Inner
     {
-        private Snippet.Outer owner;
+        private Outer owner;
 
-        public Inner(Snippet.Outer owner)
+        public Inner(Outer owner)
         {
             this.owner = owner;
         }

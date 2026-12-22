@@ -2,6 +2,8 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -94,6 +96,32 @@ public sealed class ResultProjectionTargetTests
         var node = new PostfixNode { Target = BindingFragments.Identifier("value"), Suffix = [Call("AsFailure")] };
 
         Assert.Null(ResultPropagationBinder.ProjectionTarget(node, Context(ExpectedResult())));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void AResultCaseCanAcceptATupleThroughItsElements(bool successFits, bool failureFits)
+    {
+        var f = new HandBuiltModel();
+        var owner = HandBuiltModel.Class("Api");
+        var bound = new TypeParameter("A", 0, owner.Scope, owner);
+        var source = new TypeParameter("T", 1, owner.Scope, owner);
+        source.ConstraintsList.Add(new TypeConstraint(bound));
+        var local = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", source));
+        var number = HandBuiltModel.Literal(f.Type("Int32"), 1);
+        var operand = new TupleLiteralExpression(HandBuiltModel.Node(), [local, number], [null, null],
+            f.Interner.GetOrCreateTupleType([source, number.Type]));
+        var fits = f.Interner.GetOrCreateTupleType([bound, number.Type]);
+        var rejects = f.Type("String");
+        var target = new ConstructedType(ExpectedResult().Definition, [successFits ? fits : rejects, failureFits ? fits : rejects]);
+        var cases = ResultTypes.Of(target)!;
+        ResultCase? expected = successFits == failureFits ? null : successFits ? ResultCase.Success : ResultCase.Failure;
+
+        Assert.Equal(expected, cases.Select(operand, f.Interner));
+        Assert.Null(cases.Select(operand.Type, f.Interner));
     }
 
     private ConstructedType ExpectedResult()

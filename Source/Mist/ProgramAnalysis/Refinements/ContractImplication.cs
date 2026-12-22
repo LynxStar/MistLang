@@ -35,7 +35,7 @@ internal static class ContractImplication
 
         if(target is RefinedType refined)
         {
-            if(LiteralPredicates.IsRefused(refined) || Contains(source, refined))
+            if(LiteralPredicates.IsRefused(refined) || IncludesRefinement(source, refined))
             {
                 return true;
             }
@@ -61,8 +61,8 @@ internal static class ContractImplication
 
         if(!HasRefinement(source) && !HasRefinement(target))
         {
-            return source is not TypeParameter and not UnknownType and not UnknownValueType
-                && target is not TypeParameter and not UnknownType and not UnknownValueType
+            return source is not TypeParameter and not UnknownType and not UnknownValueType and not CapturedValue
+                && target is not TypeParameter and not UnknownType and not UnknownValueType and not CapturedValue
                 && ConversionClassifier.Classify(source, target) is ConversionKind.Identity or ConversionKind.Implicit;
         }
 
@@ -153,17 +153,17 @@ internal static class ContractImplication
         return (left is LiftedType lifted ? lifted.Type : left).FullyQualifiedName == right.FullyQualifiedName;
     }
 
-    private static bool Contains(IMistType source, RefinedType target)
+    public static bool IncludesRefinement(IMistType source, RefinedType target)
     {
         return source switch
         {
-            TypeAlias { AliasedType: { } aliased } => Contains(aliased, target),
+            TypeAlias { AliasedType: { } aliased } => IncludesRefinement(aliased, target),
             RefinedType refined =>
                 (ReferenceEquals(refined.Declaration, target.Declaration)
                     && SameClosing(refined.Closing, target.Closing)
                     && ConversionClassifier.Classify(Requirement.Unrefined(refined), Requirement.Unrefined(target)) == ConversionKind.Identity
                     && InvariantRefinement(refined.BaseType, target.BaseType, SymbolCorrespondence.None))
-                || Contains(refined.BaseType, target),
+                || IncludesRefinement(refined.BaseType, target),
             _ => false,
         };
     }

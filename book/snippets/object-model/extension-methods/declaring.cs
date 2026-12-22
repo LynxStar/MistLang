@@ -15,12 +15,12 @@ public class Greeting
 
 public static class GreetingExtensions_declaring_0
 {
-    public static int WordCount(this Snippet.Greeting self)
+    public static int WordCount(this Greeting self)
     {
         return self.Message.Length;
     }
 
-    public static string Uppercase(this Snippet.Greeting self)
+    public static string Uppercase(this Greeting self)
     {
         return self.Message;
     }

@@ -26,9 +26,17 @@ internal class TypeParameter : MistType, ITypeParameter
 
     public int Ordinal { get; }
 
+    public TypeParameter? EnclosingParameter { get; init; }
+
+    public OwnershipKind? ProjectedOwnership { get; internal set; }
+
     public Method? DeclaringMethod { get; internal set; }
 
+    public bool ClrDeclaresUnmanaged { get; internal set; }
+
     public MistType? Domain { get; internal set; }
+
+    public bool DomainResolutionFailed { get; internal set; }
 
     /// <summary>
     /// How this parameter's type arguments are supplied. The two spellings differ in that and in
@@ -75,6 +83,9 @@ internal class TypeParameter : MistType, ITypeParameter
     /// </summary>
     public bool IsDependent { get; internal set; }
 
+    // Invalid generic clauses remain visible to binding while closing checks avoid reporting their consequences.
+    public bool HasInvalidConstraints { get; internal set; }
+
     public virtual List<TypeParameterConstraint> ConstraintsList { get; } = [];
 
     /// <summary>
@@ -84,6 +95,12 @@ internal class TypeParameter : MistType, ITypeParameter
     public Storm.Runtime.SyntaxNode? RefinementNode { get; internal set; }
 
     public Pattern? Refinement { get; internal set; }
+
+    public IMistType? ValueContract => this switch
+    {
+        { Domain: { } domain, RefinementNode: { } node, Refinement: { } predicate } => new RefinedType(domain, node) { Predicate = predicate },
+        _ => Domain,
+    };
 
     public Property? ValueProperty { get; internal set; }
 

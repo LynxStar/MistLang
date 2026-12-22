@@ -17,5 +17,7 @@ internal sealed class ReplaceExpression(SyntaxNode node, Expression slot, Expres
 
     public bool IsTake { get; } = isTake;
 
+    public bool DisplacesLoan => !IsTake && BorrowedElements.DisplacedLoan(Slot) is not null;
+
     public override IMistType Type { get; } = type;
 }

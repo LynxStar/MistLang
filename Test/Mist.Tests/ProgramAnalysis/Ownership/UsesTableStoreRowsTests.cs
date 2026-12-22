@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.StoreFragments;
 
@@ -25,6 +26,22 @@ public sealed class UsesTableStoreRowsTests
         a = u.Local("a", u.F.Engine);
         b = u.Local("b", u.F.Engine);
         g = u.Local("g", u.Gauge);
+    }
+
+    [Fact]
+    public void OnlyExchangeCanReplaceAnOccupiedOwnedArrayElement()
+    {
+        var array = u.Local("array", new ConstructedType(u.F.Model.Type("Array<,>"), [u.F.Engine, new LiftedType(u.F.Int32, 2L)]));
+        var element = new IndexExpression(HandBuiltModel.Node(), UsesFragments.Ref(array), f.One(), u.F.Engine);
+        var store = Assign(element, UsesFragments.Ref(a));
+        var replace = Replace(element, UsesFragments.Ref(a));
+
+        var refusal = Assert.Single(Assert.Single(f.At(store)).Refused);
+        Assert.Equal(RowReason.ArrayElementAccess, refusal.Reason);
+        Assert.Same(element, refusal.At);
+        var exchange = Assert.Single(f.At(replace));
+        Assert.Empty(exchange.Refused);
+        Assert.Contains(exchange.Uses, use => use.Action == UseAction.Exchange && use.Place.Root == array);
     }
 
     [Fact]

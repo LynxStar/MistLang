@@ -22,13 +22,18 @@ public sealed class ConstructorInitializerOrderingTests
         var allocation = new NewExpression(node, product, [HandBuiltModel.Literal(integer, 7L)], null,
             [new(node, "Width", first, integer), new(node, "Height", second, integer)], [integer]);
 
-        var emitted = ConstructorInitializers.Apply(allocation, expression => expression switch
+        string render(Expression expression)
         {
-            NewExpression { Initializer.Count: 0 } => "__construct_T_0(7)",
-            _ when ReferenceEquals(expression, first) => "first",
-            _ when ReferenceEquals(expression, second) => "second",
-            _ => throw new InvalidOperationException("Unexpected initializer render input."),
-        });
+            return expression switch
+            {
+                NewExpression { Initializer.Count: 0 } => "__construct_T_0(7)",
+                _ when ReferenceEquals(expression, first) => "first",
+                _ when ReferenceEquals(expression, second) => "second",
+                _ => throw new InvalidOperationException("Unexpected initializer render input."),
+            };
+        }
+
+        var emitted = ConstructorInitializers.Apply(allocation, render, entry => render(entry.Value));
 
         Assert.Equal(
             "((System.Func<T, int, T>)((__constructed1, __initialized1) => { __constructed1.Height = __initialized1; return __constructed1; }))("

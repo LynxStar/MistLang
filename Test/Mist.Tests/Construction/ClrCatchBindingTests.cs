@@ -183,9 +183,9 @@ public sealed class ClrCatchBindingTests
             return true;
         }
 
-        public IMistType ComparedType(UnboundLambdaExpression lambda, IMistType left, IMistType right)
+        public int Compare(UnboundLambdaExpression lambda, IMistType left, IMistType right)
         {
-            return left;
+            return -1;
         }
     }
 }

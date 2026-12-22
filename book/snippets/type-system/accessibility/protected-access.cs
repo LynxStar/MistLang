@@ -13,7 +13,7 @@ public class Vehicle
     }
 }
 
-public class Car : Snippet.Vehicle
+public class Car : Vehicle
 {
     private string model;
 

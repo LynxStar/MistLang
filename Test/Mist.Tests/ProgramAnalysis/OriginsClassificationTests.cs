@@ -70,7 +70,7 @@ public sealed class OriginsClassificationTests
             new LocalDeclarationStatement(copy, new NewExpression(HandBuiltModel.Node(), pair, [], null, [], [])),
             new ExpressionStatement(test));
 
-        Assert.Equal(Enum.Parse<Origin>(expected), new Origins(body, null, ScopeKind.Pure).Of(Reference(bound)));
+        Assert.Equal(Enum.Parse<Origin>(expected), new Origins(body, null, ScopeKind.Pure, keepsReceiver: member => ReferenceEquals(member, box)).Of(Reference(bound)));
     }
 
     [Theory]

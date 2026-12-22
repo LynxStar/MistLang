@@ -25,7 +25,7 @@ public class Connection
 
 public class Program
 {
-    public static void Send(Snippets.Connection conn)
+    public static void Send(Connection conn)
     {
         try
         {
@@ -37,17 +37,17 @@ public class Program
         }
     }
 
-    public static Snippets.Connection Upgrade(Snippets.Connection conn)
+    public static Connection Upgrade(Connection conn)
     {
-        var __e1309 = true;
+        var __e1 = true;
         try
         {
             System.Console.WriteLine($"Upgrading {conn.GetHost()}");
-            return MistOwnership.Handed(conn, ref __e1309);
+            return MistOwnership.Handed(conn, ref __e1);
         }
         finally
         {
-            if (__e1309)
+            if (__e1)
             {
                 conn.Drop();
             }
@@ -56,10 +56,10 @@ public class Program
 
     public static void Main()
     {
-        Snippets.Connection c = new Snippets.Connection("example.com");
+        Connection c = new Connection("example.com");
         Send(c);
-        Snippets.Connection c2 = new Snippets.Connection("other.com");
-        Snippets.Connection c3 = Upgrade(c2);
+        Connection c2 = new Connection("other.com");
+        Connection c3 = Upgrade(c2);
         try
         {
         }

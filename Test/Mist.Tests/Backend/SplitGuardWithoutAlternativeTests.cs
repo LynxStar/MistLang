@@ -1,0 +1,62 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using static Mist.Tests.Helpers.HandBuiltModel;
+
+namespace Mist.Tests.Backend;
+
+[Trait("Tier", "2")]
+public sealed class SplitGuardWithoutAlternativeTests
+{
+    [Fact]
+    public void EachPrefixedGuardRunsOnlyAfterThePreviousGuardsPass()
+    {
+        var boolean = new StructType("Boolean", "Standard", null, null, null);
+        var unit = new StructType("Void", "Standard", null, null, null);
+        var firstTwo = new BinaryExpression(Node(), Call("First", boolean), BinaryOperatorKind.LogicalAnd,
+            Call("Second", boolean, Call("BeforeSecond", unit)), boolean);
+        var condition = new BinaryExpression(Node(), firstTwo, BinaryOperatorKind.LogicalAnd,
+            Call("Third", boolean, Call("BeforeThird", unit)), boolean);
+        var body = Block(
+            new IfStatement(condition, Block(new ExpressionStatement(Call("ThenBody", unit))), null),
+            new ExpressionStatement(Call("AfterIf", unit)));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        using var lifetimes = LifetimeLowering.Enter(LifetimePlan.Empty);
+        BodyEmitter.ResetTemporaries();
+        BodyEmitter.EmitBlock(body, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var expected = """
+            if (First())
+            {
+                BeforeSecond();
+                if (Second(Standard.Void.Instance))
+                {
+                    BeforeThird();
+                    if (Third(Standard.Void.Instance))
+                    {
+                        ThenBody();
+                    }
+                }
+            }
+            AfterIf();
+            """;
+        Assert.Equal(expected.ReplaceLineEndings("\n"), writer.ToString().ReplaceLineEndings("\n").TrimEnd());
+    }
+
+    private static InvocationExpression Call(string name, IMistType result, params Expression[] arguments)
+    {
+        var method = new Method(name, result, [.. arguments.Select((argument, index) => new Parameter("p" + index, argument.Type))],
+            new MemberModifiers { IsStatic = true });
+        return new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method), arguments, result, method,
+            [.. arguments.Select(argument => argument.Type)]);
+    }
+}

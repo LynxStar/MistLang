@@ -12,6 +12,10 @@ public interface IMethod : IGenericDeclaration
 
     IReadOnlyList<IParameter> Parameters { get; }
 
+    int? ReturnedLoanParameter { get; }
+
+    IReadOnlyList<(IField Field, int IndexParameter)> EmptyStorageConditions { get; }
+
     MemberModifiers Modifiers { get; }
 
     IReadOnlyList<IContextBinding> ContextBindings { get; }

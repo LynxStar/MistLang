@@ -10,50 +10,27 @@ public linear class Connection
     public void Drop() { Console.WriteLine($"Connection({Id}).Drop()"); }
 }
 
-public relevant class Subscription
+public affine class Ticket
 {
-    int Id;
-    bool Dropped;
-    public Subscription(int id) { this.Id = id; this.Dropped = false; }
-    public void Drop()
-    {
-        if (Dropped) { return; }
-        this.Dropped = true;
-        Console.WriteLine($"Subscription({Id}).Drop()");
-    }
+    public void Drop() { Console.WriteLine("Ticket.Drop()"); }
 }
 
-public affine class AffineHolder<T> where T : affine
+public linear class Holder<T> where T : affine
 {
     T Value;
-    public AffineHolder(owned T value) { this.Value = value; }
-    public void Drop() { Console.WriteLine("AffineHolder<T>.Drop()"); }
-}
-
-public relevant class RelevantHolder<T> where T : relevant
-{
-    T Value;
-    bool Dropped;
-    public RelevantHolder(T value) { this.Value = value; this.Dropped = false; }
-    public void Drop()
-    {
-        if (Dropped) { return; }
-        this.Dropped = true;
-        Console.WriteLine("RelevantHolder<T>.Drop()");
-    }
+    public Holder(owned T value) { this.Value = value; }
+    public void Drop() { Console.WriteLine("Holder<T>.Drop()"); }
 }
 
 public class Program
 {
     public static void Main()
     {
-
-        with (new AffineHolder<Connection>(new Connection(1)))
         {
-            Console.WriteLine("Linear type in affine box");
+            var ticket = new Holder<Ticket>(new Ticket());
         }
-
-        var r = new RelevantHolder<Subscription>(new Subscription(2));
-        Console.WriteLine("Relevant type in relevant box");
+        {
+            var connection = new Holder<Connection>(new Connection(1));
+        }
     }
 }

@@ -1,6 +1,6 @@
 namespace Standard;
 
-public readonly struct DivisionError : Error
+public readonly struct DivisionError : IError
 {
     public string Message { get; }
 

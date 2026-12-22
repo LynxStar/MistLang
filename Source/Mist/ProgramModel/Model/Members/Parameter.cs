@@ -16,6 +16,10 @@ internal sealed class Parameter(
 
     public ParameterModifier Modifier { get; } = modifier;
 
+    public OwnershipKind RetainedOwnership { get; internal set; }
+
+    public bool IsRetainedByReceiver => RetainedOwnership != OwnershipKind.Unrestricted;
+
     internal bool IsFailed { get; set; }
 
     public ParameterNode? DeclarationNode { get; init; }
@@ -41,6 +45,8 @@ internal sealed class Parameter(
     /// <see cref="Type"/> stays non-optional when this is set; see <see cref="Construction.Binding.ClrInboundLifting"/>.
     /// </summary>
     public bool ClrDeclaresNullable { get; init; }
+
+    public bool IsClrProjected { get; init; }
 
     public List<AttributeData> AttributesList { get; } = [];
 

@@ -1,7 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -11,86 +10,8 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
-internal static class TypeEmitter
+internal static partial class TypeEmitter
 {
-    /// <summary>
-    /// Narrows a file's declarations to the ones this backend writes, at the boundary where it takes
-    /// its input. The model holds every declared kind on purpose, including the ones erased here, so
-    /// the filtering belongs to the backend rather than to the model. Not a general question about a
-    /// type -- <see cref="Emit"/> is total, and anything walking declarations should call that.
-    /// </summary>
-    public static bool ProducesDeclaration(DeclaredType type)
-    {
-        return type is MemberType or EnumType or Newtype && !SuppliedByBackend(type);
-    }
-
-    /// <summary>
-    /// The declarations whose C# the target already has, so that emitting one would collide with it
-    /// rather than add anything: an intrinsic type, whose implementation is the backend's by
-    /// declaration and whose Mist-bodied members <see cref="IntrinsicMemberEmitter"/> carries
-    /// elsewhere; Standard.Void, whose shape needs members Mist cannot spell (see
-    /// <see cref="VoidStandIn"/>); and an abstract that IS a CLR interface, where a structurally
-    /// identical duplicate would satisfy no framework API (see <see cref="ClrProjection"/>).
-    /// </summary>
-    private static bool SuppliedByBackend(DeclaredType type)
-    {
-        return type is ConcreteType { IsIntrinsic: true, CloneSource: null }
-            || OptionalUnion.IsVoid(type)
-            || (type is AbstractType && ClrProjection.Projects(type));
-    }
-
-    /// <summary>
-    /// Total over every declaration kind, and it OWNS the blank line that precedes what it writes --
-    /// so a kind that writes nothing leaves no separator behind and no caller has to ask first. A
-    /// declaration <see cref="SuppliedByBackend"/> answers for is skipped, and an alias because it
-    /// names an existing type and its uses emit as that type.
-    /// <para>
-    /// The arms that write must agree with <see cref="ProducesDeclaration"/>; the throwing default is
-    /// what keeps that agreement honest, failing the first program that declares a kind only one of
-    /// them knows.
-    /// </para>
-    /// </summary>
-    public static void Emit(
-        DeclaredType type,
-        ConstraintClosureMap closures,
-        VariadicUseRegistry uses,
-        CSharpWriter writer,
-        DiagnosticBag diagnostics,
-        ref bool anyEmitted)
-    {
-        using var emission = EmissionDiagnostics.Enter(diagnostics, Declarations.NodeOf(type));
-        using var emitting = DelegateCeiling.Emitting(Declarations.NodeOf(type), MistType.StripArity(type.Name), DiagnosticSnapshot.Type(type).Identity);
-
-        switch(type)
-        {
-            case TypeAlias:
-                break;
-
-            case DeclaredType when SuppliedByBackend(type):
-                break;
-
-            case Newtype newtype:
-                SeparateMember(writer, ref anyEmitted);
-                NewtypeEmitter.Emit(newtype, writer, diagnostics);
-                break;
-
-            case EnumType enumType:
-                SeparateMember(writer, ref anyEmitted);
-                EnumEmitter.Emit(enumType, writer, diagnostics);
-                break;
-
-            case MemberType memberType:
-                SeparateMember(writer, ref anyEmitted);
-                UnspellableTypeGuard.Report(memberType, diagnostics);
-                EmitTypeBody(memberType, closures, uses, writer, diagnostics);
-                break;
-
-            default:
-                throw new InvalidOperationException(
-                    $"ICE: unexpected DeclaredType kind '{type.GetType().Name}' in TypeEmitter.Emit");
-        }
-    }
-
     /// <summary>
     /// Writes no using directives or namespace: those belong to the file, and
     /// <see cref="CSharpEmitterV2"/> writes them once per compilation unit.
@@ -100,10 +21,17 @@ internal static class TypeEmitter
         ConstraintClosureMap closures,
         VariadicUseRegistry uses,
         CSharpWriter writer,
-        DiagnosticBag diagnostics)
+        DiagnosticBag diagnostics,
+        ILookup<MistType, IReadOnlyList<int>>? nestedWidths = null)
     {
+        if(type is TupleNewtype tupleNewtype)
+        {
+            TupleNewtypeEmitter.Emit(tupleNewtype, writer);
+            return;
+        }
+
         using var emission = EmissionDiagnostics.Enter(diagnostics, type.DeclarationNode);
-        var closedConstraints = closures.For(type);
+        var closedConstraints = ClosingWitnesses.NeedsConstructionFactory(type) ? [] : closures.For(type);
 
         if(type.DeclaringType is null)
         {
@@ -117,9 +45,11 @@ internal static class TypeEmitter
             ClassType => "class",
             _ => throw new InvalidOperationException($"ICE: unexpected MemberType kind '{type.GetType().Name}' in TypeEmitter"),
         };
-        var instance = UnionSpecialization.Current();
-        var accessibility = MemberModifierEmitter.Spell(CarrierVisibility.Restrict(type.Modifiers.Accessibility,
-            ReferenceEquals(instance?.Definition, type) ? instance : null));
+        var current = UnionSpecialization.Current();
+        var instance = ReferenceEquals(current?.Definition, type) ? current : null;
+        var placement = instance is null ? null : NestedUnionPlacement.For(instance);
+        var access = CarrierVisibility.Restrict(type.Modifiers.Accessibility, instance);
+        var accessibility = CarrierVisibility.Spell(access, instance is not null && UnionSpecialization.GrantsAssemblyAccess(instance));
         var sealedModifier = type is ClassType && type.Modifiers.IsSealed ? "sealed " : "";
         var readonlyModifier = type.IsReadonly && type is StructType ? "readonly " : "";
 
@@ -151,29 +81,36 @@ internal static class TypeEmitter
         if(type is StructType)
         {
             // Half of the offset guarantee FlattenedStruct.Fields describes; the field order is the
-            // other half. Fully qualified rather than importing InteropServices, which would add a
-            // using to every emitted file for the sake of the ones declaring a struct.
+            // other half. Named through TypeNames rather than importing InteropServices, which would
+            // add a using to every emitted file for the sake of the ones declaring a struct.
             writer.WriteLine(
-                "[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]");
+                $"[{TypeNames.Attribute("System.Runtime.InteropServices.StructLayout")}({TypeNames.Of("System.Runtime.InteropServices.LayoutKind")}.Sequential)]");
         }
 
         AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics);
 
         SlotLift.ReportUnboundedParameterized(type, diagnostics);
 
+        var reimplemented = type is ClassType implementingClass ? InheritedDefaultConformances.ReimplementedBy(implementingClass).ToList() : [];
         writer.WriteLine(
-            $"{accessibility}{sealedModifier}{readonlyModifier}{refModifier}{typeKeyword} {typeName}{EmitBaseList(type, closedConstraints)}");
+            $"{accessibility}{sealedModifier}{readonlyModifier}{refModifier}{typeKeyword} {typeName}{TypeBaseList.Emit(type, typeName, closedConstraints, reimplemented)}");
         ConstraintEmitter.Emit(Parameters(type), writer);
         using var holding = type is ConcreteType holder
             ? FieldReceiver.Holding(holder, typeName, flattened?.Fields.Select(field => field.Field) ?? holder.FieldsList)
+            : null;
+        using var relocatedReach = instance is not null && placement is not null && type is ConcreteType relocated
+            ? UnsafeReach.Enter(relocated, instance, placement.Owner, diagnostics)
             : null;
         using(writer.Block())
         {
             var concrete = type as ConcreteType;
             var anyEmitted = false;
             var inStruct = type is StructType;
-            var inReadonlyType = type.IsReadonly;
             var readonlyMembers = ReadonlyEmission.For(type);
+            var inheritedSlots = InheritedSlots.Of(type, diagnostics);
+            using var inheritedReach = SlotReach.OfInherited(inheritedSlots);
+            var nativeStaticConstructor = flattened is not null && !StaticHolders.Keeps(type)
+                && StaticHolders.HasAbsorbedConstructor(flattened.Ancestors);
 
             if(concrete is not null)
             {
@@ -181,33 +118,53 @@ internal static class TypeEmitter
                 anyEmitted = DefaultWitnesses.Stored(concrete).Count > 0 || ConstructorWitnesses.Stored(concrete).Count > 0;
             }
 
-            // Each field is a single line, so they run together as one block with no separator
-            // between them.
+            var deferInstanceInitializers = StructFieldInitializers.Deferred(concrete);
             if(flattened is not null)
             {
-                foreach(var field in flattened.Fields)
+                if(!StaticHolders.Keeps(type))
                 {
-                    FieldEmitter.Emit(field, inReadonlyType, writer, diagnostics);
-                    anyEmitted = true;
+                    StaticHolderEmitter.EmitNativeStructStorage((StructType)type, flattened, nativeStaticConstructor, inheritedSlots,
+                        readonlyMembers, type.IsReadonly, writer, diagnostics, ref anyEmitted, deferInstanceInitializers);
+                }
+                else
+                {
+                    foreach(var field in flattened.Fields.Where(field => !StaticHolders.IsHeld(field.Field, type)))
+                    {
+                        using var statics = field.Field.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
+                        FieldEmitter.Emit(field, type.IsReadonly, writer, diagnostics,
+                            deferInitializer: deferInstanceInitializers && !field.Field.Modifiers.IsStatic);
+                        anyEmitted = true;
+                    }
                 }
             }
-            else
+            else if(type is ClassType classOwner)
             {
-                foreach(var field in concrete?.FieldsList ?? [])
-                {
-                    FieldEmitter.Emit(field, inReadonlyType, writer, diagnostics);
-                    anyEmitted = true;
-                }
+                ClassStorageEmitter.Emit(classOwner, writer, diagnostics, ref anyEmitted);
             }
 
-            foreach(var parameter in Parameters(type))
+            var explicitDispatchers = new HashSet<(Method Slot, string Signature)>();
+            anyEmitted |= ValueRouteEmitter.EmitMembers(type, inheritedSlots, explicitDispatchers, writer, diagnostics);
+
+            if(concrete is not null)
             {
-                if(DependentCarrierNames.ValueProperty(parameter) is { } projection)
+                using var statics = SlotReach.OfInheritedStatics(inheritedSlots);
+                StaticHolderEmitter.Emit(concrete, flattened, type.IsReadonly, writer, diagnostics, ref anyEmitted);
+            }
+
+            var projectedParameters = IsSpecializing(type)
+                ? type.TypeParametersList.Where(parameter => TypeNameEmitter.Closed(parameter) is LiftedType)
+                : Parameters(type);
+
+            foreach(var parameter in projectedParameters)
+            {
+                if(!SlotRoutes.IsValueRouted(parameter) && DependentCarrierNames.ValueProperty(parameter) is { } projection)
                 {
                     writer.WriteLine(projection);
                     anyEmitted = true;
                 }
             }
+
+            SlotBaseEmitter.EmitAnswers(type, writer, diagnostics, ref anyEmitted);
 
             // Named before any constructor is emitted, because a constructor's chain call has to
             // name an initializer that is only emitted further down.
@@ -221,10 +178,17 @@ internal static class TypeEmitter
                 IntrinsicCloneEmitter.EmitWrapper(concrete!, writer);
             }
 
-            foreach(var constructor in concrete?.ConstructorsList ?? [])
+            foreach(var constructor in concrete?.ConstructorsList.Where(constructor => !StaticHolders.IsHeld(constructor)
+                && (!nativeStaticConstructor || !constructor.Modifiers.IsStatic)) ?? [])
             {
                 SeparateMember(writer, ref anyEmitted);
                 ConstructorEmitter.Emit(constructor, type, writer, diagnostics, initNames);
+            }
+
+            if(concrete is not null && ValueRouteEmitter.NeedsConstructor(concrete))
+            {
+                SeparateMember(writer, ref anyEmitted);
+                ValueRouteEmitter.EmitConstructor(concrete, writer, diagnostics);
             }
 
             foreach(var ancestor in flattened?.Ancestors ?? [])
@@ -245,13 +209,18 @@ internal static class TypeEmitter
 
             var properties = flattened?.Properties ?? (IReadOnlyList<Property>)type.PropertiesList;
 
-            foreach(var property in properties)
+            foreach(var property in properties.Where(property => !StaticHolders.IsHeld(property, type)
+                && (type is not ClassType || !ClassStorageEmitter.HasStaticInitializer(property))
+                && (flattened is null || StaticHolders.Keeps(type) || !StaticHolderEmitter.HasNativeStorage(property))))
             {
                 using var inherited = Substituting(flattened?.PropertyPaths.GetValueOrDefault(property));
+                using var statics = property.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
+                using var copied = property.Modifiers.IsStatic ? BodyEmitter.CopyingStatics(type, property.DeclaringType) : null;
                 SeparateMember(writer, ref anyEmitted);
                 PropertyEmitter.Emit(
                     property, readonlyMembers.OnProperty(property), readonlyMembers.OnGetterOf(property),
-                    writer, diagnostics, type is AbstractType abstractType && InterfaceHiding.Hides(property, abstractType), type as StructType);
+                    writer, diagnostics, type is AbstractType abstractType && InterfaceHiding.Hides(property, abstractType),
+                    deferInitializer: deferInstanceInitializers && !property.Modifiers.IsStatic, self: type as StructType);
             }
 
             SpreadProjectionEmitter.Emit(type, flattened, writer, ref anyEmitted);
@@ -269,6 +238,11 @@ internal static class TypeEmitter
             foreach(var method in methods)
             {
                 using var inherited = Substituting(flattened?.MethodPaths.GetValueOrDefault(method));
+                if(method.EnclosingConditions.Count > 0 && UnionSpecialization.Current() is { } receiver
+                    && !OverloadResolution.AdmitsConstraintOverload(method, TypeSubstitution.ForReceiver(receiver), new()))
+                {
+                    continue;
+                }
 
                 if(UnionSpecialization.Specializes(method))
                 {
@@ -366,25 +340,54 @@ internal static class TypeEmitter
                 DropEmitter.Emit(concrete, writer, ref anyEmitted);
             }
 
-            var restated = concrete is null ? [] : DefaultMemberDuplication.For(concrete, methods);
+            if(ConstructionLowering.NeedsTrackedRelease && concrete is StructType && ConstructionLowering.Tracks(concrete))
+            {
+                SeparateMember(writer, ref anyEmitted);
+                ConstructionLowering.EmitTrackedRelease(concrete, writer);
+            }
+
+            var restated = concrete is null ? [] : DefaultMemberDuplication.For(concrete, methods).FindAll(entry => !entry.NeedsAsyncStorage);
 
             foreach(var inherited in restated)
             {
                 using var through = Substituting(inherited.Path);
-                using var closing = QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
+                using var qualified = inherited.Explicit ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
+                using var answering = SlotReach.OfRestated(inherited.Method, inherited.Path, diagnostics);
+                using var restating = DefaultMemberDuplication.Writing(inherited);
                 SeparateMember(writer, ref anyEmitted);
-                EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type);
+                if(inherited.RoutedClosing)
+                {
+                    EmitClosingRestatedDefault(inherited.Method, inherited.Closing, concrete!, explicitDispatchers, writer, diagnostics);
+                }
+                else
+                {
+                    EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type,
+                        explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName);
+                }
             }
 
             if(concrete is not null)
             {
                 ConformanceEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                if(concrete is ClassType conformer)
+                {
+                    InheritedDefaultBridges.EmitRelays(conformer, writer, diagnostics, ref anyEmitted);
+                    InheritedDefaultBridges.EmitInherited(conformer, reimplemented, writer, diagnostics, ref anyEmitted);
+                }
+
                 AsyncSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
-                ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                if(concrete is StructType structureWithSlots)
+                {
+                    AsyncSlotReceiver.EmitAnswers(structureWithSlots, writer, diagnostics, ref anyEmitted);
+                }
+
+                ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers);
                 SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 IteratorBoilerplateEmitter.Emit(
-                    concrete, [.. methods, .. restated.ConvertAll(entry => entry.Method)], writer, ref anyEmitted);
+                    concrete, [.. methods, .. restated.Where(entry => !entry.Explicit && !entry.RoutedClosing && entry.GeneratedName is null).Select(entry => entry.Method)],
+                    writer, ref anyEmitted);
             }
 
             foreach(var (witness, i) in closedConstraints.Select((witness, i) => (witness, i)))
@@ -398,11 +401,8 @@ internal static class TypeEmitter
                 EmitConstraintFactory(type, witness, writer);
             }
 
-            foreach(var nested in type.NestedTypes.OfType<DeclaredType>())
-            {
-                Emit(nested, closures, uses, writer, diagnostics, ref anyEmitted);
-            }
-
+            EmitNestedTypes(type, closures, uses, writer, diagnostics, ref anyEmitted, nestedWidths);
+            relocatedReach?.Emit(writer);
             AccessorHolder.WritePending(type, writer);
         }
 
@@ -415,6 +415,9 @@ internal static class TypeEmitter
         {
             AccessorHolder.WritePending(home: null, writer);
         }
+
+        SlotBaseEmitter.EmitDeclaration(type, accessibility, writer, diagnostics);
+        ValueRouteEmitter.EmitView(type, accessibility, writer);
     }
 
     public static IDisposable? Substituting(IReadOnlyList<ConstructedType>? path)
@@ -431,9 +434,10 @@ internal static class TypeEmitter
         var members = StructAncestorFactory.Members(flattened);
         var defaults = DefaultWitnesses.Stored(type);
         var constructors = ConstructorWitnesses.Stored(type);
-        var parameters = string.Join(", ", defaults.Select(DefaultConstraintWitness.Parameter)
+        var routed = SlotRoutes.Carried(type);
+        var parameters = string.Join(", ", SlotRoutes.HiddenParameters(routed).Concat(defaults.Select(DefaultConstraintWitness.Parameter))
             .Concat(ConstructorWitnesses.Parameters(constructors)).Append(StructAncestorFactory.Parameters(members)));
-        var arguments = string.Join(", ", defaults.Select(DefaultConstraintWitness.Name)
+        var arguments = string.Join(", ", SlotRoutes.HiddenNames(routed).Concat(defaults.Select(DefaultConstraintWitness.Name))
             .Concat(ConstructorWitnesses.Names(constructors)).Append(StructAncestorFactory.Arguments(members)));
         var name = StructAncestorFactory.Name(flattened);
 
@@ -441,6 +445,7 @@ internal static class TypeEmitter
         writer.WriteLine($"private {CleanName(type)}({parameters})");
         using(writer.Block())
         {
+            ValueRouteEmitter.EmitAssignments(type, writer);
             DefaultWitnesses.EmitAssignments(type, writer);
             for(var i = 0; i < members.Length; i++)
             {
@@ -475,60 +480,56 @@ internal static class TypeEmitter
         }
     }
 
-    internal static void EmitRestatedDefault(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null)
+    internal static void EmitRestatedDefault(
+        Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null,
+        IMistType? explicitClosing = null, string? generatedName = null, string? routedName = null)
     {
         if(method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, owner))
         {
-            AsyncLentLocations.Refuse(method, method.DeclarationNode ?? method.Body!.Node,
-                "the abstract default has no storage cell for the implementing struct", diagnostics);
+            AsyncStructReceiver.RefuseDefault(method, method.DeclarationNode ?? method.Body!.Node, diagnostics);
             return;
         }
 
-        writer.WriteLine($"public {(method.Modifiers.IsAsync ? "async " : "")}{MethodEmitter.EmitSignature(method, diagnostics)}");
-        using(writer.Block())
+        var accessibility = explicitClosing is null ? "public " : "";
+        if(generatedName is not null)
         {
-            EmitDefaultBody(method, writer, diagnostics, owner);
+            var access = MethodEmitter.ClosedSignatureAccessibility(method);
+            accessibility = MemberModifierEmitter.Spell(access == Accessibility.Protected ? Accessibility.Private : access);
         }
+
+        var interfaceName = explicitClosing is null ? null : TypeNameEmitter.Emit(
+            (owner is null ? null : SlotLift.Base(explicitClosing, owner)) ?? explicitClosing);
+        var name = interfaceName is null
+            ? generatedName ?? routedName ?? (owner is ConcreteType ? AbstractDispatch.RestatedName(method) : null)
+            : $"{interfaceName}.{OverloadNames.Spelled(method)}";
+        using var receiver = interfaceName is null ? null : ReceiverSpelling.EnterAbstractDefault(interfaceName);
+        EmitSlot(method, writer, diagnostics, accessibility, name, owner, constraints: explicitClosing is null,
+            abstractSignature: explicitClosing is not null || routedName is not null);
     }
 
     /// <summary>
-    /// The concrete base comes first because C# requires it to. Mist keeps the two apart --
-    /// <see cref="ConcreteType.BaseType"/> against <see cref="MemberType.BaseAbstractTypes"/> --
-    /// so the ordering does not depend on how the declaration was written.
+    /// A default that a call on the type could not name (<see cref="AbstractDefaultCallAnalyzer"/>) answers only its own
+    /// closing. An explicit dispatcher can already implement that slot. The named copy is still required for a
+    /// restated default that calls it on <c>this</c>, since a cast to the closing would copy a struct.
     /// </summary>
-    private static string EmitBaseList(MemberType type, IReadOnlyList<ConstructorWitness> closedConstraints)
+    private static void EmitClosingRestatedDefault(Method method, IMistType closing, ConcreteType owner,
+        HashSet<(Method Slot, string Signature)> explicitDispatchers, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var bases = new List<string>();
-
-        // A struct's base is flattened in, and naming it here would have C# read it as an
-        // interface for the struct to implement.
-        if(type is ConcreteType { BaseType: { } baseType } and not StructType)
+        var name = AbstractDispatch.ClosingRestatedName(method, closing);
+        var spelled = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
+        string signature;
+        using(TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true))
         {
-            bases.Add(TypeNameEmitter.Emit(baseType));
+            signature = MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{OverloadNames.Spelled(method)}");
         }
 
-        foreach(var abstractRef in SlotLift.Reached(type))
+        if(!explicitDispatchers.Contains((method, signature)))
         {
-            if(type is ConcreteType { DerivedCloneConformance: { } derived } concrete
-                && derived.FullyQualifiedName == abstractRef.FullyQualifiedName)
-            {
-                if(DerivedCloneEmitter.IsEmitted(concrete))
-                {
-                    bases.Add($"Standard.IClonable<{DerivedCloneEmitter.SelfName(concrete)}>");
-                }
-
-                continue;
-            }
-
-            bases.Add(TypeNameEmitter.Emit(SlotLift.Base(abstractRef, type) ?? abstractRef));
+            writer.WriteLine($"{signature} => {GenericReadonlyLoan.RefPrefix(method)}this.{name}{MethodEmitter.ForwardingTypeArguments(method)}({MethodEmitter.ForwardingArguments(method)});");
+            writer.WriteBlankLine();
         }
 
-        foreach(var witness in closedConstraints)
-        {
-            bases.Add(ConstructorConstraintInterfaces.Closed(witness.Signature, witness.Factory, EmitTypeName(type)));
-        }
-
-        return bases.Count > 0 ? $" : {string.Join(", ", bases)}" : "";
+        EmitRestatedDefault(method, writer, diagnostics, owner, routedName: name);
     }
 
     /// <summary>
@@ -549,11 +550,18 @@ internal static class TypeEmitter
         Method method, MemberType type, bool emitReadonly, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         using var emitting = DelegateCeiling.Emitting(method.DeclarationNode, $"{MistType.StripArity(type.Name)}.{method.Name}", DiagnosticSnapshot.Symbol(method, method.Name).Identity);
-        MethodEmitter.ReportReadonlyRefReturn(method, type.DeclarationNode, diagnostics);
+        var holder = StaticHolders.AbsorbingHolder(method, type);
+        using var holderSlots = holder is null ? null : SlotReach.OfAbsorbingHolder(holder);
+        using var absorbed = holder is null ? SlotReach.OfAbsorbedStatic(method, type) : SlotReach.OfInheritedStatics(InheritedSlots.Of(holder, diagnostics));
 
         if(type is AbstractType abstractType)
         {
             EmitInterfaceMethod(method, writer, diagnostics, InterfaceHiding.Hides(method, abstractType));
+            if(AsyncSlotReceiver.Slot(method) is { } slot)
+            {
+                writer.WriteBlankLine();
+                AsyncSlotReceiver.EmitContract(slot, abstractType, writer, diagnostics);
+            }
         }
         else
         {
@@ -561,33 +569,9 @@ internal static class TypeEmitter
         }
     }
 
-    /// <summary>
-    /// No accessibility modifier: C# interface members are implicitly public. A body makes this a
-    /// default implementation rather than a slot, and needs no lowering: a C# default interface method
-    /// is reachable on exactly the abstract-typed references Mist expects it on. A concrete-typed
-    /// reference reaches it through <see cref="DefaultMemberDuplication"/>.
-    /// </summary>
-    internal static void EmitInterfaceMethod(Method method, CSharpWriter writer, DiagnosticBag diagnostics, bool hides = false)
+    internal static void WriteHeader(string header, List<string> constraints, CSharpWriter writer)
     {
-        var signature = MethodEmitter.EmitSignature(method, diagnostics);
-        var hiding = hides ? "new " : "";
-        var constraints = MethodEmitter.ConstraintLines(method);
-
-        if(method.Body is null)
-        {
-            writer.WriteLine(constraints.Count == 0 ? $"{hiding}{signature};" : hiding + signature);
-            writer.Indent();
-
-            for(var i = 0; i < constraints.Count; i++)
-            {
-                writer.WriteLine(i == constraints.Count - 1 ? $"{constraints[i]};" : constraints[i]);
-            }
-
-            writer.Dedent();
-            return;
-        }
-
-        writer.WriteLine($"{hiding}{(method.Modifiers.IsAsync ? "async " : "")}{signature}");
+        writer.WriteLine(header);
         writer.Indent();
 
         foreach(var constraint in constraints)
@@ -596,106 +580,5 @@ internal static class TypeEmitter
         }
 
         writer.Dedent();
-        using(writer.Block())
-        {
-            EmitDefaultBody(method, writer, diagnostics);
-        }
-    }
-
-    private static void EmitDefaultBody(Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null)
-    {
-        if(method.Modifiers.IsAsync)
-        {
-            BodyEmitter.EmitMethodBody(method, method.Body!, writer, diagnostics, owner: owner);
-        }
-        else
-        {
-            BodyEmitter.EmitSynchronousMethodBody(method, method.Body!, writer, diagnostics, owner: owner);
-        }
-    }
-
-    internal static string EmitTypeName(MemberType type)
-    {
-        var parameters = Parameters(type);
-
-        if(parameters.Count == 0)
-        {
-            return CleanName(type);
-        }
-
-        var baseName = CleanName(type);
-        var typeParams = string.Join(", ", parameters.Select(DependentCarrierNames.Parameter));
-        return $"{baseName}<{typeParams}>";
-    }
-
-    /// <summary>
-    /// The type parameters the C# declaration carries: those written in Mist, then the ones
-    /// <see cref="SlotLift"/> adds. Appending keeps a written argument at the position it was
-    /// written, so lifting a slot onto an already-generic abstract does not move <c>TIn</c>.
-    /// </summary>
-    internal static IReadOnlyList<TypeParameter> Parameters(MemberType type)
-    {
-        var lifted = SlotLift.Lifted(type);
-
-        // A specialization declares the pack's expansion in the pack's place, which is what makes
-        // it a C# generic of a definite width.
-        var declared = Monomorph.InScope() is { } monomorph && monomorph.Owns(type.TypeParametersList)
-            ? monomorph.Parameters(type.TypeParametersList)
-            : IsSpecializing(type) ? [] : type.TypeParametersList;
-
-        return lifted.Count == 0 ? declared : [.. declared, .. lifted];
-    }
-
-    /// <summary>
-    /// The registered name is not a C# identifier, so nothing may emit it verbatim -- a
-    /// declaration names its parameters instead (<see cref="EmitTypeName"/>) and a constructor
-    /// names neither.
-    /// </summary>
-    internal static string CleanName(MemberType type)
-    {
-        return IdentifierSpelling.Of(DeclaredName(type));
-    }
-
-    internal static string DeclaredName(MemberType type)
-    {
-        // A specialization's name carries its arity, and every member that WRITES the type name
-        // rather than referring to it -- a constructor above all -- has to use the same one.
-        if(Monomorph.InScope() is { } monomorph && monomorph.Owns(type.TypeParametersList))
-        {
-            return MonomorphSet.SpecializedName(type.Name, monomorph.Widths);
-        }
-
-        if(IsSpecializing(type))
-        {
-            return UnionSpecialization.Name(UnionSpecialization.Current()!);
-        }
-
-        return MistType.StripArity(type.Name);
-    }
-
-    internal static IDisposable Specializing(ConstructedType instance)
-    {
-        return new Both(UnionSpecialization.For(instance), TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(instance)));
-    }
-
-    internal static IDisposable Specializing(Method method, IReadOnlyList<IMistType> arguments)
-    {
-        return new Both(
-            UnionSpecialization.For(method, arguments),
-            TypeNameEmitter.Substituting(TypeSubstitution.ForMethod(method, arguments)));
-    }
-
-    private static bool IsSpecializing(MemberType type)
-    {
-        return ReferenceEquals(UnionSpecialization.Current()?.Definition, type);
-    }
-
-    private sealed class Both(IDisposable first, IDisposable second) : IDisposable
-    {
-        public void Dispose()
-        {
-            second.Dispose();
-            first.Dispose();
-        }
     }
 }

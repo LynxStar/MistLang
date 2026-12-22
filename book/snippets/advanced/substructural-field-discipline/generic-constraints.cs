@@ -30,7 +30,7 @@ public class LinearBox<T>
 
     public LinearBox(T value)
     {
-        this.Value = value;
+        MistǀReceiver<T>.Rebind(ref this.Value, value);
     }
 
     public T Drop()
@@ -58,7 +58,7 @@ public class OwnedBox<T>
 
     public OwnedBox(T value)
     {
-        this.Value = value;
+        MistǀReceiver<T>.Rebind(ref this.Value, value);
     }
 
     public void Drop()
@@ -78,11 +78,11 @@ public class Program
 {
     public static void Main()
     {
-        Snippets.LinearBox<Snippets.FileHandle> box = new Snippets.LinearBox<Snippets.FileHandle>(new Snippets.FileHandle(42));
+        LinearBox<FileHandle> box = new LinearBox<FileHandle>(new FileHandle(42));
         try
         {
             System.Console.WriteLine("Boxed resource created");
-            Snippets.OwnedBox<Snippets.Gauge> gaugeBox = new Snippets.OwnedBox<Snippets.Gauge>(new Snippets.Gauge(1));
+            OwnedBox<Gauge> gaugeBox = new OwnedBox<Gauge>(new Gauge(1));
             try
             {
             }

@@ -4,28 +4,28 @@ namespace ResultExample;
 
 public class Program
 {
-    public static Standard.Result__Standard_Int32__Standard_Error Read(bool fail)
+    public static ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_Error Read(bool fail)
     {
         if (fail)
         {
-            return Standard.Result__Standard_Int32__Standard_Error.Failure(new Standard.MessageError("read failed"));
+            return ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_Error.Failure(new Error("read failed"));
         }
-        return Standard.Result__Standard_Int32__Standard_Error.Success(41);
+        return ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_Error.Success(41);
     }
 
-    public static Standard.Result__Standard_Int32__Standard_Error Next(bool fail)
+    public static ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_Error Next(bool fail)
     {
-        var __e1309 = (Read(fail)).Inspect();
-        if (__e1309.IsTuple_2_Boolean_Error)
+        var __e1 = Read(fail);
+        if (!__e1.IsSuccess)
         {
-            return Standard.Result__Standard_Int32__Standard_Error.Failure(__e1309.AsTuple_2_Boolean_Error.Item2);
+            return ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_Error.Failure(__e1.Value.AsError);
         }
-        return Standard.Result__Standard_Int32__Standard_Error.Success(__e1309.AsTuple_2_Boolean_Int32.Item2 + 1);
+        return ResultʹOwnedʹUnrestricted__Standard_Int32__Standard_Error.Success(__e1.Value.AsInt32 + 1);
     }
 
     public static void Main()
     {
-        System.Console.WriteLine(Next(false).Inspect() switch { { AsTuple_2_Boolean_Int32OrNull: (true, var value) } => System.FormattableString.Invariant($"value={value}"), { AsTuple_2_Boolean_ErrorOrNull: (false, var error) } => error.Message, var _ => "unreachable" });
+        System.Console.WriteLine(Next(false).Value switch { { AsInt32OrNull: int value } => System.FormattableString.Invariant($"value={value}"), { AsErrorOrNull: Error error } => error.Message });
     }
 
     public Program()

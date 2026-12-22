@@ -7,7 +7,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        System.Collections.Immutable.ImmutableArray<int>.Builder builder = System.Collections.Immutable.ImmutableArray.CreateBuilder<int>();
+        ImmutableArray<int>.Builder builder = ImmutableArray.CreateBuilder<int>();
         builder.Add(1);
         builder.Add(2);
         ref readonly int first = ref builder.ItemRef(0);

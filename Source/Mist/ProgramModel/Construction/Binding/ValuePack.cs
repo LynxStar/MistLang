@@ -165,6 +165,7 @@ internal static class ValuePack
             : new Parameter(name, type, parameter.Modifier)
             {
                 IsFlattened = isFlattened,
+                RetainedOwnership = parameter.RetainedOwnership,
                 IsFailed = parameter.IsFailed,
                 HasNativeDefault = parameter.HasNativeDefault,
             };

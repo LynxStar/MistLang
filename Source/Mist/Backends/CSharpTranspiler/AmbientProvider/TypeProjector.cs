@@ -31,14 +31,18 @@ internal static class TypeProjector
             { IsInterface: true } => (DeclaredType)new AbstractType(mistName, namespaceName, parentScope, declaringType, null),
             { IsEnum: true } => new EnumType(mistName, namespaceName, parentScope, declaringType, null),
             { IsValueType: true } => new StructType(mistName, namespaceName, parentScope, declaringType, null),
-            _ => new ClassType(mistName, namespaceName, parentScope, declaringType, null!),
+            _ => new ClassType(mistName, namespaceName, parentScope, declaringType, null) { IsAbstract = clrType.IsAbstract },
         };
 
         shell.ClrMetadataName = clrType.FullName;
 
-        if(shell is StructType concreteType)
+        if(shell is ConcreteType concreteType)
         {
-            concreteType.ImportedStorage = new StorageLayout(false, []);
+            concreteType.HasRequiredMembers = HasRequiredMembers(clrType);
+            if(concreteType is StructType)
+            {
+                concreteType.ImportedStorage = new StorageLayout(false, []);
+            }
         }
 
         if(shell is MemberType memberType)
@@ -63,6 +67,19 @@ internal static class TypeProjector
         }
 
         return shell;
+    }
+
+    private static bool HasRequiredMembers(Type clrType)
+    {
+        for(var type = clrType; type is not null; type = type.BaseType)
+        {
+            if(HasCustomAttribute(type, "System.Runtime.CompilerServices.RequiredMemberAttribute"))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool HasCustomAttribute(Type clrType, string fullyQualifiedName)

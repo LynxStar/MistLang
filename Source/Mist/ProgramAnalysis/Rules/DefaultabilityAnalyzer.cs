@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -23,11 +24,27 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
     {
         var judged = new Dictionary<ConcreteType, List<Failure>>(ReferenceEqualityComparer.Instance);
 
-        foreach(var type in context.Types)
+        foreach(var concrete in context.Types.OfType<ConcreteType>())
         {
-            if(type is ConcreteType { IsIntrinsic: false, CloneSource: null } concrete && Defaultability.StatesAZero(concrete))
+            if(concrete is { IsIntrinsic: true } or { CloneSource: not null })
+            {
+                continue;
+            }
+
+            if(Defaultability.StatesAZero(concrete))
             {
                 judged[concrete] = Failures(concrete);
+            }
+
+            if(!concrete.ConstructorsList.Exists(constructor => constructor is { Modifiers.IsStatic: true, Body: not null }))
+            {
+                foreach(var (_, type, node) in StorageDefaults.StaticWithoutRefinementValue(concrete))
+                {
+                    if((node ?? concrete.DeclarationNode) is { } at)
+                    {
+                        context.Report(ProgramAnalysisDiagnostics.NotDefaultable, at, [], DiagnosticSnapshot.Type(type));
+                    }
+                }
             }
         }
 
@@ -162,9 +179,28 @@ internal sealed class DefaultabilityAnalyzer : IProgramAnalyzer
             return;
         }
 
+        var diagnostic = MissingStorageDefault(type, slot);
+        if(diagnostic == ProgramAnalysisDiagnostics.NotDefaultable)
+        {
+            context.Report(ProgramAnalysisDiagnostics.NotDefaultable, at, [], DiagnosticSnapshot.Type(slot.Type));
+            return;
+        }
+
         context.Report(
-            slot.Property is null ? ProgramAnalysisDiagnostics.FieldHasNoDefault : ProgramAnalysisDiagnostics.PropertyHasNoDefault, at, [],
+            diagnostic, at, [],
             new NameValue(slot.Name), DiagnosticSnapshot.Type(type), new EnumValue(declares), DiagnosticSnapshot.Type(slot.Type));
+    }
+
+    internal static MistDiagnostic MissingStorageDefault(ConcreteType owner, InstanceStorage slot)
+    {
+        if(slot.Property is not null)
+        {
+            return ProgramAnalysisDiagnostics.PropertyHasNoDefault;
+        }
+
+        return Defaultability.StartsFromZero(owner, slot) && RefinementClosings.StorageNeedsValue(slot.Type)
+            ? ProgramAnalysisDiagnostics.NotDefaultable
+            : ProgramAnalysisDiagnostics.FieldHasNoDefault;
     }
 
     private readonly record struct Failure(InstanceStorage? Slot, IMistType? Base, ConcreteType? Through, bool ZeroRefused);

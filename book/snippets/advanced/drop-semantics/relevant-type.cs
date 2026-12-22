@@ -35,10 +35,10 @@ public class Program
 {
     public static void Main()
     {
-        Snippets.Logger logger = new Snippets.Logger("app");
+        Logger logger = new Logger("app");
         try
         {
-            Snippets.Logger alias = logger;
+            Logger alias = logger;
             try
             {
                 alias.Log("hello");

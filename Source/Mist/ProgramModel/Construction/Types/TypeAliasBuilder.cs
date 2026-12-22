@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Members;
@@ -59,10 +58,7 @@ internal sealed class TypeAliasBuilder
 
         typeDef.Modifiers = modifiers;
 
-        var stampableClauses = decl.Constraints.IsDefaultOrEmpty ? [] : decl.Constraints.Where(clause => clause is GenericConstraintClauseWhereClauseNode generic
-            && generic.Constraints.Constraints.Prepend(generic.Constraints.Constraint)
-                .Any(constraint => constraint is StampableConstraintConstraintNode)).ToImmutableArray();
-        new ConstraintResolver(context, scopeResolver).Resolve(stampableClauses, typeDef.TypeParametersList, typeDef.Scope);
+        new ConstraintResolver(context, scopeResolver).Resolve(decl.Constraints, typeDef.TypeParametersList, typeDef.Scope);
 
         var target = decl.Type is { RefinableSingleTypeExprs.Length: 0, First.Refinement: null }
             ? TargetName(decl.Type.First.Type) : null;

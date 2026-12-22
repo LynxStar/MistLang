@@ -175,6 +175,12 @@ internal static class Defaultability
 
     private static bool CanDefault(ConcreteType type, InstanceStorage slot, TypeSubstitution arguments, bool assumed)
     {
+        // A dependent holder's default must not be refused for a slot whose declaration already failed.
+        if(slot.TypeIsFailed)
+        {
+            return true;
+        }
+
         var entry = BlockEntry(type, slot);
 
         if(entry is DefaultBindingEntry binding)
@@ -208,7 +214,8 @@ internal static class Defaultability
     {
         return type switch
         {
-            ConstructedType constructed => DeclarationOf(constructed) is { } declaration
+            ConstructedType constructed => RefinementClosings.UnspecifiedSlot(constructed) is null
+                && DeclarationOf(constructed) is { } declaration
                 && IsDefaultable(declaration, TypeSubstitution.ForReceiver(constructed), assumed),
             ConcreteType concrete => IsDefaultable(concrete, TypeSubstitution.Empty, assumed),
             _ => false,

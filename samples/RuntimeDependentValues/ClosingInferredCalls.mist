@@ -1,0 +1,90 @@
+using System;
+using Standard;
+
+namespace RuntimeDependentValues;
+
+public class InferredCallSource
+{
+    public string Trace = "";
+    public GridRing<ZeroOrPositiveInt> Held = new GridRing<17> { count = 23 };
+
+    public GridRing<unknown> Make()
+    {
+        Trace = Trace + " make";
+        return new GridRing<16> { count = 22 };
+    }
+
+    public RoutedIndex Pick()
+    {
+        Trace = Trace + " pick";
+        return 0;
+    }
+
+    public InferredCallSource Holder()
+    {
+        Trace = Trace + " holder";
+        return this;
+    }
+
+    public int Mark(string label, int value)
+    {
+        Trace = Trace + label;
+        return value;
+    }
+
+    public void Use<N:ZeroOrPositiveInt>(int first, GridRing<N> ring, int last)
+    {
+        Trace = Trace + $" use {N}/{ring.Size()}/{ring.count}/{first}/{last}";
+    }
+
+    public int Read<N:ZeroOrPositiveInt>(int first, GridRing<N> ring, int last)
+    {
+        Use<N>(first, ring, last);
+        return N;
+    }
+
+    public async int ReadAsync<N:ZeroOrPositiveInt>(int first, GridRing<N> ring, int last)
+    {
+        await Task.Delay(1);
+        Trace = Trace + " await";
+        return Read<N>(first, ring, last);
+    }
+}
+
+public class ClosingInferredCalls
+{
+    public static async void Show(Range n)
+    {
+        var source = new InferredCallSource();
+        source.Use(source.Mark(" first", 1), new GridRing<n> { count = source.Mark(" create", 21) }, source.Mark(" last", 2));
+        Console.WriteLine($"inferred slot from a creation in a statement:{source.Trace}");
+
+        source.Trace = "";
+        var result = source.Read(source.Mark(" first", 3), source.Make(), source.Mark(" last", 4));
+        Console.WriteLine($"inferred slot from a call result:{source.Trace} ({result})");
+
+        source.Trace = "";
+        GridRing<unknown>[2] rings = [new GridRing<18> { count = 24 }, new GridRing<19> { count = 25 }];
+        var awaited = await source.ReadAsync(source.Mark(" first", 5), rings[source.Pick()], source.Mark(" last", 6));
+        Console.WriteLine($"inferred slot from an element before await:{source.Trace} ({awaited})");
+
+        source.Trace = "";
+        func<int> read = () => source.Read(source.Mark(" first", 7), source.Holder().Held, source.Mark(" last", 8));
+        func<void> use = () => source.Use(source.Mark(" first", 9), source.Holder().Held, source.Mark(" last", 10));
+        var fromLambda = read();
+        use();
+        Console.WriteLine($"inferred slot from a member in lambdas:{source.Trace} ({fromLambda})");
+
+        var present = Conditional(source, source);
+        var absent = Conditional(source, void);
+        Console.WriteLine($"inferred slot under a conditional call:{present} |{absent}");
+    }
+
+    private static string Conditional(InferredCallSource source, InferredCallSource? receiver)
+    {
+        source.Trace = "";
+        var result = receiver?.Read(source.Mark(" first", 11), source.Holder().Held, source.Mark(" last", 12));
+        receiver?.Use(source.Mark(" first", 13), source.Holder().Held, source.Mark(" last", 14));
+        return source.Trace + $" ({result ?? -1})";
+    }
+}

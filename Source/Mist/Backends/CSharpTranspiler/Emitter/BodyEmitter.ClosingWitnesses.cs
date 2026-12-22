@@ -1,0 +1,565 @@
+using System.Text;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+/// <summary>
+/// The witness a writer builds for a type argument (runtime-dependent-values design, <em>Identity by value: a closing as
+/// a type argument</em>): a parameter that takes one passes its own on, a carried union or a type mentioning a closing
+/// of a value-routed type or a witnessed parameter builds one where it is written, and other types use the shared witness. Its
+/// values are the slot values in pre-order, each closing's own slots before the next argument, a witnessed parameter
+/// contributing its witness's values where it stands, so two writers that spell one closing differently build equal
+/// values. The test and the stamp read every value back from the stored array rather than from where it was written,
+/// so a capture's initializer runs once, when the witness is built, however often either is asked.
+/// </summary>
+internal static partial class BodyEmitter
+{
+    [ThreadStatic]
+    private static Dictionary<IMistType, string>? storedValues;
+
+    internal static string Witness(IMistType argument, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read = null)
+    {
+        var closed = Unaliased(TypeNameEmitter.Closed(argument));
+
+        if(closed is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter))
+        {
+            return SlotReach.Read(parameter);
+        }
+
+        var spelled = TypeNameEmitter.Emit(closed);
+
+        if(!ClosingWitnesses.Carries(closed))
+        {
+            return $"{ClosingWitnesses.Of(spelled)}.Plain";
+        }
+
+        var layout = new WitnessLayout();
+        layout.Walk(closed);
+        var values = layout.Parts.Select(part => part.Slot is { } slot
+            ? $"({SlotRoutes.Keyword(slot)})({ReadValue(part.Argument!, diagnostics, read)})"
+            : $"..{SlotReach.Read(part.Spread!)}.Values");
+        var test = WitnessTest(closed, "__v", new WitnessCursor());
+        var stamp = WitnessStamp(closed, layout, diagnostics);
+        var modifier = layout.Parts.Any(part => part.Spread is not null) || test.Contains("__closing_", StringComparison.Ordinal) ? "" : "static ";
+
+        return $"new {ClosingWitnesses.Of(spelled)}([{string.Join(", ", values)}], {modifier}(__v, __s) => {test}, {stamp ?? "null"})";
+    }
+
+    internal static bool WitnessAsked(IMistType tested)
+    {
+        return Unaliased(TypeNameEmitter.Closed(tested)) switch
+        {
+            TypeParameter parameter => ClosingWitnesses.IsWitnessed(parameter),
+            ConstructedType constructed when !SlotSensitivity.IsContainer(constructed) => AskedWitnesses(constructed).Any(),
+            TupleType tuple => tuple.ElementTypes.Any(WitnessAsked),
+            NamedTupleType named => named.ElementTypes.Any(WitnessAsked),
+            _ => false,
+        };
+    }
+
+    private static bool EmitWitnessMembership(TypeTestPattern test, List<HoistedTest>? hoisted, CSharpWriter writer)
+    {
+        if(hoisted is null || test is not { Binding: null, Refinement: null }
+            || Unaliased(TypeNameEmitter.Closed(test.NarrowedType)) is not TypeParameter parameter
+            || !ClosingWitnesses.IsWitnessed(parameter) || !Compared(parameter))
+        {
+            return false;
+        }
+
+        var value = TemporaryName();
+        writer.Append($"var {value}");
+        hoisted.Add(new HoistedTest($"{SlotReach.Read(parameter)}.Is({value})"));
+        return true;
+    }
+
+    internal static List<string> WitnessComparisons(IMistType tested, string bound, DiagnosticBag? diagnostics = null)
+    {
+        var comparisons = new List<string>();
+
+        switch(Unaliased(TypeNameEmitter.Closed(tested)))
+        {
+            case TypeParameter parameter when ClosingWitnesses.IsWitnessed(parameter):
+                comparisons.Add($"{SlotReach.Read(parameter)}.Is({bound})");
+                break;
+
+            case ConstructedType constructed when !SlotSensitivity.IsContainer(constructed):
+                comparisons.AddRange(AskedWitnesses(constructed).Select(asked => $"{bound}.{ClosingWitnesses.Name(asked.Slot)}.Equals({Witness(asked.Argument, diagnostics)})"));
+                break;
+
+            case TupleType tuple:
+                for(var i = 0; i < tuple.ElementTypes.Count; i++)
+                {
+                    comparisons.AddRange(WitnessComparisons(tuple.ElementTypes[i], $"{bound}.Item{i + 1}", diagnostics));
+                }
+
+                break;
+
+            case NamedTupleType named:
+                for(var i = 0; i < named.ElementTypes.Count; i++)
+                {
+                    comparisons.AddRange(WitnessComparisons(named.ElementTypes[i], $"{bound}.Item{i + 1}", diagnostics));
+                }
+
+                break;
+        }
+
+        return comparisons;
+    }
+
+    private static IEnumerable<(TypeParameter Slot, IMistType Argument)> AskedWitnesses(ConstructedType constructed)
+    {
+        for(var level = constructed; level is not null; level = level.Enclosing)
+        {
+            for(var i = 0; level.Definition is IHasTypeParameters generic && i < level.TypeArguments.Count && i < generic.TypeParametersList.Count; i++)
+            {
+                var slot = generic.TypeParametersList[i];
+
+                if(!slot.IsDependent && ClosingWitnesses.IsWitnessed(slot) && SlotSensitivity.Parameters(level.TypeArguments[i]).Any(ClosingWitnesses.IsWitnessed))
+                {
+                    yield return (slot, level.TypeArguments[i]);
+                }
+            }
+        }
+    }
+
+    private static bool ConsumedByWitness(IMistType type, SlotCapture capture)
+    {
+        return WitnessConsumes(type, capture)
+            || (KeptLocal(capture) is null && Unaliased(TypeNameEmitter.Closed(type)) is ConstructedType constructed
+                && FactoredCaptures(constructed).Any(captured => ReferenceEquals(captured.Capture, capture)));
+    }
+
+    internal static List<string> FactorySlots(IMistType product, string? receiver)
+    {
+        var closed = Unaliased(TypeNameEmitter.Closed(product));
+
+        return SlotRoutes.ValueRouted(closed).Select(slot =>
+        {
+            var argument = SlotRoutes.Argument(SlotRoutes.Closing(closed), slot) ?? slot;
+
+            if(argument is TypeParameter carried && receiver is not null && SlotRoutes.IsValueRouted(carried))
+            {
+                return $"{receiver}.{SlotRoutes.Hidden(carried)}";
+            }
+
+            return ReadValue(argument, EmissionDiagnostics.Ambient, FactoryCapture);
+        }).ToList();
+    }
+
+    private static string? FactoryCapture(CapturedValue captured)
+    {
+        return evaluated?.GetValueOrDefault(captured.Capture) ?? KeptLocal(captured.Capture);
+    }
+
+    internal static List<string> FactoryWitnesses(IMistType product)
+    {
+        return Unaliased(TypeNameEmitter.Closed(product)) is ConstructedType constructed
+            ? [.. ClosingWitnesses.Stored(constructed.Definition).Select(parameter => Witness(WitnessArgument(constructed, parameter), null, FactoryCapture))]
+            : [.. ClosingWitnesses.Stored(product).Select(SlotReach.Read)];
+    }
+
+    private static bool WitnessConsumes(IMistType type, SlotCapture capture)
+    {
+        return Unaliased(TypeNameEmitter.Closed(type)) is ConstructedType constructed
+            && ClosingWitnesses.Stored(constructed.Definition).Any(parameter =>
+                WitnessCaptures(WitnessArgument(constructed, parameter)).Any(captured => ReferenceEquals(captured.Capture, capture)));
+    }
+
+    private static IEnumerable<SlotCapture> ReadTwice(IMistType type)
+    {
+        return Unaliased(TypeNameEmitter.Closed(type)) is ConstructedType constructed
+            ? FactoredCaptures(constructed).GroupBy(captured => captured.Capture).Where(reads =>
+                reads.Skip(1).Any() || ConsumedByClosing(constructed, reads.Key) || WitnessConsumes(constructed, reads.Key)).Select(reads => reads.Key)
+            : [];
+    }
+
+    private static IEnumerable<CapturedValue> FactoredCaptures(ConstructedType closing)
+    {
+        if(ProgramModel.Construction.Defaultability.DeclarationOf(closing) is not { } declaration)
+        {
+            return [];
+        }
+
+        var substitution = TypeSubstitution.ForReceiver(closing);
+        return ConstructorWitnesses.Stored(declaration).Where(witness => ClosingWitnesses.IsFactored(witness.Parameter))
+            .SelectMany(witness => ProductCaptures(substitution.Apply(witness.Parameter, interner: null)));
+    }
+
+    private static IEnumerable<CapturedValue> ProductCaptures(IMistType product)
+    {
+        return Unaliased(TypeNameEmitter.Closed(product)) is ConstructedType constructed
+            ? SlotRoutes.ValueRouted(constructed.Definition).Select(slot => SlotRoutes.Argument(constructed, slot)).OfType<CapturedValue>()
+                .Concat(ClosingWitnesses.Stored(constructed.Definition).SelectMany(parameter => WitnessCaptures(WitnessArgument(constructed, parameter))))
+                .Concat(FactoredCaptures(constructed))
+            : [];
+    }
+
+    private static IEnumerable<CapturedValue> FactoredCallCaptures(IReadOnlyList<IMistType> arguments, IReadOnlyList<TypeParameter> parameters)
+    {
+        if(!parameters.Any(ClosingWitnesses.IsFactored))
+        {
+            return [];
+        }
+
+        var substitution = TypeSubstitution.ForParameters(parameters, arguments);
+        return ConstructorWitnesses.Of(parameters).Where(witness => ClosingWitnesses.IsFactored(witness.Parameter))
+            .SelectMany(witness => ProductCaptures(substitution.Apply(witness.Parameter, interner: null)));
+    }
+
+    private static string ReadValue(IMistType argument, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read)
+    {
+        if(argument is CapturedValue captured && read?.Invoke(captured) is { } overridden)
+        {
+            return overridden;
+        }
+
+        return SlotValue(argument, diagnostics) ?? EmissionDiagnostics.Fallback("witness value", TypeDisplay.Mist(argument), "default");
+    }
+
+    private static string WitnessTest(IMistType type, string value, WitnessCursor cursor, bool unionMember = false)
+    {
+        var closed = Unaliased(TypeNameEmitter.Closed(type));
+
+        switch(closed)
+        {
+            case TypeParameter parameter when ClosingWitnesses.IsWitnessed(parameter):
+                cursor.Spread(parameter);
+                return $"{SlotReach.Read(parameter)}.Is({value})";
+
+            case ConstructedType sized when unionMember && LengthErasure.RuntimeLength(sized) is { } length:
+                cursor.Skip(sized.TypeArguments[0]);
+                return WitnessLengthTest(sized, length.Slot, length.Argument, value, cursor);
+
+            case ConstructedType constructed when !SlotSensitivity.IsContainer(constructed) && ClosingWitnesses.Carries(constructed):
+                return ConstructedTest(constructed, value, cursor, unionMember);
+
+            case ITupleType tuple when ClosingWitnesses.Carries(closed) || (unionMember && TestsRuntimeLength(tuple)):
+                var elements = tuple.ElementTypes;
+                var bound = $"__w{cursor.Next()}";
+                var spelled = ValueTupleNesting.Spelled([.. elements.Select(TypeNameEmitter.Emit)]);
+                var parts = elements.Select((element, i) => WitnessTest(element, $"{bound}.{ValueTupleNesting.Path(i)}", cursor, unionMember)).ToList();
+                return $"({value} is {spelled} {bound} && {string.Join(" && ", parts)})";
+
+            case UnionType when OptionalUnion.InnerType(closed) is { } inner && (unionMember || ClosingWitnesses.Carries(inner)):
+                return $"({value} is null || {WitnessTest(inner, value, cursor, unionMember)})";
+
+            case UnionType union when !OptionalUnion.IsOptional(union):
+                return UnionWitnessTest(union, value, cursor);
+
+            default:
+                cursor.Skip(closed, unionMember);
+                if(OptionalUnion.IsVoid(closed))
+                {
+                    return $"{value} is {TypeNames.Of("Standard.Void")}";
+                }
+
+                var spelledType = unionMember ? ErasedShape.Tested(closed) : TypeNameEmitter.EmitAsPatternType(closed);
+                return $"{value} is {spelledType}";
+        }
+    }
+
+    private static bool TestsRuntimeLength(IMistType type)
+    {
+        return Unaliased(TypeNameEmitter.Closed(type)) switch
+        {
+            ConstructedType sized => LengthErasure.RuntimeLength(sized) is not null,
+            ITupleType tuple => tuple.ElementTypes.Any(TestsRuntimeLength),
+            UnionType union when OptionalUnion.InnerType(union) is { } inner => TestsRuntimeLength(inner),
+            _ => false,
+        };
+    }
+
+    private static string WitnessLengthTest(ConstructedType sized, TypeParameter slot, IMistType argument, string value, WitnessCursor cursor)
+    {
+        var bound = $"__w{cursor.Next()}";
+        var read = $"{bound}.Length";
+        var pattern = $"{value} is {TypeNameEmitter.EmitAsPatternType(sized)}";
+        if(argument is RefinementArgument)
+        {
+            return SlotPredicates.Condition(read, slot, argument) is { } condition ? $"({pattern} {bound} && {condition})" : pattern;
+        }
+
+        var stored = $"({SlotRoutes.Keyword(slot)})__s[{cursor.Offset}]";
+        cursor.Value();
+        return $"({pattern} {bound} && {read} == {stored})";
+    }
+
+    private static string UnionWitnessTest(UnionType union, string value, WitnessCursor cursor)
+    {
+        var carrier = TypeNameEmitter.Emit(union);
+        var boxed = $"__w{cursor.Next()}";
+        var payload = $"__w{cursor.Next()}";
+        var alternatives = union.Constituents.Select(constituent => UnionAlternativeTest(constituent, payload, cursor));
+        return $"(({value} is {carrier} {boxed} ? {boxed}.Payload : {value}) is var {payload} && ({string.Join(" || ", alternatives)}))";
+    }
+
+    private static string UnionAlternativeTest(IMistType type, string value, WitnessCursor cursor)
+    {
+        var closed = TypeNameEmitter.Closed(type);
+        if(closed is TypeAlias { AliasedType: { } aliased })
+        {
+            return UnionAlternativeTest(aliased, value, cursor);
+        }
+
+        if(closed is RefinedType refined)
+        {
+            var tested = new TypeTestPattern(refined.PredicateNode, refined, binding: null, refinement: refined.Predicate);
+            return RenderPatternCondition(tested, value, EmissionDiagnostics.Ambient ?? new DiagnosticBag());
+        }
+
+        return WitnessTest(closed, value, cursor, unionMember: true);
+    }
+
+    private static string ConstructedTest(ConstructedType constructed, string value, WitnessCursor cursor, bool unionMember)
+    {
+        var bound = $"__w{cursor.Next()}";
+        var checks = new List<string> { $"{value} is {TypeNameEmitter.Emit(constructed)} {bound}" };
+        var carried = SlotRoutes.Carried(constructed.Definition);
+        var abstractSlots = AbstractClosingEmitter.Slots(constructed.Definition);
+        var abstractValues = abstractSlots.Count == 0 ? null : new Dictionary<TypeParameter, string>();
+
+        for(var level = constructed; level is not null; level = level.Enclosing)
+        {
+            var generic = level.Definition as IHasTypeParameters;
+
+            for(var i = 0; i < level.TypeArguments.Count; i++)
+            {
+                var slot = generic is not null && i < generic.TypeParametersList.Count ? generic.TypeParametersList[i] : null;
+                var argument = level.TypeArguments[i];
+
+                if(slot is null || !carried.Any(each => ReferenceEquals(each, slot)))
+                {
+                    cursor.Skip(argument);
+                }
+                else if(SlotRoutes.IsValueRouted(slot))
+                {
+                    var closed = TypeNameEmitter.Closed(argument);
+                    var read = $"{bound}.{SlotRoutes.Hidden(slot)}";
+                    var stored = $"({SlotRoutes.Keyword(slot)})__s[{cursor.Offset}]";
+
+                    if(abstractValues is not null && abstractSlots.Contains(slot))
+                    {
+                        if(unionMember || closed is not CapturedValue)
+                        {
+                            abstractValues.Add(slot, stored);
+                        }
+                    }
+                    else if(unionMember && closed is CapturedValue)
+                    {
+                        checks.Add($"object.Equals({read}, __s[{cursor.Offset}])");
+                    }
+                    else if(!SlotPredicates.Refines(slot, closed))
+                    {
+                        checks.Add($"{read} == {stored}");
+                    }
+                    else if(SlotPredicates.Condition(read, slot, closed) is { } condition)
+                    {
+                        checks.Add(condition);
+                    }
+
+                    cursor.Value();
+                }
+                else
+                {
+                    checks.Add($"{bound}.{ClosingWitnesses.Name(slot)}.Same([{string.Join(", ", NestedReads(argument, cursor))}])");
+                }
+            }
+        }
+
+        if(abstractValues is not null)
+        {
+            checks.Add(AbstractClosingEmitter.Test(constructed, bound, EmissionDiagnostics.Ambient, abstractValues));
+        }
+
+        return $"({string.Join(" && ", checks)})";
+    }
+
+    private static List<string> NestedReads(IMistType argument, WitnessCursor cursor)
+    {
+        var nested = new WitnessLayout();
+        nested.Walk(argument);
+        var reads = new List<string>();
+
+        foreach(var part in nested.Parts)
+        {
+            if(part.Slot is not null)
+            {
+                reads.Add($"__s[{cursor.Offset}]");
+                cursor.Value();
+            }
+            else
+            {
+                reads.Add($"..{SlotReach.Read(part.Spread!)}.Values");
+                cursor.Spread(part.Spread!);
+            }
+        }
+
+        return reads;
+    }
+
+    private static string? WitnessStamp(IMistType type, WitnessLayout layout, DiagnosticBag? diagnostics)
+    {
+        if(StructStamp.HeldByValue(type) is null)
+        {
+            return null;
+        }
+
+        var enclosing = storedValues;
+        storedValues = new Dictionary<IMistType, string>(ReferenceEqualityComparer.Instance);
+        var cursor = new WitnessCursor();
+
+        try
+        {
+            foreach(var part in layout.Parts)
+            {
+                if(part.Slot is { } slot)
+                {
+                    _ = storedValues.TryAdd(part.Argument!, $"(({SlotRoutes.Keyword(slot)})__s[{cursor.Offset}])");
+                    cursor.Value();
+                }
+                else
+                {
+                    cursor.Spread(part.Spread!);
+                }
+            }
+
+            return $"static __s => {StructStamp.Of(type, diagnostics ?? new DiagnosticBag())}";
+        }
+        finally
+        {
+            storedValues = enclosing;
+        }
+    }
+
+    private static string? StoredValue(IMistType argument)
+    {
+        return storedValues?.GetValueOrDefault(argument);
+    }
+
+    private sealed record WitnessPart(TypeParameter? Slot, IMistType? Argument, TypeParameter? Spread);
+
+    private sealed class WitnessLayout
+    {
+        private readonly HashSet<IMistType> active = new(ReferenceEqualityComparer.Instance);
+
+        public List<WitnessPart> Parts { get; } = [];
+
+        public void Walk(IMistType type, bool unionMember = false)
+        {
+            var closed = Unaliased(TypeNameEmitter.Closed(type));
+
+            switch(closed)
+            {
+                case TypeParameter parameter when ClosingWitnesses.IsWitnessed(parameter):
+                    Parts.Add(new WitnessPart(null, null, parameter));
+                    break;
+
+                case ConstructedType constructed:
+                    var generic = constructed.Definition as IHasTypeParameters;
+
+                    for(var i = 0; i < constructed.TypeArguments.Count; i++)
+                    {
+                        if(generic is not null && i < generic.TypeParametersList.Count && SlotRoutes.IsValueRouted(generic.TypeParametersList[i]))
+                        {
+                            Parts.Add(new WitnessPart(generic.TypeParametersList[i], constructed.TypeArguments[i], null));
+                        }
+                        else
+                        {
+                            Walk(constructed.TypeArguments[i]);
+                        }
+                    }
+
+                    if(unionMember && LengthErasure.RuntimeLength(constructed) is { Argument: CapturedValue or TypeParameter } length)
+                    {
+                        Parts.Add(new WitnessPart(length.Slot, length.Argument, null));
+                    }
+
+                    if(constructed.Enclosing is { } enclosing)
+                    {
+                        Walk(enclosing);
+                    }
+
+                    break;
+
+                default:
+                    if(!active.Add(closed))
+                    {
+                        return;
+                    }
+
+                    var testsPayload = unionMember || (closed is UnionType && !OptionalUnion.IsOptional(closed));
+                    foreach(var part in WitnessParts(closed))
+                    {
+                        Walk(part, testsPayload);
+                    }
+
+                    _ = active.Remove(closed);
+                    break;
+            }
+        }
+
+    }
+
+    private static IEnumerable<IMistType> WitnessParts(IMistType type)
+    {
+        return type switch
+        {
+            UnionType union => union.Constituents,
+            NamedTupleType named => named.ElementTypes,
+            TupleType tuple => tuple.ElementTypes,
+            FunctionType function => function.ParameterTypes.Append(function.ReturnType),
+            _ => [],
+        };
+    }
+
+    private sealed class WitnessCursor
+    {
+        private readonly StringBuilder spreads = new();
+        private int values;
+        private int bindings;
+
+        public string Offset => spreads.Length == 0 ? $"{values}" : $"{values}{spreads}";
+
+        public void Value()
+        {
+            values++;
+        }
+
+        public void Spread(TypeParameter parameter)
+        {
+            _ = spreads.Append($" + {SlotReach.Read(parameter)}.Values.Length");
+        }
+
+        public void Skip(IMistType type, bool unionMember = false)
+        {
+            var layout = new WitnessLayout();
+            layout.Walk(type, unionMember);
+
+            foreach(var part in layout.Parts)
+            {
+                if(part.Slot is not null)
+                {
+                    Value();
+                }
+                else
+                {
+                    Spread(part.Spread!);
+                }
+            }
+        }
+
+        public int Next()
+        {
+            return ++bindings;
+        }
+    }
+}

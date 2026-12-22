@@ -111,6 +111,33 @@ public sealed class DependentCarrierNameTests
         Assert.Equal(expected, DependentCarrierNames.ValueRead(Dependent("N", StandardType(domain))));
     }
 
+    [Theory]
+    [InlineData("Int64", 5L, "((long)5)")]
+    [InlineData("Int32", -3L, "((int)-3)")]
+    [InlineData("Boolean", true, "((bool)true)")]
+    [InlineData("Char", 'x', "((char)'\\u0078')")]
+    public void ValueRead_OfALiteralClosing_IsTheValueInTheClosingsDomain(string domain, object value, string expected)
+    {
+        Assert.Equal(expected, DependentCarrierNames.ValueRead(new LiftedType(StandardType(domain), value)));
+    }
+
+    [Fact]
+    public void ValueRead_OfAPackClosing_IsNotAValue()
+    {
+        Assert.Null(DependentCarrierNames.ValueRead(new LiftedType(StandardType("Type"), new TypePackValue([StandardType("Int32")]))));
+    }
+
+    [Fact]
+    public void SlotCarrier_OfALiteralClosing_IsTheValuesCarrier()
+    {
+        var slot = Dependent("N", StandardType("Int32"));
+        var literal = new LiftedType(StandardType("Int32"), 3L);
+
+        Assert.Equal("Const_3", DependentCarrierNames.SlotCarrier(slot, literal));
+        Assert.Null(DependentCarrierNames.SlotCarrier(slot, Dependent("M", StandardType("Int32"))));
+        Assert.Null(DependentCarrierNames.SlotCarrier(new TypeParameter("T", 0, new Scope(null), null), literal));
+    }
+
     [Fact]
     public void ValueRead_OfAnOrdinaryParameter_IsNotAValue()
     {

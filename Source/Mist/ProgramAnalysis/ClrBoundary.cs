@@ -22,7 +22,9 @@ internal static class ClrBoundary
 
     public static bool OwnsResult(object? member, IMistType result, CloneDerivation clones)
     {
-        return ForeignMembers.Is(member) && OwnedTypes.IsOwnedValue(result, clones) && ForeignMembers.ReturnsFreshTask(member, result, clones);
+        return ForeignMembers.Is(member) && OwnedTypes.IsOwnedValue(result, clones)
+            && ((member is Constructor { DeclaringType: { } owner } && owner.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName)
+                || ForeignMembers.ReturnsFreshTask(member, result, clones));
     }
 
     public static string? CallbackFault(Method filler, IMistType? owner, ThisTier level, CloneDerivation clones)

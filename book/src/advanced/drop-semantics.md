@@ -15,7 +15,9 @@ Automatic cleanup for these types runs at the end of a `with` block.
 
 Linear and affine structs move just as classes do. Passing one to an
 `owned` parameter, moving it to a new local or calling its `Drop()` uses up
-the source. An array cannot hold a linear or affine value.
+the source. An array of linear values owns each element and drops each one
+still in storage when the array ends. Exchanging an element for a replacement
+transfers responsibility for the displaced value to its receiver.
 
 ## Linear Types
 

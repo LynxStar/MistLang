@@ -9,6 +9,7 @@ namespace Mist.ProgramModel.Construction.Types;
 internal sealed class AbstractTypeBuilder : MemberTypeBuilder
 {
     private readonly TypeSlotBuilder typeSlotBuilder;
+    private readonly HashSet<AbstractType> prepared = [];
 
     public AbstractTypeBuilder(BuilderContext context, ScopeResolver scopeResolver)
         : base(context, scopeResolver)
@@ -18,40 +19,35 @@ internal sealed class AbstractTypeBuilder : MemberTypeBuilder
 
     public void Build(AbstractType typeDef)
     {
-        BuildDeclaration(typeDef);
-        BuildMembers(typeDef);
+        Prepare(typeDef);
+        var body = (BodyTypeTypeDeclarationNode)typeDef.DeclarationNode!;
+        foreach(var member in body.TypeBody.Members)
+        {
+            ResolveMember(member, typeDef);
+        }
     }
 
-    private void BuildDeclaration(AbstractType typeDef)
+    public void Prepare(AbstractType typeDef)
     {
-        BaseTypeResolver.Resolve(typeDef.DeclarationNode!, typeDef);
+        if(typeDef.DeclarationNode is not BodyTypeTypeDeclarationNode body || !prepared.Add(typeDef))
+        {
+            return;
+        }
 
-        var body = (BodyTypeTypeDeclarationNode)typeDef.DeclarationNode!;
+        BaseTypeResolver.Resolve(body, typeDef);
         var modifiers = ModifierBuilder.Build(body.TypeBody, Context.Diagnostics, typeDef.DeclaringType);
         Context.Attributes.Build(body.TypeBody.Attributes, typeDef.DeclaredAttributesList, typeDef.Scope);
 
         typeDef.Modifiers = modifiers;
 
         ConstraintResolver.Resolve(body.TypeBody.Constraints, typeDef.TypeParametersList, typeDef.Scope);
-    }
 
-    private void BuildMembers(AbstractType typeDef)
-    {
-        var body = (BodyTypeTypeDeclarationNode)typeDef.DeclarationNode!;
-
-        // Slots first, so members can reference them by simple name whatever order they are
-        // declared in.
         foreach(var member in body.TypeBody.Members)
         {
             if(member is AssociatedTypeMemberMemberDeclarationNode assocType)
             {
                 typeSlotBuilder.Resolve(assocType.AssociatedType, typeDef);
             }
-        }
-
-        foreach(var member in body.TypeBody.Members)
-        {
-            ResolveMember(member, typeDef);
         }
     }
 
@@ -72,7 +68,7 @@ internal sealed class AbstractTypeBuilder : MemberTypeBuilder
                 break;
 
             case AssociatedTypeMemberMemberDeclarationNode:
-                // Type slots are registered in the pre-pass in BuildMembers.
+                // Type slots are registered in Prepare.
                 break;
 
             case NestedBodyTypeMemberMemberDeclarationNode:

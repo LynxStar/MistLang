@@ -57,7 +57,11 @@ internal sealed class StatementUsesFragments
 
     public Walked Walk(object root, params LocalVariable[] parameters)
     {
-        var view = View(root, parameters);
+        return WalkWith(root, View(root, parameters));
+    }
+
+    public static Walked WalkWith(object root, BodyView view)
+    {
         var walk = new OwnershipWalk(step => UsesTable.Of(step, view), view.Order);
         var solution = FlowSolution<OwnershipState>.Solve(FlowGraphBuilder.Build(root), walk, OwnershipState.Empty);
         var uses = new List<Refusal>();

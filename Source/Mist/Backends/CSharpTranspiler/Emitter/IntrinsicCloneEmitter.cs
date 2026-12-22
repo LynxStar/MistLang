@@ -100,7 +100,7 @@ internal static class IntrinsicCloneEmitter
     {
         var clone = (ConcreteType)indexer.DeclaringType!;
         var arguments = indexer.ParametersList.Select(parameter => Unwrap(parameter, clone));
-        var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics);
+        var parameters = ParameterEmitter.Emit(indexer.ParametersList, diagnostics, isIndexer: true);
 
         writer.WriteLine($"{MemberModifierEmitter.Emit(indexer.Modifiers, emitReadonly: false)}{TypeNameEmitter.Emit(indexer.Type)} this[{parameters}]");
         writer.WriteLine($"    => {Wrap(indexer.Type, clone, $"Value[{string.Join(", ", arguments)}]")};");

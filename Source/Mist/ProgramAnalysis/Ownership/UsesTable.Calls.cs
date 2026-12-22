@@ -1,11 +1,14 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -25,8 +28,8 @@ internal static partial class UsesTable
     {
         return
         [
-            Row.For<LocalReferenceExpression>((node, view) => Held(node, node.Local, view), (_, _, _) => []),
-            Row.For<ThisExpression>((node, view) => view.IsOwnedValue(node.Type) ? Stands.Of(Named(node, BodyView.ThisPlace, view)) : Stands.Copy, (_, _, _) => []),
+            Row.For<LocalReferenceExpression>((node, view) => Held(node, node.Local, view), (node, _, view) => Reading(node, view)),
+            Row.For<ThisExpression>((node, view) => ReceiverStorage(node, node.Type, view), (_, _, _) => []),
             Row.For<FieldReferenceExpression>(
                 (node, view) => OfThis(node, node.Field, node.Field.Modifiers.IsStatic, (node.Field.StorageSource ?? node.Field).DeclaringType, view),
                 (node, _, view) => Reading(node, view)),
@@ -35,15 +38,15 @@ internal static partial class UsesTable
                 (node, _, view) => Reading(node, view)),
             Row.For<MemberAccessExpression>(Accessed, (node, _, view) => Accessing(node, view)),
             Row.For<PropertyReferenceExpression>(
-                Yielded,
-                (node, _, view) => CallOf(
+                (node, view) => node.Property.IsProjectedStorage ? OfThis(node, node.Property, false, node.Property.DeclaringType, view) : Yielded(node, view),
+                (node, _, view) => node.Property.IsProjectedStorage ? Reading(node, view) : CallOf(
                     node.Property, view.Signatures.OfGetter(node.Property), ThisOf(node.Property.Modifiers.IsStatic, node.Property.DeclaringType, node, view), [], node, view, Result(node))),
             Row.For<ExtensionPropertyAccessExpression>(
                 Yielded,
                 (node, _, view) => CallOf(node.Property, view.Signatures.OfGetter(node.Property), ReceiverOf(node.Receiver, view), [], node, view, Result(node))),
-            Row.For<IndexExpression>(Yielded, (node, _, view) => Indexing(node, view)),
+            Row.For<IndexExpression>(Indexed, (node, _, view) => Indexing(node, view)),
             Row.For<ElementReadExpression>(ElementRead, (_, _, _) => []),
-            Row.For<InvocationExpression>(Yielded, (node, _, view) => Invoking(node, view)),
+            Row.For<InvocationExpression>((call, view) => call.Method is { ReturnsWholeLoan: true } ? Stands.Nothing : Yielded(call, view), (node, _, view) => Invoking(node, view)),
             Row.For<NewExpression>(
                 Yielded,
                 (node, step, view) => step.Kind == Ran(node).Kind ? Constructing(node, view) : []),
@@ -116,6 +119,11 @@ internal static partial class UsesTable
     private static ImmutableArray<Call> Invoking(InvocationExpression node, BodyView view)
     {
         var method = node.Method;
+        if(BorrowedElements.IsRelocation(method))
+        {
+            return Relocating(node, view);
+        }
+
         var signature = method is null ? MemberSignature.Nothing : view.Signatures.Of(method);
 
         if(method is not null && TaskResult.IsDrop(method) && TaskResult.Dropped(node) is { } task)
@@ -136,15 +144,55 @@ internal static partial class UsesTable
         var parameters = node.Parameters ?? (method is null ? node.ParameterTypes?.Select(type => new Parameter("", type)).ToList() : null);
         var arguments = Arguments(node.Arguments, parameters, node.WrittenRef, node.ParameterTypes, declared: node.Signature?.SourceDeclaration?.ParametersList);
 
-        return CallOf(method, signature, receiver, arguments, node, view, Result(node));
+        return [.. RequireStorage(node, view), .. CallOf(method, signature, receiver, arguments, node, view, Result(node))];
+    }
+
+    private static Stands Indexed(IndexExpression node, BodyView view)
+    {
+        return OwningElement(node, view) || BorrowedElements.In(node.Receiver.Type)
+            ? Field(node, Operand(node.Receiver, view), [Place.ArrayElements], node.Type, view)
+            : StoredCopy(node, view, Yielded(node, view));
+    }
+
+    private static bool OwningElement(IndexExpression node, BodyView view)
+    {
+        return node.Indexer is null && OwnedTypes.OwnedArrayElement(node.Receiver.Type, view.Clones) is not null;
     }
 
     private static ImmutableArray<Call> Indexing(IndexExpression node, BodyView view)
     {
+        if(BorrowedElements.In(node.Receiver.Type))
+        {
+            var taker = view.Taker(node);
+            return ((taker is IsPatternExpression { Pattern: TypeTestPattern pattern } && PermitsOverwrite(pattern, view))
+                    || (taker is AssignmentExpression assignment && ReferenceEquals(assignment.Target, node))
+                    || (taker is ReplaceExpression replace && ReferenceEquals(replace.Slot, node)) || taker is SwapExpression)
+                && !Lengths.IsRangeSlice(node)
+                ? Made(Takes.Location(Operand(node, view), UseAction.Read, node, view))
+                : [RetainedRefusal(node, "this access would expose or replace an element lease")];
+        }
+
+        if(OwningElement(node, view))
+        {
+            var permitted = view.Taker(node) switch
+            {
+                AssignmentExpression assignment => ReferenceEquals(assignment.Target, node),
+                SwapExpression => true,
+                ReplaceExpression replace => ReferenceEquals(replace.Slot, node),
+                IsPatternExpression { Pattern: TypeTestPattern pattern } => PermitsOverwrite(pattern, view),
+                _ => false,
+            };
+
+            return permitted && !Lengths.IsRangeSlice(node)
+                ? Made(Takes.Location(Operand(node, view), UseAction.Read, node, view))
+                : [RefusedAt(RowReason.ArrayElementAccess, node, node.Receiver.Type)];
+        }
+
         var member = node.Slice is { } slice ? (object?)slice.Method ?? slice.Indexer : ForeignMembers.IndexerOf(node);
         List<CallArgument> index = member is Indexer { ParametersList: [var position, ..] } ? [IndexArgument(node, position)] : [];
 
-        return Counted(ReceiverOf(node.Receiver, view), node.FromEnd?.Count ?? node.Slice?.Count, member, index, node, view, Result(node));
+        var calls = Counted(ReceiverOf(node.Receiver, view), node.FromEnd?.Count ?? node.Slice?.Count, member, index, node, view, Result(node));
+        return TracksStorage(node.Type) ? [.. calls, .. Reading(node, view)] : calls;
     }
 
     private static CallArgument IndexArgument(IndexExpression node, Parameter parameter)
@@ -154,6 +202,12 @@ internal static partial class UsesTable
 
     private static ImmutableArray<Call> Constructing(NewExpression node, BodyView view)
     {
+        if(BorrowedElements.In(node.Type) && Indexability.ArrayElement(node.Type) is { } element
+            && (node.Arguments is not [LambdaExpression { Result: { } result }] || !UntrackedEntry(element, result, view)))
+        {
+            return [RetainedRefusal(node, "an array initializer cannot supply a retained loan")];
+        }
+
         var made = (object?)node.Constructor ?? Definition(node.Type);
         var signature = made is null ? MemberSignature.Nothing : view.Signatures.Of(made);
 

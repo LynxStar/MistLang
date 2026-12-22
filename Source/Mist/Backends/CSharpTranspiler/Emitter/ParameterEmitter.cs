@@ -1,5 +1,5 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -13,7 +13,8 @@ internal static class ParameterEmitter
     /// renamed with it. A method's parameters are spelled as written.
     /// </param>
     public static string Emit(
-        IReadOnlyList<Parameter> parameters, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null, Method? method = null)
+        IReadOnlyList<Parameter> parameters, DiagnosticBag diagnostics, Func<Parameter, string>? spell = null,
+        Method? method = null, bool isIndexer = false, bool trackConstruction = false, bool acceptsNull = false)
     {
         using var emission = EmissionDiagnostics.Enter(diagnostics);
         if(parameters.Count == 0)
@@ -24,21 +25,42 @@ internal static class ParameterEmitter
         var parts = new List<string>(parameters.Count);
         foreach(var parameter in parameters)
         {
-            var type = SpelledType(parameter, NativeSlotNullability.Declares(parameter));
+            var type = SpelledType(parameter, acceptsNull || NativeSlotNullability.Declares(parameter));
             var passing = RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly);
             if(AsyncLentLocations.TakesCell(method, parameter))
             {
                 AsyncLentLocations.CheckCellType(method!, parameter, diagnostics);
-                type = AsyncLentLocations.CellType(type);
+                type = BodyEmitter.AsyncLoanProjection.Of(method, parameter)?.Type() ?? AsyncLentLocations.CellType(type);
                 passing = "";
             }
-            else if(LendingConvention.ByLocation(parameter))
+            else if(!isIndexer)
             {
-                passing = "scoped ref ";
+                if(BorrowMarker.Name(parameter, method) is { } marker)
+                {
+                    BorrowMarker.Used = true;
+                    parts.Add($"{BorrowMarker.Type} {marker}");
+                }
+
+                if(BorrowedCarrier.PassesLoan(parameter, method))
+                {
+                    type = GenericReadonlyLoan.Applies(parameter, method)
+                        ? GenericReadonlyLoan.Type(parameter.Type)
+                        : BorrowedCarrier.Type(parameter.Type, BorrowedCarrier.IsReadonly(parameter));
+                    passing = GenericReadonlyLoan.CanReturn(parameter, method!) ? "" : "scoped ";
+                }
+                else if(ArgumentKeywords.BorrowsByRef(parameter, method))
+                {
+                    passing = "scoped ref ";
+                }
             }
 
             parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + passing + Collects(parameter)
                 + $"{type} {spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name)}");
+            if(trackConstruction && ConstructionLowering.RefParameter(parameter) is { } flag)
+            {
+                var scope = method?.Modifiers.IsRef == true ? "scoped " : "";
+                parts.Add($"{scope}ref {ConstructionLowering.Runtime()}.State {flag}");
+            }
         }
 
         return string.Join(", ", parts);

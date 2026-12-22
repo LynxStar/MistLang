@@ -12,9 +12,9 @@ internal class Countdown : System.Collections.Generic.IEnumerable<int>
         this.start = start;
     }
 
-    public Snippet.Countdown.Enumerator GetEnumerator()
+    public Countdown.Enumerator GetEnumerator()
     {
-        return new Snippet.Countdown.Enumerator(this.start);
+        return new Countdown.Enumerator(this.start);
     }
 
     System.Collections.Generic.IEnumerator<int> System.Collections.Generic.IEnumerable<int>.GetEnumerator() => GetEnumerator();
@@ -65,7 +65,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Countdown countdown = new Snippet.Countdown(3);
+        Countdown countdown = new Countdown(3);
         foreach (int n in countdown)
         {
             System.Console.WriteLine(System.FormattableString.Invariant($"T-{n}"));

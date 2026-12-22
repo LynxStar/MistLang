@@ -1,11 +1,15 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -68,6 +72,34 @@ public sealed class EnumVariantPatternEmissionTests
         Assert.Equal(
             "(steps is [var _, var __e1] && __e1 == Probe.Direction.South)",
             Emit(Is(Reference("steps", sequence), list)));
+    }
+
+    [Fact]
+    public void ObservedListElementsStillCompareEnumVariantsAsValues()
+    {
+        var node = HandBuiltModel.Node();
+        var resource = HandBuiltModel.Class("Resource");
+        var sequence = SizedSequenceTypes.ArrayOf(direction, null);
+        var steps = new Field("Steps", sequence, OwnershipKind.Unrestricted, default);
+        var subject = Reference("source", resource);
+        var binding = new LocalVariable("resource", resource);
+        var named = new TypeTestPattern(node, resource, binding);
+        var first = new SwitchArm(node, named, Reference("accept", built.Type("Boolean")), Number(0));
+        var list = new ListPattern(node, [new ListPatternElement(Variant("South"), false, direction)], sequence);
+        var property = new PropertyPattern(node, resource, [new PropertySubpattern(node, steps.Name, list, sequence, new FieldResult(steps, resource, []))]);
+        var choice = new SwitchExpression(node, subject, [first, new SwitchArm(node, property, null, Number(1))], built.Type("Int32"));
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+        plan.Bind(new RelevantPatternLifetime(new MovingPatternSite(named, binding, subject, first, first)));
+
+        using var active = LifetimeLowering.Enter(plan);
+        using var patterns = LocalNames.EnterPatterns();
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
+        BodyEmitter.EmitSequentialArms(choice, (_, _) => writer.WriteLine("_ = 0;"), writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains(" == Probe.Direction.South", writer.ToString());
+        Assert.Contains("[0]", writer.ToString());
     }
 
     [Theory]

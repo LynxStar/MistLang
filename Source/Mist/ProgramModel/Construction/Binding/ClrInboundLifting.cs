@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -26,15 +27,16 @@ internal static class ClrInboundLifting
     public static IMistType Close(
         MemberModifiers modifiers, IMistType substituted, IMistType voidType, TypeInterner? interner)
     {
-        if(!modifiers.IsClrProjected
-            || modifiers.ClrResultIsNonNull
-            || interner is null
-            || !IsReferenceType(substituted))
+        if(!modifiers.IsClrProjected || interner is null)
         {
             return substituted;
         }
 
-        return OptionalLifting.Lift(substituted, voidType, interner);
+        var closed = RunTimeClosings.Lift(substituted, voidType, interner);
+
+        return modifiers.ClrResultIsNonNull || !IsReferenceType(closed)
+            ? closed
+            : OptionalLifting.Lift(closed, voidType, interner);
     }
 
     public static IMistType Close(
@@ -49,6 +51,36 @@ internal static class ClrInboundLifting
         };
 
         return Close(modifiers, substituted, voidType, interner);
+    }
+
+    public static List<IMistType> Parameters(
+        IReadOnlyList<Parameter> parameters, List<IMistType> substituted, IReadOnlyList<Expression> arguments, TypeInterner interner)
+    {
+        return substituted.Select((type, i) => i < parameters.Count && i < arguments.Count
+            ? Parameter(parameters[i], type, arguments[i].Type, interner)
+            : type).ToList();
+    }
+
+    public static IMistType Parameter(Parameter parameter, IMistType substituted, IMistType? argument, TypeInterner interner)
+    {
+        if(!parameter.IsClrProjected
+            || substituted is not ConstructedType { TypeArguments: [var element, var length] } array
+            || Indexability.ArrayElement(array) is null
+            || !RunTimeClosings.Qualifies(element)
+            || (argument is null ? null : Indexability.ArrayElement(argument)) is not UnionType held
+            || !OptionalUnion.ContainsVoid(held)
+            || held.Constituents.Where(constituent => !OptionalUnion.IsVoid(constituent)).ToList() is not [ConstructedType present]
+            || !ReferenceEquals(present.Definition, ((ConstructedType)Unaliased(element)).Definition))
+        {
+            return substituted;
+        }
+
+        return interner.GetOrCreateConstructedType(array.Definition, [held, length], array.Enclosing);
+    }
+
+    private static IMistType Unaliased(IMistType type)
+    {
+        return type is TypeAlias { AliasedType: { } aliased } ? Unaliased(aliased) : type;
     }
 
     private static bool IsReferenceType(IMistType type)

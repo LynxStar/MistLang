@@ -2,7 +2,7 @@ using Standard;
 
 namespace Snippet;
 
-public class Badge : Standard.IClonable<Snippet.Badge>
+public class Badge : IClonable<Badge>
 {
     public string Font;
     public int Size;
@@ -15,14 +15,14 @@ public class Badge : Standard.IClonable<Snippet.Badge>
         this.Size = size;
     }
 
-    public Snippet.Badge Clone()
+    public Badge Clone()
     {
-        var copy = (Snippet.Badge)MemberwiseClone();
+        var copy = (Badge)MemberwiseClone();
         return copy;
     }
 }
 
-public class Style : Standard.IClonable<Snippet.Style>
+public class Style : IClonable<Style>
 {
     public string Font;
     public int Size;
@@ -35,23 +35,23 @@ public class Style : Standard.IClonable<Snippet.Style>
         this.Size = size;
     }
 
-    public Snippet.Style Clone()
+    public Style Clone()
     {
-        var copy = (Snippet.Style)MemberwiseClone();
+        var copy = (Style)MemberwiseClone();
         return copy;
     }
 }
 
-public class Heading : Standard.IClonable<Snippet.Heading>
+public class Heading : IClonable<Heading>
 {
     public string Text;
-    public Snippet.Style Look;
+    public Style Look;
 
     public Heading(string text, int size)
     {
         this.Text = "";
         this.Text = text;
-        this.Look = new Snippet.Style("serif", size);
+        this.Look = new Style("serif", size);
     }
 
     public void Resize(int size)
@@ -64,9 +64,9 @@ public class Heading : Standard.IClonable<Snippet.Heading>
         return System.FormattableString.Invariant($"{this.Text} at {this.Look.Size}");
     }
 
-    public Snippet.Heading Clone()
+    public Heading Clone()
     {
-        var copy = (Snippet.Heading)MemberwiseClone();
+        var copy = (Heading)MemberwiseClone();
         copy.__CloneSlots_Heading();
         return copy;
     }
@@ -81,12 +81,12 @@ public class AutoCloneDemo
 {
     public static void Main()
     {
-        Snippet.Badge shared = new Snippet.Badge("sans", 10);
-        Snippet.Badge mine = shared.Clone();
+        Badge shared = new Badge("sans", 10);
+        Badge mine = shared.Clone();
         shared.Size = 11;
         System.Console.WriteLine(System.FormattableString.Invariant($"shared={shared.Size}, mine={mine.Size}"));
-        Snippet.Heading original = new Snippet.Heading("Intro", 12);
-        Snippet.Heading copy = original.Clone();
+        Heading original = new Heading("Intro", 12);
+        Heading copy = original.Clone();
         copy.Resize(20);
         System.Console.WriteLine($"original={original.Describe()}, copy={copy.Describe()}");
     }

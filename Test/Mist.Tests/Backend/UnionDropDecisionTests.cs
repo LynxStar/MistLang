@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -85,6 +86,18 @@ public sealed class UnionDropDecisionTests
         Assert.False(DropInsertion.Releases(item));
         Assert.False(DropInsertion.Releases(new UnionType([item, f.Void])));
         Assert.False(DropInsertion.DropsAtScopeExit(new ResultModel().Result(new UnionType([item, f.Void]), Text)));
+    }
+
+    [Theory]
+    [InlineData(true, "value.Drop();")]
+    [InlineData(false, "")]
+    public void AnAffineBoundReleasesOnlyWhenItsActualArgumentOwesADrop(bool linear, string expected)
+    {
+        var item = new TypeParameter("T", 0, new Scope(null), null);
+        item.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Affine));
+        using var closing = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([item], [linear ? f.Token : f.Once]));
+
+        Assert.Equal(expected, DropInsertion.EndChain("value", item, blocking: true));
     }
 
     [Fact]

@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -10,9 +11,25 @@ namespace Mist.ProgramAnalysis;
 
 internal static class ConformanceAnswers
 {
+    public static bool FillsSlot(IMistType receiver, Method member, IReadOnlyList<ConformanceAnalyzer.Filler>? fillers = null)
+    {
+        member = member.SourceDeclaration ?? member;
+        if(member is not { Modifiers: { Accessibility: Accessibility.Public, IsStatic: false }, ImplementedClosing: null, DeclaringType: ConcreteType })
+        {
+            return false;
+        }
+
+        fillers ??= ConformanceAnalyzer.Fillers(receiver).ToList();
+
+        return QualifiedAnswers.Reached(receiver).Any(reached => reached.Abstract.MethodsList.Exists(slot =>
+            slot.Name == member.Name && !slot.Modifiers.IsStatic
+            && ReferenceEquals(member, Method(slot, reached.Substitution, fillers, reached.Conformance,
+                interner: null, receiver: receiver, closing: reached.Closing)?.Member)));
+    }
+
     public static MethodAnswer? Method(
         Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers,
-        ConformanceDeclaration? mappings, TypeInterner? interner, ConcreteType? receiver = null, IMistType? closing = null, ConcreteType? conformer = null)
+        ConformanceDeclaration? mappings, TypeInterner? interner, IMistType? receiver = null, IMistType? closing = null, ConcreteType? conformer = null)
     {
         if(closing is not null && (conformer ?? receiver) is { } qualifying
             && QualifiedAnswers.Method(qualifying, closing, slot, substitution, interner) is { } qualified)
@@ -35,6 +52,20 @@ internal static class ConformanceAnswers
             if(filler.Method is { } method && method.Name == slot.Name
                 && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner))
             {
+                if(method.ConstraintOverloadName is not null)
+                {
+                    var family = fillers.Where(other => other.Method is { ConstraintOverloadName: not null } candidate && candidate.Name == method.Name
+                        && ReferenceEquals(candidate.DeclaringType, method.DeclaringType)
+                        && SlotSignatures.Answers(slot, candidate, substitution, other.Substitution, interner)
+                        && (candidate.DeclarationNode is not { } at || !SlotSignatures.Strengthened(slot, candidate, substitution, other.Substitution, at, interner ?? new()).Any())).ToList();
+                    if(family is not [{ Method: { } selected } winner])
+                    {
+                        return null;
+                    }
+
+                    return new MethodAnswer(selected, winner.Substitution, SlotSignatures.Closing(slot, selected, substitution));
+                }
+
                 return new MethodAnswer(method, filler.Substitution, SlotSignatures.Closing(slot, method, substitution));
             }
         }
@@ -44,16 +75,17 @@ internal static class ConformanceAnswers
 
     public static PropertyAnswer? Property(
         Property slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers,
-        ConformanceDeclaration? mappings, TypeInterner interner, ConcreteType? conformer = null, IMistType? closing = null)
+        ConformanceDeclaration? mappings, TypeInterner? interner, ConcreteType? conformer = null, IMistType? closing = null, IMistType? receiver = null)
     {
-        if(closing is not null && conformer is not null && QualifiedAnswers.Property(conformer, closing, slot, substitution, interner) is { } qualified)
+        if(closing is not null && (conformer ?? receiver) is { } qualifying
+            && QualifiedAnswers.Property(qualifying, closing, slot, substitution, interner) is { } qualified)
         {
-            return new PropertyAnswer(qualified, TypeSubstitution.Empty, substitution);
+            return new PropertyAnswer(qualified, SourceClosing(qualified, fillers, receiver), substitution);
         }
 
         foreach(var mapping in mappings?.Mappings.OfType<PropertyMapping>() ?? [])
         {
-            var source = SourceClosing(mapping.Source, fillers);
+            var source = SourceClosing(mapping.Source, fillers, receiver);
 
             if(mapping.TargetName == slot.Name
                 && SlotSignatures.Agree(substitution.Apply(slot.Type, interner), source.Apply(mapping.Source.Type, interner)))
@@ -75,16 +107,18 @@ internal static class ConformanceAnswers
     }
 
     public static Indexer? Indexer(
-        Indexer slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner interner)
+        Indexer slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner)
     {
         return fillers.FirstOrDefault(filler => filler.Indexer is { } indexer
             && SlotSignatures.Answers(slot, indexer, substitution, filler.Substitution, interner))?.Indexer;
     }
 
-    public static TypeSubstitution SourceClosing(object member, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, ConcreteType? receiver = null)
+    public static TypeSubstitution SourceClosing(object member, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, IMistType? receiver = null)
     {
-        return fillers.FirstOrDefault(filler => ReferenceEquals(filler.Method, member) || ReferenceEquals(filler.Property, member))?.Substitution
-            ?? (receiver is not null && member is Method { DeclaringType: { } declaring }
+        var declaring = member switch { Method method => method.DeclaringType, Property property => property.DeclaringType, _ => null };
+        return fillers.FirstOrDefault(filler => ReferenceEquals(filler.Method, member) || ReferenceEquals(filler.Property, member)
+            || ReferenceEquals(filler.Indexer, member))?.Substitution
+            ?? (receiver is not null && declaring is not null
                 ? ConformanceAnalyzer.ReceiverChain(receiver).FirstOrDefault(entry => ReferenceEquals(entry.Type, declaring)).Substitution
                 : null)
             ?? TypeSubstitution.Empty;

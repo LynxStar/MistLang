@@ -73,14 +73,19 @@ internal static class OperatorProjector
             IsStatic = true,
         };
 
-        var op = new Operator(kind, returnType, parameters, modifiers);
+        var op = new Operator(kind, returnType, parameters, modifiers)
+        {
+            UsesConstrainedDispatch = memberType is AbstractType && method.IsVirtual,
+            IsClrStaticInterfaceSlot = MethodProjector.IsStaticInterfaceSlot(method),
+        };
         AttributeProjector.Project(method, op.AttributesList, memberType.Scope, resolver);
         memberType.OperatorsList.Add(op);
     }
 
     private static void ProjectCastOperator(MethodInfo method, MemberType memberType, AmbientTypeResolver resolver)
     {
-        if(memberType is not ConcreteType concreteType)
+        var isStaticInterfaceSlot = MethodProjector.IsStaticInterfaceSlot(method);
+        if(memberType is not ConcreteType && !isStaticInterfaceSlot)
         {
             return;
         }
@@ -111,8 +116,11 @@ internal static class OperatorProjector
             IsStatic = true,
         };
 
-        var castOperator = new CastOperator(targetType, parameters[0], isImplicit, modifiers);
+        var castOperator = new CastOperator(targetType, parameters[0], isImplicit, modifiers)
+        {
+            IsClrStaticInterfaceSlot = isStaticInterfaceSlot,
+        };
         AttributeProjector.Project(method, castOperator.AttributesList, memberType.Scope, resolver);
-        concreteType.CastOperatorsList.Add(castOperator);
+        memberType.CastOperatorsList.Add(castOperator);
     }
 }

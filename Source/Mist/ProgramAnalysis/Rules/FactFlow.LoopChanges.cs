@@ -59,6 +59,11 @@ internal sealed partial class FactFlow
 
         public bool Writes(object holder, FactState incoming, FactFlow flow)
         {
+            if(holder is Presence presence)
+            {
+                holder = presence.Local;
+            }
+
             foreach(var node in nodes)
             {
                 var target = node switch

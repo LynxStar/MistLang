@@ -7,7 +7,7 @@ public class Program
     public static void Main(string[] args)
     {
         int counter = 0;
-        System.Func<int> increment = () => 
+        System.Func<int> increment = () =>
         {
             counter = counter + 1;
             return counter;

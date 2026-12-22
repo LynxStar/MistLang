@@ -80,7 +80,7 @@ public sealed class StructCopyFlowTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ACopyIntoABorrowedStructLocalLeavesTheOwnerUsable(bool throughField)
+    public void ABorrowedStructLocalHoldsItsOwnerAgainstAMove(bool throughField)
     {
         var f = new UsesFragments();
         var type = f.Blade;
@@ -88,14 +88,17 @@ public sealed class StructCopyFlowTests
         var field = LendFragments.Member(carrier, "Held", type);
         var source = new LocalVariable("source", throughField ? carrier : type);
         Expression value = throughField ? LendFragments.Access(UsesFragments.Ref(source), field) : UsesFragments.Ref(source);
-        var copy = new LocalVariable("copy", type) { Ownership = OwnershipKind.Borrowed };
+        var lease = new LocalVariable("lease", type) { Ownership = OwnershipKind.Borrowed };
         var take = f.Static("Take", f.F.Int32, UsesFragments.Taking("owned", source.Type));
         var body = HandBuiltModel.Block(
             new LocalDeclarationStatement(source, UsesFragments.New(source.Type, null, [])),
-            new LocalDeclarationStatement(copy, value),
+            new LocalDeclarationStatement(lease, value),
             new ExpressionStatement(UsesFragments.Call(take, null, UsesFragments.Ref(source))));
 
-        Assert.Empty(f.F.Model.Analyze(new OwnershipCheckAnalyzer(), body, [.. f.F.Types, carrier, type]));
+        var diagnostic = Assert.Single(f.F.Model.Analyze(new OwnershipCheckAnalyzer(), body, [.. f.F.Types, carrier, type]));
+
+        Assert.Equal("MIST0229", diagnostic.Number.Value);
+        Assert.Contains("source", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Theory]

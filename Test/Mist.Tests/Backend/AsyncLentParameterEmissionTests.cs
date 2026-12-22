@@ -2,12 +2,14 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -16,6 +18,43 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "2")]
 public sealed class AsyncLentParameterEmissionTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnOwnedGenericAsyncBorrowSharesTheCellForItsClosing(bool valueType)
+    {
+        var f = new LifetimeFragments();
+        var owner = HandBuiltModel.Class("Host");
+        var open = (TypeParameter)ProgramAnalysis.LendingConventionTests.Type("owned type parameter");
+        owner.TypeParametersList.Add(open);
+        var type = valueType ? (IMistType)HandBuiltModel.OwnedStruct("Gauge") : HandBuiltModel.Class("Box");
+        var parameter = Owned("p", open, OwnershipKind.Borrowed);
+        var incoming = Ref(parameter);
+        var method = new Method("Later", open, [parameter], new MemberModifiers { IsStatic = true, IsAsync = true })
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(incoming, open)),
+            DeclaringType = owner,
+        };
+        var lender = f.Local("lender", type, OwnershipKind.Owned);
+        var callee = new MethodReferenceExpression(incoming.Node, method);
+        var call = new InvocationExpression(incoming.Node, callee, [Ref(lender)], type, method, [type]);
+        var body = HandBuiltModel.Block(Declare(lender, Fresh(type)), Run(call));
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+
+        MethodEmitter.Emit(method, false, writer, diagnostics);
+        BodyEmitter.EmitBlock(body, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var code = writer.ToString();
+        Assert.Contains("MistAsyncLoan<T> p)", code);
+        Assert.Contains("return p.Value;", code);
+        Assert.Contains($"StrongBox<{type.Name}>();", code);
+        Assert.Contains($"lender.Value = new {type.Name}();", code);
+        var argument = valueType ? "new MistAsyncLoan<Gauge>((() => ref lender.Value))" : "MistAsyncLoan<Box>.Hold(lender.Value)";
+        Assert.Contains($"Later({argument})", code);
+    }
+
     [Theory]
     [InlineData(SubstructuralDiscipline.Linear, false)]
     [InlineData(SubstructuralDiscipline.Affine, true)]
@@ -88,6 +127,117 @@ public sealed class AsyncLentParameterEmissionTests
         _ = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
 
         Assert.Equal(BackendDiagnostics.AsyncLenderUnavailable.Number, Assert.Single(diagnostics.ToImmutableArray()).Number);
+    }
+
+    [Fact]
+    public void AnAsyncBorrowForwardsItsLocationToAnotherAsyncBorrower()
+    {
+        var f = new LifetimeFragments();
+        var plain = HandBuiltModel.OwnedStruct("Plain");
+        var parameter = Owned("p", plain, OwnershipKind.Borrowed);
+        var other = Owned("q", plain, OwnershipKind.Borrowed);
+        var modifiers = new MemberModifiers { IsStatic = true, IsAsync = true };
+        var later = new Method("Later", f.Int32, [other], modifiers) { Body = HandBuiltModel.Block(), DeclaringType = f.Sink };
+        var forward = new Method("Forward", f.Int32, [parameter], modifiers)
+        {
+            Body = HandBuiltModel.Block(Run(f.Call(later, Ref(parameter)))),
+            DeclaringType = f.Sink,
+        };
+        var caller = new Method("Call", f.Int32, [], modifiers)
+        {
+            Body = HandBuiltModel.Block(Run(f.Call(forward, Fresh(plain)))),
+            DeclaringType = f.Sink,
+        };
+        f.AddSourceTypes(f.Sink);
+        f.Sink.MethodsList.AddRange([later, forward, caller]);
+
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+
+        var writer = new CSharpWriter();
+        MethodEmitter.Emit(forward, false, writer, new DiagnosticBag());
+        Assert.Contains("MistAsyncLoan<Plain> p)", writer.ToString());
+        Assert.Contains("Later(p)", writer.ToString());
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AnAsyncSlotAndItsAnswerAgreeOnAvailableStorage(bool alsoLocal, bool mapped)
+    {
+        var f = new LifetimeFragments();
+        var plain = HandBuiltModel.OwnedStruct("Plain");
+        var field = OwnedSlotFragments.Hold(f.Box, "Field", plain);
+        var contract = new AbstractType("IWorker", "Probe", f.Sink.Scope, null, null);
+        var modifiers = new MemberModifiers { IsAsync = true, Accessibility = Accessibility.Public };
+        var slot = new Method("Later", f.Int32, [Owned("p", plain, OwnershipKind.Borrowed)], modifiers) { DeclaringType = contract };
+        var answer = new Method(mapped ? "Work" : "Later", f.Int32, [Owned("q", plain, OwnershipKind.Borrowed)], modifiers)
+        {
+            DeclaringType = f.Sink,
+            Body = HandBuiltModel.Block(),
+        };
+        var owner = f.Local("owner", plain, OwnershipKind.Owned);
+        var read = Run(f.Call(slot, OwnedSlotFragments.Access(Ref(f.Local("box", f.Box)), field)));
+        var caller = new Method("Call", f.Int32, [], modifiers)
+        {
+            DeclaringType = f.Sink,
+            Body = alsoLocal ? HandBuiltModel.Block(read, Declare(owner, Fresh(plain)), Run(f.Call(slot, Ref(owner)))) : HandBuiltModel.Block(read),
+        };
+        f.AddSourceTypes(contract, f.Sink);
+        contract.MethodsList.Add(slot);
+        if(mapped)
+        {
+            f.Sink.ConformancesList.Add(new ConformanceDeclaration(f.Sink, contract, "Probe",
+                [new MethodMapping(answer, slot, contract)], [], HandBuiltModel.Node()));
+        }
+        else
+        {
+            f.Sink.BaseAbstractTypes.Add(contract);
+        }
+
+        f.Sink.MethodsList.AddRange([answer, caller]);
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+
+        foreach(var method in new[] { slot, answer })
+        {
+            Assert.Contains("MistAsyncLoan<Plain>", ParameterEmitter.Emit(method.ParametersList, new DiagnosticBag(), method: method));
+        }
+
+        var calls = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        BodyEmitter.EmitMethodBody(caller, caller.Body!, calls, diagnostics);
+        _ = AssertReason(diagnostics.ToImmutableArray(),
+            "a field cannot supply its storage cell. Move the field value into an owning local, lend that local, then put the value back");
+        Assert.DoesNotContain("Hold(box.Field)", calls.ToString());
+        Assert.Equal(alsoLocal, calls.ToString().Contains("Later(new MistAsyncLoan<Plain>((() => ref owner.Value)))", StringComparison.Ordinal));
+
+        if(mapped)
+        {
+            var writer = new CSharpWriter();
+            var emitted = false;
+            ConformanceEmitter.Emit(f.Sink, writer, new DiagnosticBag(), ref emitted);
+            Assert.Contains("MistAsyncLoan<Plain> p) => this.Work(p);", writer.ToString());
+        }
+    }
+
+    [Fact]
+    public void ABorrowOfATemporaryHoldsTheValueForTheAsyncCall()
+    {
+        var f = new LifetimeFragments();
+        var type = HandBuiltModel.OwnedStruct("Plain");
+        var parameter = Owned("g", type, OwnershipKind.Borrowed);
+        var method = new Method("Peek", f.Int32, [parameter], new MemberModifiers { IsAsync = true, IsStatic = true })
+        {
+            Body = HandBuiltModel.Block(),
+            DeclaringType = f.Sink,
+        };
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitArguments([Fresh(type)], [parameter], [type], writer, diagnostics, method);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Equal("MistAsyncLoan<Plain>.Hold(new Plain())", writer.ToString());
     }
 
     [Fact]

@@ -24,32 +24,32 @@ internal class Cash
     public int Amount { get; }
 
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static implicit operator Snippet.Money?(Snippet.Cash? value)
+    public static implicit operator Money?(Cash? value)
     {
         if(value is null)
         {
             return null;
         }
 
-        var copy = (Snippet.Money)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Snippet.Money));
+        var copy = (Money)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Money));
         __Snippet_Money_Amount_BackingField(copy) = __Snippet_Cash_Amount_BackingField(value);
         return copy;
     }
 
     [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
-    private static extern ref int __Snippet_Cash_Amount_BackingField(Snippet.Cash target);
+    private static extern ref int __Snippet_Cash_Amount_BackingField(Cash target);
     [System.Runtime.CompilerServices.UnsafeAccessor(System.Runtime.CompilerServices.UnsafeAccessorKind.Field, Name = "<Amount>k__BackingField")]
-    private static extern ref int __Snippet_Money_Amount_BackingField(Snippet.Money target);
+    private static extern ref int __Snippet_Money_Amount_BackingField(Money target);
 
     [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull("value")]
-    public static explicit operator Snippet.Cash?(Snippet.Money? value)
+    public static explicit operator Cash?(Money? value)
     {
         if(value is null)
         {
             return null;
         }
 
-        var copy = (Snippet.Cash)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Snippet.Cash));
+        var copy = (Cash)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Cash));
         __Snippet_Cash_Amount_BackingField(copy) = __Snippet_Money_Amount_BackingField(value);
         return copy;
     }
@@ -57,7 +57,7 @@ internal class Cash
 
 #pragma warning disable CS0660, CS0661
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-internal readonly struct Meters : Standard.IClonable<Snippet.Meters>
+internal readonly struct Meters : IClonable<Meters>
 {
     public readonly double Value;
 
@@ -78,56 +78,56 @@ internal readonly struct Meters : Standard.IClonable<Snippet.Meters>
         return new Meters(p0, default(Mist.Emission.CSharp.__StructInit));
     }
 
-    public Snippet.Meters Clone()
-        => new Snippet.Meters(Value);
+    public Meters Clone()
+        => new Meters(Value);
 
-    public static implicit operator double(Snippet.Meters value)
+    public static implicit operator double(Meters value)
         => value.Value;
 
-    public static explicit operator Snippet.Meters(double value)
-        => new Snippet.Meters(value);
+    public static explicit operator Meters(double value)
+        => new Meters(value);
 
-    public static Snippet.Meters operator +(Snippet.Meters a, Snippet.Meters b)
-        => new Snippet.Meters((a.Value + b.Value));
+    public static Meters operator +(Meters a, Meters b)
+        => new Meters((a.Value + b.Value));
 
-    public static Snippet.Meters operator -(Snippet.Meters a, Snippet.Meters b)
-        => new Snippet.Meters((a.Value - b.Value));
+    public static Meters operator -(Meters a, Meters b)
+        => new Meters((a.Value - b.Value));
 
-    public static Snippet.Meters operator *(Snippet.Meters a, Snippet.Meters b)
-        => new Snippet.Meters((a.Value * b.Value));
+    public static Meters operator *(Meters a, Meters b)
+        => new Meters((a.Value * b.Value));
 
-    public static Snippet.Meters operator /(Snippet.Meters a, Snippet.Meters b)
-        => new Snippet.Meters((a.Value / b.Value));
+    public static Meters operator /(Meters a, Meters b)
+        => new Meters((a.Value / b.Value));
 
-    public static Snippet.Meters operator %(Snippet.Meters a, Snippet.Meters b)
-        => new Snippet.Meters((a.Value % b.Value));
+    public static Meters operator %(Meters a, Meters b)
+        => new Meters((a.Value % b.Value));
 
-    public static bool operator <(Snippet.Meters a, Snippet.Meters b)
+    public static bool operator <(Meters a, Meters b)
         => (a.Value < b.Value);
 
-    public static bool operator >(Snippet.Meters a, Snippet.Meters b)
+    public static bool operator >(Meters a, Meters b)
         => (a.Value > b.Value);
 
-    public static bool operator <=(Snippet.Meters a, Snippet.Meters b)
+    public static bool operator <=(Meters a, Meters b)
         => (a.Value <= b.Value);
 
-    public static bool operator >=(Snippet.Meters a, Snippet.Meters b)
+    public static bool operator >=(Meters a, Meters b)
         => (a.Value >= b.Value);
 
-    public static bool operator ==(Snippet.Meters a, Snippet.Meters b)
+    public static bool operator ==(Meters a, Meters b)
         => (a.Value == b.Value);
 
-    public static bool operator !=(Snippet.Meters a, Snippet.Meters b)
+    public static bool operator !=(Meters a, Meters b)
         => (a.Value != b.Value);
 
-    public static Snippet.Meters operator -(Snippet.Meters a)
-        => new Snippet.Meters((-a.Value));
+    public static Meters operator -(Meters a)
+        => new Meters((-a.Value));
 }
 #pragma warning restore CS0660, CS0661
 
 #pragma warning disable CS0660, CS0661
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-internal readonly struct Feet : Standard.IClonable<Snippet.Feet>
+internal readonly struct Feet : IClonable<Feet>
 {
     public readonly double Value;
 
@@ -148,50 +148,50 @@ internal readonly struct Feet : Standard.IClonable<Snippet.Feet>
         return new Feet(p0, default(Mist.Emission.CSharp.__StructInit));
     }
 
-    public Snippet.Feet Clone()
-        => new Snippet.Feet(Value);
+    public Feet Clone()
+        => new Feet(Value);
 
-    public static implicit operator double(Snippet.Feet value)
+    public static implicit operator double(Feet value)
         => value.Value;
 
-    public static explicit operator Snippet.Feet(double value)
-        => new Snippet.Feet(value);
+    public static explicit operator Feet(double value)
+        => new Feet(value);
 
-    public static Snippet.Feet operator +(Snippet.Feet a, Snippet.Feet b)
-        => new Snippet.Feet((a.Value + b.Value));
+    public static Feet operator +(Feet a, Feet b)
+        => new Feet((a.Value + b.Value));
 
-    public static Snippet.Feet operator -(Snippet.Feet a, Snippet.Feet b)
-        => new Snippet.Feet((a.Value - b.Value));
+    public static Feet operator -(Feet a, Feet b)
+        => new Feet((a.Value - b.Value));
 
-    public static Snippet.Feet operator *(Snippet.Feet a, Snippet.Feet b)
-        => new Snippet.Feet((a.Value * b.Value));
+    public static Feet operator *(Feet a, Feet b)
+        => new Feet((a.Value * b.Value));
 
-    public static Snippet.Feet operator /(Snippet.Feet a, Snippet.Feet b)
-        => new Snippet.Feet((a.Value / b.Value));
+    public static Feet operator /(Feet a, Feet b)
+        => new Feet((a.Value / b.Value));
 
-    public static Snippet.Feet operator %(Snippet.Feet a, Snippet.Feet b)
-        => new Snippet.Feet((a.Value % b.Value));
+    public static Feet operator %(Feet a, Feet b)
+        => new Feet((a.Value % b.Value));
 
-    public static bool operator <(Snippet.Feet a, Snippet.Feet b)
+    public static bool operator <(Feet a, Feet b)
         => (a.Value < b.Value);
 
-    public static bool operator >(Snippet.Feet a, Snippet.Feet b)
+    public static bool operator >(Feet a, Feet b)
         => (a.Value > b.Value);
 
-    public static bool operator <=(Snippet.Feet a, Snippet.Feet b)
+    public static bool operator <=(Feet a, Feet b)
         => (a.Value <= b.Value);
 
-    public static bool operator >=(Snippet.Feet a, Snippet.Feet b)
+    public static bool operator >=(Feet a, Feet b)
         => (a.Value >= b.Value);
 
-    public static bool operator ==(Snippet.Feet a, Snippet.Feet b)
+    public static bool operator ==(Feet a, Feet b)
         => (a.Value == b.Value);
 
-    public static bool operator !=(Snippet.Feet a, Snippet.Feet b)
+    public static bool operator !=(Feet a, Feet b)
         => (a.Value != b.Value);
 
-    public static Snippet.Feet operator -(Snippet.Feet a)
-        => new Snippet.Feet((-a.Value));
+    public static Feet operator -(Feet a)
+        => new Feet((-a.Value));
 }
 #pragma warning restore CS0660, CS0661
 
@@ -199,15 +199,15 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Position position = new Snippet.Position(1, 2);
-        Snippet.Point point = position;
+        Position position = new Position(1, 2);
+        Point point = position;
         point.X = 99;
-        Snippet.Position entered = ((Snippet.Position)(point));
-        Snippet.Position moved = entered.Moved(5);
-        Snippet.Money money = new Snippet.Cash(7);
-        Snippet.Cash cash = ((Snippet.Cash)(money));
-        Snippet.Feet feet = ((Snippet.Feet)(3.5));
-        Snippet.Meters meters = ((Snippet.Meters)((double)(feet)));
+        Position entered = ((Position)(point));
+        Position moved = entered.Moved(5);
+        Money money = new Cash(7);
+        Cash cash = ((Cash)(money));
+        Feet feet = ((Feet)(3.5));
+        Meters meters = ((Meters)((double)(feet)));
         System.Console.WriteLine(System.FormattableString.Invariant($"position.X={position.X} point.X={point.X} moved.X={moved.X}"));
         System.Console.WriteLine(System.FormattableString.Invariant($"money={money.Amount} cash={cash.Amount} meters={meters}"));
     }

@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -13,6 +14,39 @@ namespace Mist.Tests.Backend;
 
 public sealed class AsyncConstructionTests
 {
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AChainedFactoryForwardsTheLendersCellToTheBase()
+    {
+        var type = HandBuiltModel.OwnedStruct("Gauge");
+        var parent = HandBuiltModel.Class("Base");
+        var owner = HandBuiltModel.Class("Derived", parent);
+        var parameter = LifetimeFragments.Owned("p", type, OwnershipKind.Borrowed);
+        var constructor = Constructor(owner, ConstructorChainKind.Base);
+        constructor.ParametersList[0] = parameter;
+        constructor.ChainedConstructor = Constructor(parent);
+        constructor.ChainedConstructor.ParametersList[0] = LifetimeFragments.Owned("item", type, OwnershipKind.Borrowed);
+        constructor.ChainArgumentsList.Add(LifetimeFragments.Ref(parameter));
+        var source = new LocalVariable("source", type) { Ownership = OwnershipKind.Owned };
+        var argument = LifetimeFragments.Ref(source);
+        var creation = new NewExpression(HandBuiltModel.Node(), owner, [argument], constructor, [], [type]);
+        var fresh = new NewExpression(argument.Node, type, [], null, [], []);
+        var body = HandBuiltModel.Block(new LocalDeclarationStatement(source, fresh), CloneFragments.Return(creation));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        ConstructorEmitter.Emit(constructor, owner, writer, diagnostics);
+        BodyEmitter.EmitBlock(body, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var code = writer.ToString();
+        Assert.Contains("__Create_Derived_0(MistAsyncLoan<Gauge> p)", code);
+        Assert.Contains("__Initialize_Derived_0(MistAsyncLoan<Gauge> p)", code);
+        Assert.Contains("await base.__Initialize_Base_0(new MistAsyncLoan<Gauge>((() => ref p.Value)))", code);
+        Assert.Contains("source.Value = new Gauge();", code);
+        Assert.Contains("Derived.__Create_Derived_0(new MistAsyncLoan<Gauge>((() => ref source.Value)))", code);
+    }
+
     [Theory]
     [Trait("Tier", "1")]
     [InlineData(false)]

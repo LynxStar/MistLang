@@ -13,7 +13,7 @@ public class Animal
     }
 }
 
-public class Dog : Snippet.Animal
+public class Dog : Animal
 {
     public string Breed;
 
@@ -28,8 +28,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Dog dog = new Snippet.Dog("Buddy", "Poodle");
-        Snippet.Animal widened = ((Snippet.Animal)dog);
+        Dog dog = new Dog("Buddy", "Poodle");
+        Animal widened = ((Animal)dog);
         System.Console.WriteLine(widened.Name);
     }
 

@@ -21,15 +21,15 @@ public class Label
     }
 }
 
-public sealed record class Severity(Snippet.Label Value)
+public sealed record class Severity(Label Value)
 {
-    public static readonly Severity Critical = new Severity(new Snippet.Label("CRITICAL", 1));
-    public static readonly Severity Warning = new Severity(new Snippet.Label("WARNING", 2));
-    public static readonly Severity Info = new Severity(new Snippet.Label("INFO", 3));
+    public static readonly Severity Critical = new Severity(new Label("CRITICAL", 1));
+    public static readonly Severity Warning = new Severity(new Label("WARNING", 2));
+    public static readonly Severity Info = new Severity(new Label("INFO", 3));
 
-    public static implicit operator Snippet.Label(Severity e) => e.Value;
+    public static implicit operator Label(Severity e) => e.Value;
 
-    public static explicit operator Severity?(Snippet.Label value)
+    public static explicit operator Severity?(Label value)
     {
         if(Equals(value, Severity.Critical.Value)) return Severity.Critical;
         if(Equals(value, Severity.Warning.Value)) return Severity.Warning;

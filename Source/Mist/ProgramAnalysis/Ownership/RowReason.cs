@@ -4,11 +4,17 @@ internal enum RowReason
 {
     Shared,
 
+    ArrayElementAccess,
+
+    RetainedArrayLease,
+
     AssignmentValueUsed,
 
     Captured,
 
     OwnedStructCopyUnavailable,
+
+    ProjectedPropertyOverwrite,
 
     NotAnOwningSlot,
 

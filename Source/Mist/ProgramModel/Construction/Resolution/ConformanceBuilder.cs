@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Scaffolding;
 using Mist.ProgramModel.Contracts.Types;
@@ -50,6 +51,11 @@ internal sealed class ConformanceBuilder
 
             var definition = scopeResolver.ResolveNamedType(arityName, pending.Scope, decl);
             var typeArgs = scopeResolver.ResolveTypeArguments(typeArgList, pending.Scope, definition);
+
+            if(definition is ErrorType)
+            {
+                return;
+            }
 
             if(conformingType is MistType conforming)
             {
@@ -125,10 +131,11 @@ internal sealed class ConformanceBuilder
             return [];
         }
 
-        var source = TypeMemberLookup.Find(
-            conformer, LookupRequest.Member(sourceName, MemberVisibility.InstanceAndStatic, node));
+        var candidates = new CandidateSet();
+        TypeMemberLookup.Gather(conformer, LookupRequest.Member(sourceName, MemberVisibility.InstanceAndStatic, node), candidates);
+        var source = candidates.Resolve(conformer, nativeSlotInterner: context.ProgramModel.TypeInterner);
 
-        var resolved = Pair(slots, source);
+        var resolved = Pair(conformer, slots, source);
 
         if(resolved.Count == 0)
         {
@@ -138,7 +145,7 @@ internal sealed class ConformanceBuilder
         return resolved;
     }
 
-    private List<MemberMapping> Pair(IReadOnlyList<Slot> slots, LookupResult source)
+    private List<MemberMapping> Pair(ConcreteType conformer, IReadOnlyList<Slot> slots, LookupResult source)
     {
         var mappings = new List<MemberMapping>();
         var interner = context.ProgramModel.TypeInterner;
@@ -162,8 +169,9 @@ internal sealed class ConformanceBuilder
                     var path = sources.Paths?.GetValueOrDefault(candidate);
                     var substitution = TypeSubstitution.ForPath(null, path, interner);
 
-                    return OverloadSignature.Of(methodSlot, TypeSubstitution.Empty, interner) is { } signature
-                        && signature == OverloadSignature.Of(candidate, substitution, interner)
+                    return SlotSignatures.SameReturnPassing(methodSlot.Modifiers, candidate.Modifiers)
+                        && OverloadSignature.Of(methodSlot, TypeSubstitution.Empty, interner, exactPassing: true) is { } signature
+                        && signature == OverloadSignature.Of(candidate, substitution, interner, exactPassing: true)
                         && OverloadSignature.TypeOf(methodSlot.ReturnType, methodSlot.TypeParametersList) is { } returnType
                         && returnType == OverloadSignature.TypeOf(substitution.Apply(candidate.ReturnType, interner), candidate.TypeParametersList);
                 }).Take(2).ToList();
@@ -173,9 +181,12 @@ internal sealed class ConformanceBuilder
                     return [];
                 }
 
-                if(matching.Count == 1)
+                if(matching is [var method])
                 {
-                    mappings.Add(new MethodMapping(matching[0], methodSlot, slot.Declarer));
+                    mappings.Add(new MethodMapping(method, methodSlot, slot.Declarer)
+                    {
+                        Dispatch = NativeSlotFills.DispatchForMapping(conformer, method, interner),
+                    });
                 }
             }
         }
@@ -220,11 +231,15 @@ internal sealed class ConformanceBuilder
             Scope = method.Scope,
             SequenceLengthOperation = method.SequenceLengthOperation,
             ReturnOwnership = method.ReturnOwnership,
+            ReturnedLoanParameter = method.ReturnedLoanParameter,
+            ConstraintOverloadName = method.ConstraintOverloadName,
             DeclaredThisTier = method.DeclaredThisTier,
             DeclaringType = method.DeclaringType,
             DeclarationNode = method.DeclarationNode,
         };
 
+        closed.EnclosingConditions.AddRange(method.EnclosingConditions);
+        closed.EmptyStorageConditions.AddRange(method.EmptyStorageConditions);
         closed.TypeParametersList.AddRange(method.TypeParametersList);
         closed.ContextBindingsList.AddRange(method.ContextBindingsList);
         closed.AttributesList.AddRange(method.AttributesList);
@@ -244,6 +259,7 @@ internal sealed class ConformanceBuilder
         var closed = new Parameter(parameter.Name, type, parameter.Modifier)
         {
             IsFlattened = parameter.IsFlattened,
+            RetainedOwnership = parameter.RetainedOwnership,
             IsFailed = parameter.IsFailed,
             HasNativeDefault = parameter.HasNativeDefault,
             ClrDeclaresNullable = parameter.ClrDeclaresNullable,

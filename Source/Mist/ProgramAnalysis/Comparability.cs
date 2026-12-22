@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
@@ -27,17 +28,15 @@ internal static class Comparability
 
     public static bool Supports(IMistType type)
     {
-        return type switch
-        {
-            RefinedType refined => Supports(refined.BaseType),
-            EnumType { UnderlyingType: { } underlying } => Supports(underlying),
-            _ => Array.IndexOf(ComparableNames, type.FullyQualifiedName) >= 0,
-        };
+        var underlying = Requirement.Unrefined(type);
+        return underlying is EnumType { UnderlyingType: { } integral }
+            ? Supports(integral)
+            : Array.IndexOf(ComparableNames, underlying.FullyQualifiedName) >= 0;
     }
 
     public static bool IsIndeterminate(IMistType type)
     {
-        return type is TypeParameter or UnknownType or UnknownValueType or ErrorType or NotProjectedType or LiftedType or SpreadType
+        return type is TypeParameter or UnknownType or UnknownValueType or CapturedValue or ErrorType or NotProjectedType or LiftedType or SpreadType
             || (type is ITupleType tuple && tuple.ElementTypes.Any(element => element is SpreadType));
     }
 

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
@@ -19,6 +20,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal static class ArrayEnumeration
 {
     public const string StructName = "MistArrayEnumerator";
+    private static string ExtensionName { get; } = IdentifierSpelling.Generated("__MistArray", "EnumeratorExtensions");
+    private static string FactoryName { get; } = IdentifierSpelling.Generated("__MistGetArray", "Enumerator");
 
     [ThreadStatic]
     private static bool used;
@@ -62,20 +65,25 @@ internal static class ArrayEnumeration
             && callee.DeclaringType?.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName;
     }
 
-    public static string Rewrite(string receiver, IMistType receiverType)
+    public static string Rewrite(string receiver, IMistType receiverType, bool conditional)
     {
+        used = true;
+        if(conditional)
+        {
+            return $"{receiver}?.{FactoryName}()";
+        }
+
         var element = receiverType is ConstructedType { TypeArguments: [{ } first, ..] }
             ? TypeNameEmitter.Emit(first)
             : "object";
 
-        used = true;
         return $"new {StructName}<{element}>({receiver})";
     }
 
     public static void Emit(CSharpWriter writer)
     {
-        writer.WriteLine("[System.Runtime.CompilerServices.CompilerGenerated]");
-        writer.WriteLine($"internal struct {StructName}<T> : System.Collections.Generic.IEnumerator<T>");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
+        writer.WriteLine($"internal struct {StructName}<T> : {TypeNames.Of("System.Collections.Generic.IEnumerator")}<T>");
 
         using(writer.Block())
         {
@@ -105,7 +113,7 @@ internal static class ArrayEnumeration
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("object System.Collections.IEnumerator.Current");
+            writer.WriteLine($"object {TypeNames.Of("System.Collections.IEnumerator")}.Current");
             using(writer.Block())
             {
                 writer.WriteLine("get { return Current; }");
@@ -122,6 +130,20 @@ internal static class ArrayEnumeration
             writer.WriteLine("public void Dispose()");
             using(writer.Block())
             {
+            }
+        }
+
+        writer.WriteBlankLine();
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
+        writer.WriteLine($"internal static class {ExtensionName}");
+
+        using(writer.Block())
+        {
+            // A following ?. in the same C# chain sees this declared return type before the outer access lifts it.
+            writer.WriteLine($"internal static {StructName}<T>? {FactoryName}<T>(this T[] array)");
+            using(writer.Block())
+            {
+                writer.WriteLine($"return new {StructName}<T>(array);");
             }
         }
     }

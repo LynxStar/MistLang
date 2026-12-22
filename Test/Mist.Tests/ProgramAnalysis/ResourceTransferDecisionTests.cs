@@ -173,7 +173,7 @@ public sealed class ResourceTransferDecisionTests
         var named = new LocalVariable("r", carrying);
 
         Assert.Same(propagated, Assert.Single(LentValues.Once(Declare(f.Local("v"), shapes.Propagate(propagated, plain)))));
-        Assert.Same(inspected, Assert.Single(LentValues.Once(Run(shapes.Inspect(inspected)))));
+        Assert.Same(inspected, Assert.Single(LentValues.Once(Run(shapes.Value(inspected)))));
         Assert.Empty(LentValues.Once(Declare(f.Local("w"), shapes.Propagate(Ref(named), plain))));
         Assert.Empty(LentValues.Once(Declare(f.Local("n", shapes.Integer), shapes.Propagate(f.Call(maker(plain)), plain))));
     }

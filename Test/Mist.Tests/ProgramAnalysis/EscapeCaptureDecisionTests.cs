@@ -34,6 +34,17 @@ public sealed class EscapeCaptureDecisionTests
     }
 
     [Theory]
+    [InlineData(OwnershipKind.Unrestricted, true, "readonly ref")]
+    [InlineData(OwnershipKind.Borrowed, true, null)]
+    public void TheFrameRuleRefusesAReadonlyRefCaptureOfATupleThatWritesNoLeaseTier(OwnershipKind written, bool isRef, string? kind)
+    {
+        var pair = new TupleType([HandBuiltModel.OwnedStruct("Plain"), HandBuiltModel.Class("Box")]);
+        var local = new LocalVariable("held", pair) { Ownership = written, IsRef = isRef, IsReadonly = written == OwnershipKind.Unrestricted };
+
+        Assert.Equal(kind, EscapeAnalyzer.Why(local, _ => false).Kind);
+    }
+
+    [Theory]
     [InlineData(false, "ref struct")]
     [InlineData(true, null)]
     public void TheFrameRuleRefusesARefStructCaptureOfAnOrdinaryValue(bool owned, string? kind)

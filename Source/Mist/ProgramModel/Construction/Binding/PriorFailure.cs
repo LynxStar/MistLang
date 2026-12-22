@@ -1,4 +1,7 @@
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
 
@@ -17,19 +20,44 @@ namespace Mist.ProgramModel.Construction.Binding;
 /// </summary>
 internal static class PriorFailure
 {
+    public static bool InTypeSlot(IMistType? slot, bool enclosingTypeFailed)
+    {
+        return enclosingTypeFailed && ContainsErrorSlot(slot);
+    }
+
+    public static bool InTypeSlot(IMistType? slot, Expression source)
+    {
+        return ContainsErrorSlot(slot) && Of(source);
+    }
+
+    private static bool ContainsErrorSlot(IMistType? type)
+    {
+        return type switch
+        {
+            ErrorType => true,
+            ITupleType tuple => tuple.ElementTypes.Any(ContainsErrorSlot),
+            IUnionType union => union.Constituents.Any(ContainsErrorSlot),
+            IFunctionType function => ContainsErrorSlot(function.ReturnType) || function.ParameterTypes.Any(ContainsErrorSlot),
+            ConstructedType constructed => constructed.TypeArguments.Any(ContainsErrorSlot),
+            _ => false,
+        };
+    }
+
     public static bool Of(Expression value)
     {
         return value switch
         {
             ErrorExpression error => error.IsReported,
             LocalReferenceExpression reference => reference.Local.IsFailed,
-            InvocationExpression call => Of(call.Receiver) || call.Arguments.Any(Of),
+            LambdaExpression lambda => lambda.Parameters.Any(parameter => parameter.TypeIsFailed),
+            InvocationExpression call => InTypeSlot(call.Type, (call.Signature?.SourceDeclaration ?? call.Signature)?.ReturnTypeIsFailed == true)
+                || Of(call.Receiver) || call.Arguments.Any(Of),
             MethodGroupExpression group => (group.Candidates.Count > 0 && group.Candidates.All(LocalFunctionBinder.IsRejected))
                 || (group.Receiver is { } receiver && Of(receiver)),
             MethodReferenceExpression reference => LocalFunctionBinder.IsRejected(reference.Method),
             FunctionReferenceExpression reference => LocalFunctionBinder.IsRejected(reference.Method) || (reference.Receiver is { } receiver && Of(receiver)),
-            MemberAccessExpression access => access.IsFailed || Of(access.Receiver),
-            IndexExpression index => Of(index.Receiver) || Of(index.Index),
+            MemberAccessExpression access => access.IsFailed || StorageTypeIsFailed(access) || Of(access.Receiver),
+            IndexExpression index => StorageTypeIsFailed(index) || Of(index.Receiver) || Of(index.Index),
             AssignmentExpression assignment => Of(assignment.Target) || Of(assignment.Value),
             CompoundAssignmentExpression compound => Of(compound.Target) || Of(compound.Value),
             NewExpression creation => creation.Arguments.Any(Of) || creation.Initializer.Any(entry => entry.IsTargetFailed || Of(entry.Value)),
@@ -37,9 +65,15 @@ internal static class PriorFailure
             ArrayLiteralExpression array => array.Elements.Any(Of),
             SwitchExpression selection => Of(selection.Scrutinee)
                 || selection.Arms.Any(arm => Of(arm.Result) || (arm.Guard is { } guard && Of(guard))),
+            CoalesceExpression coalesce => InTypeSlot(coalesce.Type, coalesce.Left),
             UnaryExpression unary => Of(unary.Operand),
             BinaryExpression binary => Of(binary.Left) || Of(binary.Right),
-            _ => false,
+            _ => StorageTypeIsFailed(value),
         };
+    }
+
+    private static bool StorageTypeIsFailed(Expression value)
+    {
+        return AssignmentTargets.HasFailedType(value) && ContainsErrorSlot(value.Type);
     }
 }

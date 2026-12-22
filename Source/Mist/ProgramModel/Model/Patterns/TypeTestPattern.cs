@@ -1,4 +1,6 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Patterns;
@@ -29,6 +31,8 @@ internal sealed class TypeTestPattern(
     /// </summary>
     public IMistType? Constituent { get; } = constituent;
 
+    public UnionType? UnionInput { get; init; }
+
     /// <summary>
     /// Whether this is <c>void</c> tested against an OPTIONAL, which asks whether the value is absent rather
     /// than whether it holds the unit value -- the reading <see cref="Expressions.VoidReading.Absence"/>
@@ -36,6 +40,10 @@ internal sealed class TypeTestPattern(
     /// its own, and an optional having no value of type Void for a type test to find.
     /// </summary>
     public bool TestsAbsence { get; init; }
+
+    public IReadOnlyList<SlotCapture> Captures { get; init; } = [];
+
+    public IReadOnlyList<ITupleType> TupleSlotConstituents { get; init; } = [];
 
     public bool MovesScrutinee { get; init; }
 

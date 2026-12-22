@@ -32,97 +32,6 @@ intrinsic public readonly owned struct UInt16 : IClonable<UInt16>
     intrinsic public pure static implicit operator Double(UInt16 value);
     intrinsic public pure static implicit operator Decimal(UInt16 value);
 
-    public static Result<UInt16, DivisionError> operator +(Result<UInt16, DivisionError> a, UInt16 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av + bv)!;
-    }
-
-    public static Result<UInt16, DivisionError> operator +(UInt16 a, Result<UInt16, DivisionError> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<UInt16, DivisionError> operator +(Result<UInt16, DivisionError> a, Result<UInt16, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<UInt16, Error> operator +(Result<UInt16, Error> a, UInt16 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av + bv)!;
-    }
-
-    public static Result<UInt16, Error> operator +(UInt16 a, Result<UInt16, Error> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<UInt16, Error> operator +(Result<UInt16, Error> a, Result<UInt16, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<UInt16, Error> operator +(Result<UInt16, System.Exception> a, UInt16 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av + bv)!;
-    }
-
-    public static Result<UInt16, Error> operator +(UInt16 a, Result<UInt16, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<UInt16, Error> operator +(Result<UInt16, System.Exception> a, Result<UInt16, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<UInt16, Error> operator +(Result<UInt16, Error> a, Result<UInt16, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<UInt16, Error> operator +(Result<UInt16, DivisionError> a, Result<UInt16, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<UInt16, Error> operator +(Result<UInt16, Error> a, Result<UInt16, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
-    public static Result<UInt16, Error> operator +(Result<UInt16, System.Exception> a, Result<UInt16, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av + bv)!;
-    }
-
     public static Result<UInt16, E> operator +<E>(Result<UInt16, E> a, UInt16 b)
     {
         var av = a!;
@@ -142,97 +51,6 @@ intrinsic public readonly owned struct UInt16 : IClonable<UInt16>
         var av = a!;
         var bv = b!;
         return (av + bv)!;
-    }
-
-    public static Result<UInt16, DivisionError> operator -(Result<UInt16, DivisionError> a, UInt16 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av - bv)!;
-    }
-
-    public static Result<UInt16, DivisionError> operator -(UInt16 a, Result<UInt16, DivisionError> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<UInt16, DivisionError> operator -(Result<UInt16, DivisionError> a, Result<UInt16, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<UInt16, Error> operator -(Result<UInt16, Error> a, UInt16 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av - bv)!;
-    }
-
-    public static Result<UInt16, Error> operator -(UInt16 a, Result<UInt16, Error> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<UInt16, Error> operator -(Result<UInt16, Error> a, Result<UInt16, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<UInt16, Error> operator -(Result<UInt16, System.Exception> a, UInt16 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av - bv)!;
-    }
-
-    public static Result<UInt16, Error> operator -(UInt16 a, Result<UInt16, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<UInt16, Error> operator -(Result<UInt16, System.Exception> a, Result<UInt16, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<UInt16, Error> operator -(Result<UInt16, Error> a, Result<UInt16, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<UInt16, Error> operator -(Result<UInt16, DivisionError> a, Result<UInt16, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<UInt16, Error> operator -(Result<UInt16, Error> a, Result<UInt16, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
-    }
-
-    public static Result<UInt16, Error> operator -(Result<UInt16, System.Exception> a, Result<UInt16, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av - bv)!;
     }
 
     public static Result<UInt16, E> operator -<E>(Result<UInt16, E> a, UInt16 b)
@@ -256,97 +74,6 @@ intrinsic public readonly owned struct UInt16 : IClonable<UInt16>
         return (av - bv)!;
     }
 
-    public static Result<UInt16, DivisionError> operator *(Result<UInt16, DivisionError> a, UInt16 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av * bv)!;
-    }
-
-    public static Result<UInt16, DivisionError> operator *(UInt16 a, Result<UInt16, DivisionError> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<UInt16, DivisionError> operator *(Result<UInt16, DivisionError> a, Result<UInt16, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<UInt16, Error> operator *(Result<UInt16, Error> a, UInt16 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av * bv)!;
-    }
-
-    public static Result<UInt16, Error> operator *(UInt16 a, Result<UInt16, Error> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<UInt16, Error> operator *(Result<UInt16, Error> a, Result<UInt16, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<UInt16, Error> operator *(Result<UInt16, System.Exception> a, UInt16 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av * bv)!;
-    }
-
-    public static Result<UInt16, Error> operator *(UInt16 a, Result<UInt16, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<UInt16, Error> operator *(Result<UInt16, System.Exception> a, Result<UInt16, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<UInt16, Error> operator *(Result<UInt16, Error> a, Result<UInt16, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<UInt16, Error> operator *(Result<UInt16, DivisionError> a, Result<UInt16, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<UInt16, Error> operator *(Result<UInt16, Error> a, Result<UInt16, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
-    public static Result<UInt16, Error> operator *(Result<UInt16, System.Exception> a, Result<UInt16, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av * bv)!;
-    }
-
     public static Result<UInt16, E> operator *<E>(Result<UInt16, E> a, UInt16 b)
     {
         var av = a!;
@@ -368,27 +95,6 @@ intrinsic public readonly owned struct UInt16 : IClonable<UInt16>
         return (av * bv)!;
     }
 
-    public static Result<UInt16, DivisionError> operator /(Result<UInt16, DivisionError> a, UInt16 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av / bv)!;
-    }
-
-    public static Result<UInt16, DivisionError> operator /(UInt16 a, Result<UInt16, DivisionError> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<UInt16, DivisionError> operator /(Result<UInt16, DivisionError> a, Result<UInt16, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
     public static Result<UInt16, Error> operator /(Result<UInt16, Error> a, UInt16 b)
     {
         var av = a!;
@@ -404,55 +110,6 @@ intrinsic public readonly owned struct UInt16 : IClonable<UInt16>
     }
 
     public static Result<UInt16, Error> operator /(Result<UInt16, Error> a, Result<UInt16, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<UInt16, Error> operator /(Result<UInt16, System.Exception> a, UInt16 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av / bv)!;
-    }
-
-    public static Result<UInt16, Error> operator /(UInt16 a, Result<UInt16, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<UInt16, Error> operator /(Result<UInt16, System.Exception> a, Result<UInt16, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<UInt16, Error> operator /(Result<UInt16, Error> a, Result<UInt16, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<UInt16, Error> operator /(Result<UInt16, DivisionError> a, Result<UInt16, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<UInt16, Error> operator /(Result<UInt16, Error> a, Result<UInt16, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av / bv)!;
-    }
-
-    public static Result<UInt16, Error> operator /(Result<UInt16, System.Exception> a, Result<UInt16, Error> b)
     {
         var av = a!;
         var bv = b!;
@@ -480,27 +137,6 @@ intrinsic public readonly owned struct UInt16 : IClonable<UInt16>
         return (av / bv)!;
     }
 
-    public static Result<UInt16, DivisionError> operator %(Result<UInt16, DivisionError> a, UInt16 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av % bv)!;
-    }
-
-    public static Result<UInt16, DivisionError> operator %(UInt16 a, Result<UInt16, DivisionError> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<UInt16, DivisionError> operator %(Result<UInt16, DivisionError> a, Result<UInt16, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
     public static Result<UInt16, Error> operator %(Result<UInt16, Error> a, UInt16 b)
     {
         var av = a!;
@@ -516,55 +152,6 @@ intrinsic public readonly owned struct UInt16 : IClonable<UInt16>
     }
 
     public static Result<UInt16, Error> operator %(Result<UInt16, Error> a, Result<UInt16, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<UInt16, Error> operator %(Result<UInt16, System.Exception> a, UInt16 b)
-    {
-        var av = a!;
-        var bv = b;
-        return (av % bv)!;
-    }
-
-    public static Result<UInt16, Error> operator %(UInt16 a, Result<UInt16, System.Exception> b)
-    {
-        var av = a;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<UInt16, Error> operator %(Result<UInt16, System.Exception> a, Result<UInt16, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<UInt16, Error> operator %(Result<UInt16, Error> a, Result<UInt16, DivisionError> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<UInt16, Error> operator %(Result<UInt16, DivisionError> a, Result<UInt16, Error> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<UInt16, Error> operator %(Result<UInt16, Error> a, Result<UInt16, System.Exception> b)
-    {
-        var av = a!;
-        var bv = b!;
-        return (av % bv)!;
-    }
-
-    public static Result<UInt16, Error> operator %(Result<UInt16, System.Exception> a, Result<UInt16, Error> b)
     {
         var av = a!;
         var bv = b!;

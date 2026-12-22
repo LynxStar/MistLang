@@ -1,17 +1,23 @@
+using Mist.ProgramModel;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Flow;
 
-internal sealed record PatternHandoff(MovingPatternSite Site, object Holder, bool Temporary);
+internal abstract record PatternLifetime(MovingPatternSite Site);
+
+internal sealed record PatternHandoff(MovingPatternSite Site, object Holder, bool Temporary) : PatternLifetime(Site);
+
+internal sealed record RelevantPatternLifetime(MovingPatternSite Site) : PatternLifetime(Site);
 
 internal sealed partial class LifetimePlan
 {
-    private readonly Dictionary<object, List<PatternHandoff>> bound = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<object, PatternHandoff> taken = new(ReferenceEqualityComparer.Instance);
-    private readonly HashSet<PatternHandoff> failing = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, List<PatternLifetime>> bound = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, PatternLifetime> bindings = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<PatternLifetime> failing = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<SwitchExpression> heldSwitches = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<SwitchExpression, Expression> heldFieldOwners = new(ReferenceEqualityComparer.Instance);
 
     public bool HoldsScrutinee(SwitchExpression choice)
     {
@@ -23,28 +29,48 @@ internal sealed partial class LifetimePlan
         _ = heldSwitches.Add(choice);
     }
 
-    public IEnumerable<PatternHandoff> Handoffs => bound.Values.SelectMany(sites => sites);
+    public Expression? SwitchFieldOwner(SwitchExpression choice)
+    {
+        return heldFieldOwners.GetValueOrDefault(choice);
+    }
 
-    public IReadOnlyList<PatternHandoff> Bound(object scope)
+    internal void HoldSwitchFieldOwner(SwitchExpression choice, Expression owner)
+    {
+        heldFieldOwners[choice] = owner;
+    }
+
+    public IEnumerable<PatternHandoff> Handoffs => bound.Values.SelectMany(sites => sites).OfType<PatternHandoff>();
+
+    public IReadOnlyList<PatternLifetime> Bound(object scope)
     {
         return bound.TryGetValue(scope, out var sites) ? sites : [];
     }
 
-    public bool EndsOnFailure(PatternHandoff handoff)
+    public bool EndsOnFailure(PatternLifetime lifetime)
     {
-        return failing.Contains(handoff);
+        return failing.Contains(lifetime);
+    }
+
+    public PatternLifetime? BindingAt(object test)
+    {
+        return bindings.GetValueOrDefault(test);
+    }
+
+    public bool AwaitsPatternExit(object test)
+    {
+        return BindingAt(test) is RelevantPatternLifetime lifetime && TaskResult.Awaits(lifetime.Site.Binding.Type);
     }
 
     public PatternHandoff? Taken(object test)
     {
-        return taken.GetValueOrDefault(test);
+        return BindingAt(test) as PatternHandoff;
     }
 
-    internal void Bind(PatternHandoff handoff)
+    internal void Bind(PatternLifetime lifetime)
     {
-        var site = handoff.Site;
-        taken.Add(site.Test, handoff);
-        taken.Add(site.Pattern, handoff);
+        var site = lifetime.Site;
+        bindings.Add(site.Test, lifetime);
+        bindings.Add(site.Pattern, lifetime);
 
         if(!bound.TryGetValue(site.Scope, out var sites))
         {
@@ -52,17 +78,25 @@ internal sealed partial class LifetimePlan
             bound.Add(site.Scope, sites);
         }
 
-        sites.Add(handoff);
+        sites.Add(lifetime);
         if(site.Scope is IfStatement branch && !PatternBindings.BindsWhenFalse(branch.Condition, site))
         {
-            _ = failing.Add(handoff);
+            _ = failing.Add(lifetime);
         }
 
-        _ = changing.Add(handoff.Holder);
         _ = changing.Add(site.Binding);
-        if(!handoff.Temporary)
+        if(lifetime is PatternHandoff handoff)
         {
-            Owe(handoff.Holder);
+            _ = changing.Add(handoff.Holder);
+            if(!handoff.Temporary)
+            {
+                Owe(handoff.Holder);
+            }
+        }
+        else
+        {
+            Cover(site.Binding);
+            Owe(site.Binding);
         }
     }
 

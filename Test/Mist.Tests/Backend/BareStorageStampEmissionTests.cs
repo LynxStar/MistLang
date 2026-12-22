@@ -46,6 +46,28 @@ public sealed class BareStorageStampEmissionTests
         Assert.Equal("stackalloc Zero[2]", Emit(Stackalloc(Zero())));
     }
 
+    [Theory]
+    [InlineData("UInt32")]
+    [InlineData("Int64")]
+    [InlineData("UInt64")]
+    public void StackallocSizedByAWideValue_NarrowsTheSizeToInt(string size)
+    {
+        Assert.Equal("stackalloc Zero[(int)(n)]", Emit(Stackalloc(Zero(), Size(size))));
+        Assert.Equal("MistStamp.Span(stackalloc Seven[(int)(n)], Seven.__CreateDefault())", Emit(Stackalloc(Seven(), Size(size))));
+    }
+
+    [Fact]
+    public void StackallocSizedByAnInt_KeepsTheSize()
+    {
+        Assert.Equal("stackalloc Zero[n]", Emit(Stackalloc(Zero(), Size("Int32"))));
+    }
+
+    [Fact]
+    public void ArraySizedByALong_KeepsTheSize()
+    {
+        Assert.Equal("new Zero[n]", Emit(Creation(Zero(), Size("Int64"))));
+    }
+
     [Fact]
     public void GenericArrayUnderStampable_ReadsTheHolderRegisteredForEachClosingArgument()
     {
@@ -109,7 +131,7 @@ public sealed class BareStorageStampEmissionTests
     [Fact]
     public void PrivateNestedStruct_IsRegisteredByTheBodyThatNamesIt()
     {
-        var (emitted, _) = EmitHiddenBody(Creation);
+        var (emitted, _) = EmitHiddenBody(hidden => Creation(hidden));
 
         Assert.StartsWith("MistDefault<Hidden>.Ensure(() => Hidden.__CreateDefault());", emitted, StringComparison.Ordinal);
     }
@@ -178,14 +200,19 @@ public sealed class BareStorageStampEmissionTests
         return (method, parameter);
     }
 
-    private ArrayCreationExpression Creation(IMistType element)
+    private ArrayCreationExpression Creation(IMistType element, Expression? size = null)
     {
-        return new ArrayCreationExpression(HandBuiltModel.Node(), element, HandBuiltModel.Literal(shapes.Integer, 2L), element);
+        return new ArrayCreationExpression(HandBuiltModel.Node(), element, size ?? HandBuiltModel.Literal(shapes.Integer, 2L), element);
     }
 
-    private StackallocExpression Stackalloc(IMistType element)
+    private StackallocExpression Stackalloc(IMistType element, Expression? size = null)
     {
-        return new StackallocExpression(HandBuiltModel.Node(), element, HandBuiltModel.Literal(shapes.Integer, 2L), element);
+        return new StackallocExpression(HandBuiltModel.Node(), element, size ?? HandBuiltModel.Literal(shapes.Integer, 2L), element);
+    }
+
+    private static LocalReferenceExpression Size(string type)
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("n", new StructType(type, "Standard", new Scope(null), null, null)));
     }
 
     private string Emit(Expression expression)

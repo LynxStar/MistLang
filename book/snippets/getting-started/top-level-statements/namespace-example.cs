@@ -2,7 +2,7 @@ using Standard;
 
 using MyApp;
 
-MyApp.Helper helper = new MyApp.Helper("world");
+Helper helper = new Helper("world");
 System.Console.WriteLine(helper.Greet());
 System.Environment.ExitCode = 0;
 return;

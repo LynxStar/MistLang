@@ -1,5 +1,8 @@
+using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -38,32 +41,81 @@ internal static class Indexability
             ;
     }
 
-    public static OverloadChoice<Indexer>? SelectPosition(IMistType receiverType, Storm.Runtime.SyntaxNode node, BuilderContext context)
+    public static OverloadChoice<Indexer>? SelectPosition(IMistType receiverType, Scope scope, TypeInterner interner)
     {
-        if(ArrayElement(receiverType) is not null || Indexers(receiverType) is not { Count: > 0 } indexers)
+        var receiver = Unwrapped(receiverType);
+        if(ArrayElement(receiver) is not null)
         {
             return null;
         }
 
-        var position = Position(node, context);
-        var choice = Select(indexers, receiverType, position, context);
-        return Takes(choice, position.Type, context) ? choice : null;
+        var (owner, assembly) = AccessSite(scope);
+        OverloadChoice<Indexer>? intPosition = null;
+
+        foreach(var (indexer, path) in Reachable(receiver, includeProjectedRange: false))
+        {
+            if(indexer is not { Modifiers.IsStatic: false, Getter: { } getter, ParametersList: [var parameter] }
+                || !GetterIsAccessible(getter, indexer.Modifiers.Accessibility, indexer.DeclaringType, owner, assembly, receiver))
+            {
+                continue;
+            }
+
+            var closing = TypeSubstitution.ForPath(receiver as ConstructedType, path, interner);
+            var type = ConversionRelation.Unrefined(closing.Apply(parameter.Type, interner));
+            if(IsIndex(type))
+            {
+                return new OverloadChoice<Indexer> { Selected = indexer, Substitution = closing };
+            }
+
+            if(IsInt(type))
+            {
+                intPosition ??= new OverloadChoice<Indexer> { Selected = indexer, Substitution = closing };
+            }
+        }
+
+        return intPosition;
+    }
+
+    private static bool GetterIsAccessible(
+        PropertyAccessor getter, Accessibility memberAccess, MistType? declaring, MistType? owner, MistAssembly? assembly, IMistType receiver)
+    {
+        return declaring is null || MemberAccess.Admits(owner, assembly,
+            getter.Accessibility == Accessibility.Public ? memberAccess : getter.Accessibility, declaring, receiver);
+    }
+
+    private static (MistType? Owner, MistAssembly? Assembly) AccessSite(Scope scope)
+    {
+        MistType? owner = null;
+        for(var current = scope; current is not null; current = current.Parent)
+        {
+            if(current is TypeScope type)
+            {
+                owner ??= type.Type;
+            }
+            else if(current is AssemblyScope unit)
+            {
+                return (owner, unit.Assembly);
+            }
+        }
+
+        return (owner, owner?.Assembly);
     }
 
     public static IMistType SliceType(IMistType receiverType, BuilderContext context)
     {
-        if(ArrayElement(receiverType) is { } element)
+        var receiver = Unwrapped(receiverType);
+        if(ArrayElement(receiver) is { } element)
         {
             return context.Resolver.ConstructArray(element, null);
         }
 
-        if(receiverType is ConstructedType { TypeArguments.Count: 2 } spanLike && SpanKind(spanLike.Definition) is { } kind)
+        if(receiver is ConstructedType { TypeArguments.Count: 2 } spanLike && SpanKind(spanLike.Definition) is { } kind)
         {
-            return context.Resolver.ConstructLengthIndexed(kind, spanLike.TypeArguments[0], null);
+            return context.Resolver.ConstructLengthIndexed(kind, spanLike.TypeArguments[0], length: null);
         }
 
-        return receiverType.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName
-            ? receiverType
+        return receiver.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName
+            ? receiver
             : ErrorType.Instance
             ;
     }
@@ -90,7 +142,7 @@ internal static class Indexability
         var found = new List<(Indexer, IReadOnlyList<ConstructedType>)>();
         var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
         var pending = new Queue<(IMistType Type, IReadOnlyList<ConstructedType> Path, bool IncludeProjection)>();
-        pending.Enqueue((includeProjectedRange ? Unwrapped(receiverType) : receiverType, [], includeProjectedRange));
+        pending.Enqueue((Unwrapped(receiverType), [], includeProjectedRange));
 
         while(pending.Count > 0)
         {
@@ -146,35 +198,43 @@ internal static class Indexability
 
     /// <summary>
     /// A from-end index that no indexer takes as it is reaches the element through a position instead,
-    /// as C# lowers <c>c[^1]</c> onto Count and an int indexer, so it selects as a list pattern's
-    /// positional element does.
+    /// as C# lowers <c>c[^1]</c> onto Count and an int indexer.
     /// </summary>
     public static OverloadChoice<Indexer> Select(
-        IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, BuilderContext context)
+        IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, BuilderContext context, BindingContext? binding = null)
+    {
+        return Select(indexers, receiverType, index, context, binding, Paths(receiverType, IsRange(index.Type)));
+    }
+
+    public static OverloadChoice<Indexer> Select(
+        IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression index, BuilderContext context, BindingContext? binding,
+        IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? paths)
     {
         var isRange = IsRange(index.Type);
-        var constructed = (isRange ? Unwrapped(receiverType) : receiverType) as ConstructedType;
+        var constructed = Unwrapped(receiverType) as ConstructedType;
         var interner = context.ProgramModel.TypeInterner;
-        var paths = Paths(receiverType, isRange);
         var declared = isRange ? indexers.Where(candidate => candidate.ProjectedSlice is null).ToList() : indexers;
-        var choice = OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths);
+        var choice = index is TupleLiteralExpression && binding is not null && TupleArgumentConversion.IsDeferred(index)
+            ? OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths,
+                new LambdaTrials(binding, context), new ContextualExpressionTrials(binding, context), context.Resolver.ConstructTask, sourceReceiver: receiverType)
+            : OverloadResolution.Select(declared, [index], constructed, null, interner, null, paths, sourceReceiver: receiverType);
 
         if(isRange && choice.Ambiguous.Count == 0 && !Takes(choice, index.Type, context))
         {
             var projected = indexers.Where(candidate => candidate.ProjectedSlice is not null).ToList();
             if(projected.Count > 0)
             {
-                return OverloadResolution.Select(projected, [index], constructed, null, interner, null, paths);
+                return OverloadResolution.Select(projected, [index], constructed, null, interner, null, paths, sourceReceiver: receiverType);
             }
         }
 
         return choice.Selected is null && IsIndex(index.Type)
-            ? OverloadResolution.Select(declared, [Position(index.Node, context)], constructed, null, interner, null, paths)
+            ? OverloadResolution.Select(declared, [Position(index.Node, context)], constructed, null, interner, null, paths, sourceReceiver: receiverType)
             : choice
             ;
     }
 
-    private static IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? Paths(
+    public static IReadOnlyDictionary<Indexer, IReadOnlyList<ConstructedType>>? Paths(
         IMistType receiverType, bool includeProjectedRange)
     {
         var paths = new Dictionary<Indexer, IReadOnlyList<ConstructedType>>(ReferenceEqualityComparer.Instance);
@@ -187,17 +247,16 @@ internal static class Indexability
         return paths.Count == 0 ? null : paths;
     }
 
-    public static PropertyResult? Count(IMistType receiverType)
+    public static PropertyResult? Count(IMistType receiverType, Scope? scope)
     {
-        if(Declaring(receiverType) is not { } declaring)
-        {
-            return null;
-        }
-
+        var receiver = Unwrapped(receiverType);
+        var (owner, assembly) = scope is null ? default : AccessSite(scope);
         foreach(var name in CountNames)
         {
-            if(TypeMemberLookup.Find(declaring, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null)) is PropertyResult { Property: { Getter: not null } property } result
-                && IsInt(property.Type))
+            if(TypeMemberLookup.Find(receiver, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null))
+                    is PropertyResult { Property: { Getter: { } getter } property } result
+                && IsInt(property.Type)
+                && (scope is null || GetterIsAccessible(getter, property.Modifiers.Accessibility, result.DeclaringType as MistType, owner, assembly, receiver)))
             {
                 return result;
             }
@@ -212,7 +271,7 @@ internal static class Indexability
     {
         if(count is not null)
         {
-            var closing = TypeSubstitution.ForMember(Unwrapped(receiverType) as ConstructedType, count, context.ProgramModel.TypeInterner);
+            var closing = TypeSubstitution.ForMember(Unwrapped(receiverType) as ConstructedType, count, context.ProgramModel.TypeInterner, receiverType);
             context.ProgramModel.ConstructorConstraintClosures.RecordStorageMember(count, closing, node, scope);
         }
     }
@@ -267,16 +326,14 @@ internal static class Indexability
             || ConversionClassifier.Classify(argumentType, slot, interner) is not (ConversionKind.None or ConversionKind.Explicit);
     }
 
-    private static IMistType Unwrapped(IMistType receiverType)
+    internal static IMistType Unwrapped(IMistType receiverType)
     {
-        var unaliased = receiverType is TypeAlias { AliasedType: { } aliased } ? aliased : receiverType;
-        return unaliased is RefinedType refined ? refined.BaseType : unaliased;
-    }
-
-    private static MistType? Declaring(IMistType receiverType)
-    {
-        var receiver = Unwrapped(receiverType);
-        return ((receiver as ConstructedType)?.Definition ?? receiver) as MistType;
+        return receiverType switch
+        {
+            TypeAlias { AliasedType: { } aliased } => Unwrapped(aliased),
+            RefinedType refined => Unwrapped(refined.BaseType),
+            _ => receiverType,
+        };
     }
 
     private static bool IsInt(IMistType type)

@@ -251,6 +251,7 @@ internal sealed class TypeBuilder
         }
 
         FinalizeRegistration(typeDef, declaringType);
+        RegisterProjection(typeDef, typeDecl, parentScope);
 
         // Newtypes and type aliases don't have member bodies.
         if(typeDef is Newtype or TypeAlias)
@@ -285,7 +286,64 @@ internal sealed class TypeBuilder
         PopulateTypeParameters(typeDef, bodyDecl.TypeParams);
 
         FinalizeRegistration(typeDef, declaringType);
+        RegisterProjection(typeDef, wrappedDecl, parentScope);
         RegisterNestedTypes(typeDef.Scope, wrappedDecl, typeDef);
+    }
+
+    private void RegisterProjection(DeclaredType definition, TypeDeclarationNode syntax, Scope parent)
+    {
+        if(syntax is not BodyTypeTypeDeclarationNode { TypeBody.Projection: not null } body)
+        {
+            return;
+        }
+
+        if(definition is not ClassType { DeclaringType: null } source
+            || source.TypeParametersList.Count(parameter => parameter.ProjectedOwnership == OwnershipKind.Owned) != 1
+            || body.TypeBody.Members.Any(member => member is NestedBodyTypeMemberMemberDeclarationNode or NestedTypeAliasMemberMemberDeclarationNode
+                or NestedEnumMemberMemberDeclarationNode or NestedNewtypeMemberMemberDeclarationNode))
+        {
+            context.Diagnostics.ReportAtNodeTyped(ProgramModelDiagnostics.InvalidDisciplineProjection, body, null,
+                new TextValue("expected a top-level class with one @discipline parameter and no nested declarations"));
+            return;
+        }
+
+        var bounds = body.TypeBody.Constraints.IsDefaultOrEmpty ? [] : body.TypeBody.Constraints.OfType<GenericConstraintClauseWhereClauseNode>()
+            .Where(clause => clause.Name.Lexeme == source.DisciplineSlot!.Name)
+            .SelectMany(clause => clause.Constraints.Constraints.Prepend(clause.Constraints.Constraint));
+        List<OwnershipKind> modes = [OwnershipKind.Borrowed, OwnershipKind.Frozen, OwnershipKind.ReadonlyRef];
+        if(!bounds.Any(bound => bound is AffineConstraintConstraintNode or LinearConstraintConstraintNode or OwnedConstraintConstraintNode))
+        {
+            modes.Add(OwnershipKind.Unrestricted);
+        }
+
+        if(!bounds.Any(bound => bound is AffineConstraintConstraintNode or LinearConstraintConstraintNode or OwnedConstraintConstraintNode or RelevantConstraintConstraintNode))
+        {
+            foreach(var mode in modes.Prepend(OwnershipKind.Owned))
+            {
+                register(mode, undisciplined: true);
+            }
+        }
+
+        // U+02B9 is legal in a CLR identifier and cannot appear in a Mist source identifier.
+        foreach(var mode in modes)
+        {
+            register(mode, undisciplined: false);
+        }
+
+        void register(OwnershipKind mode, bool undisciplined)
+        {
+            var suffix = undisciplined ? $"ʹOwnedʹ{mode}" : $"ʹ{mode}";
+            var name = source.Name.Insert(source.Name.IndexOf('<', StringComparison.Ordinal), suffix);
+            var variant = new ClassType(name, source.NamespaceName, parent, null, syntax)
+            {
+                ProjectionSource = source,
+                ProjectionMode = mode,
+                IsUndisciplinedProjection = undisciplined,
+            };
+            (undisciplined ? source.UndisciplinedProjections : source.StorageProjections).Add(mode, variant);
+            PopulateTypeParameters(variant, body.TypeBody.TypeParams);
+            FinalizeRegistration(variant, declaringType: null);
+        }
     }
 
     private void RegisterNestedEnum(Scope parentScope, EnumDeclarationNode enumDecl, DeclaredType declaringType)

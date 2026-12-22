@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Types;
 using Storm.Runtime;
 
 namespace Mist.ProgramModel.Model.Patterns;
@@ -13,6 +14,8 @@ internal sealed class ConjunctionPattern(
     SyntaxNode node, IMistType narrowedType, IReadOnlyList<Pattern> operands) : Pattern(node)
 {
     public IReadOnlyList<Pattern> Operands { get; } = operands;
+
+    public UnionType? UnionInput { get; init; }
 
     public override IMistType NarrowedType { get; } = narrowedType;
 

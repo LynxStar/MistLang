@@ -7,9 +7,9 @@ public interface INamed<T>
     string Name();
 }
 
-public class Mixed : Snippet.INamed<int>, Snippet.INamed<string>
+public class Mixed : INamed<int>, INamed<string>
 {
-    public string Name()
+    public string Nameǀǀ0()
     {
         return "plain";
     }
@@ -19,7 +19,7 @@ public class Mixed : Snippet.INamed<int>, Snippet.INamed<string>
         return "qualified for int";
     }
 
-    string Snippet.INamed<int>.Name() => this.__Name_Mixed0();
+    string INamed<int>.Name() => this.__Name_Mixed0();
 
     public Mixed()
     {
@@ -29,16 +29,18 @@ public class Mixed : Snippet.INamed<int>, Snippet.INamed<string>
     {
         return new Mixed();
     }
+
+    string INamed<string>.Name() => this.Nameǀǀ0();
 }
 
 public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Mixed mixed = new Snippet.Mixed();
-        Snippet.INamed<int> ints = mixed;
-        Snippet.INamed<string> strings = mixed;
-        System.Console.WriteLine($"{mixed.Name()}, {ints.Name()}, {strings.Name()}");
+        Mixed mixed = new Mixed();
+        INamed<int> ints = mixed;
+        INamed<string> strings = mixed;
+        System.Console.WriteLine($"{mixed.Nameǀǀ0()}, {ints.Name()}, {strings.Name()}");
     }
 
     public Program()

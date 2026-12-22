@@ -10,6 +10,13 @@ Declare a class or struct `owned` to make each new value start with one owner.
 [cleanup](./drop-semantics.md). A subclass, newtype or alias of an owned type
 keeps its ownership. An optional, union or tuple that holds an owned value
 also needs one owner. For example, `Node?` has one owner when `Node` does.
+One that holds a struct declared `owned` and not `readonly`, and no owned
+value, can be lent but never needs one owner: `Gauge?`, `(Gauge, int)` and
+`Gauge | Box` take `borrowed` and `frozen` when `Gauge` is such a struct,
+even one of plain numbers. Without a keyword each is used as an ordinary type
+is, so a parameter, a result, a field of an ordinary class and an element of
+a `List` each hold their own value. `int?` takes no keyword, because nothing
+can change through an `int`.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -82,11 +89,20 @@ method that hands ownership back declares an `owned` return.
 | `frozen` | A view that stays unchanged for the whole loan. |
 | `readonly ref` | A live view. The callee can read it, and the owner may still make some changes. |
 
-A `borrowed` owned struct is cloned, so changes to its owned fields do not
-change the original. The clone ends when the call returns and, like a local
-of its type, gets no automatic `Drop()`. A linear or affine struct is lent in place so there is still only one copy. A method on
-an owned struct works on its receiver in place. The numbers in `Vec2` below
-are copyable, so all four calls leave the original vector available.
+A `borrowed` name denotes the lender's own struct, including when the
+struct is linear or affine. A method that changes a field through that name
+changes the lender's value. While the borrow lasts, use the borrowed name
+to reach the struct. The lender remains responsible for ending the value.
+A `frozen` or `readonly ref` name also denotes the lender's value and
+allows only reads. A `borrowed` or `frozen` name of an optional, union or
+tuple of such a struct is a lease of its lender too. A change made through a
+`borrowed Gauge?` name, through a pattern variable bound from it or through
+one of its elements reaches the lender, and so does one made through a
+`borrowed Gauge | Meter` parameter that was lent a `Gauge`. A `readonly ref`
+name of one stays what it is on an ordinary type, a readonly alias of a
+storage location. Without a keyword, a local or parameter of these types
+holds its own copy. In the example below, even the `owned` call leaves the
+original vector available because the numbers in `Vec2` are copyable.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -124,8 +140,10 @@ method lasts until its task is awaited.
 An owned type automatically owns its fields. Write a field's type without
 an `owned` modifier. Use another owned type, a type that cannot change, or a
 type parameter constrained `owned`, `linear` or `affine`. An ordinary
-type cannot hold a changeable owned value. Arrays and ordinary generic
-containers such as `List<T>` cannot hold those values either.
+type cannot hold a changeable owned value. An array of changeable owned
+elements is itself owned. Swap two occupied slots with `:=:` or use `=:`
+to install a replacement and take responsibility for the displaced value.
+An array of borrowed elements keeps the original lenders responsible for Drop.
 
 {{#tabs }}
 {{#tab name="Mist" }}
@@ -174,6 +192,58 @@ field a clone instead.
 ```
 {{#endtab }}
 {{#endtabs }}
+
+## Storing owned and borrowed values
+
+The same container can hold a page it owns or a page it borrows. Mark the class
+and the type parameter that supplies its discipline with `@discipline`. Write `T`
+in the field and parameter. The clause `with @discipline(value)` tells callers
+that the receiver can keep the argument with that qualification.
+
+{{#tabs }}
+{{#tab name="Mist" }}
+```mist
+{{#include ../../snippets/advanced/ownership/qualified-storage.mist}}
+```
+{{#endtab }}
+{{#tab name="Emitted C#" }}
+```csharp
+{{#include ../../snippets/advanced/ownership/qualified-storage.cs}}
+```
+{{#endtab }}
+{{#endtabs }}
+
+The program prints `1`, then `drop 1`. The first cell holds a loan. Moving
+the read inside the block after `loans.Add(page)` would be a compile-time error.
+When that block ends, the owner can use the page again. The second call moves
+the page into the owning cell. That cell drops the page once when it goes out
+of scope. Neither cell needs a handwritten Drop.
+
+| How you close the container | What you can still do after insertion |
+|---|---|
+| `owned Page` | Use the container. The original binding has moved. |
+| `borrowed Page` | Wait for the holder to end before using the page. |
+| `frozen Page` | Read the page and lend further freezes. |
+| `readonly ref Page` | Read and mutate the original object in place. |
+| A plain relevant `Ticket` | Use existing aliases. Each reference still owes its own Drop. |
+
+### From a cell to a growable list
+
+A list can use `private (T | void)[] backing` for spare capacity. The test
+`this.backing[index] is void` proves a write will discard no tracked value.
+A helper can require that observation with `where backing[index] is void`.
+The caller must guard the call even if the count suggests that the slot is
+empty. A second write needs a fresh proof.
+
+To grow, prove the new length can hold the old contents and assign
+`Array<T | void, next>.FromSource(this.backing)` back to `this.backing`.
+The length can be computed at runtime. The list keeps its loans and its
+obligations for occupied slots. New slots start empty.
+
+An owning list can offer `public T? RemoveFirst() with borrowed where T : owned`.
+The receiver is available again after the call. The caller takes responsibility
+for a present result. A list of borrowed pages can rearrange or clear entries,
+but cannot use this method to give away a page.
 
 ## Moving Out of a Field: The Exchange Operators
 

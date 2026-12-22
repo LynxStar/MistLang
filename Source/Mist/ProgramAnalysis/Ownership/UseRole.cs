@@ -7,4 +7,6 @@ internal enum UseRole
     Receiver,
 
     Installed,
+
+    Reborrow,
 }

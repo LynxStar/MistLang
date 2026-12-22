@@ -106,6 +106,10 @@ internal sealed class BodyTiers(CheckedBody body)
 
                     name.Follows = sources.Count > 0;
                     name.Sources = name.Follows ? sources : name.Sources;
+                    if(call.BindingTierLimit is { } limit)
+                    {
+                        name.Ceiling = Math.Max(name.Ceiling, Array.IndexOf(Order, limit));
+                    }
                 }
             }
         }
@@ -212,13 +216,13 @@ internal sealed class BodyTiers(CheckedBody body)
     {
         if(name.Kind == Kind.Owns || name is { Kind: Kind.Scope, Takes: true })
         {
-            return name.Kind == Kind.Owns ? Holder.Owner : Holder.Borrowed;
+            return name.Kind == Kind.Owns ? Order[name.Ceiling] : Holder.Borrowed;
         }
 
         var first = name.Kind switch
         {
             Kind.Scope => name.Raised ? 1 : 2,
-            Kind.Pattern => 1,
+            Kind.Pattern => Math.Max(1, name.Ceiling),
             _ => name.Ceiling,
         };
 
@@ -285,7 +289,7 @@ internal sealed class BodyTiers(CheckedBody body)
         public bool Takes => Sources.TrueForAll(source => source.Action == UseAction.Move);
 
         public Kind Kind => Sources.Exists(source => source.Role == UseRole.Installed) ? Kind.Scope
-            : !Sources.Exists(source => source.Place.IsField || source.Place.Root is LocalVariable or Installed || ReferenceEquals(source.Place.Root, BodyView.ThisRoot)) ? Kind.Owns
+            : !Sources.Exists(source => source.Place.IsField || UsesTable.IsHeldByAName(source.Place)) ? Kind.Owns
             : binds ? Kind.Pattern
             : Kind.Local;
     }

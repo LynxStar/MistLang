@@ -28,19 +28,19 @@ public class Program
     public static void Main()
     {
         {
-            var __e1309 = new Snippets.Transaction("tx-001");
-            MistContext.Push<Snippets.Transaction>(__e1309);
+            var __e1 = new Transaction("tx-001");
+            MistContext.Push<Transaction>(__e1);
             try
             {
                 System.Console.WriteLine("Inside transaction");
             }
             finally
             {
-                MistContext.Pop<Snippets.Transaction>();
-                __e1309.Drop();
+                MistContext.Pop<Transaction>();
+                __e1.Drop();
             }
         }
-        Snippets.Transaction token = new Snippets.Transaction("tx-002");
+        Transaction token = new Transaction("tx-002");
         System.Console.WriteLine($"Created {token.GetId()}, not dropping");
     }
 

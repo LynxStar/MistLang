@@ -17,7 +17,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Color[] colors = new Snippet.Color[] { new Snippet.Color("red"), new Snippet.Color("green"), new Snippet.Color("blue") };
+        Color[] colors = new Color[] { new Color("red"), new Color("green"), new Color("blue") };
         System.Console.WriteLine(colors[0].Name);
         System.Console.WriteLine(colors[2].Name);
     }

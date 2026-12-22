@@ -13,7 +13,7 @@ public class Measurement
     }
 }
 
-public class Weight : Snippet.Measurement
+public class Weight : Measurement
 {
     private double value;
 
@@ -28,9 +28,9 @@ public class Weight : Snippet.Measurement
         return this.value;
     }
 
-    public static explicit operator Snippet.Kelvin(Snippet.Weight w)
+    public static explicit operator Kelvin(Weight w)
     {
-        return new Snippet.Kelvin(w.GetValue());
+        return new Kelvin(w.GetValue());
     }
 }
 
@@ -38,8 +38,8 @@ public class Program
 {
     public static void Main()
     {
-        Snippet.Weight w = new Snippet.Weight(72.5, "kg");
-        Snippet.Kelvin kelvin = ((Snippet.Kelvin)(w));
+        Weight w = new Weight(72.5, "kg");
+        Kelvin kelvin = ((Kelvin)(w));
         System.Console.WriteLine(kelvin.Describe());
     }
 

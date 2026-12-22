@@ -1,6 +1,11 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -39,7 +44,31 @@ internal static class ArgumentKeywords
             ByRefDirection.Ref => "ref ",
             ByRefDirection.In => "in ",
             ByRefDirection.Out => "out ",
-            _ => LendingConvention.ByLocation(parameter) ? "ref " : "",
+            _ => BorrowsByRef(parameter, callee) ? "ref " : "",
         };
+    }
+
+    public static string Prefix(Parameter parameter, Method? method, IMistType? target = null)
+    {
+        var keyword = Passing(parameter, method, target);
+        return BorrowMarker.Name(parameter, method) is null ? keyword : $"default({BorrowMarker.Type}), {keyword}";
+    }
+
+    public static string Passing(Parameter parameter, Method? method, IMistType? target = null)
+    {
+        return BorrowedCarrier.PassesLoan(parameter, method, target) ? "" : For(parameter, method);
+    }
+
+    public static bool BorrowsByRef(Parameter parameter, Method? method)
+    {
+        return (LendingConvention.ByLocation(parameter) || BorrowsGenericUnion(parameter))
+            && (method is null || !AsyncPromotion.EmitsAsync(method));
+    }
+
+    internal static bool BorrowsGenericUnion(Parameter parameter)
+    {
+        return parameter.Modifier is { IsRef: false, Ownership: OwnershipKind.Borrowed }
+            && Requirement.Unrefined(parameter.Type) is UnionType union
+            && union.Constituents.Any(member => Requirement.Unrefined(member) is TypeParameter open && OwnedTypes.ConstrainedOwned(open));
     }
 }

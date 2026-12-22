@@ -109,6 +109,34 @@ public sealed class CloneScopeLookupTests
     }
 
     [Fact]
+    public void AnAnswerStandingForAParameterNamesThatParameter()
+    {
+        var outer = Generic("Outer<>", null, "U");
+        var source = Generic("Inner<>", outer, "T");
+        var own = HandBuiltModel.Class("Own");
+        var clone = new CloneScope(new Scope(null), source, new Scope(null))
+        {
+            Arguments = [own],
+            Enclosing = new ConstructedType(outer, [HandBuiltModel.Class("Enclosing")]),
+        };
+        var construction = new ConstructionScope(new Scope(null), new ConstructedType(source, [own]));
+
+        Assert.Same(source.TypeParametersList[0], Answer(clone, "T").Slot);
+        Assert.Same(outer.TypeParametersList[0], Answer(clone, "U").Slot);
+        Assert.Same(source.TypeParametersList[0], Answer(construction, "T").Slot);
+    }
+
+    [Fact]
+    public void AReceiversOwnParameterIsLeftToTheDeclarationAroundTheBody()
+    {
+        var box = Generic("Box<>", null, "N");
+        var around = HandBuiltModel.Class("Around");
+        var scope = new ReceiverScope(new Answering(new TypeResult(around)), new ConstructedType(box, [HandBuiltModel.Class("Int32")]));
+
+        Assert.Same(around, Answer(scope, "N", MemberVisibility.InstanceAndStatic).Type);
+    }
+
+    [Fact]
     public void ThroughPrependsTheConstructionToFieldAndPropertyPaths()
     {
         var (construction, inherited) = Constructions();
@@ -173,7 +201,12 @@ public sealed class CloneScopeLookupTests
 
     private static IMistType Find(Scope scope, string name)
     {
-        return Assert.IsType<TypeResult>(scope.Lookup(new LookupRequest(name, MemberVisibility.None, null))).Type;
+        return Answer(scope, name).Type;
+    }
+
+    private static TypeResult Answer(Scope scope, string name, MemberVisibility visibility = MemberVisibility.None)
+    {
+        return Assert.IsType<TypeResult>(scope.Lookup(new LookupRequest(name, visibility, null)));
     }
 
     private sealed class Answering(LookupResult answer) : Scope(null)

@@ -8,7 +8,7 @@ internal interface IStringable
 }
 
 internal interface IProducer<Output>
-    where Output : Snippet.IStringable
+    where Output : IStringable
 {
     Output CreateOutput(string msg);
 }
@@ -16,8 +16,8 @@ internal interface IProducer<Output>
 internal class Helpers
 {
     public static string Describe<T, Output>(T producer)
-        where T : Snippet.IProducer<Output>
-        where Output : Snippet.IStringable
+        where T : IProducer<Output>
+        where Output : IStringable
     {
         Output output = producer.CreateOutput("test");
         return output.Stringify();

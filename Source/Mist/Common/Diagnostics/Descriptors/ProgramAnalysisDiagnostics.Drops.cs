@@ -8,7 +8,7 @@ public static partial class ProgramAnalysisDiagnostics
         DiagnosticNumber.Mint("MIST0573"),
         Title: "Drop obligation differs from the base's",
         Template: "{discipline} class '{type}' cannot derive from {baseDiscipline} class '{base}': {reason}.",
-        Description: "Whether a value is dropped at the end of its scope follows the discipline of the type it is held as, and a linear or relevant value must be dropped there while an affine, owned or ordinary one need not be. A class and its base must agree on that obligation: a subclass that must be dropped, held as a base that need not be, would never release what it holds, and a subclass that need not be dropped would never release the fields its base must. Give the class the discipline of its base, or derive it from a base of its own discipline.",
+        Description: "A class and its base must agree on whether a value is dropped at scope exit. An affine class may derive from an unrestricted owned base only if the base offers no repeatable instance Drop(). A repeatable Drop allows the same affine value to be dropped twice through its base type.",
         Category: DiagnosticCategory.Own,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

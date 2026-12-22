@@ -1,7 +1,12 @@
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Flow;
 
@@ -14,23 +19,61 @@ internal static class ReplacementLifetimes
 
     public static bool Applies(AssignmentExpression assignment)
     {
-        return !assignment.IsCoalescing && Ends(assignment.Target.Type)
-            && assignment.Target is LocalReferenceExpression or FieldReferenceExpression
+        return !assignment.IsCoalescing && (Ends(assignment.Target.Type) || UsesLocationConstruction(assignment.Target))
+            && (assignment.Target is LocalReferenceExpression or FieldReferenceExpression
                 or MemberAccessExpression { Member: FieldResult }
-            && !UnconstructedStatic(assignment.Target);
+                || (assignment.Target is InvocationExpression { Signature.Modifiers: { IsRef: true, ReturnsReadonlyRef: false } }
+                    && UsesLocationConstruction(assignment.Target))
+                || IsConstructionArrayElement(assignment.Target))
+            && (!UninitializedStaticValue(assignment.Target) || UsesConstructionState(assignment.Target));
     }
 
-    // A static value slot without an initializer may still hold the default nobody constructed, and no run-time test tells it apart.
-    private static bool UnconstructedStatic(Expression target)
+    private static bool IsConstructionArrayElement(Expression target)
     {
-        var field = target switch
+        return target is IndexExpression { Indexer: null, Slice: null } index
+            && Indexability.ArrayElement(OwnedTypes.Unwrapped(index.Receiver.Type)) is not null
+            && TracksConstruction(index.Type);
+    }
+
+    public static bool UsesConstructionState(Expression target)
+    {
+        return FieldOf(target) is { Modifiers.IsStatic: true } && UsesLocationConstruction(target);
+    }
+
+    public static bool UsesLocationConstruction(Expression target)
+    {
+        return TracksConstruction(target.Type) || HasRelevantParameter(target.Type);
+    }
+
+    public static bool TracksConstruction(IMistType type)
+    {
+        return UnionMembers.Of(type) is { } members
+            ? !LocalLifetimes.IsTracked(type) && members.Any(TracksConstruction)
+            : PurityJudge.DefinitionOf(type) is StructType { IsIntrinsic: false, IsRef: false }
+                && LocalLifetimes.IsRelevant(type);
+    }
+
+    private static bool UninitializedStaticValue(Expression target)
+    {
+        return FieldOf(target) is { Modifiers.IsStatic: true, Initializer: null } && OwnedTypes.IsValueHolder(target.Type);
+    }
+
+    private static bool HasRelevantParameter(IMistType type)
+    {
+        return UnionMembers.Of(type) is { } members
+            ? members.Any(HasRelevantParameter)
+            : type is TypeParameter parameter
+                && parameter.ConstraintsList.Exists(constraint => constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Relevant });
+    }
+
+    private static Field? FieldOf(Expression target)
+    {
+        return target switch
         {
             FieldReferenceExpression reference => reference.Field,
             MemberAccessExpression { Member: FieldResult found } => found.Field,
             _ => null,
         };
-
-        return field is { Modifiers.IsStatic: true, Initializer: null } && OwnedTypes.IsValueHolder(target.Type);
     }
 }
 
@@ -38,12 +81,24 @@ internal sealed partial class LifetimePlan
 {
     private readonly Dictionary<AssignmentExpression, object?> replacements = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> replacementFlags = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<AssignmentExpression, ConstructionFact> construction = new(ReferenceEqualityComparer.Instance);
 
     public IEnumerable<Field> ReplacementFields => replacementFlags.OfType<Field>();
 
     public bool Replaces(AssignmentExpression assignment, out object? owner)
     {
         return replacements.TryGetValue(assignment, out owner);
+    }
+
+    public ConstructionFact ConstructionBefore(AssignmentExpression assignment)
+    {
+        return construction.GetValueOrDefault(assignment, ConstructionFact.PathDependent);
+    }
+
+    internal void RecordConstruction(AssignmentExpression assignment, ConstructionFact fact)
+    {
+        construction[assignment] = construction.TryGetValue(assignment, out var previous) && previous != fact
+            ? ConstructionFact.PathDependent : fact;
     }
 
     internal void Replace(AssignmentExpression assignment, object? owner, Holding holding)

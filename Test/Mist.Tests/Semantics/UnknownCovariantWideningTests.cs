@@ -94,12 +94,6 @@ public sealed class UnknownCovariantWideningTests : ProgramModelProbe
         Assert.Equal("object", TypeNameEmitter.Emit(TypeOf("unknown")));
     }
 
-    [Fact]
-    public void AConstructionWithNoUnknownKeepsItsArguments()
-    {
-        Assert.Equal("Probe.MyList<int>", TypeNameEmitter.Emit(TypeOf("MyList<int>")));
-    }
-
     /// <summary>
     /// What makes a widened receiver useful: the type parameter is bound to <c>unknown</c> at the call
     /// site, so a read-only member's result comes back as the top type rather than as the erased

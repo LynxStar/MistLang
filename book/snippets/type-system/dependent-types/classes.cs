@@ -11,7 +11,7 @@ public class TypedBuffer<T, TSize>
 
     public TypedBuffer(T value)
     {
-        this.Value = value;
+        MistǀReceiver<T>.Rebind(ref this.Value, value);
     }
 
     public string Describe()

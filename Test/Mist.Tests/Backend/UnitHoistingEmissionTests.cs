@@ -2,6 +2,10 @@ using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.ProgramAnalysis;
 
 namespace Mist.Tests.Backend;
 
@@ -95,6 +99,50 @@ public sealed class UnitHoistingEmissionTests
             EmitRun(UnitHoistingScenario.ConditionalFactory, out _));
     }
 
+    [Theory]
+    [InlineData(
+        UnitHoistingScenario.ConditionalAssignment,
+        "Probe.Log? __e1 = sink;\nif (__e1 is not null)\n{\nProbe.Log.F();\n__e1?.Opt = Probe.Log.Show(Standard.Void.Instance);\n}")]
+    [InlineData(
+        UnitHoistingScenario.ConditionalAssignmentValue,
+        "Probe.Log? __e1 = Probe.Log.Maybe();\nstring? __e2 = default;\nif (__e1 is not null)\n{\nProbe.Log.F();\n__e2 = __e1?.Opt = Probe.Log.Show(Standard.Void.Instance);\n}\nstring? stored = __e2;")]
+    public void AConditionalAssignmentRunsItsValueAfterCapturingAndTestingTheReceiver(UnitHoistingScenario scenario, string expected)
+    {
+        Assert.Contains(expected, EmitRun(scenario, out var diagnostics));
+        Assert.Empty(diagnostics);
+    }
+
+    [Theory]
+    [InlineData(
+        UnitHoistingScenario.ConditionalCoalescingAssignment,
+        "if (sink is { } __e1)\n{\nif (__e1.Opt is null)\n{\nProbe.Log.F();\n__e1.Opt = Probe.Log.Show(Standard.Void.Instance);\n}\n}")]
+    [InlineData(
+        UnitHoistingScenario.ConditionalCoalescingAssignmentReceiver,
+        "Probe.Log? __e1 = Probe.Log.Maybe();\nif (__e1 is { } __e2)\n{\nif (__e2.Opt is null)\n{\nProbe.Log.F();\n__e2.Opt = Probe.Log.Show(Standard.Void.Instance);\n}\n}")]
+    public void AMemberCoalescingAssignmentRunsItsValueOnlyAfterBothChecks(UnitHoistingScenario scenario, string expected)
+    {
+        Assert.Contains(expected, EmitRun(scenario, out var diagnostics));
+        Assert.Empty(diagnostics);
+    }
+
+    [Theory]
+    [InlineData(UnitHoistingScenario.ConditionalCoalescingAssignmentValueType)]
+    [InlineData(UnitHoistingScenario.ConditionalCoalescingAssignmentOptionalValueType)]
+    public void AConditionalCoalescingGuardTestsTheLiftedValueOfTheMember(UnitHoistingScenario scenario)
+    {
+        Assert.Contains("Probe.Log? __e1 = Probe.Log.Maybe();\nif (__e1 is { } __e2)\n{\nif ((int?)__e2.Count is null)\n{\nProbe.Log.F();\n__e2.Count = Probe.Log.Next(Standard.Void.Instance, 7);\n}\n}",
+            EmitRun(scenario, out var diagnostics));
+        Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public void AConditionalCoalescingStoreOnAnOptionalStructRetainsTheOriginalTarget()
+    {
+        var emitted = EmitRun(UnitHoistingScenario.ConditionalCoalescingAssignmentStructReceiver, out var diagnostics);
+        Assert.Contains("if (location is not null)\n{\nProbe.Log.F();\nlocation?.Count ??= Probe.Log.Next(Standard.Void.Instance, 7);\n}", emitted);
+        Assert.Empty(diagnostics);
+    }
+
     [Fact]
     public void ACoalescingAssignment_StoresWhatItsTargetIsMadeOf()
     {
@@ -172,6 +220,34 @@ public sealed class UnitHoistingEmissionTests
         Assert.Contains(
             $"private static string {call.Groups[1].Value}(int n)\n{{\nProbe.Log.F();\nreturn Probe.Log.G(Standard.Void.Instance, n);\n}}",
             emitted);
+    }
+
+    [Theory]
+    [InlineData(ConstructorChainKind.Base, "base")]
+    [InlineData(ConstructorChainKind.This, "this")]
+    public void AChainedBorrowTakesTheAddressOfOneHostedResult(ConstructorChainKind kind, string target)
+    {
+        var owner = (ClassType)new UnitHoistingFixture().Hosts();
+        var original = Assert.Single(owner.ConstructorsList);
+        var open = LendingConventionTests.Type("owned type parameter");
+        var borrower = new Constructor("Target", owner, [LendingConventionTests.Declared(open, "borrowed")], default);
+        var constructor = new Constructor("Hosts", owner, original.ParametersList, original.Modifiers)
+        {
+            DeclaringType = owner,
+            ChainKind = kind,
+            ChainedConstructor = borrower,
+            ChainParameterTypes = original.ChainParameterTypes,
+            ChainArgumentsList = { Assert.Single(original.ChainArgumentsList) },
+        };
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        ConstructorEmitter.Emit(constructor, owner, writer, diagnostics);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var emitted = Normalize(writer.ToString());
+        Assert.Matches($@": {target}\(ref \(new string\[\] \{{ __ChainArgument\d+\(n\) \}}\)\[0\]\)", emitted);
+        Assert.Equal(1, Regex.Count(emitted, @"Probe\.Log\.F\(\);"));
     }
 
     [Theory]

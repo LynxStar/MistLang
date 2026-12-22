@@ -63,11 +63,55 @@ internal static partial class UsesTable
             take(Receive(called, member, signature, pending, view));
         }
 
-        foreach(var argument in arguments)
+        (Place Source, Place Destination, object At)? forward = null;
+        var returnedLoan = member is Method method ? (method.SourceDeclaration ?? method).ReturnedLoanParameter : null;
+        for(var i = 0; i < arguments.Count; i++)
         {
+            var argument = arguments[i];
             var stands = argument.Evaluated ?? Operand(argument.Value, view);
             operands.Add(stands);
-            take(Pass(argument, stands, member, view));
+            var passed = Pass(argument, stands, member, view);
+            if(argument.Parameter.IsRetainedByReceiver && passed.Refused is null)
+            {
+                if(argument.Parameter.RetainedOwnership == OwnershipKind.Owned)
+                {
+                    var target = member is Constructor && result is { } created
+                        ? new RetainedDestination(created.Root, _ => true)
+                        : receiver?.Stands.Places is [var place] && signature.Level != ThisTier.Owned ? Destination(place, view) : null;
+                    passed = ([.. passed.Uses.Select(input => input with { Destination = target })], null);
+                }
+                else if(member is Constructor && result is { } constructed && passed.Uses is [var use] && OwnershipTable.Granted(use.Action) is not null)
+                {
+                    var grant = Levels.OfArgument(ParameterModifier.ForQualification(argument.Parameter.RetainedOwnership))!.Value;
+                    passed = ([use with { Until = new RetainedBy(new Place(constructed.Root), OwnershipTable.Granted(grant)!.Value) }], null);
+                }
+                else
+                {
+                    passed = RetainedArgument(receiver, argument, passed.Uses, signature.Level, view);
+                }
+            }
+
+            if(i == returnedLoan && member is Method { ReturnsWholeLoan: true } && passed.Refused is null)
+            {
+                if(passed.Uses is [{ Action: UseAction.Borrow } lending] && result?.Root is Expression expression
+                    && view.Taker(expression) is LocalDeclarationStatement { Local: var binding }
+                    && view.TierOf(binding) == Holder.Borrowed)
+                {
+                    forward = (lending.Place, new Place(binding), at);
+                }
+                else
+                {
+                    passed = Refuse(RowReason.RetainedArrayLease, argument.Value, "a returned whole-value loan requires a borrowed binding");
+                }
+            }
+            else if(i == returnedLoan && passed.Refused is null)
+            {
+                passed = result is { } produced && passed.Uses is [var use] && OwnershipTable.Granted(use.Action) is { } tier
+                    ? ((ImmutableArray<Use> Uses, RowRefusal? Refused))([use with { Until = new RetainedBy(new Place(produced.Root), tier) }], null)
+                    : Refuse(RowReason.RetainedArrayLease, argument.Value, "the result requires a trackable loan");
+            }
+
+            take(passed);
         }
 
         uses.AddRange(ContextArguments(ReadAt(signature, member, at), at, view, member));
@@ -77,7 +121,7 @@ internal static partial class UsesTable
             refused.Add(EscapingTask(at, Lending.By(uses[lent]), EscapingThrough(source, view)));
         }
 
-        var yielded = result is { } made && view.IsOwnedValue(made.Type) ? made : (CallResult?)null;
+        var yielded = member is not Method { ReturnsWholeLoan: true } && result is { } made && view.IsOwnedValue(made.Type) ? made : (CallResult?)null;
 
         if(yielded is { } owned && ForeignMembers.Is(member) && !ForeignMembers.SuppliesContract(member as Method) && !ClrBoundary.OwnsResult(member, owned.Type, view.Clones))
         {
@@ -89,6 +133,10 @@ internal static partial class UsesTable
             Releases = releases.IsDefault ? [] : releases,
             Uses = [.. uses.Select(use => use.Until is null && OwnershipTable.Granted(use.Action) is not null ? use with { Until = pending ? hold : null } : use)],
             Starts = yielded is { Root: var root } ? [new Place(root)] : [],
+            MayCarryFrom = yielded is not null && returnedLoan is null
+                ? [.. uses.Where(use => use.Action == UseAction.Borrow && use.Until is null).Select(use => use.Place)]
+                : [],
+            ForwardLoan = forward,
             Refused = [.. refused],
         });
     }
@@ -183,14 +231,23 @@ internal static partial class UsesTable
                 return ([], null);
             }
 
-            return (For(Takes.Location(stands, RunOn(!CannotChange(member, signature), pending), receiver.At, view, role: UseRole.Receiver), member), null);
+            var action = receiver.Type is { } type && LentInPlace(type, stands, view) && signature.Level is not (ThisTier.None or ThisTier.Owned)
+                ? OwnershipTable.Receiver(signature.Level)
+                : RunOn(!CannotChange(member, signature), pending);
+            return (For(Takes.Location(stands, action, receiver.At, view, role: UseRole.Receiver), member), null);
         }
 
         var level = Consumes(member, receiver.Type) ? ThisTier.Owned : signature.Level;
 
         if(level != ThisTier.None)
         {
-            return (For(Takes.By(stands, OwnershipTable.Receiver(level), receiver.At, view, role: UseRole.Receiver), member), null);
+            var uses = For(Takes.By(stands, OwnershipTable.Receiver(level), receiver.At, view, role: UseRole.Receiver), member);
+            if(level == ThisTier.Owned && member is Method drop && Consumes(drop, receiver.Type) && OptionalUnion.IsVoid(drop.ReturnType))
+            {
+                uses = [.. uses.Select(use => use with { EndsRetention = true })];
+            }
+
+            return (uses, null);
         }
 
         var target = member switch
@@ -208,6 +265,11 @@ internal static partial class UsesTable
         return ForeignMembers.Is(member)
             ? ([], new RowRefusal(RowReason.ClrMemberOnOwnedValue, receiver.At, member, offered, ValueName: name))
             : ([], new RowRefusal(RowReason.Shared, receiver.At, member, offered, target ?? offered, name));
+    }
+
+    private static bool LendsComposite(Parameter parameter)
+    {
+        return LocalTiers.Composite(parameter.Type) && LocalTiers.WritesLease(parameter.Modifier);
     }
 
     private static UseAction RunOn(bool changes, bool pending)
@@ -232,6 +294,12 @@ internal static partial class UsesTable
 
         if(stands.As == StandsAs.Copy)
         {
+            if((LendingConvention.LocatedStruct(value.Type) || (LendingConvention.Located(value.Type) && LendsComposite(parameter)))
+                && Levels.OfArgument(parameter.Modifier) is { } grant && OwnershipTable.Granted(grant) is not null)
+            {
+                return (For(Takes.Location(stands.Places.IsEmpty ? LentStorage(value, view, stands) : stands, grant, value, view), parameter), null);
+            }
+
             if(!parameter.Modifier.IsRef || stands.Places.IsEmpty)
             {
                 return ([], null);
@@ -336,7 +404,7 @@ internal static partial class UsesTable
     private static bool Consumes(object? member, IMistType? receiver)
     {
         return member is Method called && OwnedTypes.IsDrop(called) && receiver is not null
-            && OwnedTypes.DisciplineOf(receiver) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
+            && OwnedTypes.DisciplineOf(receiver is IQualifiedType loan ? loan.ReferentType : receiver) is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Affine;
     }
 
     private static bool CannotChange(object? member, MemberSignature signature)

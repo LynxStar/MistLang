@@ -14,4 +14,6 @@ public enum OwnershipKind
     /// declaration, but kept in the shared enum so ownership requirements remain directly comparable.
     /// </summary>
     Frozen,
+
+    ReadonlyRef,
 }

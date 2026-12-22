@@ -1,6 +1,8 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -18,6 +20,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
     public void Analyze(AnalysisContext context)
     {
         var interner = context.Model.TypeInterner;
+        var abstractArguments = new Lazy<AbstractArgumentValues>(() => new AbstractArgumentValues(context.Nodes));
 
         foreach(var node in context.Nodes)
         {
@@ -49,11 +52,19 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
                         DiagnosticSnapshot.Type(conversion.TargetType),
                         new SequenceValue(SlotKind.Symbol, [.. conversion.AmbiguousOperators.Select(candidate => DiagnosticSnapshot.Symbol(candidate, CastAnalyzer.Signature(candidate)))]));
                     break;
+
+                case InvocationExpression call when context.HasFailure(call.Receiver):
+                    continue;
             }
 
             foreach(var target in ValueTargets.Of(node, interner))
             {
-                Check(context, target);
+                Check(context, target, abstractArguments);
+            }
+
+            foreach(var site in SlotBorrowArguments.Of(node))
+            {
+                CheckBorrow(context, site);
             }
         }
 
@@ -61,7 +72,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         {
             foreach(var target in ValueTargets.Declared(type, interner))
             {
-                Check(context, target);
+                Check(context, target, abstractArguments);
             }
         }
 
@@ -69,21 +80,29 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         {
             foreach(var target in ValueTargets.Getters(block))
             {
-                Check(context, target);
+                Check(context, target, abstractArguments);
             }
         }
 
-        foreach(var site in SlotBorrowArguments.All(context))
+        foreach(var root in context.Bodies)
         {
-            var location = SlotBorrowArguments.Location(site.Argument);
-            if(site.ParameterType is { } parameterType && SlotBorrowArguments.DeclaredType(location) is var declared
-                && SlotBorrowArguments.TypeDiffers(declared, parameterType))
+            if(SlotBorrowArguments.OfChain(root) is { } site)
             {
-                context.Report(
-                    ProgramAnalysisDiagnostics.SlotBorrowTypeDiffers, site.Argument.Node, [site.Argument],
-                    new NameValue(Spelled(location) ?? "the argument"), DiagnosticSnapshot.Type(declared),
-                    new NameValue(site.Parameter.Name), DiagnosticSnapshot.Type(parameterType));
+                CheckBorrow(context, site);
             }
+        }
+    }
+
+    private static void CheckBorrow(AnalysisContext context, SlotBorrowSite site)
+    {
+        var location = SlotBorrowArguments.Location(site.Argument);
+        if(site.ParameterType is { } parameterType && SlotBorrowArguments.DeclaredType(location) is var declared
+            && SlotBorrowArguments.TypeDiffers(declared, parameterType))
+        {
+            context.Report(
+                ProgramAnalysisDiagnostics.SlotBorrowTypeDiffers, site.Argument.Node, [site.Argument],
+                new NameValue(Spelled(location) ?? "the argument"), DiagnosticSnapshot.Type(declared),
+                new NameValue(site.Parameter.Name), DiagnosticSnapshot.Type(parameterType));
         }
     }
 
@@ -99,16 +118,41 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static void Check(AnalysisContext context, ValueTarget target)
+    private static void Check(AnalysisContext context, ValueTarget target, Lazy<AbstractArgumentValues> abstractArguments)
     {
         var interner = context.Model.TypeInterner;
-        var descriptor = target.Value is { } value
+        var descriptor = target.RequiresIdentity ? Assignability.JudgeByReference(target.From, target.To)
+            : target.Value is { } value
             ? Assignability.Judge(value, target.To, interner) ?? Assignability.Boxing(value.Type, target.To, interner)
             : Assignability.Judge(target.From, target.To, interner) ?? Assignability.Boxing(target.From, target.To, interner);
 
-        if(descriptor is not null && target.At is { } at && !UnheldCopies.Report(context, target.From, target.To, at, target.About))
+        if(descriptor is null && target.AbstractParameter is { } declared)
+        {
+            descriptor = Assignability.JudgeAbstractArgument(target.From, target.To, declared.Type);
+            if(descriptor is null && target.At is { } argument
+                && NeedsExactAbstractArgument(target, declared, abstractArguments))
+            {
+                context.Report(ProgramAnalysisDiagnostics.AbstractArgumentNeedsExactType, argument, target.About, DiagnosticSnapshot.Type(target.To));
+                return;
+            }
+        }
+
+        if(descriptor is not null && target.At is { } at
+            && (target.RequiresIdentity || !UnheldCopies.Report(context, target.From, target.To, at, target.About)))
         {
             context.Report(descriptor, at, target.About, DiagnosticSnapshot.Type(target.From), DiagnosticSnapshot.Type(target.To));
         }
+    }
+
+    private static bool NeedsExactAbstractArgument(ValueTarget target, Parameter declared, Lazy<AbstractArgumentValues> values)
+    {
+        var passesLocation = LendingConvention.PassesLocation(declared);
+        if(AbstractCallTypes.RequiresNominalConstruction(declared.Type, target.To) && AbstractCallTypes.IsConstructedView(target.From))
+        {
+            return passesLocation || !values.Value.ProvesExact(target.Value, target.To);
+        }
+
+        return AbstractSlotViews.CompositeArgumentMismatch(declared.Type, target.From, target.To, passesLocation)
+            && (passesLocation || !values.Value.ProvesComposite(target.Value, declared.Type, target.To));
     }
 }

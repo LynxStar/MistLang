@@ -27,8 +27,8 @@ public class SharedReferenceDemo
 {
     public static void Main()
     {
-        Snippet.Counter c1 = new Snippet.Counter(10);
-        Snippet.Counter c2 = c1;
+        Counter c1 = new Counter(10);
+        Counter c2 = c1;
         c2.Increment();
         System.Console.WriteLine($"c1={c1.Describe()}, c2={c2.Describe()}");
     }

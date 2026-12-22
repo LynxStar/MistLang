@@ -151,7 +151,8 @@
     }
   },
   "scripts": {
-    "test": "npx vscode-tmgrammar-test -g syntaxes/mist.tmLanguage.json tests/*.mist"
+    "test": "npx vscode-tmgrammar-test -g syntaxes/mist.tmLanguage.json tests/*.mist",
+    "test:tier3": "vscode-tmgrammar-test -g syntaxes/mist.tmLanguage.json tests/interpolation-line-comments.mist"
   },
   "devDependencies": {
     "vscode-tmgrammar-test": "^0.1.3"

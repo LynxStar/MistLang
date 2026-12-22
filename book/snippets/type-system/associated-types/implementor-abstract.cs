@@ -8,16 +8,16 @@ public interface IStringable
 }
 
 public interface IProducer<Output>
-    where Output : Snippet.IStringable
+    where Output : IStringable
 {
     Output CreateOutput(string msg);
 }
 
-internal class MessageProducer : Snippet.IProducer<Snippet.MessageProducer.Output>
+internal class MessageProducer : IProducer<MessageProducer.Output>
 {
-    public Snippet.MessageProducer.Output CreateOutput(string msg)
+    public MessageProducer.Output CreateOutput(string msg)
     {
-        return new Snippet.MessageProducer.Output(msg);
+        return new MessageProducer.Output(msg);
     }
 
     public MessageProducer()
@@ -29,7 +29,7 @@ internal class MessageProducer : Snippet.IProducer<Snippet.MessageProducer.Outpu
         return new MessageProducer();
     }
 
-    public class Output : Snippet.IStringable
+    public class Output : IStringable
     {
         public string Value;
 
@@ -50,8 +50,8 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.MessageProducer producer = new Snippet.MessageProducer();
-        Snippet.MessageProducer.Output output = producer.CreateOutput("hello");
+        MessageProducer producer = new MessageProducer();
+        MessageProducer.Output output = producer.CreateOutput("hello");
         System.Console.WriteLine(output.Stringify());
     }
 

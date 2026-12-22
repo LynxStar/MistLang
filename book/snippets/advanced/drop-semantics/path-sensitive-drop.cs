@@ -27,39 +27,39 @@ public class Program
 {
     public static void Settle(bool early)
     {
-        Snippets.Lease lease = new Snippets.Lease(1);
-        var __e1309 = true;
+        Lease lease = new Lease(1);
+        var __e1 = true;
         try
         {
             if (early)
             {
-                MistOwnership.Handed(lease, ref __e1309).Drop();
+                MistOwnership.Handed(lease, ref __e1).Drop();
             }
         }
         finally
         {
-            if (__e1309)
+            if (__e1)
             {
                 lease.Drop();
             }
         }
     }
 
-    public static Snippets.Lease KeepOrReplace(bool keep)
+    public static Lease KeepOrReplace(bool keep)
     {
-        Snippets.Lease lease = new Snippets.Lease(2);
-        var __e1310 = true;
+        Lease lease = new Lease(2);
+        var __e2 = true;
         try
         {
             if (keep)
             {
-                return MistOwnership.Handed(lease, ref __e1310);
+                return MistOwnership.Handed(lease, ref __e2);
             }
-            return new Snippets.Lease(3);
+            return new Lease(3);
         }
         finally
         {
-            if (__e1310)
+            if (__e2)
             {
                 lease.Drop();
             }
@@ -68,26 +68,26 @@ public class Program
 
     public static void Main()
     {
-        Snippets.Lease first = new Snippets.Lease(4);
-        Snippets.Lease second = first;
+        Lease first = new Lease(4);
+        Lease second = first;
         try
         {
             Settle(false);
             Settle(true);
-            Snippets.Lease kept = KeepOrReplace(false);
+            Lease kept = KeepOrReplace(false);
             try
             {
                 System.Console.WriteLine(System.FormattableString.Invariant($"Kept Lease({kept.GetId()})"));
-                Snippets.Lease renewed = new Snippets.Lease(5);
-                var __e1311 = true;
+                Lease renewed = new Lease(5);
+                var __e3 = true;
                 try
                 {
-                    MistOwnership.Handed(renewed, ref __e1311).Drop();
-                    MistOwnership.Taken(renewed = new Snippets.Lease(6), ref __e1311);
+                    MistOwnership.Handed(renewed, ref __e3).Drop();
+                    MistOwnership.Taken(renewed = new Lease(6), ref __e3);
                 }
                 finally
                 {
-                    if (__e1311)
+                    if (__e3)
                     {
                         renewed.Drop();
                     }

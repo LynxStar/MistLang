@@ -25,7 +25,7 @@ public class Program
 {
     public static void Main(string[] args)
     {
-        Snippet.Connection conn = new Snippet.Connection("localhost", 8080);
+        Connection conn = new Connection("localhost", 8080);
         System.Console.WriteLine(conn.Describe());
     }
 

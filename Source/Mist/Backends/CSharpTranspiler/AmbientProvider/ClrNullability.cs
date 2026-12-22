@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
@@ -32,6 +33,10 @@ internal static class ClrNullability
     private const byte Oblivious = 0;
     private const byte Nullable = 2;
 
+    private static readonly ConditionalWeakTable<Type, StrongBox<byte?>> TypeContexts = [];
+
+    private static readonly ConditionalWeakTable<Module, StrongBox<byte?>> ModuleContexts = [];
+
     public static bool ResultIsNonNull(ICustomAttributeProvider result, MemberInfo member)
     {
         if(FirstFlag(CustomAttributes(result), NullableAttribute) is { } stated)
@@ -39,17 +44,7 @@ internal static class ClrNullability
             return stated is not (Nullable or Oblivious);
         }
 
-        // The member's own context, then its type's, then the assembly's -- the same order the C#
-        // compiler wrote them in, each standing for everything inside it that said nothing.
-        foreach(var scope in Scopes(member))
-        {
-            if(FirstFlag(scope, NullableContextAttribute) is { } context)
-            {
-                return context is not (Nullable or Oblivious);
-            }
-        }
-
-        return false;
+        return Context(member) is { } context && context is not (Nullable or Oblivious);
     }
 
     /// <summary>
@@ -70,26 +65,26 @@ internal static class ClrNullability
             return stated == Nullable;
         }
 
-        foreach(var scope in Scopes(parameter.Member))
-        {
-            if(FirstFlag(scope, NullableContextAttribute) is { } context)
-            {
-                return context == Nullable;
-            }
-        }
-
-        return false;
+        return Context(parameter.Member) == Nullable;
     }
 
-    private static IEnumerable<IEnumerable<CustomAttributeData>> Scopes(MemberInfo member)
+    // The member's own context, then its type's, then the assembly's -- the same order the C#
+    // compiler wrote them in, each standing for everything inside it that said nothing.
+    private static byte? Context(MemberInfo member)
     {
-        yield return CustomAttributes(member);
+        return FirstFlag(CustomAttributes(member), NullableContextAttribute)
+            ?? (member.DeclaringType is { } declaring ? TypeContexts.GetValue(declaring, ReadContext).Value : null);
+    }
 
-        if(member.DeclaringType is { } declaring)
-        {
-            yield return CustomAttributes(declaring);
-            yield return SafeAttributes(declaring.Module.GetCustomAttributesData);
-        }
+    private static StrongBox<byte?> ReadContext(Type declaring)
+    {
+        return new StrongBox<byte?>(FirstFlag(CustomAttributes(declaring), NullableContextAttribute)
+            ?? ModuleContexts.GetValue(declaring.Module, ReadContext).Value);
+    }
+
+    private static StrongBox<byte?> ReadContext(Module module)
+    {
+        return new StrongBox<byte?>(FirstFlag(SafeAttributes(module.GetCustomAttributesData), NullableContextAttribute));
     }
 
     internal static IEnumerable<CustomAttributeData> CustomAttributes(object target)

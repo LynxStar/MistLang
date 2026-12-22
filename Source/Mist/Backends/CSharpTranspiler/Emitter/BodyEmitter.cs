@@ -2347,11 +2347,28 @@ internal static partial class BodyEmitter
 
     private static void ReportUnstatedElements(IMistType type, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
     {
-        if(ErasedShape.UnstatedElements(type, SharesUnionEntry(patternSubject, type)) is { } sequence)
+        var shared = SharesUnionEntry(patternSubject, type);
+
+        if(ErasedShape.UnstatedElements(type, shared) is { } sequence)
         {
-            diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.UnsupportedSizedElementTest, node, null, DiagnosticSnapshot.Type(sequence));
+            ReportSizedElementTest(sequence, node, diagnostics);
+            return;
         }
+
+        ReportUnstatedArguments(type, shared ? null : heldSubject, node, diagnostics);
+    }
+
+    private static void ReportUnstatedArguments(IMistType type, IMistType? subject, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
+    {
+        if(ErasedArguments.Unstated(type, subject) is { } closing)
+        {
+            ReportSizedElementTest(closing, node, diagnostics);
+        }
+    }
+
+    private static void ReportSizedElementTest(IMistType type, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
+    {
+        diagnostics.ReportAtNodeTyped(BackendDiagnostics.UnsupportedSizedElementTest, node, null, DiagnosticSnapshot.Type(type));
     }
 
     /// <summary>

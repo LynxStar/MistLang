@@ -172,7 +172,8 @@ internal static class ConstructorEmitter
                 var operand = captured.Find(held => ReferenceEquals(held.Argument, argument));
                 var ending = ChainOperands.EndedBy(argument, constructor, captured);
                 var value = operand?.Value ?? argument;
-                var hosts = ending.Count > 0 || StatementHost.NeedsStatements(value, inlineClones: true);
+                var hosts = ending.Count > 0 || StatementHost.NeedsStatements(value, inlineClones: true)
+                    || RegistersStamps(argument, constructor);
                 if(!hosts && operand is null)
                 {
                     continue;
@@ -306,5 +307,17 @@ internal static class ConstructorEmitter
 
         return MemberModifierEmitter.Emit(
             new MemberModifiers { Accessibility = accessibility }, emitReadonly: false);
+    }
+
+    /// <summary>
+    /// Hosting moves an argument out of the constructor, so it is asked for only where the hosted method can still
+    /// read everything the argument reads and hand its value back.
+    /// </summary>
+    private static bool RegistersStamps(Expression argument, Constructor constructor)
+    {
+        var position = constructor.ChainArgumentsList.FindIndex(candidate => ReferenceEquals(candidate, argument));
+        var lent = position >= 0 && constructor.ChainedConstructor?.ParametersList.ElementAtOrDefault(position)?.Modifier.IsRef == true;
+        return !lent && !RefStructs.Is(argument.Type) && !BodyEmitter.ReadsHiddenValues(argument)
+            && BodyEmitter.StampRegistrations(argument).Count > 0;
     }
 }

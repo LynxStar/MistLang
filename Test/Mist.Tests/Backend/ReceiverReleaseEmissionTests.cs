@@ -1,7 +1,9 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
@@ -83,6 +85,20 @@ public sealed class ReceiverReleaseEmissionTests
         }
     }
 
+    [Fact]
+    public void AForInitializersReceiverEndsBeforeTheFirstTest()
+    {
+        var loop = new ForStatement(Run(Ready(1)), HandBuiltModel.Literal(f.Boolean, false), null, Branch("body"));
+
+        var emitted = Emit(loop);
+
+        var made = emitted.IndexOf("MistOwnership.Taken(__e1 = new Token(1), ref __e2).Ready();", StringComparison.Ordinal);
+        var ended = emitted.IndexOf("__e1.Drop();", StringComparison.Ordinal);
+        var test = emitted.IndexOf("for (; false; )", StringComparison.Ordinal);
+        Assert.True(made >= 0 && made < ended && ended < test, emitted);
+        Assert.Equal(ended, emitted.LastIndexOf("__e1.Drop();", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -100,6 +116,133 @@ public sealed class ReceiverReleaseEmissionTests
         Assert.Equal(!suspends, emitted.Contains("__e1.Drop();", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStackOnlyReceiverEndsWithItsConditionWhereTheBodySuspends(bool branchAwaits)
+    {
+        var then = branchAwaits ? HandBuiltModel.Block(Run(Drop(f.Local("pending", f.Task)))) : Branch("then");
+
+        var emitted = EmitSuspending(new IfStatement(LeaseReady(), then, null));
+
+        AssertInOrder(emitted, "Sink.MakeLease()", ".Ready();", "finally", ".Drop();", "if (__e1)", branchAwaits ? "await pending" : "Sink.Take(then);");
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+    }
+
+    [Fact]
+    public void AnElseIfsStackOnlyReceiverIsMadeAndEndedInsideTheElse()
+    {
+        var emitted = EmitSuspending(new IfStatement(LeaseReady(), Branch("then"), new IfStatement(LeaseReady(), Branch("next"), null)));
+
+        AssertInOrder(emitted, "Sink.MakeLease()", ".Drop();", "Sink.Take(then);", "else\n{", "Sink.MakeLease()", ".Drop();", "Sink.Take(next);");
+    }
+
+    [Fact]
+    public void ABindingOfASuspendingConditionOutlivesTheReceiverItWasReadFrom()
+    {
+        var count = new Method("Count", f.Int32, [], default) { DeclaringType = f.Lease };
+        var binding = f.Local("n", f.Int32);
+        var condition = new IsPatternExpression(HandBuiltModel.Node(), OnLease(count), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, binding), f.Boolean);
+        var then = HandBuiltModel.Block(Run(Drop(f.Local("pending", f.Task))), Run(f.Call(f.Take, Ref(binding))));
+
+        var emitted = EmitSuspending(new IfStatement(condition, then, null, conditionBinds: true));
+
+        AssertInOrder(emitted, "int n = default!;", "Sink.MakeLease()", "__e1 = true;", "n = __e", ".Drop();", "if (__e1)", "await pending", "Sink.Take(n);");
+    }
+
+    [Theory]
+    [InlineData("not", false)]
+    [InlineData("or", false)]
+    [InlineData("or", true)]
+    [InlineData("var or", true)]
+    [InlineData("not (not or)", true)]
+    public void ASuspendingConditionCopiesOutOnlyTheBindingsItsBranchNamesAndItsMatchAssigns(string shape, bool named)
+    {
+        var count = new Method("Count", f.Int32, [], default) { DeclaringType = f.Lease };
+        var binding = f.Local("n", f.Int32);
+        Pattern pattern = shape == "var or"
+            ? new CatchAllPattern(HandBuiltModel.Node(), f.Int32, binding)
+            : new TypeTestPattern(HandBuiltModel.Node(), f.Int32, binding);
+        var test = new IsPatternExpression(HandBuiltModel.Node(), OnLease(count), pattern, f.Boolean);
+        var other = Ref(f.Local("other", f.Boolean));
+        Expression condition = shape switch
+        {
+            "not" => Not(test),
+            "not (not or)" => Not(Or(Not(test), other)),
+            _ => Or(test, other),
+        };
+        var pending = Run(Drop(f.Local("pending", f.Task)));
+        var then = named ? HandBuiltModel.Block(pending, Run(f.Call(f.Take, Ref(binding)))) : HandBuiltModel.Block(pending);
+
+        var emitted = EmitSuspending(new IfStatement(condition, then, null, conditionBinds: true));
+
+        AssertInOrder(emitted, "Sink.MakeLease()", "__e1 = true;", ".Drop();", "if (__e1)", "await pending");
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+        var assigned = named && shape != "or";
+        Assert.Equal(named, emitted.Contains(assigned ? "int n = default!;" : "int n;", StringComparison.Ordinal));
+        Assert.Equal(assigned, emitted.Contains("\nn = __e", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ASuspendingLoopEndsTheStackOnlyReceiverOfEachTestBeforeItsBody()
+    {
+        var body = HandBuiltModel.Block(Run(Drop(f.Local("pending", f.Task))));
+
+        var emitted = EmitSuspending(new WhileStatement(LeaseReady(), body));
+
+        AssertInOrder(emitted, "while (true)", "Sink.MakeLease()", ".Drop();", "break;", "await pending");
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+    }
+
+    [Theory]
+    [InlineData("with")]
+    [InlineData("deconstruction")]
+    [InlineData("deconstruction of a test")]
+    public void AValueReadFromAStackOnlyReceiverIsKeptWhenTheReceiverEndsBeforeASuspension(string statement)
+    {
+        var count = new Method("Count", f.Int32, [], default) { DeclaringType = f.Lease };
+        Expression read = statement == "deconstruction of a test"
+            ? new IsPatternExpression(HandBuiltModel.Node(), OnLease(count), new CatchAllPattern(HandBuiltModel.Node(), f.Int32, f.Local("n", f.Int32)), f.Boolean)
+            : OnLease(count);
+        Statement first = statement == "with"
+            ? With(read, HandBuiltModel.Block(Run(Drop(f.Local("pending", f.Task)))))
+            : new TupleDeconstructionStatement([f.Local("a", read.Type), f.Local("b", f.Int32)], f.Tuple(read, HandBuiltModel.Literal(f.Int32, 2)));
+
+        var emitted = EmitSuspending(first, Run(Drop(f.Local("later", f.Task))));
+
+        AssertInOrder(emitted, "Sink.MakeLease()", ".Count()", "finally", ".Drop();", "= __e", "await later");
+        Assert.DoesNotContain("__e1 = true;", emitted, StringComparison.Ordinal);
+        Assert.Equal(1, emitted.Split(".Drop();").Length - 1);
+    }
+
+    private UnaryExpression Not(Expression operand)
+    {
+        return new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.LogicalNot, operand, f.Boolean);
+    }
+
+    private BinaryExpression Or(Expression left, Expression right)
+    {
+        return new BinaryExpression(HandBuiltModel.Node(), left, BinaryOperatorKind.LogicalOr, right, f.Boolean);
+    }
+
+    private static void AssertInOrder(string emitted, params string[] parts)
+    {
+        var from = 0;
+        foreach(var part in parts)
+        {
+            var at = emitted.IndexOf(part, from, StringComparison.Ordinal);
+            Assert.True(at >= 0, $"'{part}' is missing or out of order in:\n{emitted}");
+            from = at + part.Length;
+        }
+    }
+
+    private static string EmitSuspending(params Statement[] statements)
+    {
+        var emitted = "";
+        BodyEmitter.WithCleanupAwaits(asynchronous: true, () => emitted = Emit(statements));
+        return emitted;
+    }
+
     private static string Emit(params Statement[] statements)
     {
         var body = HandBuiltModel.Block(statements);
@@ -112,6 +255,18 @@ public sealed class ReceiverReleaseEmissionTests
         var ready = new Method("Ready", f.Boolean, [], default) { DeclaringType = f.Token };
         var callee = new MemberAccessExpression(HandBuiltModel.Node(), f.New(id), ready.Name, f.Boolean);
         return new InvocationExpression(HandBuiltModel.Node(), callee, [], f.Boolean, ready, []);
+    }
+
+    private InvocationExpression LeaseReady()
+    {
+        return OnLease(new Method("Ready", f.Boolean, [], default) { DeclaringType = f.Lease });
+    }
+
+    private InvocationExpression OnLease(Method method)
+    {
+        var make = new Method("MakeLease", f.Lease, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), f.Call(make), method.Name, method.ReturnType);
+        return new InvocationExpression(HandBuiltModel.Node(), callee, [], method.ReturnType, method, []);
     }
 
     private Block Branch(string name)

@@ -26,6 +26,7 @@ internal static class UnionTypeKey
         return type switch
         {
             TypeAlias { AliasedType: { } aliased } => part(aliased),
+            IQualifiedType qualified => $"{QualifiedType.Spelling(qualified.Ownership)} ({part(qualified.ReferentType)})",
             RefinedType refined when keepsRefinements => $"refined({part(refined.BaseType)},{refined.FullyQualifiedName},{RefinedConstituentNames.Of(refined)})",
             RefinedType refined => part(refined.BaseType),
             ConstructedType constructed => Construction(constructed, keepsRoutedSlots, keepsPurity, keepsRefinements, erasesAnchors),

@@ -367,7 +367,7 @@ internal static partial class BodyEmitter
     {
         if(initializer is not null)
         {
-            EndLentValues(LentValues.ReadonlyArgumentTemporaries(initializer), writer);
+            EndLentValues(LentValues.ReadonlyArgumentTemporaries(initializer).Concat(LentValues.Receivers(initializer)), writer);
         }
     }
 
@@ -521,6 +521,12 @@ internal static partial class BodyEmitter
     internal static bool ContainsAwait(object node)
     {
         return ContainsAwait(node, null);
+    }
+
+    // C# cannot keep a stack-only temporary across a suspension, and a hold may run to the end of the enclosing block.
+    internal static bool MaySuspendHolding(object held)
+    {
+        return !blockingAwaits && (awaitsCleanup || ContainsAwait(held));
     }
 
     internal static bool ContainsAwait(object node, IReadOnlySet<Expression>? evaluated, bool includePatternExits = true)

@@ -29,6 +29,23 @@ public sealed class EnumMemberEmissionTests
         Assert.True(Position(emitted, "return Probe.Words.A;") < Position(emitted, "return Probe.Words.B;"), emitted);
     }
 
+    [Fact]
+    public void AMemberNamingAnEnumThatNamesItsOwnIsInitializedWithoutReadingTheOther()
+    {
+        var (words, other) = (Enum(MistAssemblyKind.Self), Enum(MistAssemblyKind.Self, "Other"));
+        var last = new EnumMember("R", false, HandBuiltModel.Literal(integer, 5));
+        var between = new EnumMember("Q", false, Read(words, last));
+        words.MembersList.Add(new EnumMember("P", false, Read(other, between)));
+        words.MembersList.Add(last);
+        other.MembersList.Add(between);
+
+        var emitted = Emit(words);
+
+        Assert.DoesNotContain("Other.Q", emitted, StringComparison.Ordinal);
+        Assert.Contains("Words P = new Words(new Probe.Other(Probe.Words.R));", emitted, StringComparison.Ordinal);
+        Assert.True(Position(emitted, "Words R = new") < Position(emitted, "Words P = new"), emitted);
+    }
+
     [Theory]
     [InlineData("Value")]
     [InlineData("Equals")]
@@ -64,9 +81,9 @@ public sealed class EnumMemberEmissionTests
         Assert.Equal(spelled, EnumMemberSpelling.Of(Enum(System.Enum.Parse<MistAssemblyKind>(declaredIn)), name));
     }
 
-    private EnumType Enum(MistAssemblyKind kind)
+    private EnumType Enum(MistAssemblyKind kind, string name = "Words")
     {
-        return new EnumType("Words", "Probe", null, null, null) { Assembly = new MistAssembly("Probe", kind), UnderlyingType = integer };
+        return new EnumType(name, "Probe", null, null, null) { Assembly = new MistAssembly("Probe", kind), UnderlyingType = integer };
     }
 
     private static MemberAccessExpression Read(EnumType type, EnumMember member)

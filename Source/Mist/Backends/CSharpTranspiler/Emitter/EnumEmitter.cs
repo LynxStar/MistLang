@@ -29,7 +29,7 @@ internal static class EnumEmitter
 
         // Sealed because the variants ARE the type's population: a C#-side subclass could mint
         // values no Mist variant names, which every emitted comparison chain assumes cannot exist.
-        AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics);
+        AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics, onEnum: true);
         writer.WriteLine($"{accessibility}sealed record class {IdentifierSpelling.Of(type.Name)}({underlying} Value)");
         using(writer.Block())
         {

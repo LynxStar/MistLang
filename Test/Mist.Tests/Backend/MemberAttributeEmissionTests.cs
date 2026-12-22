@@ -95,7 +95,7 @@ public sealed class MemberAttributeEmissionTests
 
     private static T Marked<T>(T method) where T : Method
     {
-        method.DeclaredAttributesList.Add(new DeclaredAttribute(Class("MarkAttribute"), [], []));
+        method.DeclaredAttributesList.Add(new DeclaredAttribute(HandBuiltModel.Node(), Class("MarkAttribute"), [], []));
         return method;
     }
 

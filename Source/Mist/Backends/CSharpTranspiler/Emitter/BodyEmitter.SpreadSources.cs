@@ -37,7 +37,9 @@ internal static partial class BodyEmitter
         {
             writer.Append(evaluated.Count == 0 ? "(" : " && ");
             evaluated[operand] = TemporaryName();
-            writer.Append($"{RenderAt(operand, RelationalPrecedence, diagnostics)} is var {evaluated[operand]}");
+            var type = TypeNameEmitter.EmitInferable(operand.Type);
+            var value = type == "var" ? RenderAt(operand, RelationalPrecedence, diagnostics) : $"({type})({Render(operand, diagnostics)})";
+            writer.Append($"{value} is var {evaluated[operand]}");
         }
 
         using var scope = new BoundCallScope(evaluated);

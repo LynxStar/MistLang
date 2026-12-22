@@ -285,9 +285,11 @@ internal static partial class UnitHoisting
         }
 
         var operands = Operands(expression);
-        var last = operands.FindLastIndex(RunsAhead);
-        return operands.Take(last + 1).All(operand => operand.FillsNoSlot || IsStable(operand.Expression))
-            ? [.. operands.Where(RunsAhead).Select(operand => operand.Expression)]
+        var evaluated = operands.Take(operands.FindLastIndex(RunsAhead) + 1)
+            .Select(operand => operand.Expression is SpreadExpression spread ? operand with { Expression = spread.Operand } : operand)
+            .Where(operand => !IsStable(operand.Expression) && !BodyEmitter.IsBoundCallOperand(operand.Expression)).ToList();
+        return evaluated.TrueForAll(operand => operand is { Reading: Reading.Value, WrapsLoan: false, CopiesOnEntry: false })
+            ? [.. evaluated.Select(operand => operand.Expression)]
             : [];
     }
 

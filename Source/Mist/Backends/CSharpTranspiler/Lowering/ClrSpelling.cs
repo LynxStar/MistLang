@@ -52,6 +52,9 @@ internal static class ClrSpelling
         ["Standard.Func<,>"] = new(Spelling: null, "System.Func"),
     };
 
+    private static readonly Dictionary<string, string> MistNameByRuntimeType =
+        ByMistName.ToDictionary(entry => entry.Value.MetadataName, entry => entry.Key, StringComparer.Ordinal);
+
     public static IReadOnlyCollection<string> MistNames => ByMistName.Keys;
 
     public static string? Spelling(IMistType definition)
@@ -72,6 +75,13 @@ internal static class ClrSpelling
     public static string? MetadataName(IMistType definition)
     {
         return ByMistName.TryGetValue(definition.FullyQualifiedName, out var entry) ? entry.MetadataName : null;
+    }
+
+    public static string DeclaredName(IMistType definition)
+    {
+        return definition is DeclaredType { ClrMetadataName: { } runtimeType }
+            ? MistNameByRuntimeType.GetValueOrDefault(runtimeType, definition.FullyQualifiedName)
+            : definition.FullyQualifiedName;
     }
 
     public static bool IsListed(MistType definition)

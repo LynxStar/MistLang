@@ -361,7 +361,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
         return earlier switch
         {
             CatchAllPattern => true,
-            TypeTestPattern { Refinement: null } wide when later is TypeTestPattern narrow && ReferenceEquals(narrow.Constituent, wide.Constituent)
+            TypeTestPattern { Refinement: null } wide when later is TypeTestPattern narrow && MatchedSpaces.SameConstituent(narrow.Constituent, wide.Constituent)
                 => IsAlways(
                     ConversionClassifier.Normalized(narrow.NarrowedType, interner),
                     ConversionClassifier.Normalized(wide.NarrowedType, interner)),

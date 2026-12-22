@@ -121,7 +121,7 @@ public sealed class CompilerDriverExternalAssemblyTests : IDisposable
         public void BuildAndRegister(ProgramModelClass programModel)
         {
             provider.BuildAndRegister(programModel);
-            StandardInteropAmbient.RegisterException(programModel);
+            StandardInteropAmbient.Register(programModel);
         }
 
         public Type? FindClrType(string fullName)

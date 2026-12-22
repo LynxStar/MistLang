@@ -20,26 +20,26 @@ internal static class StructReceivers
             && SlotBases.Answered(type) is null;
     }
 
+    public static bool ByLocation(Property property)
+    {
+        return property.Getter is not null && ByLocation(new ExtensionGetter(property, property.Type) { DeclaringBlock = property.DeclaringBlock });
+    }
+
     public static ThisTier Level(Method method)
     {
         return Signature(method).Level;
     }
 
-    public static bool LendsToWrite(Method method)
+    public static ThisTier GetterLevel(object member)
     {
-        return Level(method) >= ThisTier.Borrowed;
+        return Known?.OfGetter(member).Level ?? ThisTier.None;
     }
 
-    public static bool GetterLendsToWrite(object property)
-    {
-        return (Published?.OfGetter(property) ?? MemberSignature.Nothing).Level >= ThisTier.Borrowed;
-    }
-
-    private static Signatures? Published => stipulated ?? FlowGraphs.Shared.Check()?.Signatures;
+    private static Signatures? Known => stipulated ?? FlowGraphs.Shared.Check()?.Signatures;
 
     private static MemberSignature Signature(Method method)
     {
-        return Published?.Of(method) ?? MemberSignature.Nothing;
+        return (method is ExtensionGetter getter ? Known?.OfGetter(getter.Property) : Known?.Of(method)) ?? MemberSignature.Nothing;
     }
 
     public static string? LocalPassing(Method? function, IMistType? enclosing)

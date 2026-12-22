@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -41,8 +42,8 @@ internal sealed class ReadonlyEmission
             && !method.Modifiers.IsStatic
             && method is not Constructor
             && (owner is null || (DropInsertion.FieldsOwedBy(method, owner).Count == 0 && DropInsertion.PropertiesOwedBy(method, owner).Count == 0))
-            && (method.Modifiers.IsReadonly || !StructReceivers.LendsToWrite(method))
-            && inference.IsReadonly(method);
+            && inference.IsReadonly(method)
+            && (method.Modifiers.IsReadonly || StructReceivers.Level(method) < ThisTier.Borrowed);
     }
 
     public bool OnProperty(Property property)
@@ -50,7 +51,7 @@ internal sealed class ReadonlyEmission
         return membersTakeReadonly
             && !property.Modifiers.IsStatic
             && (property.Modifiers.IsReadonly
-                || (property.Setter is null && Infers(property.Getter, property) && inference.IsReadonlyGetter(property)));
+                || (property.Setter is null && Inferrable(property.Getter) && InferredReadonly(property)));
     }
 
     public bool OnGetterOf(Property property)
@@ -59,15 +60,15 @@ internal sealed class ReadonlyEmission
             && !property.Modifiers.IsStatic
             && !property.Modifiers.IsReadonly
             && property.Setter is not null
-            && Infers(property.Getter, property)
-            && inference.IsReadonlyGetter(property);
+            && Inferrable(property.Getter)
+            && InferredReadonly(property);
     }
 
     public bool OnIndexer(Indexer indexer)
     {
         return membersTakeReadonly
             && (indexer.Modifiers.IsReadonly
-                || (indexer.Setter is null && Infers(indexer.Getter, indexer) && inference.IsReadonlyGetter(indexer)));
+                || (indexer.Setter is null && Inferrable(indexer.Getter) && InferredReadonly(indexer)));
     }
 
     public bool OnGetterOf(Indexer indexer)
@@ -75,12 +76,18 @@ internal sealed class ReadonlyEmission
         return membersTakeReadonly
             && !indexer.Modifiers.IsReadonly
             && indexer.Setter is not null
-            && Infers(indexer.Getter, indexer)
-            && inference.IsReadonlyGetter(indexer);
+            && Inferrable(indexer.Getter)
+            && InferredReadonly(indexer);
     }
 
-    private static bool Infers(PropertyAccessor? getter, object owner)
+    private bool InferredReadonly(object member)
     {
-        return !AccessorEmitter.IsBodiless(getter) && !StructReceivers.GetterLendsToWrite(owner);
+        return (member is Property property ? inference.IsReadonlyGetter(property) : inference.IsReadonlyGetter((Indexer)member))
+            && StructReceivers.GetterLevel(member) < ThisTier.Borrowed;
+    }
+
+    private static bool Inferrable(PropertyAccessor? getter)
+    {
+        return !AccessorEmitter.IsBodiless(getter);
     }
 }

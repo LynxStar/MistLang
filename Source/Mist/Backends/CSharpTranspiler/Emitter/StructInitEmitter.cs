@@ -81,7 +81,8 @@ internal static class StructInitEmitter
         IReadOnlyDictionary<StructType, string> names,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        ref bool anyEmitted)
+        ref bool anyEmitted,
+        StructType? owner = null)
     {
         using var inherited = TypeEmitter.Substituting(ancestor.Path);
 
@@ -109,12 +110,7 @@ internal static class StructInitEmitter
             using(writer.Block())
             {
                 EmitChainCall(constructor, ancestor.Definition, names, writer, diagnostics, construction);
-                if(construction is not null)
-                {
-                    ConstructionLowering.DeclareParameters(constructor, construction, writer);
-                }
-
-                BodyEmitter.EmitBlock(constructor.Body, constructor.ParametersList.Select(parameter => parameter.Name), writer, diagnostics);
+                BodyEmitter.EmitMethodBody(constructor, constructor.Body, writer, diagnostics, owner: owner, construction: construction);
             }
         }
     }

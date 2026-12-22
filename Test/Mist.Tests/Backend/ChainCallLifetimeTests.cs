@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -107,6 +108,37 @@ public sealed class ChainCallLifetimeTests
 
         _ = Assert.Single(Regex.Matches(emitted, Made));
         Assert.DoesNotMatch(@"\be\.Drop\(\);", emitted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAbsorbedConstructorReleasesTheParameterItOwnsOnce(bool reassigned)
+    {
+        var parent = HandBuiltModel.Struct("Parent");
+        var derived = HandBuiltModel.Struct("Derived");
+        derived.BaseType = parent;
+        var owned = LifetimeFragments.Owned("t", f.Token);
+        var constructor = new Constructor("Parent", parent, [owned], DeclarationFragments.Public)
+        {
+            DeclaringType = parent,
+            Body = reassigned
+                ? HandBuiltModel.Block(LifetimeFragments.Run(new AssignmentExpression(HandBuiltModel.Node(), LifetimeFragments.Ref(owned), f.New(2), f.Token)))
+                : HandBuiltModel.Block(),
+        };
+        parent.ConstructorsList.Add(constructor);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+        var anyEmitted = false;
+
+        TypeEmitter.Emit(derived, ConstraintClosureMap.Build(f.Model.Model, diagnostics), f.Model.Model.VariadicUses, writer, diagnostics, ref anyEmitted);
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var emitted = writer.ToString();
+        var body = emitted[emitted.IndexOf("void __Parent_ctor(Token t)", StringComparison.Ordinal)..];
+        var release = Assert.Single(Regex.Matches(body, @"\bt\.Drop\(\);"));
+        Assert.True(body.IndexOf("finally", StringComparison.Ordinal) is > 0 and var ends && ends < release.Index, body);
+        Assert.Equal(reassigned, body.Contains("MistExchange.Assign<Token>(ref t, new Token(2)", StringComparison.Ordinal));
     }
 
     private string Lowered(string shape)

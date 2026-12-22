@@ -39,7 +39,8 @@ internal static class BooleanPatternConditions
             TypeTestPattern { Refinement: { } refinement } => ContainsCondition(refinement, subject, comparisonSubject),
             PropertyPattern property => property.Subpatterns.Any(subpattern => ContainsCondition(subpattern.Pattern, subpattern.MemberType, subpattern.MemberType))
                 || (property.TypeTest?.Refinement is { } refinement && ContainsCondition(refinement, subject, comparisonSubject))
-                || (property.TypeTest is { } compared && BodyEmitter.Compared(compared.NarrowedType, comparisonSubject)),
+                || (property.TypeTest is { } compared && BodyEmitter.Compared(compared.NarrowedType, comparisonSubject))
+                || (property.Subpatterns.Count > 0 && UnknownClosings.Of(property.TypeTest?.NarrowedType) is not null),
             TuplePattern tuple => tuple.Elements.Any(element => ContainsCondition(element, element.NarrowedType, null)),
             ListPattern list => list.Elements.Any(element => element.Subpattern is { } nested && ContainsCondition(nested, element.ScrutineeType, null)),
             _ => false,

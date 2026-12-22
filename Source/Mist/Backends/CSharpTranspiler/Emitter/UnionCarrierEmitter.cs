@@ -251,6 +251,11 @@ internal static class UnionCarrierEmitter
     {
         var payload = $"({TypeNameEmitter.EmitErased(constituent)})_value";
         var absent = Absent(constituent);
+        if(UnknownClosings.Of(constituent) is { } unknown)
+        {
+            return $"{UnknownClosings.Test(unknown, "_value")} ? {payload} : {absent}";
+        }
+
         return TestsPayload(union, constituent)
             ? $"_value is {PayloadPattern(union, constituent)} matched ? {ReadForPattern(constituent, "matched")} : {absent}"
             : $"_tag == {tag} ? {ReadForPattern(constituent, payload)} : {absent}";

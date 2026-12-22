@@ -35,7 +35,6 @@ internal static class CastOperatorEmitter
             return;
         }
 
-        using var construction = ConstructorWitnesses.NativeScope();
         var method = OperatorMethods.Applies(castOperator);
         using var reach = method ? null : SlotReach.OfOperator(castOperator);
         var modifiers = MemberModifierEmitter.Emit(castOperator.Modifiers, emitReadonly: false);

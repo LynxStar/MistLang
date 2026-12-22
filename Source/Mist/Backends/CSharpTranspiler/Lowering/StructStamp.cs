@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
-using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -14,8 +13,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// Requirement 4.1b asks, and otherwise the struct built from its parts, each part the CLR zero it would have had
 /// with the hidden fields filled in. Built once where the storage is made, with the closing written out in full; a
 /// witnessed type parameter, whose closing the body cannot write, starts from its witness's stamp. The element's
-/// hidden fields are what make its stamp differ from the CLR zero the storage would otherwise keep. A struct whose only
-/// hidden fields are construction factories is built by <see cref="OverZero"/>, which leaves every declared part zero.
+/// hidden fields are what make its stamp differ from the CLR zero the storage would otherwise keep.
 /// </summary>
 internal static class StructStamp
 {
@@ -41,34 +39,6 @@ internal static class StructStamp
         return Build(BodyEmitter.Unaliased(TypeNameEmitter.Closed(element)), diagnostics, factories: true);
     }
 
-    public static string? OverZero(IMistType element, DiagnosticBag diagnostics)
-    {
-        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
-        return HoldsFactory(closed) ? FromZero(closed, diagnostics) : null;
-    }
-
-    public static bool HoldsFactory(IMistType element)
-    {
-        return HoldsFactory(TypeNameEmitter.Closed(element), new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
-    }
-
-    private static bool HoldsFactory(IMistType type, HashSet<IMistType> seen)
-    {
-        if(!seen.Add(type))
-        {
-            return false;
-        }
-
-        var held = BodyEmitter.Unaliased(type);
-        return held switch
-        {
-            ITupleType tuple => tuple.ElementTypes.Any(element => HoldsFactory(element, seen)),
-            StructType or ConstructedType { Definition: StructType } => !UnknownClosings.IsView(held)
-                && (ConstructorWitnesses.RequiredBy(held).Count > 0 || Members(held).Any(member => HoldsFactory(member, seen))),
-            _ => false,
-        };
-    }
-
     public static bool Stamps(IMistType element)
     {
         var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
@@ -79,37 +49,7 @@ internal static class StructStamp
     public static IEnumerable<ConstructorFactoryWitness> FactoryReads(IMistType element)
     {
         var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
-        return Needed(closed) || FilledOverZero(closed) ? PartFactoryReads(closed, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)) : [];
-    }
-
-    public static IEnumerable<TypeParameter> DefaultReads(IMistType element)
-    {
-        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
-        return FilledOverZero(closed) ? PartDefaultReads(closed, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)) : [];
-    }
-
-    private static bool FilledOverZero(IMistType closed)
-    {
-        return HoldsFactory(closed) && DeclaredZero.Holds(closed);
-    }
-
-    private static IEnumerable<TypeParameter> PartDefaultReads(IMistType type, HashSet<IMistType> seen)
-    {
-        if(!seen.Add(type))
-        {
-            return [];
-        }
-
-        var held = BodyEmitter.Unaliased(type);
-        return held switch
-        {
-            ITupleType tuple => tuple.ElementTypes.SelectMany(element => PartDefaultReads(element, seen)),
-            StructType or ConstructedType { Definition: StructType } when Defaultability.DeclarationOf(held) is { } declaration
-                => DefaultWitnesses.InputParameters(held, DefaultWitnesses.Of(declaration))
-                    .Concat(ConstructorWitnesses.DefaultsForCreation(held))
-                    .Concat(Members(held).SelectMany(member => PartDefaultReads(member, seen))),
-            _ => [],
-        };
+        return Needed(closed) ? PartFactoryReads(closed, new HashSet<IMistType>(ReferenceEqualityComparer.Instance)) : [];
     }
 
     private static IEnumerable<ConstructorFactoryWitness> PartFactoryReads(IMistType type, HashSet<IMistType> seen)
@@ -124,9 +64,9 @@ internal static class StructStamp
             TupleType tuple => tuple.ElementTypes.SelectMany(element => PartFactoryReads(element, seen)),
             NamedTupleType named => named.ElementTypes.SelectMany(element => PartFactoryReads(element, seen)),
             _ when DefaultSynthesis.DeclarationWithDefault(type) is not null => ConstructorWitnesses.ReadsForDefault(type),
-            ConstructedType { Definition: StructType definition } constructed when Needed(type) || HoldsFactory(type)
+            ConstructedType { Definition: StructType definition } constructed when Needed(type)
                 => PartFactoryReads(definition, TypeSubstitution.ForReceiver(constructed), type, seen),
-            StructType definition when Needed(type) || HoldsFactory(type) => PartFactoryReads(definition, TypeSubstitution.Empty, type, seen),
+            StructType definition when Needed(type) => PartFactoryReads(definition, TypeSubstitution.Empty, type, seen),
             _ => [],
         };
     }
@@ -156,13 +96,6 @@ internal static class StructStamp
             NamedTupleType named => named.ElementTypes.Any(element => HoldsWitnessed(element, seen)),
             _ => false,
         };
-    }
-
-    private static IEnumerable<IMistType> Members(IMistType type)
-    {
-        return ((type as ConstructedType)?.Definition ?? type) is StructType definition
-            ? Members(definition, TypeSubstitution.ForReceiver(type as ConstructedType))
-            : [];
     }
 
     private static IEnumerable<IMistType> Members(StructType definition, TypeSubstitution closing)
@@ -255,7 +188,7 @@ internal static class StructStamp
         {
             TupleType tuple => $"({string.Join(", ", tuple.ElementTypes.Select(element => Part(element, diagnostics, factories)))})",
             NamedTupleType named => $"({string.Join(", ", named.ElementTypes.Select(element => Part(element, diagnostics, factories)))})",
-            _ => DefaultSynthesis.Expression(type) ?? FromParts(type, diagnostics, member => Part(member, diagnostics, factories)),
+            _ => DefaultSynthesis.Expression(type) ?? FromParts(type, diagnostics, factories),
         };
     }
 
@@ -273,19 +206,7 @@ internal static class StructStamp
             : DefaultSynthesis.StorageZero(closed) ?? $"default({TypeNameEmitter.Emit(closed)})";
     }
 
-    private static string FromZero(IMistType type, DiagnosticBag diagnostics)
-    {
-        return type is ITupleType tuple
-            ? $"({string.Join(", ", tuple.ElementTypes.Select(element => ZeroPart(element, diagnostics)))})"
-            : FromParts(type, diagnostics, member => ZeroPart(member, diagnostics));
-    }
-
-    private static string ZeroPart(IMistType member, DiagnosticBag diagnostics)
-    {
-        return OverZero(member, diagnostics) ?? $"default({TypeNameEmitter.Emit(TypeNameEmitter.Closed(member))})";
-    }
-
-    private static string FromParts(IMistType type, DiagnosticBag diagnostics, Func<IMistType, string> part)
+    private static string FromParts(IMistType type, DiagnosticBag diagnostics, bool factories)
     {
         if(((type as ConstructedType)?.Definition ?? type) is not StructType definition)
         {
@@ -300,7 +221,7 @@ internal static class StructStamp
 
         foreach(var member in StructAncestorFactory.MemberTypes(flattened))
         {
-            arguments.Add(part(closing.Apply(member, interner: null)));
+            arguments.Add(Part(closing.Apply(member, interner: null), diagnostics, factories));
         }
 
         arguments.Add($"default({StructAncestorFactory.MarkerType})");

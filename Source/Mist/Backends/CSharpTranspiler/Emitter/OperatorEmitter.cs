@@ -44,7 +44,6 @@ internal static class OperatorEmitter
             return;
         }
 
-        using var construction = ConstructorWitnesses.NativeScope();
         using var reach = SlotReach.OfOperator(op);
         var modifiers = MemberModifierEmitter.Emit(op.Modifiers, emitReadonly: false);
         var returnType = MethodEmitter.EmitReturnType(op);

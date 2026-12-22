@@ -9,8 +9,7 @@ using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// Bare storage holds its element type's declared default, which C# zero-fills. A zero default is still
-/// filled where a struct in it keeps a construction factory, whose hidden field the zero leaves null. A closed element is
+/// Bare storage holds its element type's declared default, which C# zero-fills. A closed element is
 /// filled with its default at the allocation; an open one reads <c>MistDefault</c>, a static holder per
 /// closed type, rather than a witness, because a stored witness would make a stampable struct managed and
 /// unfit for <c>stackalloc</c>. The holder answers from registrations of the closed instantiations the
@@ -50,16 +49,9 @@ internal static class StorageStamping
         var closed = TypeNameEmitter.Closed(elementType);
         var helper = onStack ? $"{TypeNames.Of("MistStamp")}.Span" : $"{TypeNames.Of("MistStamp")}.Array";
 
-        if(HoldsReference(closed, depth: 0))
+        if(DeclaredZero.Holds(closed) || HoldsReference(closed, depth: 0))
         {
             return null;
-        }
-
-        if(DeclaredZero.Holds(closed))
-        {
-            return StructStamp.HoldsFactory(closed) && !StructStamp.DefaultReads(closed).Any(ConstructorWitnesses.IsOutOfStaticReach)
-                ? Filled(helper, closed)
-                : null;
         }
 
         if(TypeParameterReach.Collect(closed).Count > 0)
@@ -69,12 +61,7 @@ internal static class StorageStamping
             return (helper, null);
         }
 
-        return Filled(helper, closed);
-    }
-
-    private static (string Helper, string? Value)? Filled(string helper, IMistType closed)
-    {
-        if((DefaultSynthesis.Expression(closed) ?? StructStamp.OverZero(closed, new DiagnosticBag())) is not { } value)
+        if(DefaultSynthesis.Expression(closed) is not { } value)
         {
             return null;
         }
@@ -108,8 +95,7 @@ internal static class StorageStamping
         var mentioned = StampVisibility.Mentioned(body);
 
         var registrations = hidden
-            .Where(type => StampVisibility.Hidden(type) is var parts && parts.Any(mentioned.Contains) && parts.All(part => StampVisibility.Reaches(enclosing, part))
-                && StampVisibility.Spells(enclosing ?? FieldReceiver.Emitting, body, type))
+            .Where(type => StampVisibility.Registers(body, mentioned, enclosing, type))
             .Select(type => (Type: TypeNameEmitter.Emit(type), Value: Value(type)))
             .Where(stamp => stamp.Value is not null)
             .Select(stamp => $"{TypeNames.Of("MistDefault")}<{stamp.Type}>.Ensure(() => {stamp.Value});")

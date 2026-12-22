@@ -59,19 +59,14 @@ internal static partial class BodyEmitter
             return [];
         }
 
-        var nested = SlotReach.StructClosureNodes(body).Concat(BodyWalker.DescendantsAndSelf(body).Where(FillsInPlace));
+        var nested = SlotReach.StructClosureNodes(body);
         return StoredFactoryReads(nested, stored, owner);
     }
 
     internal static bool ReadsStoredFactories(Expression expression, ConcreteType owner)
     {
         var stored = ConstructorWitnesses.Stored(owner);
-        return stored.Count > 0 && StoredFactoryReads(BodyWalker.DescendantsAndSelf(expression).Where(node => !FillsInPlace(node)), stored).Count > 0;
-    }
-
-    internal static bool FillsInPlace(object node)
-    {
-        return node is ArrayCreationExpression storage && !StructStamp.Stamps(storage.ElementType);
+        return stored.Count > 0 && StoredFactoryReads(BodyWalker.DescendantsAndSelf(expression), stored).Count > 0;
     }
 
     private static IReadOnlyList<ConstructorFactoryWitness> StoredFactoryReads(

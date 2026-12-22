@@ -71,13 +71,16 @@ internal static class OperatorDecision
     }
 
     /// <summary>
-    /// Judges only a left operand whose representation is a value that cannot be absent. optional-types Requirements 4.4 and
-    /// 5.7 name every type without <c>void</c>, but a reference is still admitted because banked programs coalesce one, and a
-    /// struct with a value-dependent parameter is a reference when it is closed over <c>unknown</c>.
+    /// optional-types Requirements 4.4 and 5.7 name every left operand whose type has no <c>void</c>. This judges only a
+    /// struct or a tuple, because banked programs coalesce a reference, and it admits the structs that programs do coalesce:
+    /// the CLR <c>Nullable</c>, which can be absent; a struct closed over <c>unknown</c>, which is a reference view, so one
+    /// with a value-dependent parameter is never judged; and <c>Void</c> under <c>??</c>, though not under <c>??=</c>.
     /// </summary>
     public static MistDiagnostic? Coalescing(IMistType left, bool assigns)
     {
-        if(!IsAlwaysPresentValue(Requirement.Unrefined(left)))
+        var type = Requirement.Unrefined(left);
+
+        if(!IsJudgedValue(type) || (!assigns && OptionalUnion.IsVoid(type)))
         {
             return null;
         }
@@ -90,13 +93,14 @@ internal static class OperatorDecision
         return receiver is UnknownType ? ProgramAnalysisDiagnostics.UnknownHasNoMembers : null;
     }
 
-    private static bool IsAlwaysPresentValue(IMistType type)
+    private static bool IsJudgedValue(IMistType type)
     {
         return type switch
         {
             ITupleType => true,
             StructType definition => !definition.TypeParametersList.Exists(parameter => parameter.IsDependent),
-            ConstructedType { Enclosing: null, Definition: StructType definition } => IsAlwaysPresentValue(definition),
+            ConstructedType { Definition: StructType { ClrMetadataName: "System.Nullable`1" } } => false,
+            ConstructedType { Enclosing: null, Definition: StructType definition } => IsJudgedValue(definition) && !TypeParameterOccurrences.BearsUnknown(type),
             _ => false,
         };
     }

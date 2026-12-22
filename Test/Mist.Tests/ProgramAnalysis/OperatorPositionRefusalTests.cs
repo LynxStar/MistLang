@@ -1,6 +1,7 @@
 // Tier 1 (Unit): operator types and bound position flags determine refusals without creating a program.
 
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -66,17 +67,22 @@ public sealed class OperatorPositionRefusalTests
     }
 
     [Theory]
-    [InlineData("int", true)]
-    [InlineData("refined-int", true)]
-    [InlineData("tuple", true)]
-    [InlineData("closed-generic-struct", true)]
-    [InlineData("optional-int", false)]
-    [InlineData("wider-union-with-void", false)]
-    [InlineData("struct-over-an-unknown-value", false)]
-    [InlineData("type-parameter", false)]
-    [InlineData("unknown", false)]
-    [InlineData("failed", false)]
-    public void CoalescingAValueRequiresAnOptionalLeftOperand(string left, bool refused)
+    [InlineData("int", true, true)]
+    [InlineData("refined-int", true, true)]
+    [InlineData("tuple", true, true)]
+    [InlineData("closed-generic-struct", true, true)]
+    [InlineData("optional-int", false, false)]
+    [InlineData("wider-union-with-void", false, false)]
+    [InlineData("struct-over-an-unknown-value", false, false)]
+    [InlineData("struct-over-unknown", false, false)]
+    [InlineData("struct-over-a-tuple-of-unknown", false, false)]
+    [InlineData("clr-nullable", false, false)]
+    [InlineData("alias-of-a-clr-nullable", false, false)]
+    [InlineData("void-itself", false, true)]
+    [InlineData("type-parameter", false, false)]
+    [InlineData("unknown", false, false)]
+    [InlineData("failed", false, false)]
+    public void CoalescingAValueRequiresAnOptionalLeftOperand(string left, bool refused, bool assignmentRefused)
     {
         var model = new HandBuiltModel();
         var integer = HandBuiltModel.Struct("Int32");
@@ -85,6 +91,7 @@ public sealed class OperatorPositionRefusalTests
         generic.TypeParametersList.Add(new TypeParameter("T", 0, generic.Scope, generic));
         var dependent = HandBuiltModel.Struct("Tag");
         dependent.TypeParametersList.Add(new TypeParameter("N", 0, dependent.Scope, dependent) { IsDependent = true });
+        var nullable = new StructType("Nullable<>", "System", null, null, null) { Assembly = MistAssembly.Ambient, ClrMetadataName = "System.Nullable`1" };
         var type = left switch
         {
             "int" => integer,
@@ -94,13 +101,18 @@ public sealed class OperatorPositionRefusalTests
             "optional-int" => model.Interner.GetOrCreateUnionType([integer, none]),
             "wider-union-with-void" => model.Interner.GetOrCreateUnionType([integer, model.Type("String"), none]),
             "struct-over-an-unknown-value" => model.Interner.GetOrCreateConstructedType(dependent, [model.Interner.GetOrCreateUnknownValue(integer)]),
+            "struct-over-unknown" => model.Interner.GetOrCreateConstructedType(generic, [UnknownType.Instance]),
+            "struct-over-a-tuple-of-unknown" => model.Interner.GetOrCreateConstructedType(generic, [new TupleType([UnknownType.Instance, integer])]),
+            "clr-nullable" => new ConstructedType(nullable, [integer]),
+            "alias-of-a-clr-nullable" => new TypeAlias("Maybe", "Probe", null, null, new TypeAliasDeclarationNode()) { AliasedType = new ConstructedType(nullable, [integer]) },
+            "void-itself" => new StructType("Void", "Standard", null, null, null),
             "type-parameter" => new TypeParameter("T", 0, generic.Scope, generic),
             "unknown" => UnknownType.Instance,
             _ => ErrorType.Instance,
         };
 
         Assert.Equal(refused ? "MIST0690" : null, OperatorDecision.Coalescing(type, assigns: false)?.Number.Value);
-        Assert.Equal(refused ? "MIST0691" : null, OperatorDecision.Coalescing(type, assigns: true)?.Number.Value);
+        Assert.Equal(assignmentRefused ? "MIST0691" : null, OperatorDecision.Coalescing(type, assigns: true)?.Number.Value);
     }
 
     [Fact]

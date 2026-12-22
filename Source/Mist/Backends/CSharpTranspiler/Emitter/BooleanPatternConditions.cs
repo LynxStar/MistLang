@@ -37,7 +37,8 @@ internal static class BooleanPatternConditions
                 || conjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
             DisjunctionPattern disjunction => disjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
             TypeTestPattern { Refinement: { } refinement } => ContainsCondition(refinement, subject, comparisonSubject),
-            PropertyPattern property => property.Subpatterns.Any(subpattern => ContainsCondition(subpattern.Pattern, subpattern.MemberType, subpattern.MemberType))
+            PropertyPattern property => InstanceSlotReads.Of(property).Any()
+                || property.Subpatterns.Any(subpattern => ContainsCondition(subpattern.Pattern, subpattern.MemberType, subpattern.MemberType))
                 || (property.TypeTest?.Refinement is { } refinement && ContainsCondition(refinement, subject, comparisonSubject))
                 || (property.TypeTest is { } compared && BodyEmitter.Compared(compared.NarrowedType, comparisonSubject)),
             TuplePattern tuple => tuple.Elements.Any(element => ContainsCondition(element, element.NarrowedType, null)),

@@ -169,9 +169,10 @@ internal static partial class BodyEmitter
         var inner = new CSharpWriter();
         var nested = new List<HoistedTest>();
         writer.Append($"{View(closing, patternSubject)} {viewed}");
+        bound = HoistSlotTests(property, bound, nested, diagnostics);
 
         inner.Append("{ ");
-        EmitList.Separated(property.Subpatterns, ", ", inner, subpattern =>
+        EmitList.Separated(NativeSubpatterns(property), ", ", inner, subpattern =>
         {
             using var member = Subject(subpattern.MemberType);
             inner.Append($"{IdentifierSpelling.Of(subpattern.MemberName)}: ");

@@ -67,6 +67,12 @@ internal static partial class BodyEmitter
                 continue;
             }
 
+            if(SlotRead(property, part, location, diagnostics) is { } read)
+            {
+                tests.Add(RenderLocatedPattern(part.Pattern, read, part.MemberType, diagnostics));
+                continue;
+            }
+
             var name = BaseMembers.PatternForwarder(property, part) ?? IdentifierSpelling.Of(part.MemberName);
             tests.Add(RenderLocatedPattern(part.Pattern, $"{location}.{name}", part.MemberType, diagnostics));
         }

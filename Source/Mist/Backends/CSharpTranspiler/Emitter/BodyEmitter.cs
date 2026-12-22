@@ -2543,7 +2543,8 @@ internal static partial class BodyEmitter
         PropertyPattern? property, IReadOnlyList<string> shape, string? bound,
         List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var subpatterns = property?.Subpatterns ?? [];
+        var subpatterns = NativeSubpatterns(property);
+        bound = HoistSlotTests(property, bound, hoisted, diagnostics);
         if(shape.Count == 0 && subpatterns.Count == 0)
         {
             writer.Append("{ }");

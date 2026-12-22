@@ -5,6 +5,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Storm.Runtime;
 
@@ -22,21 +23,25 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// is against its parameter, and still as the position has it where an indexer takes that reading and the index
 /// cannot be written against the parameter at all. An element access also takes an Index or a Range where its
 /// indexer takes a position, so a switch that is an Index or a Range of itself stays one. Where the indexers give
-/// no one type, the position's target stands in where the index cannot be written without one and where no
-/// indexer takes what it is without one; any other index is written without a target, and a switch then against
-/// the parameter of the indexer that takes it. Each trial declares into a scope of its own, so a pattern's
-/// binding is not met a second time by the binding that follows it.
+/// no one type, an index that has no type of its own and that neither the position nor its own reading settles is
+/// tried against each indexer's parameter, as a call tries such an argument, and is written against the parameter
+/// of the one selected. For any other index the position's target stands in where the index cannot be written
+/// without one and where no indexer takes what it is without one; any other index is written without a target,
+/// and a switch then against the parameter of the indexer that takes it. Each trial declares into a scope of its
+/// own, so a pattern's binding is not met a second time by the binding that follows it.
 /// </summary>
 internal static class IndexTarget
 {
-    internal static Expression Bind(ExpressionNode expression, IMistType receiverType, BindingContext ctx, BuilderContext context)
+    internal sealed record Tried(Expression Deferred, OverloadChoice<Indexer> Choice, IMistType Parameter);
+
+    internal static (Expression Index, Tried? Tried) Bind(ExpressionNode expression, IMistType receiverType, BindingContext ctx, BuilderContext context)
     {
         var written = ArgumentBinder.Unparenthesized(expression);
         if(ArgumentBinder.PrimaryOf(written) is TupleLiteralExpressionPrimaryNode tuple)
         {
             using(ctx.PushTargetType(null))
             {
-                return ArgumentBinder.BindUnsettledTuple(tuple, ctx, context);
+                return (ArgumentBinder.BindUnsettledTuple(tuple, ctx, context), null);
             }
         }
 
@@ -49,11 +54,14 @@ internal static class IndexTarget
             ctx.IndexReadings.Made(expression, enclosing, stands);
             if(stands)
             {
-                return known is null
+                return (known is null
                     ? ctx.IndexReadings.AsTried(() => ExpressionBinder.BindExpression(expression, ctx, context))
-                    : ExpressionBinder.BindExpression(expression, ctx, context);
+                    : ExpressionBinder.BindExpression(expression, ctx, context), null);
             }
         }
+
+        var tried = parameterType is null ? TryEachIndexer(expression, written, receiverType, ctx, context) : null;
+        parameterType ??= tried?.Parameter;
 
         var unchosen = parameterType is null && (ctx.TargetType is not null || ctx.TargetTypeIsFailed);
         var alone = unchosen || (parameterType is not null && HoldsSwitch(expression)) ? Trial(expression, ctx, context, targeted: false) : null;
@@ -65,7 +73,7 @@ internal static class IndexTarget
             var choice = alone is null || positional || indexers.Count == 0 ? null : Indexability.Select(indexers, receiverType, alone, context);
             if(alone is null || choice is { Selected: null, Ambiguous.Count: 0 })
             {
-                return ExpressionBinder.BindExpression(expression, ctx, context);
+                return (ExpressionBinder.BindExpression(expression, ctx, context), null);
             }
 
             parameterType = HoldsSwitch(expression) ? Indexability.WrittenAgainst(choice, interner) : null;
@@ -73,8 +81,48 @@ internal static class IndexTarget
 
         using(ctx.PushTargetType(positional ? null : parameterType))
         {
-            return ExpressionBinder.BindExpression(expression, ctx, context);
+            return (ExpressionBinder.BindExpression(expression, ctx, context), tried);
         }
+    }
+
+    private static Tried? TryEachIndexer(
+        ExpressionNode expression, ExpressionNode written, IMistType receiverType, BindingContext ctx, BuilderContext context)
+    {
+        var indexers = Indexability.Indexers(receiverType);
+        if(indexers.Count == 0
+            || ArgumentBinder.Deferred(written) is not { } deferred
+            || taken(targeted: false)
+            || (ctx.TargetType is not null && taken(targeted: true)))
+        {
+            return null;
+        }
+
+        var reachable = ReceiverAccess.Reachable(indexers, indexer => indexer.Modifiers, receiverType, ctx.Scope);
+        var choice = Select(reachable, receiverType, deferred, ctx, context);
+        if(Indexability.WrittenAgainst(choice, context.ProgramModel.TypeInterner) is not { } parameter)
+        {
+            return null;
+        }
+
+        using(ctx.PushTargetType(parameter))
+        {
+            return Trial(expression, ctx, context, targeted: true) is NewExpression { Constructor: null, Arguments.Count: > 0 }
+                ? null
+                : new Tried(deferred, choice, parameter);
+        }
+
+        bool taken(bool targeted)
+        {
+            return Trial(expression, ctx, context, targeted) is { } bound
+                && Indexability.Select(indexers, receiverType, bound, context).Selected is not null;
+        }
+    }
+
+    internal static OverloadChoice<Indexer> Select(
+        IReadOnlyList<Indexer> indexers, IMistType receiverType, Expression deferred, BindingContext ctx, BuilderContext context)
+    {
+        return InAScopeOfItsOwn(ctx, () => ctx.IndexReadings.Trying(
+            () => Indexability.Select(indexers, receiverType, deferred, context, ctx), followed: false));
     }
 
     private static bool StandsAsThePositionHasIt(
@@ -122,14 +170,11 @@ internal static class IndexTarget
 
     private static Expression? Trial(ExpressionNode expression, BindingContext ctx, BuilderContext context, bool targeted, bool followed = false)
     {
-        Expression bound = null!;
-        var enclosing = ctx.Scope;
-        ctx.Scope = new BodyScope(enclosing);
-
-        try
+        return InAScopeOfItsOwn(ctx, () =>
         {
             using(ctx.PushTargetType(targeted ? ctx.TargetType : null, targeted && ctx.TargetTypeIsFailed, targeted ? ctx.TupleTargetElements : null))
             {
+                Expression bound = null!;
                 var trial = context.Diagnostics.Withhold(() => bound = context.ProgramModel.Discarding(
                     () => ctx.IndexReadings.Trying(() => ExpressionBinder.BindExpression(expression, ctx, context), followed)));
                 var failed = trial.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error) || PriorFailure.Of(bound);
@@ -137,6 +182,17 @@ internal static class IndexTarget
 
                 return failed ? null : bound;
             }
+        });
+    }
+
+    private static T InAScopeOfItsOwn<T>(BindingContext ctx, Func<T> bind)
+    {
+        var enclosing = ctx.Scope;
+        ctx.Scope = new BodyScope(enclosing);
+
+        try
+        {
+            return bind();
         }
         finally
         {

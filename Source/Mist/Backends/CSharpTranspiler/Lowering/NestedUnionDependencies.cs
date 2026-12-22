@@ -17,25 +17,20 @@ internal sealed partial class NestedUnionDependencies
     private readonly Dictionary<(IMistType Definition, string Name), NestedUnionPlacement> placements = [];
     private readonly HashSet<(IMistType Definition, string Name)> granted = [];
 
-    public NestedUnionDependencies(ProgramModelClass model, IEnumerable<ConstructedType> instances)
+    public NestedUnionDependencies(ProgramModelClass model, IReadOnlyCollection<ConstructedType> instances, IReadOnlyCollection<Method> methods)
     {
-        var nested = instances.Where(instance => ((MemberType)instance.Definition).DeclaringType is not null).ToList();
-        var pending = new Queue<(ConstructedType Instance, NestedUnionPlacement Placement)>();
-        foreach(var instance in nested)
+        var bodies = new Lazy<ILookup<MistType?, SourceRoot>>(() => SourceBodies.Of(model).ToLookup(root => root.Owner));
+        var relocated = Relocate(instances, bodies);
+        var widened = new Queue<IMistType>();
+        foreach(var (instance, placement, written) in relocated)
         {
-            if(NestedUnionPlacement.ForPayload(instance) is { } placement)
+            foreach(var type in written.SelectMany(Named).Where(type => !IsNameable(type, instance, placement)))
             {
-                pending.Enqueue((instance, placement));
+                Grant(type, widened);
             }
         }
 
-        var widened = new Queue<IMistType>();
-        if(pending.Count > 0)
-        {
-            Relocate(model, nested, pending, widened);
-        }
-
-        foreach(var type in RespelledExposures(model))
+        foreach(var type in BeyondReach(instances, methods, bodies).Concat(RespelledExposures(model)).ToList())
         {
             Grant(type, widened);
         }
@@ -49,22 +44,32 @@ internal sealed partial class NestedUnionDependencies
         }
     }
 
-    private void Relocate(
-        ProgramModelClass model, List<ConstructedType> nested, Queue<(ConstructedType Instance, NestedUnionPlacement Placement)> pending, Queue<IMistType> widened)
+    private IEnumerable<(ConstructedType Instance, NestedUnionPlacement Placement, List<IMistType> Written)> Relocate(
+        IEnumerable<ConstructedType> instances, Lazy<ILookup<MistType?, SourceRoot>> bodies)
     {
+        var nested = instances.Where(instance => ((MemberType)instance.Definition).DeclaringType is not null).ToList();
+        var pending = new Queue<(ConstructedType Instance, NestedUnionPlacement Placement)>();
+        foreach(var instance in nested)
+        {
+            if(NestedUnionPlacement.ForPayload(instance) is { } placement)
+            {
+                pending.Enqueue((instance, placement));
+            }
+        }
+
+        if(pending.Count == 0)
+        {
+            return [];
+        }
+
         var known = nested.Where(instance => ((MemberType)instance.Definition).Modifiers.Accessibility == Accessibility.Private).ToDictionary(Key);
         var relocated = new Dictionary<(IMistType Definition, string Name), (ConstructedType Instance, NestedUnionPlacement Placement, List<IMistType> Written)>();
-        var bodies = SourceBodies.Of(model).ToLookup(root => root.Owner);
         // A private copy can be shared by several relocated bodies, so its scope can only move outward.
         while(pending.TryDequeue(out var work))
         {
             var placement = Placement(work.Instance) ?? work.Placement;
             var definition = (MemberType)work.Instance.Definition;
-            var substitution = TypeSubstitution.ForReceiver(work.Instance);
-            var signatures = NestedUnionPlacement.SignatureTypes(definition, exposedOnly: false)
-                .Select(type => substitution.Apply(type, interner: null));
-            var bodyTypes = InPlaceDefinitions(definition).SelectMany(owner => bodies[owner]).SelectMany(root => BodyTypes(root, substitution));
-            var written = signatures.Concat(bodyTypes).ToList();
+            var written = Written(work.Instance, bodies.Value);
             relocated[Key(work.Instance)] = (work.Instance, placement, written);
             foreach(var use in written.SelectMany(SlotSensitivity.Constructed).Select(Key).Distinct())
             {
@@ -79,13 +84,7 @@ internal sealed partial class NestedUnionDependencies
             }
         }
 
-        foreach(var (instance, placement, written) in relocated.Values)
-        {
-            foreach(var type in written.SelectMany(Named).Where(type => !IsNameable(type, instance, placement)))
-            {
-                Grant(type, widened);
-            }
-        }
+        return relocated.Values;
     }
 
     public NestedUnionPlacement? Placement(ConstructedType instance)
@@ -96,6 +95,16 @@ internal sealed partial class NestedUnionDependencies
     public bool GrantsAssemblyAccess(IMistType type)
     {
         return granted.Count != 0 && granted.Contains(Key(type));
+    }
+
+    private static List<IMistType> Written(ConstructedType instance, ILookup<MistType?, SourceRoot> bodies)
+    {
+        var definition = (MemberType)instance.Definition;
+        var substitution = TypeSubstitution.ForReceiver(instance);
+        var signatures = NestedUnionPlacement.SignatureTypes(definition, exposedOnly: false)
+            .Select(type => substitution.Apply(type, interner: null));
+        var bodyTypes = InPlaceDefinitions(definition).SelectMany(owner => bodies[owner]).SelectMany(root => BodyTypes(root, substitution));
+        return [.. signatures, .. bodyTypes];
     }
 
     private void Grant(IMistType type, Queue<IMistType> widened)

@@ -32,10 +32,8 @@ internal static class ErasedShape
             case ConstructedType constructed when LengthErasure.ErasedLength(constructed) is { } length:
                 return [$"Length: {length.ToString(CultureInfo.InvariantCulture)}"];
 
-            case ConstructedType constructed when SlotRoutes.ValueRouted(constructed.Definition) is { Count: > 0 } routed && AbstractClosingEmitter.Closing(constructed) is null:
-                return [.. routed
-                    .Where(slot => SlotRoutes.Argument(constructed, slot) is LiftedType)
-                    .Select(slot => $"{SlotRoutes.Hidden(slot)}: {DependentCarrierNames.Literal(((LiftedType)SlotRoutes.Argument(constructed, slot)!).Value)}")];
+            case ConstructedType constructed when UnknownClosings.Of(constructed) is null && AbstractClosingEmitter.Closing(constructed) is null:
+                return [.. LiteralSlots(constructed).Select(slot => $"{slot.Member}: {slot.Literal}")];
 
             case ITupleType tuple:
                 var elements = TypeNameEmitter.Expand(tuple.ElementTypes);
@@ -54,6 +52,13 @@ internal static class ErasedShape
             default:
                 return [];
         }
+    }
+
+    public static IEnumerable<(string Member, string Literal)> LiteralSlots(ConstructedType closing)
+    {
+        return SlotRoutes.ValueRouted(closing.Definition)
+            .Where(slot => SlotRoutes.Argument(closing, slot) is LiftedType)
+            .Select(slot => (SlotRoutes.Hidden(slot), DependentCarrierNames.Literal(((LiftedType)SlotRoutes.Argument(closing, slot)!).Value)));
     }
 
     public static string Tested(IMistType type)

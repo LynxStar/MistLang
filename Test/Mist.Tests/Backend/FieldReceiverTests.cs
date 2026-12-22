@@ -96,6 +96,38 @@ public sealed class FieldReceiverTests
         }
     }
 
+    [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, true, false)]
+    public void AnAbsorbedConstructor_WritesAReadonlyInstanceFieldThroughAWritableReference(
+        bool isReadonlyField, bool isReadonlyStruct, bool isStatic, bool expected)
+    {
+        var point = HandBuiltModel.Struct("Point");
+        point.Modifiers = Instance with { IsReadonly = isReadonlyStruct };
+        var id = Field(point, "id", (isStatic ? Static : Instance) with { IsReadonly = isReadonlyField });
+
+        using(FieldReceiver.Holding(point, "Point", [id]))
+        using(FieldReceiver.EnterAbsorbedConstructor())
+        {
+            Assert.Equal(expected ? "System.Runtime.CompilerServices.Unsafe.AsRef(in this.id)" : null, FieldReceiver.Initialized(id));
+        }
+    }
+
+    [Fact]
+    public void OutsideAnAbsorbedConstructor_AReadonlyFieldIsReachedDirectly()
+    {
+        var id = Field(HandBuiltModel.Struct("Point"), "id", Instance with { IsReadonly = true });
+        Assert.Null(FieldReceiver.Initialized(id));
+
+        using(FieldReceiver.EnterAbsorbedConstructor())
+        {
+        }
+
+        Assert.Null(FieldReceiver.Initialized(id));
+    }
+
     private static ClassType Generic(string name)
     {
         var type = new ClassType(name + "<>", "Probe", new Scope(null), null, null);

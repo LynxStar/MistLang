@@ -1560,6 +1560,7 @@ internal static partial class BodyEmitter
                 writer.Append(
                     UnsafeReach.Implicit(fieldRef.Field)
                     ?? HeldStorage(fieldRef.Field, null, diagnostics)
+                    ?? FieldReceiver.Initialized(fieldRef.Field)
                     ?? FieldReceiver.Of(fieldRef.Field) + IdentifierSpelling.Of(fieldRef.Field.Name));
                 break;
             case PropertyReferenceExpression projected when ProjectedValueAccess.Declaring(projected) is { } declaring:
@@ -2908,6 +2909,13 @@ internal static partial class BodyEmitter
         if(UnsafeReach.Access(memberAccess, () => RenderAt(memberAccess.Receiver, PostfixPrecedence, diagnostics)) is { } reached)
         {
             writer.Append(reached);
+            return;
+        }
+
+        if(memberAccess is { Receiver: ThisExpression, IsConditional: false, Member: FieldResult { Field: var own } }
+            && FieldReceiver.Initialized(own) is { } initialized)
+        {
+            writer.Append(initialized);
             return;
         }
 

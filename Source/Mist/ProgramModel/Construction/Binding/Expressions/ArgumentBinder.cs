@@ -562,7 +562,8 @@ internal static class ArgumentBinder
             return bound;
         }).ToList();
 
-        return MethodGroupConversion.Settle(contextuallyBound, effective, substitution, context, ctx.Scope);
+        var placed = effective is { Count: > 0 } ? SpreadPlaces.Lent(contextuallyBound, effective) : contextuallyBound;
+        return MethodGroupConversion.Settle(placed, effective, substitution, context, ctx.Scope);
     }
 
     /// <summary>

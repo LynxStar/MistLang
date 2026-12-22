@@ -111,12 +111,19 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                         DiagnosticSnapshot.Type(concrete), new NameValue(SlotSignatures.Display(slot, substitution, interner, owed: true)), DiagnosticSnapshot.Type(abstractType), new NameValue(answering.Name));
                 }
 
-                if(slot is { Modifiers.IsReadonly: true } && !inference.IsReadonly(answering))
+                var kept = slot is not { Modifiers.IsReadonly: true } || inference.IsReadonly(answering);
+                if(!kept)
                 {
                     ReportContract(context, concrete, abstractType, answering.Name, answering.DeclarationNode ?? at);
                 }
 
-                _ = CheckPromise(context, inference.ThroughSlot(slot, answering), concrete, abstractType, slot.Name, slot.Modifiers, answering.Name, answering.DeclarationNode ?? at);
+                kept &= CheckPromise(context, inference.ThroughSlot(slot, answering), concrete, abstractType, slot.Name, slot.Modifiers, answering.Name, answering.DeclarationNode ?? at);
+
+                // A filler that breaks the slot's promise needs a higher level for the same write, so the level is judged only once the promise is kept.
+                if(kept && !CloneCalls.IsSlot(slot))
+                {
+                    CheckLevel(context, concrete, abstractType, (slot.Name, answering.Name), signatures.Value.Of(slot).Level, signatures.Value.Of(answering).Level, answering.DeclarationNode ?? at);
+                }
 
                 continue;
             }
@@ -187,7 +194,11 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            CheckAccessors(context, inference, concrete, abstractType, slot.Name, slot.Modifiers, slot.Getter, slot.Setter, answer.Name, answer.Getter, answer.Setter, answer.DeclarationNode ?? at);
+            if(CheckAccessors(context, inference, concrete, abstractType, slot.Name, slot.Modifiers, slot.Getter, slot.Setter, answer.Name, answer.Getter, answer.Setter, answer.DeclarationNode ?? at)
+                && slot.Getter is not null && answer.Getter is not null)
+            {
+                CheckLevel(context, concrete, abstractType, (slot.Name, answer.Name), signatures.Value.OfGetter(slot).Level, signatures.Value.OfGetter(answer).Level, answer.DeclarationNode ?? at);
+            }
         }
 
         foreach(var slot in abstractType.IndexersList.Where(indexer => IsSlot(indexer.Getter, indexer.Setter)))
@@ -220,7 +231,20 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 continue;
             }
 
-            CheckAccessors(context, inference, concrete, abstractType, name, slot.Modifiers, slot.Getter, slot.Setter, name, answer.Getter, answer.Setter, answer.DeclarationNode ?? at);
+            if(CheckAccessors(context, inference, concrete, abstractType, name, slot.Modifiers, slot.Getter, slot.Setter, name, answer.Getter, answer.Setter, answer.DeclarationNode ?? at)
+                && slot.Getter is not null && answer.Getter is not null)
+            {
+                CheckLevel(context, concrete, abstractType, (name, name), signatures.Value.OfGetter(slot).Level, signatures.Value.OfGetter(answer).Level, answer.DeclarationNode ?? at);
+            }
+        }
+    }
+
+    private static void CheckLevel(
+        AnalysisContext context, ConcreteType concrete, AbstractType abstractType, (string Slot, string Filler) named, ThisTier available, ThisTier required, SyntaxNode at)
+    {
+        if(OwnershipReports.SlotLevel(concrete, abstractType, named, available, required, at) is { } level)
+        {
+            context.Report(level.Descriptor, level.At, level.About, level.Args);
         }
     }
 
@@ -279,7 +303,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
         };
     }
 
-    private static void CheckAccessors(
+    private static bool CheckAccessors(
         AnalysisContext context, PurityInference inference, ConcreteType concrete, AbstractType abstractType,
         string slot, MemberModifiers declared, PropertyAccessor? slotGetter, PropertyAccessor? slotSetter,
         string member, PropertyAccessor? getter, PropertyAccessor? setter, SyntaxNode at)
@@ -288,9 +312,11 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
         {
             if(!CheckPromise(context, inference.Of(answering), concrete, abstractType, slot, required.OwnModifiers ?? declared, member, at))
             {
-                break;
+                return false;
             }
         }
+
+        return true;
     }
 
     private static void ReportUnanswered(

@@ -29,6 +29,12 @@ internal sealed class NewExpression(
     /// </summary>
     public IReadOnlyList<IMistType>? ParameterTypes { get; } = parameterTypes;
 
+    /// <summary>
+    /// Mist's own conversions do not say which constructor constraint takes the arguments. Emission must not pick a
+    /// factory from their types: a <c>5</c> that C# passes as a byte is still typed int.
+    /// </summary>
+    public bool IsLeftToCSharp { get; init; }
+
     public IReadOnlyList<IMistType> ContextTypes { get; init; } = ContextBinding.TypesOf(constructor);
 
     public IReadOnlyList<bool> WrittenRef { get; init; } = [];

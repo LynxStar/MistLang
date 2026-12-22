@@ -44,8 +44,22 @@ public sealed class IdentifierSpellingTests
     [InlineData("HelloMist.unsafe", "HelloMist.@unsafe")]
     [InlineData("event.Inner", "@event.Inner")]
     [InlineData("HelloMist", "HelloMist")]
+    [InlineData("My-App", "My_App")]
+    [InlineData("R13.data-access.event", "R13.data_access.@event")]
     public void ADottedNameIsSpelledSegmentBySegment(string name, string expected)
     {
         Assert.Equal(expected, IdentifierSpelling.Qualified(name));
+    }
+
+    [Theory]
+    [InlineData("App.2024", "App._2024")]
+    [InlineData("App.with space", "App.with_space")]
+    [InlineData("App..x", "App._.x")]
+    [InlineData("App.event", "App.event")]
+    [InlineData("App.data_access", "App.data_access")]
+    [InlineData("", "")]
+    public void ANamespaceSegmentThatIsNotAnIdentifierTakesUnderscores(string name, string expected)
+    {
+        Assert.Equal(expected, IdentifierSpelling.Namespace(name));
     }
 }

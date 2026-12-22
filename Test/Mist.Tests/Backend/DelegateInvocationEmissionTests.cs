@@ -5,6 +5,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -68,6 +69,28 @@ public sealed class DelegateInvocationEmissionTests
         };
 
         Assert.Equal("callback(new Fixture.Predicate<int>((handler).Invoke))", BodyEmitter.Render(call, new DiagnosticBag()));
+    }
+
+    [Theory]
+    [InlineData("func value", "source.Keep(new Fixture.Predicate(handler.Invoke))")]
+    [InlineData("the delegate itself", "source.Keep(handler)")]
+    [InlineData("switch over func values", "source.Keep(value switch { var _ => new Fixture.Predicate(handler.Invoke) })")]
+    public void AFunctionValueEntersAClrDelegateParameterThroughItsConstruction(string argument, string expected)
+    {
+        var integer = Type("Int32", "Standard");
+        var predicate = Type("Predicate", "Fixture");
+        var element = new TypeParameter("T", 0, new Scope(null), null);
+        var open = new FunctionType([element], integer, clrDelegateType: predicate);
+        var closed = new FunctionType([integer], integer, clrDelegateType: predicate);
+        var handler = Local("handler", argument == "the delegate itself" ? closed : new FunctionType([integer], integer));
+        Expression passed = argument == "switch over func values"
+            ? new SwitchExpression(null!, Local("value", integer), [new SwitchArm(null!, new CatchAllPattern(null!, integer, null), null, handler)], closed)
+            : handler;
+        var source = Type("Source", "Fixture");
+        var keep = new Method("Keep", integer, [new Parameter("match", open)], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = source };
+        var call = new InvocationExpression(null!, new MemberAccessExpression(null!, Local("source", source), "Keep", integer, member: new MethodGroupResult([keep])), [passed], integer, keep, [closed]);
+
+        Assert.Equal(expected, BodyEmitter.Render(call, new DiagnosticBag()));
     }
 
     [Theory]

@@ -32,6 +32,22 @@ public sealed class NativeSlotFillsTests
         Assert.Empty(NativeSlotFills.Collisions(source, f.Built.Interner));
     }
 
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public void AnOptionalParameterFillsASlotOverTheSameReferenceAndOverloadsOneOverAValue(bool reference, int fills)
+    {
+        var f = new NativeSlotFragments();
+        var type = reference ? (IMistType)f.Text : HandBuiltModel.Struct("Count");
+        var clr = NativeSlotFragments.Projected("Writer");
+        _ = NativeSlotFragments.Slot(clr, "WriteLine", NativeSlotKind.Defaulted, f.Void, Accessibility.Public, type);
+        var source = f.Source("Counting", clr);
+        _ = f.Member(source, "WriteLine", f.Void, parameters: f.Built.Interner.GetOrCreateUnionType([type, f.Void]));
+
+        Assert.Equal(fills, NativeSlotFills.Of(source, f.Built.Interner).Count());
+        Assert.Empty(NativeSlotFills.Collisions(source, f.Built.Interner));
+    }
+
     [Fact]
     public void Unfilled_NamesARequiredSlotAndNotADefaultedOne()
     {

@@ -849,6 +849,8 @@ internal static partial class BodyEmitter
             return;
         }
 
+        RefuseSuspendedWrite(expression, diagnostics);
+
         if(blockingAwaits && AsyncPromotion.RequiresSpecialAwait(expression))
         {
             AsyncMemberPosition.Refuse(expression.Node, "a synchronous delegate or contract", diagnostics);
@@ -1220,6 +1222,11 @@ internal static partial class BodyEmitter
                     () => $"{opening}{RenderAt(cast.Operand, PrefixPrecedence, diagnostics)}{closing}", diagnostics));
                 break;
 
+            case CastExpression { LookupParameterType: not null, TargetType: EnumType { Assembly.Kind: MistAssemblyKind.Ambient } } lookup:
+                writer.Append(Evaluating([.. lookup.Captures.Where(Evaluates)], lookup, lookup.Operand,
+                    () => CastLowering.ClrEnumLookup(lookup, LentOperand(lookup.Operator, lookup.Operand, diagnostics)), diagnostics));
+                break;
+
             case CastExpression cast:
                 // The operand is parenthesized whatever it is. Parentheses written in source bind the
                 // expression inside them and reach the model as nothing, so `(double)(a / b)` arrives as
@@ -1417,6 +1424,14 @@ internal static partial class BodyEmitter
             // same shape, and writing the elements out would say the same thing at length.
             case SpreadExpression spread:
                 EmitExpression(spread.Operand, writer, diagnostics);
+                break;
+
+            case SpreadSourceExpression source:
+                writer.Append(KeepSpreadSource(source, source.Operand, diagnostics));
+                break;
+
+            case SpreadSourceReadExpression read:
+                writer.Append(KeptSpreadSource(read.Source));
                 break;
 
             case TypeReferenceExpression typeRef:
@@ -2098,6 +2113,7 @@ internal static partial class BodyEmitter
     {
         temporaries = 0;
         captureLocals = 0;
+        spreadSources = null;
     }
 
     /// <summary>
@@ -2465,6 +2481,14 @@ internal static partial class BodyEmitter
                 BackendDiagnostics.UnsupportedEnumPattern, comparison.Node, null,
                 BackendFacts.Symbol(comparison.Bound.Type, VariantName(comparison.Bound)));
             writer.Append("/* unsupported: enum variant in a C# pattern */");
+            return;
+        }
+
+        if(BooleanPatternConditions.MistEnum(comparison.NarrowedType) is { UnderlyingType: { } underlying })
+        {
+            diagnostics.ReportAtNodeTyped(
+                BackendDiagnostics.UnsupportedUnionPattern, comparison.Node, null, DiagnosticSnapshot.Type(underlying, underlying.Name));
+            writer.Append("var _");
             return;
         }
 
@@ -2945,7 +2969,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(memberAccess.IsConditional ? "?." : ".");
-        writer.Append(CalleeName(memberName ?? TupleMemberNames.For(memberAccess), typeArguments.Arguments, typeArguments.Parameters));
+        writer.Append(EnumMemberSpelling.Of(memberAccess) ?? CalleeName(memberName ?? TupleMemberNames.For(memberAccess), typeArguments.Arguments, typeArguments.Parameters));
         writer.Append(AbstractDispatch.RouteTypeArguments(memberName, EmitTypeArguments(typeArguments.Arguments, typeArguments.Parameters)));
     }
 

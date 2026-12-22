@@ -209,6 +209,8 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0682 | Unsupported lease-qualified type argument | Borrowed, frozen and readonly ref element storage require a holder that tracks the lease. | Error | Fixed | None | None |
 | MIST0689 | Return needs a value | Only a body whose result is void may return without a value. Return a value of the body's result type; a lambda with no declared result takes its type from its other returns. | Error | Fixed | type: Type | None |
 | MIST0690 | Anonymous type as a type argument | An anonymous type has no name outside the scope that creates it, so a generic call or an extension over a type parameter cannot be closed with one, or with a type built from one. Declare a class or struct with the same members and create that instead, or read the members the call needs before making it. | Error | Fixed | type: Type, parameter: Name | None |
+| MIST0691 | Coalescing assignment to non-optional | The '??=' operator assigns only while its target is 'void', and the target's type has no 'void' alternative, so the assignment could never run. Assign with '=', or declare the target with an optional type. | Error | Fixed | type: Type | None |
+| MIST0693 | Coalescing a non-optional value | The '??' operator supplies its right operand when the left one is 'void', and the left operand's type has no 'void' alternative, so the fallback could never be used. Use the left operand alone, or give it an optional type. | Error | Fixed | type: Type | None |
 
 ## DEC
 
@@ -333,6 +335,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0637 | Slot filled twice at one closing | Two qualified members, or a qualified member and a 'with' block mapping, fill the same slot of the same closing, so the closing would have two answers for one call. Keep one of them. | Error | Fixed | slot: Name, closing: Type, type: Type, member: Name, other: Text | None |
 | MIST0644 | Read-only extension property | Extension properties expose only a getter. Remove the setter, init accessor, or assignment. Use an extension method for operations that change the receiver. | Error | Fixed | member: Name | None |
 | MIST0647 | Extension receiver name shadowed | An extension member and its receiver parameter share a name. Rename either declaration so the member and receiver have distinct names. | Warning | Promotable | name: Name | None |
+| MIST0692 | Enum value cycle | Following the enum members this member's value names leads back to the member, so none of them has a value to start from. Give one of them a value that names no member of the cycle. | Error | Fixed | member: Name, type: Type | None |
 
 ## FLW
 

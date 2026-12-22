@@ -324,7 +324,7 @@ internal sealed class FormattingCallbacks(TypeInterner? interner = null)
         return false;
     }
 
-    private static TypeSubstitution Inherited(IMistType? receiver, MemberType? declaring)
+    public static TypeSubstitution Inherited(IMistType? receiver, MemberType? declaring)
     {
         if(receiver is null)
         {

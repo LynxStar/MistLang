@@ -1,0 +1,44 @@
+using Standard;
+
+public abstract Shape
+{
+    int Area(readonly Counter calls);
+}
+
+public class Counter
+{
+    public int Calls;
+}
+
+public class Square : Shape
+{
+    public int Side = 4;
+
+    public int Area(readonly Counter calls)
+    {
+        return Side * Side + calls.Calls;
+    }
+}
+
+public class Program
+{
+    public static T Pick<T>(readonly T first, readonly T second, bool takeFirst)
+    {
+        if(takeFirst)
+        {
+            return first;
+        }
+
+        return second;
+    }
+
+    public static int Measure(Shape shape, readonly Counter calls)
+    {
+        return shape.Area(calls);
+    }
+
+    public static void Main(string[] args)
+    {
+        Console.WriteLine($"area={Measure(new Square(), new Counter())}, pick={Pick(1, 2, false)}");
+    }
+}

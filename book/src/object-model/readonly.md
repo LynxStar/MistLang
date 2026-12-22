@@ -34,7 +34,9 @@ Console.WriteLine(doubled); // prints 14
 x = 10;  // ERROR: Readonly local variable 'x' cannot be reassigned.
 ```
 
-The variable works like any other — you can read it, pass it to functions, use it in expressions. The only thing you cannot do is give it a different value, whether by assigning it or by passing it as a `ref` or `out` argument to a method that could.
+You can read the variable and use it in expressions. You cannot give it a different value, whether by assigning it or by passing it as a `ref` or `out` argument to a method that could.
+
+When the value is one that can change, such as an ordinary class, you also cannot change it through this variable or through any other name you give it. You can pass it to a method that only reads it. [Another Name for a Readonly Value](../advanced/readonly-contexts.md#another-name-for-a-readonly-value) has the full rule.
 
 This works with all variable declaration forms:
 
@@ -55,7 +57,7 @@ readonly (int x, string label) = (10, "hello");
 A readonly local of an owned type can also carry an ownership keyword.
 For example, if `MyResource` is an owned type, `readonly owned var resource = new MyResource();` gives the local ownership and prevents reassignment.
 
-A readonly local requires an initializer — you cannot declare one without assigning it immediately. The restriction is purely about reassignment: you cannot point the variable at a different value, and you cannot pass it by mutable `ref`.
+A readonly local requires an initializer — you cannot declare one without assigning it immediately. You cannot point the variable at a different value, and you cannot pass it by mutable `ref`.
 
 ```mist
 public static void Example(ref int target)
@@ -67,7 +69,7 @@ readonly var n = 5;
 // Example(ref n);  // ERROR: Cannot pass readonly local variable 'n' by mutable reference
 ```
 
-Readonly locals compose naturally with readonly blocks and readonly methods. Inside a readonly context, you can still declare and assign non-readonly locals (local variable operations are always permitted in readonly contexts), but a readonly local's reassignment restriction applies everywhere regardless of context.
+Readonly locals compose naturally with readonly blocks and readonly methods. Inside a readonly context, you can still declare and assign non-readonly locals (local variable operations are always permitted in readonly contexts), but a readonly local's restrictions apply everywhere regardless of context.
 
 ## Readonly Fields
 

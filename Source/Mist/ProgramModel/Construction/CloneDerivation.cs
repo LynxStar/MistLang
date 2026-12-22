@@ -114,6 +114,16 @@ internal sealed class CloneDerivation
             : null;
     }
 
+    /// <summary>
+    /// The type parameters whose arguments decide whether a value of <paramref name="type"/> can change: none where nothing can
+    /// change it whatever they are closed with, and null where something can whatever they are closed with.
+    /// </summary>
+    public IReadOnlyCollection<TypeParameter>? ChangeableThrough(IMistType type)
+    {
+        var parameters = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        return new Session(this, assumed: null, parameters) { AssumesEveryParameter = true }.IsUnchangeable(type) ? parameters : null;
+    }
+
     public static string Describe(IMistType type, CloneRefusal refusal)
     {
         var name = TypeDisplay.Mist(type);
@@ -170,6 +180,11 @@ internal sealed class CloneDerivation
         };
     }
 
+    public static IMistType Underlying(IMistType type)
+    {
+        return Session.Unwrapped(type);
+    }
+
     public static bool IsInMist(MistType? type)
     {
         return type is ConcreteType { IsIntrinsic: false } concrete && (concrete.DeclarationNode is not null || concrete.CloneSource is not null);
@@ -224,6 +239,13 @@ internal sealed class CloneDerivation
         private readonly List<string> provisional = [];
 
         private int depth;
+
+        public bool AssumesEveryParameter { get; init; }
+
+        public bool IsUnchangeable(IMistType type)
+        {
+            return Unchangeable(type, []);
+        }
 
         public CloneVerdict Judge(IMistType type)
         {
@@ -512,6 +534,11 @@ internal sealed class CloneDerivation
 
         private bool Assumed(TypeParameter parameter)
         {
+            if(AssumesEveryParameter)
+            {
+                return true;
+            }
+
             for(MistType? declaring = assumed; declaring is not null; declaring = declaring.DeclaringType)
             {
                 if(declaring is IHasTypeParameters generic && generic.TypeParametersList.Contains(parameter))

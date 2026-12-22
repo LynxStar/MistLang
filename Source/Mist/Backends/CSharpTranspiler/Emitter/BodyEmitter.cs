@@ -1829,7 +1829,7 @@ internal static partial class BodyEmitter
         using var subject = Subject(held, copyOptional);
         var owned = Evaluated(isPattern.Pattern);
 
-        if(TypeNameEmitter.Closed(isPattern.Scrutinee.Type) is UnionType union && !OptionalUnion.IsOptional(union))
+        if(TypeNameEmitter.Closed(held) is UnionType union && !OptionalUnion.IsOptional(union) && !HeldUnions.Decides(pattern, held))
         {
             EmitUnionNarrowing(isPattern, pattern, union, owned, writer, diagnostics);
             return;
@@ -1977,7 +1977,9 @@ internal static partial class BodyEmitter
 
     internal static UnionType? NarrowedUnion(SwitchExpression switchExpression)
     {
-        return TypeNameEmitter.Closed(switchExpression.Scrutinee.Type) is UnionType union && !OptionalUnion.IsOptional(union)
+        var held = switchExpression.Scrutinee.Type;
+        return TypeNameEmitter.Closed(held) is UnionType union && !OptionalUnion.IsOptional(union)
+            && !switchExpression.Arms.All(arm => HeldUnions.Decides(arm.Pattern, held))
             ? union
             : null
             ;
@@ -2140,6 +2142,11 @@ internal static partial class BodyEmitter
         if(matchCarrier && PatternUnion(pattern) is { } union)
         {
             EmitUnionArmPattern(pattern, union, hoisted, writer, diagnostics);
+            return;
+        }
+
+        if(EmitHeldUnionTest(pattern, hoisted, writer, diagnostics))
+        {
             return;
         }
 

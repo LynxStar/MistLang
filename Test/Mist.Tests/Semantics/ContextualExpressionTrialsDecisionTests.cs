@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -136,6 +137,58 @@ public sealed class ContextualExpressionTrialsDecisionTests
     }
 
     [Theory]
+    [InlineData("Int32", "1", true)]
+    [InlineData("String", "1", false)]
+    [InlineData("Byte", "1", true)]
+    [InlineData("Byte", "300", false)]
+    [InlineData("Int32,String", "1,text", true)]
+    [InlineData("String,Int32", "1,text", false)]
+    [InlineData("Int32,String", "1", false)]
+    [InlineData("Int32", "1,text", false)]
+    [InlineData("", "", true)]
+    [InlineData("", "1", false)]
+    public void AValuePackConstructionJudgesEachArgumentByTheElementItsTargetCloses(string elements, string arguments, bool fits)
+    {
+        var f = new BindingFragments();
+
+        Assert.Equal(fits, Trials(f).Fits(New(Written(arguments)), Packing(f, Types(f, elements))));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("Int32", "text,1,2", true)]
+    [InlineData("String", "text,text,2", true)]
+    [InlineData("String", "text,1,2", false)]
+    [InlineData("Int32", "1,1,2", false)]
+    [InlineData("Int32", "text,1,text", false)]
+    [InlineData("", "text,2", true)]
+    [InlineData("Int32,String", "text,1,text,2", true)]
+    public void AValuePackConstructionStillJudgesTheFixedParametersAroundThePack(string elements, string arguments, bool fits)
+    {
+        var f = new BindingFragments();
+        var target = Packing(f, Types(f, elements), new Parameter("head", f.Built.Type("String")), new Parameter("tail", f.Built.Type("Int32")));
+
+        Assert.Equal(fits, Trials(f).Fits(New(Written(arguments)), target));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("Int32", "1")]
+    [InlineData("Int32,String", "1,text")]
+    public void AValuePackConstructionSelectsTheOverloadWhosePackTakesIt(string elements, string arguments)
+    {
+        var f = new BindingFragments();
+        var packed = Packing(f, Types(f, elements));
+
+        var bound = Pick(f, packed, Taking(f, "Str", "String"), New(Written(arguments)));
+
+        var call = Assert.IsType<InvocationExpression>(bound);
+        Assert.Same(packed, Assert.Single(call.Method!.ParametersList).Type);
+        Assert.Same(packed, Assert.IsType<NewExpression>(Assert.Single(call.Arguments)).Type);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
     [InlineData("Int32", "String")]
     [InlineData("Int32", "Int32")]
     [InlineData("String", "String")]
@@ -207,7 +260,7 @@ public sealed class ContextualExpressionTrialsDecisionTests
     }
 
     private static Expression Pick(
-        BindingFragments f, ClassType first, ClassType second, UnboundContextualExpression creation, params ExpressionNode[] rest)
+        BindingFragments f, IMistType first, IMistType second, UnboundContextualExpression creation, params ExpressionNode[] rest)
     {
         var owner = HandBuiltModel.Class("Api");
         IMistType[] trailing = [.. rest.Select(_ => f.Built.Type("String"))];
@@ -232,6 +285,29 @@ public sealed class ContextualExpressionTrialsDecisionTests
         var type = HandBuiltModel.Class(name);
         type.ConstructorsList.Add(Constructor(type, new Parameter("values", f.Builder.Resolver.ConstructArray(element, null)) { IsFlattened = true }));
         return type;
+    }
+
+    private static ConstructedType Packing(BindingFragments f, IMistType[] elements, Parameter? head = null, Parameter? tail = null)
+    {
+        var type = HandBuiltModel.Class("Pk<>");
+        var domain = HandBuiltModel.Class("TypeArray");
+        var pack = new TypeParameter("TArgs", 0, type.Scope, type) { PackKind = TypePackKind.Unbracketed, Domain = domain };
+        type.TypeParametersList.Add(pack);
+        var values = new Parameter("values", f.Built.Interner.GetOrCreateTupleType([new SpreadType(pack)])) { IsFlattened = true };
+        type.ConstructorsList.Add(Constructor(type, [.. new[] { head, values, tail }.OfType<Parameter>()]));
+        return f.Built.Interner.GetOrCreateConstructedType(type, [f.Built.Interner.LiftPack(domain, new TypePackValue(elements))]);
+    }
+
+    private static IMistType[] Types(BindingFragments f, string names)
+    {
+        return [.. names.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(f.Built.Type)];
+    }
+
+    private static ExpressionNode[] Written(string arguments)
+    {
+        return [.. arguments.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(argument => argument == "text"
+            ? Expression(new StringLiteralExpressionPrimaryNode { StringLiteral = BindingFragments.Token("\"text\"") })
+            : Integer(argument))];
     }
 
     private static ContextualExpressionTrials Trials(BindingFragments f)

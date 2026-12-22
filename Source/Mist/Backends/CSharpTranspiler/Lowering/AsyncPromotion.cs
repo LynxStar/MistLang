@@ -72,6 +72,11 @@ internal sealed class AsyncPromotion
         return EmitsAsync(accessor, inScope?.calls.Promoted);
     }
 
+    public static bool EmitsAsync(AsyncBlockExpression block)
+    {
+        return inScope?.calls.Promoted.Contains(block) == true;
+    }
+
     public static bool HasSpecialMembers => inScope?.calls.ThroughSpecial.Count > 0;
 
     public static bool ThroughSpecial(Method? method)

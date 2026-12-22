@@ -1,3 +1,5 @@
+using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -11,6 +13,54 @@ namespace Mist.ProgramModel.Construction.Binding;
 
 internal static class ConstructorConstraintSelection
 {
+    /// <summary>
+    /// Admits what <see cref="Assignability"/> cannot refuse rather than what <see cref="ConversionRelation"/> can
+    /// prove, because that relation declines conversions it does not know.
+    /// </summary>
+    public static bool Admits(TypeParameter parameter, IReadOnlyList<Expression> arguments, TypeInterner interner)
+    {
+        return parameter.HasInvalidConstraints || Signatures(parameter).Exists(signature =>
+            signature.Count == arguments.Count && arguments.Zip(signature).All(pair => Fits(pair.First, pair.Second, interner)));
+    }
+
+    public static bool Fits(Expression argument, IMistType target, TypeInterner interner)
+    {
+        return Assignability.Judge(argument, target, interner) is null;
+    }
+
+    public static ErrorExpression Refuse(
+        TypeParameter parameter, IReadOnlyList<Expression> arguments, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
+    {
+        var signatures = Signatures(parameter);
+
+        if(node is TargetTypedNewExpressionPrimaryNode or TargetTypedNewExpressionNoArgsPrimaryNode)
+        {
+            return OverloadFailure.Retain(arguments, node, diagnostics, () => diagnostics.ReportAtNodeTyped(
+                ProgramModelDiagnostics.TargetTypeNotConstructible, node, null, DiagnosticSnapshot.Type(parameter, parameter.Name)));
+        }
+
+        return OverloadFailure.Retain(arguments, node, diagnostics, () =>
+            diagnostics.ReportAtNodeTyped(
+                ProgramModelDiagnostics.NoMatchingConstructorConstraint, node, null,
+                new NameValue(parameter.Name),
+                new SequenceValue(SlotKind.Type, [.. arguments.Select(argument => (SlotValue)DiagnosticSnapshot.Type(argument.Type))]),
+                new SequenceValue(SlotKind.Text, signatures.Count == 0
+                    ? [new TextValue("none")]
+                    : [.. signatures.Select(signature => (SlotValue)new TextValue($"new({string.Join(", ", signature.Select(TypeDisplay.Mist))})"))])));
+    }
+
+    public static List<IReadOnlyList<IMistType>> Signatures(TypeParameter parameter)
+    {
+        var signatures = parameter.ConstraintsList.OfType<ConstructorConstraint>().Select(constraint => constraint.ParameterTypes).ToList();
+
+        if(ConstraintEntailment.GuaranteesKeyword(parameter, TypeParameterConstraintKind.Struct) && !signatures.Exists(signature => signature.Count == 0))
+        {
+            signatures.Insert(0, []);
+        }
+
+        return signatures;
+    }
+
     public static Constructor? Find(ConcreteType type, TypeSubstitution closing, IReadOnlyList<IMistType> signature, TypeInterner? interner)
     {
         return type.ConstructorsList.Find(constructor =>

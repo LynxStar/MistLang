@@ -359,7 +359,7 @@ public sealed class ClosingWitnessConstructionTests
 
         var stamp = Emit(new DefaultExpression(allocation.Node, element));
 
-        Assert.Equal(factored ? $"MistArray.Stamp(new Probe.Maker<T>[2], {stamp})" : "new Probe.Maker<T>[2]", Emit(allocation));
+        Assert.Equal($"{(factored ? "MistArray.Stamp" : "MistStamp.Array")}(new Probe.Maker<T>[2], {stamp})", Emit(allocation));
         Assert.Equal("Probe.Maker<T>.__CreateDefault(__construct_T_0)", stamp);
     }
 

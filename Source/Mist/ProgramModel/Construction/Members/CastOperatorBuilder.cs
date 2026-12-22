@@ -61,6 +61,7 @@ internal sealed class CastOperatorBuilder
             DeclaringType = typeDef,
             DeclarationNode = castOpDecl,
         };
+        context.Attributes.Build(castOpDecl.Attributes, castOperator.DeclaredAttributesList, typeDef.Scope);
         typeDef.CastOperatorsList.Add(castOperator);
     }
 }

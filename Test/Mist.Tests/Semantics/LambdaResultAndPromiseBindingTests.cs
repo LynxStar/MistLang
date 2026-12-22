@@ -49,6 +49,23 @@ public sealed class LambdaResultAndPromiseBindingTests
     }
 
     [Fact]
+    public void ABareReturnBesideAValuedOneIsSettledToTheInferredResultAtItsOwnNode()
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var syntax = BindingFragments.At<ReturnStatementNode>();
+        var bare = StatementBinder.BindStatement(new ReturnStatementStatementNode { ReturnStatement = syntax }, f.Binding, f.Builder);
+        var body = HandBuiltModel.Block(bare, new ReturnStatement(HandBuiltModel.Literal(integer), null));
+
+        Assert.Same(integer, LambdaBinder.InferredReturnType(body, HandBuiltModel.Node(44), f.Builder));
+
+        var settled = Assert.IsType<ReturnStatement>(body.Statements[0]);
+        Assert.Null(settled.Value);
+        Assert.Same(integer, settled.TargetType);
+        Assert.Same(syntax, settled.Node);
+    }
+
+    [Fact]
     public void ABodyWhoseOnlyReturnCarriesNoValueInfersNoResult()
     {
         var f = new BindingFragments();

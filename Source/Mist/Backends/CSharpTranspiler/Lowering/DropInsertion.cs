@@ -140,7 +140,7 @@ internal static partial class DropInsertion
         if(ArrayPayload(type) is { } element && Droppable(element))
         {
             var item = BodyEmitter.TemporaryName();
-            var release = TaskResult.Awaits(element) ? TaskReleases.Completion(item, element, blocking: true) : $"{DropChain(item, element)};";
+            var release = TaskResult.Awaits(element) ? TaskReleases.Completion(item, element, blocking: true) : $"{HeldChain(item, element, null)};";
             var source = absentable ? $"({receiver} ?? System.Array.Empty<{TypeNameEmitter.Emit(element)}>())" : receiver;
             return $"System.Array.ForEach({source}, {item} => {{ {release} }})";
         }

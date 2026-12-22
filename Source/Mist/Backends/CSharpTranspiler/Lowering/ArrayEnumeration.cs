@@ -36,6 +36,14 @@ internal static class ArrayEnumeration
         return used;
     }
 
+    public static T Unreached<T>(Func<T> spelling)
+    {
+        var reached = used;
+        var spelled = spelling();
+        used = reached;
+        return spelled;
+    }
+
     public static bool IsEnumerator(IMistType? type)
     {
         return type is MistType { DeclaringType: { } outer }

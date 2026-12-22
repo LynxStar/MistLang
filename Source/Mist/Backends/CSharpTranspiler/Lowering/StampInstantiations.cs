@@ -35,7 +35,9 @@ internal static class StampInstantiations
         var parameters = Edges(model).Select(edge => (IMistType)edge.Parameter);
         var open = model.TypeInterner.ConstructedTypes.Where(constructed => TypeParameterReach.Collect(constructed).Count > 0);
         var allocated = parameters.Concat(open).ToList();
-        var partly = Instances(model, allocated, new Dictionary<TypeParameter, int>(ReferenceEqualityComparer.Instance));
+
+        // A spelling that only keys an open instance reaches no enumerator; a registration that writes one spells it again.
+        var partly = ArrayEnumeration.Unreached(() => Instances(model, allocated, new Dictionary<TypeParameter, int>(ReferenceEqualityComparer.Instance)));
         return [.. Instances(model, allocated, open: null), .. partly.Where(type => TypeParameterReach.Collect(type).Count > 0)];
     }
 

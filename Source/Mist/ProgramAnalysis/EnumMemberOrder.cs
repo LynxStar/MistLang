@@ -12,12 +12,22 @@ namespace Mist.ProgramAnalysis;
 /// </summary>
 internal static class EnumMemberOrder
 {
-    public static IReadOnlyList<EnumMember> Of(EnumType type)
+    public static IReadOnlyList<EnumMember> Of(EnumType type, IReadOnlySet<MemberAccessExpression> inlined)
     {
-        var ordered = new List<EnumMember>(type.MembersList.Count);
+        return Placed(Placed(type.MembersList, member => Reads(member).Select(Variant)), initializing);
+
+        IEnumerable<EnumMember> initializing(EnumMember member)
+        {
+            return Reads(member).SelectMany(read => inlined.Contains(read) ? initializing(Variant(read)) : [Variant(read)]);
+        }
+    }
+
+    private static List<EnumMember> Placed(List<EnumMember> members, Func<EnumMember, IEnumerable<EnumMember>> initializing)
+    {
+        var ordered = new List<EnumMember>(members.Count);
         var entered = new HashSet<EnumMember>();
 
-        return type.MembersList.TrueForAll(place) ? ordered : type.MembersList;
+        return members.TrueForAll(place) ? ordered : members;
 
         bool place(EnumMember member)
         {
@@ -26,7 +36,7 @@ internal static class EnumMemberOrder
                 return ordered.Contains(member);
             }
 
-            if(!Named(member, deferred: true).Where(type.MembersList.Contains).All(place))
+            if(!initializing(member).Where(members.Contains).All(place))
             {
                 return false;
             }
@@ -34,6 +44,11 @@ internal static class EnumMemberOrder
             ordered.Add(member);
             return true;
         }
+    }
+
+    public static IEnumerable<MemberAccessExpression> Reads(EnumMember member)
+    {
+        return Reads(member, deferred: true);
     }
 
     public static EnumMember? Circular(EnumType type)
@@ -48,7 +63,7 @@ internal static class EnumMemberOrder
 
         while(pending.TryPop(out var member))
         {
-            foreach(var named in Named(member, deferred: false).Where(reached.Add))
+            foreach(var named in Reads(member, deferred: false).Select(Variant).Where(reached.Add))
             {
                 pending.Push(named);
             }
@@ -57,16 +72,21 @@ internal static class EnumMemberOrder
         return reached;
     }
 
-    private static IEnumerable<EnumMember> Named(EnumMember member, bool deferred)
+    private static EnumMember Variant(MemberAccessExpression read)
     {
-        return member.Value is { } value ? Named(value, deferred) : [];
+        return ((EnumMemberResult)read.Member!).Member;
     }
 
-    private static IEnumerable<EnumMember> Named(object node, bool deferred)
+    private static IEnumerable<MemberAccessExpression> Reads(EnumMember member, bool deferred)
     {
-        return node is MemberAccessExpression { Member: EnumMemberResult { Member: var named } }
-            ? [named]
-            : Evaluated(node, deferred).SelectMany(child => Named(child, deferred));
+        return member.Value is { } value ? Reads(value, deferred) : [];
+    }
+
+    private static IEnumerable<MemberAccessExpression> Reads(object node, bool deferred)
+    {
+        return node is MemberAccessExpression { Member: EnumMemberResult } read
+            ? [read]
+            : Evaluated(node, deferred).SelectMany(child => Reads(child, deferred));
     }
 
     private static IEnumerable<object> Evaluated(object node, bool deferred)

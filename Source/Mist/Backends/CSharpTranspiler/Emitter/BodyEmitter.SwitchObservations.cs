@@ -187,11 +187,10 @@ internal static partial class BodyEmitter
                 return ObserveTupleElement(receiver, receiverType, member.MemberType, position);
             }
 
-            var name = BaseMembers.PatternForwarder(property, member) ?? IdentifierSpelling.Of(member.MemberName);
-            return ObserveMember(receiver, member.Member, member.MemberType, name);
+            return ObserveMember(receiver, member.Member, member.MemberType, PatternMemberAccess(property, member, EmissionDiagnostics.Ambient));
         }
 
-        private Observation? ObserveMember(Observation? receiver, LookupResult member, IMistType type, string name)
+        private Observation? ObserveMember(Observation? receiver, LookupResult member, IMistType type, string access)
         {
             var identity = member switch
             {
@@ -205,7 +204,7 @@ internal static partial class BodyEmitter
                 return null;
             }
 
-            return Observe(receiver, identity.Member, identity.DeclaringType, identity.BaseConstructions, type, "." + name);
+            return Observe(receiver, identity.Member, identity.DeclaringType, identity.BaseConstructions, type, access);
         }
 
         private Observation Observe(Observation? receiver, object member, IMistType? declaringType,

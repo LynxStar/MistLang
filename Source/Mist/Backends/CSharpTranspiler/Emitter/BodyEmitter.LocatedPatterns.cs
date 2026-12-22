@@ -67,8 +67,7 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            var name = BaseMembers.PatternForwarder(property, part) ?? IdentifierSpelling.Of(part.MemberName);
-            tests.Add(RenderLocatedPattern(part.Pattern, $"{location}.{name}", part.MemberType, diagnostics));
+            tests.Add(RenderLocatedPattern(part.Pattern, $"{location}{PatternMemberAccess(property, part, diagnostics)}", part.MemberType, diagnostics));
         }
 
         if(property.Binding is { } binding && LocalNames.PatternLocation(binding) is null)

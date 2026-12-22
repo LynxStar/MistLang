@@ -156,28 +156,38 @@ internal static partial class ConstructionLowering
 
     public static string ForwardGetter(Property target, Property source, string access)
     {
+        return ForwardedRead(target, source, access) is { } read ? $"get {{ {read} }}" : $"get => {access};";
+    }
+
+    public static string? ForwardedRead(Property target, Property source, string access)
+    {
         if(!Carries(TypeNameEmitter.Closed(target.Type)) || !UsesGetterResult(source) || target.Name == source.Name)
         {
-            return $"get => {access};";
+            return null;
         }
 
         var runtime = Runtime();
         var type = TypeNameEmitter.Emit(target.Type);
         var key = GetterKey(source);
         var before = TracksSetterReceiver(source) || UsesBoxedAccessorReceiver(source) ? $"{key}, ǀgetter.Call.Receiver" : "";
-        return $"get {{ using var ǀgetter = new {runtime}.GetterReturn({GetterKey(target)}); "
-            + $"return {runtime}.Return(ǀgetter.Call, {runtime}.GetterResult<{type}>({runtime}.BeforeGetter({before}), {access}, {key})); }}";
+        return $"using var ǀgetter = new {runtime}.GetterReturn({GetterKey(target)}); "
+            + $"return {runtime}.Return(ǀgetter.Call, {runtime}.GetterResult<{type}>({runtime}.BeforeGetter({before}), {access}, {key}));";
     }
 
     public static string ForwardSetter(Property target, Property source, string access)
     {
+        return $"set => {ForwardedWrite(target, source, access)};";
+    }
+
+    public static string ForwardedWrite(Property target, Property source, string access)
+    {
         if(target.Name == source.Name || !AcceptsSetterState(target) || !AcceptsSetterState(source))
         {
-            return $"set => {access} = value;";
+            return $"{access} = value";
         }
 
         var runtime = Runtime();
-        return $"set => {access} = {runtime}.ForwardSetter(value, {SetterKey(target)}, {SetterKey(source)});";
+        return $"{access} = {runtime}.ForwardSetter(value, {SetterKey(target)}, {SetterKey(source)})";
     }
 
     private static void EmitPropertyState(CSharpWriter writer)

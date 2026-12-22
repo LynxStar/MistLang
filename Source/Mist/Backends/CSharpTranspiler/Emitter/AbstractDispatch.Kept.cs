@@ -203,6 +203,11 @@ internal static partial class AbstractDispatch
         };
     }
 
+    public static TypeSubstitution KeepingSlots(ConstructedType closing)
+    {
+        return Keeping(TypeSubstitution.ForReceiver(closing), [.. AbstractClosingEmitter.Slots(closing.Definition)]);
+    }
+
     private static TypeSubstitution Keeping(TypeSubstitution substitution, List<TypeParameter> kept)
     {
         return kept.Aggregate(substitution, (each, parameter) => each.With(parameter, parameter));

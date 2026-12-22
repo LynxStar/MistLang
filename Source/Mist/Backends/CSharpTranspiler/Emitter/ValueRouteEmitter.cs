@@ -29,6 +29,7 @@ internal static class ValueRouteEmitter
         var written = false;
 
         written |= AbstractClosingEmitter.EmitDeclarations(type, writer);
+        written |= ClosingPropertyEmitter.EmitDeclarations(type, writer);
 
         foreach(var slot in SlotRoutes.Carried(type).Except(AbstractClosingEmitter.Slots(type)))
         {
@@ -54,6 +55,7 @@ internal static class ValueRouteEmitter
 
         written |= EmitReencoding(type, writer, diagnostics);
         written |= AbstractClosingEmitter.EmitAnswers(type, writer, diagnostics);
+        written |= ClosingPropertyEmitter.EmitAnswers(type, writer, diagnostics);
         written |= AbstractDispatch.EmitDispatchers(type, explicitDispatchers, writer, diagnostics);
 
         foreach(var closing in Answered(type))

@@ -1688,6 +1688,7 @@ internal static partial class BodyEmitter
                     UnsafeReach.Implicit(propertyRef)
                     ?? HeldStorage(propertyRef.Property, null, diagnostics)
                     ?? AbsorbedStorage.Place(propertyRef.Property)
+                    ?? ClosingPropertyOnThis(propertyRef, diagnostics)
                     ?? (QualifiedCall.Name(EnclosingType, propertyRef.Property) is { } answering
                         ? $"{ReceiverSpelling.This}.{answering}"
                         : ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic) + IdentifierSpelling.Of(propertyRef.Property.Name)));
@@ -2685,7 +2686,13 @@ internal static partial class BodyEmitter
         PropertyPattern? property, IReadOnlyList<string> shape, string? bound,
         List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var subpatterns = property?.Subpatterns ?? [];
+        var answered = property?.Subpatterns.Where(ReadsClosingProperty).ToList() ?? [];
+        var subpatterns = property?.Subpatterns.Except(answered).ToList() ?? [];
+        if(answered.Count > 0 && bound is null or "_")
+        {
+            bound = TemporaryName();
+        }
+
         if(shape.Count == 0 && subpatterns.Count == 0)
         {
             writer.Append("{ }");
@@ -2715,6 +2722,11 @@ internal static partial class BodyEmitter
         if(bound is not null)
         {
             writer.Append($" {bound}");
+        }
+
+        foreach(var subpattern in answered)
+        {
+            HoistClosingProperty(property!, subpattern, bound!, hoisted, diagnostics);
         }
     }
 
@@ -3068,6 +3080,12 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(receiverAs is null && ClosingPropertyOnThis(memberAccess, diagnostics) is { } answered)
+        {
+            writer.Append(answered);
+            return;
+        }
+
         if(receiverAs is null && Based(memberAccess) is { } reach)
         {
             EmitReachedMember(memberAccess, reach, typeArguments, memberName, writer, diagnostics);
@@ -3093,6 +3111,13 @@ internal static partial class BodyEmitter
         {
             using var inPlace = memberAccess.IsConditional ? null : LocatingValue(memberAccess.Receiver);
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);
+        }
+
+        if(ClosingPropertyAccess(memberAccess, diagnostics) is { } keyed)
+        {
+            writer.Append(memberAccess.IsConditional ? "?" : "");
+            writer.Append(keyed);
+            return;
         }
 
         writer.Append(memberAccess.IsConditional ? "?." : ".");

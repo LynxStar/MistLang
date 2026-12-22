@@ -1467,6 +1467,14 @@ does not differ by value, as `Describe` above, has one implementation and
 needs no dispatcher. Two members cannot differ in their return type alone
 (MIST0176), so a difference is always in the parameters.
 
+A property takes no parameters, so it cannot be dispatched this way. Where `with`
+blocks map one property to different members at two closings of a type, the
+interface also declares an indexer for it, which takes a key type naming the
+property and the abstract's slot values, or the predicate of a refinement
+closing. Every read, write and pattern through a closing goes to that indexer
+(`ClosingProperties`). A property that no type answers in two ways stays a plain
+interface property.
+
 The delivery hands in two lists, each entry marked as above: every way a value
 enters, leaves and is tested in a union whose constituents coincide; and every
 way an abstract's member is declared, restated, implemented and called,

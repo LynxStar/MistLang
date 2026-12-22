@@ -94,7 +94,7 @@ internal static partial class BodyEmitter
             if(list.CountMember is { } count)
             {
                 var name = BaseMembers.PatternForwarder(list.NarrowedType, count) ?? IdentifierSpelling.Of(count.Property.Name);
-                return ObserveMember(receiver, count, count.Property.Type, name);
+                return ObserveMember(receiver, count, count.Property.Type, "." + name);
             }
 
             return HasIntrinsicListLength(list.NarrowedType) ? IntrinsicLength(receiver) : null;

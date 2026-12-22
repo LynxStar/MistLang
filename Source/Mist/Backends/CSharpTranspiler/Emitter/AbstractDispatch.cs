@@ -54,9 +54,14 @@ internal static partial class AbstractDispatch
             return null;
         }
 
-        var held = receiver?.Type ?? enclosing;
+        return Closing(definition, RouteName(method, receiver) is null ? receiver?.Type ?? enclosing : null);
+    }
 
-        if(held is null || ReferenceEquals(held, definition) || RouteName(method, receiver) is not null)
+    public static IMistType? CopiedFrom => routing?.Closing.Definition;
+
+    public static ConstructedType? Closing(AbstractType definition, IMistType? held)
+    {
+        if(held is null || ReferenceEquals(held, definition))
         {
             return new ConstructedType(definition, definition.TypeParametersList);
         }

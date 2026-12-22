@@ -1,0 +1,30 @@
+{
+ "format": {
+  "command": "dotnet format Mist.slnx --verify-no-changes",
+  "exit_line": "exit 0",
+  "transcript_sha256": "28d3b9e880a77975493dc7e359144c0295a4f694cfe0af4f928c22307bc5c320"
+ },
+ "git_diff_check": {
+  "command": "git diff --check 2a2b3f5ed8f06f2bf7184ba25d47defcfc34194f",
+  "exit": 0
+ },
+ "mist_core_sha256_after_restore": "8d29ac4bc98ad2b014a3a2293ff28e0a766e70f53e8fde6070d1eed04f4c8e8f",
+ "mist_core_sha256_equals_unprobed_attempts": true,
+ "mist_core_sha256_probed_attempts": [
+  "7c88caa9d494c4f294d5c011c505feb337c026f42902d24106e6b0fb7e463643"
+ ],
+ "probe_file_exists": false,
+ "probe_state": "absent",
+ "restored_build": {
+  "command": "dotnet build Mist.slnx",
+  "exit_line": "Time Elapsed 00:00:40.82",
+  "transcript_sha256": "8c9d18d2ca5f0e4c2c153b2f70c54f150b8890b081ae993e32748a241b026db9",
+  "zero_errors": true,
+  "zero_warnings": true
+ },
+ "schema": 1,
+ "source_test_diff_against_start": "",
+ "source_test_status": "",
+ "storm_head": "b71f605438263e820b6271123f1eb703af458563",
+ "storm_status": ""
+}

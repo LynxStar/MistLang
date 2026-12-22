@@ -1,0 +1,35 @@
+# MIST-3042 checks transcript (home path replaced by ~)
+
+$ dotnet build Mist.slnx   # first-use restore and build, untimed, before the series
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:28.97
+dotnet build Mist.slnx  2.29s user 1.02s system 11% cpu 29.083 total
+
+$ dotnet build Mist.slnx   # after the series and all bundle work
+Build succeeded.
+    0 Warning(s)
+    0 Error(s)
+
+Time Elapsed 00:00:01.09
+
+$ python3 normalize.py validate rows.json.gz <8 attempt records>
+{"validated_against_raw": true, "attempts": 8, "rows": 214216, "bytes": 4549731, "report": "rows-validation.json"}
+
+$ cmp rows-validation.json <fresh validation>
+identical
+
+$ python3 cross_check.py rows.json.gz TestResults/profile/accepted-executions.json.gz cross-check.json
+{"all_equal": true, "rows_compared": 214216, "assembly_attempts": 32}
+
+$ git status --short -- Source Test samples stdlib Mist.slnx
+(empty: no Source or Test byte differs from 3f4ac15e; dotnet format not owed)
+
+$ git diff --check; echo $?
+0
+
+$ git check-ignore -v TestResults/ledger TestResults/profile
+.gitignore:29:[Tt]est[Rr]esult*/	TestResults/ledger
+.gitignore:29:[Tt]est[Rr]esult*/	TestResults/profile

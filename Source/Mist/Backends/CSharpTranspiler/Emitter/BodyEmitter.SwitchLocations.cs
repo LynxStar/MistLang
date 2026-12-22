@@ -14,6 +14,25 @@ internal static partial class BodyEmitter
             arm => EmitLocation(arm.Result, writer, diagnostics, readOnly));
     }
 
+    private static PatternStorage? HeldSelectionStorage(SwitchExpression choice, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var plan = LifetimeLowering.Active;
+        return plan.HeldLeaves(choice).Count > 0 && LeavesOutliveSelection(choice.Scrutinee)
+            && choice.Arms.Any(arm => LocationBindings(arm.Pattern, choice.Scrutinee, arm, held: false).Any())
+                ? new PatternStorage(PrepareSelectedLocation(choice.Scrutinee, writer, diagnostics))
+                : null;
+    }
+
+    private static bool LeavesOutliveSelection(Expression source)
+    {
+        return LocationOperand(source) switch
+        {
+            SwitchExpression choice => choice.Arms.All(arm => BindingsOutliveSelection(choice, arm) && LeavesOutliveSelection(arm.Result)),
+            CoalesceExpression coalesce => LeavesOutliveSelection(coalesce.Left) && LeavesOutliveSelection(coalesce.Right),
+            _ => true,
+        };
+    }
+
     private static void EmitLocationSelection(SwitchExpression selection, CSharpWriter writer, DiagnosticBag diagnostics,
         bool byRef, Action<SwitchArm> emitResult)
     {

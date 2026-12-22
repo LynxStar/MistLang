@@ -478,7 +478,7 @@ internal static partial class BodyEmitter
                 storageOwner.Bind(owner, holder!, isLocation: true);
             }
 
-            var storage = SwitchPatternStorage(choice, diagnostics);
+            var storage = HeldSelectionStorage(choice, writer, diagnostics) ?? SwitchPatternStorage(choice, diagnostics);
             var scrutinee = EmitSwitchStorage(choice, storage, writer, diagnostics);
             // A guard can refill the source while the switch still holds the original scrutinee.
             var available = arms.Count(arm => plan.Taken(arm) is not null) > 1 ? TemporaryName() : null;

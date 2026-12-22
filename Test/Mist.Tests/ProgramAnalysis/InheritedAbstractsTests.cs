@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
@@ -5,6 +6,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
@@ -179,6 +181,35 @@ public sealed class InheritedAbstractsTests
         var test = new TypeTestPattern(HandBuiltModel.Node(), hidden, binding: null);
 
         Assert.Equal(expected, PatternAnalyzer.TypeFinding(test, leaf, model.Interner, asksOnly)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnExtensionOfAWithheldAbstract_IsRefusedOnTheDerivedStructAlone(bool property)
+    {
+        var (leaf, hidden) = Withheld();
+        var number = model.Type("Int32");
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), new ExtensionBlockDeclarationNode())
+        {
+            ResolvedReceiverType = hidden,
+            Receiver = new LocalVariable("self", hidden),
+        };
+        var twice = new Method("Twice", number, [], new MemberModifiers()) { DeclaringBlock = block };
+        var size = new Property("Size", number, default) { DeclaringBlock = block };
+
+        Assert.Equal(["MIST0157"], reported(leaf));
+        Assert.Empty(reported(leaf.BaseType!));
+
+        IEnumerable<string> reported(IMistType type)
+        {
+            var receiver = HandBuiltRefinements.Local(type, "l");
+            Expression use = property
+                ? new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), receiver, size, "Extensions", number)
+                : new InvocationExpression(
+                    HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), receiver, "Twice", number), [], number, twice, []);
+            return model.Analyze(new AssignabilityAnalyzer(), use).Select(each => each.Number.Value);
+        }
     }
 
     private static (StructType Leaf, AbstractType Hidden) Withheld()

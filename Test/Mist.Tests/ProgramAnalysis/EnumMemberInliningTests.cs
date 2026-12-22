@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -133,6 +134,44 @@ public sealed class EnumMemberInliningTests
         Assert.Equal([read], EnumMemberInlining.Of(x));
     }
 
+    [Theory]
+    [InlineData(nameof(BinaryOperatorKind.Add), true)]
+    [InlineData(nameof(BinaryOperatorKind.LessThan), false)]
+    public void AnOperandReadForItsValueIsWrittenOut(string kind, bool hasOperator)
+    {
+        var r = Member(x, "R", Five());
+        var read = Read(y, Member(y, "Q", Operation(BinaryOperatorKind.Add, Read(x, r), integer)));
+        _ = Member(x, "P", Operation(Enum.Parse<BinaryOperatorKind>(kind), read, hasOperator ? integer : null));
+
+        Assert.Equal([read], EnumMemberInlining.Of(x));
+    }
+
+    [Theory]
+    [InlineData(nameof(BinaryOperatorKind.Add))]
+    [InlineData(nameof(BinaryOperatorKind.Equal))]
+    public void AnOperandThatIsFormattedOrComparedAsAVariantStaysARead(string kind)
+    {
+        var r = Member(x, "R", Five());
+        var read = Read(y, Member(y, "Q", Read(x, r)));
+        _ = Member(x, "P", Operation(Enum.Parse<BinaryOperatorKind>(kind), read, parameter: null));
+
+        Assert.Empty(EnumMemberInlining.Of(x));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ATupleElementIsWrittenOutOnlyWhereItsSlotTakesTheValue(bool takesTheValue)
+    {
+        var r = Member(x, "R", Five());
+        var read = Read(y, Member(y, "Q", Read(x, r)));
+        IMistType slot = takesTheValue ? integer : y;
+        var tuple = new TupleLiteralExpression(HandBuiltModel.Node(), [read, Five()], [null, null], integer) { ContextualSlots = [slot, integer] };
+        _ = Member(x, "P", Call(integer, tuple));
+
+        Assert.Equal(takesTheValue ? [read] : [], EnumMemberInlining.Of(x));
+    }
+
     private MemberAccessExpression AReadBesideAnEnumThatComputes(out EnumMember p, out EnumMember r)
     {
         var w = HandBuiltModel.Enum("W", integer);
@@ -142,6 +181,19 @@ public sealed class EnumMemberInliningTests
         p = new EnumMember("P", false, read);
         _ = Member(y, "T", Read(w, computed));
         return read;
+    }
+
+    private BinaryExpression Operation(BinaryOperatorKind kind, MemberAccessExpression left, IMistType? parameter)
+    {
+        var selected = parameter is null
+            ? null
+            : new Operator(OperatorKind.Plus, parameter, [new Parameter("a", parameter), new Parameter("b", parameter)],
+                new MemberModifiers { IsStatic = true, IsIntrinsic = true });
+        return new BinaryExpression(HandBuiltModel.Node(), left, kind, Five(), integer)
+        {
+            Operator = selected,
+            ParameterTypes = parameter is null ? null : [parameter, parameter],
+        };
     }
 
     private InvocationExpression Call(IMistType parameter, Expression argument)

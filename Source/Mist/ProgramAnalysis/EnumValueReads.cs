@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -63,8 +64,11 @@ internal static class EnumValueReads
         {
             CastExpression cast => [(cast.Operand, cast.ParameterType ?? cast.TargetType)],
             ImplicitConversionExpression { ParameterType: { } parameter } conversion => [(conversion.Operand, parameter)],
-            UnaryExpression { Operator.Modifiers.IsIntrinsic: false, ParameterTypes: [var parameter] } unary => [(unary.Operand, parameter)],
-            BinaryExpression { Operator.Modifiers.IsIntrinsic: false, ParameterTypes: [var left, var right] } binary => [(binary.Left, left), (binary.Right, right)],
+            UnaryExpression { ParameterTypes: [var parameter] } unary => [(unary.Operand, parameter)],
+            BinaryExpression { ParameterTypes: [var left, var right] } binary => [(binary.Left, left), (binary.Right, right)],
+            BinaryExpression { Operator: null, OperatorKind: BinaryOperatorKind.LessThan or BinaryOperatorKind.LessThanOrEqual or BinaryOperatorKind.GreaterThan or BinaryOperatorKind.GreaterThanOrEqual } order
+                when OperatorAdmissibility.Underlying(order.Left.Type) is EnumType { UnderlyingType: { } ordered } => [(order.Left, ordered), (order.Right, ordered)],
+            TupleLiteralExpression { ContextualSlots: { } slots } tuple => tuple.Elements.Zip(slots, (element, slot) => ((object)element, slot)),
             ObjectInitializerAssignment { TargetType: { } assigned } entry => [(entry.Value, assigned)],
             ObjectInitializerAssignment { AddParameterTypes: [var element] } entry => [(entry.Value, element)],
             SwitchExpression choice => choice.Arms.Select(arm => ((object)arm, choice.Type)),

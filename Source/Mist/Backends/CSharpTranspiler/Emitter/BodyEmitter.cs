@@ -356,8 +356,8 @@ internal static partial class BodyEmitter
     /// <summary>
     /// A task nobody kept still has to complete, so it is bound to a temporary and awaited at scope
     /// exit rather than left running -- the same obligation a named binding carries, and the reason it
-    /// takes the same shape. Only reachable in an ASYNC context: a sync one awaits the call where it
-    /// stands, so the statement is an await by the time it arrives here and never a bare task.
+    /// takes the same shape. A sync context awaits a call where it stands, so it gets here only with a
+    /// task it asked for, by the functor or a block, and <see cref="AsyncPromotion"/> lets it await.
     /// </summary>
     private static void EmitDiscardedTask(object scope, Expression task, Action rest, CSharpWriter writer, DiagnosticBag diagnostics)
     {

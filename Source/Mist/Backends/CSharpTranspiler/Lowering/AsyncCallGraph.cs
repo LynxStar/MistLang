@@ -110,7 +110,9 @@ internal sealed class AsyncCallGraph
 
     private static bool ReleasesTask(Block body)
     {
-        return DropInsertion.ReleasedBindings(body).Any(binding => DropInsertion.IsAwaitable(binding.Local.Type));
+        return DropInsertion.ReleasedBindings(body).Any(binding => DropInsertion.IsAwaitable(binding.Local.Type))
+            || OwnNodes(body).Any(node => node is ExpressionStatement { Expression: not InvocationExpression { InAsyncContext: false } and var discarded }
+                && DropInsertion.IsDiscardedTask(discarded));
     }
 
     private bool DropWritesReceiver(Method drop)

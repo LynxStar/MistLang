@@ -25,15 +25,7 @@ internal sealed class PackageRestoreCache(string folder, Func<string, string?> s
     {
         try
         {
-            var path = EntryPath(projectText);
-            if(!File.Exists(path))
-            {
-                return null;
-            }
-
-            var entry = File.ReadAllText(path);
-            var end = entry.IndexOf('\n');
-            return end > 0 && entry[..end] == around && PackagesArePresent(entry[(end + 1)..]) ? entry[(end + 1)..] : null;
+            return KeyedCacheFile.Read(EntryPath(projectText), around) is { } assets && PackagesAreUnchanged(assets) ? assets : null;
         }
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -47,8 +39,7 @@ internal sealed class PackageRestoreCache(string folder, Func<string, string?> s
         {
             if(EveryVersionWasRequested(assets, declared))
             {
-                _ = Directory.CreateDirectory(folder);
-                SdkReferencePathCacheFile.Replace(EntryPath(projectText), $"{around}\n{assets}");
+                KeyedCacheFile.Write(EntryPath(projectText), around, assets);
             }
         }
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException or JsonException)
@@ -61,12 +52,25 @@ internal sealed class PackageRestoreCache(string folder, Func<string, string?> s
         return Path.Combine(folder, $"{BuildSurroundings.Hash([projectText])}.assets");
     }
 
-    private static bool PackagesArePresent(string assets)
+    private static bool PackagesAreUnchanged(string assets)
     {
         using var document = JsonDocument.Parse(assets);
-        var folders = PackageAssets.PackageFolders(document.RootElement, "");
-        return Packages(document.RootElement).All(package => File.Exists(
-            Path.Combine(PackageAssets.PackageDirectory(document.RootElement, folders, package.Name), ".nupkg.metadata")));
+        var root = document.RootElement;
+        var folders = PackageAssets.PackageFolders(root, "");
+        return Packages(root).All(package => PackageAssets.ContentHash(root, package.Name) is { } restored
+            && ExtractedHash(PackageAssets.PackageDirectory(root, folders, package.Name)) == restored);
+    }
+
+    private static string? ExtractedHash(string packageDirectory)
+    {
+        var path = Path.Combine(packageDirectory, ".nupkg.metadata");
+        if(!File.Exists(path))
+        {
+            return null;
+        }
+
+        using var metadata = JsonDocument.Parse(File.ReadAllText(path));
+        return PackageAssets.Text(metadata.RootElement, "contentHash");
     }
 
     internal static bool EveryVersionWasRequested(string assets, ImmutableArray<NuGetPackageReference> declared)

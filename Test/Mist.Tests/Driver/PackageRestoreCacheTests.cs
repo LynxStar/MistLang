@@ -77,6 +77,35 @@ public sealed class PackageRestoreCacheTests : IDisposable
         Assert.Equal(2, restores);
     }
 
+    [Theory]
+    [InlineData("""{ "contentHash": "republished" }""")]
+    [InlineData("{}")]
+    [InlineData("")]
+    public void APackageWhoseContentIsNotWhatWasRestored_RestoresAgain(string metadata)
+    {
+        _ = Resolve([A]);
+
+        Write(metadata, root, "nuget", "a", "1.0.0", ".nupkg.metadata");
+        _ = Resolve([A]);
+
+        Assert.Equal(2, restores);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    [InlineData("")]
+    public void ADamagedEntry_RestoresAgain(string contents)
+    {
+        _ = Resolve([A]);
+
+        var entry = Assert.Single(Directory.GetFiles(Path.Combine(root, "cache")));
+        File.WriteAllText(entry, $"{File.ReadLines(entry).First()}\n{contents}");
+        _ = Resolve([A]);
+
+        Assert.Equal(2, restores);
+    }
+
     [Fact]
     public void AVersionNothingAskedFor_RestoresEveryTime()
     {
@@ -126,8 +155,10 @@ public sealed class PackageRestoreCacheTests : IDisposable
     {
         var libraries = packages.Select(package => Library(package.Name, package.Version, """, "dependencies": { "Dependency": "3.0.0" }"""))
             .Append(Library("Dependency", resolvedDependency, ""));
+        var hashes = packages.Select(package => $"{package.Name}/{package.Version}").Append($"Dependency/{resolvedDependency}")
+            .Select(library => $$"""  "{{library}}": { "sha512": "{{library}}" }""");
         var nuget = System.Text.Json.JsonSerializer.Serialize(Path.Combine(root, "nuget"));
-        var assets = $$"""{ "targets": { "net10.0": { {{string.Join(", ", libraries)}} } }, "packageFolders": { {{nuget}}: {} } }""";
+        var assets = $$"""{ "targets": { "net10.0": { {{string.Join(", ", libraries)}} } }, "libraries": { {{string.Join(", ", hashes)}} }, "packageFolders": { {{nuget}}: {} } }""";
         Write(assets, directory, "obj", "project.assets.json");
     }
 
@@ -135,7 +166,7 @@ public sealed class PackageRestoreCacheTests : IDisposable
     {
         var folder = Path.Combine(root, "nuget", name.ToLowerInvariant(), version);
         Write("", folder, "lib", "net8.0", $"{name}.dll");
-        Write("{}", folder, ".nupkg.metadata");
+        Write($$"""{ "contentHash": "{{name}}/{{version}}" }""", folder, ".nupkg.metadata");
         return $$"""  "{{name}}/{{version}}": { "type": "package", "compile": { "lib/net8.0/{{name}}.dll": {} }{{more}} }""";
     }
 

@@ -73,6 +73,13 @@ internal static class PackageAssets
         return directories.Length == 1 ? directories[0] : directories.FirstOrDefault(Directory.Exists) ?? directories[0];
     }
 
+    public static string? ContentHash(JsonElement root, string library)
+    {
+        return Property(root, "libraries") is { } libraries && Property(libraries, library) is { } entry
+            ? Text(entry, "sha512")
+            : null;
+    }
+
     public static ImmutableArray<RuntimeAsset> RuntimeTargets(JsonElement library, string packageDirectory)
     {
         if(Property(library, "runtimeTargets") is not { ValueKind: JsonValueKind.Object } runtimeTargets)
@@ -144,7 +151,7 @@ internal static class PackageAssets
         return element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) ? value : null;
     }
 
-    private static string? Text(JsonElement element, string name)
+    internal static string? Text(JsonElement element, string name)
     {
         return Property(element, name) is { ValueKind: JsonValueKind.String } value ? value.GetString() : null;
     }

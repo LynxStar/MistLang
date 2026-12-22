@@ -50,4 +50,17 @@ public sealed class RuntimeFrameworkRuleTests
 
         Assert.Equal(["Microsoft.WindowsDesktop.App"], missing.AsEnumerable());
     }
+
+    [Theory]
+    [InlineData("/lib/Other.dll", "", "Microsoft.NETCore.App")]
+    [InlineData("/packs/Microsoft.AspNetCore.App.Ref/Http.dll", "", "Microsoft.NETCore.App,Microsoft.AspNetCore.App")]
+    [InlineData("/packs/Microsoft.WindowsDesktop.App.Ref/WindowsBase.dll", "Microsoft.WindowsDesktop.App", "Microsoft.NETCore.App,Microsoft.WindowsDesktop.App")]
+    [InlineData("/packs/Microsoft.WindowsDesktop.App.Ref/WindowsBase.dll", "", "Microsoft.NETCore.App")]
+    [InlineData("/packs/Microsoft.AspNetCore.App.Ref/Http.dll", "Microsoft.WindowsDesktop.App", "Microsoft.NETCore.App,Microsoft.AspNetCore.App,Microsoft.WindowsDesktop.App")]
+    public void AProgramRunsOnTheSharedFrameworksItReferences(string path, string declared, string expected)
+    {
+        var shared = RuntimeFrameworkRule.Shared([path], declared.Length == 0 ? default : [new FrameworkReference(declared)]);
+
+        Assert.Equal(expected, string.Join(",", shared));
+    }
 }

@@ -40,6 +40,41 @@ internal static class MatchedValues
         return IntegralDomain(input) ?? (Requirement.Unrefined(input) is EnumType enumType ? Variants(enumType) : null);
     }
 
+    /// <summary>
+    /// The part of <see cref="Domain"/> a refinement type holds, null where its predicate has no exact reading.
+    /// An enum's predicate states declared constants while its domain numbers variants by position, so each
+    /// variant is asked for by its constant.
+    /// </summary>
+    public static Admitted? Held(IMistType input)
+    {
+        if(Domain(input) is not { } domain || Requirement.OfType(input) is not { Bounds.Length: 0 } stated)
+        {
+            return null;
+        }
+
+        if(Requirement.Unrefined(input) is not EnumType enumType)
+        {
+            return domain.And(stated.Values);
+        }
+
+        var held = Admitted.Nothing;
+
+        for(var i = 0; i < enumType.MembersList.Count; i++)
+        {
+            if(EnumConstants.Of(enumType, enumType.MembersList[i]) is not { } constant)
+            {
+                return null;
+            }
+
+            if(stated.Values.Contains(constant))
+            {
+                held = held.Or(Admitted.Exactly(i));
+            }
+        }
+
+        return held;
+    }
+
     public static Admitted? Admits(Pattern pattern, IMistType input)
     {
         if(IntegralDomain(input) is { } domain)

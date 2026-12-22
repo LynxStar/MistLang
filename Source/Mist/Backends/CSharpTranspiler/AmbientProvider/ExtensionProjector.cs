@@ -356,20 +356,12 @@ internal static class ExtensionProjector
     {
         try
         {
-            var attributes = member.GetCustomAttributesData();
-            foreach(var attr in attributes)
-            {
-                if(attr.AttributeType.FullName == ExtensionAttributeFullName)
-                {
-                    return true;
-                }
-            }
+            return ClrAttributes.Contain(member.GetCustomAttributesData(), ExtensionAttributeFullName);
         }
         catch
         {
+            return false;
         }
-
-        return false;
     }
 
     private static bool HasPointerType(Type type)

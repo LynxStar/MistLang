@@ -66,7 +66,7 @@ internal static class ParameterProjector
         const string paramCollection = "System.Runtime.CompilerServices.ParamCollectionAttribute";
 
         return !parameter.ParameterType.IsByRef
-            && parameter.GetCustomAttributesData().Any(attribute => attribute.AttributeType.FullName is paramArray or paramCollection);
+            && ClrAttributes.Contain(parameter.GetCustomAttributesData(), paramArray, paramCollection);
     }
 
     /// <summary>
@@ -143,15 +143,7 @@ internal static class ParameterProjector
             }
         }
 
-        foreach(var attribute in parameter.GetCustomAttributesData())
-        {
-            if(attribute.AttributeType.FullName is isReadOnly or requiresLocation)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return ClrAttributes.Contain(parameter.GetCustomAttributesData(), isReadOnly, requiresLocation);
     }
 
     private static bool HasPointerType(Type type)

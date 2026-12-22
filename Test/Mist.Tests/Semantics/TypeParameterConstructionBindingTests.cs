@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
@@ -142,18 +143,18 @@ public sealed class TypeParameterConstructionBindingTests
         var creation = Assert.IsType<NewExpression>(Construct(f, Targets(arguments)));
 
         Assert.Equal(types, string.Join(';', creation.Arguments.Select(argument => TypeDisplay.Mist(argument.Type))));
-        Assert.False(creation.IsLeftToCSharp);
+        Assert.True(creation.IsLeftToCSharp);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
     [Theory]
-    [InlineData("list,lambda", "read list,long function|sequence,long function", "List;func<int, long>")]
-    [InlineData("list,lambda", "sequence,long function|read list,long function", "List;func<int, long>")]
-    [InlineData("array,lambda", "read list,long function|animal array,long function", "Cat[1];func<int, long>")]
-    [InlineData("array variable,lambda", "animal array,long function|object,long function", "Cat[];func<int, long>")]
-    [InlineData("sum,lambda", "byte,long function|long,long function", "int;func<int, long>")]
-    [InlineData("list,lambda", "read list,long function|sequence,void function", "List;func<int, int>")]
-    public void AConstraintOnlyCSharpCanTellTakesTheArguments_LeavesTheChoiceToCSharp(string arguments, string signatures, string types)
+    [InlineData("number,lambda", "byte,long function|long,long function", "int;func<int, long>")]
+    [InlineData("number,lambda", "long,long function|byte,long function", "int;func<int, long>")]
+    [InlineData("negative,lambda", "sbyte,long function|long,long function", "int;func<int, long>")]
+    [InlineData("long number,lambda", "ulong,long function|double,long function", "long;func<int, long>")]
+    [InlineData("number,lambda", "optional byte,long function|optional long,long function", "int;func<int, long>")]
+    [InlineData("number tuple,lambda", "byte pair,long function|long pair,long function", "(int, int);func<int, long>")]
+    public void ALiteralBesideAnArgumentBoundAgain_KeepsItsTypeAndLeavesTheChoiceToCSharp(string arguments, string signatures, string types)
     {
         var f = new BindingFragments();
         Declare(f, signatures);
@@ -166,27 +167,62 @@ public sealed class TypeParameterConstructionBindingTests
     }
 
     [Theory]
-    [InlineData("list,lambda", "string,long function|sequence,long function")]
-    [InlineData("cat,lambda", "read list,long function|animal,long function")]
-    [InlineData("sum,lambda", "byte,long function|int,long function")]
-    public void AConstraintThatCannotWin_LeavesNothingToCSharp(string arguments, string signatures)
+    [InlineData("list,lambda", "read list,long function|sequence,long function", "List;func<int, long>")]
+    [InlineData("list,lambda", "read list,long function|sequence,void function", "List;func<int, int>")]
+    [InlineData("list,lambda", "sequence,void function|read list,long function", "List;func<int, int>")]
+    [InlineData("array,lambda", "read list,void function|animal array,long function", "Cat[1];func<int, int>")]
+    [InlineData("array variable,lambda", "animal array,long function|object,void function", "Cat[];func<int, int>")]
+    [InlineData("sum,lambda", "byte,long function|long,void function", "int;func<int, int>")]
+    [InlineData("default,lambda", "byte,long function|long,void function", "int;func<int, int>")]
+    [InlineData("array variable,lambda", "array bag,long function|object,void function", "Cat[];func<int, int>")]
+    [InlineData("array variable,lambda", "optional array bag,long function|object,void function", "Cat[];func<int, int>")]
+    [InlineData("sum,lambda", "byte bag,long function|object,void function", "int;func<int, int>")]
+    public void AConstraintOnlyCSharpCanTellTakesTheArguments_CountsAgainstTheProvenOne(string arguments, string signatures, string types)
     {
         var f = new BindingFragments();
         Declare(f, signatures);
 
         var creation = Assert.IsType<NewExpression>(Construct(f, Targets(arguments)));
 
-        Assert.False(creation.IsLeftToCSharp);
+        Assert.True(creation.IsLeftToCSharp);
+        Assert.Equal(types, string.Join(';', creation.Arguments.Select(argument => TypeDisplay.Mist(argument.Type))));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("list,lambda", "string,void function|sequence,long function")]
+    [InlineData("cat,lambda", "read list,void function|animal,long function")]
+    [InlineData("list,lambda", "array bag,void function|sequence,long function")]
+    [InlineData("sum,lambda", "byte,void function|int,long function")]
+    public void AConstraintThatCannotWin_DoesNotCountAgainstTheProvenOne(string arguments, string signatures)
+    {
+        var f = new BindingFragments();
+        Declare(f, signatures);
+
+        var creation = Assert.IsType<NewExpression>(Construct(f, Targets(arguments)));
+
         Assert.Equal("func<int, long>", TypeDisplay.Mist(creation.Arguments[1].Type));
     }
 
     [Fact]
-    public void AnArgumentOnlyCSharpCanTellTheSoleConstraintTakes_IsRefusedAtTheExpression()
+    public void AConstructionWhoseArgumentsFitAsTheyStand_IsNotLeftToCSharp()
     {
         var f = new BindingFragments();
-        Declare(f, "read list");
+        Declare(f, "long");
 
-        _ = Assert.IsType<ErrorExpression>(Construct(f, Targets("list")));
+        Assert.False(Assert.IsType<NewExpression>(Construct(f, Targets("number"))).IsLeftToCSharp);
+    }
+
+    [Theory]
+    [InlineData("list", "read list")]
+    [InlineData("default", "byte")]
+    [InlineData("array variable", "array bag")]
+    public void AnArgumentOnlyCSharpCanTellTheSoleConstraintTakes_IsRefusedAtTheExpression(string argument, string signature)
+    {
+        var f = new BindingFragments();
+        Declare(f, signature);
+
+        _ = Assert.IsType<ErrorExpression>(Construct(f, Targets(argument)));
 
         Assert.Equal("MIST0688", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
@@ -275,10 +311,16 @@ public sealed class TypeParameterConstructionBindingTests
             "tuple" => interner.GetOrCreateTupleType([f.Builder.Resolver.ConstructArray(animal, null), f.Built.Type("Byte")]),
             "root tuple" => interner.GetOrCreateTupleType([f.Builder.Resolver.ConstructArray(root, null), f.Built.Type("Byte")]),
             "signed tuple" => interner.GetOrCreateTupleType([f.Builder.Resolver.ConstructArray(animal, null), f.Built.Type("SByte")]),
-            "optional ulong function" => interner.GetOrCreateFunctionType([int32], optional("UInt64")),
-            "optional long function" => interner.GetOrCreateFunctionType([int32], optional("Int64")),
-            "optional byte" => optional("Byte"),
-            "optional sbyte" => optional("SByte"),
+            "optional ulong function" => interner.GetOrCreateFunctionType([int32], optional(f.Built.Type("UInt64"))),
+            "optional long function" => interner.GetOrCreateFunctionType([int32], optional(f.Built.Type("Int64"))),
+            "optional byte" => optional(f.Built.Type("Byte")),
+            "optional sbyte" => optional(f.Built.Type("SByte")),
+            "optional long" => optional(f.Built.Type("Int64")),
+            "optional array bag" => optional(bag(f.Builder.Resolver.ConstructArray(animal, null))),
+            "array bag" => bag(f.Builder.Resolver.ConstructArray(animal, null)),
+            "byte bag" => bag(f.Built.Type("Byte")),
+            "byte pair" => interner.GetOrCreateTupleType([f.Built.Type("Byte"), int32]),
+            "long pair" => interner.GetOrCreateTupleType([f.Built.Type("Int64"), int32]),
             "read list" => readList,
             "sequence" => sequence,
             "object" => new ClassType("Object", "System", new Scope(null), null, null) { Assembly = MistAssembly.Ambient },
@@ -291,12 +333,22 @@ public sealed class TypeParameterConstructionBindingTests
             "long" => f.Built.Type("Int64"),
             "byte" => f.Built.Type("Byte"),
             "sbyte" => f.Built.Type("SByte"),
+            "ulong" => f.Built.Type("UInt64"),
+            "double" => f.Built.Type("Double"),
             _ => f.Built.Type("String"),
         })])));
 
-        IMistType optional(string name)
+        IMistType optional(IMistType type)
         {
-            return interner.GetOrCreateUnionType([f.Built.Type(name), f.Built.Type("Void")]);
+            return interner.GetOrCreateUnionType([type, f.Built.Type("Void")]);
+        }
+
+        static ClassType bag(IMistType source)
+        {
+            var type = HandBuiltModel.Class("Bag");
+            type.CastOperatorsList.Add(new CastOperator(type, new Parameter("value", source), isImplicit: true,
+                new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true }));
+            return type;
         }
     }
 
@@ -316,6 +368,15 @@ public sealed class TypeParameterConstructionBindingTests
             "array lambda" => new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(array, "Int32") },
             "array" => array,
             "sum" => Sum("1", "2"),
+            "number" => Number("5"),
+            "long number" => Number("5L"),
+            "negative" => BindingFragments.Expression(new NegateUnaryNode { Operand = MistAstGenerator.ExtractUnary(Number("5")) }),
+            "default" => BindingFragments.Expression(new DefaultExpressionPrimaryNode { Type = BindingFragments.TypeName("Int32") }),
+            "number tuple" => BindingFragments.Expression(new TupleLiteralExpressionPrimaryNode
+            {
+                First = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = Number("5") },
+                Rest = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = Number("1") },
+            }),
             "tuple" => BindingFragments.Expression(new TupleLiteralExpressionPrimaryNode
             {
                 First = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = array },

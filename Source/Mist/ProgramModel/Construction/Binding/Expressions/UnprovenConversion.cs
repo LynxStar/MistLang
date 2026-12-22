@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -10,35 +11,48 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
 /// Whether C# may convert where Mist knows no conversion: a folded constant, a variant or covariant reference
-/// conversion, or an interface a CLR type implements that its Mist declaration leaves out. A true answer proves
-/// nothing, so it may only stop Mist from deciding what C# has still to judge.
+/// conversion, an interface a CLR type implements that its Mist declaration leaves out, or a declared implicit
+/// operator reached or left through one of those. A true answer proves nothing, so it may only stop Mist from
+/// deciding what C# has still to judge.
 /// </summary>
 internal static class UnprovenConversion
 {
     public static bool MayExist(Expression value, IMistType target, TypeInterner interner)
     {
-        return MayExist(value.Type, target, interner) || MayFoldInto(value, target, interner);
+        return MayExist(value.Type, target, interner) || MayFoldInto(value, target, interner)
+            || Operators(value.Type, target, interner).Any(function =>
+                ConstantConversion.Fits(value, function.Parameter) || MayFoldInto(value, function.Parameter, interner));
     }
 
     public static bool MayExist(IMistType from, IMistType to, TypeInterner interner)
     {
+        return MayExist(from, to, interner, throughOperator: true);
+    }
+
+    private static bool MayExist(IMistType from, IMistType to, TypeInterner interner, bool throughOperator)
+    {
         from = ConversionRelation.Unrefined(ConversionClassifier.Normalized(from, interner));
         to = ConversionRelation.Unrefined(ConversionClassifier.Normalized(to, interner));
 
+        if(throughOperator && Operators(from, to, interner).Any(function => Converts(from, function.Parameter, interner)))
+        {
+            return true;
+        }
+
         if(from is UnionType source)
         {
-            return source.Constituents.All(part => OptionalUnion.IsVoid(part) || Converts(part, to, interner));
+            return source.Constituents.All(part => OptionalUnion.IsVoid(part) || Converts(part, to, interner, throughOperator));
         }
 
         if(to is UnionType union)
         {
-            return union.Constituents.Any(part => !OptionalUnion.IsVoid(part) && MayExist(from, part, interner));
+            return union.Constituents.Any(part => !OptionalUnion.IsVoid(part) && MayExist(from, part, interner, throughOperator));
         }
 
         if(from is ITupleType fromTuple && to is ITupleType toTuple)
         {
             return fromTuple.ElementTypes.Count == toTuple.ElementTypes.Count
-                && fromTuple.ElementTypes.Zip(toTuple.ElementTypes).All(pair => Converts(pair.First, pair.Second, interner));
+                && fromTuple.ElementTypes.Zip(toTuple.ElementTypes).All(pair => Converts(pair.First, pair.Second, interner, throughOperator));
         }
 
         if(DelegateShape.Of(from) is { } fromShape && DelegateShape.Of(to) is { } toShape)
@@ -60,7 +74,7 @@ internal static class UnprovenConversion
     {
         if(from is TypeParameter parameter)
         {
-            return parameter.ConstraintsList.OfType<TypeConstraint>().Any(constraint => MayExist(constraint.ConstraintType, to, interner));
+            return parameter.ConstraintsList.OfType<TypeConstraint>().Any(constraint => MayExist(constraint.ConstraintType, to, interner, throughOperator: false));
         }
 
         if(LiteralBinder.ArrayElementType(from) is { } element && to is ConstructedType { TypeArguments: [var argument] })
@@ -74,13 +88,25 @@ internal static class UnprovenConversion
                 Converts(pair.First, pair.Second, interner) || Converts(pair.Second, pair.First, interner));
         }
 
-        return from is IFunctionType || IsForeign(from) || ConversionRelation.Bases(from).Any(@base => MayExist(@base, to, interner));
+        return from is IFunctionType || IsForeign(from) || ConversionRelation.Bases(from).Any(@base => MayExist(@base, to, interner, throughOperator: false));
     }
 
-    private static bool Converts(IMistType from, IMistType to, TypeInterner interner)
+    private static bool Converts(IMistType from, IMistType to, TypeInterner interner, bool throughOperator = false)
     {
-        return ConversionClassifier.Classify(from, to, interner) is ConversionKind.Identity or ConversionKind.Implicit
-            || MayExist(from, to, interner);
+        var known = throughOperator ? ConversionClassifier.Classify(from, to, interner) : ConversionClassifier.ClassifyBuiltInCast(from, to, interner);
+
+        return known is ConversionKind.Identity or ConversionKind.Implicit || MayExist(from, to, interner, throughOperator);
+    }
+
+    private static IEnumerable<ConversionFunction> Operators(IMistType from, IMistType to, TypeInterner interner)
+    {
+        to = ConversionRelation.Unrefined(ConversionClassifier.Normalized(to, interner));
+
+        return to is UnionType union
+            ? union.Constituents.SelectMany(part => Operators(from, part, interner))
+            : ConversionRelation.DeclaredOn(ConversionRelation.Unrefined(ConversionClassifier.Normalized(from, interner)))
+                .Concat(ConversionRelation.DeclaredOn(to))
+                .Where(function => function.Operator.IsImplicit && Converts(function.Result, to, interner));
     }
 
     private static bool ConvertsElement(IMistType from, IMistType to, TypeInterner interner)
@@ -112,6 +138,10 @@ internal static class UnprovenConversion
         return value switch
         {
             LiteralExpression => true,
+            DefaultExpression => IntegralConstant.IsIntegral(value.Type),
+            ImplicitConversionExpression conversion => IntegralConstant.IsIntegral(value.Type) && IsConstant(conversion.Operand),
+            CloneExpression clone => IsConstant(clone.Source),
+            ResultIdentityExpression identity => IsConstant(identity.Operand),
             UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negated => IsConstant(negated.Operand),
             BinaryExpression binary => IsConstant(binary.Left) && IsConstant(binary.Right),
             CastExpression { IsConditional: false } cast => IntegralConstant.IsIntegral(cast.TargetType) && IsConstant(cast.Operand),

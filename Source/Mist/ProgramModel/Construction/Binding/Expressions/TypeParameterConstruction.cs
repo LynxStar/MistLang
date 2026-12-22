@@ -14,11 +14,11 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// <summary>
 /// The choice names no constructor: a constraint promises a signature, and which constructor answers it is each
 /// type argument's. Arguments keep their natural types wherever a signature accepts those, and only the ones it
-/// does not are bound again against it, as an ordinary constructor's parameter would have bound them. A signature
-/// counts against the others even where only C# can tell whether it takes the arguments, so where none is proven
-/// best the choice is C#'s, and an argument is bound again only against a type every candidate gives it. A call
-/// that holds an array literal is refused instead where no candidate can be best, since its written element type
-/// fixes no signature.
+/// does not are bound again against it, as an ordinary constructor's parameter would have bound them. The choice
+/// among the signatures is then C#'s, since the arguments' types no longer show why one won. A signature counts
+/// against the others even where only C# can tell whether it takes the arguments, so where none is proven best an
+/// argument is bound again only against a type every candidate gives it. A call that holds an array literal is
+/// refused instead where no candidate can be best, since its written element type fixes no signature.
 /// </summary>
 internal static class TypeParameterConstruction
 {
@@ -40,14 +40,14 @@ internal static class TypeParameterConstruction
                 return (arguments, writtenRef, choice);
             }
 
-            arguments = retargeted.Arguments;
-            choice = new OverloadChoice<Constructor> { Selected = null, IsLeftToCSharp = retargeted.IsLeftToCSharp };
+            arguments = retargeted;
+            choice = new OverloadChoice<Constructor> { Selected = null, IsLeftToCSharp = true };
         }
 
         return (ArgumentBinder.Settle(arguments, null, choice.Substitution, ctx, context), writtenRef, choice);
     }
 
-    private static (IReadOnlyList<Expression> Arguments, bool IsLeftToCSharp)? Retargeted(
+    private static IReadOnlyList<Expression>? Retargeted(
         TypeParameter parameter,
         IReadOnlyList<Expression> arguments,
         IReadOnlyList<bool> writtenRef,
@@ -77,7 +77,7 @@ internal static class TypeParameterConstruction
 
         if(ConstraintSignatureOrder.Best(signatures, arguments, interner) is { } best && fitting.Contains(best))
         {
-            return ([.. arguments.Select((_, i) => boundAgainst(i, best[i]))], false);
+            return [.. arguments.Select((_, i) => boundAgainst(i, best[i]))];
         }
 
         if(arguments.Any(argument => HoldsArray(argument, interner))
@@ -86,10 +86,10 @@ internal static class TypeParameterConstruction
             return null;
         }
 
-        return ([.. arguments.Select((argument, i) =>
+        return [.. arguments.Select((argument, i) =>
             signatures.TrueForAll(signature => ConstraintSignatureOrder.IsSame(signature[i], fitting[0][i], interner))
                 ? boundAgainst(i, fitting[0][i])
-                : argument)], true);
+                : argument)];
 
         Reach reachOf(int i, IMistType target)
         {

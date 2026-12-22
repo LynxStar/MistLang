@@ -2714,7 +2714,9 @@ internal static partial class BodyEmitter
 
         var initialized = initialize ? UnsafeReach.Initializer(newExpression) : null;
 
-        if(initialize && constructionFactory is not null && newExpression.Initializer.Count > 0 && initialized is null)
+        var callsFactory = constructionFactory is not null || (newExpression.IsLeftToCSharp && product is TypeParameter);
+
+        if(initialize && callsFactory && newExpression.Initializer.Count > 0 && initialized is null)
         {
             writer.Append(ConstructorInitializers.Apply(newExpression, expression => Render(expression, diagnostics), entry => RenderInitialized(entry, diagnostics)));
             return;

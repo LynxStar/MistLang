@@ -14,8 +14,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// constructions and generic calls and carried through forwarding, so a generic body that passes a Box
 /// of its own parameter on binds the callee to a Box of whatever its caller chose, a construction no
 /// source names. A method answering an abstract slot is bound to whatever the slot is, since a call
-/// through the slot runs its body. Only stampable parameters are followed, because only a stampable
-/// argument reaches one.
+/// through the slot runs its body. Stampable parameters are followed, because only a stampable argument
+/// reaches one, and so is what closes a struct that keeps a construction factory: that parameter need not
+/// be stampable, yet the factory has to build what it is bound to.
 /// </summary>
 internal static class StampInstantiations
 {
@@ -25,10 +26,11 @@ internal static class StampInstantiations
 
     public static IReadOnlyList<IMistType> Close(ProgramModelClass model, IEnumerable<IMistType> elementTypes)
     {
-        var bindings = Bindings(model);
+        var allocated = elementTypes.ToList();
+        var bindings = Bindings(model, allocated);
         var closed = new SortedDictionary<string, IMistType>(StringComparer.Ordinal);
 
-        foreach(var instance in elementTypes.SelectMany(type => Instantiate(type, bindings)))
+        foreach(var instance in allocated.SelectMany(type => Instantiate(type, bindings)))
         {
             _ = closed.TryAdd(TypeNameEmitter.Emit(instance), instance);
         }
@@ -43,9 +45,10 @@ internal static class StampInstantiations
         return Close(model, parameters.Concat(open));
     }
 
-    private static Dictionary<TypeParameter, Dictionary<string, IMistType>> Bindings(ProgramModelClass model)
+    private static Dictionary<TypeParameter, Dictionary<string, IMistType>> Bindings(ProgramModelClass model, IReadOnlyList<IMistType> elementTypes)
     {
         var edges = Edges(model).ToList();
+        edges.AddRange(Factored(model, elementTypes.Concat(edges.Select(edge => edge.Argument))));
         var bindings = new Dictionary<TypeParameter, Dictionary<string, IMistType>>(ReferenceEqualityComparer.Instance);
 
         for(var round = 0; round < Rounds; round++)
@@ -62,7 +65,7 @@ internal static class StampInstantiations
                         bindings[parameter] = bound;
                     }
 
-                    grew |= bound.Count < Limit && bound.TryAdd(TypeNameEmitter.Emit(instance), instance);
+                    grew |= bound.Count < Limit && bound.TryAdd(parameter.IsDependent ? instance.FullyQualifiedName : TypeNameEmitter.Emit(instance), instance);
                 }
             }
 
@@ -102,6 +105,51 @@ internal static class StampInstantiations
         }
     }
 
+    private static List<(TypeParameter Parameter, IMistType Argument)> Factored(ProgramModelClass model, IEnumerable<IMistType> stamped)
+    {
+        var pending = new Stack<TypeParameter>(stamped.Where(StampRepresentation.KeepsFactory)
+            .SelectMany(TypeParameterReach.Collect).Where(parameter => !IsStamped(parameter)));
+        var found = new List<(TypeParameter, IMistType)>();
+
+        if(pending.Count == 0)
+        {
+            return found;
+        }
+
+        var closings = SlotSensitivity.Closings(model, [.. SourceBodies.Of(model).Select(root => root.Root)])
+            .SelectMany(closing => closing.Definition.TypeParametersList.Zip(closing.Arguments))
+            .Concat(SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0)
+                .SelectMany(answer => answer.Answer.TypeParametersList.Zip(answer.Slot.TypeParametersList.Cast<IMistType>())))
+            .ToLookup(fill => fill.First, fill => fill.Second, (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
+        var followed = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+
+        while(pending.TryPop(out var parameter))
+        {
+            if(!followed.Add(parameter))
+            {
+                continue;
+            }
+
+            foreach(var argument in closings[parameter])
+            {
+                found.Add((parameter, argument));
+
+                foreach(var source in TypeParameterReach.Collect(argument).Where(source => !IsStamped(source)))
+                {
+                    pending.Push(source);
+                }
+            }
+        }
+
+        return found;
+    }
+
+    private static bool IsStamped(TypeParameter parameter)
+    {
+        return parameter is { IsPack: false, IsDependent: false }
+            && parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable);
+    }
+
     private static IEnumerable<(TypeParameter, IMistType)> Answers(ProgramModelClass model)
     {
         var types = SourceTypes.Of(model).ToList();
@@ -124,10 +172,9 @@ internal static class StampInstantiations
     {
         for(var i = 0; i < parameters.Count && i < arguments.Count; i++)
         {
-            if(parameters[i] is { IsPack: false, IsDependent: false } parameter
-                && parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable))
+            if(IsStamped(parameters[i]))
             {
-                yield return (parameter, arguments[i]);
+                yield return (parameters[i], arguments[i]);
             }
         }
     }

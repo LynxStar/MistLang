@@ -284,4 +284,50 @@ public sealed class UsesTableDeclarationDecisionTests
         Assert.Empty(s.At(FlowStepKind.Introduce, kept, variable: kept.Targets[0]).SelectMany(call => call.Refused));
         Assert.Empty(s.At(FlowStepKind.Introduce, plain, variable: ordinary).SelectMany(call => call.Refused));
     }
+
+    [Theory]
+    [InlineData("a literal arm")]
+    [InlineData("a named arm")]
+    public void ATargetOfAnOrdinaryTypeOverAnOwnedElementASwitchSelectsIsRefusedAsShared(string arm)
+    {
+        var contract = new AbstractType("IPoke", "Probe", new Scope(null), null, null);
+        var shared = u.Local("shared", contract);
+        var element = UsesFragments.Ref(e);
+        Expression owned = arm == "a literal arm"
+            ? OwnedSlotFragments.Literal(OwnedSlotFragments.Tuple(u.F.Engine, u.F.Int32), element, HandBuiltModel.Literal(u.F.Int32, 1L))
+            : UsesFragments.Ref(u.Local("t", s.Pair));
+        var mixed = OwnedSlotFragments.Tuple(contract, u.F.Int32);
+        var split = new TupleDeconstructionStatement([shared, u.Local("n", u.F.Int32)], Either(mixed, owned, UsesFragments.Ref(u.Local("other", mixed)))) { HasExplicitTypes = true };
+
+        var refusal = Assert.Single(s.At(FlowStepKind.Introduce, split, variable: shared).SelectMany(call => call.Refused));
+
+        Assert.Equal(RowReason.Shared, refusal.Reason);
+        Assert.Same(arm == "a literal arm" ? element : owned, refusal.At);
+        Assert.Same(shared, refusal.Subject);
+        Assert.Same(u.F.Engine, refusal.ValueType);
+        Assert.Same(contract, refusal.TargetType);
+    }
+
+    [Fact]
+    public void ATargetOverASwitchIsNotRefusedWhereItKeepsTheOwnershipOrNoArmHoldsAnOwnedElement()
+    {
+        var contract = new AbstractType("IPoke", "Probe", new Scope(null), null, null);
+        var unowned = OwnedSlotFragments.Tuple(contract, u.F.Int32);
+        var a = u.Local("a", u.F.Engine);
+        var ordinary = u.Local("p", contract);
+        var kept = new TupleDeconstructionStatement([a, u.Local("n", u.F.Int32)], Either(s.Pair, UsesFragments.Ref(u.Local("t", s.Pair)), UsesFragments.Ref(u.Local("w", s.Pair)))) { HasExplicitTypes = true };
+        var plain = new TupleDeconstructionStatement([ordinary, u.Local("m", u.F.Int32)], Either(unowned, UsesFragments.Ref(u.Local("q", unowned)), UsesFragments.Ref(u.Local("r", unowned)))) { HasExplicitTypes = true };
+
+        Assert.Empty(s.At(FlowStepKind.Introduce, kept, variable: a).SelectMany(call => call.Refused));
+        Assert.Empty(s.At(FlowStepKind.Introduce, plain, variable: ordinary).SelectMany(call => call.Refused));
+    }
+
+    private SwitchExpression Either(IMistType type, Expression first, Expression second)
+    {
+        var boolean = u.F.Model.Type("Boolean");
+
+        return PatternFragments.Switch(
+            UsesFragments.Ref(u.Local("first", boolean)), type,
+            PatternFragments.Arm(PatternFragments.Any(boolean), first), PatternFragments.Arm(PatternFragments.Any(boolean), second));
+    }
 }

@@ -4,12 +4,15 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Rules;
 
 internal readonly record struct ReadonlyParameterWrite(
     MistDiagnostic Diagnostic, object Root, string Receiver, string Member)
 {
+    public bool ByConstraint => Root is TypeParameter;
+
     public void Report(AnalysisContext context, Expression target)
     {
         context.Report(Diagnostic, target.Node, [target], new NameValue(Member), new NameValue(Receiver));

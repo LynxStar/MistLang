@@ -123,7 +123,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case RefRebindStatement rebind when rebind.Local is { } rebound:
-                    JudgeReference(context, rebind.Source, $"bound to ref local '{rebound.Name}'", writable: !rebound.IsReadonly, storage);
+                    JudgeReference(
+                        context, rebind.Source, $"bound to ref local '{rebound.Name}'", writable: !rebound.IsReadonly, storage,
+                        () => ValueWrites.ThroughReference(context.RootOf(rebind), rebound));
                     break;
 
                 case RefRebindStatement rebind when !context.HasFailure(rebind.Target):
@@ -131,7 +133,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case LocalDeclarationStatement { Local: { IsRef: true } local, Initializer: { } aliased }:
-                    JudgeReference(context, aliased, $"bound to ref local '{local.Name}'", writable: !local.IsReadonly, storage);
+                    JudgeReference(
+                        context, aliased, $"bound to ref local '{local.Name}'", writable: !local.IsReadonly, storage,
+                        () => ValueWrites.ThroughReference(context.RootOf(node), local));
                     break;
 
                 case LocalDeclarationStatement { Local: { IsRef: false } lease, Initializer: { } lent }
@@ -275,7 +279,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
             if(PositionDecision.ByReferenceArgument(parameter.Modifier) is { } position)
             {
-                JudgeReference(context, arguments[i], position, writable: PositionDecision.WritableArgument(parameter.Modifier) is not null, storage);
+                JudgeReference(
+                    context, arguments[i], position, writable: PositionDecision.WritableArgument(parameter.Modifier) is not null, storage,
+                    () => ValueWrites.ThroughParameter(callee, slot));
             }
             else if(LendingConvention.LendsOriginalStorage(parameter, arguments[i].Type))
             {
@@ -304,7 +310,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         storage(source, use: access)?.Report(context, "lent by location", at);
     }
 
-    private static void JudgeReference(AnalysisContext context, Expression source, string position, bool writable, StorageCheck storage)
+    private static void JudgeReference(AnalysisContext context, Expression source, string position, bool writable, StorageCheck storage, Func<bool>? writes = null)
     {
         if(StorageLocations.NotALocation(source) is { } what)
         {
@@ -312,7 +318,8 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
         else if(writable)
         {
-            if(ReadonlyParameterReceivers.WriteThrough(source, context.Model.Clones, writableReference: true) is { } parameterWrite)
+            if(ReadonlyParameterReceivers.WriteThrough(source, context.Model.Clones, writableReference: true) is { } parameterWrite
+                && (!parameterWrite.ByConstraint || writes?.Invoke() != false))
             {
                 parameterWrite.Report(context, source);
                 return;

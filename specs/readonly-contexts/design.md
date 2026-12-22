@@ -380,9 +380,12 @@ For each type parameter T with constraints:
 
 #### Member Access on Constrained Type Parameters
 
-When the `ReadonlyAnalyzer` encounters member access on a value of type `T` where `T` has a readonly constraint:
-- All member access is treated as if the receiver is in a readonly context
-- Non-readonly methods/getters on `T` are prohibited
+When `T` has a readonly constraint, a generic body cannot change a value of type `T` (Requirement 12.3). The readonly receiver rules hold such a value as they hold a readonly parameter, with the same diagnostics:
+- Assigning a field of `T`, running a setter of `T`, or handing a field of `T` to a `ref` that writes it or whose use is not seen is prohibited
+- Running a member of `T` that is known to change the value it runs on is prohibited. A readonly class can inherit such a member from a class that is not readonly, and a class bound reaches it
+- Any other member of `T` can be called, whether or not it is declared readonly. `ValueWrites` answers whether a member that is not readonly changes its value, or only logs, counts in a static or changes another object
+- An abstract member, a member of `object` and another .NET member are not known, so they can be called, and which other types implement an abstract member never matters
+- A struct stored in `T` is part of its value, and an object a field of `T` refers to is not
 
 When `T` has a mutable constraint (or no constraint):
 - Normal member access rules apply
@@ -599,7 +602,7 @@ stateDiagram-v2
 
 ### Property 16: Generic Readonly Constraint Member Access
 
-*For any* generic body where a type parameter `T` has a `readonly` constraint, accessing non-readonly members on a value of type `T` SHALL produce errors; where `T` has a `mutable` constraint, accessing non-readonly members SHALL be permitted.
+*For any* generic body where a type parameter `T` has a `readonly` constraint, changing a value of type `T`, by an assignment, a setter or a member known to change it, SHALL produce errors, and any other member access SHALL NOT; where `T` has a `mutable` constraint, changing it SHALL be permitted.
 
 **Validates: Requirements 11.3, 11.4**
 

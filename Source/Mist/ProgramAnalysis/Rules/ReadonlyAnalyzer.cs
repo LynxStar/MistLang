@@ -34,7 +34,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             var frame = Frame.For(root, inference);
             Walk(root.Root, frame, context, inference, promises);
 
-            if(frame.IsReadonly)
+            if(frame.IsReadonly && !ReferenceEquals(PurityJudge.NestedExitScope(root.Root), root.Root))
             {
                 JudgeExits(root.Root, root.Member, frame, context, inference);
             }
@@ -64,6 +64,11 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             frame = frame.Deferred();
         }
 
+        if(frame.IsReadonly && PurityJudge.NestedExitScope(node) is { } nested)
+        {
+            JudgeExits(nested, frame.Member, frame, context, inference);
+        }
+
         if(!ReferenceEquals(node, judged))
         {
             Judge(node, frame, context, inference, promises, scrutinee);
@@ -79,7 +84,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
     private static void JudgeExits(object root, object? member, Frame frame, AnalysisContext context, PurityInference inference)
     {
-        foreach(var exit in PurityJudge.ExitDropEffects(root, member))
+        foreach(var exit in PurityJudge.ExitDropEffects(root, member).DistinctBy(exit => (exit.At, exit.Drop)))
         {
             if(!inference.IsReadonly(exit.Drop) && !inference.Of(exit.Drop).Local)
             {
@@ -167,6 +172,12 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 }
 
                 JudgeAssignment(compound.Target, compound, frame, context, inference);
+                break;
+
+            case ObjectInitializerAssignment { IsTargetFailed: false, Member: FieldResult { Field: { Modifiers.IsReadonly: true } initialized } } entry:
+                context.Report(
+                    ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, entry.Node, [],
+                    new NameValue(initialized.Name), initialized.DeclaringType is { } declaring ? DiagnosticSnapshot.Type(declaring, declaring.Name) : new TypeValue("unavailable", "?"));
                 break;
 
             case ObjectInitializerAssignment { IsTargetFailed: false } entry when frame.IsReadonly:

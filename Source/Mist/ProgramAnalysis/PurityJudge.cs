@@ -634,6 +634,8 @@ internal static partial class PurityJudge
                 ExtensionPropertyAccessExpression extension => Path(extension.Receiver) is { } receiver ? $"{receiver}.{extension.Property.Name}" : null,
                 IndexExpression index => Path(index.Receiver) is { } receiver ? $"{receiver}[]" : null,
                 ImplicitConversionExpression { Operator: null } conversion => Path(conversion.Operand),
+                SpreadSourceExpression source => Path(source.Operand),
+                SpreadSourceReadExpression read => Path(read.Source),
                 _ => null,
             };
         }

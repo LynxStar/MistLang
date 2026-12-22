@@ -155,12 +155,19 @@ internal sealed partial class RefinementAnalyzer
 
             var reading = Reading.Of(state, arguments, callee?.SourceDeclaration ?? callee, ArgumentClosing.HasPack(parameters), this, receiver);
 
-            foreach(var (argument, target, parameter, meeting, typeOnly) in ArgumentClosing.Of(
+            foreach(var closing in ArgumentClosing.Of(
                 context.Model.TypeInterner, arguments, parameterTypes, parameters, receiver, callee, exact, stated, path))
             {
+                var (argument, target, parameter, meeting, typeOnly) = closing;
                 if(typeOnly)
                 {
                     NeedClosing(state, argument.Type, target, argument.Node, [argument], meeting);
+                    continue;
+                }
+
+                if(EntersPlain(closing))
+                {
+                    NeedClosing(state, argument, target, meeting);
                     continue;
                 }
 
@@ -211,7 +218,12 @@ internal sealed partial class RefinementAnalyzer
         private bool Flattened(IReadOnlyList<Expression> arguments, IReadOnlyList<IMistType>? types, IReadOnlyList<Parameter>? parameters)
         {
             return ArgumentClosing.HasPack(parameters)
-                && ArgumentClosing.Of(context.Model.TypeInterner, arguments, types, parameters, null, null, null, null, null).Any(argument => Refined(argument.Target));
+                && ArgumentClosing.Of(context.Model.TypeInterner, arguments, types, parameters, null, null, null, null, null).Any(argument => Refined(argument.Target) && !EntersPlain(argument));
+        }
+
+        private static bool EntersPlain(ArgumentClosing closing)
+        {
+            return closing is { Parameter.IsFlattened: true, TypeOnly: false } && PlainConstituent.Takes(closing.Target, closing.Value);
         }
 
         private static bool EntersPlain(Expression value, ClosingSites.Target owed)

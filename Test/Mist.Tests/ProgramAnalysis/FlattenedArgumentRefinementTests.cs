@@ -37,6 +37,7 @@ public sealed class FlattenedArgumentRefinementTests
     [InlineData("array-of-adults", "18")]
     [InlineData("pack-closed-over-an-adult", "20, 7, 30")]
     [InlineData("open-pack", "..., 30")]
+    [InlineData("array-of-adults-or-integers", "20, 5, 30")]
     public void ACallWhoseArgumentsMeetTheirRefinements_IsAdmitted(string slot, string arguments)
     {
         Assert.Empty(Analyze(slot, arguments));
@@ -58,6 +59,12 @@ public sealed class FlattenedArgumentRefinementTests
     [InlineData("call", "array-of-integers", "20, 5", null)]
     [InlineData("call", "pack-closed-over-an-adult", "7, 5", "MIST0271")]
     [InlineData("call", "pack-closed-over-an-adult", "7, 20", null)]
+    [InlineData("call", "array-of-adults-or-integers", "20, 5", null)]
+    [InlineData("call", "array-of-adults-or-integers", "20, unproven", null)]
+    [InlineData("call", "array-of-adults-or-longs", "20, 5", "MIST0271")]
+    [InlineData("creation", "array-of-adults-or-integers", "20, 5", null)]
+    [InlineData("creation", "array-of-adults-or-integers", "20, unproven", null)]
+    [InlineData("initializer entries", "array-of-adults-or-integers", "20, unproven", null)]
     [InlineData("creation", "array-of-adults", "20, 5", "MIST0271")]
     [InlineData("creation", "array-of-adults", "20, unproven", "MIST0272")]
     [InlineData("creation", "array-of-adults", "20, 30", null)]
@@ -71,6 +78,8 @@ public sealed class FlattenedArgumentRefinementTests
         {
             "array-of-adults" => Array(adult),
             "array-of-integers" => Array(h.Int),
+            "array-of-adults-or-integers" => Array(Either(adult)),
+            "array-of-adults-or-longs" => Array(h.Built.Interner.GetOrCreateUnionType([adult, h.Built.Type("Int64")])),
             _ => h.Built.Interner.GetOrCreateTupleType([h.Int, adult]),
         };
         var parameter = new Parameter("slot", slot == "pack-closed-over-an-adult" ? new TupleType([new SpreadType(pack)]) : closed) { IsFlattened = true };
@@ -101,6 +110,7 @@ public sealed class FlattenedArgumentRefinementTests
         var (written, closed) = slot switch
         {
             "array-of-adults" => (Array(adult), Array(adult)),
+            "array-of-adults-or-integers" => (Array(Either(adult)), Array(Either(adult))),
             "pack-closed-over-an-adult" => (open, h.Built.Interner.GetOrCreateTupleType([adult, h.Int])),
             "open-pack" => (open, open),
             _ => throw new ArgumentOutOfRangeException(nameof(slot)),
@@ -119,6 +129,11 @@ public sealed class FlattenedArgumentRefinementTests
         return written == "..."
             ? new SpreadExpression(HandBuiltModel.Node(offset), HandBuiltModel.Literal(open, offset: offset), open)
             : h.Literal(long.Parse(written, System.Globalization.CultureInfo.InvariantCulture), offset: offset);
+    }
+
+    private IMistType Either(IMistType refined)
+    {
+        return h.Built.Interner.GetOrCreateUnionType([refined, h.Int]);
     }
 
     private IMistType Array(IMistType element)

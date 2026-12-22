@@ -392,6 +392,16 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("field", SlotKind.Name), new Slot("type", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic ReadonlyPropertySet = new(
+        DiagnosticNumber.Mint("MIST0687"),
+        Title: "Readonly property set",
+        Template: "Cannot set readonly property '{property}' outside a constructor of '{type}'.",
+        Description: "A readonly property is set only on 'this' while its declaring type is being constructed, and this write is elsewhere. Move the assignment into a constructor, or remove 'readonly' from the property or from its type.",
+        Category: DiagnosticCategory.Eff,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("property", SlotKind.Name), new Slot("type", SlotKind.Type)]);
+
     public static readonly MistDiagnostic OwnedReturnNotOwned = new(
         DiagnosticNumber.Mint("MIST0263"),
         Title: "Returned value not owned",

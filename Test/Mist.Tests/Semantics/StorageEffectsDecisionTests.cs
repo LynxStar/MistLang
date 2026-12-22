@@ -239,6 +239,39 @@ public sealed class StorageEffectsDecisionTests
         Assert.Equal(selectsQualified ? 1 : 0, edges.Count(edge => ReferenceEquals(edge.Callee, filler)));
     }
 
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void ADefaultSelectedAtOneOfTwoClosingsIsReadAloneOnlyWhereNoSubclassCanAnswerIt(bool isSealed, bool qualifies, bool writes)
+    {
+        var (sink, observe) = SinkWithDefault(takesItsParameter: true);
+        var list = UnknownViewDecisionTests.Generic("List<>", null, "E");
+        var two = UnknownViewDecisionTests.Generic("Two<>", null, "P");
+        two.Modifiers = DeclarationFragments.Public with { IsSealed = isSealed };
+        var stored = Interner.GetOrCreateConstructedType(list, [two.TypeParametersList[0]]);
+        var selected = Interner.GetOrCreateConstructedType(sink, [stored]);
+        two.BaseAbstractTypes.AddRange([selected, Interner.GetOrCreateConstructedType(sink, [Int32])]);
+
+        if(qualifies)
+        {
+            _ = Qualify(two, selected, stored, HandBuiltModel.Block());
+        }
+
+        var holder = UnknownViewDecisionTests.Generic("Holder<>", null, "V");
+        var v = holder.TypeParametersList[0];
+        var items = Interner.GetOrCreateConstructedType(list, [v]);
+        var target = Local("target", Interner.GetOrCreateConstructedType(two, [v]));
+        var call = new InvocationExpression(
+            Node(), new MemberAccessExpression(Node(), target, observe.Name, Int32), [Local("value", items)], Int32, observe, [items])
+        {
+            DefaultClosing = Interner.GetOrCreateConstructedType(sink, [items]),
+            ReceiverPath = [selected],
+        };
+
+        Assert.Equal(writes ? Set(v) : [], Collect(call, holder).Direct);
+    }
+
     [Fact]
     public void AnUnknownClosingHidesADefaultByItsSignatureUnlessItsClassIsKnown()
     {

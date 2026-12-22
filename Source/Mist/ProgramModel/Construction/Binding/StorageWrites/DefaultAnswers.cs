@@ -10,7 +10,9 @@ namespace Mist.ProgramModel.Construction.Binding.StorageWrites;
 /// <summary>
 /// Who answers a call that selected an abstract type's default. A default runs only where nothing fills its
 /// slot, so its body answers for a call only on a receiver whose class is known. A member that class
-/// qualifies by the selected closing is selected as the default and runs in its place.
+/// qualifies by the selected closing is selected as the default and runs in its place. A call that selected
+/// one of several closings is dispatched through it, so a known class settles the call only where no subclass
+/// can reimplement that closing (<see cref="Reimplementable"/>).
 /// </summary>
 internal static class DefaultAnswers
 {
@@ -37,6 +39,13 @@ internal static class DefaultAnswers
                 yield return (filler, closing);
             }
         }
+    }
+
+    public static bool Reimplementable(IMistType answering, Method selected, IMistType? selectedClosing)
+    {
+        return selectedClosing is not null
+            && ((answering as ConstructedType)?.Definition ?? answering) is ClassType { IsSealed: false }
+            && QualifiedAnswers.At(answering, selectedClosing, selected) is not { Qualified: true };
     }
 
     private static IMistType? ClassAnswering(IMistType receiverType, AbstractType slotOwner, TypeInterner interner, HashSet<MistType> seen)

@@ -241,9 +241,7 @@ internal sealed class StorageEffects(ProgramModelClass model)
         {
             var receiverType = ReceiverTypeOf(invocation.Receiver) ?? owner;
             var slotOwner = DefaultAnswers.SlotOwner(method);
-            var substitution = receiverType is null ? null
-                : slotOwner is not null && invocation.ReceiverPath is { Count: > 0 } path ? TypeSubstitution.ForPath(Ancestry.Unwrap(receiverType) as ConstructedType, path, interner)
-                : Ancestry.SubstitutionTo(receiverType, declaring, interner);
+            var substitution = ReceiverClosing(invocation, receiverType, declaring, slotOwner is not null);
             into.Edges.Add(new StorageEdge(method, StorageAccess.Read, (substitution ?? TypeSubstitution.Empty).Extend(TypeSubstitution.ForMethod(method, typeArguments))));
 
             if(slotOwner is not null)
@@ -261,10 +259,23 @@ internal sealed class StorageEffects(ProgramModelClass model)
         }
     }
 
+    private TypeSubstitution? ReceiverClosing(InvocationExpression invocation, IMistType? receiverType, MemberType declaring, bool selectsDefault)
+    {
+        if(receiverType is null)
+        {
+            return null;
+        }
+
+        return selectsDefault && invocation.ReceiverPath is { Count: > 0 } path
+            ? TypeSubstitution.ForPath(Ancestry.Unwrap(receiverType) as ConstructedType, path, interner)
+            : Ancestry.SubstitutionTo(receiverType, declaring, interner);
+    }
+
     private void Default(
         InvocationExpression invocation, Method slot, AbstractType slotOwner, IMistType? receiverType, IReadOnlyList<IMistType> typeArguments, StorageEffect into)
     {
-        if(receiverType is null || DefaultAnswers.ClassAnswering(receiverType, slotOwner, interner) is not { } answering)
+        if(receiverType is null || DefaultAnswers.ClassAnswering(receiverType, slotOwner, interner) is not { } answering
+            || DefaultAnswers.Reimplementable(answering, slot, invocation.DefaultClosing))
         {
             Foreign(invocation.Arguments.Select(argument => argument.Type).ToList(), into);
             return;

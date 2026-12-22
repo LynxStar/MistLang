@@ -267,10 +267,10 @@ internal static class ConversionRelation
                 && (ReferenceEquals(leftShape, rightShape) || SameAnonymousShape(leftShape, rightShape));
         }
 
-        if(!anonymousMember && (string.Equals(left.FullyQualifiedName, right.FullyQualifiedName, StringComparison.Ordinal)
-            || (left is DeclaredType { ClrMetadataName: { } leftRuntime }
-                && right is DeclaredType { ClrMetadataName: { } rightRuntime }
-                && string.Equals(leftRuntime, rightRuntime, StringComparison.Ordinal))))
+        if(!anonymousMember && (left is DeclaredType leftDeclared && right is DeclaredType rightDeclared
+            ? DistinctDeclarations.NamesOneType(leftDeclared, rightDeclared)
+            : string.Equals(left.FullyQualifiedName, right.FullyQualifiedName, StringComparison.Ordinal)
+                && !DistinctDeclarations.Among(left, right)))
         {
             return true;
         }

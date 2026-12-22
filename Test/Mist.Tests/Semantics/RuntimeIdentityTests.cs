@@ -42,12 +42,30 @@ public sealed class RuntimeIdentityTests
     }
 
     [Fact]
+    public void SameNamedDeclarationsOfTwoNamespaces_StayDifferentInsideAStructuralType()
+    {
+        var list = built.Type("List<>");
+        var number = built.Type("Int32");
+        var left = Runtime("C", "A", null);
+        var right = Runtime("C", "B", null);
+
+        AssertDistinct(TupleOf(left, number), TupleOf(right, number));
+        AssertDistinct(Named(TupleOf(left, number), "Cell", "Count"), Named(TupleOf(right, number), "Cell", "Count"));
+        AssertDistinct(TupleOf(TupleOf(left, number), number), TupleOf(TupleOf(right, number), number));
+        AssertDistinct(Constructed(list, left), Constructed(list, right));
+        AssertDistinct(TupleOf(Constructed(left, number), number), TupleOf(Constructed(right, number), number));
+        AssertDistinct(new FunctionType([left], number), new FunctionType([right], number));
+        Assert.True(ConversionRelation.IsIdentity(TupleOf(left, number), Named(TupleOf(left, number), "Cell", "Count")));
+    }
+
+    [Fact]
     public void TwoDeclarationsOfOneRuntimeType_AreOneType()
     {
         var intrinsic = Runtime("List<>", "Standard", "System.Collections.Generic.List`1");
         var projected = Runtime("List<>", "System.Collections.Generic", "System.Collections.Generic.List`1");
 
         Assert.True(ConversionRelation.IsIdentity(intrinsic, projected));
+        Assert.True(ConversionRelation.IsIdentity(TupleOf(intrinsic, built.Type("Int32")), TupleOf(projected, built.Type("Int32"))));
         Assert.True(ConversionRelation.IsIdentity(
             Constructed(intrinsic, Tuple("String", "Int32")), Constructed(projected, Named(Tuple("String", "Int32"), "Name", "Score"))));
     }
@@ -61,6 +79,17 @@ public sealed class RuntimeIdentityTests
         var projected = Runtime("Type", "Probe", other is null ? null : "System.Reflection.TypeInfo");
 
         Assert.False(ConversionRelation.IsIdentity(intrinsic, projected));
+    }
+
+    private static void AssertDistinct(IMistType left, IMistType right)
+    {
+        Assert.False(ConversionRelation.IsIdentity(left, right));
+        Assert.False(ConversionRelation.IsWithinAsItself(left, right));
+    }
+
+    private TupleType TupleOf(params IMistType[] elements)
+    {
+        return built.Interner.GetOrCreateTupleType([.. elements]);
     }
 
     private static ClassType Runtime(string name, string namespaceName, string? runtimeName)

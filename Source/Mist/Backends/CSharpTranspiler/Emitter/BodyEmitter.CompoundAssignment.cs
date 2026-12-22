@@ -27,7 +27,9 @@ internal static partial class BodyEmitter
         if(UnitHoisting.CompoundRead(compound.Target) is { } old)
         {
             // Updating the saved value preserves C#'s compound-assignment conversions when the original field is reacquired.
-            var updated = OperatorUpdate(compound, old, diagnostics);
+            var updated = CarriedOperator.Applies(compound)
+                ? $"{old} = {Operation(compound, old, diagnostics)}"
+                : OperatorUpdate(compound, old, diagnostics);
             return WriteSavedCompound(compound.Target, Target(compound, diagnostics), $"({updated})", diagnostics);
         }
 
@@ -267,6 +269,7 @@ internal static partial class BodyEmitter
 
     private static string Target(CompoundAssignmentExpression compound, DiagnosticBag diagnostics)
     {
+        using var storing = UnsafeReach.Storing(compound.Target);
         if(LifetimeLowering.LentAt(compound.Target) is not null)
         {
             var writer = new CSharpWriter();

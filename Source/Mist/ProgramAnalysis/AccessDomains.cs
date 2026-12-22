@@ -46,6 +46,17 @@ internal static class AccessDomains
             : Declarations.Parts(type).All(part => Reaches(owner, assembly, part));
     }
 
+    public static MistType? Unreached(MistType? owner, MistAssembly? assembly, IMistType type)
+    {
+        return type switch
+        {
+            TypeAlias { AliasedType: { } aliased } => Unreached(owner, assembly, aliased),
+            DeclaredType declared => Blocking(owner, assembly, declared),
+            IQualifiedType qualified => Unreached(owner, assembly, qualified.ReferentType),
+            _ => Declarations.Parts(type).Select(part => Unreached(owner, assembly, part)).FirstOrDefault(hidden => hidden is not null),
+        };
+    }
+
     /// <summary>
     /// Requirement 11.1 intersects nested accessibility with every enclosing domain. Name the
     /// outermost blocker, as C# does; judge non-public top-level types against the compilation

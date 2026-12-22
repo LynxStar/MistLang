@@ -58,10 +58,10 @@ internal static class CarrierVisibility
                 && (constructed.Enclosing is null || IsPublic(constructed.Enclosing)),
             ITupleType tuple => tuple.ElementTypes.All(IsPublic),
             UnionType union => union.Constituents.All(IsPublic),
-            MemberType member => member.Modifiers.Accessibility == Accessibility.Public
-                && (member.DeclaringType is null || IsPublic(member.DeclaringType)),
-            EnumType enumeration => enumeration.Modifiers.Accessibility == Accessibility.Public
-                && (enumeration.DeclaringType is null || IsPublic(enumeration.DeclaringType)),
+            IFunctionType function => function.ParameterTypes.Append(function.ReturnType).All(IsPublic),
+            IQualifiedType qualified => IsPublic(qualified.ReferentType),
+            DeclaredType named => Declarations.ModifiersOf(named) is null or { Accessibility: Accessibility.Public }
+                && (named.DeclaringType is null || IsPublic(named.DeclaringType)),
             _ => true,
         };
     }

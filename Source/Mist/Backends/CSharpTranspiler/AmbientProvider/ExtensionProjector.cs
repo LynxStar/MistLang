@@ -164,6 +164,7 @@ internal static class ExtensionProjector
         var projected = new Method(method.Name, returnType, parameters, modifiers)
         {
             Scope = methodScope,
+            ProjectedBlock = extensionBlock,
             SequenceLengthOperation = ClrSequenceLengths.Of(method),
             ClrReceiver = ParameterProjector.BuildModifier(receiverParam),
         };

@@ -119,6 +119,21 @@ internal static class ConstructorEmitter
             modifiers = "internal ";
         }
 
+        var guarded = ChainGuards.Guards(constructor);
+        if(guarded)
+        {
+            var supplied = constructor.ParametersList.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name))
+                .Append($"default({ChainGuards.Type})");
+            writer.WriteLine($"{modifiers}{name}({string.Join(", ", parts)}) : this({string.Join(", ", supplied)})");
+            using(writer.Block())
+            {
+            }
+
+            writer.WriteBlankLine();
+            parts.Add($"{ChainGuards.Type} {ChainGuards.Ends}");
+            modifiers = ChainGuards.Accessibility(constructor);
+        }
+
         writer.Write($"{modifiers}{name}({string.Join(", ", parts)})");
 
         var hosted = new List<StatementHost.Hosted>();
@@ -172,11 +187,13 @@ internal static class ConstructorEmitter
             var clauseFlags = new Dictionary<Parameter, string>(ReferenceEqualityComparer.Instance);
             foreach(var argument in hostedArguments.Distinct<Expression>(ReferenceEqualityComparer.Instance))
             {
-                var operand = captured.Find(kept => ReferenceEquals(kept.Argument, argument));
+                var operand = captured.Find(kept => kept.Flag is null && ReferenceEquals(kept.Argument, argument));
+                var leaves = captured.FindAll(kept => kept.Flag is not null && ReferenceEquals(kept.Argument, argument));
                 var ending = ChainOperands.EndedBy(argument, constructor, captured);
                 var value = operand?.Value ?? argument;
                 var owing = inline is null ? ChainOperands.OwedBy(argument, value, constructor, held, clauseFlags) : null;
-                var hosts = ending.Count > 0 || owing is not null || StatementHost.NeedsStatements(value, inlineClones: true)
+                var abandons = guarded && ChainOperands.MayAbandon(argument, constructor);
+                var hosts = ending.Count > 0 || owing is not null || leaves.Count > 0 || abandons || StatementHost.NeedsStatements(value, inlineClones: true)
                     || RegistersStamps(argument, constructor);
                 if(!hosts && operand is null)
                 {
@@ -189,7 +206,7 @@ internal static class ConstructorEmitter
                     BodyEmitter.WithInlineArgumentClones(() => BodyEmitter.EmitExpression(value, call, diagnostics));
                 }
                 else if(StatementHost.Emit(value, $"__ChainArgument{argument.Node.Span.Start}", value.Type,
-                    constructor.ParametersList, call, diagnostics, constructor: constructor, ending: ending, owing: owing) is { } host)
+                    constructor.ParametersList, call, diagnostics, constructor: constructor, ending: ending, owing: owing, leaves: leaves, guarded: abandons) is { } host)
                 {
                     hosted.Add(host);
                 }
@@ -203,15 +220,23 @@ internal static class ConstructorEmitter
             }
 
             using var trackedArguments = ConstructionLowering.EnterChainArguments(constructor, chainConstruction is null ? null : construction);
+            var ends = ChainGuards.Guards(chain) ? ChainOperands.EndsAtCall(constructor, captured, held?.AtBody, clauseFlags) : null;
             BodyEmitter.WithInlineArgumentClones(() => BodyEmitter.EmitArguments(constructor.ChainArgumentsList,
                 chain?.ParametersList, constructor.ChainParameterTypes, writer, diagnostics, chain, chainConstruction, inline));
-            writer.Append(")");
+            writer.Append(ends is null ? ")" : BodyEmitter.HasArguments(constructor.ChainArgumentsList, chain?.ParametersList) ? $", {ends})" : $"{ends})");
         }
 
         if(!loweredToCall && constructor.ChainKind == ConstructorChainKind.None && !constructor.Modifiers.IsStatic
             && concrete?.BaseType is { } baseType)
         {
-            EmitImplicitChain(concrete, baseType, writer, diagnostics);
+            if(guarded && ImplicitChains.Of(concrete) is Constructor implied && ChainGuards.Guards(implied))
+            {
+                writer.Append($" : base({ChainGuards.Ends})");
+            }
+            else
+            {
+                EmitImplicitChain(concrete, baseType, writer, diagnostics);
+            }
         }
 
         writer.AppendLine();
@@ -219,7 +244,12 @@ internal static class ConstructorEmitter
         var deferInstanceInitializers = nameOverride is null && StructFieldInitializers.Deferred(concrete);
         using(writer.Block())
         {
-            ChainOperands.EmitEnds(captured.Where(operand => operand.Lent), writer);
+            ChainOperands.EmitAbandoned([], [], writer, emitConstructor, guarded);
+        }
+
+        void emitConstructor()
+        {
+            ChainOperands.EmitEnds(captured.FindAll(operand => operand.Lent), [], writer);
             if(trackedReceiver)
             {
                 var initial = chainConstruction is not null ? $"{chainConstruction}.ReturnConstructed"

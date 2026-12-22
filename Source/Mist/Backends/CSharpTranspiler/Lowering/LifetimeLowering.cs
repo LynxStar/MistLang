@@ -34,6 +34,9 @@ internal static class LifetimeLowering
     private static bool releasesConstruction;
 
     [ThreadStatic]
+    private static bool endsLent;
+
+    [ThreadStatic]
     private static Dictionary<Expression, (string Temp, string Flag)>? lent;
 
     [ThreadStatic]
@@ -93,6 +96,7 @@ internal static class LifetimeLowering
         used = false;
         carried = null;
         releasesConstruction = false;
+        endsLent = false;
     }
 
     public static bool Used()
@@ -100,9 +104,10 @@ internal static class LifetimeLowering
         return used;
     }
 
-    public static void RequireRuntime()
+    public static void RequireRuntime(bool lentEnds = false)
     {
         used = true;
+        endsLent |= lentEnds;
     }
 
     public static Body? Enter(Block body, Method? method = null, ConcreteType? holder = null, LocalTiers? tiers = null)
@@ -222,6 +227,13 @@ internal static class LifetimeLowering
         lent![value] = (temp, flag);
         flags![value] = flag;
         return (temp, flag, value.Type);
+    }
+
+    public static void AdoptLent(Expression value, string temp, string flag)
+    {
+        used = true;
+        lent![value] = (temp, flag);
+        flags![value] = flag;
     }
 
     public static (string Temp, string Flag)? LentAt(Expression value)
@@ -683,6 +695,16 @@ internal static class LifetimeLowering
             {
                 writer.WriteLine("present = value;");
                 writer.WriteLine("return value;");
+            }
+
+            if(endsLent)
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine($"internal readonly struct LentEnds({TypeNames.Of("System.Action")} ends)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("public void End() => ends?.Invoke();");
+                }
             }
 
             writer.WriteBlankLine();

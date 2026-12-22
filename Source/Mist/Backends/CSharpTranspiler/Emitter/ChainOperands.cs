@@ -6,6 +6,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Holdings = System.Collections.Immutable.ImmutableDictionary<object, Mist.ProgramAnalysis.Flow.Holding>;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -13,8 +14,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// What a chain clause C# keeps as a clause must hold of its own operands. The clause has no statement, so
 /// each is captured into a variable the clause declares and the body can see: one lent to the chained
 /// constructor ends as the body begins, and a later argument that may throw runs in a host that ends every
-/// operand captured before it. Nothing in C# runs between the clause and the body when the chained constructor
-/// itself throws, so on that path a lent operand is left unended.
+/// operand captured before it. Where the chained constructor itself throws, <see cref="ChainGuards"/> has it run
+/// the end the clause passes it.
 /// <para>
 /// The constructor's own owned parameters are the clause's too until it hands them on, so the same hosts end
 /// the ones still held, and tell the body through a variable where only some paths handed one on.
@@ -35,11 +36,17 @@ internal static class ChainOperands
         for(var i = 0; i < call.Arguments.Count; i++)
         {
             var operand = Operands.Unwrapped(call.Arguments[i]);
-            var lends = lent.Contains(operand);
+            var leaves = Operands.Selected(operand).ToList();
+            var lends = leaves.TrueForAll(lent.Contains);
             if((lends || taken.Contains(operand) || HandsSelection(call, i)) && ParameterAt(chained, call.Arguments.Count, i) is { } parameter
                 && !ConstructionLowering.Carries(parameter.Type))
             {
                 captured.Add(new Captured(call.Arguments[i], operand, i, lends, BodyEmitter.TemporaryName()));
+            }
+            else if(!lends && ParameterAt(chained, call.Arguments.Count, i) is { Modifier.IsRef: false } mixed && !ConstructionLowering.Carries(mixed.Type) && CanHost(operand))
+            {
+                captured.AddRange(leaves.Where(lent.Contains)
+                    .Select(leaf => new Captured(call.Arguments[i], leaf, i, Lent: true, BodyEmitter.TemporaryName(), BodyEmitter.TemporaryName())));
             }
         }
 
@@ -55,6 +62,18 @@ internal static class ChainOperands
             : [.. captured.Where(operand => operand.Index < index)];
     }
 
+    public static bool MayAbandon(Expression argument, Constructor constructor)
+    {
+        var index = constructor.ChainArgumentsList.FindIndex(passed => ReferenceEquals(passed, argument));
+        return index >= 0 && LocalLifetimes.ArgumentMayThrow(argument) && CanHost(argument) && constructor.ChainedConstructor is { } chained
+            && ParameterAt(chained, constructor.ChainArgumentsList.Count, index) is { Modifier.IsRef: false };
+    }
+
+    public static bool CanHost(Expression value)
+    {
+        return !RefStructs.Is(value.Type) && !BodyEmitter.ReadsHiddenValues(value);
+    }
+
     private static bool HandsSelection(NewExpression call, int index)
     {
         return Operands.Unwrapped(call.Arguments[index]) is SwitchExpression or CoalesceExpression && LocalLifetimes.IsTracked(call.Arguments[index].Type)
@@ -68,7 +87,7 @@ internal static class ChainOperands
     public static Owing? OwedBy(Expression argument, Expression value, Constructor constructor, ChainLifetimes? lifetimes, Dictionary<Parameter, string> flags)
     {
         var index = constructor.ChainArgumentsList.FindIndex(passed => ReferenceEquals(passed, argument));
-        if(index < 0 || constructor.ChainedConstructor is not { } chained || RefStructs.Is(value.Type) || BodyEmitter.ReadsHiddenValues(value)
+        if(index < 0 || constructor.ChainedConstructor is not { } chained || !CanHost(value)
             || ParameterAt(chained, constructor.ChainArgumentsList.Count, index) is not { Modifier.IsRef: false })
         {
             return null;
@@ -92,9 +111,38 @@ internal static class ChainOperands
                 && (mayThrow || LocalLifetimes.IsTracked(owed.Parameter.Type)));
     }
 
-    public static void EmitAbandoned(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed, CSharpWriter writer, Action emit)
+    /// <summary>
+    /// What the clause still holds as the chained constructor runs, for that constructor to end where it throws, or
+    /// null where it holds nothing. A closure carries it, which no by-reference value can enter.
+    /// </summary>
+    public static string? EndsAtCall(Constructor constructor, IReadOnlyList<Captured> captured, Holdings? held, Dictionary<Parameter, string> flags)
     {
-        if(captured.Count == 0 && owed.Count == 0)
+        var owed = constructor.ParametersList.Where(parameter => LocalLifetimes.IsTracked(parameter.Type)
+                && LifetimeOwners.Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership))
+            .Select(parameter => (Parameter: parameter, Holding: held?.GetValueOrDefault(parameter, Holding.Owned) ?? Holding.Owned))
+            .Where(owned => owned.Holding is Holding.Owned || (owned.Holding is not Holding.Unowned && flags.ContainsKey(owned.Parameter)))
+            .Select(owned => new Owed(owned.Parameter, owned.Holding is Holding.Owned ? null : flags[owned.Parameter], Declares: false))
+            .Concat(Released(constructor, null, mayThrow: true).Select(released => new Owed(released.Parameter, null, Declares: false)))
+            .Where(owned => !RefStructs.Is(owned.Parameter.Type) && !ConstructionLowering.Carries(owned.Parameter.Type));
+        var ends = Endings([.. captured.Where(operand => operand.Lent && !RefStructs.Is(operand.Value.Type))], [.. owed])
+            .Select(end => end.Flag is null ? end.Release : $"if ({end.Flag}) {{ {end.Release} }}").ToList();
+        var guarded = ChainGuards.Guards(constructor);
+        if(ends.Count == 0)
+        {
+            return guarded ? ChainGuards.Ends : null;
+        }
+
+        if(guarded)
+        {
+            ends.Add($"{ChainGuards.Ends}.End();");
+        }
+
+        return $"new {ChainGuards.Type}(() => {{ {string.Join(" ", ends)} }})";
+    }
+
+    public static void EmitAbandoned(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed, CSharpWriter writer, Action emit, bool guarded = false)
+    {
+        if(captured.Count == 0 && owed.Count == 0 && !guarded)
         {
             emit();
             return;
@@ -109,21 +157,10 @@ internal static class ChainOperands
         writer.WriteLine("catch");
         using(writer.Block())
         {
-            EmitEnds(captured, writer);
-            foreach(var held in owed.Reverse())
+            EmitEnds(captured, owed, writer);
+            if(guarded)
             {
-                var release = DropInsertion.EndChain(IdentifierSpelling.Of(held.Parameter.Name), held.Parameter.Type, blocking: false);
-                if(held.Flag is null)
-                {
-                    writer.WriteLine(release);
-                    continue;
-                }
-
-                writer.WriteLine($"if ({held.Flag})");
-                using(writer.Block())
-                {
-                    writer.WriteLine(release);
-                }
+                writer.WriteLine($"{ChainGuards.Ends}.End();");
             }
 
             writer.WriteLine("throw;");
@@ -137,12 +174,29 @@ internal static class ChainOperands
         return $"{TypeNames.Of("MistOwnership")}.Present{type}({value}, out var {operand.Name})";
     }
 
-    public static void EmitEnds(IEnumerable<Captured> captured, CSharpWriter writer)
+    public static void EmitEnds(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed, CSharpWriter writer)
     {
-        foreach(var operand in captured.Reverse())
+        foreach(var (flag, release) in Endings(captured, owed))
         {
-            writer.WriteLine(DropInsertion.EndChain(operand.Name, operand.Value.Type, blocking: false));
+            if(flag is null)
+            {
+                writer.WriteLine(release);
+                continue;
+            }
+
+            writer.WriteLine($"if ({flag})");
+            using(writer.Block())
+            {
+                writer.WriteLine(release);
+            }
         }
+    }
+
+    private static IEnumerable<(string? Flag, string Release)> Endings(IReadOnlyList<Captured> captured, IReadOnlyList<Owed> owed)
+    {
+        return captured.Reverse().Select(operand => (operand.Flag, DropInsertion.EndChain(operand.Name, operand.Value.Type, blocking: false)))
+            .Concat(owed.Reverse().Select(held =>
+                (held.Flag, DropInsertion.EndChain(IdentifierSpelling.Of(held.Parameter.Name), held.Parameter.Type, blocking: false))));
     }
 
     private static Parameter? ParameterAt(Constructor chained, int count, int index)
@@ -155,5 +209,5 @@ internal static class ChainOperands
 
     internal sealed record Owing(LifetimePlan? Plan, IReadOnlyList<Owed> Parameters);
 
-    internal sealed record Captured(Expression Argument, Expression Value, int Index, bool Lent, string Name);
+    internal sealed record Captured(Expression Argument, Expression Value, int Index, bool Lent, string Name, string? Flag = null);
 }

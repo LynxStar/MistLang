@@ -12,13 +12,15 @@ namespace Mist.ProgramModel.Model.Enums;
 /// <see cref="Direction"/> is not a fourth primitive: it is what a CALL SITE must spell, where the rest
 /// describe the declaration. For a Mist parameter the two agree; for a projected CLR one it is not
 /// derivable, since <c>[In] ref</c> and a genuine <c>in</c> arrive as the same flag pair and require
-/// opposite keywords.
+/// opposite keywords. <see cref="IsScoped"/> is likewise read from a projected CLR parameter only: its
+/// callee cannot return the reference it is handed.
 /// </remarks>
 public readonly record struct ParameterModifier(
     bool IsReadonly,
     bool IsRef,
     OwnershipKind Ownership,
-    ByRefDirection Direction = ByRefDirection.None)
+    ByRefDirection Direction = ByRefDirection.None,
+    bool IsScoped = false)
 {
     internal static ParameterModifier ForQualification(OwnershipKind mode)
     {

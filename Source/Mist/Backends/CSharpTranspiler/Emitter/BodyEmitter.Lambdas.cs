@@ -149,7 +149,7 @@ internal static partial class BodyEmitter
         {
             var ending = LifetimeLowering.Active.EndsAtStatement(result);
             var unit = YieldsUnit(lambda);
-            var discarded = EndedValues.ReturnsNothing(lambda) && (!unit || ending);
+            var discarded = EndedValues.ReturnsNothing(lambda) && (!unit || ending || lambda.IsAsync);
             var discard = discarded && !ending ? DiscardedResult.Lead(result) : null;
             var owners = LifetimeLowering.Active.Bound(result);
 
@@ -159,7 +159,7 @@ internal static partial class BodyEmitter
             var awaited = discarded && EndedValues.AwaitedBy(lambda) is not null;
 
             if(call is null && localFunction is null && !lambda.Parameters.Any(parameter => CapturedReceivers.Box(parameter) is not null)
-                && !keeps && !NeedsStatements(result, discarded) && !RestoresAfterStatement(result) && LentValues.Within(result).Count == 0 && discard is null && owners.Count == 0 && !(ending && unit) && !awaited)
+                && !keeps && !NeedsStatements(result, discarded) && !RestoresAfterStatement(result) && LentValues.Within(result).Count == 0 && discard is null && owners.Count == 0 && !(discarded && unit) && !awaited)
             {
                 writer.Append(" ");
                 EmitEntering(result, slot, writer, diagnostics);
@@ -184,7 +184,7 @@ internal static partial class BodyEmitter
                     EmitWithPatternOwners(owners, () => EmitSequenced(result, discarded ? discard : "return ", writer, diagnostics, slot: slot,
                         constructionReturn: !discarded && slot is not null && ConstructionLowering.Carries(slot) ? call : null), writer);
                 }, writer);
-                if(ending && unit)
+                if(discarded && unit)
                 {
                     writer.WriteLine(UnitReturn);
                 }

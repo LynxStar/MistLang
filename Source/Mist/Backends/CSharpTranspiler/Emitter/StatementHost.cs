@@ -19,7 +19,12 @@ internal static class StatementHost
 {
     public static bool NeedsStatements(Expression value, bool inlineClones = false)
     {
-        return LifetimeLowering.HoldsSwitchField(value) || BodyEmitter.NeedsStatements(value, discarded: false, inlineClones: inlineClones);
+        return LifetimeLowering.HoldsSwitchField(value) || Lends(value) || BodyEmitter.NeedsStatements(value, discarded: false, inlineClones: inlineClones);
+    }
+
+    private static bool Lends(Expression value)
+    {
+        return LentValues.Within(value).Count > 0 || LentValues.HeldWithin([value]).Any();
     }
 
     public static Hosted? Emit(
@@ -36,7 +41,7 @@ internal static class StatementHost
             return null;
         }
 
-        var plan = LifetimeLowering.SwitchFieldPlan([value]);
+        var plan = Lends(value) ? LocalLifetimes.Plan(value) : LifetimeLowering.SwitchFieldPlan([value]);
         if(plan is null && !BodyEmitter.NeedsStatements(value, discarded: false)
             && ((construction is null && !constructionValue) || !BodyWalker.DescendantsAndSelf(value).OfType<InvocationExpression>()
                 .Any(call => call.Method is { } method && ConstructionLowering.TracksCall(method))))
@@ -76,8 +81,8 @@ internal static class StatementHost
             using(writer.Block())
             {
                 using var lifetimes = method.Lifetimes is { } plan ? LifetimeLowering.Enter(plan) : null;
-                BodyEmitter.EmitSequenced(method.Value, "return ", writer, diagnostics, slot: method.Type,
-                    construction: method.Construction, constructionValue: method.ConstructionValue);
+                BodyEmitter.EmitLending(method.Value, writer, () => BodyEmitter.EmitSequenced(method.Value, "return ", writer, diagnostics, slot: method.Type,
+                    construction: method.Construction, constructionValue: method.ConstructionValue));
             }
         }
     }

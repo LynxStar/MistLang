@@ -4,7 +4,9 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -48,5 +50,50 @@ public sealed class StatementHostLifetimeTests
         var read = emitted.IndexOf($"{holder}.Contents.Count", StringComparison.Ordinal);
         Assert.True(make.Index < mutate && mutate < read && read < release.Index, emitted);
         Assert.True(release.Index < emitted.IndexOf("return ", StringComparison.Ordinal), emitted);
+    }
+
+    [Theory]
+    [InlineData("lent argument")]
+    [InlineData("receiver")]
+    public void AValueThatLendsAFreshTemporaryIsHostedAndEndsItAsItReturns(string use)
+    {
+        var f = new LifetimeFragments();
+        var glance = new Method("Glance", f.Int32, [new Parameter("t", f.Token, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Frozen))],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var count = new Field("Count", f.Int32, default, default) { DeclaringType = f.Token };
+        Expression value = use == "receiver"
+            ? new MemberAccessExpression(HandBuiltModel.Node(), f.New(1), "Count", f.Int32, member: new FieldResult(count, f.Token, []))
+            : f.Call(glance, f.New(1));
+        var site = new CSharpWriter();
+        var methods = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        var hosted = StatementHost.Emit(value, "__InitializeF", f.Int32, [], site, diagnostics);
+        StatementHost.EmitMethods(hosted is null ? [] : [hosted], methods, diagnostics);
+
+        Assert.True(StatementHost.NeedsStatements(value));
+        Assert.Equal("__InitializeF()", site.ToString());
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var emitted = methods.ToString();
+        var made = Assert.Single(Regex.Matches(emitted, @"MistOwnership\.Taken\((?<held>__e\d+) = new Token\(1\), ref (?<flag>__e\d+)\)"));
+        var release = Assert.Single(Regex.Matches(emitted, $@"if \({made.Groups["flag"].Value}\)\s*\{{\s*{made.Groups["held"].Value}\.Drop\(\);"));
+        var returned = emitted.IndexOf("return ", StringComparison.Ordinal);
+        Assert.True(returned >= 0 && returned < made.Index && made.Index < emitted.IndexOf("finally", StringComparison.Ordinal)
+            && emitted.IndexOf("finally", StringComparison.Ordinal) < release.Index, emitted);
+    }
+
+    [Fact]
+    public void AValueThatLendsNothingStaysWhereItStood()
+    {
+        var f = new LifetimeFragments();
+        var value = f.Call(f.Risky);
+        var site = new CSharpWriter();
+
+        var hosted = StatementHost.Emit(value, "__InitializeF", f.Int32, [], site, new DiagnosticBag());
+
+        Assert.False(StatementHost.NeedsStatements(value));
+        Assert.Null(hosted);
+        Assert.Equal("Sink.Risky()", site.ToString());
     }
 }

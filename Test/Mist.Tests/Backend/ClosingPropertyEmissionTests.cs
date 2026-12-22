@@ -255,6 +255,36 @@ public sealed class ClosingPropertyEmissionTests
     }
 
     [Fact]
+    public void AnArmAfterAGuardThatWaitsDoesNotReadARefStruct()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var holder = HandBuiltModel.Struct("Holder");
+        holder.Modifiers = new MemberModifiers { IsRef = true };
+        var held = Computed(holder, "Held", At(1));
+        var tested = HandBuiltRefinements.Local(holder, "a");
+
+        var emitted = ValueRouteProbes.Emit(new SwitchExpression(HandBuiltModel.Node(), tested,
+            [arm(holding(1), Waits(), 0), arm(new DisjunctionPattern(HandBuiltModel.Node(), holder, [holding(2), holding(3)]), null, 1), arm(new CatchAllPattern(HandBuiltModel.Node(), holder, null), null, 2)], slots.Int));
+
+        var waits = emitted.IndexOf("await ", StringComparison.Ordinal);
+        Assert.True(waits > 0, emitted);
+        Assert.Contains(" = a.Held : ", emitted[..waits], StringComparison.Ordinal);
+        Assert.DoesNotContain("a.Held", emitted[waits..], StringComparison.Ordinal);
+
+        SwitchArm arm(Pattern pattern, Expression? guard, long result)
+        {
+            return new SwitchArm(HandBuiltModel.Node(), pattern, guard, HandBuiltModel.Literal(slots.Int, result));
+        }
+
+        PropertyPattern holding(long value)
+        {
+            return new PropertyPattern(HandBuiltModel.Node(), holder,
+                [new PropertySubpattern(HandBuiltModel.Node(), held.Name, Members((count, value)), At(1), new PropertyResult(held, holder, []))]);
+        }
+    }
+
+    [Fact]
     public void ADiscardedMemberIsNotRead()
     {
         using var routes = SlotRoutes.Enter([slot]);
@@ -280,6 +310,16 @@ public sealed class ClosingPropertyEmissionTests
         var arms = patterns.Append(new CatchAllPattern(HandBuiltModel.Node(), subject, null))
             .Select((pattern, i) => new SwitchArm(HandBuiltModel.Node(), pattern, null, HandBuiltModel.Literal(slots.Int, (long)i)));
         return ValueRouteProbes.Emit(new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(subject, "a"), [.. arms], slots.Int));
+    }
+
+    private static InvocationExpression Waits()
+    {
+        var built = new HandBuiltModel();
+        var (boolean, definition) = (built.Type("Boolean"), built.Type("Task<>"));
+        var check = new Method("CheckAsync", new ConstructedType(definition, [boolean]), [], new MemberModifiers { IsStatic = true });
+        var drop = new Method("Drop", boolean, [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = definition };
+        var called = new LifetimeFragments().Call(check);
+        return new InvocationExpression(HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), called, "Drop", boolean), [], boolean, drop, []);
     }
 
     private ConstructedType At(long value)

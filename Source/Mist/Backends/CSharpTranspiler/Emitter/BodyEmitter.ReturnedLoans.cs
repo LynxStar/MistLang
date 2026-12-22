@@ -51,7 +51,16 @@ internal static partial class BodyEmitter
         }
         else
         {
-            EmitExpression(expression, writer, diagnostics);
+            var enclosing = discardedChange;
+            discardedChange = expression;
+            try
+            {
+                EmitExpression(expression, writer, diagnostics);
+            }
+            finally
+            {
+                discardedChange = enclosing;
+            }
         }
     }
 

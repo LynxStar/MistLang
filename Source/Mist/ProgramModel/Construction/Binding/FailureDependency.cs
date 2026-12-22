@@ -61,6 +61,7 @@ internal static class FailureDependency
             ArrayLiteralExpression literal => literal.Elements,
             FlagsLiteralExpression literal => literal.Elements,
             FlagReadExpression read => [read.Receiver, read.Flags],
+            FlagChangeExpression change => [change.Flags, change.On],
             TupleLiteralExpression tuple => tuple.Elements,
             AnonymousObjectExpression anonymous => anonymous.Values,
             SpreadExpression spread => [spread.Operand],

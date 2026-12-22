@@ -34,6 +34,8 @@ internal static partial class UnitHoisting
             AssignmentExpression { Target: MemberAccessExpression { IsConditional: true } target } assignment =>
                 [new Operand(target.Receiver), new Operand(assignment.Value, Conditional: true)],
             AssignmentExpression assignment => [.. Target(assignment.Target), new Operand(assignment.Value, Conditional: assignment.IsCoalescing)],
+            CompoundAssignmentExpression { Value: FlagChangeExpression change } flags => [.. Target(flags.Target),
+                .. new[] { change.Flags, change.On }.Where(value => !BodyEmitter.IsConstant(value)).Select(value => new Operand(value))],
             CompoundAssignmentExpression compound => [.. Target(compound.Target),
                 new Operand(compound.Value, Reading: ArgumentReading(compound.Operator?.ParametersList, 1, compound.Operator))],
             ReplaceExpression replace => [new Operand(replace.Value), .. Target(replace.Slot)],

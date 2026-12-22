@@ -185,7 +185,12 @@ internal sealed class AsyncLentLocations
                     locations.RegisterCall(operation, AsyncOperatorEmitter.Operands(expression).Arguments);
                     break;
                 case Expression expression when AsyncAccessors.IsUse(expression):
-                    var target = expression is AssignmentExpression assignment ? assignment.Target : expression;
+                    var target = expression switch
+                    {
+                        AssignmentExpression assignment => assignment.Target,
+                        CompoundAssignmentExpression compound => compound.Target,
+                        _ => expression,
+                    };
                     if(AsyncAccessorReceiver.At(target, AsyncAccessors.Called(expression)) is { HasCell: true })
                     {
                         locations.RegisterReceiver(AsyncAccessorReceiver.ExplicitReceiver(target));

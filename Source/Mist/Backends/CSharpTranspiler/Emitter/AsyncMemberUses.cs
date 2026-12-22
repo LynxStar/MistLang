@@ -82,7 +82,7 @@ internal static class AsyncMemberUses
                 => (expression.Node, boundary),
             FunctionReferenceExpression reference when AsyncPromotion.ThroughSpecial(reference.Method)
                 => (reference.Node, "a synchronous method reference"),
-            CompoundAssignmentExpression compound when AsyncAccessors.IsUse(compound) || AsyncAccessors.IsUse(compound.Target)
+            CompoundAssignmentExpression { Value: not FlagChangeExpression } compound when AsyncAccessors.IsUse(compound) || AsyncAccessors.IsUse(compound.Target)
                 => (compound.Node, "a read-modify-write accessor use"),
             AssignmentExpression { IsCoalescing: true } assignment when AsyncAccessors.IsUse(assignment) || AsyncAccessors.IsUse(assignment.Target)
                 => (assignment.Node, "a coalescing accessor assignment"),

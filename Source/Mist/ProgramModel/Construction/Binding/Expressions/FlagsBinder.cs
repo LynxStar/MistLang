@@ -80,6 +80,32 @@ internal static class FlagsBinder
         return new FlagReadExpression(node, receiver, flags, type, context.Resolver.LookupWellKnown(WellKnownTypes.Boolean));
     }
 
+    internal static Expression BindChange(ExpressionNode node, FlagReadExpression flag, ExpressionNode value, BindingContext ctx, BuilderContext context)
+    {
+        Expression on;
+        using(ctx.PushTargetType(flag.Type))
+        {
+            on = ExpressionBinder.BindExpression(value, ctx, context);
+        }
+
+        on = ImplicitConversions.At(on, flag.Type, context.ProgramModel.TypeInterner, (ctx.Scope, context));
+
+        if(UnknownViews.HiddenWrite(flag.Receiver, context) is { } hidden)
+        {
+            UnknownViews.Report(hidden.Member, hidden.Receiver, flag.Receiver.Node, context);
+            return new ErrorExpression(node, [flag.Receiver, flag.Flags, on]);
+        }
+
+        var change = new FlagChangeExpression(flag.Node, flag.Flags, on, flag.FlagsType, flag.Type);
+
+        return new CompoundAssignmentExpression(
+            node, CompoundAssignmentBinder.Unnarrowed(flag.Receiver), BinaryOperatorKind.SetFlags, change, flag.Type, null, IncrementForm.None)
+        {
+            TargetRead = flag.Receiver,
+            ResultType = flag.FlagsType,
+        };
+    }
+
     internal static bool IsLiteral(ExpressionNode expression)
     {
         return expression.AsAssignmentOrNull() is { Group0: null } bare && IsLiteral(AssignmentTargets.BarePostfix(bare.Target));

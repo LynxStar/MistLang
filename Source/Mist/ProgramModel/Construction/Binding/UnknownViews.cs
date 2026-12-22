@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding.StorageWrites;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -158,6 +159,28 @@ internal static class UnknownViews
     public static HiddenMember? Hidden(Indexer indexer, StorageAccess access, TypeSubstitution substitution, BuilderContext context)
     {
         return Hidden(indexer, "this[]", access, substitution, context);
+    }
+
+    public static (HiddenMember Member, IMistType Receiver)? HiddenWrite(Expression target, BuilderContext context)
+    {
+        var interner = context.ProgramModel.TypeInterner;
+        var (receiver, hidden) = target switch
+        {
+            MemberAccessExpression { Member: FieldResult or PropertyResult } access when closedWithUnknown(access.Receiver) is { } owner
+                => (owner, Hidden(access.Member, StorageAccess.Write, owner, context)),
+            IndexExpression { Indexer: { DeclaringType: { } declaring } indexer } index when closedWithUnknown(index.Receiver) is { } owner
+                && Ancestry.SubstitutionTo(owner, declaring, interner) is { } substitution
+                => (owner, Hidden(indexer, StorageAccess.Write, substitution, context)),
+            _ => default((ConstructedType, HiddenMember?)),
+        };
+
+        return hidden is { } member ? (member, receiver) : null;
+
+        static ConstructedType? closedWithUnknown(Expression receiver)
+        {
+            var type = receiver is TypeReferenceExpression reference ? reference.ReferencedType : receiver.Type;
+            return Ancestry.Unwrap(type) is ConstructedType closed && IsClosedWithUnknown(closed) ? closed : null;
+        }
     }
 
     /// <summary>

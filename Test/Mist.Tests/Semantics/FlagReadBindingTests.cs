@@ -96,17 +96,6 @@ public sealed class FlagReadBindingTests
         Assert.Equal("A flag is not a variable of its own. Assign it with '=', or pass 'read'.", finding.Message);
     }
 
-    [Fact]
-    public void AnAssignmentKeepsTheReadAsItsTarget()
-    {
-        _ = f.Fragments.Local("on", f.Built.Type("Boolean"));
-
-        var assignment = Assert.IsType<AssignmentExpression>(f.Bind(Assign(Local("read", Index(Local("write"))), "=", Local("on"))));
-
-        _ = Assert.IsType<FlagReadExpression>(assignment.Target);
-        Assert.Empty(f.Errors);
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

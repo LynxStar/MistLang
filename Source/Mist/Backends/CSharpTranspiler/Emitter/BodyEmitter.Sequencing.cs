@@ -118,9 +118,9 @@ internal static partial class BodyEmitter
                 EmitConstructionValue(value, slot ?? value.Type, writer, diagnostics);
                 writer.Append(")");
             }
-            else if(lead is null && ReturnedLoanCall(value) is { } call)
+            else if(lead is null && (ReturnedLoanCall(value) is not null || WritesNatively(value)))
             {
-                EmitDirectCore(call, writer, diagnostics);
+                EmitDiscardedExpression(value, writer, diagnostics);
             }
             else if(!lendsResult)
             {

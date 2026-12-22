@@ -68,6 +68,7 @@ internal static class PriorFailure
             ArrayLiteralExpression array => array.Elements.Any(Of),
             FlagsLiteralExpression flags => flags.Elements.Any(Of),
             FlagReadExpression read => Of(read.Receiver) || Of(read.Flags),
+            FlagChangeExpression change => Of(change.Flags) || Of(change.On),
             SwitchExpression selection => Of(selection.Scrutinee)
                 || selection.Arms.Any(arm => Of(arm.Result) || (arm.Guard is { } guard && Of(guard))),
             CoalesceExpression coalesce => InTypeSlot(coalesce.Type, coalesce.Left),

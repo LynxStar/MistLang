@@ -9,13 +9,27 @@ internal sealed class FlagReadAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
-        foreach(var read in context.Nodes.OfType<FlagReadExpression>())
+        foreach(var node in context.Nodes)
         {
-            if(FlagReadDecision.NamesNoFlag(read.Flags))
+            switch(node)
             {
-                context.Report(ProgramAnalysisDiagnostics.IndexNamesNoFlag, read.Flags.Node, [read.Flags],
-                    new NameValue(RefinementFindings.Display(read.Flags)), new NameValue(FlagReadDecision.Spelled(read.Receiver)));
+                case FlagReadExpression read:
+                    Judge(context, read.Receiver, read.Flags);
+                    break;
+
+                case CompoundAssignmentExpression { Value: FlagChangeExpression change } write:
+                    Judge(context, write.Target, change.Flags);
+                    break;
             }
+        }
+    }
+
+    private static void Judge(AnalysisContext context, Expression receiver, Expression flags)
+    {
+        if(FlagReadDecision.NamesNoFlag(flags))
+        {
+            context.Report(ProgramAnalysisDiagnostics.IndexNamesNoFlag, flags.Node, [flags],
+                new NameValue(RefinementFindings.Display(flags)), new NameValue(FlagReadDecision.Spelled(receiver)));
         }
     }
 }

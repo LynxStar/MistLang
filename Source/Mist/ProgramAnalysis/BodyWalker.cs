@@ -103,6 +103,7 @@ internal static class BodyWalker
         add<ErrorExpression>(e => [.. e.Children]);
         add<ExtensionPropertyAccessExpression>(e => [e.Receiver]);
         add<FieldReferenceExpression>(_ => []);
+        add<FlagChangeExpression>(e => [e.Flags, e.On]);
         add<FlagReadExpression>(e => [e.Receiver, e.Flags]);
         add<FlagsLiteralExpression>(e => [.. e.Elements]);
         add<FunctionReferenceExpression>(e => [.. Written(e.Captures), e.Receiver]);

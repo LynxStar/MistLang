@@ -182,6 +182,21 @@ internal static partial class BodyEmitter
         writer.Append(")");
     }
 
+    /// <summary>
+    /// A managed reference has one type, so a selection whose leaves are stored as another type than its own can be
+    /// lent only by a carrier that each leaf fills.
+    /// </summary>
+    internal static bool SelectsOtherTypes(Expression selection, IMistType type)
+    {
+        return LocationOperand(selection) switch
+        {
+            SwitchExpression choice => PackTuplePatterns.Reached(choice.Arms).Any(arm => SelectsOtherTypes(arm.Result, type)),
+            CoalesceExpression coalesce => SelectsOtherTypes(coalesce.Right, type) || (!SameLocationType(coalesce.Left.Type, type)
+                && (OptionalUnion.InnerType(TypeNameEmitter.Closed(coalesce.Left.Type)) is not { } present || !SameLocationType(present, type))),
+            var leaf => !SameLocationType(leaf.Type, type),
+        };
+    }
+
     internal static string StackOptionalLoan(string optional, IMistType target, bool readOnly)
     {
         var carrier = BorrowedCarrier.Type(target, readOnly);

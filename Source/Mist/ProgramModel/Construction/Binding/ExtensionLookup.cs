@@ -90,7 +90,7 @@ internal static class ExtensionLookup
 
         if(methods.Count > 0)
         {
-            return new MethodGroupResult(methods);
+            return new MethodGroupResult(WithoutLessSpecific(methods, programModel.TypeInterner));
         }
 
         // Answered only where the caller can RECLASSIFY the access into a call to the carrier's
@@ -99,6 +99,8 @@ internal static class ExtensionLookup
         // member no emitted call reaches.
         if(allowProperties)
         {
+            var properties = new List<ExtensionPropertyResult>();
+
             foreach(var block in winners)
             {
                 foreach(var property in block.PropertiesList)
@@ -108,13 +110,31 @@ internal static class ExtensionLookup
                         var closing = closures.TryGetValue(block, out var arguments)
                             ? TypeSubstitution.ForParameters(block.TypeParametersList, arguments)
                             : null;
-                        return new ExtensionPropertyResult(property, block, closing);
+                        properties.Add(new ExtensionPropertyResult(property, block, closing));
                     }
                 }
+            }
+
+            if(properties.Find(property => !properties.Exists(other => Beats(other, property, programModel.TypeInterner))) is { } chosen)
+            {
+                return chosen;
             }
         }
 
         return new NotFoundResult();
+    }
+
+    private static List<Method> WithoutLessSpecific(List<Method> methods, TypeInterner interner)
+    {
+        return methods.FindAll(method => !methods.Exists(other =>
+            ExtensionRanking.Beats(other, method, interner) && ExtensionRanking.SameSignature(other, method, interner)));
+    }
+
+    private static bool Beats(ExtensionPropertyResult candidate, ExtensionPropertyResult incumbent, TypeInterner interner)
+    {
+        return ExtensionRanking.Beats(
+            candidate.Block, candidate.BlockClosing ?? TypeSubstitution.Empty,
+            incumbent.Block, incumbent.BlockClosing ?? TypeSubstitution.Empty, interner);
     }
 
     public static IReadOnlyList<string> NamespacesOffering(

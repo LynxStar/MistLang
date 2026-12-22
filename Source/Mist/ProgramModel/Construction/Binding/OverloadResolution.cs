@@ -162,6 +162,8 @@ internal static partial class OverloadResolution
                     };
         }
 
+        applicable = ExtensionRanking.MostSpecific(applicable, candidate => candidate.Method as Method, interner);
+
         if(applicable.Count == 1)
         {
             return Winner(applicable[0]);

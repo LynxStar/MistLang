@@ -206,6 +206,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0674 | Refinement on a plain type parameter | A plain type parameter has no value domain for a refinement predicate. | Error | Fixed | name: Name | None |
 | MIST0675 | Value type as base constraint | A base class constraint must name a class. Use the struct keyword for a value type requirement. | Error | Fixed | type: Type | None |
 | MIST0682 | Unsupported lease-qualified type argument | Borrowed, frozen and readonly ref element storage require a holder that tracks the lease. | Error | Fixed | None | None |
+| MIST0687 | Return needs a value | Only a body whose result is void may return without a value. Return a value of the body's result type; a lambda with no declared result takes its type from its other returns. | Error | Fixed | type: Type | None |
 
 ## DEC
 

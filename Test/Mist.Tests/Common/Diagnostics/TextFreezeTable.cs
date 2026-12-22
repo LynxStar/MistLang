@@ -281,6 +281,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.AmbiguousCast"] = "The cast from 'arg0' to 'arg1' is ambiguous between arg2. Cast the value to one operator's parameter type first to choose it.",
         ["ProgramAnalysisDiagnostics.AmbiguousImplicitConversion"] = "The implicit conversion from 'arg0' to 'arg1' is ambiguous between arg2. Cast the value to choose one.",
         ["ProgramAnalysisDiagnostics.NoImplicitConversion"] = "Cannot implicitly convert type 'arg0' to 'arg1'.",
+        ["ProgramAnalysisDiagnostics.ReturnNeedsValue"] = "This 'return' gives no value, but the body it leaves must return a value of type 'arg0'.",
         ["ProgramAnalysisDiagnostics.CastRequired"] = "Cannot implicitly convert type 'arg0' to 'arg1'. An explicit cast exists (are you missing a cast?)",
         ["ProgramAnalysisDiagnostics.InaccessibleMember"] = "'arg0' is inaccessible due to its protection level: arg1 members are accessible only arg2.",
         ["ProgramAnalysisDiagnostics.InaccessibleType"] = "The type 'arg0' is inaccessible here: arg1 types are accessible only arg2.",

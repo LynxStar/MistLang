@@ -72,9 +72,15 @@ internal static partial class UnitHoisting
 
     private static bool DefersOnItsPath(Expression expression, List<Operand> operands)
     {
-        return expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } }
-                or AssignmentExpression { IsCoalescing: true, Target: not MemberAccessExpression { IsConditional: true } }
-            && operands.Exists(operand => operand.Conditional)
+        var onePath = expression switch
+        {
+            InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } } => true,
+            AssignmentExpression { IsCoalescing: true, Target: var target } => target is not MemberAccessExpression { IsConditional: true }
+                && BodyEmitter.CoalescingSetter(target) is null && !BodyEmitter.TracksCoalescingTarget(target),
+            _ => false,
+        };
+
+        return onePath && operands.Exists(operand => operand.Conditional)
             && PlaceDeferral([.. operands.Select(operand => operand with { Conditional = false })], expression) >= 0;
     }
 

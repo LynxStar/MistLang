@@ -123,6 +123,14 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             return;
         }
 
+        if(!frame.IsReadonly && node is Pattern matched)
+        {
+            foreach(var (site, call) in ReadonlyLocalReceivers.MutableConstrainedReads(matched, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter))
+            {
+                context.Report(call.Diagnostic, site, [], new NameValue(call.Member), new NameValue(call.Receiver));
+            }
+        }
+
         var memberCall = node is Expression callSite && callSite is InvocationExpression or IndexExpression { Slice.Method: not null }
             ? ReadonlyLocalReceivers.MutableCall(callSite, inference.IsReadonly, !frame.IsReadonly, context.Model.Clones)
             : null;
@@ -460,12 +468,12 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
     private static void JudgeExchange(IEnumerable<(Expression Target, Expression Value)> stores, Frame frame, AnalysisContext context, PurityInference inference)
     {
-        var refused = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        var refused = new HashSet<object>(ReferenceEqualityComparer.Instance);
 
         foreach(var (target, value) in stores)
         {
             if(ReadonlyParameterReceivers.WriteThrough(target, context.Model.Clones) is not { } write
-                || write.Diagnostic != ProgramAnalysisDiagnostics.FieldAssignedOnReadonlyParameter || refused.Add(write.Root.Local))
+                || write.Diagnostic != ProgramAnalysisDiagnostics.FieldAssignedOnReadonlyParameter || refused.Add(write.Root))
             {
                 JudgeAssignment(target, value, frame, context, inference);
             }

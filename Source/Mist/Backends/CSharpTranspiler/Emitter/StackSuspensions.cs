@@ -1,0 +1,156 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Statements;
+using Model = Mist.ProgramModel.Model.ProgramModel;
+using SyntaxNode = Storm.Runtime.SyntaxNode;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+internal static class StackSuspensions
+{
+    public static bool Refused(Model model, DiagnosticBag diagnostics)
+    {
+        var refused = false;
+        foreach(var source in SourceBodies.Of(model))
+        {
+            var bodies = Suspending(source).Where(HoldsStackValue).ToList();
+            if(bodies.Count == 0)
+            {
+                continue;
+            }
+
+            using var lifetimes = LifetimeLowering.Enter(LocalLifetimes.Plan(source.Root, member: source.Member));
+            foreach(var body in bodies)
+            {
+                refused |= Refused(body, diagnostics);
+            }
+        }
+
+        return refused;
+    }
+
+    private static IEnumerable<object> Suspending(SourceRoot source)
+    {
+        var emitted = source.Member switch
+        {
+            Property property => AsyncPromotion.IsPromoted(AsyncAccessors.Owning(source.Root, property.Getter, property.Setter)),
+            Indexer indexer => AsyncPromotion.IsPromoted(AsyncAccessors.Owning(source.Root, indexer.Getter, indexer.Setter)),
+            Method method => AsyncPromotion.EmitsAsync(method),
+            _ => false,
+        };
+        if(emitted)
+        {
+            yield return source.Root;
+        }
+
+        foreach(var node in BodyWalker.DescendantsAndSelf(source.Root))
+        {
+            switch(node)
+            {
+                case LocalFunctionStatement function when AsyncPromotion.EmitsAsync(function.Function):
+                    yield return function.Body;
+                    break;
+                case LambdaExpression { IsAsync: true } lambda when TaskResult.Of(BodyEmitter.ResultTypeOf(lambda)) is not null
+                    && ((object?)lambda.Body ?? lambda.Result) is { } body:
+                    yield return body;
+                    break;
+            }
+        }
+    }
+
+    private static bool HoldsStackValue(object root)
+    {
+        return AsyncCallGraph.OwnNodes(root).Any(node => node is Expression expression && RefStructs.Is(expression.Type))
+            || Locals(root).Any();
+    }
+
+    private static IEnumerable<LocalVariable> Locals(object root)
+    {
+        return AsyncCallGraph.OwnNodes(root).SelectMany(node => node switch
+        {
+            LocalDeclarationStatement declaration => [declaration.Local],
+            ForEachStatement loop => [loop.Variable],
+            TupleDeconstructionStatement tuple => tuple.Targets,
+            Pattern { Binding: { } binding } => [binding],
+            _ => (IEnumerable<LocalVariable>)[],
+        }).Where(local => !local.IsRef && RefStructs.Is(local.Type)).Distinct<LocalVariable>(ReferenceEqualityComparer.Instance);
+    }
+
+    private static bool Refused(object root, DiagnosticBag diagnostics)
+    {
+        var graph = FlowGraphs.Shared.GraphOf(root);
+        var exits = PatternSuspensions.AwaitingExits(graph, LifetimeLowering.Active);
+        var deferred = BodyEmitter.DeferredAwaits(AsyncCallGraph.OwnNodes(root));
+        var locals = Locals(root).ToList();
+        var flow = new StackSuspensionFlow(locals, new LocalAssignmentSlots(locals, root), awaits, deferred);
+        var found = new Dictionary<object, (SyntaxNode At, string Value, string Reason)>(ReferenceEqualityComparer.Instance);
+
+        FlowSolution<StackSuspensionFlow.State>.Solve(graph, flow, StackSuspensionFlow.Entry).Replay((state, step) =>
+        {
+            foreach(var read in flow.LostReads(state, step))
+            {
+                record(LocalStoragePath.Of(read)!.Local, read.Node, $"'{LocalStoragePath.Of(read)!.Local.Name}'", "it is read after the await");
+            }
+
+            foreach(var operand in StackSuspensionFlow.LostOperands(state, step))
+            {
+                record((operand as LocalReferenceExpression)?.Local ?? (object)operand, operand.Node,
+                    operand is StackallocExpression ? "this stackalloc span" : EscapeAnalyzer.Describe(operand),
+                    step.Node is ForEachStatement ? "the loop that iterates it awaits" : "it is evaluated before the await and used after it");
+            }
+
+            if(step is { Kind: FlowStepKind.Leave, Node: Block block })
+            {
+                foreach(var declaration in Released(block, state, step, flow))
+                {
+                    record(declaration.Local, declaration.Local.DeclarationNode ?? declaration.Initializer?.Node ?? block.Node,
+                        $"'{declaration.Local.Name}'", "its scope releases it after the await");
+                }
+            }
+        });
+
+        foreach(var (at, value, reason) in found.Values.OrderBy(conflict => conflict.At.Span.Start))
+        {
+            diagnostics.ReportAtNodeTyped(BackendDiagnostics.StackValueAcrossAwait, at, null, new NameValue(value), new EnumValue(reason));
+        }
+
+        return found.Count > 0;
+
+        bool awaits(FlowStep step)
+        {
+            return exits.Contains(step) || BodyEmitter.LoweredAwait(step)
+                || (step is { Kind: FlowStepKind.Evaluate, Node: Expression expression } && TaskResult.Dropped(expression) is not null);
+        }
+
+        void record(object key, SyntaxNode at, string value, string reason)
+        {
+            if(!found.TryGetValue(key, out var earlier) || at.Span.Start < earlier.At.Span.Start)
+            {
+                found[key] = (at, value, reason);
+            }
+        }
+    }
+
+    private static IEnumerable<LocalDeclarationStatement> Released(
+        Block block, StackSuspensionFlow.State state, FlowStep step, StackSuspensionFlow flow)
+    {
+        var completing = flow.Completing(state, step).ToHashSet(ReferenceEqualityComparer.Instance);
+        for(var index = 0; index < block.Statements.Count; index++)
+        {
+            if(block.Statements[index] is LocalDeclarationStatement declaration && RefStructs.Is(declaration.Local.Type)
+                && LifetimeLowering.ReleaseOf(declaration, [.. block.Statements.Skip(index + 1)]) is not LifetimeRelease.None
+                && (flow.IsLost(state, new LocalStoragePath(declaration.Local)) || block.Statements.Skip(index + 1).Any(completing.Contains)))
+            {
+                yield return declaration;
+            }
+        }
+    }
+}

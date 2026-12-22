@@ -235,7 +235,7 @@ internal static partial class BodyEmitter
         };
     }
 
-    private static Dictionary<object, object> DeferredAwaits(IEnumerable<object> nodes)
+    internal static Dictionary<object, object> DeferredAwaits(IEnumerable<object> nodes)
     {
         var scopes = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
         foreach(var node in nodes)

@@ -527,6 +527,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0628 | Struct accessor local receiver unavailable | A struct accessor local function needs the receiver's own storage location, but C# cannot retain a reference to that location in a delegate or across a suspension. Call a synchronous local function directly from the accessor instead. | Error | Fixed | reason: Text | None |
 | MIST0678 | Unbounded pack specialization | A specialization cycle increases the number of elements in a type pack each time around the cycle. The C# backend emits a separate declaration for each pack width and cannot emit this endless family. Break the cycle of growing pack widths. | Error | Fixed | declaration: Symbol, use: Name, pack: Name | None |
 | MIST0679 | Ref struct pattern cleanup crosses await | Scope-exit cleanup uses the matching ref struct after the suspension, but ref structs must stay on the stack. End the binding's scope before awaiting. | Error | Fixed | binding: Name | None |
+| MIST0690 | Stack-only value across an await | A Span, a ReadOnlySpan or any other ref struct must stay on the stack, and C# moves the state of a method that awaits off the stack. A call to a method that awaits is an await of its own, whether or not the source writes one. Finish with the value before the await, or assign it again after the await. To hand the values it views to code that awaits, copy them into an array. The limit is this backend's, not the language's. | Error | Fixed | value: Name, reason: Enum | None |
 
 ## CFG
 

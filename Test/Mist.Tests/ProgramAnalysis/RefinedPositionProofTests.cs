@@ -128,6 +128,38 @@ public sealed class RefinedPositionProofTests
     }
 
     [Theory]
+    [InlineData("refinement type pattern", null)]
+    [InlineData("refinement type pattern with a binding", null)]
+    [InlineData("comparison pattern", null)]
+    [InlineData("another variable", "MIST0272")]
+    [InlineData("scrutinee its own guard wrote", "MIST0272")]
+    [InlineData("scrutinee an earlier guard wrote", "MIST0272")]
+    public void AMatchedArmNarrowsTheScrutineeItTested(string arm, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
+        var scrutinee = new LocalVariable("n", h.Int);
+        var written = h.Binary(
+            HandBuiltRefinements.Assign(HandBuiltRefinements.Read(scrutinee, offset: 3), HandBuiltRefinements.Local(h.Int, "m", offset: 3)),
+            arm == "scrutinee its own guard wrote" ? BinaryOperatorKind.LessThan : BinaryOperatorKind.GreaterThan, h.Literal(100L, offset: 3));
+        Pattern pattern = arm == "comparison pattern"
+            ? h.Compare(h.Int, ComparisonKind.GreaterThan, 0L)
+            : new TypeTestPattern(
+                HandBuiltModel.Node(3), positive, arm == "refinement type pattern with a binding" ? new LocalVariable("k", positive) : null, null,
+                RefinementPattern.Compose(positive, HandBuiltModel.Node(3), refined => refined.Predicate));
+        var value = HandBuiltRefinements.Read(arm == "another variable" ? new LocalVariable("m", h.Int) : scrutinee, offset: 24);
+        var matched = new SwitchArm(HandBuiltModel.Node(3), pattern, arm == "scrutinee its own guard wrote" ? written : null, value);
+        var earlier = new SwitchArm(HandBuiltModel.Node(3), new CatchAllPattern(HandBuiltModel.Node(3), h.Int, null), written, h.Literal(2L, offset: 3));
+        var otherwise = new SwitchArm(HandBuiltModel.Node(3), new CatchAllPattern(HandBuiltModel.Node(3), h.Int, null), null, h.Literal(2L, offset: 3));
+        var switched = new SwitchExpression(HandBuiltModel.Node(3), HandBuiltRefinements.Read(scrutinee, offset: 3),
+            arm == "scrutinee an earlier guard wrote" ? [earlier, matched, otherwise] : [matched, otherwise], positive);
+
+        var findings = h.Built.Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(switched));
+
+        AssertReportedAtTheValue(findings, expected);
+    }
+
+    [Theory]
     [InlineData("Int32", "Pos", false, "MIST0272")]
     [InlineData("Pos", "Adult", false, "MIST0273")]
     [InlineData("Int32", "BigPos", true, "MIST0272")]

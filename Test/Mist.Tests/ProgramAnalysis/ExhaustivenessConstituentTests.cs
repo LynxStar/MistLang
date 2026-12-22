@@ -34,7 +34,58 @@ public sealed class ExhaustivenessConstituentTests
         Assert.Equal([missing], ExhaustivenessAnalyzer.Missing(Optional(caseName)));
     }
 
+    [Theory]
+    [InlineData("refined-constituent-partitioned-inside-its-bounds")]
+    [InlineData("refined-bool-constituent-with-its-one-value")]
+    [InlineData("symbolically-bounded-constituent-with-a-relational-arm")]
+    [InlineData("symbolically-bounded-constituent-with-a-constant")]
+    [InlineData("regex-constituent-with-a-constant")]
+    public void ARefinedConstituentIsNotReportedForValuesItMayNotHold(string caseName)
+    {
+        Assert.Null(ExhaustivenessAnalyzer.Finding(Optional(caseName)));
+        Assert.Null(ExhaustivenessAnalyzer.Finding(Paired(caseName)));
+    }
+
+    [Theory]
+    [InlineData("refined-constituent-with-a-gap-inside-its-bounds")]
+    [InlineData("refined-constituent-with-no-arm")]
+    [InlineData("symbolically-bounded-constituent-with-no-arm")]
+    public void ARefinedConstituentIsReportedForAValueItHolds(string caseName)
+    {
+        Assert.Equal(["Small"], ExhaustivenessAnalyzer.Missing(Optional(caseName)));
+        Assert.Equal(["(Small, _)"], ExhaustivenessAnalyzer.Missing(Paired(caseName)));
+    }
+
     private SwitchExpression Optional(string caseName)
+    {
+        var (held, arms) = Case(caseName);
+        var nothing = built.Built.Type("Void");
+        var optional = built.Built.Interner.GetOrCreateUnionType([held, nothing]);
+
+        return Switch(optional, [.. arms, Absent()]);
+    }
+
+    private SwitchExpression Paired(string caseName)
+    {
+        var (held, arms) = Case(caseName);
+        var nothing = built.Built.Type("Void");
+        var optional = built.Built.Interner.GetOrCreateUnionType([held, nothing]);
+        var pair = built.Built.Interner.GetOrCreateTupleType([optional, built.Bool]);
+
+        return Switch(pair, [.. arms.Append(Absent()).Select(pattern => new TuplePattern(
+            HandBuiltModel.Node(), [pattern, new CatchAllPattern(HandBuiltModel.Node(), built.Bool, null)], pair, null, null))]);
+    }
+
+    private SwitchExpression Switch(IMistType scrutinee, IReadOnlyList<Pattern> patterns)
+    {
+        return new SwitchExpression(
+            HandBuiltModel.Node(),
+            HandBuiltModel.Literal(scrutinee),
+            [.. patterns.Select(pattern => new SwitchArm(HandBuiltModel.Node(), pattern, null, built.Literal("result")))],
+            built.String);
+    }
+
+    private (IMistType Held, Pattern[] Arms) Case(string caseName)
     {
         var integer = built.Int;
         var boolean = built.Bool;
@@ -45,8 +96,10 @@ public sealed class ExhaustivenessConstituentTests
         var low = HandBuiltRefinements.RefinePattern(wide, Compare(wide, ComparisonKind.LessThanOrEqual, 5L), "Low");
         var floor = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("floor", integer));
         var above = HandBuiltRefinements.RefinePattern(integer, built.Compare(integer, ComparisonKind.GreaterThan, floor), "Above");
+        var bounded = HandBuiltRefinements.RefinePattern(integer, built.Compare(integer, ComparisonKind.GreaterThan, floor), "Small");
+        var code = built.Regex("a|b", "Code");
 
-        (IMistType Held, Pattern[] Arms) switched = caseName switch
+        return caseName switch
         {
             "refined-test-then-the-rest-by-a-relational-arm" => (integer, [Refined(small), Compare(integer, ComparisonKind.GreaterThanOrEqual, 10L)]),
             "bounded-test-then-the-rest-by-a-refined-test" => (integer,
@@ -61,18 +114,25 @@ public sealed class ExhaustivenessConstituentTests
             "refined-test-alone" => (integer, [Refined(small)]),
             "refined-test-of-another-type-beside-constants" => (wide, [Refined(small), Compare(wide, ComparisonKind.Equal, 5L)]),
             "unreadable-refined-test-beside-a-relational-arm" => (integer, [Refined(above), Compare(integer, ComparisonKind.GreaterThan, 10L)]),
+            "refined-constituent-partitioned-inside-its-bounds" => (small,
+            [
+                Compare(integer, ComparisonKind.LessThan, 5L),
+                new ConjunctionPattern(HandBuiltModel.Node(), integer, [Compare(integer, ComparisonKind.GreaterThanOrEqual, 5L), Compare(integer, ComparisonKind.LessThan, 10L)]),
+            ]),
+            "refined-bool-constituent-with-its-one-value" => (yes, [Compare(boolean, ComparisonKind.Equal, true)]),
+            "symbolically-bounded-constituent-with-a-relational-arm" => (above, [Compare(integer, ComparisonKind.GreaterThan, 10L)]),
+            "symbolically-bounded-constituent-with-a-constant" => (above, [Compare(integer, ComparisonKind.Equal, 11L)]),
+            "regex-constituent-with-a-constant" => (code, [Compare(built.String, ComparisonKind.Equal, "a")]),
+            "refined-constituent-with-a-gap-inside-its-bounds" => (small, [Compare(integer, ComparisonKind.LessThan, 5L), Compare(integer, ComparisonKind.GreaterThan, 5L)]),
+            "refined-constituent-with-no-arm" => (small, []),
+            "symbolically-bounded-constituent-with-no-arm" => (bounded, []),
             _ => throw new ArgumentOutOfRangeException(nameof(caseName)),
         };
+    }
 
-        var nothing = built.Built.Type("Void");
-        var optional = built.Built.Interner.GetOrCreateUnionType([switched.Held, nothing]);
-        Pattern[] patterns = [.. switched.Arms, new TypeTestPattern(HandBuiltModel.Node(), nothing, null) { TestsAbsence = true }];
-
-        return new SwitchExpression(
-            HandBuiltModel.Node(),
-            HandBuiltModel.Literal(optional),
-            [.. patterns.Select(pattern => new SwitchArm(HandBuiltModel.Node(), pattern, null, built.Literal("result")))],
-            built.String);
+    private TypeTestPattern Absent()
+    {
+        return new TypeTestPattern(HandBuiltModel.Node(), built.Built.Type("Void"), null) { TestsAbsence = true };
     }
 
     private static TypeTestPattern Refined(RefinedType type)

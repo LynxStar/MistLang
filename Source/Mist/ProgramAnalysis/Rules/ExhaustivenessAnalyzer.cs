@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -105,9 +106,9 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
         }
 
         var untested = reading.Where(pattern => pattern is not TypeTestPattern).ToList();
-        var missing = FiniteCoverage.Missing(constituent, reading, interner) ?? FiniteCoverage.Missing(constituent, untested, interner);
+        var missing = FiniteCoverage.Missing(constituent, reading, interner, held: true) ?? FiniteCoverage.Missing(constituent, untested, interner, held: true);
 
-        return missing is null ? untested.TrueForAll(IsConstant) : missing.Count > 0;
+        return missing is null ? Requirement.Refined(constituent) is null && untested.TrueForAll(IsConstant) : missing.Count > 0;
     }
 
     private static bool CoversAll(Pattern pattern, IMistType scrutinee)

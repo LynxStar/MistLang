@@ -28,4 +28,24 @@ public sealed class CyclicHierarchyBuildTests : ProgramModelProbe
         Assert.NotNull(body);
         Assert.Equal(binds, body.Statements.Count > 0);
     }
+
+    [Theory]
+    [InlineData("public class First { } public class Second : First { }", 1)]
+    [InlineData("public class First : Second { } public class Second : First { }", 0)]
+    public void AnAttributeArgumentBindsOnlyWhereEveryBaseChainEnds(string hierarchy, int bound)
+    {
+        const string marked = """
+            public class Mark { }
+            public class Marked { [Mark(new First())] public static void Go() { } }
+            extension (Marked self) { [Mark(new First())] public void Extended() { } }
+            """;
+        var model = BuildModel("", hierarchy + marked, "", out _);
+
+        var owner = Assert.IsType<ClassType>(model.TypesByFQN["Probe.Marked"]);
+        Assert.Equal(bound, Assert.Single(owner.MethodsList, method => method.Name == "Go").DeclaredAttributesList.Count);
+
+        var extended = model.Namespaces.Values.SelectMany(ns => ns.Extensions.Values).SelectMany(blocks => blocks)
+            .SelectMany(block => block.MethodsList);
+        Assert.Equal(bound, extended.Sum(method => method.DeclaredAttributesList.Count));
+    }
 }

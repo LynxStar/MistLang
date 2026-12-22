@@ -2,6 +2,16 @@ namespace Mist.Common.Diagnostics;
 
 public static partial class ProgramModelDiagnostics
 {
+    public static readonly MistDiagnostic NoMatchingConstructorConstraint = new(
+        DiagnosticNumber.Mint("MIST0687"),
+        Title: "No matching constructor constraint",
+        Template: "No constructor constraint on type parameter '{parameter}' matches arguments '({arguments})'. Available constructor constraints: {constraints}.",
+        Description: "A type parameter can be constructed only through a signature its 'new(...)' constraints promise, because nothing else is known about the type argument's constructors. Declare the constraint, or construct with arguments a declared one accepts.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name), new Slot("arguments", SlotKind.Sequence, SlotKind.Type), new Slot("constraints", SlotKind.Sequence, SlotKind.Text)]);
+
     public static readonly MistDiagnostic InvalidStorageCondition = new(
         DiagnosticNumber.Mint("MIST0686"),
         Title: "Invalid storage precondition",

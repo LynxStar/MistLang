@@ -455,8 +455,8 @@ internal static class ExpressionBinder
     }
 
     /// <summary>
-    /// Nothing selected and no diagnostic when the type is not a concrete one to declare any, because a
-    /// construction that reaches none is already being reported elsewhere.
+    /// Nothing selected when the type is not a concrete one to declare any. A type parameter is held to its
+    /// constructor constraints; any other construction that reaches none is already being reported elsewhere.
     /// </summary>
     private static OverloadChoice<Constructor> SelectConstructor(
         IMistType type,
@@ -467,6 +467,11 @@ internal static class ExpressionBinder
         IContextualExpressionTrials contextual,
         BuilderContext context)
     {
+        if(type is TypeParameter parameter)
+        {
+            return ConstructorConstraintSelection.Judge(parameter, arguments, node, context);
+        }
+
         var constructed = type as ConstructedType;
 
         if(ConstructionTarget(type) is not ConcreteType definition)

@@ -206,6 +206,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0674 | Refinement on a plain type parameter | A plain type parameter has no value domain for a refinement predicate. | Error | Fixed | name: Name | None |
 | MIST0675 | Value type as base constraint | A base class constraint must name a class. Use the struct keyword for a value type requirement. | Error | Fixed | type: Type | None |
 | MIST0682 | Unsupported lease-qualified type argument | Borrowed, frozen and readonly ref element storage require a holder that tracks the lease. | Error | Fixed | None | None |
+| MIST0687 | No matching constructor constraint | A type parameter can be constructed only through a signature its 'new(...)' constraints promise, because nothing else is known about the type argument's constructors. Declare the constraint, or construct with arguments a declared one accepts. | Error | Fixed | parameter: Name, arguments: Sequence&lt;Type&gt;, constraints: Sequence&lt;Text&gt; | None |
 
 ## DEC
 

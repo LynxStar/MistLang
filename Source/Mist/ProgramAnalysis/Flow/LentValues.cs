@@ -60,7 +60,8 @@ internal static class LentValues
                 continue;
             }
 
-            foreach(var leaf in Fresh(arguments[i], byLocation || readonlyTemporary, yieldedOwners: true).Concat(PatternBindings.LentTemporaries(arguments[i])))
+            var fresh = Fresh(arguments[i], byLocation || readonlyTemporary, yieldedOwners: true);
+            foreach(var leaf in PatternBindings.YieldedBy(arguments[i]).Concat(fresh).Concat(PatternBindings.LentTemporaries(arguments[i])).Distinct())
             {
                 yield return (leaf, parameter);
             }
@@ -85,10 +86,16 @@ internal static class LentValues
         return Operands.Unwrapped(receiver) switch
         {
             SwitchExpression or CoalesceExpression => Operands.Selected(receiver).SelectMany<Expression, Expression>(leaf =>
-                leaf is not ResultPropagationExpression && PatternBindings.Temporary(leaf) ? [leaf] : PatternBindings.YieldedOwners(receiver, leaf))
+                IsHeldTemporary(leaf) ? [leaf] : PatternBindings.YieldedOwners(receiver, leaf))
                 .Concat(PatternBindings.LentTemporaries(receiver)),
-            var whole => EndedValues.IsTemporary(whole) && LocalLifetimes.IsTracked(receiver.Type) ? [receiver] : [],
+            _ => IsHeldTemporary(receiver) ? [receiver] : [],
         };
+    }
+
+    private static bool IsHeldTemporary(Expression value)
+    {
+        return PatternBindings.Temporary(value)
+            && (Operands.Unwrapped(value) is not ResultPropagationExpression propagated || ResultCarrierOf(propagated) is not null);
     }
 
     internal static bool TakesThis(Method method, Signatures? signatures = null)

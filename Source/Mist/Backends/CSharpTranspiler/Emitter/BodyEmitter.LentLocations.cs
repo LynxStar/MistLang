@@ -178,7 +178,7 @@ internal static partial class BodyEmitter
     internal static bool NeedsLocationPreparation(Expression argument, bool acrossAwait)
     {
         var source = LocationOperand(argument);
-        return (acrossAwait && (NeedsHeldLocation(source) || NeedsResumableSelection(source)))
+        return (acrossAwait && (NeedsHeldLocation(source) || HeldFieldOwner(source) is not null || NeedsResumableSelection(source)))
             || NeedsPrivateStorage(source, PlanLocation(source), acrossAwait);
     }
 
@@ -211,7 +211,8 @@ internal static partial class BodyEmitter
     {
         return LocationOperand(source) switch
         {
-            SwitchExpression choice => SwitchOwns(choice) || PackTuplePatterns.Reached(choice.Arms).Any(arm => SelectionOwnsScrutinee(arm.Result)),
+            SwitchExpression choice => SwitchHoldsScrutinee(choice) || choice.Arms.Any(arm => LifetimeLowering.Active.Bound(arm).Count > 0)
+                || PackTuplePatterns.Reached(choice.Arms).Any(arm => SelectionOwnsScrutinee(arm.Result)),
             CoalesceExpression coalesce => SelectionOwnsScrutinee(coalesce.Left) || SelectionOwnsScrutinee(coalesce.Right),
             _ => false,
         };
@@ -320,7 +321,7 @@ internal static partial class BodyEmitter
                 => SameValueConversion(source) is { } inner && IsDirectLocation(inner),
             _ when LenderStorage.Of(source) is not null => true,
             MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
-                when OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => IsDirectLocation(receiver),
+                when OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) => HeldFieldOwner(source) is not null || IsDirectLocation(receiver),
             _ => StorageLocations.NotALocation(source) is null && !LentCopies.Fresh(source, FlowGraphs.Shared.Clones),
         };
     }
@@ -447,6 +448,14 @@ internal static partial class BodyEmitter
         return LendingConvention.LendsStorage(value.Type) && LifetimeLowering.LentAt(value) is not null;
     }
 
+    private static Expression? HeldFieldOwner(Expression source)
+    {
+        return Operands.Unwrapped(source) is MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
+            && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type))
+                ? LifetimeLowering.LentAt(receiver) is not null ? receiver : HeldFieldOwner(receiver)
+                : null;
+    }
+
     internal static bool NeedsWritableTemporary(Expression argument)
     {
         return ReadonlyStorage.Of(argument, constructing, FlowGraphs.Shared.Clones) is not null
@@ -460,6 +469,12 @@ internal static partial class BodyEmitter
 
     private static string RenderDirectLocation(Expression source, DiagnosticBag diagnostics, bool replayStable = false)
     {
+        var held = new CSharpWriter();
+        if(BoundPart(source, held) || EmitHeldLocation(source, held, diagnostics))
+        {
+            return held.ToString();
+        }
+
         var location = Operands.Unwrapped(source);
         if(replayStable && location is LocalReferenceExpression && AsyncLenderLocation(location) is { } lender)
         {
@@ -608,7 +623,10 @@ internal static partial class BodyEmitter
         }
         else
         {
+            var marks = LifetimeLowering.MarksAfter(value);
+            LifetimeLowering.Open(marks, writer);
             writer.Append(rendered);
+            LifetimeLowering.Close(marks, writer);
         }
     }
 

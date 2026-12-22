@@ -87,19 +87,19 @@ internal sealed class LengthClosings
         var zeroed = zeroing.SelectMany(Fills).Concat(stackAllocated).ToList();
         _ = zeroed.Exists(type => StampRepresentation.Holds(type, held =>
         {
-            Leave(held);
+            leave(held);
             return false;
         }));
 
         foreach(var built in Built(constructing.SelectMany(Fills).Concat(named)).Where(built => !SlotSensitivity.IsContainer(built) && Mentions(built)))
         {
-            Leave(built);
+            leave(built);
         }
 
         Reach(unheld, (parameter, argument) => SlotSensitivity.Parameters(argument).Any(passed => unheld.Contains(passed) && Mentions(passed)) ? [parameter] : []);
         return unheld;
 
-        void Leave(IMistType held)
+        void leave(IMistType held)
         {
             for(MemberType? owner = Defaultability.DeclarationOf(held); owner is not null; owner = owner.DeclaringType as MemberType)
             {
@@ -126,21 +126,21 @@ internal sealed class LengthClosings
                 yield return closing;
             }
 
-            var held = next switch
+            var held = new List<IMistType>(next switch
             {
                 TypeAlias { AliasedType: { } aliased } => [aliased],
                 RefinedType refined => [refined.BaseType],
                 UnionType union => union.Constituents,
                 ITupleType tuple => tuple.ElementTypes,
                 ConstructedType constructed => constructed.TypeArguments,
-                _ => (IReadOnlyList<IMistType>)[],
-            };
+                _ => [],
+            });
 
             if(Defaultability.DeclarationOf(next) is ConcreteType { IsIntrinsic: false, Assembly.Kind: not MistAssemblyKind.Ambient } declaration && declared.Add(declaration))
             {
-                held = [.. held, .. declaration.BaseType is { } parent ? [parent] : (IMistType[])[],
-                    .. declaration.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => field.Type),
-                    .. declaration.PropertiesList.Where(property => !property.Modifiers.IsStatic).Select(property => property.Type)];
+                held.AddRange(declaration.BaseType is { } parent ? [parent] : []);
+                held.AddRange(declaration.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => field.Type));
+                held.AddRange(declaration.PropertiesList.Where(property => !property.Modifiers.IsStatic).Select(property => property.Type));
             }
 
             foreach(var type in held)

@@ -509,7 +509,7 @@ internal sealed class UnsafeReach : IDisposable
 
     internal static IMistType ClosedOwner(MemberType declaring, params IMistType[] starts)
     {
-        if(declaring.TypeParametersList.Count == 0)
+        if(!IsWithinGeneric(declaring))
         {
             return declaring;
         }
@@ -526,6 +526,11 @@ internal sealed class UnsafeReach : IDisposable
         }
 
         return declaring;
+    }
+
+    private static bool IsWithinGeneric(MistType? type)
+    {
+        return type is MemberType member && (member.TypeParametersList.Count > 0 || IsWithinGeneric(member.DeclaringType));
     }
 
     private static IMistType? BaseOf(IMistType type)

@@ -179,7 +179,9 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             }
 
             _ = slotViews.CheckSignature(slot.Type, answer.Type, substitution, answer.Name, answer.DeclarationNode ?? at);
-            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter))
+            var forwarded = answer.ImplementedClosing is not null || mappings?.Mappings.OfType<PropertyMapping>()
+                .Any(mapping => mapping.TargetName == slot.Name && ReferenceEquals(mapping.Source, answer)) == true;
+            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter, forwarded))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, at, [],
@@ -216,7 +218,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 _ = slotViews.CheckSignature(declared.Type, supplied.Type, substitution, "this[]", location, includeDirectView: true);
             }
 
-            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter))
+            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter, forwarded: false))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, at, [],
@@ -465,17 +467,22 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             && setter is not { Body: not null } and not { ExpressionBody: not null };
     }
 
-    private static IEnumerable<string> MissingAccessors(
-        PropertyAccessor? slotGetter, PropertyAccessor? slotSetter, PropertyAccessor? getter, PropertyAccessor? setter)
+    internal static IEnumerable<string> MissingAccessors(
+        PropertyAccessor? slotGetter, PropertyAccessor? slotSetter, PropertyAccessor? getter, PropertyAccessor? setter, bool forwarded)
     {
-        if(slotGetter is not null && getter is null)
+        if(slotGetter is not null && !answers(getter))
         {
             yield return "get";
         }
 
-        if(slotSetter is not null && setter is null)
+        if(slotSetter is not null && !answers(setter))
         {
             yield return "set";
+        }
+
+        bool answers(PropertyAccessor? accessor)
+        {
+            return accessor is not null && (forwarded || accessor.Accessibility == Accessibility.Public);
         }
     }
 

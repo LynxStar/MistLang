@@ -108,7 +108,7 @@ internal static class PropertyEmitter
         if(closing is not null)
         {
             var forwarded = (property.Getter is null ? "" : $"get => this.{name}; ") + (property.Setter is null ? "" : $"set => this.{name} = value; ");
-            writer.WriteLine($"{typeName} {MethodEmitter.ExplicitName(closing, property.Name)} {{ {forwarded}}}");
+            writer.WriteLine($"{TupleNameBridgeEmitter.QualifiedType(property, closing) ?? typeName} {MethodEmitter.ExplicitName(closing, property.Name)} {{ {forwarded}}}");
         }
     }
 

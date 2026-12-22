@@ -41,7 +41,8 @@ internal static class DistinctAnswerEmitter
                     || ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, type) is not { Member: { } source } answer
                     || ReferenceEquals(source.SourceDeclaration ?? source, slot)
                     || (OverloadNames.Of(slot) is null && OverloadNames.Of(source) is null)
-                    || AsyncPromotion.IsPromoted(source) || ConstraintSlotBridgeEmitter.Bridges(slot, source, substitution, answer.Source))
+                    || AsyncPromotion.IsPromoted(source) || ConstraintSlotBridgeEmitter.Bridges(slot, source, substitution, answer.Source)
+                    || TupleNameBridgeEmitter.Differ(slot, source, TupleNameBridgeEmitter.Closing(type, definition, substitution), answer.Source))
                 {
                     continue;
                 }

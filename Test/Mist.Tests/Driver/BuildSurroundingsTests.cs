@@ -57,36 +57,35 @@ public sealed class BuildSurroundingsTests : IDisposable
     {
         var facts = new List<string>();
 
-        Assert.True(AddVariable(facts, "Nullable", "disable"));
+        Assert.True(AddVariable(facts, "SOME_FLAG", "on"));
         Assert.True(AddVariable(facts, "PWD", "/work"));
 
-        Assert.Equal(["Nullable=disable"], facts);
+        Assert.Equal(["SOME_FLAG=on"], facts);
     }
 
     [Theory]
-    [InlineData("CustomBeforeMicrosoftCommonProps")]
-    [InlineData("AfterMicrosoftNETSdkTargets")]
-    [InlineData("AfterMicrosoftNetSdkProps")]
-    [InlineData("NuGetPropsFile")]
-    [InlineData("CSharpCoreTargetsPath")]
-    [InlineData("LanguageTargets")]
-    [InlineData("BaseIntermediateOutputPath")]
-    [InlineData("BaseOutputPath")]
-    [InlineData("UseArtifactsOutput")]
-    public void AVariableThatRedirectsTheBuild_CannotBeChecked(string name)
+    [InlineData("AfterMicrosoftNETSdkTargets", "extra.targets")]
+    [InlineData("AssemblyOriginatorKeyFile", "missing/key.snk")]
+    [InlineData("BaseIntermediateOutputPath", "elsewhere")]
+    [InlineData("KeyContainerName", "container")]
+    [InlineData("PreBuildEvent", "cd %EXTDIR% && copy Api.cs %LIBDIR%")]
+    [InlineData("POSTBUILDEVENT", "generate")]
+    public void AVariableTheSdkReads_CannotBeChecked(string name, string value)
     {
-        Assert.False(AddVariable([], name, "value"));
+        Assert.False(AddVariable([], name, value));
     }
 
     [Theory]
-    [InlineData("key.snk")]
-    [InlineData("other;key.snk")]
-    [InlineData("missing/key.snk")]
-    public void AVariableTheSdkReads_CannotBeCheckedWhenItNamesAPath(string value)
+    [InlineData("OS", "Windows_NT")]
+    [InlineData("LOCALAPPDATA", "/home/me/local")]
+    [InlineData("DOTNET_HOST_PATH", "/usr/bin/dotnet")]
+    public void AVariableEveryMachineSets_IsAnInputEvenWhenTheSdkReadsIt(string name, string value)
     {
-        File.WriteAllText(Path.Combine(project, "key.snk"), "a");
+        var facts = new List<string>();
 
-        Assert.False(AddVariable([], "AssemblyOriginatorKeyFile", value));
+        Assert.True(AddVariable(facts, name, value));
+
+        Assert.Equal([$"{name}={value}"], facts);
     }
 
     [Fact]
@@ -106,7 +105,11 @@ public sealed class BuildSurroundingsTests : IDisposable
 
     private bool AddVariable(List<string> facts, string name, string value)
     {
-        var sdkProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ASSEMBLYORIGINATORKEYFILE", "Nullable" };
+        var sdkProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "AfterMicrosoftNETSdkTargets", "AssemblyOriginatorKeyFile", "BaseIntermediateOutputPath", "KeyContainerName",
+            "PreBuildEvent", "PostBuildEvent", "OS", "LOCALAPPDATA", "DOTNET_HOST_PATH",
+        };
         return BuildSurroundings.AddEnvironment(facts, new Hashtable { [name] = value }, sdkProperties, project);
     }
 }

@@ -147,10 +147,11 @@ properties in a `Microsoft.NET.Sdk` project. An item, import, target, condition 
 can bring in an input nothing here watches, so each means a build every time. A bridge project is therefore
 always built.
 
-MSBuild takes every environment variable as a property, so a variable can bring in a file too. `SdkPropertyNames`
-collects the names the installed SDKs' own build files read, once per set of installed SDKs, in
-`~/.mist/sdk-properties.cache`. A variable with one of those names whose value names a path means a build every
-time, as does one that names an import or moves the output folders. A file any other variable names is an input.
+MSBuild takes every environment variable as a property, so a variable can name an import, a file, a signing key or a
+command to run. `SdkPropertyNames` collects the names the installed SDKs' own build files read, once per set of
+installed SDKs, in `~/.mist/sdk-properties.cache`. A variable with one of those names means a build every time,
+whatever its value, except for the few every machine sets, such as `OS` and `LOCALAPPDATA`. A file any other
+variable names is an input.
 When a build file cannot be read the names are unknown, so that also means a build every time. An SDK counts by its
 folder names, not its contents: names collected while an installer is still writing files stay incomplete until the
 set of SDKs, packs or workloads changes.

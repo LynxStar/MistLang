@@ -17,17 +17,12 @@ internal static class BuildSurroundings
     private static readonly string[] Observed =
         [".editorconfig", ".globalconfig", "nuget.config", "NuGet.config", "NuGet.Config"];
 
-    private static readonly string[] RedirectingNames =
-    [
-        "Props", "Targets", "BaseOutputPath", "BaseIntermediateOutputPath", "ArtifactsPath", "UseArtifactsOutput",
-        "MSBuildProjectExtensionsPath", "MSBuildUserExtensionsPath", "PublishProfile", "CodeAnalysisRuleSet", "RestoreConfigFile",
-    ];
-
     private static readonly HashSet<string> MachineVariables = new(StringComparer.OrdinalIgnoreCase)
     {
         "PATH", "HOME", "TEMP", "TMP", "TMPDIR", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "ALLUSERSPROFILE", "PUBLIC",
         "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "CommonProgramFiles(x86)",
         "CommonProgramW6432", "SystemDrive", "SystemRoot", "windir", "ComSpec", "HOMEDRIVE", "HOMEPATH", "LOGONSERVER",
+        "OS", "PROCESSOR_ARCHITECTURE", "USERNAME",
     };
 
     private static readonly HashSet<string> ShellVariables = new(StringComparer.OrdinalIgnoreCase)
@@ -71,11 +66,6 @@ internal static class BuildSurroundings
         foreach(DictionaryEntry variable in variables)
         {
             var name = (string)variable.Key;
-            if(RedirectingNames.Any(part => name.Contains(part, StringComparison.OrdinalIgnoreCase)))
-            {
-                return false;
-            }
-
             if(ShellVariables.Contains(name))
             {
                 continue;
@@ -87,15 +77,16 @@ internal static class BuildSurroundings
                 continue;
             }
 
-            var values = ((string?)variable.Value ?? "")
-                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if(sdkProperties.Contains(name) && !name.Equals("DOTNET_HOST_PATH", StringComparison.OrdinalIgnoreCase)
-                && values.Any(value => value.AsSpan().ContainsAny('/', '\\') || Path.Exists(Path.Combine(directory, value))))
+            if(sdkProperties.Contains(name) && !name.Equals("DOTNET_HOST_PATH", StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
 
-            entries.AddRange(values.Select(value => Path.Combine(directory, value)).Where(File.Exists).Select(Stat));
+            entries.AddRange(((string?)variable.Value ?? "")
+                .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(value => Path.Combine(directory, value))
+                .Where(File.Exists)
+                .Select(Stat));
         }
 
         entries.Sort(StringComparer.Ordinal);

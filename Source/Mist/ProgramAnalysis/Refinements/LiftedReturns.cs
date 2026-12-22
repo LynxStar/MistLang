@@ -18,6 +18,7 @@ internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null, Fun
 {
     private readonly Dictionary<object, Admitted?> settled = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> settling = new(ReferenceEqualityComparer.Instance);
+    private readonly Stack<MistType?> holders = new();
 
     public Admitted? Of(Expression value)
     {
@@ -44,12 +45,27 @@ internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null, Fun
 
     // Requirement 18 lifts a body no use can reach past. A concrete receiver runs its own copy of a default body;
     // a call through the abstract, or through a type parameter, may run whatever a conforming type put in its place.
-    // A call with no written receiver runs on an instance of the type whose body holds it.
+    // A call with no written receiver runs on an instance of the type whose body holds it. Inside a lifted member
+    // that is the member's declaring type, whichever scope is being judged; a local function declares none and
+    // stays with the body around it. Outside any lift the asker answers.
     private bool ReachesReplacement(InvocationExpression call, Method method)
     {
         return (method.SourceDeclaration ?? method) is { DeclaringType: AbstractType, DeclaringBlock: null, Modifiers.IsStatic: false }
-            && (Operands.ReceiverOf(call) is { } receiver ? Rules.SlotReads.Receiving(receiver.Type) : ownerOf?.Invoke(call))
+            && (Operands.ReceiverOf(call) is { } receiver ? Rules.SlotReads.Receiving(receiver.Type) : holders.TryPeek(out var holder) ? holder : ownerOf?.Invoke(call))
                 is not (ConcreteType or ConstructedType { Definition: ConcreteType });
+    }
+
+    private static bool Places(object member, out MistType? holder)
+    {
+        holder = member switch
+        {
+            Method method => method.DeclaringType,
+            Property property => property.DeclaringType,
+            Indexer indexer => indexer.DeclaringType,
+            _ => null,
+        };
+
+        return member is not Method { DeclaringType: null, DeclaringBlock: null };
     }
 
     private static object? Root(PropertyAccessor? getter)
@@ -76,7 +92,20 @@ internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null, Fun
             return null;
         }
 
+        var places = Places(member, out var holder);
+
+        if(places)
+        {
+            holders.Push(holder);
+        }
+
         var lifted = Returns(root, declared);
+
+        if(places)
+        {
+            _ = holders.Pop();
+        }
+
         _ = settling.Remove(member);
         settled[member] = lifted;
         return lifted;

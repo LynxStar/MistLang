@@ -59,6 +59,62 @@ public sealed class AbstractDefaultLiftTests
         Assert.Equal(lifts ? Admitted.Exactly(1) : null, new LiftedReturns(ownerOf: node => ReferenceEquals(node, call) ? holding : null).Of(call));
     }
 
+    [Theory]
+    [InlineData("class", false, true)]
+    [InlineData("struct", false, true)]
+    [InlineData("abstract", false, false)]
+    [InlineData("extension", false, false)]
+    [InlineData("class", true, true)]
+    [InlineData("abstract", true, false)]
+    public void ABareNameInsideALiftedMemberRunsOnTheTypeThatDeclaresTheMember(string declaring, bool throughLocalFunction, bool lifts)
+    {
+        var h = new HandBuiltRefinements();
+        var sized = new AbstractType("ISized", "Probe", new Scope(null), null, null);
+        var size = new Method("Size", h.Int, [], new MemberModifiers())
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(h.Literal(1L), h.Int)),
+            DeclaringType = sized,
+        };
+        var small = HandBuiltModel.Class("Small");
+        var inner = Bare(h, size);
+        var helper = new Method("Helper", h.Int, [], new MemberModifiers()) { Body = HandBuiltModel.Block(new ReturnStatement(inner, h.Int)) };
+        var again = new Method("Again", h.Int, [], new MemberModifiers())
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(throughLocalFunction ? Bare(h, helper) : inner, h.Int)),
+            DeclaringType = declaring switch
+            {
+                "class" => small,
+                "struct" => HandBuiltModel.Struct("Tiny"),
+                "abstract" => sized,
+                _ => null,
+            },
+            DeclaringBlock = declaring == "extension" ? new ExtensionBlock("self", "Probe", new Scope(null), null) { ResolvedReceiverType = small } : null,
+        };
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(small, "s"), again.Name, h.Int, member: new MethodGroupResult([again]));
+        var call = new InvocationExpression(HandBuiltModel.Node(), callee, [], h.Int, again, []);
+
+        Assert.Equal(lifts ? Admitted.Exactly(1) : null, new LiftedReturns().Of(call));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ABareNameInsideALocalFunctionRunsOnTheTypeAroundIt(bool concrete)
+    {
+        var h = new HandBuiltRefinements();
+        var sized = new AbstractType("ISized", "Probe", new Scope(null), null, null);
+        var size = new Method("Size", h.Int, [], new MemberModifiers())
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(h.Literal(1L), h.Int)),
+            DeclaringType = sized,
+        };
+        var inner = Bare(h, size);
+        var helper = new Method("Helper", h.Int, [], new MemberModifiers()) { Body = HandBuiltModel.Block(new ReturnStatement(inner, h.Int)) };
+        MistType around = concrete ? HandBuiltModel.Class("Small") : sized;
+
+        Assert.Equal(concrete ? Admitted.Exactly(1) : null, new LiftedReturns(ownerOf: node => ReferenceEquals(node, inner) ? around : null).Of(Bare(h, helper)));
+    }
+
     [Fact]
     public void AConcreteTypesOwnBodyStillLifts()
     {
@@ -73,5 +129,10 @@ public sealed class AbstractDefaultLiftTests
         var call = new InvocationExpression(HandBuiltModel.Node(), callee, [], h.Int, size, []);
 
         Assert.Equal(Admitted.Exactly(100), new LiftedReturns().Of(call));
+    }
+
+    private static InvocationExpression Bare(HandBuiltRefinements h, Method method)
+    {
+        return new InvocationExpression(HandBuiltModel.Node(), new MethodGroupExpression(HandBuiltModel.Node(), null, method.Name, [method], null), [], h.Int, method, []);
     }
 }

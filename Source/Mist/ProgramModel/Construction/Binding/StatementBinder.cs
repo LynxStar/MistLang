@@ -32,7 +32,7 @@ internal static class StatementBinder
             WhileStatementStatementNode whileStatement => BindWhile(whileStatement.WhileStatement, ctx, context),
             ForStatementStatementNode forStatement => BindFor(forStatement.ForStatement, ctx, context),
             ForeachStatementStatementNode foreachStatement => BindForEach(foreachStatement.ForeachStatement, ctx, context),
-            BreakStatementStatementNode => new BreakStatement(),
+            BreakStatementStatementNode => new BreakStatement { Node = statement },
             RefRebindStatementStatementNode rebind => RefRebindBinder.Bind(rebind.RefRebind, ctx, context),
             ExpressionStatementStatementNode exprStatement => BindExpressionStatement(exprStatement, ctx, context),
             BlockStatementStatementNode nestedBlock => BindNestedBlock(nestedBlock.BlockStatement, ctx, context),

@@ -115,6 +115,7 @@ internal static class CarriedOperator
         }
 
         using var reach = SlotReach.OfOperator(op);
+        AttributeEmitter.EmitLines(op.DeclaredAttributesList, writer, diagnostics);
         writer.WriteLine($"public static {MethodEmitter.EmitSignature(op, diagnostics, Name(op))}");
         using(writer.Block())
         {

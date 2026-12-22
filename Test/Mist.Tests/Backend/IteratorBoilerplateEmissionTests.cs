@@ -17,6 +17,8 @@ public sealed class IteratorBoilerplateEmissionTests
     private const string ObjectCurrent = "object System.Collections.IEnumerator.Current => Current;";
     private const string Reset = "public void Reset() { throw new System.NotSupportedException(); }";
     private const string Dispose = "public void Dispose() { }";
+    private const string ExplicitReset = "void System.Collections.IEnumerator.Reset() { throw new System.NotSupportedException(); }";
+    private const string ExplicitDispose = "void System.IDisposable.Dispose() { }";
     private const string NonGenericGetEnumerator = "System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();";
 
     private static readonly MistAssembly Source = new("Probe", MistAssemblyKind.Self);
@@ -147,9 +149,53 @@ public sealed class IteratorBoilerplateEmissionTests
     public void AMemberEmittedIntoTheConformerWithoutBeingDeclaredOnIt_KeepsItInPlaceOfTheAdapter()
     {
         var cursor = Conformer(Closed(enumerator, built.Type("Int32")));
-        var flattened = Declare(HandBuiltModel.Class("Base"), "Dispose", Public with { Accessibility = Accessibility.Private });
+        var flattened = Declare(HandBuiltModel.Class("Base"), "Dispose", Public);
 
         Assert.Equal([ObjectCurrent, Reset], Emit(cursor, [flattened]));
+    }
+
+    [Theory]
+    [InlineData("returns a value")]
+    [InlineData("private")]
+    [InlineData("static")]
+    [InlineData("property")]
+    [InlineData("field")]
+    [InlineData("on the base class returning a value")]
+    [InlineData("protected on the base class")]
+    public void AMemberOfTheAdaptersNameThatCannotImplementIt_StandsBesideAnExplicitAdapter(string shape)
+    {
+        var parent = HandBuiltModel.Class("Resource");
+        var cursor = Conformer(Closed(enumerator, built.Type("Int32")));
+        cursor.BaseType = parent;
+        foreach(var name in new[] { "Reset", "Dispose" })
+        {
+            switch(shape)
+            {
+                case "returns a value":
+                    cursor.MethodsList.Add(new Method(name, built.Type("Int32"), [], Public) { DeclaringType = cursor });
+                    break;
+                case "private":
+                    _ = Declare(cursor, name, Public with { Accessibility = Accessibility.Private });
+                    break;
+                case "static":
+                    _ = Declare(cursor, name, Public with { IsStatic = true });
+                    break;
+                case "property":
+                    cursor.PropertiesList.Add(new Property(name, built.Type("Int32"), Public) { DeclaringType = cursor });
+                    break;
+                case "field":
+                    cursor.FieldsList.Add(new Field(name, built.Type("Int32"), OwnershipKind.Unrestricted, Public) { DeclaringType = cursor });
+                    break;
+                case "on the base class returning a value":
+                    parent.MethodsList.Add(new Method(name, built.Type("Int32"), [], Public) { DeclaringType = parent });
+                    break;
+                default:
+                    _ = Declare(parent, name, Public with { Accessibility = Accessibility.Protected });
+                    break;
+            }
+        }
+
+        Assert.Equal([ObjectCurrent, ExplicitReset, ExplicitDispose], Emit(cursor));
     }
 
     [Theory]

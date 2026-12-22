@@ -291,6 +291,11 @@ internal static partial class BodyEmitter
 
         if(callee?.Modifiers.IsIntrinsic == true || callee?.Modifiers.IsClrProjected == true)
         {
+            if(EmitClrDelegate(argument, closedTarget ?? parameter?.Type, writer, diagnostics))
+            {
+                return;
+            }
+
             var arrayStorage = parameter is not null && LendingConvention.PassesLocation(parameter)
                 ? null : CapturedReceivers.ArrayViewStorage(argument.Type, callee.ReturnType);
             if(arrayStorage is not null)
@@ -451,7 +456,15 @@ internal static partial class BodyEmitter
 
             void emit()
             {
-                EmitExpression(spread.Operand, writer, diagnostics);
+                if(width == 1 || spread.Operand is LocalReferenceExpression { Local.IsRef: false })
+                {
+                    EmitExpression(spread.Operand, writer, diagnostics);
+                }
+                else
+                {
+                    writer.Append(i == 0 ? KeepSpreadSource(spread, spread.Operand, diagnostics) : KeptSpreadSource(spread));
+                }
+
                 writer.Append($".Item{i + 1}");
             }
         }

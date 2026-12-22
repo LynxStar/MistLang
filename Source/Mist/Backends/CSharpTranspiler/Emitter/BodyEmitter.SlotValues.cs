@@ -280,7 +280,7 @@ internal static partial class BodyEmitter
     {
         var layout = new WitnessLayout();
         layout.Walk(argument);
-        return layout.Parts.Select(part => part.Argument).OfType<CapturedValue>();
+        return layout.Parts.Concat(layout.Lengths).Select(part => part.Argument).OfType<CapturedValue>();
     }
 
     internal static bool CarriesSlots(FunctionReferenceExpression reference)

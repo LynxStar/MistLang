@@ -577,6 +577,7 @@ internal static class TextFreezeTable
         ["ProgramModelDiagnostics.PackInTypePosition"] = "'arg0' is a pack, a list of types, and this position needs one type. Spread it with 'arg0...' where a list is accepted: a type-argument list, a tuple type, or a member declaration.",
         ["ProgramModelDiagnostics.DisallowedDependentDomain"] = "Type 'arg0' cannot be the domain of a dependent type parameter. A domain must be readonly and stampable, so that its value is its identity: an integral type, bool, char or a readonly stampable struct, or a refinement or alias of one.",
         ["ProgramModelDiagnostics.DuplicateTypeParameter"] = "Type parameter 'arg0' is declared more than once in the same type parameter list.",
+        ["ProgramModelDiagnostics.NestedTypeNamedLikeTypeParameter"] = "Nested type 'arg0' has the same name as type parameter 'arg0' of 'arg1'. Rename one of them.",
         ["ProgramModelDiagnostics.UnprovenPackIndex"] = "'arg0[arg1]' indexes a pack whose length is not known here, so it may hold no element arg1. Only a pack declared with a fixed size, 'Type[N]:arg0', or the binding of a guard proving its size, 'if (arg0 is Type[N] fixed)', can be indexed in a type position.",
         ["ProgramModelDiagnostics.PackIndexOutOfBounds"] = "'arg0[arg1]' is outside the pack: 'arg0' is declared to hold exactly arg2 element(s), indexed from 0.",
         ["ProgramModelDiagnostics.TooFewTypeArgumentsForPack"] = "'arg0' needs at least arg1 type arguments to fill the slots around its pack, but arg2 were given.",

@@ -74,6 +74,15 @@ internal static class ConversionRelation
     }
 
     /// <summary>
+    /// Whether a <paramref name="to"/> can hold a <paramref name="from"/> that a type test would find. A
+    /// numeric widening makes a new value, so a <c>long</c> never holds an <c>int</c>.
+    /// </summary>
+    public static bool IsHeldAsItself(IMistType from, IMistType to)
+    {
+        return IsWithin(from, to, Copying.Never);
+    }
+
+    /// <summary>
     /// No type test accepts this containment (newtypes spec Requirement 2.1), even where it takes copies C#
     /// would not make unaided: on to the source's own source, or into an abstract.
     /// </summary>
@@ -119,14 +128,14 @@ internal static class ConversionRelation
         }
 
         return IsIdentity(from, to)
-            || WidensNumerically(from.FullyQualifiedName, to.FullyQualifiedName)
+            || (copying != Copying.Never && WidensNumerically(from.FullyQualifiedName, to.FullyQualifiedName))
             || Inherits(from, to)
             || WidensIntoUnion(from, to, copying)
             || WidensElementwise(from, to, copying)
             || WidensToUnknownArguments(from, to)
             || WidensToBaseDelegate(from, to)
             || DropsPurity(from, to)
-            || (copying != Copying.None && LeavesClone(from, to, copying))
+            || (copying is Copying.Unaided or Copying.Chained && LeavesClone(from, to, copying))
             ;
     }
 
@@ -449,15 +458,17 @@ internal static class ConversionRelation
             return false;
         }
 
+        var held = copying == Copying.Never ? Copying.Never : Copying.None;
+
         if(from is UnionType fromUnion)
         {
-            var constituentCopying = OptionalUnion.IsOptional(toUnion) ? copying : Copying.None;
+            var constituentCopying = OptionalUnion.IsOptional(toUnion) ? copying : held;
 
             return fromUnion.Constituents.All(
                 constituent => toUnion.Constituents.Any(target => ReferenceEquals(constituent, target) || IsWithin(constituent, target, constituentCopying)));
         }
 
-        return toUnion.Constituents.Any(constituent => IsWithin(from, constituent, Copying.None));
+        return toUnion.Constituents.Any(constituent => IsWithin(from, constituent, held));
     }
 
     /// <summary>
@@ -546,6 +557,7 @@ internal static class ConversionRelation
 
     private enum Copying
     {
+        Never,
         None,
         Unaided,
         Chained,

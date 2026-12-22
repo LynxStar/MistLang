@@ -17,7 +17,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// carry every slot takes the values as the hidden leading parameters every static member takes, and each use passes
 /// those of the closing it converts to or found the operator through, which is the one place that knows them. One that
 /// names the declaring type only at another closing, such as an addition of a Ring at 1 and an int declared inside the
-/// Ring at Capacity, is a method on either route, because C# refuses it as an operator. C# keeps two conversions from
+/// Ring at Capacity, is a method on either route, because C# refuses it as an operator, and so is a conversion C# has no
+/// operator for (<see cref="IsRefusedConversion"/>). C# keeps two conversions from
 /// one source apart by their target but two methods only by their parameters, so a conversion out of the declaring type
 /// spells the target it was declared with in its name; one into the declaring type erases to that type at every closing.
 /// </summary>
@@ -40,7 +41,7 @@ internal static class OperatorMethods
 
         return signature is not null
             && (distinct
-                || (op is CastOperator cast && HasUnknownSource(cast))
+                || (op is CastOperator cast && (HasUnknownSource(cast) || IsRefusedConversion(cast, declaring)))
                 || !signature.Exists(type => IsDeclaring(type, declaring))
                 || SlotRoutes.ValueRouted(declaring).Any(slot => BodyEmitter.OperandRead(op, slot) is null));
     }
@@ -48,6 +49,35 @@ internal static class OperatorMethods
     public static bool HasUnknownSource(CastOperator cast)
     {
         return BodyEmitter.Unaliased(cast.SourceParameter.Type) is UnknownType;
+    }
+
+    /// <summary>
+    /// C# has no conversion operator to or from an interface or <c>object</c>, or between a class and one it derives
+    /// from; between a struct and its base it refuses only a second one beside the widening
+    /// <see cref="StructConversionEmitter"/> writes.
+    /// </summary>
+    private static bool IsRefusedConversion(CastOperator cast, MemberType declaring)
+    {
+        var target = Converted(cast.TargetType);
+        var source = Converted(cast.SourceParameter.Type);
+        var self = declaring.TypeParametersList.Count == 0 ? (IMistType)declaring : new ConstructedType(declaring, declaring.TypeParametersList);
+
+        return IsInterfaceOrObject(target) || IsInterfaceOrObject(source)
+            || (declaring is ClassType
+                ? new[] { target, source }.Any(end => ConversionRelation.Inherits(self, end) || ConversionRelation.Inherits(end, self))
+                : ConversionRelation.Inherits(self, target));
+    }
+
+    private static IMistType Converted(IMistType type)
+    {
+        var written = BodyEmitter.Unaliased(type);
+        return OptionalUnion.InnerType(written) is { } inner && TypeNameEmitter.IsReferenceKind(inner) ? BodyEmitter.Unaliased(inner) : written;
+    }
+
+    private static bool IsInterfaceOrObject(IMistType type)
+    {
+        return (type is ConstructedType constructed ? constructed.Definition : type)
+            is AbstractType or UnknownType or ClassType { FullyQualifiedName: "System.Object" };
     }
 
     public static string Name(Method op)

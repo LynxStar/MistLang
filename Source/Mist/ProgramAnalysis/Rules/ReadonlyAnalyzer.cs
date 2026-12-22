@@ -34,7 +34,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             var frame = Frame.For(root, inference);
             Walk(root.Root, frame, context, inference, promises);
 
-            if(frame.IsReadonly)
+            if(frame.IsReadonly && !ReferenceEquals(PurityJudge.NestedExitScope(root.Root), root.Root))
             {
                 JudgeExits(root.Root, root.Member, frame, context, inference);
             }
@@ -64,6 +64,11 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             frame = frame.Deferred();
         }
 
+        if(frame.IsReadonly && PurityJudge.NestedExitScope(node) is { } nested)
+        {
+            JudgeExits(nested, frame.Member, frame, context, inference);
+        }
+
         if(!ReferenceEquals(node, judged))
         {
             Judge(node, frame, context, inference, promises, scrutinee);
@@ -79,7 +84,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
     private static void JudgeExits(object root, object? member, Frame frame, AnalysisContext context, PurityInference inference)
     {
-        foreach(var exit in PurityJudge.ExitDropEffects(root, member))
+        foreach(var exit in PurityJudge.ExitDropEffects(root, member).DistinctBy(exit => (exit.At, exit.Drop)))
         {
             if(!inference.IsReadonly(exit.Drop) && !inference.Of(exit.Drop).Local)
             {
@@ -123,6 +128,14 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             return;
         }
 
+        if(!frame.IsReadonly)
+        {
+            foreach(var (site, call) in ReadonlyLocalReceivers.MutableConstrainedReads(node, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter))
+            {
+                context.Report(call.Diagnostic, site, [], new NameValue(call.Member), new NameValue(call.Receiver));
+            }
+        }
+
         var memberCall = node is Expression callSite && callSite is InvocationExpression or IndexExpression { Slice.Method: not null }
             ? ReadonlyLocalReceivers.MutableCall(callSite, inference.IsReadonly, !frame.IsReadonly, context.Model.Clones)
             : null;
@@ -159,6 +172,12 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 }
 
                 JudgeAssignment(compound.Target, compound, frame, context, inference);
+                break;
+
+            case ObjectInitializerAssignment { IsTargetFailed: false, Member: FieldResult { Field: { Modifiers.IsReadonly: true } initialized } } entry:
+                context.Report(
+                    ProgramAnalysisDiagnostics.ReadonlyFieldAssigned, entry.Node, [],
+                    new NameValue(initialized.Name), initialized.DeclaringType is { } declaring ? DiagnosticSnapshot.Type(declaring, declaring.Name) : new TypeValue("unavailable", "?"));
                 break;
 
             case ObjectInitializerAssignment { IsTargetFailed: false } entry when frame.IsReadonly:
@@ -460,12 +479,12 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
     private static void JudgeExchange(IEnumerable<(Expression Target, Expression Value)> stores, Frame frame, AnalysisContext context, PurityInference inference)
     {
-        var refused = new HashSet<LocalVariable>(ReferenceEqualityComparer.Instance);
+        var refused = new HashSet<object>(ReferenceEqualityComparer.Instance);
 
         foreach(var (target, value) in stores)
         {
             if(ReadonlyParameterReceivers.WriteThrough(target, context.Model.Clones) is not { } write
-                || write.Diagnostic != ProgramAnalysisDiagnostics.FieldAssignedOnReadonlyParameter || refused.Add(write.Root.Local))
+                || write.Diagnostic != ProgramAnalysisDiagnostics.FieldAssignedOnReadonlyParameter || refused.Add(write.Root))
             {
                 JudgeAssignment(target, value, frame, context, inference);
             }
@@ -506,6 +525,18 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 context.Report(
                     ProgramAnalysisDiagnostics.ReadonlyContextWritesThroughRef, target.Node, [target],
                     new NameValue(referencing.Name), new NameValue(frame.Describe()));
+            }
+
+            return;
+        }
+
+        if(StorageLocations.ReturnedReference(target) is { } returned)
+        {
+            if(frame.IsReadonly && frame.Origins.OfReferent(target) is not Origin.Own)
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.ReadonlyContextWritesThroughRef, target.Node, [target],
+                    new NameValue(returned), new NameValue(frame.Describe()));
             }
 
             return;

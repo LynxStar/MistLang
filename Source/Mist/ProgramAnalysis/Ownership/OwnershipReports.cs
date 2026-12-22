@@ -59,16 +59,24 @@ internal static class OwnershipReports
 
     internal static Finding? CloneSlotLevel(ConcreteType concrete, Method slot, Method filler, Signatures signatures, SyntaxNode at)
     {
-        var available = signatures.Of(slot).Level;
-        var required = signatures.Of(filler).Level;
+        return SlotLevel(D.CloneSlotReceiverLevel, concrete, slot.DeclaringType!, (slot.Name, filler.Name), signatures.Of(slot).Level, signatures.Of(filler).Level, at);
+    }
 
+    internal static Finding? SlotLevel(ConcreteType concrete, IMistType declaring, (string Slot, string Filler) named, ThisTier available, ThisTier required, SyntaxNode at)
+    {
+        return SlotLevel(D.SlotReceiverLevel, concrete, declaring, named, available, required, at);
+    }
+
+    private static Finding? SlotLevel(
+        MistDiagnostic descriptor, ConcreteType concrete, IMistType declaring, (string Slot, string Filler) named, ThisTier available, ThisTier required, SyntaxNode at)
+    {
         if(required <= available || available == ThisTier.None)
         {
             return null;
         }
 
-        return new Finding(D.CloneSlotReceiverLevel, at, [],
-            [DiagnosticSnapshot.Type(concrete), new NameValue(slot.Name), DiagnosticSnapshot.Type(slot.DeclaringType!), new NameValue(filler.Name),
+        return new Finding(descriptor, at, [],
+            [DiagnosticSnapshot.Type(concrete), new NameValue(named.Slot), DiagnosticSnapshot.Type(declaring), new NameValue(named.Filler),
                 new EnumValue(Tier(BodyCheck.Held(required))), new EnumValue(Tier(BodyCheck.Held(available)))]);
     }
 

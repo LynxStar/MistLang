@@ -34,6 +34,7 @@ internal static class ConditionalLowering
             writer.WriteLine($"bool {selectedRelease};");
         }
 
+        BodyEmitter.RefuseSuspendedWrite(expression, diagnostics);
         construction = null;
         if(!location && expression is CoalesceExpression choice && ConstructionLowering.Carries(TypeNameEmitter.Closed(choice.Type)))
         {
@@ -234,7 +235,17 @@ internal static class ConditionalLowering
 
         using(writer.Block())
         {
-            BodyEmitter.EmitSequenced(assignment.Value, Assigning(target), writer, diagnostics, slot: assignment.Target.Type);
+            if(UnitHoisting.DefersOnItsPath(assignment))
+            {
+                var value = BodyEmitter.TemporaryName();
+                BodyEmitter.EmitSequenced(assignment.Value, $"{TypeNameEmitter.EmitInferable(assignment.Target.Type)} {value} = ", writer, diagnostics,
+                    slot: assignment.Target.Type);
+                writer.WriteLine($"{target} = {value};");
+            }
+            else
+            {
+                BodyEmitter.EmitSequenced(assignment.Value, Assigning(target), writer, diagnostics, slot: assignment.Target.Type);
+            }
         }
 
         return valued ? target : null;

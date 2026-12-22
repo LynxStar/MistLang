@@ -39,6 +39,18 @@ internal static partial class UnitHoisting
         return Operands(expression).Exists(operand => RunsAhead(operand) || RunsEmptySpread(operand.Expression));
     }
 
+    private static bool KeepsSpreadsInline(Expression expression)
+    {
+        var value = expression switch
+        {
+            CompoundAssignmentExpression { IncrementForm: IncrementForm.None } compound => compound.Value,
+            AssignmentExpression { IsCoalescing: false } assignment when BodyEmitter.ReturnsLocation(assignment.Target) => assignment.Value,
+            _ => null,
+        };
+        return value is not null && RunsEmptySpread(value) && !BodyEmitter.ContainsAwait(expression)
+            && !NeedsSequencing(expression, inlineSpreads: true);
+    }
+
     private static bool MayChange(Operand operand, IEnumerable<Operand> following)
     {
         if(IsLocationReading(operand.Reading))
@@ -86,7 +98,7 @@ internal static partial class UnitHoisting
         private static bool ReadsTargetAhead(Expression? owner, List<Operand> operands)
         {
             return owner is CompoundAssignmentExpression { IncrementForm: IncrementForm.None } compound
-                && !ReplaysPattern(compound, operands) && RunsEmptySpread(compound.Value)
+                && !ReplaysPattern(compound, operands) && !BodyEmitter.ReturnsLocation(compound.Target) && RunsEmptySpread(compound.Value)
                 && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones);
         }
 

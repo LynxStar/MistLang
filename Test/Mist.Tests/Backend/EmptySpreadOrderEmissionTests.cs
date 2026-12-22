@@ -65,7 +65,39 @@ public sealed class EmptySpreadOrderEmissionTests
         var value = Spreading(Static("Zero", number), [], before: 0, Bump(n));
         var update = new CompoundAssignmentExpression(Node(), Read(n), BinaryOperatorKind.Add, value, number, null, IncrementForm.None);
 
-        Assert.Equal("var __e1 = n;\nSystem.ValueTuple __e2 = Bump(ref n);\nreturn n = (__e1 += Zero());\n", Statement(update));
+        Assert.Equal("return n += (((System.ValueTuple)(Bump(ref n))) is var __e1 ? Zero() : default!);\n", Statement(update));
+    }
+
+    [Fact]
+    public void ACompoundTargetIsStoredFirstWhereItsValueAlsoNeedsAStatement()
+    {
+        var unit = new StructType("Void", "Standard", null, null, null);
+        var value = Spreading(Static("Take", number), [ByRef("Poke", unit, n)], before: 1, Bump(n));
+        var update = new CompoundAssignmentExpression(Node(), Read(n), BinaryOperatorKind.Add, value, number, null, IncrementForm.None);
+
+        var text = Statement(update);
+
+        Assert.StartsWith("var __e1 = n;\nPoke(ref n);\n", text);
+        Assert.Contains("return n = (__e1 += Take(", text);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ATargetReturnedByReferenceIsEvaluatedOnceBeforeAnEmptySpread(bool compound)
+    {
+        var method = new Method("Slot", number, [], new MemberModifiers { IsStatic = true, IsRef = true });
+        var target = Invoke((new MethodReferenceExpression(Node(), method), method), []);
+        var value = Spreading(Static("Zero", number), [], before: 0, Invoke(Static("None", new TupleType([])), []));
+        Expression update = compound
+            ? new CompoundAssignmentExpression(Node(), target, BinaryOperatorKind.Add, value, number, null, IncrementForm.None)
+            : new AssignmentExpression(Node(), target, value, number);
+
+        var parts = Statement(update).Split("Slot()");
+
+        Assert.Equal(2, parts.Length);
+        Assert.DoesNotContain("None()", parts[0]);
+        Assert.Contains("None()", parts[1]);
     }
 
     [Fact]

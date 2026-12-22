@@ -147,16 +147,16 @@ internal static partial class UnitHoisting
             && Operands(expression).All(operand => TryLiftGuard(operand.Expression, lift));
     }
 
-    private static bool NeedsSequencing(Expression expression, bool inlineClones = false, bool includeRelevantBindings = true)
+    private static bool NeedsSequencing(Expression expression, bool inlineClones = false, bool includeRelevantBindings = true, bool inlineSpreads = false)
     {
         var operands = Operands(expression);
         return expression is ResultPropagationExpression
             || (expression is SwitchExpression choice && (includeRelevantBindings ? BodyEmitter.SwitchOwns(choice) : BodyEmitter.SwitchNeedsHandoff(choice)))
             || (expression is InvocationExpression call && BodyEmitter.SequencesConditionalArguments(call))
-            || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression).Any()
+            || LifetimeLowering.Active.EndsAtStatement(expression) || UnitCalls(expression, needsStatement: inlineSpreads).Any()
             || BodyEmitter.SavesHeldCompoundTarget(expression)
             || SuspensionIndex(operands, expression) >= 0 || (!inlineClones && ArgumentCloneBoundary(expression, operands) >= 0)
-            || operands.Exists(operand => NeedsSequencing(operand.Expression, inlineClones || operand.Initializer, includeRelevantBindings));
+            || operands.Exists(operand => NeedsSequencing(operand.Expression, inlineClones || operand.Initializer, includeRelevantBindings, inlineSpreads));
     }
 
     private static bool HasSuspendingConditionalCall(Expression expression)
@@ -300,6 +300,11 @@ internal static partial class UnitHoisting
             {
                 Steps.Add(new Step(expression, StepKind.HeldCompoundUpdate, isValue));
                 return true;
+            }
+
+            if(KeepsSpreadsInline(expression))
+            {
+                return false;
             }
 
             if(expression is NewExpression creation && creation.Initializer.Any(entry => HasSuspendingConditionalCall(entry.Value))

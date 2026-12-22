@@ -27,6 +27,7 @@ internal static class ForLowering
             || (loop.Iterator is { } step && LifetimeLowering.Active.Bound(step).Count > 0)
             || initializer
             || !UnitHoisting.Plan(loop.Condition).IsEmpty
+            || (loop.Condition is { } test && LifetimeLowering.OwedApart(test) is not null)
             || (loop.Iterator is { } iterator && BodyEmitter.NeedsStatements(iterator, discarded: true))
             || (!initialized && loop.Initializer is ExpressionStatement && BodyEmitter.OwnsCaptures(loop.Initializer))
             ;
@@ -53,7 +54,7 @@ internal static class ForLowering
 
                 if(loop.Condition is { } condition)
                 {
-                    GuardChain.EmitBreaks(GuardChain.Split(condition), writer, diagnostics);
+                    BodyEmitter.EmitLoopTest(condition, writer, diagnostics);
                 }
 
                 emitBody();

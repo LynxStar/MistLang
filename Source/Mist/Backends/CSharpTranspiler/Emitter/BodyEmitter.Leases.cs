@@ -7,6 +7,7 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -28,7 +29,8 @@ internal static partial class BodyEmitter
                 || LocalNames.RefReplays(declaration, after: false).Any() || LocalNames.RefReplays(declaration, after: true).Any()
                 || LocalNames.HasCell(declaration.Local) || HasSuspendedStorage(declaration.Local)
                 || LocalReceiverLambdas.Of(declaration.Local) is not null
-                || CapturedReceivers.Box(declaration.Local) is not null || CapturedReceivers.TracksAlias(declaration.Local) || receivers.Count > 0)
+                || CapturedReceivers.Box(declaration.Local) is not null || CapturedReceivers.TracksAlias(declaration.Local) || receivers.Count > 0
+                || LifetimeLowering.ScopedInitializerReceivers(declaration).Count > 0)
             {
                 using(writer.Block())
                 {
@@ -53,6 +55,17 @@ internal static partial class BodyEmitter
 
                 return;
             }
+        }
+
+        if(loop.Initializer is ExpressionStatement start && LifetimeLowering.Lends(start))
+        {
+            using(writer.Block())
+            {
+                EmitStatements([start], 0, writer, diagnostics);
+                EmitLoop(loop, initialized: true, writer, diagnostics);
+            }
+
+            return;
         }
 
         EmitLoop(loop, initialized: false, writer, diagnostics);
@@ -218,7 +231,7 @@ internal static partial class BodyEmitter
                 writer.WriteLine($"{declared};");
             }
 
-            EmitWithInitializerReceivers(declaration, receivers, () =>
+            EmitWithInitializerReceivers(declaration.Captures, initializer, receivers, () =>
             {
                 using var captures = receivers.Count > 0 ? AtStatement(initializer, writer, diagnostics) : null;
                 EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration), () => emitInitializer(initializer, name, preparedState), writer);
@@ -318,7 +331,7 @@ internal static partial class BodyEmitter
         return AtStatement(declaration.Initializer, writer, diagnostics);
     }
 
-    private static void EmitWithInitializerReceivers(LocalDeclarationStatement declaration, IReadOnlyList<Expression> receivers,
+    private static void EmitWithInitializerReceivers(IReadOnlyList<SlotCapture> captures, Expression value, IReadOnlyList<Expression> receivers,
         Action initialize, CSharpWriter writer, DiagnosticBag diagnostics, bool location = false, bool readOnly = false)
     {
         if(receivers.Count == 0)
@@ -327,18 +340,17 @@ internal static partial class BodyEmitter
             return;
         }
 
-        var value = declaration.Initializer!;
         if(!blockingAwaits && receivers.Any(receiver => RefStructs.Is(receiver.Type))
             && ContainsAwait(value))
         {
-            EvaluateAhead(declaration.Captures, writer, diagnostics);
+            EvaluateAhead(captures, writer, diagnostics);
             new InitializerPaths(receivers, writer, diagnostics).Emit(value, location, readOnly, initialize);
             return;
         }
 
         EmitInitializerCleanup(receivers, () =>
         {
-            EvaluateAhead(declaration.Captures, writer, diagnostics);
+            EvaluateAhead(captures, writer, diagnostics);
             initialize();
         }, writer);
     }
@@ -348,7 +360,7 @@ internal static partial class BodyEmitter
         using(writer.Block())
         {
             List<(string?, string)> held = [.. receivers.Select(value => LifetimeLowering.Hold(value, writer))
-                .Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
+                .Select(value => ((string?)value.Flag, ReleasedAtScope(value.Temp, value.Type)))];
             EmitWrapped(held, 0, initialize, writer);
         }
 
@@ -524,9 +536,24 @@ internal static partial class BodyEmitter
     }
 
     // C# cannot keep a stack-only temporary across a suspension, and a hold may run to the end of the enclosing block.
-    internal static bool MaySuspendHolding(object held)
+    internal static bool MaySuspendHolding(object held, bool awaitFollows = false)
     {
-        return !blockingAwaits && (awaitsCleanup || ContainsAwait(held));
+        return !blockingAwaits && (awaitFollows || ContainsAwait(held) || (awaitsCleanup && held is Statement statement && !EndsWithItsExpression(statement)));
+    }
+
+    private static bool EndsWithItsExpression(Statement statement)
+    {
+        return statement is ReturnStatement || (statement is ExpressionStatement evaluated && !DropInsertion.IsDiscardedTask(evaluated.Expression));
+    }
+
+    private static bool Suspends(object node)
+    {
+        return node switch
+        {
+            SwitchArm or IsPatternExpression when LifetimeLowering.Active.AwaitsPatternExit(node) => true,
+            Expression expression => CompletesPromoted(expression) || TaskResult.Dropped(expression) is not null,
+            _ => false,
+        };
     }
 
     internal static bool ContainsAwait(object node, IReadOnlySet<Expression>? evaluated, bool includePatternExits = true)
@@ -535,8 +562,8 @@ internal static partial class BodyEmitter
         {
             LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true } => false,
             Expression expression when evaluated?.Contains(expression) == true => false,
-            SwitchArm or IsPatternExpression when includePatternExits && LifetimeLowering.Active.AwaitsPatternExit(node) => true,
-            Expression expression when CompletesPromoted(expression) || TaskResult.Dropped(expression) is not null => true,
+            SwitchArm or IsPatternExpression when includePatternExits && (LifetimeLowering.Active.AwaitsPatternExit(node) || AwaitsPatternDrop(node)) => true,
+            Expression expression when CompletesPromoted(expression) || TaskResult.Dropped(expression) is not null || AwaitsEndingValue(expression) => true,
             ExpressionStatement statement when DropInsertion.CompletesConditionalTaskImmediately(statement.Expression)
                 || DropInsertion.IsDiscardedTask(statement.Expression) => true,
             Block block => Enumerable.Range(0, block.Statements.Count)

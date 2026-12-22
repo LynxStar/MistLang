@@ -70,7 +70,7 @@ internal static class StructCopyEmitter
 
         foreach(var slot in slots.Where(slot => slot.Storage.Property is not null))
         {
-            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = \"<{slot.Storage.Name}>k__BackingField\")]");
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = \"{BackingStorage.MetadataName(slot.Storage.Property!)}\")]");
             writer.WriteLine($"private static extern ref {TypeNameEmitter.Emit(slot.Copy.Type)} __OwnedBacking_{slot.Storage.Name}(ref {DerivedCloneEmitter.SelfName(type)} target);");
         }
 

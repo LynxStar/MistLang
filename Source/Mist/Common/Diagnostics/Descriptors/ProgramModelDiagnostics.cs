@@ -232,21 +232,21 @@ public static partial class ProgramModelDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("type", SlotKind.Name)]);
 
-    public static readonly MistDiagnostic GetterCannotHaveModifier = new(
+    public static readonly MistDiagnostic GetterModifierNotNarrower = new(
         DiagnosticNumber.Mint("MIST0309"),
-        Title: "Modifier on getter",
-        Template: "The getter on property '{member}' cannot have a modifier.",
-        Description: "A property's getter carries an accessibility modifier, but a getter always shares the accessibility of its property. Remove the modifier from the getter; narrow the setter instead if the two must differ.",
+        Title: "Getter modifier not narrower",
+        Template: "The modifier on the getter of '{member}' does not narrow the property's access.",
+        Description: "A getter's modifier may only narrow the access its property declares: 'private', 'protected' or 'internal' on a public property, and 'private' on a protected or internal one. A property of an extension block has no narrower access to give. Write a narrower access modifier, or remove it to give the getter the property's own access.",
         Category: DiagnosticCategory.Dec,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name)]);
 
-    public static readonly MistDiagnostic SetterModifierMustBePrivate = new(
+    public static readonly MistDiagnostic SetterModifierNotNarrower = new(
         DiagnosticNumber.Mint("MIST0310"),
-        Title: "Non-private setter modifier",
-        Template: "Only 'private' is permitted as a modifier on the setter of property '{member}'.",
-        Description: "A setter carries an accessibility modifier other than 'private', and 'private' is the only narrowing a setter may declare relative to its property. Change the modifier to 'private' or remove it.",
+        Title: "Setter modifier not narrower",
+        Template: "The modifier on the setter of '{member}' does not narrow the property's access.",
+        Description: "A 'set' or 'init' accessor's modifier may only narrow the access its property declares: 'private', 'protected' or 'internal' on a public property, and 'private' on a protected or internal one. Write a narrower access modifier, or remove it to give the accessor the property's own access.",
         Category: DiagnosticCategory.Dec,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

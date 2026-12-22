@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -20,6 +21,8 @@ public sealed class AccessibilityReachTests
     [InlineData("base abstract", Accessibility.Public, false)]
     [InlineData("type constraint", Accessibility.Internal, true)]
     [InlineData("type constraint", Accessibility.Public, false)]
+    [InlineData("alias constraint", Accessibility.Internal, true)]
+    [InlineData("alias constraint", Accessibility.Public, false)]
     [InlineData("method constraint", Accessibility.Internal, true)]
     [InlineData("method constraint", Accessibility.Public, false)]
     [InlineData("constructor constraint", Accessibility.Internal, true)]
@@ -28,6 +31,10 @@ public sealed class AccessibilityReachTests
     [InlineData("associated type bound", Accessibility.Public, false)]
     [InlineData("indexer parameter", Accessibility.Internal, true)]
     [InlineData("indexer parameter", Accessibility.Public, false)]
+    [InlineData("extension method parameter", Accessibility.Internal, true)]
+    [InlineData("extension method parameter", Accessibility.Public, false)]
+    [InlineData("extension property", Accessibility.Internal, true)]
+    [InlineData("extension property", Accessibility.Public, false)]
     public void ASignatureExposesOnlyTypesAsAccessibleAsItself(string position, Accessibility access, bool refused)
     {
         var fragment = new DeclarationFragments();
@@ -43,6 +50,10 @@ public sealed class AccessibilityReachTests
             case "type constraint":
                 DeclarationFragments.Parameter(owner, owner.Scope, "T").ConstraintsList.Add(new TypeConstraint(hidden));
                 break;
+            case "alias constraint":
+                var alias = fragment.Alias("Pair", integer);
+                DeclarationFragments.Parameter(alias, alias.Scope, "T").ConstraintsList.Add(new TypeConstraint(hidden));
+                break;
             case "associated type bound":
                 var holder = Abstract(fragment, "IHolder", Accessibility.Public);
                 var slot = new TypeSlot("Item", 0, holder.Scope, holder);
@@ -51,6 +62,31 @@ public sealed class AccessibilityReachTests
                 break;
             case "constructor constraint":
                 DeclarationFragments.Parameter(owner, owner.Scope, "T").ConstraintsList.Add(new ConstructorConstraint([hidden]));
+                break;
+            case "extension method parameter":
+            case "extension property":
+                var body = HandBuiltModel.Block();
+                var block = new ExtensionBlock("self", "Refusal", new Scope(null), null) { ResolvedReceiverType = integer };
+                fragment.Extensions.Add(block);
+                fragment.Root = body;
+
+                if(position == "extension property")
+                {
+                    block.PropertiesList.Add(new Property("Shown", hidden, DeclarationFragments.Public)
+                    {
+                        DeclarationNode = HandBuiltModel.Node(30),
+                        Getter = new PropertyAccessor { Body = body },
+                    });
+                }
+                else
+                {
+                    block.MethodsList.Add(new Method("Take", integer, [new Parameter("item", hidden)], DeclarationFragments.Public)
+                    {
+                        DeclarationNode = HandBuiltModel.Node(30),
+                        Body = body,
+                    });
+                }
+
                 break;
             case "method constraint":
                 var method = DeclarationFragments.Method(owner, "Generic", integer);
@@ -210,6 +246,66 @@ public sealed class AccessibilityReachTests
         fragment.Root = new NewExpression(HandBuiltModel.Node(30), token, [], constructor, [], []);
 
         Expect(fragment, refused ? "MIST0159" : null);
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Internal, false, "MIST0159")]
+    [InlineData(Accessibility.Public, false, "MIST0160")]
+    [InlineData(Accessibility.Internal, true, "MIST0160")]
+    public void AnExtensionUseOutsideItsReachIsReportedOnce(Accessibility access, bool named, string number)
+    {
+        var fragment = new DeclarationFragments();
+        var hidden = fragment.Class("Hidden", access: Accessibility.Internal);
+        hidden.Assembly = new MistAssembly("Lib", MistAssemblyKind.Reference);
+        var block = new ExtensionBlock("self", "Lib", new Scope(null), new ExtensionBlockDeclarationNode()) { ResolvedReceiverType = hidden };
+        var method = new Method("Peek", hidden, [], DeclarationFragments.Public with { Accessibility = access }) { DeclaringBlock = block };
+        fragment.Root = new FunctionReferenceExpression(HandBuiltModel.Node(30), new ThisExpression(HandBuiltModel.Node(), hidden), method, hidden);
+
+        if(named)
+        {
+            fragment.Namings.Add(new TypeNaming(hidden, HandBuiltModel.Node(40), null, MistAssembly.Synthetic));
+        }
+
+        Expect(fragment, number);
+    }
+
+    [Theory]
+    [InlineData("method group", Accessibility.Internal, Accessibility.Internal, "MIST0159")]
+    [InlineData("method group", Accessibility.Public, Accessibility.Internal, "MIST0159")]
+    [InlineData("call", Accessibility.Internal, Accessibility.Internal, "MIST0159")]
+    [InlineData("call", Accessibility.Public, Accessibility.Internal, "MIST0159")]
+    [InlineData("property", Accessibility.Internal, Accessibility.Internal, "MIST0159")]
+    [InlineData("property", Accessibility.Public, Accessibility.Internal, "MIST0159")]
+    [InlineData("method group", Accessibility.Internal, Accessibility.Public, "MIST0161")]
+    [InlineData("method group", Accessibility.Public, Accessibility.Public, "MIST0161")]
+    public void AnExtensionUseOnAValueAlreadyRefusedAddsNoFinding(string use, Accessibility access, Accessibility source, string number)
+    {
+        var fragment = new DeclarationFragments();
+        var library = new MistAssembly("Lib", MistAssemblyKind.Reference);
+        var hidden = fragment.Class("Hidden", access: Accessibility.Internal);
+        var api = fragment.Class("Api");
+        hidden.Assembly = library;
+        api.Assembly = library;
+        var made = new Field("Made", hidden, OwnershipKind.Unrestricted, DeclarationFragments.Public with { Accessibility = source })
+        {
+            DeclaringType = api,
+            DeclarationNode = HandBuiltModel.Node(20),
+        };
+        api.FieldsList.Add(made);
+        var value = new MemberAccessExpression(HandBuiltModel.Node(30), new TypeReferenceExpression(HandBuiltModel.Node(), api), "Made", hidden,
+            member: new FieldResult(made, api, []));
+        var block = new ExtensionBlock("self", "Lib", new Scope(null), new ExtensionBlockDeclarationNode()) { ResolvedReceiverType = hidden };
+        var modifiers = DeclarationFragments.Public with { Accessibility = access };
+        var method = new Method("Peek", hidden, [], modifiers) { DeclaringBlock = block };
+        var at = HandBuiltModel.Node(40);
+        fragment.Root = use switch
+        {
+            "call" => new InvocationExpression(at, new MemberAccessExpression(HandBuiltModel.Node(), value, "Peek", hidden), [], hidden, method, []),
+            "property" => new ExtensionPropertyAccessExpression(at, value, new Property("Size", hidden, modifiers), "Extensions", hidden) { Block = block },
+            _ => new FunctionReferenceExpression(at, value, method, hidden),
+        };
+
+        Expect(fragment, number);
     }
 
     private static void Expect(DeclarationFragments fragment, string? number)

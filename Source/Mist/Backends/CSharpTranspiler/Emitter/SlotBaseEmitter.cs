@@ -22,17 +22,14 @@ internal static partial class SlotBaseEmitter
 {
     public static string? Base(MemberType type)
     {
-        return Emits(type) ? SlotBases.Declared(type) : null;
+        return Answers(type) ? Implemented(type) : null;
     }
 
     public static void EmitAnswers(MemberType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
-        if(Specializing())
-        {
-            return;
-        }
+        var specializing = Specializing();
 
-        foreach(var aggregate in SlotBases.Aggregates(type))
+        foreach(var aggregate in specializing ? [] : SlotBases.Aggregates(type))
         {
             var slots = SlotBases.Getters(aggregate.Abstract).ToList();
             var counted = string.Join(" + ", aggregate.Closings.Select(closing => Fit(slots, closing)));
@@ -56,34 +53,36 @@ internal static partial class SlotBaseEmitter
             anyEmitted = true;
         }
 
-        if(type is StructType { IsReadonly: false } structure)
+        if(!specializing && type is StructType { IsReadonly: false } structure)
         {
             EmitConstrainedAnswers(structure, writer, diagnostics, ref anyEmitted);
         }
 
-        if(!Emits(type))
+        if(!Answers(type))
         {
             return;
         }
 
+        var implemented = Implemented(type);
+
         if(type is AbstractType)
         {
             var slots = SlotBases.Getters(type).ToList();
-            writer.WriteLine($"int {SlotBases.Declared(type)}.{SlotBases.Fits}({Parameters(slots)}) => {Fit(slots, new ConstructedType(type, type.TypeParametersList))};");
+            writer.WriteLine($"int {implemented}.{SlotBases.Fits}({Parameters(slots)}) => {Fit(slots, new ConstructedType(type, type.TypeParametersList))};");
 
             foreach(var slot in slots)
             {
-                writer.WriteLine($"{SlotRoutes.Keyword(slot)} {SlotBases.Declared(type)}.{SlotBases.Getter(slot)}({Parameters(slots)}) => {DependentCarrierNames.ValueRead(slot)};");
+                writer.WriteLine($"{SlotRoutes.Keyword(slot)} {implemented}.{SlotBases.Getter(slot)}({Parameters(slots)}) => {DependentCarrierNames.ValueRead(slot)};");
             }
 
-            EmitForwarders(type, SlotBases.Declared(type), receiver: null, writer, diagnostics);
+            EmitForwarders(type, implemented, receiver: null, writer, diagnostics);
             anyEmitted = true;
             return;
         }
 
         if(type is StructType)
         {
-            writer.WriteLine($"{SlotBases.Declared(type)} {SlotBases.Declared(type)}.{SlotBases.Copy} => this;");
+            writer.WriteLine($"{implemented} {implemented}.{SlotBases.Copy} => this;");
             anyEmitted = true;
         }
 
@@ -91,12 +90,12 @@ internal static partial class SlotBaseEmitter
         {
             var sliced = Sliced(ancestor);
             using var inherited = TypeEmitter.Substituting(ancestor.Path);
-            writer.WriteLine($"{sliced} {SlotBases.Declared(type)}.{SlotBases.Slicer(ancestor.Definition)} => ({TypeNameEmitter.Emit(ancestor.Reference)})this;");
+            writer.WriteLine($"{sliced} {implemented}.{SlotBases.Slicer(ancestor.Definition)} => ({TypeNameEmitter.Emit(ancestor.Reference)})this;");
         }
 
         if(SlotBases.Forwards(type).Count > 0)
         {
-            EmitForwarders(type, SlotBases.Declared(type), receiver: null, writer, diagnostics);
+            EmitForwarders(type, implemented, receiver: null, writer, diagnostics);
             anyEmitted = true;
         }
 
@@ -107,7 +106,7 @@ internal static partial class SlotBaseEmitter
 
         foreach(var parameter in SlotBases.Getters(type))
         {
-            writer.WriteLine($"{SlotRoutes.Keyword(parameter)} {SlotBases.Declared(type)}.{SlotBases.Getter(parameter)} => {DependentCarrierNames.ValueRead(parameter)};");
+            writer.WriteLine($"{SlotRoutes.Keyword(parameter)} {implemented}.{SlotBases.Getter(parameter)} => {DependentCarrierNames.ValueRead(parameter)};");
             anyEmitted = true;
         }
     }
@@ -380,6 +379,21 @@ internal static partial class SlotBaseEmitter
     private static string Sliced(AbsorbedAncestor ancestor)
     {
         return SlotBases.Slice(ancestor) is { } slice ? TypeNameEmitter.Emit(slice) : "object";
+    }
+
+    private static bool Answers(MemberType type)
+    {
+        return Emits(type) || (Instance(type) is not null && SlotBases.Has(type) && Monomorph.InScope() is null);
+    }
+
+    private static string Implemented(MemberType type)
+    {
+        return Instance(type) is { } instance ? SlotBases.Spelled(instance) : SlotBases.Declared(type);
+    }
+
+    private static ConstructedType? Instance(MemberType type)
+    {
+        return UnionSpecialization.Current() is { } instance && ReferenceEquals(instance.Definition, type) ? instance : null;
     }
 
     private static bool Emits(MemberType type)

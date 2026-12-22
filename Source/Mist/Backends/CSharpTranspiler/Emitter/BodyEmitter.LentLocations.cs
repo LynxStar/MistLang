@@ -21,9 +21,6 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    [ThreadStatic]
-    private static bool awaitsCleanup;
-
     private static void EmitStoredLocal(LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows,
         IEnumerable<Statement>? following = null)
     {
@@ -62,27 +59,13 @@ internal static partial class BodyEmitter
         CapturedReceivers.EmitCellBinding(local, writer);
         if(declaration.Initializer is { } value)
         {
-            EmitWithInitializerReceivers(declaration, receivers, () =>
+            EmitWithInitializerReceivers(declaration.Captures, value, receivers, () =>
                 EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration),
                     () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type, construction: construction), writer), writer, diagnostics);
         }
     }
 
-    internal static void WithCleanupAwaits(bool asynchronous, Action emit)
-    {
-        var outer = awaitsCleanup;
-        awaitsCleanup = asynchronous;
-        try
-        {
-            emit();
-        }
-        finally
-        {
-            awaitsCleanup = outer;
-        }
-    }
-
-    private static string ReleaseLocal(LocalVariable local)
+    private static string ReleaseLocal(LocalVariable local, bool dropsResult = false)
     {
         if(awaitsCleanup && !blockingAwaits && LocalNames.HasCell(local) && DropInsertion.StructDrop(local.Type) is { } drop && AsyncStructReceiver.NeedsCell(drop))
         {
@@ -96,7 +79,7 @@ internal static partial class BodyEmitter
             return $"await {call};";
         }
 
-        return ConstructionLowering.Guard(local, LocalSlot(local), local.Type, blockingAwaits);
+        return ConstructionLowering.Guard(local, LocalSlot(local), local.Type, blockingAwaits, dropsResult, AwaitsReleases);
     }
 
     private static void EmitLocalReceiver(Method? callee, bool more, CSharpWriter writer)
@@ -107,9 +90,9 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static bool EmitLentReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics, bool lendSelection)
+    private static bool EmitLentReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics, bool lendSelection, bool awaitFollows)
     {
-        if(!OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)))
+        if(!OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) || LifetimeLowering.Active.HoldsOperand(Operands.Unwrapped(receiver)))
         {
             return false;
         }
@@ -120,7 +103,9 @@ internal static partial class BodyEmitter
         }
 
         var source = LocationOperand(receiver);
-        if(!lendSelection || !HasLenderSelection(source) || ContainsAwait(source) || PlanLocation(source) is not { MayHoldSource: true } plan)
+        var plan = PlanLocation(source);
+        if((awaitFollows || !LendsHeldSelection(receiver))
+            && !(lendSelection && plan.MayHoldSource && HasLenderSelection(source) && !ContainsAwait(source)))
         {
             return false;
         }
@@ -129,6 +114,14 @@ internal static partial class BodyEmitter
         EmitLocation(source, plan, writer, diagnostics, readOnly: false);
         writer.Append(")");
         return true;
+    }
+
+    internal static bool LendsHeldSelection(Expression receiver)
+    {
+        var source = LocationOperand(receiver);
+        return OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && HasLenderSelection(source) && !ContainsAwait(source)
+            && Operands.Selected(source).SelectMany(leaf => PatternBindings.YieldedOwners(source, leaf).Prepend(leaf))
+                .Any(held => LifetimeLowering.LentAt(held) is not null && !LifetimeLowering.Active.HoldsOperand(held));
     }
 
     internal static void EmitLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)

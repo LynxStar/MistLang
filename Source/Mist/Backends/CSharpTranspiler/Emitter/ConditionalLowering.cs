@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -23,6 +24,25 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class ConditionalLowering
 {
+    [ThreadStatic]
+    private static (CoalesceExpression Choice, string Slot)? started;
+
+    /// <summary>
+    /// Declares the slot a discarded <c>??</c> leaves the task it started in, empty where it selects one held elsewhere.
+    /// </summary>
+    public static IMistType DeclareStarted(CoalesceExpression coalesce, string slot, CSharpWriter writer)
+    {
+        started = (coalesce, slot);
+        var type = Present(coalesce.Type);
+        writer.WriteLine($"{TypeNameEmitter.EmitInferable(type)}? {slot} = null;");
+        return type;
+    }
+
+    private static IMistType Present(IMistType type)
+    {
+        return OptionalUnion.InnerType(TypeNameEmitter.Closed(type)) ?? type;
+    }
+
     public static string? Emit(
         Expression expression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics, bool location, bool readOnly,
         out string? selectedRelease, out string? construction, string? enclosing = null)
@@ -118,12 +138,13 @@ internal static class ConditionalLowering
         }
 
         using var emission = EmissionDiagnostics.Enter(diagnostics, coalesce.Node);
-        writer.WriteLine(DropInsertion.EndChain(result, coalesce.Type, blocking: true));
+        writer.WriteLine(DropInsertion.EndChain(result, coalesce.Type, blocking: true, dropsResult: EndedValues.OwesResult(coalesce), awaitsDrop: BodyEmitter.AwaitsValues));
         return null;
     }
 
     private static void EmitDiscardedCoalesce(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var slot = started is var (choice, into) && ReferenceEquals(choice, coalesce) ? into : null;
         var release = SelectedReleaseTest(coalesce.Left);
         var present = release == "false" ? null : BodyEmitter.TemporaryName();
         writer.Write("if (");
@@ -138,11 +159,11 @@ internal static class ConditionalLowering
                 var type = coalesce.Left.Type;
                 if(TaggedOptional.VoidArm(type) is null)
                 {
-                    type = OptionalUnion.InnerType(TypeNameEmitter.Closed(type)) ?? type;
+                    type = Present(type);
                 }
 
                 using var emission = EmissionDiagnostics.Enter(diagnostics, coalesce.Left.Node);
-                var ending = DropInsertion.EndChain(present, type, blocking: true);
+                var ending = slot is null ? DropInsertion.EndChain(present, type, blocking: true, dropsResult: EndedValues.OwesResult(coalesce.Left), awaitsDrop: BodyEmitter.AwaitsValues) : $"{slot} = {present};";
                 if(release == "true")
                 {
                     writer.WriteLine(ending);
@@ -162,7 +183,13 @@ internal static class ConditionalLowering
 
         using(writer.Block())
         {
-            BodyEmitter.EmitSequenced(coalesce.Right, Discarding(coalesce.Right), writer, diagnostics);
+            if(slot is not null && Operands.Unwrapped(coalesce.Right) is CoalesceExpression next)
+            {
+                started = (next, slot);
+            }
+
+            var starts = slot is not null && EndedValues.Discard(coalesce.Right) is DiscardedLifetime.Scope;
+            BodyEmitter.EmitSequenced(coalesce.Right, starts ? $"{slot} = " : Discarding(coalesce.Right), writer, diagnostics);
         }
     }
 
@@ -235,7 +262,17 @@ internal static class ConditionalLowering
 
         using(writer.Block())
         {
-            BodyEmitter.EmitSequenced(assignment.Value, Assigning(target), writer, diagnostics, slot: assignment.Target.Type);
+            if(UnitHoisting.DefersOnItsPath(assignment))
+            {
+                var value = BodyEmitter.TemporaryName();
+                BodyEmitter.EmitSequenced(assignment.Value, $"{TypeNameEmitter.EmitInferable(assignment.Target.Type)} {value} = ", writer, diagnostics,
+                    slot: assignment.Target.Type);
+                writer.WriteLine($"{target} = {value};");
+            }
+            else
+            {
+                BodyEmitter.EmitSequenced(assignment.Value, Assigning(target), writer, diagnostics, slot: assignment.Target.Type);
+            }
         }
 
         return valued ? target : null;

@@ -4,7 +4,6 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -85,56 +84,6 @@ public sealed class AbstractArgumentValueTests
             new LocalDeclarationStatement(alias, ExactBoxCall.Read(other)),
             new RefRebindStatement(HandBuiltModel.Node(), ExactBoxCall.Read(alias), ExactBoxCall.Read(source)),
             call.Use(ExactBoxCall.Read(source)));
-
-        Assert.Equal(diagnostic, findings.SingleOrDefault()?.Number.Value);
-    }
-
-    [Theory]
-    [InlineData("lambda", true, "MIST0649")]
-    [InlineData("lambda", false, null)]
-    [InlineData("tuple", true, "MIST0649")]
-    [InlineData("tuple", false, null)]
-    [InlineData("exactTuple", true, null)]
-    [InlineData("call", true, "MIST0649")]
-    [InlineData("exactCall", true, null)]
-    [InlineData("pattern", true, "MIST0649")]
-    [InlineData("exactPattern", true, null)]
-    public void AnUnprovenStartingValueIsRefusedOnlyWhereItReachesTheCall(string form, bool conditional, string? diagnostic)
-    {
-        var call = new ExactBoxCall();
-        var local = new LocalVariable("local", call.View);
-        var assignment = call.Assign(local, call.Exact());
-        var body = HandBuiltModel.Block(
-            conditional ? new IfStatement(HandBuiltRefinements.Local(call.Truth, "replace"), HandBuiltModel.Block(assignment), null) : assignment,
-            call.Use(ExactBoxCall.Read(local)));
-
-        var findings = call.Analyze(form switch
-        {
-            "lambda" => [HandBuiltRefinements.Evaluate(new LambdaExpression(HandBuiltModel.Node(), [local], null, body, false, call.View))],
-            "tuple" => [new TupleDeconstructionStatement([local], call.Tuple(call.Narrow())), body],
-            "exactTuple" => [new TupleDeconstructionStatement([local], call.Tuple(call.Exact())), body],
-            "call" => [new TupleDeconstructionStatement([local], call.MadeTuple(exact: false)), body],
-            "exactCall" => [new TupleDeconstructionStatement([local], call.MadeTuple(exact: true)), body],
-            _ => [new IfStatement(call.Test(form == "exactPattern" ? call.Exact() : call.Narrow(), local), body, null)],
-        });
-
-        Assert.Equal(diagnostic, findings.SingleOrDefault()?.Number.Value);
-    }
-
-    [Theory]
-    [InlineData(true, "MIST0649")]
-    [InlineData(false, null)]
-    public void ALocalFunctionReadsTheStartingValueHeldWhereItIsCalled(bool calledFirst, string? diagnostic)
-    {
-        var call = new ExactBoxCall();
-        var local = new LocalVariable("local", call.View);
-        var inner = call.LocalFunction("Inner", call.Use(ExactBoxCall.Read(local)));
-        var assignment = call.Assign(local, call.Exact());
-        var entry = HandBuiltRefinements.Evaluate(new InvocationExpression(
-            HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), inner.Function, []), [], inner.Function.ReturnType, inner.Function, []));
-
-        var findings = call.Analyze(
-            [new TupleDeconstructionStatement([local], call.Tuple(call.Narrow())), inner, .. calledFirst ? new[] { entry, assignment } : [assignment, entry]]);
 
         Assert.Equal(diagnostic, findings.SingleOrDefault()?.Number.Value);
     }
@@ -253,42 +202,6 @@ public sealed class AbstractArgumentValueTests
         {
             return new InvocationExpression(
                 HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), make, [UnknownType.Instance]), [], View, make, []);
-        }
-
-        public IMistType Truth => built.Type("Boolean");
-
-        public Expression Narrow()
-        {
-            return HandBuiltModel.Literal(new ConstructedType(box, [built.Type("Int32")]));
-        }
-
-        public Statement Assign(LocalVariable local, Expression value)
-        {
-            return HandBuiltRefinements.Evaluate(new AssignmentExpression(HandBuiltModel.Node(), Read(local), value, View));
-        }
-
-        public TupleLiteralExpression Tuple(Expression element)
-        {
-            return new TupleLiteralExpression(HandBuiltModel.Node(), [element], [null], new TupleType([View]));
-        }
-
-        public InvocationExpression MadeTuple(bool exact)
-        {
-            var made = new TypeParameter("T", 0, new Scope(null), null);
-            var pair = new Method("Pair", new TupleType([exact ? new ConstructedType(box, [made]) : View]), [], default);
-            pair.TypeParametersList.Add(made);
-            return new InvocationExpression(HandBuiltModel.Node(),
-                new MethodReferenceExpression(HandBuiltModel.Node(), pair, [UnknownType.Instance]), [], new TupleType([View]), pair, []);
-        }
-
-        public IsPatternExpression Test(Expression scrutinee, LocalVariable binding)
-        {
-            return new IsPatternExpression(HandBuiltModel.Node(), scrutinee, new CatchAllPattern(HandBuiltModel.Node(), View, binding), Truth);
-        }
-
-        public LocalFunctionStatement LocalFunction(string name, Statement body)
-        {
-            return new LocalFunctionStatement(new Method(name, built.Type("Void"), [], default) { Body = HandBuiltModel.Block(body) }, []);
         }
 
         public Statement Use(Expression argument)

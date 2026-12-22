@@ -96,7 +96,7 @@ internal sealed partial class UnionSpecialization
         active = plan;
         try
         {
-            plan.dependencies = new NestedUnionDependencies(model, plan.types.Values.SelectMany(instances => instances));
+            plan.dependencies = new NestedUnionDependencies(model, [.. plan.types.Values.SelectMany(instances => instances)]);
         }
         catch
         {

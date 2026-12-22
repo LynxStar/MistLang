@@ -1,0 +1,67 @@
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using static Mist.Tests.Helpers.DeclarationFragments;
+
+namespace Mist.Tests.Helpers;
+
+/// <summary>
+/// A top-level <c>Holder&lt;T&gt;</c> over <c>T | string</c>, which a test closes by types nested in <c>Outer</c>.
+/// </summary>
+internal sealed class InPlaceUnionCopies
+{
+    private readonly CompilationUnit unit = new() { SourcePath = "probe.mist" };
+    private readonly MistAssembly self;
+
+    public InPlaceUnionCopies()
+    {
+        self = Built.Model.AddSelfAssembly("probe");
+        self.CompilationUnits.Add(unit);
+        Outer = Declare("Outer", null, Accessibility.Public);
+        Holder = Declare("Holder<>", null, Accessibility.Public);
+        AddUnion(Holder);
+    }
+
+    public HandBuiltModel Built { get; } = new();
+
+    public ClassType Outer { get; }
+
+    public ClassType Holder { get; }
+
+    public ClassType Declare(string name, ClassType? declaring, Accessibility access)
+    {
+        var type = new ClassType(name, "Probe", new Scope(declaring?.Scope), declaring, null)
+        {
+            Assembly = self,
+            Modifiers = Public with { Accessibility = access },
+        };
+        if(declaring is null)
+        {
+            unit.Types.Add(type);
+        }
+
+        declaring?.NestedTypes.Add(type);
+        _ = Built.Model.RegisterType(type);
+        return type;
+    }
+
+    public void AddUnion(ClassType owner)
+    {
+        var parameter = new TypeParameter("T", 0, owner.Scope, owner);
+        owner.TypeParametersList.Add(parameter);
+        AddField(owner, "Value", Built.Interner.GetOrCreateUnionType([parameter, Built.Type("String")]), Accessibility.Public);
+    }
+
+    public static void AddField(ClassType owner, string name, IMistType type, Accessibility access)
+    {
+        owner.FieldsList.Add(new Field(name, type, OwnershipKind.Unrestricted, Public with { Accessibility = access }) { DeclaringType = owner });
+    }
+
+    public void Close(ClassType definition, IMistType argument)
+    {
+        _ = Built.Interner.GetOrCreateConstructedType(definition, [argument]);
+    }
+}

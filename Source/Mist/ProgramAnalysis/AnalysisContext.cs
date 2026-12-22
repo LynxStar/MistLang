@@ -68,6 +68,8 @@ internal sealed class AnalysisContext(
 
     public IReadOnlyDictionary<CastOperator, ConversionRefusal> ConversionRefusals { get; } = conversionRefusals;
 
+    public bool HasErrors => diagnostics.HasErrors;
+
     private static DiagnosticBag Announce(DiagnosticBag diagnostics)
     {
         diagnostics.Stage = PipelineStage.Analysis;

@@ -29,12 +29,17 @@ internal static class GenericTypeMemberBinder
 
     private static Expression Attached(Expression member, IReadOnlyList<SlotCapture> captures, SyntaxNode node, BuilderContext context)
     {
-        return member is MemberAccessExpression access && captures.Count > 0
-            ? new MemberAccessExpression(access.Node, access.Receiver, access.MemberName, access.Type, access.TypeArguments, access.IsConditional, access.Member, access.IsFailed)
+        return member switch
+        {
+            _ when captures.Count == 0 => member,
+            MemberAccessExpression access => new MemberAccessExpression(
+                access.Node, access.Receiver, access.MemberName, access.Type, access.TypeArguments, access.IsConditional, access.Member, access.IsFailed)
             {
                 Captures = captures,
-            }
-            : Owned(member, captures, node, context);
+            },
+            MethodGroupExpression group => group.ThroughClosing(captures),
+            _ => Owned(member, captures, node, context),
+        };
     }
 
     internal static Expression BindMethodCall(
@@ -54,9 +59,9 @@ internal static class GenericTypeMemberBinder
     }
 
     /// <summary>
-    /// A capture belongs to the node that reads it. A member access and a call own theirs; anything else
-    /// reached through the closing, a nested type among them, cannot, and the value's name is refused as
-    /// it is outside a body.
+    /// A capture belongs to the node that reads it. A member access, a call and a method group own theirs;
+    /// anything else reached through the closing, a nested type among them, cannot, and the value's name is
+    /// refused as it is outside a body.
     /// </summary>
     private static Expression Owned(Expression member, IReadOnlyList<SlotCapture> captures, SyntaxNode node, BuilderContext context)
     {

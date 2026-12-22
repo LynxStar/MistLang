@@ -37,7 +37,7 @@ internal static class SpreadProjectionEmitter
         foreach(var property in (flattened?.Properties ?? (IReadOnlyList<Property>)type.PropertiesList).Where(property => StaticHolders.IsHeld(property, type) == inHolder))
         {
             using var inherited = TypeEmitter.Substituting(flattened?.PropertyPaths.GetValueOrDefault(property));
-            var access = AccessorAccess.Of(property, inHolder);
+            var access = AccessorAccess.Of(property, inHolder, type as StructType);
             EmitFamily(
                 property.Name, property.Type, property.Type, Placed(property.Modifiers, inHolder), WriteBack(property, access.Setter), writer, ref anyEmitted, access);
         }

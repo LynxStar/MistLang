@@ -40,7 +40,9 @@ internal sealed class AccessorBuilder
         {
             IsAuto = isAuto,
             IsInit = isInit,
-            Accessibility = Narrowed(modifier, site, locationNode, ProgramModelDiagnostics.SetterModifierNotNarrower),
+            Accessibility = site is { IsQualified: true, IsAbstract: false } && modifier is PrivateModifierModifierNode
+                ? Accessibility.Private
+                : Narrowed(modifier, site, locationNode, ProgramModelDiagnostics.SetterModifierNotNarrower),
             OwnModifiers = OwnModifiers(promise, site, locationNode),
             Body = body is not null ? new Block(body) : null,
             ExpressionBody = expression is not null ? new UnresolvedExpression(expression) : null,
@@ -158,4 +160,4 @@ internal sealed class AccessorBuilder
     }
 }
 
-internal readonly record struct AccessorSite(string MemberName, MemberModifiers Owner, MemberType? DeclaringType, bool IsAbstract, bool IsExtension = false);
+internal readonly record struct AccessorSite(string MemberName, MemberModifiers Owner, MemberType? DeclaringType, bool IsAbstract, bool IsExtension = false, bool IsQualified = false);

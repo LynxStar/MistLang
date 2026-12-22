@@ -14,10 +14,10 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal readonly record struct AccessorAccess(string Member, string Getter, string Setter)
 {
-    public static AccessorAccess Of(Property property, bool holder = false)
+    public static AccessorAccess Of(Property property, bool holder = false, StructType? self = null)
     {
         var declared = property.ImplementedClosing is null ? property.Modifiers.Accessibility : Accessibility.Public;
-        return Of(declared, Kept(property.Getter), Kept(property.Setter), property.DeclaringType, holder);
+        return Of(declared, Kept(property.Getter), Kept(property.Setter), self ?? property.DeclaringType, holder);
     }
 
     public static AccessorAccess Of(Indexer indexer)

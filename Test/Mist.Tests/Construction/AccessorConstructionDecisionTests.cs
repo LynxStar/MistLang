@@ -76,6 +76,34 @@ public sealed class AccessorConstructionDecisionTests
         Assert.Equal(Accessibility.Public, setter.Accessibility);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APrivateSetterOfAQualifiedPropertyIsAdmitted(bool isInit)
+    {
+        var site = Site(owner: new MemberModifiers { Accessibility = Accessibility.Private }) with { IsQualified = true };
+
+        var setter = isInit
+            ? new AccessorBuilder(f.Builder).BuildInitAccessor(null, Modifier("private"), site, HandBuiltModel.Node(30), isAuto: true, body: null, expression: null)
+            : Setter(Modifier("private"), site);
+
+        Assert.Equal(Accessibility.Private, setter!.Accessibility);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("private", "get", "MIST0309")]
+    [InlineData("protected", "set", "MIST0310")]
+    [InlineData("internal", "set", "MIST0310")]
+    public void AnyOtherAccessorModifierOnAQualifiedPropertyIsRefused(string written, string accessor, string expected)
+    {
+        var site = Site(owner: new MemberModifiers { Accessibility = Accessibility.Private }) with { IsQualified = true };
+
+        _ = accessor == "get" ? Getter(Modifier(written), site) : Setter(Modifier(written), site);
+
+        _ = AssertSingle(expected);
+    }
+
     [Fact]
     public void AnInitAccessorOnAnAbstractPropertyIsRefusedAndDropped()
     {

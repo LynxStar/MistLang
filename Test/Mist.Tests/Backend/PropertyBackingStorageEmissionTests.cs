@@ -126,6 +126,19 @@ public sealed class PropertyBackingStorageEmissionTests
     }
 
     [Fact]
+    public void ProtectedGetterAStructInherits_IsSpelledInternal()
+    {
+        var declared = new Property("Count", integer, Public)
+        {
+            Getter = new PropertyAccessor { IsAuto = true, Accessibility = Accessibility.Protected },
+            Setter = new PropertyAccessor { IsAuto = true, IsInit = true },
+            DeclaringType = HandBuiltModel.Struct("Root"),
+        };
+
+        Assert.Equal("internal int Count { get; private set; }\n", Emit(StructFlattener.Inheritable(declared), HandBuiltModel.Struct("Leaf")));
+    }
+
+    [Fact]
     public void NarrowedAccessorWithoutAPartner_GivesTheMemberItsAccess()
     {
         var property = SetOnly(HandBuiltModel.Class("Holder"), isStatic: false, isInit: false, Accessibility.Private);
@@ -179,12 +192,12 @@ public sealed class PropertyBackingStorageEmissionTests
         return property;
     }
 
-    private static string Emit(Property property)
+    private static string Emit(Property property, StructType? self = null)
     {
         var writer = new CSharpWriter();
         var bag = new DiagnosticBag();
 
-        PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, bag);
+        PropertyEmitter.Emit(property, emitReadonly: false, readonlyGetter: false, writer, bag, self: self);
 
         Assert.Empty(bag.ToImmutableArray());
         return writer.ToString().Replace("\r\n", "\n", StringComparison.Ordinal);

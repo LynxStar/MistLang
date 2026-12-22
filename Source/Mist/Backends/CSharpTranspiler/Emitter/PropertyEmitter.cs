@@ -28,7 +28,7 @@ internal static class PropertyEmitter
         }
 
         using var constructionScope = property.Modifiers.IsStatic ? ConstructorWitnesses.NativeScope() : null;
-        var access = AccessorAccess.Of(property);
+        var access = AccessorAccess.Of(property, self: self);
         var memberReadonly = emitReadonly || (asyncSetter && readonlyGetter);
         var closing = property.ImplementedClosing;
         var modifiers = MemberModifierEmitter.Emit(property.Modifiers, memberReadonly, fillsNativeSlot, access.Member);

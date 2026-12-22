@@ -221,14 +221,14 @@ internal static partial class PostfixBinder
 
         if(group.Candidates.Count > 0 && group.Candidates.All(LocalFunctionBinder.IsRejected))
         {
-            var (retained, _) = ArgumentBinder.Bind(arguments, group.Candidates, ctx, context, group.ReceiverConstructed, group.Paths);
+            var retained = ArgumentBinder.Bind(arguments, group.Candidates, ctx, context, group.ReceiverConstructed, group.Paths).Arguments;
             group.SettleStated(null);
             return new ErrorExpression(node, [receiver, .. retained]);
         }
 
         var statedFor = group.StatedPerCandidate is null ? null : (Func<IOverload, IReadOnlyList<IMistType>?>)(candidate => group.StatedArgumentsFor((Method)candidate));
         var sourceReceiver = group.BoundReceiverType ?? group.Receiver?.Type;
-        var (bound, writtenRef) = ArgumentBinder.Bind(
+        var (bound, writtenRef, emptySpreads) = ArgumentBinder.Bind(
             arguments, group.Candidates, ctx, context, group.ReceiverConstructed, group.Paths, typeArguments, statedFor, sourceReceiver);
         var interner = context.ProgramModel.TypeInterner;
         var slots = new SlotInference(interner, arguments?.GetAllExpressions() ?? []);
@@ -318,6 +318,7 @@ internal static partial class PostfixBinder
             ContextTypes = ContextBinding.TypesOf(selected, type => choice.Substitution.Apply(type, interner)),
             Captures = [.. captures ?? [], .. statedCaptures, .. inferredCaptures, .. lengths, .. ReceiverSlots.Used(group.ReceiverCaptures, [returnType, .. parameterTypes])],
             WrittenRef = writtenRef,
+            EmptySpreads = emptySpreads,
             InAsyncContext = ctx.IsAsyncContext,
         };
 

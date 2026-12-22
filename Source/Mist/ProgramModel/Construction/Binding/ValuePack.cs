@@ -168,6 +168,7 @@ internal static class ValuePack
                 RetainedOwnership = parameter.RetainedOwnership,
                 IsFailed = parameter.IsFailed,
                 HasNativeDefault = parameter.HasNativeDefault,
+                ClrLeavesNull = parameter.ClrLeavesNull,
             };
     }
 }

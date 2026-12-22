@@ -60,6 +60,11 @@ internal static class MemberResolution
             found = (LookupResult?)UnknownViews.Filter(declaredGroup, constructed!, context, out hidden) ?? new NotFoundResult();
         }
 
+        if(callSite is not null && found is MethodGroupResult declaredMethods)
+        {
+            found = Reached(declaredMethods, type, memberName, visibility, callSite, context);
+        }
+
         // Ahead of extensions and behind declared members, which is where a projection belongs: it
         // is the declaring type's own, so it beats an extension, but a member actually written
         // under the name beats it -- and writing one is MIST0412 rather than a shadowing.
@@ -96,6 +101,20 @@ internal static class MemberResolution
             && Report(found, declaring, receiver, memberName, node, context, hidden);
 
         return new MemberLookup(found, constructed, reported);
+    }
+
+    private static LookupResult Reached(
+        MethodGroupResult declared, IMistType type, string memberName, MemberVisibility visibility, Scope callSite, BuilderContext context)
+    {
+        var reachable = ReceiverAccess.Reachable(declared.Methods, method => method.Modifiers, type, callSite);
+
+        if(reachable.Count > 0)
+        {
+            return reachable.Count == declared.Methods.Count ? declared : new MethodGroupResult(reachable, declared.Paths);
+        }
+
+        return ExtensionLookup.Find(type, memberName, visibility, callSite, allowProperties: false, context.ProgramModel)
+            is MethodGroupResult { Methods.Count: > 0 } ? new NotFoundResult() : declared;
     }
 
     public static MemberLookup ResolveExtensionMethods(

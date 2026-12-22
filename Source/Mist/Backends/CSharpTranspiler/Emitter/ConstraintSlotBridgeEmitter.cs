@@ -32,7 +32,7 @@ internal static class ConstraintSlotBridgeEmitter
             foreach(var slot in definition.MethodsList)
             {
                 if(slot.Modifiers.IsStatic
-                    || SlotLift.ErasesResult(slot.ReturnType)
+                    || SlotBridgeEmitter.Owns(type, reached, slot, substitution)
                     || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null)
                 {
                     continue;

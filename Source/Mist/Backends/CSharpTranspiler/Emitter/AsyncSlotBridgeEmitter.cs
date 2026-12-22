@@ -35,7 +35,7 @@ internal static class AsyncSlotBridgeEmitter
                 var source = ConformanceAnswers.Method(slot, substitution, fillers, null, null)?.Member;
 
                 if(source is null || AsyncLentLocations.RefusesSlot(slot, source, diagnostics)
-                    || SlotLift.ErasesResult(slot.ReturnType) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null)
+                    || SlotBridgeEmitter.Owns(type, reached, slot, substitution) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null)
                 {
                     continue;
                 }

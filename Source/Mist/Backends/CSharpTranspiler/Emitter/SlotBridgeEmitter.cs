@@ -51,6 +51,29 @@ internal static class SlotBridgeEmitter
         }
     }
 
+    public static bool Owns(ConcreteType type, IMistType reached, Method slot, TypeSubstitution substitution)
+    {
+        return SlotLift.Erased(slot.ReturnType) is not null
+            || (SlotLift.ErasesResult(slot.ReturnType)
+                && (QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is { } qualified
+                    ? !IsLeftToBaseClass(type, reached, slot, qualified, substitution)
+                    : slot.Body is null));
+    }
+
+    /// <summary>
+    /// A base class's qualified member whose own forwarder C# already matches stays with C#'s interface mapping, where a
+    /// public member of the deriving type comes first, as it does for a slot whose type is not erased. A lifted slot the
+    /// deriving type refills names another C# interface, which the base class's forwarder does not implement.
+    /// </summary>
+    private static bool IsLeftToBaseClass(ConcreteType type, IMistType reached, Method slot, Method qualified, TypeSubstitution substitution)
+    {
+        return !ReferenceEquals(qualified.DeclaringType, type)
+            && (slot.Body is not null || SlotLift.Erased(slot.ReturnType) is null)
+            && SlotLift.Lifted(reached).Count == 0
+            && Spelled(slot.ReturnType, SlotSignatures.Closing(slot, qualified, substitution))
+                == Spelled(qualified.ReturnType, ConformanceAnswers.SourceClosing(qualified, [], type));
+    }
+
     public static bool Implements(Method qualified)
     {
         return Contract(qualified.ImplementedClosing) is var (definition, substitution)
@@ -75,22 +98,20 @@ internal static class SlotBridgeEmitter
     private static void EmitMethod(Closing closing, Method slot, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
         var (type, reached, _, substitution, fillers, bridged) = closing;
-        var qualified = QualifiedAnswers.Method(type, reached, slot, substitution, interner: null);
+        var answer = ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, type, reached);
+        var qualified = answer?.Member.ImplementedClosing is not null;
 
-        if(slot.Body is not null && qualified is null)
+        if(slot.Body is not null && !qualified)
         {
             return;
         }
 
-        var filler = qualified is not null ? null : fillers.FirstOrDefault(filler => filler.Method is { } own && own.Name == slot.Name
-            && SlotSignatures.Answers(slot, own, substitution, filler.Substitution, interner: null));
-        var source = qualified ?? filler?.Method;
+        var inherited = answer is null ? TypeSubstitution.Empty : ConformanceAnswers.SourceClosing(answer.Member, fillers, type);
+        ReportParameters(closing, slot, answer?.Member, inherited, diagnostics);
 
-        ReportParameters(closing, slot, source, filler?.Substitution ?? TypeSubstitution.Empty, diagnostics);
-
-        if(source is null || !SlotLift.ErasesResult(slot.ReturnType) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
+        if(answer is not { Member: { } source } || !SlotLift.ErasesResult(slot.ReturnType) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
             || AsyncSlotBridgeEmitter.IsWithheld(slot, reached)
-            || (filler is not null && ImplementsImplicitly(slot, source, substitution, filler.Substitution)))
+            || (qualified ? IsLeftToBaseClass(type, reached, slot, source, substitution) : ImplementsImplicitly(slot, source, substitution, inherited)))
         {
             return;
         }
@@ -206,7 +227,7 @@ internal static class SlotBridgeEmitter
         }
 
         var (type, _, definition, substitution, _, _) = closing;
-        var declared = type.MethodsList.Exists(own => own.Name == slot.Name)
+        var declared = slot.Body is null && type.MethodsList.Exists(own => own.Name == slot.Name)
             && SlotLift.Reached(type).Any(listed => ReferenceEquals(SlotLift.Definition(listed), definition));
         var renaming = source is null ? substitution : SlotSignatures.Closing(slot, source, substitution);
         var narrowed = ValuePack.Expand(slot.ParametersList, renaming, interner: null)

@@ -410,6 +410,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                         is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified,
                     KeywordConstraint { Kind: TypeParameterConstraintKind.Class } => kind is not StructType,
                     KeywordConstraint { Kind: TypeParameterConstraintKind.Struct } => kind is not ClassType,
+                    ConstructorConstraint => ConstraintAnalyzer.Admits(judged, constraint, substitution, context.Model.TypeInterner, context.Model.Clones),
                     KeywordConstraint { Kind: TypeParameterConstraintKind.Stampable } => Stampability.IsStampable(judged),
                     _ => true,
                 };
@@ -420,7 +421,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                         ProgramAnalysisDiagnostics.TypeSlotConstraintNotSatisfied, at, [],
                         DiagnosticSnapshot.Type(filler),
                         new OptionalValue(SlotKind.Type, constraint is TypeConstraint typed ? DiagnosticSnapshot.Type(typed.ConstraintType) : null),
-                        new OptionalValue(SlotKind.Name, constraint is TypeConstraint ? null : new NameValue(constraint.Kind.ToString().ToLowerInvariant())),
+                        new OptionalValue(SlotKind.Name, constraint is TypeConstraint ? null : new NameValue(Spelled(constraint))),
                         DiagnosticSnapshot.Type(abstractType), new NameValue(MistType.StripArity(slot.Name)));
                 }
             }

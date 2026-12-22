@@ -102,7 +102,7 @@ public sealed class StructReceiverEmissionTests
 
         BodyEmitter.ResetTemporaries();
         BodyEmitter.EmitSequenced(call, null, writer, diagnostics);
-        Assert.Equal($"if (MistOwnership.PresentPayload(ref maybe) is {{ IsEmpty: false }} __e1)\n{{\n    {presentCall};\n}}\n", writer.ToString());
+        Assert.Equal($"if (MistOwnership.PresentPayload(ref maybe) is {{ IsEmpty: false }} __e1)\n{{\n    {presentCall};\n}}\n", writer.ToString().ReplaceLineEndings("\n"));
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
@@ -238,7 +238,7 @@ public sealed class StructReceiverEmissionTests
         {
             var present = extension ? "GaugeExtensions.Bump(ref __e1[0], Next())" : "__e1[0].Bump(Next())";
             Assert.Equal($"return (holder is {{ }} __e2 && MistOwnership.PresentPayload(ref __e2.Item) is {{ IsEmpty: false }} __e1 ? {present} : default(int?));\n",
-                writer.ToString());
+                writer.ToString().ReplaceLineEndings("\n"));
         }
 
         Assert.Empty(diagnostics.ToImmutableArray());
@@ -498,7 +498,7 @@ public sealed class StructReceiverEmissionTests
 
         BodyEmitter.EmitSequenced(call, null, writer, diagnostics);
 
-        Assert.Equal("if (MistOwnership.PresentPayload(ref maybe) is { IsEmpty: false } __e1)\n{\n    Value? __e2 = __e1[0].Bump(Next());\n    __e2?.Drop();\n}\n", writer.ToString());
+        Assert.Equal("if (MistOwnership.PresentPayload(ref maybe) is { IsEmpty: false } __e1)\n{\n    Value? __e2 = __e1[0].Bump(Next());\n    __e2?.Drop();\n}\n", writer.ToString().ReplaceLineEndings("\n"));
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 

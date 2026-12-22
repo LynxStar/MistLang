@@ -4,6 +4,14 @@ using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
+internal enum TargetPreference
+{
+    Neither,
+    Left,
+    Right,
+    Unproven,
+}
+
 /// <summary>
 /// Which of several constructor constraints takes a call's arguments better. <see cref="OverloadResolution"/> is
 /// not asked because C# makes the final choice among the emitted constraints, so this order has to be C#'s:
@@ -14,28 +22,49 @@ internal static class ConstraintSignatureOrder
     public static IReadOnlyList<IMistType>? Best(
         List<IReadOnlyList<IMistType>> signatures, IReadOnlyList<Expression> arguments, TypeInterner interner)
     {
-        return signatures.Find(signature => signatures.TrueForAll(other => signature.Zip(other).All(pair => IsSame(pair.First, pair.Second, interner))
-            || Beats(signature, other, arguments, interner)));
+        return signatures.Find(signature => signatures.TrueForAll(other => Repeats(signature, other, interner)
+            || (Compare(signature, other, arguments, interner) is var comparison
+                && comparison.Contains(TargetPreference.Left)
+                && !comparison.Contains(TargetPreference.Right)
+                && !comparison.Contains(TargetPreference.Unproven))));
     }
 
-    private static bool Beats(
+    /// <summary>
+    /// False only where C# is known to find no best signature or a different one, so a conversion between two
+    /// targets that Mist cannot prove leaves this true.
+    /// </summary>
+    public static bool MayBeBest(
+        IReadOnlyList<IMistType> signature, List<IReadOnlyList<IMistType>> others, IReadOnlyList<Expression> arguments, TypeInterner interner)
+    {
+        return others.TrueForAll(other => Repeats(signature, other, interner)
+            || (Compare(signature, other, arguments, interner) is var comparison
+                && !comparison.Contains(TargetPreference.Right)
+                && (comparison.Contains(TargetPreference.Left) || comparison.Contains(TargetPreference.Unproven))));
+    }
+
+    public static bool IsSame(IMistType left, IMistType right, TypeInterner interner)
+    {
+        return Reaches(left, right, interner) && Reaches(right, left, interner);
+    }
+
+    private static bool Repeats(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right, TypeInterner interner)
+    {
+        return left.Zip(right).All(pair => IsSame(pair.First, pair.Second, interner));
+    }
+
+    private static List<TargetPreference> Compare(
         IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right, IReadOnlyList<Expression> arguments, TypeInterner interner)
     {
-        var comparisons = arguments.Select((argument, i) => Compare(argument, left[i], right[i], interner)).ToList();
-
-        return comparisons.Contains(-1) && !comparisons.Contains(1);
+        return [.. arguments.Select((argument, i) => Compare(argument, left[i], right[i], interner))];
     }
 
-    private static int Compare(Expression argument, IMistType left, IMistType right, TypeInterner interner)
+    private static TargetPreference Compare(Expression argument, IMistType left, IMistType right, TypeInterner interner)
     {
         var leftIsExact = IsExact(argument, left, interner);
 
-        if(leftIsExact != IsExact(argument, right, interner))
-        {
-            return leftIsExact ? -1 : 1;
-        }
-
-        return IsBetterTarget(left, right, interner) ? -1 : IsBetterTarget(right, left, interner) ? 1 : 0;
+        return leftIsExact != IsExact(argument, right, interner)
+            ? leftIsExact ? TargetPreference.Left : TargetPreference.Right
+            : Compare(left, right, interner);
     }
 
     private static bool IsExact(Expression value, IMistType target, TypeInterner interner)
@@ -65,38 +94,41 @@ internal static class ConstraintSignatureOrder
             || (lambda.Result is { } body && IsExact(body, result, interner));
     }
 
-    private static bool IsBetterTarget(IMistType left, IMistType right, TypeInterner interner)
+    private static TargetPreference Compare(IMistType left, IMistType right, TypeInterner interner)
     {
         if(OptionalUnion.IsVoid(left) || OptionalUnion.IsVoid(right))
         {
-            return !OptionalUnion.IsVoid(left);
+            return Prefer(!OptionalUnion.IsVoid(left), !OptionalUnion.IsVoid(right));
         }
 
-        var reaches = Reaches(left, right, interner);
+        var (leftReaches, rightReaches) = (Reaches(left, right, interner), Reaches(right, left, interner));
 
-        if(reaches || Reaches(right, left, interner))
+        if(leftReaches || rightReaches)
         {
-            return reaches && !Reaches(right, left, interner);
+            return Prefer(leftReaches, rightReaches);
         }
 
         if(TaskResult.Of(left) is { } leftResult && TaskResult.Of(right) is { } rightResult)
         {
-            return IsBetterTarget(leftResult, rightResult, interner);
+            return Compare(leftResult, rightResult, interner);
         }
 
         if(ContextualLambdaTarget.Of(left, interner) is { } leftShape && ContextualLambdaTarget.Of(right, interner) is { } rightShape)
         {
             return leftShape.ParameterTypes.Count == rightShape.ParameterTypes.Count
                 && leftShape.ParameterTypes.Zip(rightShape.ParameterTypes).All(pair => IsSame(pair.First, pair.Second, interner))
-                && IsBetterTarget(leftShape.ReturnType, rightShape.ReturnType, interner);
+                    ? Compare(leftShape.ReturnType, rightShape.ReturnType, interner)
+                    : TargetPreference.Neither;
         }
 
-        return IsSigned(left) && IsUnsigned(right);
+        return UnprovenConversion.MayExist(left, right, interner) || UnprovenConversion.MayExist(right, left, interner)
+            ? TargetPreference.Unproven
+            : Prefer(IsSigned(left, interner) && IsUnsigned(right, interner), IsSigned(right, interner) && IsUnsigned(left, interner));
     }
 
-    private static bool IsSame(IMistType left, IMistType right, TypeInterner interner)
+    private static TargetPreference Prefer(bool left, bool right)
     {
-        return Reaches(left, right, interner) && Reaches(right, left, interner);
+        return left == right ? TargetPreference.Neither : left ? TargetPreference.Left : TargetPreference.Right;
     }
 
     private static bool Reaches(IMistType from, IMistType to, TypeInterner interner)
@@ -112,18 +144,26 @@ internal static class ConstraintSignatureOrder
                 && fromTuple.ElementTypes.Zip(toTuple.ElementTypes).All(pair => Reaches(pair.First, pair.Second, interner)));
     }
 
-    private static bool IsSigned(IMistType type)
+    private static bool IsSigned(IMistType type, TypeInterner interner)
     {
-        return IsOneOf(type, WellKnownTypes.SByte, WellKnownTypes.Int16, WellKnownTypes.Int32, WellKnownTypes.Int64);
+        return IsOneOf(type, interner, WellKnownTypes.SByte, WellKnownTypes.Int16, WellKnownTypes.Int32, WellKnownTypes.Int64);
     }
 
-    private static bool IsUnsigned(IMistType type)
+    private static bool IsUnsigned(IMistType type, TypeInterner interner)
     {
-        return IsOneOf(type, WellKnownTypes.Byte, WellKnownTypes.UInt16, WellKnownTypes.UInt32, WellKnownTypes.UInt64);
+        return IsOneOf(type, interner, WellKnownTypes.Byte, WellKnownTypes.UInt16, WellKnownTypes.UInt32, WellKnownTypes.UInt64);
     }
 
-    private static bool IsOneOf(IMistType type, params WellKnownType[] candidates)
+    private static bool IsOneOf(IMistType type, TypeInterner interner, params WellKnownType[] candidates)
     {
+        type = plain(type);
+        type = plain(OptionalUnion.InnerType(type) ?? type);
+
         return candidates.Any(candidate => candidate.FullyQualifiedName == type.FullyQualifiedName);
+
+        IMistType plain(IMistType written)
+        {
+            return ConversionRelation.Unrefined(ConversionClassifier.Normalized(written, interner));
+        }
     }
 }

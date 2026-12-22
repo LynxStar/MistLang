@@ -398,6 +398,7 @@ internal static class ExpressionBinder
             ContextTypes = ContextBinding.TypesOf(choice.Selected, contextType => choice.Substitution.Apply(contextType, interner)),
             Captures = captures ?? [],
             WrittenRef = writtenRef,
+            IsLeftToCSharp = choice.IsLeftToCSharp,
         };
 
         return choice.FailureExpression is { } failure

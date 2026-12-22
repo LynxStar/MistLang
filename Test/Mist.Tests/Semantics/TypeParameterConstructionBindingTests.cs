@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -130,6 +131,9 @@ public sealed class TypeParameterConstructionBindingTests
     [InlineData("array,cat", "animal array,pet|root array,fur", "Animal[1];Cat")]
     [InlineData("array,cat", "animal array,animal|pet array,root", "Animal[1];Cat")]
     [InlineData("array", "animal array|animal array", "Animal[1]")]
+    [InlineData("array,switch", "animal array,optional byte|animal array,optional sbyte", "Animal[1];sbyte | void")]
+    [InlineData("array,switch", "animal array,optional byte|animal array,sbyte", "Animal[1];sbyte")]
+    [InlineData("array,number lambda", "animal array,optional ulong function|animal array,optional long function", "Animal[1];func<int, long | void>")]
     public void AnArrayBesideSeveralFittingSignatures_IsBoundAgainstTheOneCSharpPrefers(string arguments, string signatures, string types)
     {
         var f = new BindingFragments();
@@ -138,7 +142,53 @@ public sealed class TypeParameterConstructionBindingTests
         var creation = Assert.IsType<NewExpression>(Construct(f, Targets(arguments)));
 
         Assert.Equal(types, string.Join(';', creation.Arguments.Select(argument => TypeDisplay.Mist(argument.Type))));
+        Assert.False(creation.IsLeftToCSharp);
         Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("list,lambda", "read list,long function|sequence,long function", "List;func<int, long>")]
+    [InlineData("list,lambda", "sequence,long function|read list,long function", "List;func<int, long>")]
+    [InlineData("array,lambda", "read list,long function|animal array,long function", "Cat[1];func<int, long>")]
+    [InlineData("array variable,lambda", "animal array,long function|object,long function", "Cat[];func<int, long>")]
+    [InlineData("sum,lambda", "byte,long function|long,long function", "int;func<int, long>")]
+    [InlineData("list,lambda", "read list,long function|sequence,void function", "List;func<int, int>")]
+    public void AConstraintOnlyCSharpCanTellTakesTheArguments_LeavesTheChoiceToCSharp(string arguments, string signatures, string types)
+    {
+        var f = new BindingFragments();
+        Declare(f, signatures);
+
+        var creation = Assert.IsType<NewExpression>(Construct(f, Targets(arguments)));
+
+        Assert.True(creation.IsLeftToCSharp);
+        Assert.Equal(types, string.Join(';', creation.Arguments.Select(argument => TypeDisplay.Mist(argument.Type))));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("list,lambda", "string,long function|sequence,long function")]
+    [InlineData("cat,lambda", "read list,long function|animal,long function")]
+    [InlineData("sum,lambda", "byte,long function|int,long function")]
+    public void AConstraintThatCannotWin_LeavesNothingToCSharp(string arguments, string signatures)
+    {
+        var f = new BindingFragments();
+        Declare(f, signatures);
+
+        var creation = Assert.IsType<NewExpression>(Construct(f, Targets(arguments)));
+
+        Assert.False(creation.IsLeftToCSharp);
+        Assert.Equal("func<int, long>", TypeDisplay.Mist(creation.Arguments[1].Type));
+    }
+
+    [Fact]
+    public void AnArgumentOnlyCSharpCanTellTheSoleConstraintTakes_IsRefusedAtTheExpression()
+    {
+        var f = new BindingFragments();
+        Declare(f, "read list");
+
+        _ = Assert.IsType<ErrorExpression>(Construct(f, Targets("list")));
+
+        Assert.Equal("MIST0688", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
     [Theory]
@@ -192,11 +242,24 @@ public sealed class TypeParameterConstructionBindingTests
         cat.BaseAbstractTypes.AddRange([pet, fur]);
         _ = f.Local("cat", cat);
         _ = f.Local("text", f.Built.Type("String"));
+        f.Built.Type("Int32").OperatorsList.Add(new Operator(OperatorKind.Plus, int32, [new Parameter("left", int32), new Parameter("right", int32)],
+            new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true, IsIntrinsic = true }));
 
-        var array = new ClassType(WellKnownTypes.Array.Name, WellKnownTypes.Array.Namespace, new Scope(null), null, null);
+        var sequence = new AbstractType("Sequence", "Clr", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        var readList = new AbstractType("ReadList", "Clr", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        readList.BaseAbstractTypes.Add(sequence);
+        var list = new ClassType("List", "Clr", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        list.BaseAbstractTypes.Add(sequence);
+        _ = f.Local("list", list);
+
+        var array = new ClassType(WellKnownTypes.Array.Name, WellKnownTypes.Array.Namespace, new Scope(null), null, null)
+        {
+            Assembly = new MistAssembly("Standard", MistAssemblyKind.Standard),
+        };
         array.TypeParametersList.Add(new TypeParameter("TValue", 0, array.Scope, array));
         array.TypeParametersList.Add(new TypeParameter("Length", 1, array.Scope, array) { IsDependent = true });
         _ = f.Built.Model.RegisterType(array);
+        _ = f.Local("array variable", f.Builder.Resolver.ConstructArray(cat, null));
 
         Parameter(f, "none").ConstraintsList.AddRange(signatures.Split('|').Select(signature => new ConstructorConstraint([.. signature.Split(',').Select(type => type switch
         {
@@ -212,6 +275,13 @@ public sealed class TypeParameterConstructionBindingTests
             "tuple" => interner.GetOrCreateTupleType([f.Builder.Resolver.ConstructArray(animal, null), f.Built.Type("Byte")]),
             "root tuple" => interner.GetOrCreateTupleType([f.Builder.Resolver.ConstructArray(root, null), f.Built.Type("Byte")]),
             "signed tuple" => interner.GetOrCreateTupleType([f.Builder.Resolver.ConstructArray(animal, null), f.Built.Type("SByte")]),
+            "optional ulong function" => interner.GetOrCreateFunctionType([int32], optional("UInt64")),
+            "optional long function" => interner.GetOrCreateFunctionType([int32], optional("Int64")),
+            "optional byte" => optional("Byte"),
+            "optional sbyte" => optional("SByte"),
+            "read list" => readList,
+            "sequence" => sequence,
+            "object" => new ClassType("Object", "System", new Scope(null), null, null) { Assembly = MistAssembly.Ambient },
             "root" => root,
             "animal" => animal,
             "cat" => cat,
@@ -223,11 +293,16 @@ public sealed class TypeParameterConstructionBindingTests
             "sbyte" => f.Built.Type("SByte"),
             _ => f.Built.Type("String"),
         })])));
+
+        IMistType optional(string name)
+        {
+            return interner.GetOrCreateUnionType([f.Built.Type(name), f.Built.Type("Void")]);
+        }
     }
 
     private static ExpressionNode[] Targets(string forms)
     {
-        return [.. forms.Split(',').Select(form => form == "cat" ? Value("cat") : Targeted(form, "cat"))];
+        return [.. forms.Split(',').Select(form => form is "cat" or "list" or "array variable" ? Value(form) : Targeted(form, "cat"))];
     }
 
     private static ExpressionNode Targeted(string form, string element)
@@ -237,8 +312,10 @@ public sealed class TypeParameterConstructionBindingTests
         return form switch
         {
             "lambda" => new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Value("x"), "Int32") },
+            "number lambda" => new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Number("5"), "Int32") },
             "array lambda" => new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(array, "Int32") },
             "array" => array,
+            "sum" => Sum("1", "2"),
             "tuple" => BindingFragments.Expression(new TupleLiteralExpressionPrimaryNode
             {
                 First = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = array },
@@ -264,6 +341,18 @@ public sealed class TypeParameterConstructionBindingTests
         }).ToList();
         selection.Arms = new SwitchArmListNode { SwitchArm = arms[0], SwitchArms = [.. arms.Skip(1)] };
         return BindingFragments.Expression(BindingFragments.Identifier("text"), selection);
+    }
+
+    private static ExpressionNode Sum(string left, string right)
+    {
+        var sum = Number(left);
+        additiveOf(sum).Group0 = [new AdditiveNodeGroup0 { Operator = BindingFragments.Token("+"), Right = additiveOf(Number(right)).Left }];
+        return sum;
+
+        static AdditiveNode additiveOf(ExpressionNode expression)
+        {
+            return ((RelationalComparisonRelationalNode)expression.AsAssignment().Target.Left.Left.Left.Left).Left;
+        }
     }
 
     private static ExpressionNode Number(string digits)

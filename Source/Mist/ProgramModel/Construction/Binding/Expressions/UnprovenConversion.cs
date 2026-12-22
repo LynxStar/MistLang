@@ -1,0 +1,145 @@
+using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramModel.Construction.Binding.Expressions;
+
+/// <summary>
+/// Whether C# may convert where Mist knows no conversion: a folded constant, a variant or covariant reference
+/// conversion, or an interface a CLR type implements that its Mist declaration leaves out. A true answer proves
+/// nothing, so it may only stop Mist from deciding what C# has still to judge.
+/// </summary>
+internal static class UnprovenConversion
+{
+    public static bool MayExist(Expression value, IMistType target, TypeInterner interner)
+    {
+        return MayExist(value.Type, target, interner) || MayFoldInto(value, target, interner);
+    }
+
+    public static bool MayExist(IMistType from, IMistType to, TypeInterner interner)
+    {
+        from = ConversionRelation.Unrefined(ConversionClassifier.Normalized(from, interner));
+        to = ConversionRelation.Unrefined(ConversionClassifier.Normalized(to, interner));
+
+        if(from is UnionType source)
+        {
+            return source.Constituents.All(part => OptionalUnion.IsVoid(part) || Converts(part, to, interner));
+        }
+
+        if(to is UnionType union)
+        {
+            return union.Constituents.Any(part => !OptionalUnion.IsVoid(part) && MayExist(from, part, interner));
+        }
+
+        if(from is ITupleType fromTuple && to is ITupleType toTuple)
+        {
+            return fromTuple.ElementTypes.Count == toTuple.ElementTypes.Count
+                && fromTuple.ElementTypes.Zip(toTuple.ElementTypes).All(pair => Converts(pair.First, pair.Second, interner));
+        }
+
+        if(DelegateShape.Of(from) is { } fromShape && DelegateShape.Of(to) is { } toShape)
+        {
+            return fromShape.ParameterTypes.Count == toShape.ParameterTypes.Count
+                && fromShape.ParameterTypes.Zip(toShape.ParameterTypes).All(pair => Converts(pair.Second, pair.First, interner))
+                && Converts(fromShape.ReturnType, toShape.ReturnType, interner);
+        }
+
+        if(LiteralBinder.ArrayElementType(to) is { } toElement)
+        {
+            return LiteralBinder.ArrayElementType(from) is { } fromElement && ConvertsElement(fromElement, toElement, interner);
+        }
+
+        return !IsPrimitive(to) && IsForeign(to) && from.FullyQualifiedName != "System.Object" && !(RefStructs.Is(from) && !RefStructs.Is(to)) && MayReachForeign(from, to, interner);
+    }
+
+    private static bool MayReachForeign(IMistType from, IMistType to, TypeInterner interner)
+    {
+        if(from is TypeParameter parameter)
+        {
+            return parameter.ConstraintsList.OfType<TypeConstraint>().Any(constraint => MayExist(constraint.ConstraintType, to, interner));
+        }
+
+        if(LiteralBinder.ArrayElementType(from) is { } element && to is ConstructedType { TypeArguments: [var argument] })
+        {
+            return ConversionRelation.IsIdentity(element, argument) || ConvertsElement(element, argument, interner);
+        }
+
+        if(from is ConstructedType source && to is ConstructedType target && ConversionRelation.IsIdentity(source.Definition, target.Definition))
+        {
+            return target.Definition is AbstractType && source.TypeArguments.Zip(target.TypeArguments).All(pair =>
+                Converts(pair.First, pair.Second, interner) || Converts(pair.Second, pair.First, interner));
+        }
+
+        return from is IFunctionType || IsForeign(from) || ConversionRelation.Bases(from).Any(@base => MayExist(@base, to, interner));
+    }
+
+    private static bool Converts(IMistType from, IMistType to, TypeInterner interner)
+    {
+        return ConversionClassifier.Classify(from, to, interner) is ConversionKind.Identity or ConversionKind.Implicit
+            || MayExist(from, to, interner);
+    }
+
+    private static bool ConvertsElement(IMistType from, IMistType to, TypeInterner interner)
+    {
+        return !ConversionRelation.IsIdentity(from, to) && !IsValueType(from) && Converts(from, to, interner);
+    }
+
+    /// <summary>
+    /// C# gives a constant expression the conversions a literal has, and folds what
+    /// <see cref="ConstantConversion"/> reads as an operation. A constant that relation does read is proven either
+    /// way, except that a zero also converts to any enum.
+    /// </summary>
+    private static bool MayFoldInto(Expression value, IMistType target, TypeInterner interner)
+    {
+        target = ConversionRelation.Unrefined(ConversionClassifier.Normalized(target, interner));
+
+        if(target is UnionType union)
+        {
+            return union.Constituents.Any(part => MayFoldInto(value, part, interner));
+        }
+
+        return ConstantConversion.IntegerConstant(value) is { } constant
+            ? constant == 0 && target is EnumType
+            : IntegralConstant.IsIntegral(value.Type) && (target is EnumType || IntegralConstant.IsIntegral(target)) && IsConstant(value);
+    }
+
+    private static bool IsConstant(Expression value)
+    {
+        return value switch
+        {
+            LiteralExpression => true,
+            UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negated => IsConstant(negated.Operand),
+            BinaryExpression binary => IsConstant(binary.Left) && IsConstant(binary.Right),
+            CastExpression { IsConditional: false } cast => IntegralConstant.IsIntegral(cast.TargetType) && IsConstant(cast.Operand),
+            FieldReferenceExpression { Field: var field } => IsForeign(field.DeclaringType) && field.Initializer is LiteralExpression,
+            MemberAccessExpression { Member: FieldResult { Field: var field } } => IsForeign(field.DeclaringType) && field.Initializer is LiteralExpression,
+            _ => false,
+        };
+    }
+
+    private static bool IsForeign(IMistType? type)
+    {
+        return Definition(type) is MistType { Assembly.Kind: MistAssemblyKind.Ambient or MistAssemblyKind.Standard };
+    }
+
+    private static bool IsPrimitive(IMistType type)
+    {
+        return IntegralConstant.IsIntegral(type) || ConversionRelation.WidensNumerically(type.FullyQualifiedName, WellKnownTypes.Double.FullyQualifiedName)
+            || new[] { WellKnownTypes.Double, WellKnownTypes.Decimal, WellKnownTypes.Boolean, WellKnownTypes.String, WellKnownTypes.Void }
+                .Any(primitive => primitive.FullyQualifiedName == type.FullyQualifiedName);
+    }
+
+    private static bool IsValueType(IMistType type)
+    {
+        return Definition(type) is StructType or EnumType or ITupleType;
+    }
+
+    private static IMistType? Definition(IMistType? type)
+    {
+        return type is ConstructedType constructed ? constructed.Definition : type;
+    }
+}

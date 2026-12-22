@@ -113,6 +113,20 @@ public sealed class ReadonlyDirectParameterCallTests
         Assert.Null(ReadonlyLocalReceivers.MutableCall(call, _ => true, includeDirectParameters: true, new CloneDerivation(f.Types)));
     }
 
+    [Theory]
+    [InlineData(true, "MIST0254")]
+    [InlineData(false, null)]
+    public void AnAutoPropertyOfAStructIsSetThroughARefParameterOnlyWhenTheParameterIsNotReadonly(bool isReadonly, string? expected)
+    {
+        var point = HandBuiltModel.Struct("Pt");
+        var width = new Property("W", f.Int32, default) { Getter = new PropertyAccessor { IsAuto = true }, Setter = new PropertyAccessor { IsAuto = true }, DeclaringType = point };
+        var set = new MemberAccessExpression(HandBuiltModel.Node(), Parameter(point, isReadonly, isRef: true), width.Name, f.Int32, member: new PropertyResult(width, point, []));
+
+        var write = ReadonlyParameterReceivers.WriteThrough(set, new CloneDerivation([point]));
+
+        Assert.Equal(expected, write?.Diagnostic.Number.Value);
+    }
+
     private ReadonlyCall? Judge(string form, LocalReferenceExpression p, bool membersAreReadonly, bool includeDirectParameters)
     {
         var node = HandBuiltModel.Node();
@@ -153,7 +167,7 @@ public sealed class ReadonlyDirectParameterCallTests
 
     private static LocalReferenceExpression Parameter(IMistType type, bool isReadonly, bool isRef = false)
     {
-        var modifier = new ParameterModifier(isReadonly, isRef, OwnershipKind.Unrestricted, isRef ? ByRefDirection.In : ByRefDirection.None);
+        var modifier = new ParameterModifier(isReadonly, isRef, OwnershipKind.Unrestricted, !isRef ? ByRefDirection.None : isReadonly ? ByRefDirection.In : ByRefDirection.Ref);
         return Ref(new LocalVariable("p", type) { IsRef = isRef, Parameter = new Parameter("p", type, modifier) });
     }
 }

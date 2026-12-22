@@ -191,6 +191,33 @@ public sealed class ReadonlyParameterReceiverTests
         Assert.Empty(Analyze(shape, ParameterKind.ReadonlyRef));
     }
 
+    [Theory]
+    [InlineData(true, "Cannot set 'W' on readonly parameter 's': a readonly parameter admits no setter.")]
+    [InlineData(false, null)]
+    public void AnAutoPropertyOfAStructIsSetThroughARefParameterOnlyWhenTheParameterIsNotReadonly(bool isReadonly, string? message)
+    {
+        var point = HandBuiltModel.Struct("Pt");
+        var width = new Property("W", integer, default) { Getter = new PropertyAccessor { IsAuto = true }, Setter = new PropertyAccessor { IsAuto = true }, DeclaringType = point };
+        point.PropertiesList.Add(width);
+        var modifier = new ParameterModifier(isReadonly, true, OwnershipKind.Unrestricted, isReadonly ? ByRefDirection.In : ByRefDirection.Ref);
+        var s = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("s", point) { IsRef = true, Parameter = new Parameter("s", point, modifier) });
+        var set = new MemberAccessExpression(HandBuiltModel.Node(37), s, width.Name, integer, member: new PropertyResult(width, point, []));
+        var body = HandBuiltModel.Block(new ExpressionStatement(Write(set)));
+        var method = new Method("Set", integer, [], new MemberModifiers { IsStatic = true }) { Body = body, DeclaringType = counter };
+
+        var findings = model.Analyze(new ReadonlyAnalyzer(), body, owner: counter, member: method);
+
+        if(message is null)
+        {
+            Assert.Empty(findings);
+            return;
+        }
+
+        var finding = Assert.Single(findings);
+        Assert.Equal(SetsProperty, finding.Number.Value);
+        Assert.Equal(message, finding.Message);
+    }
+
     [Fact]
     public void InAReadonlyMemberADeepChainIsOneComplaintFromTheContext()
     {

@@ -1,0 +1,430 @@
+{
+ "schema": 1,
+ "head": "3f4ac15e7affd0e5d000b3c79a73ceaacf6ce91d",
+ "submodule": "b71f605438263e820b6271123f1eb703af458563 Source/Storm.SourceGenerator (remotes/origin/codex/storm-generated-ast-fidelity-20-gb71f605)",
+ "shared_configuration_files": [
+  {
+   "path": "Directory.Build.props",
+   "present": false,
+   "sha256": null,
+   "text": null
+  },
+  {
+   "path": "Directory.Build.targets",
+   "present": false,
+   "sha256": null,
+   "text": null
+  },
+  {
+   "path": "Directory.Packages.props",
+   "present": false,
+   "sha256": null,
+   "text": null
+  },
+  {
+   "path": "global.json",
+   "present": false,
+   "sha256": null,
+   "text": null
+  },
+  {
+   "path": "Test/Directory.Build.props",
+   "present": false,
+   "sha256": null,
+   "text": null
+  },
+  {
+   "path": "Test/Directory.Build.targets",
+   "present": false,
+   "sha256": null,
+   "text": null
+  },
+  {
+   "path": ".runsettings",
+   "present": false,
+   "sha256": null,
+   "text": null
+  },
+  {
+   "path": "Mist.slnx",
+   "present": true,
+   "sha256": "06e45fea0eddbc553bf4cb795e87f58f9c7f4548d7bff4b454fde5816028f5a9",
+   "text": "<Solution>\n  <Folder Name=\"/Source/\">\n    <Project Path=\"Source/Storm.SourceGenerator/Storm.SourceGenerator.csproj\" />\n    <Project Path=\"Source/Mist/Mist.csproj\" />\n    <Project Path=\"Source/Mist.CLI/Mist.CLI.csproj\" />\n  </Folder>\n  <Folder Name=\"/Test/\">\n    <Project Path=\"Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/Storm.SourceGenerator.Tests.csproj\" />\n    <Project Path=\"Test/Mist.StormIntegration.Tests/Mist.StormIntegration.Tests.csproj\" />\n    <Project Path=\"Test/Mist.Tests/Mist.Tests.csproj\" />\n    <Project Path=\"Test/Mist.CLI.Tests/Mist.CLI.Tests.csproj\" />\n  </Folder>\n  <Folder Name=\"/tools/\">\n    <Project Path=\"tools/SnippetEmitter/SnippetEmitter.csproj\" />\n    <Project Path=\"tools/diagnostics/DiagnosticCatalog/DiagnosticCatalog.csproj\" />\n  </Folder>\n</Solution>\n"
+  }
+ ],
+ "built_runtimeconfig": [
+  {
+   "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/bin/Debug/net10.0/Storm.SourceGenerator.Tests.runtimeconfig.json",
+   "json": {
+    "runtimeOptions": {
+     "tfm": "net10.0",
+     "framework": {
+      "name": "Microsoft.NETCore.App",
+      "version": "10.0.0"
+     },
+     "configProperties": {
+      "MSTest.EnableParentProcessQuery": true,
+      "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+     }
+    }
+   }
+  },
+  {
+   "path": "Test/Mist.StormIntegration.Tests/bin/Debug/net10.0/Storm.ConsumerIntegration.Tests.runtimeconfig.json",
+   "json": {
+    "runtimeOptions": {
+     "tfm": "net10.0",
+     "framework": {
+      "name": "Microsoft.NETCore.App",
+      "version": "10.0.0"
+     },
+     "configProperties": {
+      "MSTest.EnableParentProcessQuery": true,
+      "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+     }
+    }
+   }
+  },
+  {
+   "path": "Test/Mist.Tests/bin/Debug/net10.0/Mist.Tests.runtimeconfig.json",
+   "json": {
+    "runtimeOptions": {
+     "tfm": "net10.0",
+     "framework": {
+      "name": "Microsoft.NETCore.App",
+      "version": "10.0.0"
+     },
+     "configProperties": {
+      "MSTest.EnableParentProcessQuery": true,
+      "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+     }
+    }
+   }
+  },
+  {
+   "path": "Test/Mist.CLI.Tests/bin/Debug/net10.0/Mist.CLI.Tests.runtimeconfig.json",
+   "json": {
+    "runtimeOptions": {
+     "tfm": "net10.0",
+     "framework": {
+      "name": "Microsoft.NETCore.App",
+      "version": "10.0.0"
+     },
+     "configProperties": {
+      "MSTest.EnableParentProcessQuery": true,
+      "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+     }
+    }
+   }
+  }
+ ],
+ "projects": [
+  {
+   "assembly": "storm.sourcegenerator.tests.dll",
+   "directory": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests",
+   "git_toplevel_is_submodule": true,
+   "tracked_files": 75,
+   "tracked_cs_files": 74,
+   "tracked_tree_sha256": "35dfd64e5f5420309ca991e0cb4263e59d00c62981844091314a5fa7383b5288",
+   "runner_config_files": [],
+   "parallelisation_setting_hits": [],
+   "collection_definitions": [],
+   "collection_usages": [],
+   "classes_deriving_from_collection_classes": [],
+   "fixture_interface_mentions": {},
+   "task_delay_or_thread_sleep_text_hits": [],
+   "project_lines": [
+    {
+     "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/Storm.SourceGenerator.Tests.csproj",
+     "line": 4,
+     "text": "<TargetFramework>net10.0</TargetFramework>"
+    },
+    {
+     "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/Storm.SourceGenerator.Tests.csproj",
+     "line": 11,
+     "text": "<PackageReference Include=\"coverlet.collector\" Version=\"6.0.4\" />"
+    },
+    {
+     "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/Storm.SourceGenerator.Tests.csproj",
+     "line": 12,
+     "text": "<PackageReference Include=\"Microsoft.NET.Test.Sdk\" Version=\"17.14.1\" />"
+    },
+    {
+     "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/Storm.SourceGenerator.Tests.csproj",
+     "line": 13,
+     "text": "<PackageReference Include=\"xunit\" Version=\"2.9.3\" />"
+    },
+    {
+     "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/Storm.SourceGenerator.Tests.csproj",
+     "line": 14,
+     "text": "<PackageReference Include=\"xunit.runner.visualstudio\" Version=\"3.1.4\" />"
+    },
+    {
+     "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/Storm.SourceGenerator.Tests.csproj",
+     "line": 15,
+     "text": "<PackageReference Include=\"FsCheck.Xunit\" Version=\"3.1.0\" />"
+    },
+    {
+     "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/Storm.SourceGenerator.Tests.csproj",
+     "line": 16,
+     "text": "<PackageReference Include=\"Microsoft.CodeAnalysis.CSharp\" Version=\"4.12.0\" />"
+    },
+    {
+     "path": "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests/Storm.SourceGenerator.Tests.csproj",
+     "line": 20,
+     "text": "<ProjectReference Include=\"..\\..\\Storm.SourceGenerator.csproj\" />"
+    }
+   ]
+  },
+  {
+   "assembly": "storm.consumerintegration.tests.dll",
+   "directory": "Test/Mist.StormIntegration.Tests",
+   "git_toplevel_is_submodule": false,
+   "tracked_files": 5,
+   "tracked_cs_files": 4,
+   "tracked_tree_sha256": "97949cd62b39489ccecce98ffd2282cb5e1a92f15d0f319b77ea4a75805e30ad",
+   "runner_config_files": [],
+   "parallelisation_setting_hits": [],
+   "collection_definitions": [],
+   "collection_usages": [],
+   "classes_deriving_from_collection_classes": [],
+   "fixture_interface_mentions": {},
+   "task_delay_or_thread_sleep_text_hits": [],
+   "project_lines": [
+    {
+     "path": "Test/Mist.StormIntegration.Tests/Mist.StormIntegration.Tests.csproj",
+     "line": 4,
+     "text": "<TargetFramework>net10.0</TargetFramework>"
+    },
+    {
+     "path": "Test/Mist.StormIntegration.Tests/Mist.StormIntegration.Tests.csproj",
+     "line": 8,
+     "text": "<AssemblyName>Storm.ConsumerIntegration.Tests</AssemblyName>"
+    },
+    {
+     "path": "Test/Mist.StormIntegration.Tests/Mist.StormIntegration.Tests.csproj",
+     "line": 12,
+     "text": "<PackageReference Include=\"coverlet.collector\" Version=\"6.0.4\" />"
+    },
+    {
+     "path": "Test/Mist.StormIntegration.Tests/Mist.StormIntegration.Tests.csproj",
+     "line": 13,
+     "text": "<PackageReference Include=\"Microsoft.NET.Test.Sdk\" Version=\"17.14.1\" />"
+    },
+    {
+     "path": "Test/Mist.StormIntegration.Tests/Mist.StormIntegration.Tests.csproj",
+     "line": 14,
+     "text": "<PackageReference Include=\"xunit\" Version=\"2.9.3\" />"
+    },
+    {
+     "path": "Test/Mist.StormIntegration.Tests/Mist.StormIntegration.Tests.csproj",
+     "line": 15,
+     "text": "<PackageReference Include=\"xunit.runner.visualstudio\" Version=\"3.1.4\" />"
+    },
+    {
+     "path": "Test/Mist.StormIntegration.Tests/Mist.StormIntegration.Tests.csproj",
+     "line": 16,
+     "text": "<PackageReference Include=\"FsCheck.Xunit\" Version=\"3.1.0\" />"
+    },
+    {
+     "path": "Test/Mist.StormIntegration.Tests/Mist.StormIntegration.Tests.csproj",
+     "line": 17,
+     "text": "<PackageReference Include=\"Microsoft.CodeAnalysis.CSharp\" Version=\"4.12.0\" />"
+    },
+    {
+     "path": "Test/Mist.StormIntegration.Tests/Mist.StormIntegration.Tests.csproj",
+     "line": 21,
+     "text": "<ProjectReference Include=\"..\\..\\Source\\Storm.SourceGenerator\\Storm.SourceGenerator.csproj\" />"
+    }
+   ]
+  },
+  {
+   "assembly": "mist.tests.dll",
+   "directory": "Test/Mist.Tests",
+   "git_toplevel_is_submodule": false,
+   "tracked_files": 1941,
+   "tracked_cs_files": 1940,
+   "tracked_tree_sha256": "26ae3ec7c2681eb63742b568f89d8300687596462a7f6d189a1cb3778cf5e98f",
+   "runner_config_files": [],
+   "parallelisation_setting_hits": [],
+   "collection_definitions": [
+    {
+     "path": "Test/Mist.Tests/Helpers/WallClockCollection.cs",
+     "line": 8,
+     "arguments": "Name, DisableParallelization = true",
+     "class": "WallClockCollection",
+     "namespace": "Mist.Tests.Helpers"
+    },
+    {
+     "path": "Test/Mist.Tests/Tools/SnippetApplicationTests.cs",
+     "line": 6,
+     "arguments": "Name, DisableParallelization = true",
+     "class": "SnippetConsoleCollection",
+     "namespace": "Mist.Tests.Tools"
+    }
+   ],
+   "collection_usages": [
+    {
+     "path": "Test/Mist.Tests/Backend/AsyncPromotionRuntimeBoundaryTests.cs",
+     "line": 23,
+     "argument": "WallClockCollection.Name",
+     "class": "AsyncPromotionRuntimeBoundaryTests",
+     "namespace": "Mist.Tests.Backend",
+     "full_class": "Mist.Tests.Backend.AsyncPromotionRuntimeBoundaryTests"
+    },
+    {
+     "path": "Test/Mist.Tests/Integration/MemoizationCorrectnessAndPerformanceTests.cs",
+     "line": 10,
+     "argument": "WallClockCollection.Name",
+     "class": "MemoizationCorrectnessAndPerformanceTests",
+     "namespace": "Mist.Tests.Integration",
+     "full_class": "Mist.Tests.Integration.MemoizationCorrectnessAndPerformanceTests"
+    },
+    {
+     "path": "Test/Mist.Tests/Integration/StructuredContextRuntimeBoundaryTests.cs",
+     "line": 21,
+     "argument": "WallClockCollection.Name",
+     "class": "StructuredContextRuntimeBoundaryTests",
+     "namespace": "Mist.Tests.Integration",
+     "full_class": "Mist.Tests.Integration.StructuredContextRuntimeBoundaryTests"
+    },
+    {
+     "path": "Test/Mist.Tests/Tools/SnippetApplicationTests.cs",
+     "line": 13,
+     "argument": "SnippetConsoleCollection.Name",
+     "class": "SnippetApplicationTests",
+     "namespace": "Mist.Tests.Tools",
+     "full_class": "Mist.Tests.Tools.SnippetApplicationTests"
+    },
+    {
+     "path": "Test/Mist.Tests/Tools/SnippetWorkerRequestTests.cs",
+     "line": 6,
+     "argument": "SnippetConsoleCollection.Name",
+     "class": "SnippetWorkerRequestTests",
+     "namespace": "Mist.Tests.Tools",
+     "full_class": "Mist.Tests.Tools.SnippetWorkerRequestTests"
+    }
+   ],
+   "classes_deriving_from_collection_classes": [],
+   "fixture_interface_mentions": {
+    "IClassFixture": 19
+   },
+   "task_delay_or_thread_sleep_text_hits": [
+    {
+     "path": "Test/Mist.Tests/ConstructedGenericMemberAccessParseTests.cs",
+     "line": 106,
+     "text": "[InlineData(\"var plain = Task.Delay(1);\")]"
+    }
+   ],
+   "project_lines": [
+    {
+     "path": "Test/Mist.Tests/Mist.Tests.csproj",
+     "line": 4,
+     "text": "<TargetFramework>net10.0</TargetFramework>"
+    },
+    {
+     "path": "Test/Mist.Tests/Mist.Tests.csproj",
+     "line": 11,
+     "text": "<PackageReference Include=\"coverlet.collector\" Version=\"6.0.4\" />"
+    },
+    {
+     "path": "Test/Mist.Tests/Mist.Tests.csproj",
+     "line": 12,
+     "text": "<PackageReference Include=\"Microsoft.NET.Test.Sdk\" Version=\"17.14.1\" />"
+    },
+    {
+     "path": "Test/Mist.Tests/Mist.Tests.csproj",
+     "line": 13,
+     "text": "<PackageReference Include=\"xunit\" Version=\"2.9.3\" />"
+    },
+    {
+     "path": "Test/Mist.Tests/Mist.Tests.csproj",
+     "line": 14,
+     "text": "<PackageReference Include=\"xunit.runner.visualstudio\" Version=\"3.1.4\" />"
+    },
+    {
+     "path": "Test/Mist.Tests/Mist.Tests.csproj",
+     "line": 15,
+     "text": "<PackageReference Include=\"FsCheck.Xunit\" Version=\"3.1.0\" />"
+    },
+    {
+     "path": "Test/Mist.Tests/Mist.Tests.csproj",
+     "line": 19,
+     "text": "<ProjectReference Include=\"..\\..\\tools\\SnippetEmitter\\SnippetEmitter.csproj\" />"
+    },
+    {
+     "path": "Test/Mist.Tests/Mist.Tests.csproj",
+     "line": 20,
+     "text": "<ProjectReference Include=\"..\\..\\Source\\Mist\\Mist.csproj\" />"
+    },
+    {
+     "path": "Test/Mist.Tests/Mist.Tests.csproj",
+     "line": 21,
+     "text": "<ProjectReference Include=\"..\\..\\Source\\Storm.SourceGenerator\\Storm.SourceGenerator.csproj\" />"
+    },
+    {
+     "path": "Test/Mist.Tests/Mist.Tests.csproj",
+     "line": 22,
+     "text": "<ProjectReference Include=\"..\\Mist.Tests.InteropFixtures\\Mist.Tests.InteropFixtures.csproj\" />"
+    },
+    {
+     "path": "Test/Mist.Tests/Mist.Tests.csproj",
+     "line": 31,
+     "text": "<ProjectReference Include=\"..\\..\\Source\\Mist.CLI\\Mist.CLI.csproj\""
+    }
+   ]
+  },
+  {
+   "assembly": "mist.cli.tests.dll",
+   "directory": "Test/Mist.CLI.Tests",
+   "git_toplevel_is_submodule": false,
+   "tracked_files": 40,
+   "tracked_cs_files": 39,
+   "tracked_tree_sha256": "9c94bb147021cf815d50c093b3b5a0a730a62cec92ee29345b3c9e70d2dbc906",
+   "runner_config_files": [],
+   "parallelisation_setting_hits": [],
+   "collection_definitions": [],
+   "collection_usages": [],
+   "classes_deriving_from_collection_classes": [],
+   "fixture_interface_mentions": {},
+   "task_delay_or_thread_sleep_text_hits": [],
+   "project_lines": [
+    {
+     "path": "Test/Mist.CLI.Tests/Mist.CLI.Tests.csproj",
+     "line": 4,
+     "text": "<TargetFramework>net10.0</TargetFramework>"
+    },
+    {
+     "path": "Test/Mist.CLI.Tests/Mist.CLI.Tests.csproj",
+     "line": 16,
+     "text": "<PackageReference Include=\"coverlet.collector\" Version=\"6.0.4\" />"
+    },
+    {
+     "path": "Test/Mist.CLI.Tests/Mist.CLI.Tests.csproj",
+     "line": 17,
+     "text": "<PackageReference Include=\"Microsoft.NET.Test.Sdk\" Version=\"17.14.1\" />"
+    },
+    {
+     "path": "Test/Mist.CLI.Tests/Mist.CLI.Tests.csproj",
+     "line": 18,
+     "text": "<PackageReference Include=\"xunit\" Version=\"2.9.3\" />"
+    },
+    {
+     "path": "Test/Mist.CLI.Tests/Mist.CLI.Tests.csproj",
+     "line": 19,
+     "text": "<PackageReference Include=\"xunit.runner.visualstudio\" Version=\"3.1.4\" />"
+    },
+    {
+     "path": "Test/Mist.CLI.Tests/Mist.CLI.Tests.csproj",
+     "line": 20,
+     "text": "<PackageReference Include=\"FsCheck.Xunit\" Version=\"3.1.0\" />"
+    },
+    {
+     "path": "Test/Mist.CLI.Tests/Mist.CLI.Tests.csproj",
+     "line": 24,
+     "text": "<ProjectReference Include=\"..\\..\\Source\\Mist.CLI\\Mist.CLI.csproj\" />"
+    }
+   ]
+  }
+ ]
+}

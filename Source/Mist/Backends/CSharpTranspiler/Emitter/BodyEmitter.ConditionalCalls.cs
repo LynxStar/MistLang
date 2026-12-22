@@ -127,7 +127,7 @@ internal static partial class BodyEmitter
             {
                 var result = TemporaryName();
                 EmitSequenced(present, $"{TypeNameEmitter.EmitInferable(call.Type)} {result} = ", writer, diagnostics);
-                writer.WriteLine(DropInsertion.EndChain(result, call.Type, blocking: true));
+                writer.WriteLine(DropInsertion.EndChain(result, call.Type, blocking: true, dropsResult: true, awaitsDrop: AwaitsValues));
             }
             else
             {

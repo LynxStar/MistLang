@@ -67,6 +67,7 @@ internal sealed class OperatorBuilder
         }
 
         new ConstraintResolver(context, scopeResolver).Resolve(opDecl.Constraints, op.TypeParametersList, op.ParametersList, operatorScope);
+        context.Attributes.Build(opDecl.Attributes, op.DeclaredAttributesList, memberType.Scope);
         memberType.OperatorsList.Add(op);
     }
 

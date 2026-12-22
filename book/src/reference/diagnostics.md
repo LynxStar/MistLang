@@ -211,6 +211,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0690 | Anonymous type as a type argument | An anonymous type has no name outside the scope that creates it, so a generic call or an extension over a type parameter cannot be closed with one, or with a type built from one. Declare a class or struct with the same members and create that instead, or read the members the call needs before making it. | Error | Fixed | type: Type, parameter: Name | None |
 | MIST0691 | Coalescing assignment to non-optional | The '??=' operator assigns only while its target is 'void', and the target's type has no 'void' alternative, so the assignment could never run. Assign with '=', or declare the target with an optional type. | Error | Fixed | type: Type | None |
 | MIST0693 | Coalescing a non-optional value | The '??' operator supplies its right operand when the left one is 'void', and the left operand's type has no 'void' alternative, so the fallback could never be used. Use the left operand alone, or give it an optional type. | Error | Fixed | type: Type | None |
+| MIST0699 | No matching constructor constraint | A type parameter can be constructed only through a signature its 'new(...)' constraints promise, because nothing else is known about the type argument's constructors. Declare the constraint, or construct with arguments a declared one accepts. | Error | Fixed | parameter: Name, arguments: Sequence&lt;Type&gt;, constraints: Sequence&lt;Text&gt; | None |
 
 ## DEC
 
@@ -349,6 +350,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0223 | Field not definitely assigned | The field's type has no default and the field has no initializer, so the constructor must assign it on every path before completing, and some path does not. Assign it on every path, add an initializer, or use a defaultable type. | Error | Fixed | field: Name, constructor: Name, type: Type | None |
 | MIST0348 | Binding inside or/not pattern | A pattern nested under 'or' or 'not' declares a variable, but a disjunction only proves that some operand matched and a negation only proves its operand did not, so no value exists for the name to hold; allowing it would declare a local that no emitted pattern produces. Hoist the binding above the 'or' or 'not', or drop it. | Error | Fixed | name: Name | None |
 | MIST0639 | Optional narrowing invalidated | This read uses the non-void type established by a coalescing assignment. Flow analysis cannot prove the local keeps a value on every path to the read. A write in a loop or through a captured local can clear it. Use an optional read or establish the value where flow analysis can prove it holds. | Error | Fixed | local: Name | None |
+| MIST0694 | Break outside a loop | A 'break' exits the innermost 'while', 'for' or 'foreach' around it in the same body. A lambda, a local function and an async block each start a body of their own, so a 'break' inside one cannot exit a loop outside it. Move the statement into a loop, or use 'return' to leave the body. | Error | Fixed | None | None |
 
 ## OWN
 

@@ -5,6 +5,7 @@ using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -122,11 +123,10 @@ public sealed class ContextualExpressionIndexContractTests
 
     [Theory]
     [InlineData("declared", "Int32")]
-    [InlineData("declared twice over", null)]
     [InlineData("declared beside a two-parameter indexer", "Int32")]
     [InlineData("intrinsic", "Int32")]
     [InlineData("intrinsic over a refinement", "Int32")]
-    public void AnIndexIsWrittenAgainstItsParameterAndNeverTheEnclosingTarget(string shape, string? written)
+    public void AnIndexIsWrittenAgainstItsParameterAndNeverTheEnclosingTarget(string shape, string written)
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
@@ -135,11 +135,6 @@ public sealed class ContextualExpressionIndexContractTests
         IMistType position = shape == "intrinsic over a refinement" ? HandBuiltModel.Refined(integer, "Bounds") : integer;
         widget.IndexersList.Add(new Indexer(text, [new Parameter("position", position)], DeclarationFragments.Public with { IsIntrinsic = shape.StartsWith("intrinsic", StringComparison.Ordinal) })
         { DeclaringType = widget });
-        if(shape == "declared twice over")
-        {
-            widget.IndexersList.Add(new Indexer(text, [new Parameter("key", text)], DeclarationFragments.Public) { DeclaringType = widget });
-        }
-
         if(shape == "declared beside a two-parameter indexer")
         {
             widget.IndexersList.Add(new Indexer(text, [new Parameter("row", text), new Parameter("column", text)], DeclarationFragments.Public) { DeclaringType = widget });
@@ -153,21 +148,18 @@ public sealed class ContextualExpressionIndexContractTests
                 HandBuiltModel.Literal(widget), f.Binding, f.Builder);
         }
 
-        if(written is null)
-        {
-            _ = Assert.IsType<ErrorExpression>(bound);
-            Assert.Equal("MIST0379", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
-            return;
-        }
-
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Same(f.Built.Type(written), Assert.IsType<IndexExpression>(bound).Index.Type);
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ALambdaIndexIsWrittenAgainstTheEnclosingTargetOnlyWhereItsIndexersShareNoParameter(bool shared)
+    [InlineData("lambda", false)]
+    [InlineData("lambda", true)]
+    [InlineData("method name", false)]
+    [InlineData("method name", true)]
+    [InlineData("default", false)]
+    [InlineData("default", true)]
+    public void AnIndexThatNeedsATargetKeepsTheEnclosingOneOnlyWhereItsIndexersShareNoParameter(string form, bool shared)
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
@@ -181,18 +173,142 @@ public sealed class ContextualExpressionIndexContractTests
             widget.IndexersList.Add(new Indexer(function, [new Parameter("key", text)], DeclarationFragments.Public) { DeclaringType = widget });
         }
 
+        f.Scope.DeclareLocalFunction(new LocalFunctionDeclarationNode(), f.Function("Step", integer, integer), f.Diagnostics);
+        var written = form switch
+        {
+            "lambda" => new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) },
+            "method name" => BindingFragments.Expression(BindingFragments.Identifier("Step")),
+            _ => BindingFragments.Expression(BindingFragments.At<DefaultLiteralExpressionPrimaryNode>()),
+        };
+
         Expression bound;
         using(f.Binding.PushTargetType(shared ? text : function))
         {
-            bound = IndexBinder.Bind(
-                Index(new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) }),
-                HandBuiltModel.Literal(widget), f.Binding, f.Builder);
+            bound = IndexBinder.Bind(Index(written), HandBuiltModel.Literal(widget), f.Binding, f.Builder);
         }
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         var index = Assert.IsType<IndexExpression>(bound);
         Assert.Same(taking, index.Indexer);
         Assert.Same(function, index.Index.Type);
+    }
+
+    [Theory]
+    [InlineData("default", "MIST0379")]
+    [InlineData("method name", "MIST0387")]
+    [InlineData("unknown name", "MIST0296")]
+    public void AnIndexNoTargetReachesIsRefusedOnceAndItsTrialReportsNothing(string form, string refusal)
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        var widget = HandBuiltModel.Class("Widget");
+        widget.IndexersList.Add(new Indexer(text, [new Parameter("position", integer)], DeclarationFragments.Public) { DeclaringType = widget });
+        widget.IndexersList.Add(new Indexer(text, [new Parameter("key", text)], DeclarationFragments.Public) { DeclaringType = widget });
+        f.Scope.DeclareLocalFunction(new LocalFunctionDeclarationNode(), f.Function("Step", integer, integer), f.Diagnostics);
+        PrimaryNode written = form switch
+        {
+            "default" => BindingFragments.At<DefaultLiteralExpressionPrimaryNode>(),
+            "method name" => BindingFragments.Identifier("Step"),
+            _ => BindingFragments.Identifier("missing"),
+        };
+
+        Expression bound;
+        using(f.Binding.PushTargetType(form == "unknown name" ? text : null))
+        {
+            bound = IndexBinder.Bind(Index(BindingFragments.Expression(written)), HandBuiltModel.Literal(widget), f.Binding, f.Builder);
+        }
+
+        _ = Assert.IsType<ErrorExpression>(bound);
+        Assert.Equal(refusal, Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Fact]
+    public void ATrialOfAnIndexDeclaresNothingTheBindingAfterItMeetsAgain()
+    {
+        var f = new BindingFragments();
+        var text = f.Built.Type("String");
+        var widget = HandBuiltModel.Class("Widget");
+        var taking = new Indexer(text, [new Parameter("flag", f.Built.Type("Boolean"))], DeclarationFragments.Public) { DeclaringType = widget };
+        widget.IndexersList.Add(taking);
+        widget.IndexersList.Add(new Indexer(text, [new Parameter("key", text)], DeclarationFragments.Public) { DeclaringType = widget });
+        _ = f.Local("n", f.Built.Type("Int64"));
+        var written = (AssignmentFormExpressionNode)BindingFragments.Expression(BindingFragments.Identifier("n"));
+        var relational = (RelationalComparisonRelationalNode)written.Assignment.Target.Left.Left.Left.Left;
+        written.Assignment.Target.Left.Left.Left.Left = new IsExpressionRelationalNode
+        {
+            Left = relational.Left,
+            Pattern = new PatternNode
+            {
+                OrPattern = new OrPatternNode
+                {
+                    Left = new AndPatternNode
+                    {
+                        Left = new DirectPatternUnaryPatternNode
+                        {
+                            Primary = new TypePatternPrimaryPatternNode { Type = BindingFragments.TypeName("Int64"), Name = BindingFragments.Token("seen") },
+                        },
+                    },
+                },
+            },
+        };
+
+        Expression bound;
+        using(f.Binding.PushTargetType(text))
+        {
+            bound = IndexBinder.Bind(Index(written), HandBuiltModel.Literal(widget), f.Binding, f.Builder);
+        }
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        Assert.Same(taking, Assert.IsType<IndexExpression>(bound).Indexer);
+        Assert.NotNull(f.Scope.Lookup(new LookupRequest("seen", MemberVisibility.InstanceAndStatic, null)));
+    }
+
+    [Theory]
+    [InlineData("Index", "Index")]
+    [InlineData("Range", "Range")]
+    [InlineData("Int16", "Int32")]
+    [InlineData("default", "Int32")]
+    public void ASwitchIndexIsWrittenAgainstThePositionUnlessItIsAnIndexOrARangeOfItself(string arm, string written)
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        text.IndexersList.Add(new Indexer(integer, [new Parameter("position", integer)], DeclarationFragments.Public with { IsIntrinsic = true }) { DeclaringType = text });
+        _ = f.Local("n", integer);
+        _ = f.Local("picked", f.Built.Type(arm == "default" ? "Int32" : arm));
+        PrimaryNode result = arm == "default" ? BindingFragments.At<DefaultLiteralExpressionPrimaryNode>() : BindingFragments.Identifier("picked");
+
+        Expression bound;
+        using(f.Binding.PushTargetType(text))
+        {
+            bound = IndexBinder.Bind(Index(Switch(result)), HandBuiltModel.Literal(text), f.Binding, f.Builder);
+        }
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        var selection = Assert.IsType<SwitchExpression>(Assert.IsType<IndexExpression>(bound).Index);
+        Assert.Same(f.Built.Type(written), selection.Type);
+        Assert.Same(f.Built.Type(arm == "default" ? written : arm), Assert.Single(selection.Arms).Result.Type);
+    }
+
+    private static ExpressionNode Switch(PrimaryNode result)
+    {
+        var selection = BindingFragments.At<SwitchExpressionSuffixPostfixSuffixNode>();
+        selection.Arms = new SwitchArmListNode
+        {
+            SwitchArm = new SwitchArmNode
+            {
+                Pattern = new PatternNode
+                {
+                    OrPattern = new OrPatternNode
+                    {
+                        Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = new DiscardPatternPrimaryPatternNode() } },
+                    },
+                },
+                Result = BindingFragments.Expression(result),
+            },
+        };
+        return BindingFragments.Expression(BindingFragments.Identifier("n"), selection);
     }
 
     private static IndexSuffixPostfixSuffixNode Index(ExpressionNode? value = null)

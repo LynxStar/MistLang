@@ -600,6 +600,8 @@ internal static class ExpressionBinder
                 funcRef.TypeArgs, ctx.Scope, funcRef),
             ResultlessFuncElementTypeRefElementTypeRefNode resultless => context.Resolver.ResolveResultlessFunction(
                 resultless.ResultlessFunctionType, ctx.Scope),
+            TupleElementTypeRefElementTypeRefNode tupleRef => context.Resolver.Resolve(tupleRef.Tuple, ctx.Scope),
+            UnionElementTypeRefElementTypeRefNode unionRef => context.Resolver.Resolve(unionRef.Union, ctx.Scope),
             _ => ErrorType.Instance,
         };
 

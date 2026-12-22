@@ -147,6 +147,8 @@ The promise is about the value, not the name you wrote `readonly` on. Mist follo
 
 `label` is built around `inner`, so it is as readonly as `inner` was: `Report` can read `label.Of` but not change it, and not write `label`'s own fields either. A struct is different, because the copy in your local is yours. You can write its fields, and only what it holds stays readonly.
 
+That covers only a struct in your own local. A struct in an object's field, in an array or behind a `ref` parameter can be reached by other code, so a method that stores `inner` there is refused, even when the method writes its own parameter `readonly`.
+
 Before that assignment, calling `inner.Clear()` or `label.Of.Clear()`, calling `Wipe(inner)` and storing `inner` in a static field `Last` are all refused:
 
 ```text

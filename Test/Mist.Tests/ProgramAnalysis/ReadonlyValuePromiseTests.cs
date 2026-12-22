@@ -57,6 +57,14 @@ public sealed class ReadonlyValuePromiseTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void StructAnswerThatStoresAReadonlySlotParameterIsRefused(bool isReadonly)
+    {
+        Assert.Equal(["MIST0714"], ThroughAnAbstractMember(isReadonly: true, p => OwnedSlotFragments.Assign(Static(f.Held), p), f.Slot, isReadonly));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void GenericBodyIsJudgedAtTheTypeItIsClosedWith(bool changes)
     {
         var parameter = new TypeParameter("T", 0, new Scope(null), null);
@@ -100,17 +108,17 @@ public sealed class ReadonlyValuePromiseTests
         Assert.Equal(changes ? ["MIST0710"] : [], refusals.Select(refusal => refusal.Number.Value));
     }
 
-    private IEnumerable<string> ThroughAnAbstractMember(bool isReadonly, Func<Expression, Expression> answer)
+    private IEnumerable<string> ThroughAnAbstractMember(bool isReadonly, Func<Expression, Expression> answer, StructType? by = null, bool answersReadonly = false)
     {
         var sink = new AbstractType("Sink", "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
         var slot = new Method("Take", f.Void, [new Parameter("box", f.Box, new ParameterModifier(isReadonly, IsRef: false, OwnershipKind.Unrestricted))], DeclarationFragments.Public) { DeclaringType = sink };
         sink.MethodsList.Add(slot);
-        var answering = OwnedSlotFragments.Class("Answering", default);
+        ConcreteType answering = by is null ? OwnedSlotFragments.Class("Answering", default) : by;
         answering.BaseAbstractTypes.Add(sink);
-        _ = f.Define(answering, "Take", f.Void, isStatic: false, [f.Box], p => [Do(answer(p[0]))]);
+        _ = f.Define(answering, "Take", f.Void, isStatic: false, [f.Box], p => [Do(answer(p[0]))], answersReadonly);
         var to = Named("to", sink);
 
-        _ = f.Define(f.Host, "Read", f.Void, isStatic: true, [f.Box], p => [Let(to, New(answering)), Do(On(Use(to), slot, p[0]))], isReadonly: true);
-        return f.Analyze(sink, answering).Select(refusal => refusal.Number.Value);
+        _ = f.Define(f.Host, "Read", f.Void, isStatic: true, [f.Box], p => [Do(On(Use(to), slot, p[0]))], isReadonly: true);
+        return f.Analyze(by is null ? [sink, answering] : [sink]).Select(refusal => refusal.Number.Value);
     }
 }

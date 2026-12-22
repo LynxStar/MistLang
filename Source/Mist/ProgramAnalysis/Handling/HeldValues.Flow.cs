@@ -14,7 +14,8 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 {
     private readonly Dictionary<LocalReferenceExpression, ImmutableHashSet<Held>> observed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, ImmutableHashSet<Held>> crossing = new(ReferenceEqualityComparer.Instance);
-    private readonly Dictionary<LocalVariable, object> aliased = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, ImmutableHashSet<object>> aliased = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LocalVariable> strays = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, FlowGraph> declaredIn = new(ReferenceEqualityComparer.Instance);
     private LocalVariable? handedValue;
     private FlowGraph? outermost;
@@ -146,10 +147,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
             case { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound }:
                 ObserveWithin(compound.Target, state);
-                return Assign(state, compound.Target, compound, compound.Operator is null ? Held.Nothing : Of(compound), mayKeep: compound.Operator is null);
-
-            case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression call }:
-                return CallsAt(call).Aggregate(state, StoreThrough);
+                return Assign(CallsAt(compound.Target).Aggregate(state, StoreThrough), compound.Target, compound, compound.Operator is null ? Held.Nothing : Of(compound), mayKeep: compound.Operator is null);
 
             case { Kind: FlowStepKind.Evaluate, Node: RefRebindStatement { Local: { } local } rebind }:
                 Alias(local, rebind.Source);
@@ -189,6 +187,9 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
                 Declared(local);
                 return ScrutineeOf(pattern) is { } scrutinee ? Set(state, local, Element(scrutinee, step.BindingElements ?? []), mayKeep: false) : state;
 
+            case { Kind: FlowStepKind.Evaluate, Node: Expression evaluated }:
+                return CallsAt(evaluated).Aggregate(state, StoreThrough);
+
             default:
                 return state;
         }
@@ -203,7 +204,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
         return SetterAt(target, value) is { Member: PropertyAccessor { IsAuto: false } } setter
             ? StoreThrough(state, setter)
-            : Put(state, StorageOf(target), PlaceOf(target), held);
+            : Put(state, StoragesOf(target), PlaceOf(target), held);
     }
 
     private Holdings Set(Holdings state, LocalVariable local, ImmutableHashSet<Held> held, bool mayKeep)
@@ -231,9 +232,9 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
         var local = reference.Local;
         var held = HeldBy(state, local).Union(crossing.GetValueOrDefault(local, Held.Nothing));
 
-        if(local.IsRef && aliased.GetValueOrDefault(local) is LocalVariable referent)
+        foreach(var referent in local.IsRef ? aliased.GetValueOrDefault(local, Nowhere) : Nowhere)
         {
-            held = held.Union(HeldBy(state, referent));
+            held = held.Union(referent is LocalVariable named ? HeldBy(state, named) : Instance);
         }
 
         var known = observed.GetValueOrDefault(reference, Held.Nothing);
@@ -268,14 +269,10 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
     private void Alias(LocalVariable local, Expression referent)
     {
-        if(StorageOf(referent) is { } storage)
-        {
-            aliased[local] = storage;
-        }
-        else
-        {
-            _ = aliased.Remove(local);
-        }
+        var known = aliased.GetValueOrDefault(local, Nowhere);
+        var joined = known.Union(StoragesOf(referent));
+        grew |= joined.Count != known.Count || (StoragesOf(referent).Count == 0 && strays.Add(local));
+        aliased[local] = joined;
     }
 
     private ImmutableHashSet<Held> Element(Expression value, IReadOnlyList<int> path)

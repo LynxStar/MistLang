@@ -44,9 +44,12 @@ internal sealed class HandlingFragments
         At = OwnedSlotFragments.Hold(Slot, "At", Int32);
         BuildSlot = Building(Slot, [Box], p => [Set(Static(Held), p[0]), Set(Static(At), Number(0))]);
         Put = Define(Slot, "Put", Void, isStatic: false, [Box], p => [Set(Static(Held), p[0])]);
+        Accept = Define(Slot, "Accept", Void, isStatic: false, [Box], p => [Set(Static(Held), p[0])], isReadonly: true);
         Step = Define(Slot, "Step", Void, isStatic: false, [], _ => [Set(Static(At), Number(1))]);
         Replace = Define(Holder, "Replace", Void, isStatic: false, [Box], p => [Set(Static(Kept), p[0])]);
         Wrap = Define(Box, "Wrap", Holder, isStatic: false, [], _ => [Give(New(BuildHolder, new ThisExpression(Node(), Box)))]);
+        Shelf = OwnedSlotFragments.Class("Shelf", default);
+        Own = OwnedSlotFragments.Hold(Shelf, "Own", Slot);
         Twice = Define(Host, "Twice", Void, isStatic: true, [Box], p => [Do(Calling(Wipe, p[0]))]);
     }
 
@@ -82,7 +85,13 @@ internal sealed class HandlingFragments
 
     public Method Put { get; }
 
+    public Method Accept { get; }
+
     public Method Step { get; }
+
+    public ClassType Shelf { get; }
+
+    public Field Own { get; }
 
     public Method Replace { get; }
 
@@ -100,7 +109,7 @@ internal sealed class HandlingFragments
 
     public Method Twice { get; }
 
-    public IReadOnlyList<MistType> Types => [Box, Holder, Host, Pair, Slot];
+    public IReadOnlyList<MistType> Types => [Box, Holder, Host, Pair, Slot, Shelf];
 
     public Method Define(
         MemberType owner, string name, IMistType returns, bool isStatic, IReadOnlyList<IMistType> takes, Func<IReadOnlyList<Expression>, Statement[]> body, bool isReadonly = false)
@@ -217,9 +226,9 @@ internal sealed class HandlingFragments
         return new ReturnStatement(value, value.Type);
     }
 
-    public static LocalVariable Named(string name, IMistType type, bool isReadonly = false)
+    public static LocalVariable Named(string name, IMistType type, bool isReadonly = false, bool isRef = false)
     {
-        return new LocalVariable(name, type) { IsReadonly = isReadonly };
+        return new LocalVariable(name, type) { IsReadonly = isReadonly, IsRef = isRef };
     }
 
     public static Statement Let(LocalVariable local, Expression value)

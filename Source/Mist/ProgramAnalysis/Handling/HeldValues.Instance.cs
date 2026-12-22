@@ -87,22 +87,17 @@ internal sealed partial class HeldValues
             }
         }
 
-        return HomeOf(called) is { } home && StoredBy(called) is { IsEmpty: false } held ? Put(state, home, WholeInstance, held) : state;
+        return StoredBy(called) is { IsEmpty: false } held ? Put(state, HomeOf(called), WholeInstance, held) : state;
     }
 
-    private Holdings Put(Holdings state, object? storage, string place, ImmutableHashSet<Held> held)
+    private Holdings Put(Holdings state, IReadOnlySet<object> storages, string place, ImmutableHashSet<Held> held)
     {
-        if(storage is LocalVariable local)
-        {
-            return Set(state, local, held, mayKeep: true);
-        }
-
-        if(ReferenceEquals(storage, Held.This))
+        if(storages.Contains(Held.This))
         {
             Keep(place, held);
         }
 
-        return state;
+        return storages.OfType<LocalVariable>().Aggregate(state, (current, local) => Set(current, local, held, mayKeep: true));
     }
 
     private void Keep(string place, IEnumerable<Held> held)

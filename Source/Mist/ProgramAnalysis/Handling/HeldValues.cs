@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -19,6 +18,8 @@ namespace Mist.ProgramAnalysis.Handling;
 /// </summary>
 internal sealed partial class HeldValues
 {
+    private static readonly ImmutableHashSet<object> Nowhere = ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance);
+
     private readonly Changeability changeability;
     private readonly Func<CalledMember, HandlingSignature?> signatureOf;
     private readonly MistType? enclosing;
@@ -82,43 +83,43 @@ internal sealed partial class HeldValues
         return readFrom.GetValueOrDefault(pattern);
     }
 
-    public object? OwnStorage(Expression location)
+    public bool IsFollowed(IReadOnlySet<object> storages)
     {
-        return StorageOf(location) is { } storage && (storage is LocalVariable || IsInstanceFollowed) ? storage : null;
+        return storages.Count > 0 && (IsInstanceFollowed || !storages.Contains(Held.This));
     }
 
-    public object? StorageOf(Expression location)
+    public IReadOnlySet<object> StoragesOf(Expression location)
     {
         return location switch
         {
-            LocalReferenceExpression { Local: { IsRef: true } alias } => aliased.GetValueOrDefault(alias),
-            LocalReferenceExpression local => local.Local,
-            SpreadExpression spread => StorageOf(spread.Operand),
-            ThisExpression or BackingFieldReferenceExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false } => Held.This,
-            PropertyReferenceExpression { Property: var property } when IsStored(property) => Held.This,
+            LocalReferenceExpression { Local: { IsRef: true } alias } => strays.Contains(alias) ? Nowhere : aliased.GetValueOrDefault(alias, Nowhere),
+            LocalReferenceExpression local => Nowhere.Add(local.Local),
+            SpreadExpression spread => StoragesOf(spread.Operand),
+            ThisExpression or BackingFieldReferenceExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false } => Nowhere.Add(Held.This),
+            PropertyReferenceExpression { Property: var property } when IsStored(property) => Nowhere.Add(Held.This),
             MemberAccessExpression { Member: var member, Receiver: var receiver }
                 when(member is FieldResult { Field.Modifiers.IsStatic: false } || (member is PropertyResult { Property: var property } && IsStored(property)))
-                && (receiver is ThisExpression || OwnedTypes.IsValueHolder(receiver.Type)) => StorageOf(receiver),
-            _ => null,
+                && (receiver is ThisExpression || OwnedTypes.IsValueHolder(receiver.Type)) => StoragesOf(receiver),
+            _ => Nowhere,
         };
     }
 
-    public object? HomeOf(CalledMember called)
+    public IReadOnlySet<object> HomeOf(CalledMember called)
     {
         return called switch
         {
-            { Building: { } creation } => creation,
-            { Receiver: null or ThisExpression } => Held.This,
+            { Building: { } creation } => Nowhere.Add(creation),
+            { Receiver: null or ThisExpression } => Nowhere.Add(Held.This),
             { Receiver: var receiver } when OwnedTypes.IsValueHolder(receiver.Type)
-                => StorageOf(receiver) ?? (StorageLocations.NotALocation(Operands.Unwrapped(receiver)) is not null ? receiver : null),
-            _ => null,
+                => StorageLocations.NotALocation(Operands.Unwrapped(receiver)) is not null && StoragesOf(receiver).Count == 0 ? Nowhere.Add(receiver) : StoragesOf(receiver),
+            _ => Nowhere,
         };
     }
 
     public bool IsOwnCopy(Expression receiver)
     {
         return OwnedTypes.IsValueHolder(receiver.Type)
-            && (OwnStorage(receiver) is not null || StorageLocations.NotALocation(Operands.Unwrapped(receiver)) is not null);
+            && (IsFollowed(StoragesOf(receiver)) || StorageLocations.NotALocation(Operands.Unwrapped(receiver)) is not null);
     }
 
     public IEnumerable<CalledMember> CallsAt(object node)

@@ -1,4 +1,5 @@
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
@@ -130,6 +131,80 @@ public sealed class ReadonlyValueUseTests
             Do(On(Use(slot), f.Step)),
             Do(Calling(f.Show, Field(Use(slot), f.Held))),
         ]));
+    }
+
+    [Fact]
+    public void ReadonlyParameterAStructStoresIsFollowedIntoTheCallersOwnStruct()
+    {
+        var slot = Named("slot", f.Slot);
+
+        var refusal = Assert.Single(f.Refusals(f.Box, box =>
+            [Let(slot, New(f.BuildSlot, New(f.Box))), Do(On(Use(slot), f.Accept, box)), Do(On(Use(slot), f.Step)), Do(f.Clearing(Field(Use(slot), f.Held)))]));
+
+        Assert.Equal("MIST0710", refusal.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReadonlyParameterAStructStoresIsNotKeptInAStructTheCallerDoesNotOwn(bool isReadonly)
+    {
+        var shelf = Named("shelf", f.Shelf);
+
+        var refusals = f.Refusals(f.Box, box => [Let(shelf, New(f.Shelf)), Do(On(Field(Use(shelf), f.Own), f.Accept, box))], isReadonly);
+
+        Assert.Equal(isReadonly ? ["MIST0711"] : [], refusals.Select(refusal => refusal.Number.Value));
+    }
+
+    [Fact]
+    public void MemberMayNotPassItsReadonlyParameterOnToAStructItsObjectHolds()
+    {
+        _ = f.Define(f.Shelf, "Fill", f.Void, isStatic: false, [f.Box], p => [Do(On(Static(f.Own), f.Accept, p[0]))], isReadonly: true);
+
+        Assert.Equal("MIST0711", Assert.Single(f.Analyze()).Number.Value);
+    }
+
+    [Fact]
+    public void GetterThatStoresItsArgumentIsFollowed()
+    {
+        var index = new Parameter("index", f.Box, new ParameterModifier(IsReadonly: true, IsRef: false, OwnershipKind.Unrestricted));
+        var getter = new PropertyAccessor { Body = Block(Set(Static(f.Held), Use(new LocalVariable("index", f.Box) { Parameter = index })), Give(f.Number(1))) };
+        var indexer = new Indexer(f.Int32, [index], DeclarationFragments.Public) { DeclaringType = f.Slot, Getter = getter };
+        var slot = Named("slot", f.Slot);
+
+        var refusal = Assert.Single(f.Refusals(f.Box, box =>
+        [
+            Let(slot, New(f.BuildSlot, New(f.Box))),
+            Do(new IndexExpression(Node(), Use(slot), box, f.Int32) { Indexer = indexer }),
+            Do(f.Clearing(Field(Use(slot), f.Held))),
+        ]));
+
+        Assert.Equal("MIST0710", refusal.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(true, "MIST0710")]
+    [InlineData(false, "MIST0711")]
+    public void RefLocalStandsForEveryLocationItIsBoundTo(bool isOwn, string expected)
+    {
+        var one = Named("one", f.Slot);
+        var two = Named("two", f.Slot);
+        var shelf = Named("shelf", f.Shelf);
+        var alias = Named("alias", f.Slot, isRef: true);
+        var first = isOwn ? Use(one) : Field(Use(shelf), f.Own);
+
+        var refusal = Assert.Single(f.Refusals(f.Box, box =>
+        [
+            Let(shelf, New(f.Shelf)),
+            Let(one, New(f.BuildSlot, New(f.Box))),
+            Let(two, New(f.BuildSlot, New(f.Box))),
+            Let(alias, first),
+            new IfStatement(f.Number(1), Block(new RefRebindStatement(Node(), Use(alias), Use(two))), null),
+            Do(On(Use(alias), f.Accept, box)),
+            Do(f.Clearing(Field(Use(one), f.Held))),
+        ]));
+
+        Assert.Equal(expected, refusal.Number.Value);
     }
 
     [Theory]

@@ -80,7 +80,7 @@ internal sealed class HandlingPromises
                 {
                     var (promised, kept) = (parameters[i], answering[i]);
 
-                    if(!IsPromised(promised) || IsPromised(kept))
+                    if(!IsPromised(promised))
                     {
                         continue;
                     }

@@ -111,7 +111,7 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
                 yield return written;
             }
 
-            if(target is LocalReferenceExpression { Local.IsRef: false } || (values.OwnStorage(target) is not null && !(target is LocalReferenceExpression { Local.IsRef: true })))
+            if(target is LocalReferenceExpression { Local.IsRef: false } || (values.IsFollowed(values.StoragesOf(target)) && !(target is LocalReferenceExpression { Local.IsRef: true })))
             {
                 continue;
             }
@@ -123,9 +123,9 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
                     yield return passed;
                 }
             }
-            else if(values.OwnStorage(target) is null)
+            else if(!values.IsFollowed(values.StoragesOf(target)))
             {
-                yield return new HandlingUse(HandlingKind.Kept, HeldBy(value), value.Node, target.Node, value, PlaceOf(target)) { IsInOwnInstance = values.StorageOf(target) is not null };
+                yield return new HandlingUse(HandlingKind.Kept, HeldBy(value), value.Node, target.Node, value, PlaceOf(target)) { IsInOwnInstance = values.StoragesOf(target).Count > 0 };
             }
         }
     }
@@ -134,7 +134,7 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
     {
         var location = Operands.Unwrapped(target);
 
-        if(ReadonlyReceiverPath.ReceiverOf(location) is not { } receiver || values.StorageOf(location) is not null || IsNamedReadonly(receiver))
+        if(ReadonlyReceiverPath.ReceiverOf(location) is not { } receiver || values.StoragesOf(location).Count > 0 || IsNamedReadonly(receiver))
         {
             return null;
         }
@@ -177,14 +177,14 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
 
             var held = called.IsForeign ? foreign.Left(HeldBy(argument.Value), argument) : HeldBy(argument.Value);
 
-            if(held.IsEmpty || Keeps(called, argument))
+            if(held.IsEmpty || (called.IsForeign && called.Member is Method reading && purity.IsReadonly(reading)))
             {
                 continue;
             }
 
             if(signatureOf(called) is not { } signature)
             {
-                if(!called.IsPure)
+                if(!called.IsPure && (called.IsForeign || argument.Parameter is not Parameter { Modifier.IsReadonly: true }))
                 {
                     yield return Passed(called, argument, held, null);
                 }
@@ -193,7 +193,7 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
             }
 
             var home = values.HomeOf(called);
-            var followed = home is not null && (values.IsInstanceFollowed || !ReferenceEquals(home, Held.This));
+            var followed = values.IsFollowed(home);
 
             foreach(var misuse in signature.MisusesOf(argument.Parameter!, followed).OrderBy(misuse => misuse.Kind))
             {
@@ -201,7 +201,7 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
 
                 if(!closed.IsEmpty)
                 {
-                    yield return Passed(called, argument, closed, misuse.Kind) with { IsInOwnInstance = home is not null && !signature.Misuses.Contains(misuse) };
+                    yield return Passed(called, argument, closed, misuse.Kind) with { IsInOwnInstance = home.Count > 0 && !signature.Misuses.Contains(misuse) };
                 }
             }
         }
@@ -263,12 +263,6 @@ internal sealed class HandlingCheck(object member, HeldValues values, PurityInfe
             : changeability.Closed(misuse.OnlyIf, called.Closing);
 
         return [.. closed.SelectMany(parameter => held.Select(value => value with { OnlyIf = value.OnlyIf ?? parameter }))];
-    }
-
-    private bool Keeps(CalledMember called, HandedArgument argument)
-    {
-        return (called.Member is Method method && called.IsForeign && purity.IsReadonly(method))
-            || (argument.Parameter is Parameter { Modifier.IsReadonly: true } && !called.IsForeign);
     }
 
     private static HandlingUse Passed(CalledMember called, HandedArgument argument, ImmutableHashSet<Held> held, HandlingKind? inside)

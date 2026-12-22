@@ -35,9 +35,10 @@ internal static class TypeParameterConstruction
     {
         var (arguments, choice, failed) = Trial(parameter, declared, argumentList, node, ctx, context);
 
-        return !failed && choice.Selected is { } selected && arguments.Zip(selected.ParametersList).All(pair =>
-            pair.First is not SpreadExpression
-            && Assignability.Judge(pair.First, pair.Second.Type, context.ProgramModel.TypeInterner) is null);
+        return choice.Ambiguous.Count > 0
+            || (!failed && choice.Selected is { } selected && arguments.Zip(selected.ParametersList).All(pair =>
+                pair.First is not SpreadExpression
+                && Assignability.Judge(pair.First, pair.Second.Type, context.ProgramModel.TypeInterner) is null));
     }
 
     private static (IReadOnlyList<Expression> Arguments, OverloadChoice<Constructor> Choice, bool Failed) Trial(

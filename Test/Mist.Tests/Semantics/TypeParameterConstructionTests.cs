@@ -52,6 +52,25 @@ public sealed class TypeParameterConstructionTests
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 
+    [Fact]
+    public void ATieBetweenSignaturesIsRefusedAtTheExpression()
+    {
+        var left = new AbstractType("Left", "Probe", new Scope(null), null, null);
+        var right = new AbstractType("Right", "Probe", new Scope(null), null, null);
+        var both = HandBuiltModel.Class("Both");
+        both.BaseAbstractTypes.AddRange([left, right]);
+        Constrain(left, right);
+        Declare("both", both);
+
+        _ = Assert.IsType<ErrorExpression>(Construct(Value("both")));
+
+        var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0386", diagnostic.Number.Value);
+        Assert.Equal(41, diagnostic.Position().Start.Column);
+        Assert.Contains("constructor 'T' is ambiguous", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains("(Left), (Right)", diagnostic.Message, StringComparison.Ordinal);
+    }
+
     private void Constrain(params IMistType[] signatures)
     {
         parameter.ConstraintsList.AddRange(signatures.Select(signature => new ConstructorConstraint([signature])));

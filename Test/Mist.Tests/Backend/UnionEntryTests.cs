@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -145,6 +146,61 @@ public sealed class UnionEntryTests
         var (small, big) = Refinements();
 
         Assert.Null(UnionEntry.Factory(IntegerType, new UnionType([small, big])));
+    }
+
+    [Theory]
+    [InlineData(3L, "FromInt32_Small_Lt10")]
+    [InlineData(300L, "FromInt32_Big_Gt100")]
+    public void AConstant_SelectsTheRefinementItSatisfies(long constant, string factory)
+    {
+        var h = new HandBuiltRefinements();
+        var (small, big) = Refinements();
+        var value = h.Literal(constant, IntegerType);
+        var selected = UnionEntry.Refinements(value, new UnionType([small, big])).Where(refinement => UnionEntry.Satisfies(value, refinement.Constituent));
+
+        Assert.Equal([$"Union_Int32_Big_Gt100_Int32_Small_Lt10.{factory}"], selected.Select(refinement => refinement.Entry));
+    }
+
+    [Fact]
+    public void AValueOfNoKnownConstant_IsProvedToSatisfyNoneOfItsRefinements()
+    {
+        var h = new HandBuiltRefinements();
+        var (small, big) = Refinements();
+        var value = CloneFragments.Ref(new LocalVariable("n", IntegerType));
+        var refinements = UnionEntry.Refinements(value, new UnionType([small, big]));
+
+        Assert.Equal(2, refinements.Count);
+        Assert.DoesNotContain(refinements, refinement => UnionEntry.Satisfies(value, refinement.Constituent));
+        Assert.True(UnionEntry.Satisfies(CloneFragments.Ref(new LocalVariable("s", h.Refine(IntegerType, ComparisonKind.LessThan, 5L, "Less"))), small));
+    }
+
+    [Fact]
+    public void ARefinementOfTheValuesOwnType_IsAskedBeforeOneItConvertsTo()
+    {
+        var h = new HandBuiltRefinements();
+        var high = h.Refine(h.Built.Type("Int64"), ComparisonKind.GreaterThan, 1000L, "High");
+        var small = h.Refine(h.Int, ComparisonKind.LessThan, 10L, "Small");
+        var refinements = UnionEntry.Refinements(h.Literal(3000L), new UnionType([high, small]));
+
+        var tiny = h.Refine(h.Built.Type("Byte"), ComparisonKind.LessThan, 5L, "Tiny");
+        var fitting = UnionEntry.Refinements(h.Literal(3L), new UnionType([tiny, high]));
+
+        Assert.Equal([small, high], refinements.Select(refinement => refinement.Constituent));
+        Assert.Equal([high, tiny], fitting.Select(refinement => refinement.Constituent));
+    }
+
+    [Fact]
+    public void AValueItsTypeAlreadyPlaces_SelectsAmongNoRefinements()
+    {
+        var h = new HandBuiltRefinements();
+        var (small, big) = Refinements();
+        var three = h.Literal(3L, IntegerType);
+
+        Assert.Empty(UnionEntry.Refinements(three, new UnionType([small, StringType])));
+        Assert.Empty(UnionEntry.Refinements(three, new UnionType([small, big, IntegerType])));
+        Assert.Empty(UnionEntry.Refinements(CloneFragments.Ref(new LocalVariable("s", small)), new UnionType([small, big])));
+        Assert.Empty(UnionEntry.Refinements(three, small));
+        Assert.Empty(UnionEntry.Refinements(three, null));
     }
 
     [Fact]

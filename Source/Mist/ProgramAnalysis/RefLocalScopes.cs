@@ -152,7 +152,8 @@ internal sealed class RefLocalScopes
         var receiver = call.Signature?.Modifiers.IsStatic == true ? null : Operands.ReceiverOf(call);
         var depth = receiver switch
         {
-            { Type: StructType } when call.Signature?.Modifiers.IsRef == true => Depth(receiver),
+            not null when call.Signature is { Modifiers.IsRef: true, ClrReceiver.IsRef: true } => LentDepth(receiver, fallback),
+            { Type: StructType } when call.Signature is { Modifiers.IsRef: true, ClrReceiver: null } => Depth(receiver),
             not null when RefStructs.Is(receiver.Type) => ValueDepth(receiver, fallback),
             _ => 0,
         };
@@ -173,6 +174,12 @@ internal sealed class RefLocalScopes
         }
 
         return depth;
+    }
+
+    private int LentDepth(Expression receiver, int fallback)
+    {
+        var depth = StorageLocations.NotALocation(receiver) is null ? Depth(receiver) : fallback;
+        return RefStructs.Is(receiver.Type) ? Math.Max(depth, ValueDepth(receiver, fallback)) : depth;
     }
 
     private static bool IsArray(Expression expression)

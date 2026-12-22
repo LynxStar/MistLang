@@ -83,7 +83,7 @@ internal static class ParameterProjector
     /// The CLR carries no ownership tier. IsReadonly FOLLOWS THE DIRECTION rather than being decided
     /// beside it, so the two cannot disagree.
     /// </summary>
-    private static ParameterModifier BuildModifier(ParameterInfo parameter)
+    internal static ParameterModifier BuildModifier(ParameterInfo parameter)
     {
         var isRef = parameter.ParameterType.IsByRef;
         var direction = DirectionOf(parameter, isRef);

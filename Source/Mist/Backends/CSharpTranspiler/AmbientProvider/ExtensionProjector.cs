@@ -165,6 +165,7 @@ internal static class ExtensionProjector
         {
             Scope = methodScope,
             SequenceLengthOperation = ClrSequenceLengths.Of(method),
+            ClrReceiver = ParameterProjector.BuildModifier(receiverParam),
         };
 
         projected.TypeParametersList.AddRange(methodTypeParameters);

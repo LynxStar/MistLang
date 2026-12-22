@@ -20,6 +20,8 @@ internal sealed class EnumType(
 
     public IMistType? UnderlyingType { get; internal set; }
 
+    public bool IsFlags { get; internal set; }
+
     public List<EnumMember> MembersList { get; } = [];
 
     public List<AttributeData> AttributesList { get; } = [];

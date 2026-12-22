@@ -136,6 +136,11 @@ internal sealed partial class FlowGraphBuilder
     {
         if(!assignment.IsCoalescing)
         {
+            if(StorageLocations.ReturnedReference(assignment.Target) is not null)
+            {
+                current.Steps.Add(Evaluate(assignment.Target));
+            }
+
             return Store(assignment, current);
         }
 

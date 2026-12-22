@@ -86,7 +86,7 @@ internal static class ValueRouteEmitter
         var target = SlotAnchors.Retargeted(type);
         var parameters = string.Join(", ", own.Select(SlotAnchors.TargetParameter));
         var unsafeType = TypeNames.Of("System.Runtime.CompilerServices.Unsafe");
-        var properties = SlotAnchors.NestedProperties(type).ToList();
+        var properties = SlotAnchors.NestedProperties(type, diagnostics).ToList();
 
         writer.WriteLine($"public readonly {target} {SlotAnchors.Reencode}<{parameters}>()");
 
@@ -110,7 +110,7 @@ internal static class ValueRouteEmitter
                 writer.WriteLine($"{unsafeType}.AsRef(in target.{field}) = this.{field}.{SlotAnchors.Reencode}<{string.Join(", ", carriers)}>();");
             }
 
-            foreach(var (property, carriers) in properties)
+            foreach(var (property, _, carriers) in properties)
             {
                 var reencoded = $"{SlotAnchors.Reencode}<{string.Join(", ", carriers)}>()";
 
@@ -122,10 +122,10 @@ internal static class ValueRouteEmitter
             writer.WriteLine("return target;");
         }
 
-        foreach(var (property, _) in properties.Where(entry => BackingStorage.DeclaredField(entry.Property) is null))
+        foreach(var (property, stored, _) in properties.Where(entry => BackingStorage.DeclaredField(entry.Property) is null))
         {
             writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = \"<{property.Name}>k__BackingField\")]");
-            writer.WriteLine($"private static extern ref {TypeNameEmitter.Emit(property.Type)} {Backing(property)}(ref {self} target);");
+            writer.WriteLine($"private static extern ref {TypeNameEmitter.Emit(stored)} {Backing(property)}(ref {self} target);");
         }
 
         var canonical = SlotAnchors.Canonical(type);

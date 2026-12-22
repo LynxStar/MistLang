@@ -145,6 +145,17 @@ internal static class StorageWriteRoots
         {
             GatherInitializer(property, property.Initializer, new(property.Type, property.TypeIsFailed), concrete, typeScope, context, complete, roots);
         }
+
+        // A declared constructor never runs the default block; only the implicit one returns the default.
+        if(Defaultability.NeedsSentinel(concrete))
+        {
+            return;
+        }
+
+        foreach(var (entry, field) in MemberBinder.DefaultValues(concrete))
+        {
+            GatherInitializer(entry, entry.Value, new(field.Type, field.TypeIsFailed), concrete, typeScope, context, complete, roots);
+        }
     }
 
     private static void GatherBlock(ExtensionBlock block, BuilderContext context, ISet<object> complete, List<StorageWriteRoot> roots)

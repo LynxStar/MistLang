@@ -133,6 +133,8 @@ internal sealed partial class Origins
             CastExpression { Operator: { } called } cast when OwnedProvenance.Yields(called) => OfOwnedConversion(called, cast.Operand),
             AsExpression converted => Narrows(converted.Operand.Type, converted.Type) ? Origin.External : Of(converted.Operand),
             SpreadExpression spread => Of(spread.Operand),
+            SpreadSourceExpression source => Of(source.Operand),
+            SpreadSourceReadExpression read => Of(read.Source),
             AssignmentExpression assignment => Of(assignment.Value),
             ReplaceExpression replace => OwnedTypes.IsOwnedValue(replace.Slot.Type, OwnedSlots.Clones) ? Origin.Own : Of(replace.Slot),
             SwapExpression => Origin.Own,

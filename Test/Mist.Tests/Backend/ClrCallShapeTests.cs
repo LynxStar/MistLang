@@ -44,6 +44,16 @@ public sealed class ClrCallShapeTests
         Assert.False(ParameterProjector.IsParams(Parameter(method, name)));
     }
 
+    [Theory]
+    [InlineData(nameof(IFixture.Scoped), "location", true)]
+    [InlineData(nameof(IFixture.Scoped), "view", true)]
+    [InlineData(nameof(IFixture.Scoped), "values", false)]
+    [InlineData(nameof(IFixture.ByRef), "value", false)]
+    public void OnlyAByRefParameterDeclaredScoped_IsAScopedRef(string method, string name, bool expected)
+    {
+        Assert.Equal(expected, ParameterProjector.IsScopedRef(Parameter(method, name)));
+    }
+
     private static ParameterInfo Parameter(string method, string name)
     {
         return typeof(IFixture).GetMethod(method)!.GetParameters().Single(parameter => parameter.Name == name);
@@ -62,5 +72,7 @@ public sealed class ClrCallShapeTests
         void Plain(int[] values);
 
         void ByRef(ref int value, out int result);
+
+        void Scoped(scoped ref int location, scoped ref readonly int view, scoped ReadOnlySpan<int> values);
     }
 }

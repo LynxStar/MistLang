@@ -274,6 +274,10 @@ initializer, a typed `for` initializer, `new`, a cast, `as`, a type pattern
 with or without a binding, a switch arm, stated method arguments on every call
 form, and a member or a call reached through a closed type.
 
+A static method group named as a value through a closed type, `Holder<n>.Read`,
+binds as well. The function reference it converts to owns the capture, and the
+delegate holds the value the name had where the type is written.
+
 These are still refused as MIST0487 and are to bind. Each needs its node to
 own the capture, a step in the flow so Stage 5 judges it, and the backend to
 evaluate it once where it is written:
@@ -1889,6 +1893,13 @@ value, member by member*):
   change when another overload is added. Where two members' Mist types spell
   alike, as types of one name from different namespaces, each also takes its
   place in the set.
+- Overloads of one signature that differ only in their constraints (generic
+  discipline Requirement 15) are already told apart by a constraint name,
+  `Put` followed by U+02B9 and a place. Only members with the same constraint
+  name are compared with each other, and one that is renamed, here or by the
+  section below, puts its constraint name before U+01C0. `Put<T>(T, int[3])`
+  and `Put<T>(T, int[4])`, each declared `where T : struct` and
+  `where T : class`, take four names.
 - A member in no coinciding set keeps the name it has today, so a program
   with no such set emits the C# it emits at d0e6f237.
 - A constructor and an indexer cannot be renamed in C#. Each member of a
@@ -2326,6 +2337,15 @@ collision with main.
   auto-property{member} reached. Name a value instead." (Requirements 1, 10.4),
   where `{member}` is the static member's name in quotes and is absent for
   `new`, `default` and a read of the parameter itself, `Ring<Range>.Capacity`.
+  Static storage reached through a closing written with `unknown`,
+  `Ring<unknown>.hits`, is refused where a slot of the type that declares the
+  storage is `unknown` (Requirement 7.4), so storage a base declares is reached
+  where that base has a value or no slot.
+  Stage 5 reports it at a base-list entry of a class or struct, and at a `with`
+  block, whose closing names no single value, since every object of the type
+  would owe the slot one (Requirements 1.1, 7.1 and 11.2). An abstract may
+  derive from such a closing, and the class or struct that implements the
+  abstract is refused.
 - `StaticThroughRefinement` (MIST0630), Stage 5: "'{member}' is reached through '{type}',
   which names no single value of '{parameter}', and {uses} '{what}'{through}.",
   where `{uses}` is "it reads", "it writes", "its signature names", "it runs

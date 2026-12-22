@@ -236,7 +236,7 @@ internal sealed partial class ContextCalls
 
     private static AccessDirection DirectionOf(Expression access, HashSet<Expression> written, HashSet<Expression> readBack)
     {
-        if(!written.Contains(access))
+        if(!written.Contains(access) || StorageLocations.ReturnedReference(access) is not null)
         {
             return AccessDirection.Read;
         }

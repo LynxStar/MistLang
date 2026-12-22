@@ -1,8 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -16,6 +18,7 @@ namespace Mist.Tests.Backend;
 public sealed class DependentValueEmissionTests
 {
     private readonly HandBuiltModel built = new();
+    private readonly HandBuiltSlots slots = new();
 
     [Fact]
     [Trait("Tier", "1")]
@@ -105,6 +108,51 @@ public sealed class DependentValueEmissionTests
     public void AnAliasReadIsEmittedAsItsSuppliedValue()
     {
         Assert.Equal("((int)7)", BodyEmitter.Render(AliasRead("Int32", new LiftedType(built.Type("Int32"), 7L)), new DiagnosticBag()));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("array")]
+    [InlineData("alias")]
+    [InlineData("span")]
+    public void ALengthReadThroughTheTypeIsEmittedAsTheValueItsClosingNames(string read)
+    {
+        var closed = read == "span" ? slots.Closed(Span(), slots.Int, slots.Literal(5)) : slots.ArrayOf(slots.Literal(5));
+        IMistType receiver = read == "alias" ? new TypeAlias("Five", "Probe", new Scope(null), null, null!) { AliasedType = closed } : closed;
+
+        Assert.Equal("((int)5)", BodyEmitter.Render(LengthRead(closed, receiver), new DiagnosticBag()));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ALengthReadThroughTheTypeOfADependentParameterIsThatParametersValue()
+    {
+        Assert.Equal("((int)TK.Value)", BodyEmitter.Render(LengthRead(slots.ArrayOf(slots.Dependent("K"))), new DiagnosticBag()));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ALengthReadThroughTheTypeEvaluatesTheValueItsSlotCapturesOnce()
+    {
+        var holder = HandBuiltModel.Class("Holder");
+        var size = new Property("Size", slots.Int, default) { DeclaringType = holder };
+        var source = HandBuiltRefinements.Read(new LocalVariable("s", holder), 1);
+        var capture = new SlotCapture("s.Size", slots.ZeroOrPositive, slots.Int,
+            new MemberAccessExpression(HandBuiltModel.Node(), source, "Size", slots.Int, member: new PropertyResult(size, holder, [])), 1);
+
+        Assert.Equal("s.Size", BodyEmitter.Render(LengthRead(slots.ArrayOf(capture.Value), captures: capture), new DiagnosticBag()));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void ALengthReadThroughAValueIsLeftToTheObject()
+    {
+        var closed = slots.ArrayOf(slots.Literal(5));
+        var access = new MemberAccessExpression(
+            HandBuiltModel.Node(), HandBuiltRefinements.Read(new LocalVariable("a", closed), 1), "Length", slots.Int,
+            member: new TypeResult(slots.Array.TypeParametersList[1]));
+
+        Assert.Null(ProjectedValueAccess.Supplied(access));
     }
 
     [Fact]
@@ -271,6 +319,26 @@ public sealed class DependentValueEmissionTests
         box.TypeParametersList.Add(size);
         TypeParameterDomainResolver.ProjectValues(box);
         return (box, size);
+    }
+
+    private StructType Span()
+    {
+        var kind = WellKnownTypes.Span;
+        var span = new StructType(kind.Name, kind.Namespace, new Scope(null), null, null);
+        span.TypeParametersList.Add(new TypeParameter("T", 0, span.Scope, span));
+        span.TypeParametersList.Add(new TypeParameter("Length", 1, span.Scope, span) { IsDependent = true, Domain = (MistType)slots.Int });
+        return span;
+    }
+
+    private static MemberAccessExpression LengthRead(ConstructedType closed, IMistType? receiver = null, params SlotCapture[] captures)
+    {
+        var length = ((IHasTypeParameters)closed.Definition).TypeParametersList[1];
+        return new MemberAccessExpression(
+            HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), receiver ?? closed), "Length", closed.TypeArguments[1],
+            member: new TypeResult(length))
+        {
+            Captures = captures,
+        };
     }
 
     private MemberAccessExpression AliasRead(string domain, IMistType argument)

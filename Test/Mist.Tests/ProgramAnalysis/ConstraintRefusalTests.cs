@@ -530,6 +530,22 @@ public sealed class ConstraintRefusalTests
         }
     }
 
+    [Theory]
+    [InlineData(true, "Enum", null)]
+    [InlineData(true, "Delegate", "MIST0178")]
+    [InlineData(false, "Enum", "MIST0178")]
+    public void OnlyAClrEnumSatisfiesASystemEnumConstraint(bool ambient, string required, string? expected)
+    {
+        var built = new HandBuiltModel();
+        var parameter = new TypeParameter("TEnum", 0, new Scope(null), null);
+        var day = HandBuiltModel.Enum("Day", built.Type("Int32"));
+        day.Assembly = ambient ? MistAssembly.Ambient : day.Assembly;
+        var bound = new ClassType(required, "System", null, null, null) { Assembly = MistAssembly.Ambient, IsAbstract = true };
+        var closing = new TypeArgumentClosing(parameter, day, HandBuiltModel.Node(), TypeSubstitution.Empty.With(parameter, day));
+
+        Assert.Equal(expected, ConstraintAnalyzer.Decide(closing, new TypeConstraint(bound), built.Interner, built.Model.Clones)?.Number.Value);
+    }
+
     private static (ClassType Source, ClassType Clone) Copyable(ClassType source, ClassType clone)
     {
         source.Modifiers = new MemberModifiers { IsReadonly = true };

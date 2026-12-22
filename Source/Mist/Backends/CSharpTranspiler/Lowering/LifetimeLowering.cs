@@ -452,7 +452,15 @@ internal static class LifetimeLowering
             using(writer.Block())
             {
                 writer.WriteLine("_ = owed.RemoveAll(static task => task.IsCompletedSuccessfully);");
-                writer.WriteLine("owed.Add(end(value));");
+                writer.WriteLine("owed.Add(owed.Count == 0 ? end(value) : EndedAfter(owed[^1], value, end));");
+            }
+
+            writer.WriteBlankLine();
+            writer.WriteLine($"private static async {TypeNames.Of("System.Threading.Tasks.Task")} EndedAfter<T>({TypeNames.Of("System.Threading.Tasks.Task")} earlier, T value, {TypeNames.Of("System.Func")}<T, {TypeNames.Of("System.Threading.Tasks.Task")}> end)");
+            using(writer.Block())
+            {
+                writer.WriteLine($"await earlier.ConfigureAwait({TypeNames.Of("System.Threading.Tasks.ConfigureAwaitOptions")}.SuppressThrowing);");
+                writer.WriteLine("await end(value);");
             }
 
             writer.WriteBlankLine();

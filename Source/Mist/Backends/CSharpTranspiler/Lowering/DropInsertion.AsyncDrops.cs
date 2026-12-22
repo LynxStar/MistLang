@@ -11,8 +11,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// The task an inserted <c>Drop</c> hands back, which nothing else holds and the release therefore completes
 /// (func-async-auto-await-fix 2.3, structured-concurrency 7.1): an await where the site says its C# body may suspend, a
-/// blocking completion in a synchronous one. A release an async body cannot suspend at is owed to the body, which awaits it
-/// as it ends.
+/// blocking completion in a synchronous one. A release an async body cannot suspend at is owed to the statements around it,
+/// which <see cref="BodyEmitter"/> has await it.
 /// </summary>
 internal static partial class DropInsertion
 {

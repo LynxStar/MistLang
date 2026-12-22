@@ -21,17 +21,6 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    [ThreadStatic]
-    private static bool awaitsCleanup;
-
-    [ThreadStatic]
-    private static bool holdsLocations;
-
-    [ThreadStatic]
-    private static OwedReleases? owed;
-
-    internal static bool AwaitsReleases => awaitsCleanup && !blockingAwaits && !holdsLocations;
-
     private static void EmitStoredLocal(LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows,
         IEnumerable<Statement>? following = null)
     {
@@ -74,94 +63,6 @@ internal static partial class BodyEmitter
                 EmitWithPatternOwners(LifetimeLowering.Active.Bound(declaration),
                     () => EmitSequenced(value, $"{LocalNames.Of(local)} = ", writer, diagnostics, slot: local.Type, construction: construction), writer), writer, diagnostics);
         }
-    }
-
-    private static void WithCleanupAwaits(bool asynchronous, object? body, Action emit)
-    {
-        var outer = (awaitsCleanup, holdsLocations);
-        (awaitsCleanup, holdsLocations) = (asynchronous, asynchronous && body is not null && HoldsLocations(body));
-        try
-        {
-            emit();
-        }
-        finally
-        {
-            (awaitsCleanup, holdsLocations) = outer;
-        }
-    }
-
-    internal static void EmitAwaitingBlock(Block body, IEnumerable<string> parameterNames, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        WithCleanupAwaits(true, body, () => EmitOwing(true, writer, owing => EmitBlock(body, parameterNames, owing, diagnostics)));
-    }
-
-    internal static string? Owed()
-    {
-        return owed is null || blockingAwaits ? null : owed.Name ??= TemporaryName();
-    }
-
-    internal static string StaticUnlessOwing(string release)
-    {
-        return owed?.Name is { } name && release.Contains($"Owe({name},", StringComparison.Ordinal) ? "" : "static ";
-    }
-
-    private static void EmitOwing(bool asynchronous, CSharpWriter writer, Action<CSharpWriter> emit)
-    {
-        var outer = owed;
-        var body = new OwedReleases();
-        owed = asynchronous ? body : null;
-        var emitted = writer.Fork();
-        try
-        {
-            emit(emitted);
-        }
-        finally
-        {
-            owed = outer;
-        }
-
-        if(body.Name is not { } name)
-        {
-            writer.Append(emitted.ToString());
-            return;
-        }
-
-        LifetimeLowering.RequireRuntime();
-        var task = TypeNames.Of("System.Threading.Tasks.Task");
-        writer.WriteLine($"var {name} = new {TypeNames.Of("System.Collections.Generic.List")}<{task}>();");
-        writer.WriteLine("try");
-        writer.WriteLine("{");
-        writer.Append(emitted.ToString());
-        writer.WriteLine("}");
-        writer.WriteLine("finally");
-        using(writer.Block())
-        {
-            writer.WriteLine($"await {task}.WhenAll({name});");
-        }
-    }
-
-    private sealed class OwedReleases
-    {
-        public string? Name { get; set; }
-    }
-
-    // C# keeps neither a ref local nor a stack-only value across an await, so a body holding one awaits its inserted drops as it ends.
-    private static bool HoldsLocations(object body)
-    {
-        var tiers = LocalTiers.Current;
-        return BodyWalker.DescendantsAndSelf(body).Any(node => node switch
-        {
-            LocalReferenceExpression { Local: var local } => local.IsRef || RefStructs.Is(local.Type)
-                || StructLeases.Of(local, tiers, addressable: true, asynchronous: false) is StructLease.Location or StructLease.ReadonlyLocation
-                || StructLeases.PatternUsesLocation(local, tiers, switchHoldsValue: false),
-            ForEachStatement loop => RefStructs.Is(loop.Collection.Type),
-            _ => false,
-        });
-    }
-
-    private static bool AwaitsEndingValue(Expression expression)
-    {
-        return AwaitsReleases && LifetimeLowering.Active.EndsAtStatement(expression) && DropInsertion.AwaitsDrop(expression.Type);
     }
 
     private static string ReleaseLocal(LocalVariable local, bool dropsResult = false)

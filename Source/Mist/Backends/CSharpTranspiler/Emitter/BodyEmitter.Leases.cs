@@ -359,7 +359,7 @@ internal static partial class BodyEmitter
         using(writer.Block())
         {
             List<(string?, string)> held = [.. receivers.Select(value => LifetimeLowering.Hold(value, writer))
-                .Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
+                .Select(value => ((string?)value.Flag, ReleasedAtScope(value.Temp, value.Type)))];
             EmitWrapped(held, 0, initialize, writer);
         }
 
@@ -546,7 +546,7 @@ internal static partial class BodyEmitter
         {
             LambdaExpression or LocalFunctionStatement or AsyncBlockExpression or AsyncExpression { IsLift: true } => false,
             Expression expression when evaluated?.Contains(expression) == true => false,
-            SwitchArm or IsPatternExpression when includePatternExits && LifetimeLowering.Active.AwaitsPatternExit(node) => true,
+            SwitchArm or IsPatternExpression when includePatternExits && (LifetimeLowering.Active.AwaitsPatternExit(node) || AwaitsPatternDrop(node)) => true,
             Expression expression when CompletesPromoted(expression) || TaskResult.Dropped(expression) is not null || AwaitsEndingValue(expression) => true,
             ExpressionStatement statement when DropInsertion.CompletesConditionalTaskImmediately(statement.Expression)
                 || DropInsertion.IsDiscardedTask(statement.Expression) => true,

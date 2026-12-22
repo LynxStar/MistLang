@@ -138,7 +138,7 @@ internal static class ConditionalLowering
         }
 
         using var emission = EmissionDiagnostics.Enter(diagnostics, coalesce.Node);
-        writer.WriteLine(DropInsertion.EndChain(result, coalesce.Type, blocking: true, dropsResult: EndedValues.OwesResult(coalesce), awaitsDrop: BodyEmitter.AwaitsReleases));
+        writer.WriteLine(DropInsertion.EndChain(result, coalesce.Type, blocking: true, dropsResult: EndedValues.OwesResult(coalesce), awaitsDrop: BodyEmitter.AwaitsValues));
         return null;
     }
 
@@ -163,7 +163,7 @@ internal static class ConditionalLowering
                 }
 
                 using var emission = EmissionDiagnostics.Enter(diagnostics, coalesce.Left.Node);
-                var ending = slot is null ? DropInsertion.EndChain(present, type, blocking: true, dropsResult: EndedValues.OwesResult(coalesce.Left), awaitsDrop: BodyEmitter.AwaitsReleases) : $"{slot} = {present};";
+                var ending = slot is null ? DropInsertion.EndChain(present, type, blocking: true, dropsResult: EndedValues.OwesResult(coalesce.Left), awaitsDrop: BodyEmitter.AwaitsValues) : $"{slot} = {present};";
                 if(release == "true")
                 {
                     writer.WriteLine(ending);

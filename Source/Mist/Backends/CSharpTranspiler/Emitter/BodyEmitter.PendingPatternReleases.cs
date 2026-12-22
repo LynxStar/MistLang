@@ -1,6 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -61,7 +60,7 @@ internal static partial class BodyEmitter
         private static Rejection DeclareRejection(string type, LocalVariable binding, CSharpWriter writer)
         {
             var name = TemporaryName();
-            var awaits = !blockingAwaits && TaskResult.Awaits(binding.Type);
+            var awaits = AwaitsHeldEnd(binding.Type);
             var signature = awaits ? $"async {TypeNames.Of("System.Threading.Tasks.Task")}<bool> {name}({type} value)"
                 : $"bool {name}(ref int active, ref {type} value)";
             var release = Released("value", binding.Type);
@@ -130,7 +129,7 @@ internal static partial class BodyEmitter
 
         public string ReleaseArguments(Slot slot)
         {
-            return !blockingAwaits && TaskResult.Awaits(slot.Binding.Type)
+            return AwaitsHeldEnd(slot.Binding.Type)
                 ? $"{selector} = 0, {slot.Temp}" : $"ref {selector}, ref {slot.Temp}";
         }
 

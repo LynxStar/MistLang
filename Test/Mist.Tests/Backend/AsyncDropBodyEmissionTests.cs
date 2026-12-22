@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -10,7 +11,7 @@ namespace Mist.Tests.Backend;
 
 /// <summary>
 /// How a body completes the drop of a value whose <c>Drop</c> is async: an async one awaits it where its scope releases the
-/// value, or as the body ends where it cannot suspend there, and a synchronous one completes it in place.
+/// value, or after the last read of a ref local it cannot suspend across, and a synchronous one completes it in place.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class AsyncDropBodyEmissionTests
@@ -57,32 +58,71 @@ public sealed class AsyncDropBodyEmissionTests
     }
 
     [Fact]
-    public void ABodyHoldingARefLocalAwaitsTheDropAsItEnds()
+    public void ADropMadeWhileARefLocalIsStillReadIsAwaitedAfterItsLastRead()
     {
         var alias = new LocalVariable("alias", f.Boolean) { IsRef = true };
-        var emitted = Emitted(true, Declare(alias, f.Condition()), Run(Fresh(slow)), Run(Assign(alias, f.Condition())));
+        var emitted = Emitted(true, Declare(alias, f.Condition()), Run(Fresh(slow)), Run(Assign(alias, f.Condition())), Run(f.Call(f.Risky)));
 
-        Assert.Contains("static async __e3 => { await __e3.Drop(); });", emitted, StringComparison.Ordinal);
-        AssertOwed(emitted);
+        AssertOrdered(emitted, "MistOwnership.Owe(", "alias = ", AwaitsOwed, "Risky()", "finally", AwaitsOwed);
+        Assert.DoesNotContain("GetResult()", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADropMadeAfterARefLocalsLastReadIsAwaitedInPlace()
+    {
+        var alias = new LocalVariable("alias", f.Boolean) { IsRef = true };
+        var emitted = Emitted(true, Declare(alias, f.Condition()), Run(Assign(alias, f.Condition())), Run(Fresh(slow)));
+
+        AssertOrdered(emitted, "alias = ", "await MistOwnership.EndedAsync(");
+        Assert.DoesNotContain("Owe(", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALoopThatReadsAnOuterRefLocalAwaitsItsRoundsDropsAfterTheLoop()
+    {
+        var alias = new LocalVariable("alias", f.Boolean) { IsRef = true };
+        var round = f.While(HandBuiltModel.Block(Run(Assign(alias, f.Condition())), Run(Fresh(slow))));
+        var emitted = Emitted(true, Declare(alias, f.Condition()), round, Run(f.Call(f.Risky)));
+
+        AssertOrdered(emitted, "while", "MistOwnership.Owe(", AwaitsOwed, "Risky()");
+        Assert.DoesNotContain("await MistOwnership", emitted, StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void APatternBindingsDropIsAwaitedAsAnAsyncBodyEndsAndCompletedInPlaceElsewhere(bool asynchronous)
+    public void APatternBindingsDropIsCompletedAsItsStatementEnds(bool asynchronous)
     {
-        var make = new Method("Maybe", f.Optional(slow), [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
-        var test = f.Is(f.Call(make), f.Local("held", slow));
-        var emitted = Emitted(asynchronous, new IfStatement(test, HandBuiltModel.Block(Run(f.Call(f.Risky))), null));
+        var emitted = Emitted(asynchronous,
+            new IfStatement(f.Is(f.Call(Maybe()), f.Local("held", slow)), HandBuiltModel.Block(Run(f.Call(f.Risky))), null), Run(f.Call(f.Make)));
 
-        if(asynchronous)
-        {
-            AssertOwed(emitted);
-            return;
-        }
+        AssertOrdered(emitted, "Risky()", "finally", asynchronous ? "await held.Drop();" : "held" + Completed, "Make()");
+        Assert.DoesNotContain(asynchronous ? "GetResult()" : "await", emitted, StringComparison.Ordinal);
+    }
 
-        Assert.Contains(Completed, emitted, StringComparison.Ordinal);
-        Assert.DoesNotContain("await", emitted, StringComparison.Ordinal);
+    [Fact]
+    public void AFailedPatternsDropIsAwaitedBeforeTheElseBranch()
+    {
+        var test = new BinaryExpression(HandBuiltModel.Node(), f.Is(f.Call(Maybe()), f.Local("held", slow)), BinaryOperatorKind.LogicalAnd, f.Condition(), f.Boolean);
+        var emitted = Emitted(true, new IfStatement(test, HandBuiltModel.Block(Run(f.Call(f.Risky))), HandBuiltModel.Block(Run(f.Call(f.Make)))));
+
+        AssertOrdered(emitted, "Risky()", "await held.Drop();", "Make()");
+    }
+
+    [Fact]
+    public void AReplacedValuesDropIsAwaitedAfterItsStatementAndBeforeAnOuterValueEnds()
+    {
+        var (outer, kept) = (f.Local("outer", slow), f.Local("kept", slow));
+        var emitted = Emitted(true, Declare(outer, Fresh(slow)), Declare(kept, Fresh(slow)), Run(Assign(kept, Fresh(slow))), Run(f.Call(f.Risky)));
+
+        AssertOrdered(emitted, "MistOwnership.Owe(", AwaitsOwed, "Risky()", AwaitsOwed, "await kept.Drop();", "await outer.Drop();");
+    }
+
+    private const string AwaitsOwed = "await System.Threading.Tasks.Task.WhenAll(";
+
+    private Method Maybe()
+    {
+        return new Method("Maybe", f.Optional(slow), [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
     }
 
     private string Emitted(bool asynchronous, params Statement[] statements)
@@ -95,9 +135,14 @@ public sealed class AsyncDropBodyEmissionTests
         return EmittedMethod(method);
     }
 
-    private static void AssertOwed(string emitted)
+    private static void AssertOrdered(string emitted, params string[] parts)
     {
-        Assert.Matches(@"MistOwnership\.Owe\((__e\d+), [\s\S]*finally\s*\{\s*await System\.Threading\.Tasks\.Task\.WhenAll\(\1\);", emitted);
-        Assert.DoesNotContain("GetResult()", emitted, StringComparison.Ordinal);
+        var from = 0;
+        foreach(var part in parts)
+        {
+            var at = emitted.IndexOf(part, from, StringComparison.Ordinal);
+            Assert.True(at >= 0, $"'{part}' does not follow in:\n{emitted}");
+            from = at + part.Length;
+        }
     }
 }

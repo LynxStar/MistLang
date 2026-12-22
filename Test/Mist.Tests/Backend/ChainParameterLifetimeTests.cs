@@ -55,19 +55,30 @@ public sealed class ChainParameterLifetimeTests
     }
 
     [Theory]
-    [InlineData(false, 1)]
-    [InlineData(true, 0)]
-    public void ARelevantParameterEndsInTheBodyUnlessTheClauseHandsItOn(bool taken, int releases)
+    [InlineData("class", false)]
+    [InlineData("class", true)]
+    [InlineData("struct", false)]
+    [InlineData("struct", true)]
+    public void ARelevantParameterEndsInTheBodyEvenWhereTheClauseHandsItOn(string kind, bool taken)
     {
         var parameter = LifetimeFragments.Owned("r", f.Shared, OwnershipKind.Unrestricted);
         var target = new Parameter("t", f.Shared, taken ? default : Frozen);
-        var source = Chaining(HandBuiltModel.Class("Derived"), HandBuiltModel.Class("Parent"), [parameter], [target], [LifetimeFragments.Ref(parameter)]);
+        var (source, emitted) = Relevant(kind, parameter, [target], [LifetimeFragments.Ref(parameter)]);
 
-        var emitted = Native(source);
+        Assert.Matches(@"finally\s*\{\s*r\.Drop\(\);", emitted);
+        Assert.Equal("r", Assert.Single(PurityJudge.ExitDrops(source.Body!, source)).Name);
+    }
 
-        Assert.Contains(" : base(r)", emitted, StringComparison.Ordinal);
-        Assert.Equal(releases, Regex.Matches(emitted, @"\br\.Drop\(\);").Count);
-        Assert.Equal(releases, PurityJudge.ExitDrops(source.Body!, source).Count());
+    [Theory]
+    [InlineData("class")]
+    [InlineData("struct")]
+    public void ARelevantParameterHandedOnBeforeAnArgumentThatThrowsStillEnds(string kind)
+    {
+        var parameter = LifetimeFragments.Owned("r", f.Shared, OwnershipKind.Unrestricted);
+        var (_, emitted) = Relevant(
+            kind, parameter, [new Parameter("t", f.Shared), new Parameter("n", f.Int32)], [LifetimeFragments.Ref(parameter), f.Call(f.Risky)]);
+
+        Assert.Matches(@"Sink\.Risky\(\)[^{}]*\}\s*catch\s*\{\s*r\.Drop\(\);\s*throw;", emitted);
     }
 
     [Theory]
@@ -83,11 +94,7 @@ public sealed class ChainParameterLifetimeTests
             ? f.Call(new Method("Use", f.Int32, [taken], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink }, LifetimeFragments.Ref(parameter))
             : new NewExpression(HandBuiltModel.Node(), f.Box, [LifetimeFragments.Ref(parameter)], new Constructor("Box", f.Box, [taken], default) { DeclaringType = f.Box }, [], [f.Shared]);
         Expression kept = passing == "call" ? HandBuiltModel.Literal(f.Int32, 7) : LifetimeFragments.Fresh(f.Box);
-        MemberType derived = kind == "class" ? HandBuiltModel.Class("Derived") : HandBuiltModel.Struct("Derived");
-        MemberType parent = kind == "class" ? HandBuiltModel.Class("Parent") : HandBuiltModel.Struct("Parent");
-        var source = Chaining(derived, parent, [parameter], [new Parameter("n", passed.Type)], [f.Selected("switch", kept, passed)]);
-
-        var emitted = kind == "class" ? Native(source) : Lowered(source, (StructType)derived, (StructType)parent);
+        var (source, emitted) = Relevant(kind, parameter, [new Parameter("n", passed.Type)], [f.Selected("switch", kept, passed)]);
 
         Assert.Matches(@"finally\s*\{\s*r\.Drop\(\);", emitted);
         Assert.Equal("r", Assert.Single(PurityJudge.ExitDrops(source.Body!, source)).Name);
@@ -131,6 +138,14 @@ public sealed class ChainParameterLifetimeTests
             + @"catch\s*\{\s*b\.Drop\(\);\s*if \(\k<held>\)\s*\{\s*a\.Drop\(\);\s*\}\s*throw;", emitted);
         _ = Assert.Single(Regex.Matches(emitted, @"\ba\.Drop\(\);"));
         Assert.Equal(2, Regex.Matches(emitted, @"\bb\.Drop\(\);").Count);
+    }
+
+    private static (Constructor Source, string Emitted) Relevant(string kind, Parameter own, Parameter[] parameters, Expression[] arguments)
+    {
+        MemberType derived = kind == "class" ? HandBuiltModel.Class("Derived") : HandBuiltModel.Struct("Derived");
+        MemberType parent = kind == "class" ? HandBuiltModel.Class("Parent") : HandBuiltModel.Struct("Parent");
+        var source = Chaining(derived, parent, [own], parameters, arguments);
+        return (source, kind == "class" ? Native(source) : Lowered(source, (StructType)derived, (StructType)parent));
     }
 
     private static string Lowered(Constructor source, StructType derived, StructType parent)

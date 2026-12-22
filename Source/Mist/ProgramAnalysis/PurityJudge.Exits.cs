@@ -257,16 +257,10 @@ internal static partial class PurityJudge
 
         foreach(var (name, type, byRef, identity) in parameters)
         {
-            bool passes(Expression moved)
-            {
-                return moved is LocalReferenceExpression { Local: var reached }
-                    && (ReferenceEquals(reached, identity) || ReferenceEquals(reached.Parameter, identity));
-            }
-
             var released = LocalLifetimes.IsTracked(type)
                 ? planned().ReleaseOf(identity) != LifetimeRelease.None || (chained is not null && chained.ReleaseOf(identity) != LifetimeRelease.None)
-                : !byRef && DropsAtScopeExit(type) && !Moved(nodes, passes)
-                    && !(chaining is not null && ChainCalls.HandsOn(chaining, passes));
+                : !byRef && DropsAtScopeExit(type) && !Moved(nodes, moved => moved is LocalReferenceExpression { Local: var reached }
+                    && (ReferenceEquals(reached, identity) || ReferenceEquals(reached.Parameter, identity)));
 
             if(released)
             {

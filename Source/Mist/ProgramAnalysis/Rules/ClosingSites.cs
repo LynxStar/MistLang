@@ -58,7 +58,7 @@ internal sealed class ClosingSites
                 case SwitchExpression switched:
                     foreach(var arm in switched.Arms)
                     {
-                        sites.targets[arm.Result] = new Target(switched.Type, null, OwesRefinement: true);
+                        sites.targets[arm.Result] = new Target(switched.Type, null, OwesRefinement: true, Plain: PlainEntry.Factory);
                     }
 
                     break;
@@ -70,7 +70,7 @@ internal sealed class ClosingSites
                 case ArrayLiteralExpression literal:
                     foreach(var element in literal.Elements)
                     {
-                        sites.targets[element] = new Target(literal.ElementType, null, OwesRefinement: true);
+                        sites.targets[element] = new Target(literal.ElementType, null, OwesRefinement: true, Plain: PlainEntry.Factory);
                     }
 
                     break;
@@ -87,7 +87,7 @@ internal sealed class ClosingSites
                     break;
 
                 case LambdaExpression { Result: { } result } lambda when ResultTarget(lambda) is { } target:
-                    sites.targets[result] = new Target(target, null, OwesRefinement: true);
+                    sites.targets[result] = new Target(target, null, OwesRefinement: true, Plain: PlainEntry.Factory);
                     break;
 
                 case NewExpression { Captures.Count: > 0 } creation:

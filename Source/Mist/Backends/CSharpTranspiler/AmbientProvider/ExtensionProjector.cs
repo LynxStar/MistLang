@@ -155,6 +155,8 @@ internal static class ExtensionProjector
         var modifiers = new MemberModifiers
         {
             Accessibility = Accessibility.Public,
+            IsRef = method.ReturnType.IsByRef,
+            ReturnsReadonlyRef = ParameterProjector.IsReadonlyRef(method.ReturnParameter),
             IsClrProjected = true,
             ClrResultIsNonNull = ClrNullability.ResultIsNonNull(method.ReturnParameter, method),
         };

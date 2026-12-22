@@ -405,11 +405,11 @@ internal static class MethodEmitter
     }
 
     internal static (string Signature, string Arguments) Forwarder(
-        Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null)
+        Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null, string? unpacked = null)
     {
         var closing = substitution is null || answer is null ? null : SlotSignatures.Closing(slot, answer, substitution);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution, abstractSignature: slot.DeclaringType is AbstractType);
-        return (EmitSignature(slot, diagnostics, name), ForwardingArguments(slot, answer, closing));
+        return (EmitSignature(slot, diagnostics, name), ForwardingArguments(slot, answer, closing, unpacked: unpacked));
     }
 
     internal static string ForwardingTypeArguments(Method slot, Method? answer = null)
@@ -430,7 +430,8 @@ internal static class MethodEmitter
     /// answer without one (a struct promise entails <c>new()</c>); then the declared arguments. An answer
     /// requiring less than its slot leaves the surplus unforwarded, which is the whole point of bridging.
     /// </summary>
-    internal static string ForwardingArguments(Method slot, Method? answer = null, TypeSubstitution? closing = null, Func<Parameter, string?>? spell = null)
+    internal static string ForwardingArguments(
+        Method slot, Method? answer = null, TypeSubstitution? closing = null, Func<Parameter, string?>? spell = null, string? unpacked = null)
     {
         var declared = Declared(slot);
         var answering = answer is null ? declared : Declared(answer);
@@ -467,6 +468,11 @@ internal static class MethodEmitter
                 var index = keys.FindIndex(promisedKey => ContextKeys.Same(promisedKey, key));
                 arguments.Add(index >= 0 ? ContextKeyWitnesses.Name(ordinals[index]) : ContextKeyWitnesses.Spell(key));
             }
+        }
+
+        if(unpacked is not null)
+        {
+            return string.Join(", ", unpacked.Length > 0 ? arguments.Append(unpacked) : arguments);
         }
 
         for(var i = 0; i < slot.ParametersList.Count; i++)

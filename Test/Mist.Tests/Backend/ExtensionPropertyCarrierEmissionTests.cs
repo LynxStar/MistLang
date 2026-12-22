@@ -1,7 +1,11 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.Generated;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -81,6 +85,60 @@ public sealed class ExtensionPropertyCarrierEmissionTests
             + "    public static int Peek(this Counter self)\n    {\n        return 1;\n    }\n\n"
             + "    public static int get_Seed()\n    {\n        return 7;\n    }\n}",
             Emit(block));
+    }
+
+    [Theory]
+    [InlineData(ThisTier.Borrowed, "ref ")]
+    [InlineData(ThisTier.ReadonlyRef, "")]
+    public void AGetterTakesItsOwnedStructReceiverAtItsLevelOnBothSidesOfTheCall(ThisTier level, string passing)
+    {
+        var (property, access) = Bumped();
+        using var signatures = StructReceivers.Enter(Getters((property, level)));
+
+        Assert.Contains($"get_Bumped(this {passing}Meter self)", Emit(property.DeclaringBlock!));
+        Assert.Equal($"Probe.MeterExtensions.get_Bumped({passing}meter)", BodyEmitter.Render(access, new DiagnosticBag()));
+    }
+
+    [Theory]
+    [InlineData(ThisTier.Borrowed, true)]
+    [InlineData(ThisTier.ReadonlyRef, false)]
+    public void ReadingAGetterOnThisWritesTheReceiverOnlyWhereTheGetterBorrowsIt(ThisTier level, bool writes)
+    {
+        var (property, access) = Bumped();
+        var meter = (StructType)access.Receiver.Type;
+        var onThis = new ExtensionPropertyAccessExpression(access.Node, new ThisExpression(access.Node, meter), property, access.CarrierName, access.Type)
+        {
+            Block = access.Block,
+        };
+        using var signatures = StructReceivers.Enter(Getters((property, level)));
+
+        Assert.Equal(writes, AsyncReceiverWrites.Of(meter, default, HandBuiltModel.Block(new ReturnStatement(onThis, IntegerType))));
+    }
+
+    private static (Property Property, ExtensionPropertyAccessExpression Access) Bumped()
+    {
+        var meter = HandBuiltModel.OwnedStruct("Meter");
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), new ExtensionBlockDeclarationNode())
+        {
+            CarrierName = "MeterExtensions",
+            ResolvedReceiverType = meter,
+            Receiver = new LocalVariable("self", meter) { IsReceiver = true },
+        };
+        var property = new Property("Bumped", IntegerType, default)
+        {
+            DeclaringBlock = block,
+            Getter = new PropertyAccessor { ExpressionBody = HandBuiltModel.Literal(IntegerType, 1) },
+        };
+        block.PropertiesList.Add(property);
+        var receiver = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("meter", meter));
+        return (property, new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), receiver, property, block.CarrierName, IntegerType) { Block = block });
+    }
+
+    private static Signatures Getters((Property Property, ThisTier Level) getter)
+    {
+        return new Signatures(new Dictionary<object, MemberSignature>(),
+            new Dictionary<object, MemberSignature> { [getter.Property] = MemberSignature.Nothing with { Level = getter.Level } },
+            new Dictionary<object, MemberSignature>());
     }
 
     private static MemberAccessExpression SelfMember(string name, IMistType type)

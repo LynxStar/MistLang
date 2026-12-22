@@ -2337,6 +2337,15 @@ collision with main.
   auto-property{member} reached. Name a value instead." (Requirements 1, 10.4),
   where `{member}` is the static member's name in quotes and is absent for
   `new`, `default` and a read of the parameter itself, `Ring<Range>.Capacity`.
+  Static storage reached through a closing written with `unknown`,
+  `Ring<unknown>.hits`, is refused where a slot of the type that declares the
+  storage is `unknown` (Requirement 7.4), so storage a base declares is reached
+  where that base has a value or no slot.
+  Stage 5 reports it at a base-list entry of a class or struct, and at a `with`
+  block, whose closing names no single value, since every object of the type
+  would owe the slot one (Requirements 1.1, 7.1 and 11.2). An abstract may
+  derive from such a closing, and the class or struct that implements the
+  abstract is refused.
 - `StaticThroughRefinement` (MIST0630), Stage 5: "'{member}' is reached through '{type}',
   which names no single value of '{parameter}', and {uses} '{what}'{through}.",
   where `{uses}` is "it reads", "it writes", "its signature names", "it runs

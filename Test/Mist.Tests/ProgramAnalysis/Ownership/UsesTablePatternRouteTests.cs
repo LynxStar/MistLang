@@ -86,6 +86,78 @@ public sealed class UsesTablePatternRouteTests
     }
 
     [Theory]
+    [InlineData("a refined slot beside a wider plain one", "the narrow member", true)]
+    [InlineData("a refined slot beside a wider plain one", "the wide member", false)]
+    [InlineData("a .NET interface that varies beside System.Object", "the narrow member", true)]
+    [InlineData("a .NET interface that varies beside System.Object", "the wide member", false)]
+    [InlineData("a .NET interface that does not vary beside System.Object", "the narrow member", false)]
+    [InlineData("a .NET interface that does not vary beside System.Object", "the wide member", true)]
+    [InlineData("unknown beside a listed abstract type", "the narrow member", true)]
+    [InlineData("unknown beside a listed abstract type", "the wide member", false)]
+    [InlineData("two members spelled alike beside a wider one", "the narrow member", false)]
+    [InlineData("two members spelled alike beside a wider one", "the wide member", true)]
+    [InlineData("two members spelled alike", "the narrow member", true)]
+    [InlineData("two members spelled alike", "the wide member", false)]
+    public void ATupleConvertedToAUnionIsInTheMemberTheEmittedTypesSelect(string members, string named, bool refused)
+    {
+        var loud = new AbstractType("ILoud", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        var compared = new AbstractType("IComparable", "System", new Scope(null), null, null);
+        compared.TypeParametersList.Add(new TypeParameter("T", 0, compared.Scope, compared) { ClrDeclaresIn = members.Contains("that varies", StringComparison.Ordinal) });
+        var siren = OwnedSlotFragments.Class("Siren", new MemberModifiers { IsOwned = true });
+        loud.BaseAbstractTypes.Add(poke);
+        siren.BaseAbstractTypes.AddRange([loud, u.F.Model.Interner.GetOrCreateConstructedType(compared, [top])]);
+        var small = new RefinedType(u.F.Int32, HandBuiltModel.Node(), "Small");
+        var texts = u.F.Model.Interner.GetOrCreateConstructedType(compared, [u.Text]);
+        var plain = OwnedSlotFragments.Tuple(loud, u.F.Int32);
+        var (wide, narrow, others) = members switch
+        {
+            "a refined slot beside a wider plain one" => (OwnedSlotFragments.Tuple(poke, u.F.Int32), OwnedSlotFragments.Tuple(loud, small), Array.Empty<IMistType>()),
+            "unknown beside a listed abstract type" => (OwnedSlotFragments.Tuple(UnknownType.Instance, u.F.Int32), plain, []),
+            "two members spelled alike beside a wider one" => (OwnedSlotFragments.Tuple(poke, u.F.Int32), plain, [OwnedSlotFragments.Tuple(loud, small)]),
+            "two members spelled alike" => (OwnedSlotFragments.Tuple(loud, small), plain, []),
+            _ => (OwnedSlotFragments.Tuple(top, u.F.Int32), OwnedSlotFragments.Tuple(texts, u.F.Int32), []),
+        };
+        var union = new UnionType([wide, narrow, .. others, u.Text]);
+        var name = named == "the narrow member" ? narrow : wide;
+        var pattern = Test(name, u.Local("w", name));
+
+        Assert.Equal(refused ? [RowReason.Shared] : [], Refused(pattern, p.Mixed(union, UsesFragments.Ref(u.Local("t", OwnedSlotFragments.Tuple(siren, u.F.Int32))))));
+    }
+
+    [Theory]
+    [InlineData("bound to a member its constant is narrowed for", "that member", true)]
+    [InlineData("bound to a member its constant is narrowed for", "the wide member", false)]
+    [InlineData("bound to no member", "the member its constant fits", true)]
+    [InlineData("bound to no member", "the wide member", false)]
+    [InlineData("bound to no member, with a constant too large", "the member its constant fits", false)]
+    [InlineData("bound to no member, with a constant too large", "the wide member", true)]
+    public void AWrittenTupleIsInTheMemberItWasBoundToOrElseTheOneItsElementsSelect(string written, string named, bool refused)
+    {
+        var (union, narrow, wide) = Members();
+        var name = named == "the wide member" ? wide : narrow;
+        var pattern = Test(name, u.Local("w", name));
+        var literal = Written(written.EndsWith("too large", StringComparison.Ordinal) ? 300 : 1, written.StartsWith("bound to a member", StringComparison.Ordinal) ? (union, narrow) : null);
+
+        Assert.Equal(refused ? [RowReason.Shared] : [], Refused(pattern, p.Mixed(union, literal)));
+    }
+
+    [Theory]
+    [InlineData("the member it was bound to", true)]
+    [InlineData("the wide member", false)]
+    public void AWrittenTupleInsideAnotherIsInTheMemberItWasBoundTo(string named, bool refused)
+    {
+        var (union, narrow, wide) = Members();
+        var name = named == "the wide member" ? wide : narrow;
+        var element = Test(name, u.Local("w", name));
+        var inner = Written(1, (union, narrow));
+        var outer = new TupleLiteralExpression(HandBuiltModel.Node(), [inner, HandBuiltModel.Literal(u.F.Int32, 1)], [null, null], OwnedSlotFragments.Tuple(inner.Type, u.F.Int32));
+        var converted = OwnedSlotFragments.Tuple(union, u.F.Int32);
+        var test = p.Is(p.Mixed(converted, outer), Tuple(converted, null, false, element, Any(u.F.Int32)));
+
+        Assert.Equal(refused ? [RowReason.Shared] : [], UsesFragments.Refused(u.At(element, test, FlowStepKind.Bind)));
+    }
+
+    [Theory]
     [InlineData("System.Object", true)]
     [InlineData("an abstract type the union's owned member lists", false)]
     public void AUnionElementATupleConversionBoxedIsRefusedAtItsPositionOnlyUnderANameThatHoldsTheWholeUnion(string named, bool refused)
@@ -188,6 +260,23 @@ public sealed class UsesTablePatternRouteTests
         var owned = UsesFragments.Ref(u.Local("m", new UnionType([motor, u.Text])));
 
         Assert.Equal(refused ? [RowReason.Shared] : [], Refused(pattern, p.Mixed(top, owned)));
+    }
+
+    private (UnionType Union, TupleType Narrow, TupleType Wide) Members()
+    {
+        var narrow = OwnedSlotFragments.Tuple(poke, new StructType("Byte", "Standard", new Scope(null), null, null));
+        var wide = OwnedSlotFragments.Tuple(top, new StructType("Int64", "Standard", new Scope(null), null, null));
+
+        return (new UnionType([wide, narrow, u.Text]), narrow, wide);
+    }
+
+    private TupleLiteralExpression Written(int constant, (IMistType Target, IMistType Constituent)? entry)
+    {
+        return new TupleLiteralExpression(
+            HandBuiltModel.Node(), [UsesFragments.New(motor, null, []), HandBuiltModel.Literal(u.F.Int32, constant)], [null, null], OwnedSlotFragments.Tuple(motor, u.F.Int32))
+        {
+            UnionEntry = entry,
+        };
     }
 
     private RowReason[] Refused(TypeTestPattern pattern, Expression scrutinee)

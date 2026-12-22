@@ -25,7 +25,7 @@ internal static partial class UsesTable
 {
     private readonly record struct Matched(Stands Stands, object At, IMistType Type, object? Member);
 
-    private readonly record struct Leaf(IMistType Type, IMistType As, bool Boxed = false);
+    private readonly record struct Leaf(IMistType Type, IMistType As, bool Boxed = false, TupleLiteralExpression? Written = null);
 
     private const string ClrRoot = "System.Object";
 
@@ -142,8 +142,7 @@ internal static partial class UsesTable
     // 'owned' is the Tier rule's to refuse. <see cref="CanBe"/> answers by what the emitted test can pass, which is asked
     // of the value as the conversions on its way left it: a tuple is rebuilt as each tuple it is converted to, and a union
     // converted to anything else stays the union, which no member's test reaches. Into a union a tuple becomes the member
-    // the C# conversion selects, the identical one or else the one that converts to every other it reaches, and where
-    // none is singled out it is taken to be any of them. A tuple's test and a value-held array element's are exact; an
+    // <see cref="Entered"/> finds. A tuple's test and a value-held array element's are exact; an
     // array's is covariant in an element held by reference, by that element's own declaration.
     // Where the test's own input is a closed tuple the C# compiler decides it, so there a tuple name is answered element
     // by element. MIST0553 lets an Owned_Type name no ordinary base, so the classes above an Owned_Value are the ones .NET
@@ -192,7 +191,7 @@ internal static partial class UsesTable
         };
 
         return sources.Count == 0
-            ? [new Leaf(expression.Type, expression.Type)]
+            ? [new Leaf(expression.Type, (expression as TupleLiteralExpression)?.UnionEntry?.Constituent ?? expression.Type, Written: expression as TupleLiteralExpression)]
             : sources.SelectMany(source => Yielded(source).SelectMany(leaf => Carried(leaf, source.Type, expression.Type)));
     }
 
@@ -200,34 +199,7 @@ internal static partial class UsesTable
     {
         return leaf.Boxed ? [leaf]
             : Inner(from) is UnionType && Inner(to) is not UnionType ? [leaf with { As = from, Boxed = true }]
-            : Entered(leaf.As, to).Select(met => leaf with { As = met });
-    }
-
-    private static IReadOnlyList<IMistType> Entered(IMistType met, IMistType target)
-    {
-        if(Inner(met) is not ITupleType held)
-        {
-            return [met];
-        }
-
-        var tuples = Inner(target) switch
-        {
-            ITupleType tuple => [tuple],
-            UnionType union => union.Constituents.Select(Inner).OfType<ITupleType>().Where(member => Converts(held, member)),
-            _ => [],
-        };
-        var reached = tuples.Where(tuple => tuple.ElementTypes.Count == held.ElementTypes.Count).ToList();
-
-        var chosen = reached.FindAll(member => ConversionClassifier.Classify(held, member) is ConversionKind.Identity) is [var same] ? [same]
-            : reached.FindAll(member => reached.TrueForAll(other => Converts(member, other))) is [var narrowest] ? [narrowest]
-            : reached;
-
-        return chosen.Count == 0 ? [met] : chosen;
-    }
-
-    private static bool Converts(IMistType from, IMistType to)
-    {
-        return ConversionClassifier.Classify(from, to) is ConversionKind.Identity or ConversionKind.Implicit;
+            : Entered(leaf, to).Select(met => leaf with { As = met });
     }
 
     private static IEnumerable<Leaf> At(Leaf leaf, int index)
@@ -238,8 +210,11 @@ internal static partial class UsesTable
         }
 
         var element = held.ElementTypes[index];
+        var parts = leaf.Written?.Elements[index] is { } written && Yielded(written).ToList() is [{ Written: not null }] nested
+            ? nested.SelectMany(part => ConversionRelation.IsIdentity(written.Type, element) ? [part] : Carried(part, written.Type, element))
+            : [new Leaf(element, element)];
 
-        return !leaf.Boxed && ElementAt(leaf.As, held, index) is { } met ? Carried(new Leaf(element, element), element, met) : [new Leaf(element, element)];
+        return !leaf.Boxed && ElementAt(leaf.As, held, index) is { } met ? parts.SelectMany(part => Carried(part, element, met)) : parts;
     }
 
     private static IMistType? ElementAt(IMistType type, ITupleType like, int index)
@@ -262,7 +237,7 @@ internal static partial class UsesTable
                 => (!Bounding(open).Exists(OwnedTypes.IsStructStorage) || (Inner(handed.As) is ITupleType or UnionType && !view.IsOwnedValue(handed.As)))
                     && Bounds(open).All(limit => CanBe(handed, limit, tested, view)),
             ITupleType tuple => !shaped || (!handed.Boxed && Inner(handed.As) is ITupleType
-                && (Exactly(handed.As, tuple, view) || (Decided(tested, tuple) && ElementsCanBe(handed, tuple, tested, view)))),
+                && ((Exactly(handed.As, tuple, view) && !Apart(tested, handed.As, tuple)) || (Decided(tested, tuple) && ElementsCanBe(handed, tuple, tested, view)))),
             _ when Indexability.ArrayElement(named) is { } item => shaped && !handed.Boxed && bound switch
             {
                 TypeParameter => !OwnedTypes.IsStructStorage(bound) && Covers(bound, item, view),
@@ -310,14 +285,15 @@ internal static partial class UsesTable
         {
             (ITupleType left, ITupleType right) => left.ElementTypes.Count == right.ElementTypes.Count
                 && left.ElementTypes.Zip(right.ElementTypes).All(pair => Exactly(pair.First, pair.Second, view)),
-            var (left, right) => !view.IsOwnedValue(met) && (Unsettled(left) || Unsettled(right) || ConversionRelation.IsIdentity(left, right)
+            var (left, right) => !view.IsOwnedValue(met) && (Unsettled(left) || Unsettled(right) || (Rooted(left) && Rooted(right))
+                || ConversionRelation.IsIdentity(left, right)
                 || ConversionClassifier.AgreesUpToUnknownValues(left, right) || ConversionClassifier.AgreesUpToUnknownValues(right, left)),
         };
     }
 
     private static bool Unsettled(IMistType type)
     {
-        return Comparability.IsIndeterminate(type) || CastAnalyzer.TypeParameters(type).Any();
+        return type is not UnknownType && (Comparability.IsIndeterminate(type) || CastAnalyzer.TypeParameters(type).Any());
     }
 
     private static bool Covers(IMistType element, IMistType name, BodyView view)

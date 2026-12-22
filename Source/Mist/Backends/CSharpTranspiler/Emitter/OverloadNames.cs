@@ -59,6 +59,8 @@ internal sealed class OverloadNames : IDisposable
 
     public static IDisposable Enter(IEnumerable<IEnumerable<Method>> families, IEnumerable<MemberType>? types = null)
     {
+        // C# overloads on no nullable annotation, so string and string? coincide.
+        using var unannotated = TypeNameEmitter.Oblivious();
         var names = new Dictionary<Method, string>(ReferenceEqualityComparer.Instance);
         var markers = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
 

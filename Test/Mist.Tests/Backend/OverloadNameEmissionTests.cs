@@ -70,6 +70,26 @@ public sealed class OverloadNameEmissionTests
     }
 
     [Fact]
+    public void OverloadsApartOnlyInAnOptionalReferenceCoincide()
+    {
+        var text = Text();
+        var required = Declare("Take", text);
+        var optional = Declare("Take", SizedSequenceTypes.OptionalOf(text));
+        var value = HandBuiltModel.Struct("Value");
+        var number = Declare("Num", value);
+        _ = Declare("Num", SizedSequenceTypes.OptionalOf(value));
+        var constructor = Constructor(text);
+        _ = Constructor(SizedSequenceTypes.OptionalOf(text));
+        using var names = OverloadNames.Enter([show.MethodsList], [show]);
+
+        Assert.Equal($"Take{Mark}Text", OverloadNames.Of(required));
+        Assert.Equal($"Take{Mark}Text_s_b_svoid", OverloadNames.Of(optional));
+        Assert.Null(OverloadNames.Of(number));
+        Assert.NotNull(OverloadNames.Marker(constructor));
+        Assert.NotEqual(OverloadNames.Marker(constructor), OverloadNames.Marker(show.ConstructorsList[1]));
+    }
+
+    [Fact]
     public void ANameDoesNotChangeWhenAnotherOverloadIsAdded()
     {
         var three = Declare("Name", Ring(3));

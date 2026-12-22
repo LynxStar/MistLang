@@ -29,10 +29,10 @@ internal static class StorageProjector
         var complete = false;
         try
         {
-            complete = !clrType.Assembly.GetCustomAttributesData().Any(attribute =>
-                attribute.AttributeType.FullName == "System.Runtime.CompilerServices.ReferenceAssemblyAttribute");
-            complete &= !clrType.GetCustomAttributesData().Any(attribute =>
-                attribute.AttributeType.FullName == "System.Runtime.CompilerServices.InlineArrayAttribute");
+            complete = !ClrAttributes.Contain(
+                clrType.Assembly.GetCustomAttributesData(), "System.Runtime.CompilerServices.ReferenceAssemblyAttribute");
+            complete &= !ClrAttributes.Contain(
+                clrType.GetCustomAttributesData(), "System.Runtime.CompilerServices.InlineArrayAttribute");
             if(clrType.BaseType is { FullName: not "System.Object" and not "System.ValueType" } baseClrType)
             {
                 baseType = Resolve(baseClrType, concreteType.Scope, resolver);
@@ -45,8 +45,8 @@ internal static class StorageProjector
                 complete &= IsResolved(type);
                 var visible = concreteType.FieldsList.Find(projected => !projected.Modifiers.IsStatic && projected.Name == field.Name);
                 fields.Add(new StorageField(field.Name, type, visible));
-                complete &= !field.GetCustomAttributesData().Any(attribute =>
-                    attribute.AttributeType.FullName == "System.Runtime.CompilerServices.FixedBufferAttribute");
+                complete &= !ClrAttributes.Contain(
+                    field.GetCustomAttributesData(), "System.Runtime.CompilerServices.FixedBufferAttribute");
             }
 
             if(clrType.FullName is { } name && GcHandles.Contains(name))

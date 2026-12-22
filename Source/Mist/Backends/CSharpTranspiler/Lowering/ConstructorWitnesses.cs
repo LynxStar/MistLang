@@ -199,8 +199,8 @@ internal static partial class ConstructorWitnesses
 
     private static bool IsNativeAbstractParameter(TypeParameter parameter)
     {
-        return parameter is { DeclaringType: AbstractType, DeclaringMethod: null } && !ClosingWitnesses.IsFactored(parameter)
-            && suppliedAbstractFactories?.Any(factory => ReferenceEquals(factory.Parameter, parameter)) != true;
+        return parameter is AssociatedType || (parameter is { DeclaringType: AbstractType, DeclaringMethod: null } && !ClosingWitnesses.IsFactored(parameter)
+            && suppliedAbstractFactories?.Any(factory => ReferenceEquals(factory.Parameter, parameter)) != true);
     }
 
     private static List<string> Arguments(

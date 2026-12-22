@@ -6,8 +6,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// How a user-chosen name is written into C#. Mist reserves fewer words than C# does, so a valid Mist
 /// name such as <c>fixed</c> or <c>event</c> is a C# keyword and is written as a verbatim identifier,
 /// whose <c>@</c> is not part of the metadata name: reflection, <c>nameof</c> and printed output see
-/// the name as written. Contextual keywords such as <c>var</c>, <c>value</c> and <c>nameof</c> are
-/// identifiers wherever a user name can stand, so they are written as they are.
+/// the name as written. C# also refuses, or reads as a modifier, a type named by one of the contextual
+/// keywords <c>file</c>, <c>partial</c>, <c>record</c>, <c>required</c> and <c>scoped</c>, so those are
+/// verbatim too; others such as <c>value</c> and <c>nameof</c> are identifiers wherever a user name can stand.
 /// </summary>
 internal static class IdentifierSpelling
 {
@@ -22,6 +23,7 @@ internal static class IdentifierSpelling
         "struct", "switch", "this", "throw", "true", "try", "typeof", "uint", "ulong", "unchecked",
         "unsafe", "ushort", "using", "virtual", "void", "volatile", "while",
         "__arglist", "__makeref", "__reftype", "__refvalue",
+        "file", "partial", "record", "required", "scoped",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     public static string Of(string name)

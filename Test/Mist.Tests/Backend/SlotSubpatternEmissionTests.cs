@@ -94,12 +94,83 @@ public sealed class SlotSubpatternEmissionTests
     [Fact]
     public void AStructsGetterWrittenBesideASlotRunsOnTheTestedStorage()
     {
-        var tick = HandBuiltSlots.Generic(HandBuiltModel.Struct("Tick<>"), "N", slots.Int);
-        var next = new Property("Next", slots.Int, DeclarationFragments.Public) { DeclaringType = tick, Getter = new PropertyAccessor { Accessibility = Accessibility.Public } };
+        var tick = Ticking(out var next);
         var five = slots.Closed(tick, slots.Literal(5));
-        var pattern = Clause(five, Slotted(Equal(5), tick), Member("Next", Equal(1)) with { Member = new PropertyResult(next, tick, []) });
+        var pattern = Clause(five, Slotted(Equal(5), tick), next);
 
         Assert.Equal("((Probe.Tick<Const_5>.N is 5) && (row.Next is 1))", PropertyPatternEmissionTests.Emit(Is(five, pattern)));
+    }
+
+    [Fact]
+    public void AStructBehindATypeTestIsTestedOnTheNarrowedValue()
+    {
+        var tick = Ticking(out var next);
+        var five = slots.Closed(tick, slots.Literal(5));
+        var other = HandBuiltModel.Class("Other");
+        var clause = Clause(five, Slotted(Equal(5), tick), next);
+        var union = new UnionType([five, other]);
+        var tested = new TypeTestPattern(HandBuiltModel.Node(), five, null, five) { UnionInput = union };
+
+        Assert.Equal("(row is Probe.Tick<Const_5> and { } __e1 && ((Probe.Tick<Const_5>.N is 5) && (__e1.Next is 1)))",
+            PropertyPatternEmissionTests.Emit(Is(slots.Refinements.Built.Type("Object"), Both(five, Test(five), clause))));
+        Assert.Equal("(row is { AsTick_1_Const_5OrNull: Probe.Tick<Const_5> and { } __e1 } && ((Probe.Tick<Const_5>.N is 5) && (__e1.Next is 1)))",
+            PropertyPatternEmissionTests.Emit(Is(union, new ConjunctionPattern(HandBuiltModel.Node(), five, [tested, clause]) { UnionInput = union })));
+    }
+
+    [Fact]
+    public void ConjunctsAfterATypeTestShareOneStructValue()
+    {
+        var tick = Ticking(out var next);
+        var five = slots.Closed(tick, slots.Literal(5));
+        var pattern = Both(five, Test(five), Clause(five, Slotted(Equal(5), tick), next), Clause(five, Member("Hits", Equal(1))));
+
+        Assert.Equal("(row is Probe.Tick<Const_5> and { } __e1 && (((Probe.Tick<Const_5>.N is 5) && (__e1.Next is 1)) && (__e1 is { Hits: 1 })))",
+            PropertyPatternEmissionTests.Emit(Is(slots.Refinements.Built.Type("Object"), pattern)));
+    }
+
+    [Fact]
+    public void AStructFieldIsTestedOnACopy()
+    {
+        var tick = Ticking(out var next);
+        var five = slots.Closed(tick, slots.Literal(5));
+        var field = new Field("Held", five, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = HandBuiltModel.Class("Box") };
+        var test = new IsPatternExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), field),
+            Clause(five, Slotted(Equal(5), tick), next), slots.Refinements.Bool);
+
+        Assert.Equal("(this.Held is var __e1 && ((Probe.Tick<Const_5>.N is 5) && (__e1.Next is 1)))", PropertyPatternEmissionTests.Emit(test));
+    }
+
+    [Fact]
+    public void ATypeTestUnderNotOrOrNarrowsTheMembersBesideASlot()
+    {
+        var five = slots.Closed(row, slots.Literal(5));
+        var matched = slots.Refinements.Built.Type("Object");
+        var narrowed = Both(five, Test(five), Clause(five, Slotted(Equal(5)), Member("First", Equal(6))));
+        var negated = new NegatedPattern(HandBuiltModel.Node(), matched, narrowed);
+        var either = new DisjunctionPattern(HandBuiltModel.Node(), matched, [narrowed, Test(HandBuiltModel.Class("Other"))]);
+
+        Assert.Equal("(row is var __e1 && !((__e1 is Probe.Row<Const_5> and { } __e2 && (Probe.Row<Const_5>.N is 5) && (__e2 is { First: 6 }))))",
+            PropertyPatternEmissionTests.Emit(Is(matched, negated)));
+        Assert.Equal("(row is var __e1 && ((__e1 is Probe.Row<Const_5> and { } __e2 && (Probe.Row<Const_5>.N is 5) && (__e2 is { First: 6 })) || (__e1 is Other)))",
+            PropertyPatternEmissionTests.Emit(Is(matched, either)));
+    }
+
+    private MemberType Ticking(out PropertySubpattern next)
+    {
+        var tick = HandBuiltSlots.Generic(HandBuiltModel.Struct("Tick<>"), "N", slots.Int);
+        var getter = new Property("Next", slots.Int, DeclarationFragments.Public) { DeclaringType = tick, Getter = new PropertyAccessor { Accessibility = Accessibility.Public } };
+        next = Member("Next", Equal(1)) with { Member = new PropertyResult(getter, tick, []) };
+        return tick;
+    }
+
+    private static TypeTestPattern Test(IMistType tested)
+    {
+        return new TypeTestPattern(HandBuiltModel.Node(), tested, null);
+    }
+
+    private static ConjunctionPattern Both(IMistType narrowed, params Pattern[] operands)
+    {
+        return new ConjunctionPattern(HandBuiltModel.Node(), narrowed, operands);
     }
 
     private ComparisonPattern Equal(long value)

@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -16,14 +17,19 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static partial class BodyEmitter
 {
-    private static bool ReadsSlot(Pattern pattern)
+    internal static bool ReadsSlot(Pattern pattern)
     {
         return SlotBases.WithRefinements(pattern).Any(node => InstanceSlotReads.Of(node).Any());
     }
 
-    private static bool RunsStructGetterBesideSlot(Pattern pattern)
+    private static bool RunsStructGetterBesideSlot(Pattern pattern, IMistType scrutinee)
     {
-        var clauses = PropertyClauses(pattern).Where(clause => TypeNameEmitter.IsValueKind(clause.NarrowedType) && !IsBoxedStruct(clause.NarrowedType)).ToList();
+        if(!TypeNameEmitter.IsValueKind(scrutinee) || IsBoxedStruct(scrutinee))
+        {
+            return false;
+        }
+
+        var clauses = PropertyClauses(pattern).Where(clause => SameLocationType(scrutinee, clause.NarrowedType)).ToList();
         return clauses.Exists(clause => InstanceSlotReads.Of(clause).Any())
             && clauses.Exists(clause => clause.Subpatterns.Any(subpattern => subpattern.Member is PropertyResult { Property.Getter.IsAuto: false }));
     }
@@ -38,6 +44,67 @@ internal static partial class BodyEmitter
             DisjunctionPattern disjunction => disjunction.Operands.SelectMany(PropertyClauses),
             _ => [],
         };
+    }
+
+    private static (int At, Pattern Tested)? StructBesideSlot(IReadOnlyList<Pattern> operands)
+    {
+        for(var at = 0; at < operands.Count; at++)
+        {
+            var lead = operands[at];
+            if(lead is not (TypeTestPattern or PropertyPattern) || !TypeNameEmitter.IsValueKind(lead.NarrowedType))
+            {
+                continue;
+            }
+
+            var rest = operands.Skip(lead is PropertyPattern ? at : at + 1).ToArray();
+            var tested = rest.Length == 1 ? rest[0] : new ConjunctionPattern(lead.Node, lead.NarrowedType, rest);
+            return PatternTypeTest(lead) is { Refinement: not null } or { TestsAbsence: true } or { MovesScrutinee: true }
+                || (lead is TypeTestPattern { Binding: { } binding } && (LocalNames.PatternLocation(binding) is not null
+                    || ConstructionLowering.TracksStructFields(TypeNameEmitter.Closed(binding.Type))))
+                || !RunsStructGetterBesideSlot(tested, lead.NarrowedType)
+                    ? null
+                    : (at, tested);
+        }
+
+        return null;
+    }
+
+    private static bool EmitStructBesideSlot(ConjunctionPattern conjunction, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var operands = Conjuncts(conjunction).ToArray();
+        if(hoisted is null || StructBesideSlot(operands) is not var (at, tested))
+        {
+            return false;
+        }
+
+        foreach(var operand in operands.Take(at))
+        {
+            EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics);
+            writer.Append(" and ");
+        }
+
+        var lead = operands[at];
+        if(PatternTypeTest(lead) is { } test)
+        {
+            var unbound = new TypeTestPattern(test.Node, test.NarrowedType, binding: null, test.Constituent)
+            {
+                UnionInput = test.UnionInput,
+                Captures = test.Captures,
+                TupleSlotConstituents = test.TupleSlotConstituents,
+            };
+            EmitPattern(unbound, ConjunctionPrecedence, hoisted, writer, diagnostics, matchCarrier: false);
+            writer.Append(" and ");
+        }
+
+        var held = TemporaryName();
+        writer.Append($"{{ }} {held}");
+        hoisted.Add(new HoistedTest(RenderLocatedPattern(tested, held, lead.NarrowedType, diagnostics), ReadsSlot: true));
+        if(lead is TypeTestPattern { Binding: { } binding })
+        {
+            hoisted.Add(new HoistedTest($"{held} is var {LocalNames.Designation(binding)}"));
+        }
+
+        return true;
     }
 
     private static bool SlotTested(List<HoistedTest> hoisted)

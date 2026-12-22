@@ -165,9 +165,18 @@ internal static partial class BodyEmitter
     {
         var opened = false;
         IMistType? constituentSubject = null;
-        EmitList.Separated(Conjuncts(conjunction), " and ", writer, operand =>
+        var operands = Conjuncts(conjunction).ToList();
+        var first = operands.FindIndex(operand => PatternConstituent(operand) is not null);
+        if(hoisted is not null && first >= 0 && !BooleanPatternConditions.ContainsUnselectedVoid(conjunction)
+            && operands.GetRange(first, operands.Count - first) is var held && StructBesideSlot(held) is (0, _))
         {
-            if(!opened && PatternConstituent(operand) is { } constituent)
+            operands.RemoveRange(first, held.Count);
+            operands.Add(new ConjunctionPattern(conjunction.Node, conjunction.NarrowedType, held));
+        }
+
+        EmitList.Separated(operands, " and ", writer, operand =>
+        {
+            if(!opened && PatternConstituent(operand is ConjunctionPattern { Operands: [var lead, ..] } ? lead : operand) is { } constituent)
             {
                 OpenUnionPattern(constituent, union, writer);
                 opened = true;

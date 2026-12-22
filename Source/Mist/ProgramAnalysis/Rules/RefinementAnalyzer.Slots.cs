@@ -47,6 +47,7 @@ internal sealed partial class RefinementAnalyzer
                     }
 
                     JudgeTupleElement(state, step, tupleSites);
+                    JudgeOwedRefinement(state, step);
                 });
                 nestedEntries?.RecordUncalled(solution);
             }

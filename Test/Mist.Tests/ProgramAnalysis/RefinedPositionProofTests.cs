@@ -160,6 +160,49 @@ public sealed class RefinedPositionProofTests
     }
 
     [Theory]
+    [InlineData("array element", "admitted assignment", null)]
+    [InlineData("array element", "violating assignment", "MIST0271")]
+    [InlineData("array element", "value before its decrement", null)]
+    [InlineData("array element", "value after its decrement", "MIST0271")]
+    [InlineData("lambda result", "admitted assignment", null)]
+    [InlineData("lambda result", "violating assignment", "MIST0271")]
+    [InlineData("switch arm", "admitted assignment", null)]
+    [InlineData("switch arm", "violating assignment", "MIST0271")]
+    [InlineData("switch arm", "value before its decrement", null)]
+    [InlineData("switch arm", "value after its decrement", "MIST0271")]
+    public void AValueThatWritesIsJudgedByWhatItYields(string position, string value, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
+        var counter = new LocalVariable("n", h.Int);
+        var target = HandBuiltRefinements.Read(counter, offset: 24);
+        Expression written = value switch
+        {
+            "admitted assignment" => new AssignmentExpression(HandBuiltModel.Node(24), target, h.Literal(5L, offset: 3), h.Int),
+            "violating assignment" => new AssignmentExpression(HandBuiltModel.Node(24), target, h.Literal(-5L, offset: 3), h.Int),
+            _ => new CompoundAssignmentExpression(
+                HandBuiltModel.Node(24), target, BinaryOperatorKind.Subtract, h.Literal(1L, offset: 3), h.Int, null,
+                value == "value before its decrement" ? IncrementForm.Postfix : IncrementForm.Prefix),
+        };
+        var function = h.Built.Interner.GetOrCreateFunctionType([], positive);
+        Statement site = position switch
+        {
+            "array element" => HandBuiltRefinements.Evaluate(
+                new ArrayLiteralExpression(HandBuiltModel.Node(3), positive, [written], h.Sequence(length: 1)) { IsTargetTyped = true }),
+            "lambda result" => new LocalDeclarationStatement(
+                new LocalVariable("g", function), new LambdaExpression(HandBuiltModel.Node(3), [], written, null, false, function)),
+            _ => HandBuiltRefinements.Evaluate(new SwitchExpression(
+                HandBuiltModel.Node(3), HandBuiltRefinements.Local(h.Int, "k", offset: 3),
+                [new SwitchArm(HandBuiltModel.Node(3), new CatchAllPattern(HandBuiltModel.Node(3), h.Int, null), null, written)], positive)),
+        };
+
+        var findings = h.Built.Analyze(
+            new RefinementAnalyzer(), HandBuiltModel.Block(new LocalDeclarationStatement(counter, h.Literal(1L, offset: 3)), site));
+
+        AssertReportedAtTheValue(findings, expected);
+    }
+
+    [Theory]
     [InlineData("Int32", "Pos", false, "MIST0272")]
     [InlineData("Pos", "Adult", false, "MIST0273")]
     [InlineData("Int32", "BigPos", true, "MIST0272")]

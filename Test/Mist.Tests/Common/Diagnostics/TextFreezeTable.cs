@@ -573,6 +573,7 @@ internal static class TextFreezeTable
         ["ProgramModelDiagnostics.ParamsArrayNotLast"] = "'arg0' is declared 'params' but is not the last parameter. A 'params' collection collects the arguments after the fixed ones, so nothing may follow it.",
         ["ProgramModelDiagnostics.ParamsParameterMalformed"] = "'arg0' is declared 'params' but arg1. A 'params' parameter is a value pack, 'params TArgs arg0', or a collection a flat list is gathered into -- an array, 'params T[] arg0', a span, a list, or an enumerable interface -- passed by value.",
         ["ProgramModelDiagnostics.UnprovableSpread"] = "'arg0' cannot be spread here: its length is not known at this point, so the number of arguments it stands for is not either.",
+        ["ProgramModelDiagnostics.DuplicateAnonymousMember"] = "This anonymous type already has a member named 'arg0'.",
         ["ProgramModelDiagnostics.AnonymousMemberNotNameable"] = "This anonymous type member has no name. Write one with 'Name = ', or project something that ends in a name.",
         ["ProgramModelDiagnostics.AbstractConstructed"] = "'arg0' is an abstract and cannot be constructed. Construct a class or a struct that conforms to it.",
         ["ProgramModelDiagnostics.NewtypeCloneInvalid"] = "'arg0' cannot clone 'arg1', whose member 'arg2' does not hold for 'arg0'.",

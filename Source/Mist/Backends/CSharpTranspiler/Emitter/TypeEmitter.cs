@@ -191,13 +191,18 @@ internal static partial class TypeEmitter
                 ValueRouteEmitter.EmitConstructor(concrete, writer, diagnostics);
             }
 
-            foreach(var ancestor in flattened?.Ancestors ?? [])
-            {
-                StructInitEmitter.EmitFor(ancestor, initNames!, writer, diagnostics, ref anyEmitted);
-            }
-
             if(flattened is not null)
             {
+                using(var absorbed = AbsorbedStorage.Enter((StructType)type, flattened))
+                {
+                    foreach(var ancestor in flattened.Ancestors)
+                    {
+                        StructInitEmitter.EmitFor(ancestor, initNames!, writer, diagnostics, ref anyEmitted);
+                    }
+
+                    absorbed.EmitAccessors(writer);
+                }
+
                 EmitAncestorFactory((StructType)type, flattened, writer, ref anyEmitted);
             }
 

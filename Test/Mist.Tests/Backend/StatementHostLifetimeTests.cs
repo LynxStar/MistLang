@@ -83,6 +83,45 @@ public sealed class StatementHostLifetimeTests
             && emitted.IndexOf("finally", StringComparison.Ordinal) < release.Index, emitted);
     }
 
+    [Theory]
+    [InlineData("lent argument")]
+    [InlineData("receiver")]
+    public void AValueStandingAmongStatementsEndsWhatItLendsWhereItStands(string use)
+    {
+        var f = new LifetimeFragments();
+        var glance = new Method("Glance", f.Int32, [new Parameter("t", f.Token, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Frozen))],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var count = new Field("Count", f.Int32, default, default) { DeclaringType = f.Token };
+        Expression value = use == "receiver"
+            ? new MemberAccessExpression(HandBuiltModel.Node(), f.New(1), "Count", f.Int32, member: new FieldResult(count, f.Token, []))
+            : f.Call(glance, f.New(1));
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        StatementHost.EmitInPlace(value, writer, () => BodyEmitter.EmitSequenced(value, "this.F = ", writer, diagnostics));
+
+        Assert.Empty(diagnostics.ToImmutableArray());
+        var emitted = writer.ToString();
+        var made = Assert.Single(Regex.Matches(emitted, @"MistOwnership\.Taken\((?<held>__e\d+) = new Token\(1\), ref (?<flag>__e\d+)\)"));
+        var release = Assert.Single(Regex.Matches(emitted, $@"if \({made.Groups["flag"].Value}\)\s*\{{\s*{made.Groups["held"].Value}\.Drop\(\);"));
+        var stored = emitted.IndexOf("this.F = ", StringComparison.Ordinal);
+        var ends = emitted.IndexOf("finally", StringComparison.Ordinal);
+        Assert.True(stored >= 0 && stored < made.Index && made.Index < ends && ends < release.Index, emitted);
+    }
+
+    [Fact]
+    public void AValueStandingAmongStatementsThatLendsNothingIsWrittenBare()
+    {
+        var f = new LifetimeFragments();
+        var value = f.Call(f.Risky);
+        var writer = new CSharpWriter();
+
+        StatementHost.EmitInPlace(value, writer, () => BodyEmitter.EmitSequenced(value, "this.F = ", writer, new DiagnosticBag()));
+
+        Assert.Equal("this.F = Sink.Risky();", writer.ToString().Trim());
+    }
+
     [Fact]
     public void AValueThatLendsNothingStaysWhereItStood()
     {

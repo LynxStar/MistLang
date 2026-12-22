@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -172,22 +173,35 @@ internal static class StructInitEmitter
             return;
         }
 
-        using var lifetimes = LifetimeLowering.EnterSwitchFields(constructor.ChainArgumentsList);
-        using var trackedArguments = ConstructionLowering.EnterChainArguments(constructor, tracked ? construction : null);
-        using(BodyEmitter.EmitHoisted(
-            UnitHoisting.Plan(constructor.ChainArgumentsList, constructor.ChainedConstructor?.ParametersList), writer, diagnostics))
+        var arguments = ChainCalls.Of(constructor);
+        using var lifetimes = arguments is null ? LifetimeLowering.EnterSwitchFields(constructor.ChainArgumentsList) : null;
+        if(arguments is null)
         {
-            writer.Write($"{name}(");
-            writer.Append(leading);
-            if(tracked && BodyEmitter.HasArguments(constructor.ChainArgumentsList, selected?.ParametersList))
-            {
-                writer.Append(", ");
-            }
+            emitCall();
+        }
+        else
+        {
+            StatementHost.EmitInPlace(arguments, writer, emitCall);
+        }
 
-            BodyEmitter.EmitArguments(constructor.ChainArgumentsList, constructor.ChainedConstructor?.ParametersList,
-                constructor.ChainParameterTypes, writer, diagnostics, constructor.ChainedConstructor, call);
-            writer.Append(");");
-            writer.AppendLine();
+        void emitCall()
+        {
+            using var trackedArguments = ConstructionLowering.EnterChainArguments(constructor, tracked ? construction : null);
+            using(BodyEmitter.EmitHoisted(
+                UnitHoisting.Plan(constructor.ChainArgumentsList, constructor.ChainedConstructor?.ParametersList), writer, diagnostics))
+            {
+                writer.Write($"{name}(");
+                writer.Append(leading);
+                if(tracked && BodyEmitter.HasArguments(constructor.ChainArgumentsList, selected?.ParametersList))
+                {
+                    writer.Append(", ");
+                }
+
+                BodyEmitter.EmitArguments(constructor.ChainArgumentsList, constructor.ChainedConstructor?.ParametersList,
+                    constructor.ChainParameterTypes, writer, diagnostics, constructor.ChainedConstructor, call);
+                writer.Append(");");
+                writer.AppendLine();
+            }
         }
     }
 

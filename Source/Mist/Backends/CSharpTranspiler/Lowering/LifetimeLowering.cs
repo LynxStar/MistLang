@@ -644,7 +644,7 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static T Present<T>(T value, out T present)");
+            writer.WriteLine("public static T Present<T>(T value, out T present) where T : allows ref struct");
             using(writer.Block())
             {
                 writer.WriteLine("present = value;");

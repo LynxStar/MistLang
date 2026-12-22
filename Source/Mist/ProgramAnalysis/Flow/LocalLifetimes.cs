@@ -631,7 +631,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
         return handed;
     }
 
-    private static bool ArgumentMayThrow(Expression argument)
+    internal static bool ArgumentMayThrow(Expression argument)
     {
         return argument switch
         {

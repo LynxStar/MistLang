@@ -151,6 +151,9 @@ MSBuild takes every environment variable as a property, so a variable can bring 
 collects the names the installed SDKs' own build files read, once per set of installed SDKs, in
 `~/.mist/sdk-properties.cache`. A variable with one of those names whose value names a path means a build every
 time, as does one that names an import or moves the output folders. A file any other variable names is an input.
+When a build file cannot be read the names are unknown, so that also means a build every time. An SDK counts by its
+folder names, not its contents: names collected while an installer is still writing files stay incomplete until the
+set of SDKs, packs or workloads changes.
 
 Order: the driver walks the resolved Mist graph deepest first, as it already does for loading units, and
 builds each manifest's C# references in declaration order, so a library's C# dependency is built before the

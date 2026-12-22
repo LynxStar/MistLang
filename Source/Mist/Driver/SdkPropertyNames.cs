@@ -31,8 +31,7 @@ internal static partial class SdkPropertyNames
             .Where(Directory.Exists)
             .SelectMany(folder => Directory.EnumerateFiles(folder, "*", Everywhere))
             .Where(file => Path.GetExtension(file).ToLowerInvariant() is ".props" or ".targets" or ".tasks" or ".overridetasks")
-            .AsParallel()
-            .SelectMany(file => Reference().Matches(File.ReadAllText(file)).Select(match => match.Groups[1].Value).Distinct())
+            .SelectMany(file => Reference().Matches(File.ReadAllText(file)).Select(match => match.Groups[1].Value))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 }

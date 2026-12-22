@@ -39,6 +39,19 @@ public sealed class SdkPropertyNamesTests : IDisposable
         Assert.Equal([expected], Find(sdk));
     }
 
+    [Fact]
+    public void ABuildFileThatCannotBeRead_IsAnIOException_AndKeepsNoNames()
+    {
+        Write("a.props", "$(First)");
+        Write("b.props", "$(Second)");
+        using(File.Open(Path.Combine(root, "sdk", "b.props"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            _ = Assert.Throws<IOException>(() => Find("sdk 1"));
+        }
+
+        Assert.Equal(["First", "Second"], Find("sdk 1").Order());
+    }
+
     private HashSet<string> Find(string sdk)
     {
         return SdkPropertyNames.Find(Path.Combine(root, "names.cache"), sdk, [Path.Combine(root, "sdk")]);

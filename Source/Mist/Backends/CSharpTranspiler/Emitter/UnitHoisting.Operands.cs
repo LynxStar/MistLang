@@ -21,6 +21,7 @@ internal static partial class UnitHoisting
             InvocationExpression invocation => [.. Callee(invocation), .. CallArguments(invocation)],
             NewExpression creation => [.. Arguments(creation.Arguments, creation.Constructor?.ParametersList, conditional: false, creation.Constructor),
                 .. creation.Initializer.Select(entry => new Operand(entry.Value, Initializer: true))],
+            MemberAccessExpression { Member: PropertyResult } access => [MemberReceiver(access, [])],
             MemberAccessExpression access => [Receiver(access.Receiver)],
             IndexExpression index => [Receiver(index.Receiver), IndexArgument(index)],
             ExtensionPropertyAccessExpression extension => [Receiver(extension.Receiver)],
@@ -232,7 +233,7 @@ internal static partial class UnitHoisting
                 when call.Method is { } member && BodyEmitter.LendsReceiverBeforeAwait(member, access.Receiver, call.Arguments)
                     && (BodyEmitter.IsSuspendingPlainSelection(access.Receiver) || BodyEmitter.CanReplayLocalLocation(access.Receiver))
                 => [new Operand(access.Receiver, Reading: Reading.Location)],
-            MemberAccessExpression access => [Receiver(access.Receiver)],
+            MemberAccessExpression access => [MemberReceiver(access, call.Arguments)],
             _ => [new Operand(call.Receiver)],
         };
     }
@@ -342,6 +343,13 @@ internal static partial class UnitHoisting
     private static IEnumerable<Operand> Arm(SwitchArm arm)
     {
         return new[] { arm.Guard, arm.Result }.OfType<Expression>().Select(part => new Operand(part, Conditional: true));
+    }
+
+    private static Operand MemberReceiver(MemberAccessExpression access, IReadOnlyList<Expression> arguments)
+    {
+        return !access.IsConditional && BodyEmitter.LendsHeldSelection(access.Receiver) && !arguments.Any(BodyEmitter.ContainsAwait)
+            ? new Operand(access.Receiver, Reading: Reading.Location)
+            : Receiver(access.Receiver);
     }
 
     private static Operand Receiver(Expression receiver)

@@ -1,0 +1,166 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+/// <summary>
+/// A type that reaches one abstract at two values, each through a parent whose default calls the abstract's slot
+/// (explicit-closing-implementations Requirement 8.5).
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class RestatedDefaultClosingEmissionTests
+{
+    private readonly HandBuiltSlots slots = new();
+    private readonly AbstractType sized;
+    private readonly Method size;
+    private readonly AbstractType atTwo;
+    private readonly AbstractType atOne;
+
+    public RestatedDefaultClosingEmissionTests()
+    {
+        sized = (AbstractType)HandBuiltSlots.Generic(Abstract("ISized<>"), "N", slots.Int);
+        TypeParameterDomainResolver.ProjectValues(sized);
+        size = Method(sized, "Size", new LiteralBody(0L));
+        atTwo = Abstract("IAtTwo");
+        atTwo.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(2)));
+        _ = Method(atTwo, "Twice", new CallBody(size));
+        atOne = Abstract("IAtOne");
+        atOne.BaseAbstractTypes.Add(slots.Closed(sized, slots.Literal(1)));
+        _ = Method(atOne, "Thrice", new CallBody(size));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void EachRestatedDefaultPassesTheValueOfTheClosingItWasReachedThrough(bool structure, bool reversed)
+    {
+        var lines = Routed(Conformer(structure, reversed));
+
+        Assert.Equal("return ((Probe.ISized)this).Size(2);", Returned(lines, "Twice"));
+        Assert.Equal("return ((Probe.ISized)this).Size(1);", Returned(lines, "Thrice"));
+    }
+
+    [Fact]
+    public void AClassWhoseOwnMemberFitsEveryClosingStillDispatchesTheOneAWithBlockMaps()
+    {
+        var conformer = Conformer(structure: false, reversed: false);
+        MapPrevAtOneBesideAnOwnSize(conformer);
+
+        var lines = Routed(conformer);
+
+        Assert.Equal("return ((Probe.ISized)this).Size(2);", Returned(lines, "Twice"));
+        Assert.Equal("return ((Probe.ISized)this).Size(1);", Returned(lines, "Thrice"));
+    }
+
+    [Fact]
+    public void AStructCallsItsOwnMemberAtOneClosingAndTheMappedMembersRelayAtTheOther()
+    {
+        var conformer = Conformer(structure: true, reversed: false);
+        MapPrevAtOneBesideAnOwnSize(conformer);
+
+        var lines = Routed(conformer);
+
+        Assert.Equal("return Size();", Returned(lines, "Twice"));
+        Assert.Matches(@"^return __conformance\w+\(1\);$", Returned(lines, "Thrice"));
+    }
+
+    [Fact]
+    public void AStructsMappedMemberIsReachedPastAnOwnMemberWhereTheAbstractIsNotValueRouted()
+    {
+        var conformer = Conformer(structure: true, reversed: false);
+        MapPrevAtOneBesideAnOwnSize(conformer);
+
+        var lines = TypeBody(conformer);
+
+        Assert.Equal("return Size();", Returned(lines, "Twice"));
+        Assert.Matches(@"^return __conformance\w+\(\);$", Returned(lines, "Thrice"));
+    }
+
+    private ConcreteType Conformer(bool structure, bool reversed)
+    {
+        ConcreteType conformer = structure ? HandBuiltModel.Struct("Conformer") : HandBuiltModel.Class("Conformer");
+        conformer.Modifiers = Public();
+        conformer.BaseAbstractTypes.AddRange(reversed ? [atOne, atTwo] : [atTwo, atOne]);
+        return conformer;
+    }
+
+    private void MapPrevAtOneBesideAnOwnSize(ConcreteType conformer)
+    {
+        _ = Method(conformer, "Size", new LiteralBody(7L));
+        var prev = Method(conformer, "Prev", new LiteralBody(1L));
+        var closing = slots.Closed(sized, slots.Literal(1));
+        conformer.ConformancesList.Add(new ConformanceDeclaration(conformer, closing, "Probe", [new MethodMapping(prev, size, closing)], [], HandBuiltModel.Node()));
+    }
+
+    private Method Method(MemberType owner, string name, MethodBody body)
+    {
+        Expression returned = body switch
+        {
+            CallBody { Callee: var callee } => new InvocationExpression(
+                HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), callee, []), [], slots.Int, callee, []),
+            LiteralBody { Value: var value } => HandBuiltModel.Literal(slots.Int, value),
+            _ => throw new ArgumentException("A body is a call or a literal.", nameof(body)),
+        };
+        var method = new Method(name, slots.Int, [], Public())
+        {
+            DeclaringType = owner,
+            Scope = owner.Scope,
+            Body = HandBuiltModel.Block(new ReturnStatement(returned, slots.Int)),
+        };
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
+    private List<string> Routed(ConcreteType conformer)
+    {
+        using var routes = SlotRoutes.Enter([sized.TypeParametersList[0]]);
+        using var store = SlotPredicates.Enter(new SlotRefinements());
+        return TypeBody(conformer);
+    }
+
+    private List<string> TypeBody(ConcreteType type)
+    {
+        var diagnostics = new DiagnosticBag();
+        var writer = new CSharpWriter();
+        var model = slots.Refinements.Built.Model;
+        TypeEmitter.EmitTypeBody(type, ConstraintClosureMap.Build(model, diagnostics), model.VariadicUses, writer, diagnostics);
+        Assert.False(diagnostics.HasErrors, string.Join("\n", diagnostics.ToImmutableArray().Select(diagnostic => diagnostic.Message)));
+        return [.. writer.ToString().Split('\n').Select(line => line.Trim())];
+    }
+
+    private static string Returned(List<string> lines, string method)
+    {
+        var declared = Assert.Single(Enumerable.Range(0, lines.Count), index => lines[index].EndsWith($"public int {method}()", StringComparison.Ordinal));
+        return lines[declared + 2];
+    }
+
+    private static AbstractType Abstract(string name)
+    {
+        return new AbstractType(name, "Probe", new Scope(null), null, null) { Modifiers = Public() };
+    }
+
+    private static MemberModifiers Public()
+    {
+        return new MemberModifiers { Accessibility = Accessibility.Public };
+    }
+
+    private abstract record MethodBody;
+
+    private sealed record LiteralBody(long Value) : MethodBody;
+
+    private sealed record CallBody(Method Callee) : MethodBody;
+}

@@ -61,6 +61,11 @@ internal static partial class AbstractDispatch
             return new ConstructedType(definition, definition.TypeParametersList);
         }
 
+        if(receiver is null && AbstractClosingEmitter.Closing(DefaultMemberDuplication.ReachedByWritten(definition)) is { } reached)
+        {
+            return reached;
+        }
+
         return Bounds(held)
             .Select(bound => AbstractClosingEmitter.Closing(bound) is { } closing && ReferenceEquals(closing.Definition, definition)
                 ? closing
@@ -162,10 +167,20 @@ internal static partial class AbstractDispatch
 
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
         var closings = ConversionClassifier.ClosingsOf(concrete, definition).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
-        var answers = closings.Count == 1 && SlotReads.Closing(receiving, definition) is { } only ? [only] : closings;
+        var answers = closings.Count == 1 && SlotReads.Closing(receiving, definition) is { } only ? [only]
+            : concrete is StructType && AbstractClosingEmitter.Closing(DefaultMemberDuplication.ReachedByWritten(definition)) is { } reached ? [reached]
+            : closings;
         var found = answers.ConvertAll(closing => ConformanceAnswers.Method(member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, concrete)?.Member);
 
-        return found.Count == 0 || Defaults(member, found[0]) || found.Exists(answer => !ReferenceEquals(answer, found[0])) ? null : found[0];
+        return found.Count == 0 || Defaults(member, found[0]) || found.Exists(answer => !ReferenceEquals(answer, found[0]))
+            || answers.Exists(closing => MappedAnswer(member, closing, fillers, concrete) is { } mapped && !ReferenceEquals(mapped, found[0])) ? null : found[0];
+    }
+
+    private static Method? MappedAnswer(Method member, ConstructedType closing, List<ConformanceAnalyzer.Filler> fillers, ConcreteType concrete)
+    {
+        return Mapped(concrete, closing) is { } mappings
+            ? ConformanceAnswers.Method(member, TypeSubstitution.ForReceiver(closing), fillers, mappings, interner: null, concrete)?.Member
+            : null;
     }
 
     public static string? AnswerName(Method? method, IMistType? held)

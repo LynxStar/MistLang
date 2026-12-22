@@ -169,9 +169,9 @@ internal static class QualifiedCall
 
     private static bool OnlyMapped(ConcreteType type, QualifiedAnswers.ClosingAnswer? answer, object? selected, TypeSubstitution substitution)
     {
-        return type is StructType && answer is { Qualified: false, Member: Method { DeclaringType: not AbstractType } }
+        return type is StructType && answer is { Qualified: false, Member: Method { DeclaringType: not AbstractType } mapped }
             && selected is Method slot
-            && ConformanceAnswers.Method(slot.SourceDeclaration ?? slot, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null) is null;
+            && !ReferenceEquals(ConformanceAnswers.Method(slot.SourceDeclaration ?? slot, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null)?.Member, mapped);
     }
 
     public static bool IsHidden(string name, Method method)

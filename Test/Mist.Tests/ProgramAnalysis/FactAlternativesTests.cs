@@ -139,6 +139,33 @@ public sealed class FactAlternativesTests
     }
 
     [Theory]
+    [InlineData(13, true)]
+    [InlineData(13, false)]
+    public void ARelationBetweenTwoValuesOutlivesASwitchOverAnotherValue(int constants, bool safe)
+    {
+        var h = new HandBuiltRefinements();
+        var a = new LocalVariable("a", h.Int);
+        var b = new LocalVariable("b", h.Int);
+        var j = new LocalVariable("j", h.Int);
+        var k = new LocalVariable("k", h.Int);
+        var either = h.Binary(compare(a, BinaryOperatorKind.Equal, j), BinaryOperatorKind.LogicalOr, compare(a, BinaryOperatorKind.Equal, k));
+        var condition = h.And(h.And(compare(j, BinaryOperatorKind.LessThan, b), compare(k, safe ? BinaryOperatorKind.LessThan : BinaryOperatorKind.LessThanOrEqual, b)), either);
+        var arms = Enumerable.Range(1, constants).Select(Pattern (arm) => h.Compare(h.Int, ComparisonKind.Equal, arm * 10L)).Append(new CatchAllPattern(HandBuiltModel.Node(), h.Int, null));
+        var switched = new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(h.Int, "n"),
+            [.. arms.Select((pattern, arm) => new SwitchArm(HandBuiltModel.Node(), pattern, null, h.Literal((long)arm)))], h.Int);
+        var after = HandBuiltRefinements.Need(HandBuiltRefinements.Read(a), h.Refine(h.Int, ComparisonKind.LessThan, HandBuiltRefinements.Read(b)));
+
+        var findings = h.Built.Analyze(new RefinementAnalyzer(), HandBuiltModel.Block(HandBuiltRefinements.If(condition, HandBuiltRefinements.Evaluate(switched), after)));
+
+        Assert.Equal(safe ? [] : ["MIST0272"], findings.Select(finding => finding.Number.Value));
+
+        Expression compare(LocalVariable left, BinaryOperatorKind kind, LocalVariable right)
+        {
+            return h.Binary(HandBuiltRefinements.Read(left), kind, HandBuiltRefinements.Read(right));
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void ABooleanLocalSelectsItsInitializerAlternative(bool holds)

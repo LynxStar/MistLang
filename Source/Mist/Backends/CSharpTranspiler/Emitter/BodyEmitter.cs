@@ -291,8 +291,7 @@ internal static partial class BodyEmitter
             {
                 List<(string?, string)> held = [.. lent.Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
 
-                if(statements[i] is ReturnStatement or IfStatement or WhileStatement or ForStatement or ForEachStatement
-                    || (statements[i] is ExpressionStatement evaluated && !DropInsertion.IsDiscardedTask(evaluated.Expression)))
+                if(statements[i] is IfStatement or WhileStatement or ForStatement or ForEachStatement || EndsWithItsExpression(statements[i]))
                 {
                     EmitWrapped(held, 0, () => EmitStatements([statements[i]], 0, writer, diagnostics), writer);
                     continue;
@@ -647,9 +646,8 @@ internal static partial class BodyEmitter
 
     private static void EmitWhile(WhileStatement whileStmt, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var guards = GuardChain.Split(whileStmt.Condition);
-
-        if(guards.Count == 1 && UnitHoisting.Plan(whileStmt.Condition).IsEmpty)
+        if(LifetimeLowering.OwedApart(whileStmt.Condition) is null && GuardChain.Split(whileStmt.Condition).Count == 1
+            && UnitHoisting.Plan(whileStmt.Condition).IsEmpty)
         {
             writer.Write("while (");
             EmitExpression(whileStmt.Condition, writer, diagnostics);
@@ -667,14 +665,15 @@ internal static partial class BodyEmitter
         writer.WriteLine("while (true)");
         using(writer.Block())
         {
-            GuardChain.EmitBreaks(guards, writer, diagnostics);
+            EmitLoopTest(whileStmt.Condition, writer, diagnostics);
             EmitBlock(whileStmt.Body, writer, diagnostics);
         }
     }
 
     private static void EmitIf(IfStatement ifStmt, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(GuardChain.Split(ifStmt.Condition) is { Count: > 1 } guards)
+        using var apart = EvaluateApart(ifStmt.Condition, writer, diagnostics, ifStmt.ThenBranch);
+        if(apart is null && GuardChain.Split(ifStmt.Condition) is { Count: > 1 } guards)
         {
             GuardChain.EmitIf(ifStmt, guards, writer, diagnostics);
             return;
@@ -692,7 +691,7 @@ internal static partial class BodyEmitter
 
         if(ifStmt.ElseBranch is IfStatement bindingElseIf
             && (bindingElseIf.ConditionBinds || !UnitHoisting.Plan(bindingElseIf.Condition).IsEmpty || LocalNames.RefReplays(bindingElseIf, after: false).Any()
-                || LifetimeLowering.Renewed(bindingElseIf).Count > 0))
+                || LifetimeLowering.Renewed(bindingElseIf).Count > 0 || LifetimeLowering.OwedApart(bindingElseIf.Condition) is not null))
         {
             writer.WriteLine("else");
             using(writer.Block())
@@ -1593,6 +1592,7 @@ internal static partial class BodyEmitter
                 writer.Append(
                     UnsafeReach.Implicit(fieldRef.Field)
                     ?? HeldStorage(fieldRef.Field, null, diagnostics)
+                    ?? AbsorbedStorage.Place(fieldRef.Field)
                     ?? FieldReceiver.Of(fieldRef.Field) + IdentifierSpelling.Of(fieldRef.Field.Name));
                 break;
             case PropertyReferenceExpression projected when ProjectedValueAccess.Declaring(projected) is { } declaring:
@@ -1604,6 +1604,7 @@ internal static partial class BodyEmitter
                 writer.Append(
                     UnsafeReach.Implicit(propertyRef.Property)
                     ?? HeldStorage(propertyRef.Property, null, diagnostics)
+                    ?? AbsorbedStorage.Place(propertyRef.Property)
                     ?? ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic)
                         + (QualifiedCall.Name(EnclosingType, propertyRef.Property) ?? IdentifierSpelling.Of(propertyRef.Property.Name)));
                 break;
@@ -2968,6 +2969,17 @@ internal static partial class BodyEmitter
         if(UnsafeReach.Access(memberAccess, () => RenderAt(memberAccess.Receiver, PostfixPrecedence, diagnostics)) is { } reached)
         {
             writer.Append(reached);
+            return;
+        }
+
+        if(receiverAs is null && memberAccess is { Receiver: ThisExpression, IsConditional: false } && AbsorbedStorage.Place(memberAccess.Member switch
+        {
+            FieldResult own => own.Field,
+            PropertyResult own => own.Property,
+            _ => null,
+        }) is { } absorbed)
+        {
+            writer.Append(absorbed);
             return;
         }
 

@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -88,6 +89,58 @@ public sealed class RefStructPositionDecisionTests
     }
 
     [Theory]
+    [InlineData("ref-struct", "MIST0250")]
+    [InlineData("Int32", "MIST0250")]
+    [InlineData("Char", null)]
+    [InlineData("refined-char", null)]
+    [InlineData("plain-struct", null)]
+    public void AHoleBoxesEveryRefStructButASpanOfCharacters(string shape, string? expected)
+    {
+        IMistType held = shape switch
+        {
+            "ref-struct" => cursor,
+            "plain-struct" => HandBuiltModel.Struct("Point"),
+            "refined-char" => SpanOf(HandBuiltModel.Refined(model.Type("Char"), "Letter")),
+            _ => SpanOf(model.Type(shape)),
+        };
+
+        Assert.Equal(expected, RefStructPositions.Hole(held)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData("String", false, true, null)]
+    [InlineData("Int32", false, true, null)]
+    [InlineData("String", true, true, null)]
+    [InlineData("span of Char", false, true, null)]
+    [InlineData("span of Int32", false, true, "MIST0250")]
+    [InlineData("String", false, false, "MIST0250")]
+    public void AHoleFormatsWhatAnImplicitConversionOfTheRefStructYields(string target, bool isGeneric, bool isImplicit, string? expected)
+    {
+        var declaring = isGeneric ? GenericCursor() : cursor;
+        IMistType held = isGeneric ? model.Interner.GetOrCreateConstructedType(declaring, [model.Type("Int32")]) : cursor;
+        IMistType result = target.StartsWith("span of ", StringComparison.Ordinal) ? SpanOf(model.Type(target["span of ".Length..])) : model.Type(target);
+        declaring.CastOperatorsList.Add(new CastOperator(result, new Parameter("value", held), isImplicit, new MemberModifiers { IsStatic = true }));
+
+        Assert.Equal(expected, RefStructPositions.Hole(held)?.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(true, false, "MIST0244")]
+    [InlineData(true, true, null)]
+    [InlineData(false, false, null)]
+    public void ARefStructCannotFillASlotThatTakesItAsATypeArgument(bool isRef, bool parameterized, string? expected)
+    {
+        var sequence = new AbstractType("ISequence", "Probe", new Scope(null), null, null);
+        var slot = new TypeSlot("Enumerator", 0, sequence.Scope, sequence);
+        if(parameterized)
+        {
+            _ = DeclarationFragments.Parameter(slot, sequence.Scope, "T");
+        }
+
+        Assert.Equal(expected, RefStructPositions.Slot(slot, isRef ? cursor : HandBuiltModel.Struct("Point"))?.Number.Value);
+    }
+
+    [Theory]
     [InlineData("abstract")]
     [InlineData("unknown")]
     public void ARefStructConvertedToWhatIsNotOneIsBoxed(string target)
@@ -116,6 +169,12 @@ public sealed class RefStructPositionDecisionTests
         };
 
         Assert.Null(Assignability.Boxing(conversion.From, conversion.To, model.Interner));
+    }
+
+    private static ConstructedType SpanOf(IMistType element)
+    {
+        var span = new StructType("Span<,>", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsRef = true } };
+        return new ConstructedType(span, [element]);
     }
 
     private static StructType GenericCursor()

@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Model.Expressions;
@@ -6,7 +7,7 @@ namespace Mist.ProgramAnalysis;
 
 internal sealed partial class FunctionValueUses
 {
-    private readonly Dictionary<Body, List<Invocation>> contexts = [];
+    private readonly Dictionary<(Body Body, bool OutputsEscape, int Entry), List<Invocation>> contexts = [];
     private readonly Queue<Invocation> pending = [];
     private readonly Queue<Invocation> reporting = [];
     private Invocation current = null!;
@@ -91,14 +92,15 @@ internal sealed partial class FunctionValueUses
 
     private Invocation Context(Body body, State entry, bool outputsEscape)
     {
-        if(!contexts.TryGetValue(body, out var entries))
+        var key = (body, outputsEscape, HashOf(entry));
+        if(!contexts.TryGetValue(key, out var entries))
         {
-            contexts.Add(body, entries = []);
+            contexts.Add(key, entries = []);
         }
 
         foreach(var existing in entries)
         {
-            if(existing.OutputsEscape == outputsEscape && Same(existing.Entry, entry))
+            if(Same(existing.Entry, entry))
             {
                 return existing;
             }
@@ -108,6 +110,34 @@ internal sealed partial class FunctionValueUses
         entries.Add(context);
         Schedule(context);
         return context;
+    }
+
+    /// <summary>Reads only what <see cref="Same"/> compares, in no order, so equal entries always share a bucket.</summary>
+    private static int HashOf(State state)
+    {
+        return HashCode.Combine(state.Frame, HashOf(state.Values), HashOf(state.Aliases), HashOf(state.Escaped), HashOf(state.Shared), HashOf(state.Active));
+    }
+
+    private static int HashOf<T>(ImmutableDictionary<object, ImmutableHashSet<T>> entries)
+    {
+        var hash = 0;
+        foreach(var (slot, items) in entries)
+        {
+            hash += HashCode.Combine(slot, HashOf(items));
+        }
+
+        return hash;
+    }
+
+    private static int HashOf<T>(ImmutableHashSet<T> items)
+    {
+        var hash = 0;
+        foreach(var item in items)
+        {
+            hash += HashCode.Combine(item);
+        }
+
+        return hash;
     }
 
     private void Schedule(Invocation call)

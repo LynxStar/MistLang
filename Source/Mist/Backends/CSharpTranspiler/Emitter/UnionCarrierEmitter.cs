@@ -401,7 +401,7 @@ internal static class UnionCarrierEmitter
 
         var covered = destination.Where(entry => entry.Constituents.Any(target =>
             sharesEntry ? Covers(source, target) : UnionStorage.CanForgetPurity(source, target))).ToList();
-        if(covered is [var unique])
+        if(UnionEntry.Sole(source, covered, entry => entry.Member) is { } unique)
         {
             return (unique, false);
         }

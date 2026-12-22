@@ -54,7 +54,7 @@ internal static class ConstructorConstraintSelection
         var applicable = matching.Where(i => signatures[i].Zip(arguments)
             .All(pair => ConversionRelation.IsImplicit(closed(pair.Second), closed(pair.First)))).ToList();
         var preferred = applicable.Where(i => applicable.All(j => i == j
-            || signatures[i].Zip(signatures[j]).All(pair => ConversionRelation.IsWithin(pair.First, pair.Second)))).ToList();
+            || signatures[i].Zip(signatures[j]).All(pair => ConversionRelation.IsNarrower(pair.First, pair.Second)))).ToList();
         return preferred.Count == 1 ? preferred[0] : -1;
 
         IMistType closed(IMistType type)

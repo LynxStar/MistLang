@@ -92,7 +92,8 @@ internal static class ConversionRelation
             return TypeIdentity.Same(from, to)
                 || WidensIntoUnion(from, to, copying)
                 || WidensElementwise(from, to, copying)
-                || DropsPurity(from, to);
+                || DropsPurity(from, to)
+                || InheritsQualified(from, to);
         }
 
         if(ResultTypes.Of(from) is not null && ResultTypes.Of(to) is not null)
@@ -440,7 +441,8 @@ internal static class ConversionRelation
     /// Containment into a union: a value of a constituent is already a value of the union, and
     /// a union is within another whose constituents cover its own. Each arm recurses through
     /// <see cref="IsWithin"/> so numeric widening and inheritance reach INTO the constituent
-    /// test -- a byte is within <c>int | string</c>.
+    /// test -- a byte is within <c>int | string</c>. A value that only several lease-qualified bases would
+    /// take is within none, since nothing says which of them it enters by.
     /// </summary>
     private static bool WidensIntoUnion(IMistType from, IMistType to, Copying copying)
     {
@@ -454,10 +456,22 @@ internal static class ConversionRelation
             var constituentCopying = OptionalUnion.IsOptional(toUnion) ? copying : Copying.None;
 
             return fromUnion.Constituents.All(
-                constituent => toUnion.Constituents.Any(target => ReferenceEquals(constituent, target) || IsWithin(constituent, target, constituentCopying)));
+                constituent => toUnion.Constituents.Any(target => ReferenceEquals(constituent, target))
+                    || Enters(constituent, toUnion, constituentCopying));
         }
 
-        return toUnion.Constituents.Any(constituent => IsWithin(from, constituent, Copying.None));
+        return Enters(from, toUnion, Copying.None);
+    }
+
+    private static bool Enters(IMistType from, UnionType union, Copying copying)
+    {
+        if(!TypeIdentity.HasQualification(union))
+        {
+            return union.Constituents.Any(constituent => IsWithin(from, constituent, copying));
+        }
+
+        var claimants = union.Constituents.Where(constituent => IsWithin(from, constituent, copying)).ToList();
+        return claimants.Count == 1 || claimants.Exists(constituent => !InheritsQualified(from, constituent));
     }
 
     /// <summary>
@@ -481,6 +495,44 @@ internal static class ConversionRelation
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Ranks two targets and never admits a conversion: it also counts the ancestors
+    /// <see cref="InheritsQualified"/> declines because a value converted to them would shed a lease its
+    /// type states, and ranking converts no value.
+    /// </summary>
+    public static bool IsNarrower(IMistType from, IMistType to)
+    {
+        if(IsWithin(from, to))
+        {
+            return true;
+        }
+
+        if(!TypeIdentity.HasQualification(from))
+        {
+            return false;
+        }
+
+        from = Structural(from);
+        to = Structural(to);
+
+        return WidensToUnknown(from, to)
+            || Inherits(from, to)
+            || (to is UnionType wider && (from is UnionType union ? union.Constituents : [from]).All(
+                constituent => wider.Constituents.Any(target => IsNarrower(constituent, target))))
+            || (from is ITupleType source && to is ITupleType target && source.ElementTypes.Count == target.ElementTypes.Count
+                && source.ElementTypes.Zip(target.ElementTypes).All(pair => IsNarrower(pair.First, pair.Second)));
+    }
+
+    public static bool InheritsQualified(IMistType from, IMistType to)
+    {
+        return to is ConstructedType target
+            && TypeIdentity.HasQualification(to)
+            && (!TypeIdentity.HasQualification(from)
+                || (from is ConstructedType { Enclosing: null } source && source.TypeArguments.All(argument =>
+                    !TypeIdentity.HasQualification(argument) || target.TypeArguments.Any(carried => TypeIdentity.Same(argument, carried)))))
+            && Inherits(from, to);
     }
 
     public static IEnumerable<IMistType> Bases(IMistType type)

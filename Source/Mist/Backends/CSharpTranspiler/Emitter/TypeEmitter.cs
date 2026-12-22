@@ -191,13 +191,18 @@ internal static partial class TypeEmitter
                 ValueRouteEmitter.EmitConstructor(concrete, writer, diagnostics);
             }
 
-            foreach(var ancestor in flattened?.Ancestors ?? [])
-            {
-                StructInitEmitter.EmitFor(ancestor, initNames!, writer, diagnostics, ref anyEmitted, (StructType)type);
-            }
-
             if(flattened is not null)
             {
+                using(var absorbed = AbsorbedStorage.Enter((StructType)type, flattened))
+                {
+                    foreach(var ancestor in flattened.Ancestors)
+                    {
+                        StructInitEmitter.EmitFor(ancestor, initNames!, writer, diagnostics, ref anyEmitted, (StructType)type);
+                    }
+
+                    absorbed.EmitAccessors(writer);
+                }
+
                 EmitAncestorFactory((StructType)type, flattened, writer, ref anyEmitted);
             }
 
@@ -376,6 +381,7 @@ internal static partial class TypeEmitter
                 if(concrete is ClassType conformer)
                 {
                     InheritedDefaultBridges.EmitRelays(conformer, writer, diagnostics, ref anyEmitted);
+                    UnknownClosingRelays.Emit(conformer, writer, diagnostics, ref anyEmitted);
                     InheritedDefaultBridges.EmitInherited(conformer, reimplemented, writer, diagnostics, ref anyEmitted);
                 }
 

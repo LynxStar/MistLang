@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
@@ -12,12 +13,17 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// The test against a class or struct closed with <c>unknown</c>, which <see cref="TypeNameEmitter"/> spells
 /// <c>dynamic</c>: C# has no pattern for "any closing of this declaration", so the object's own class is asked at run
 /// time (runtime-dependent-values Requirement 9.7). The asked closing is passed as its nominal C# type, where a type
-/// argument spelled <c>object</c> can only be <c>unknown</c> and so admits every argument. A declaration emitted once per instantiation has no C# generic its closings share, so each instance that fits is named
+/// argument spelled <c>object</c> can only be <c>unknown</c> and so admits every argument. An <c>unknown</c> dependent slot
+/// is spelled as a stand-in nested in the runtime class, since <c>object</c> breaks the constraint to the slot's carriers.
+/// A declaration emitted once per instantiation has no C# generic its closings share, so each instance that fits is named
 /// instead; an instance holds a value-routed slot open, and the slot is compared beside this test.
 /// </summary>
 internal static class UnknownClosings
 {
     private const string Runtime = "MistǀUnknownClosing";
+
+    [ThreadStatic]
+    private static SortedSet<DependentKind>? standIns;
 
     [field: ThreadStatic]
     public static bool Used { get; private set; }
@@ -25,6 +31,20 @@ internal static class UnknownClosings
     public static void Reset()
     {
         Used = false;
+        standIns = null;
+    }
+
+    public static string? StandIn(TypeParameter slot, IMistType argument)
+    {
+        if(argument is not (UnknownType or UnknownValueType) || !slot.IsDependent
+            || slot.Domain is not { } domain || DependentDomains.Primitive(domain) is not { } primitive
+            || DependentDomains.KindOf(primitive) is not { } kind || DependentCarrierNames.Witness(kind) is null)
+        {
+            return null;
+        }
+
+        _ = (standIns ??= []).Add(kind);
+        return $"{TypeNames.Of(Runtime)}.Any{kind}";
     }
 
     public static bool ReadsMembers(PropertyPattern property)
@@ -51,7 +71,7 @@ internal static class UnknownClosings
         var asked = closing.Definition is MemberType definition && UnionSpecialization.Specializes(definition)
             ? UnionSpecialization.InstancesOf(definition).Where(instance => Admits(closing, instance))
             : [closing];
-        var types = asked.Select(TypeNameEmitter.EmitNominal).Distinct(StringComparer.Ordinal).Select(spelled => $", typeof({spelled})");
+        var types = asked.Select(TypeNameEmitter.EmitAsked).Distinct(StringComparer.Ordinal).Select(spelled => $", typeof({spelled})");
         return $"{TypeNames.Of(Runtime)}.Is({value}{string.Concat(types)})";
     }
 
@@ -103,6 +123,12 @@ internal static class UnknownClosings
         }
 
         writer.WriteBlankLine();
-        writer.WriteLine($"private static bool Admits({type} held, {type} asked) => asked == typeof(object) || Fits(held, asked);");
+        writer.WriteLine($"private static bool Admits({type} held, {type} asked) => asked == typeof(object) || asked.DeclaringType == typeof({Runtime}) || Fits(held, asked);");
+
+        foreach(var kind in standIns ?? [])
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine($"public readonly struct Any{kind} : {TypeNames.Of(DependentCarrierNames.Witness(kind)!)} {{ public static {DependentCarrierNames.WitnessType(kind)} Value => default; }}");
+        }
     }
 }

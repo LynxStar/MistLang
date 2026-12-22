@@ -32,6 +32,9 @@ internal static partial class TypeNameEmitter
     [ThreadStatic]
     private static bool nominalArguments;
 
+    [ThreadStatic]
+    private static bool asking;
+
     /// <summary>
     /// Spells every type parameter bound by <paramref name="substitution"/> as its argument for the
     /// scope's duration: how a member inherited from a generic base is written inside the struct that
@@ -165,6 +168,20 @@ internal static partial class TypeNameEmitter
     {
         using var nominal = new NominalArgumentsScope(required: true);
         return Emit(type);
+    }
+
+    public static string EmitAsked(IMistType closing)
+    {
+        asking = true;
+
+        try
+        {
+            return EmitNominal(closing);
+        }
+        finally
+        {
+            asking = false;
+        }
     }
 
     /// <summary>

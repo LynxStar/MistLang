@@ -33,6 +33,22 @@ public sealed class UnknownClosingCarrierTests
     }
 
     [Fact]
+    public void AnUnknownSlotKeptAsACSharpParameter_IsAskedWithAStandInThatMeetsItsConstraint()
+    {
+        var cell = UnknownViewDecisionTests.Generic("Cell<,>", null, "T");
+        cell.TypeParametersList.Add(new TypeParameter("N", 1, cell.Scope, cell) { IsDependent = true, Domain = model.Type("Int32") });
+        var union = new UnionType([new ConstructedType(cell, [UnknownType.Instance, UnknownType.Instance]), model.Type("Int32")]);
+        UnknownClosings.Reset();
+
+        Assert.Contains("typeof(Probe.Cell<object, MistǀUnknownClosing.AnyIntegral>)", Carrier(union), StringComparison.Ordinal);
+
+        var runtime = new CSharpWriter();
+        UnknownClosings.Emit(runtime);
+        Assert.Contains("public readonly struct AnyIntegral : IConstIntegral", runtime.ToString(), StringComparison.Ordinal);
+        Assert.Contains("asked.DeclaringType == typeof(MistǀUnknownClosing)", runtime.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AMemberReadUnderANegation_IsComposedOutsideThePattern()
     {
         var closed = new ConstructedType(box, [UnknownType.Instance]);

@@ -282,10 +282,14 @@ internal static partial class TypeNameEmitter
     /// </summary>
     internal static string EmitArgument(IMistType definition, int ordinal, IMistType argument)
     {
-        return definition is IHasTypeParameters generic
-            && ordinal < generic.TypeParametersList.Count
-            && DependentCarrierNames.SlotCarrier(generic.TypeParametersList[ordinal], argument) is { } carrier
-                ? TypeNames.Of("", carrier)
-                : Emit(argument);
+        if(definition is not IHasTypeParameters generic || ordinal >= generic.TypeParametersList.Count)
+        {
+            return Emit(argument);
+        }
+
+        var slot = generic.TypeParametersList[ordinal];
+        return DependentCarrierNames.SlotCarrier(slot, argument) is { } carrier
+            ? TypeNames.Of("", carrier)
+            : (asking ? UnknownClosings.StandIn(slot, argument) : null) ?? Emit(argument);
     }
 }

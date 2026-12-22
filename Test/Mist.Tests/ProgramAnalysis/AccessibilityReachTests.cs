@@ -269,6 +269,45 @@ public sealed class AccessibilityReachTests
         Expect(fragment, number);
     }
 
+    [Theory]
+    [InlineData("method group", Accessibility.Internal, Accessibility.Internal, "MIST0159")]
+    [InlineData("method group", Accessibility.Public, Accessibility.Internal, "MIST0159")]
+    [InlineData("call", Accessibility.Internal, Accessibility.Internal, "MIST0159")]
+    [InlineData("call", Accessibility.Public, Accessibility.Internal, "MIST0159")]
+    [InlineData("property", Accessibility.Internal, Accessibility.Internal, "MIST0159")]
+    [InlineData("property", Accessibility.Public, Accessibility.Internal, "MIST0159")]
+    [InlineData("method group", Accessibility.Internal, Accessibility.Public, "MIST0161")]
+    [InlineData("method group", Accessibility.Public, Accessibility.Public, "MIST0161")]
+    public void AnExtensionUseOnAValueAlreadyRefusedAddsNoFinding(string use, Accessibility access, Accessibility source, string number)
+    {
+        var fragment = new DeclarationFragments();
+        var library = new MistAssembly("Lib", MistAssemblyKind.Reference);
+        var hidden = fragment.Class("Hidden", access: Accessibility.Internal);
+        var api = fragment.Class("Api");
+        hidden.Assembly = library;
+        api.Assembly = library;
+        var made = new Field("Made", hidden, OwnershipKind.Unrestricted, DeclarationFragments.Public with { Accessibility = source })
+        {
+            DeclaringType = api,
+            DeclarationNode = HandBuiltModel.Node(20),
+        };
+        api.FieldsList.Add(made);
+        var value = new MemberAccessExpression(HandBuiltModel.Node(30), new TypeReferenceExpression(HandBuiltModel.Node(), api), "Made", hidden,
+            member: new FieldResult(made, api, []));
+        var block = new ExtensionBlock("self", "Lib", new Scope(null), new ExtensionBlockDeclarationNode()) { ResolvedReceiverType = hidden };
+        var modifiers = DeclarationFragments.Public with { Accessibility = access };
+        var method = new Method("Peek", hidden, [], modifiers) { DeclaringBlock = block };
+        var at = HandBuiltModel.Node(40);
+        fragment.Root = use switch
+        {
+            "call" => new InvocationExpression(at, new MemberAccessExpression(HandBuiltModel.Node(), value, "Peek", hidden), [], hidden, method, []),
+            "property" => new ExtensionPropertyAccessExpression(at, value, new Property("Size", hidden, modifiers), "Extensions", hidden) { Block = block },
+            _ => new FunctionReferenceExpression(at, value, method, hidden),
+        };
+
+        Expect(fragment, number);
+    }
+
     private static void Expect(DeclarationFragments fragment, string? number)
     {
         Assert.Equal(number is null ? [] : [number], fragment.Run(new AccessibilityAnalyzer()).Select(found => found.Number.Value));

@@ -80,6 +80,26 @@ public sealed class ExtensionReachDecisionTests
         Assert.Null(ExtensionReach.Decide(null, App, ExtensionReach.Of(call)!));
     }
 
+    [Theory]
+    [InlineData("return", false, false, true)]
+    [InlineData("return", false, true, false)]
+    [InlineData("receiver", true, false, false)]
+    [InlineData("receiver", true, true, false)]
+    public void ANewtypeCloneIsRefusedOnlyWhatAnotherProjectsSourceReachesFromAVisibleValue(
+        string position, bool throughHidden, bool sameProject, bool refused)
+    {
+        var hidden = Hidden();
+        var source = HandBuiltModel.Class("Source");
+        source.Assembly = sameProject ? App : Library;
+        var clone = HandBuiltModel.Class("Clone");
+        clone.CloneSource = source;
+        var use = Use(position, hidden, Accessibility.Internal);
+
+        var refusal = ExtensionReach.Decide(clone, App, throughHidden ? use with { Through = hidden } : use);
+
+        Assert.Equal(refused, refusal is not null);
+    }
+
     private static ClassType Hidden()
     {
         var hidden = HandBuiltModel.Class("Hidden");

@@ -74,7 +74,7 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
             }
         }
 
-        JudgeExtensions(context, JudgeNamings(context));
+        var refused = JudgeNamings(context);
 
         foreach(var type in context.Types)
         {
@@ -107,23 +107,41 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
         {
             CheckPredicate(context, declared.Predicate, declared.Site);
         }
+
+        JudgeExtensions(context, refused);
     }
 
+    /// <summary>
+    /// A receiver of a type the use cannot reach usually came from a use already refused, so its extension member is
+    /// not a second mistake. Inference can produce one with nothing refused, and only this finding then stops the program.
+    /// </summary>
     private static void JudgeExtensions(AnalysisContext context, HashSet<MistType> named)
     {
         var refusals = context.Nodes.Select(ExtensionReach.Of).OfType<ExtensionUse>()
             .Select(use => ExtensionReach.Decide(context.OwnerOf(use.At), context.AssemblyOf(use.At), use))
-            .OfType<ExtensionRefusal>().Where(refusal => !named.Contains(refusal.Hidden)).ToList();
+            .OfType<ExtensionRefusal>().Where(refusal => !named.Contains(refusal.Hidden))
+            .ToLookup(refusal => refusal.IsThroughHidden);
 
-        foreach(var (use, hidden, _) in refusals.Where(refusal => refusal.IsMember))
+        ReportExtensions(context, named, refusals[false]);
+
+        if(!context.HasErrors)
         {
-            _ = named.Add(hidden);
+            ReportExtensions(context, named, refusals[true]);
+        }
+    }
+
+    private static void ReportExtensions(AnalysisContext context, HashSet<MistType> named, IEnumerable<ExtensionRefusal> refusals)
+    {
+        foreach(var refusal in refusals.Where(refusal => refusal.IsMember))
+        {
+            var use = refusal.Use;
+            _ = named.Add(refusal.Hidden);
             ReportMember(context, use.At.Node, [use.At], use.Name, use.Modifiers.Accessibility, AccessDomains.Where(Accessibility.Internal));
         }
 
-        foreach(var (use, hidden, _) in refusals.Where(refusal => !refusal.IsMember && !named.Contains(refusal.Hidden)))
+        foreach(var refusal in refusals.Where(refusal => !refusal.IsMember && !named.Contains(refusal.Hidden)))
         {
-            ReportType(context, ProgramAnalysisDiagnostics.InaccessibleType, use.At.Node, hidden);
+            ReportType(context, ProgramAnalysisDiagnostics.InaccessibleType, refusal.Use.At.Node, refusal.Hidden);
         }
     }
 

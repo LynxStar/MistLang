@@ -30,8 +30,8 @@ internal sealed class NewExpression(
     public IReadOnlyList<IMistType>? ParameterTypes { get; } = parameterTypes;
 
     /// <summary>
-    /// No constructor constraint took the arguments as first typed, so some were bound again for one. Emission must
-    /// not pick a factory from the resulting types: a <c>5</c> that won as a byte is still typed int.
+    /// Mist's own conversions do not say which constructor constraint takes the arguments. Emission must not pick a
+    /// factory from their types: a <c>5</c> that C# passes as a byte is still typed int.
     /// </summary>
     public bool IsLeftToCSharp { get; init; }
 

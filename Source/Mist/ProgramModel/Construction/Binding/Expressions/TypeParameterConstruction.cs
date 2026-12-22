@@ -13,12 +13,12 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
 /// The choice names no constructor: a constraint promises a signature, and which constructor answers it is each
-/// type argument's. Arguments keep their natural types wherever a signature accepts those, and only the ones it
-/// does not are bound again against it, as an ordinary constructor's parameter would have bound them. The choice
-/// among the signatures is then C#'s, since the arguments' types no longer show why one won. A signature counts
-/// against the others even where only C# can tell whether it takes the arguments, so where none is proven best an
-/// argument is bound again only against a type every candidate gives it. A call that holds an array literal is
-/// refused instead where no candidate can be best, since its written element type fixes no signature.
+/// type argument's. C# makes that choice from the arguments as they are emitted, and binding one again can emit it
+/// differently: an array literal takes another element type, and <c>void</c> turns from a type into absence. So
+/// arguments C# may already take for some signature are passed as first bound, even where only C# can tell. Only when
+/// it can take them for none are they bound again, each against the best signature's type or, where none is proven
+/// best, against a type every candidate gives it. A call that holds an array literal is refused where no candidate
+/// can be best.
 /// </summary>
 internal static class TypeParameterConstruction
 {
@@ -62,8 +62,8 @@ internal static class TypeParameterConstruction
 
         var interner = context.ProgramModel.TypeInterner;
         var written = Written(arguments, argumentList);
-        var candidates = ConstructorConstraintSelection.Signatures(parameter)
-            .FindAll(signature => signature.Count == arguments.Count)
+        var sameLength = ConstructorConstraintSelection.Signatures(parameter).FindAll(signature => signature.Count == arguments.Count);
+        var candidates = sameLength
             .ConvertAll(signature => (Signature: signature, Reach: Weakest(signature.Select((target, i) => reachOf(i, target)))))
             .FindAll(candidate => candidate.Reach != Reach.None);
         var fitting = candidates.FindAll(candidate => candidate.Reach == Reach.Proven).ConvertAll(candidate => candidate.Signature);
@@ -73,6 +73,13 @@ internal static class TypeParameterConstruction
             return null;
         }
 
+        var standing = sameLength.FindAll(signature => signature.Select((target, i) => standsFor(i, target)).All(stands => stands));
+
+        if(standing.Count > 0)
+        {
+            return isRefusedForItsArray(standing, fitting.FindAll(standing.Contains)) ? null : arguments;
+        }
+
         var signatures = candidates.ConvertAll(candidate => candidate.Signature);
 
         if(ConstraintSignatureOrder.Best(signatures, arguments, interner) is { } best && fitting.Contains(best))
@@ -80,8 +87,7 @@ internal static class TypeParameterConstruction
             return [.. arguments.Select((_, i) => boundAgainst(i, best[i]))];
         }
 
-        if(arguments.Any(argument => HoldsArray(argument, interner))
-            && !signatures.Exists(signature => ConstraintSignatureOrder.MayBeBest(signature, fitting, arguments, interner)))
+        if(isRefusedForItsArray(signatures, fitting))
         {
             return null;
         }
@@ -90,6 +96,19 @@ internal static class TypeParameterConstruction
             signatures.TrueForAll(signature => ConstraintSignatureOrder.IsSame(signature[i], fitting[0][i], interner))
                 ? boundAgainst(i, fitting[0][i])
                 : argument)];
+
+        bool isRefusedForItsArray(List<IReadOnlyList<IMistType>> competing, List<IReadOnlyList<IMistType>> proven)
+        {
+            return arguments.Any(argument => HoldsArray(argument, interner))
+                && !competing.Exists(signature => ConstraintSignatureOrder.MayBeBest(signature, proven, arguments, interner));
+        }
+
+        bool standsFor(int i, IMistType target)
+        {
+            return writtenRef[i]
+                ? ConstructorConstraintSelection.Fits(arguments[i], target, interner)
+                : ReachOf(arguments[i], target, interner) != Reach.None;
+        }
 
         Reach reachOf(int i, IMistType target)
         {
@@ -144,9 +163,49 @@ internal static class TypeParameterConstruction
             return parts;
         }
 
-        var armsMayReach = value is SwitchExpression selection && selection.Arms.All(arm => ReachOf(arm.Result, target, interner) != Reach.None);
+        if(value is LambdaExpression && ContextualLambdaTarget.IsGeneralUnion(target, interner))
+        {
+            return Reach.None;
+        }
 
-        return parts != Reach.None && (armsMayReach || UnprovenConversion.MayExist(value, target, interner)) ? Reach.Unproven : Reach.None;
+        return parts != Reach.None && (ReachesByParts(value, target, interner) || UnprovenConversion.MayExist(value, target, interner))
+            ? Reach.Unproven
+            : Reach.None;
+    }
+
+    private static bool ReachesByParts(Expression value, IMistType target, TypeInterner interner)
+    {
+        return value switch
+        {
+            SwitchExpression selection => selection.Arms.All(arm => reaches(arm.Result, target)),
+            TupleLiteralExpression tuple => ConversionClassifier.Normalized(target, interner) is UnionType union
+                ? union.Constituents.Any(part => reaches(tuple, part))
+                : TupleLiteralConversion.Slots(tuple, target, interner) is not null,
+            LambdaExpression { Type: IFunctionType natural } lambda => ContextualLambdaTarget.Of(target, interner) is { } shape
+                && natural.ParameterTypes.Count == shape.ParameterTypes.Count
+                && natural.ParameterTypes.Zip(shape.ParameterTypes).All(pair => ConstraintSignatureOrder.IsSame(pair.First, pair.Second, interner))
+                && ResultsReach(lambda, shape.ReturnType, interner),
+            _ => false,
+        };
+
+        bool reaches(Expression part, IMistType slot)
+        {
+            return ReachOf(part, slot, interner) != Reach.None;
+        }
+    }
+
+    private static bool ResultsReach(LambdaExpression lambda, IMistType target, TypeInterner interner)
+    {
+        if(OptionalUnion.IsVoid(target))
+        {
+            return lambda.Result is InvocationExpression or NewExpression or AssignmentExpression or CompoundAssignmentExpression;
+        }
+
+        var result = lambda.IsAsync ? TaskResult.Of(target) ?? target : target;
+        var values = lambda.Body is { } body ? LambdaBinder.Returns(body).Select(returned => returned.Value) : [lambda.Result];
+
+        return values.OfType<Expression>().All(value => ReachOf(value, result, interner) != Reach.None
+            && (ResultTypes.Of(result) is null || ResultTypes.Of(value.Type) is not null));
     }
 
     private static Reach Weakest(IEnumerable<Reach> reaches)

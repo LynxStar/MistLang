@@ -58,16 +58,16 @@ internal static class UnprovenConversion
         if(DelegateShape.Of(from) is { } fromShape && DelegateShape.Of(to) is { } toShape)
         {
             return fromShape.ParameterTypes.Count == toShape.ParameterTypes.Count
-                && fromShape.ParameterTypes.Zip(toShape.ParameterTypes).All(pair => Converts(pair.Second, pair.First, interner))
-                && Converts(fromShape.ReturnType, toShape.ReturnType, interner);
+                && fromShape.ParameterTypes.Zip(toShape.ParameterTypes).All(pair => ConvertsReference(pair.Second, pair.First, interner))
+                && ConvertsReference(fromShape.ReturnType, toShape.ReturnType, interner);
         }
 
         if(LiteralBinder.ArrayElementType(to) is { } toElement)
         {
-            return LiteralBinder.ArrayElementType(from) is { } fromElement && ConvertsElement(fromElement, toElement, interner);
+            return LiteralBinder.ArrayElementType(from) is { } fromElement && ConvertsReference(fromElement, toElement, interner);
         }
 
-        return !IsPrimitive(to) && IsForeign(to) && from.FullyQualifiedName != "System.Object" && !(RefStructs.Is(from) && !RefStructs.Is(to)) && MayReachForeign(from, to, interner);
+        return !IsPrimitive(to) && IsForeign(to) && to.FullyQualifiedName != WellKnownTypes.Regex.FullyQualifiedName && from.FullyQualifiedName != "System.Object" && !(RefStructs.Is(from) && !RefStructs.Is(to)) && MayReachForeign(from, to, interner);
     }
 
     private static bool MayReachForeign(IMistType from, IMistType to, TypeInterner interner)
@@ -79,7 +79,7 @@ internal static class UnprovenConversion
 
         if(LiteralBinder.ArrayElementType(from) is { } element && to is ConstructedType { TypeArguments: [var argument] })
         {
-            return ConversionRelation.IsIdentity(element, argument) || ConvertsElement(element, argument, interner);
+            return ConvertsReference(element, argument, interner);
         }
 
         if(from is ConstructedType source && to is ConstructedType target && ConversionRelation.IsIdentity(source.Definition, target.Definition))
@@ -109,9 +109,9 @@ internal static class UnprovenConversion
                 .Where(function => function.Operator.IsImplicit && Converts(function.Result, to, interner));
     }
 
-    private static bool ConvertsElement(IMistType from, IMistType to, TypeInterner interner)
+    private static bool ConvertsReference(IMistType from, IMistType to, TypeInterner interner)
     {
-        return !ConversionRelation.IsIdentity(from, to) && !IsValueType(from) && Converts(from, to, interner);
+        return ConversionRelation.IsIdentity(from, to) || (!IsValueType(from) && !IsValueType(to) && ResultTypes.Of(to) is null && Converts(from, to, interner));
     }
 
     /// <summary>
@@ -144,7 +144,8 @@ internal static class UnprovenConversion
             ResultIdentityExpression identity => IsConstant(identity.Operand),
             UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negated => IsConstant(negated.Operand),
             BinaryExpression binary => IsConstant(binary.Left) && IsConstant(binary.Right),
-            CastExpression { IsConditional: false } cast => IntegralConstant.IsIntegral(cast.TargetType) && IsConstant(cast.Operand),
+            CastExpression { IsConditional: false } cast => (cast.TargetType is EnumType || IntegralConstant.IsIntegral(cast.TargetType)) && IsConstant(cast.Operand),
+            MemberAccessExpression { IsConditional: false, Member: EnumMemberResult } => true,
             FieldReferenceExpression { Field: var field } => IsForeign(field.DeclaringType) && field.Initializer is LiteralExpression,
             MemberAccessExpression { Member: FieldResult { Field: var field } } => IsForeign(field.DeclaringType) && field.Initializer is LiteralExpression,
             _ => false,
@@ -165,7 +166,8 @@ internal static class UnprovenConversion
 
     private static bool IsValueType(IMistType type)
     {
-        return Definition(type) is StructType or EnumType or ITupleType;
+        return Definition(type) is StructType or EnumType or ITupleType
+            || (type is UnionType union && (!OptionalUnion.IsOptional(union) || union.Constituents.Any(IsValueType)));
     }
 
     private static IMistType? Definition(IMistType? type)

@@ -307,6 +307,23 @@ public sealed class NestedUnionSpecializationTests
         Assert.StartsWith(prefix, TypeNameEmitter.Emit(copy), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(true, "Probe.Outer.Middle.Inner__")]
+    [InlineData(false, "Probe.Outer.__MistUnion")]
+    public void AProtectedConstructorsFactoryMovesTheCopyOnlyWhenItDoesNotDeriveFromTheArgumentsOwner(bool derives, string prefix)
+    {
+        var (_, inner, token) = DeclareStoring(Accessibility.Private);
+        token.Modifiers = Public with { Accessibility = Accessibility.Protected };
+        inner.BaseType = derives ? token.DeclaringType : null;
+        AddParameter(inner, "K", ordinal: 1).ConstraintsList.Add(new ConstructorConstraint([inner.TypeParametersList[0]]));
+        inner.ConstructorsList.Add(new Constructor(".ctor", inner, [], Public with { Accessibility = Accessibility.Protected }) { DeclaringType = inner });
+        var copy = built.Interner.GetOrCreateConstructedType(inner, [token, integer]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.StartsWith(prefix, TypeNameEmitter.Emit(copy), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AConstructorConstraintOfASeparatelySpecializedNestedTypeMovesNeitherTheCopyNorAHelper()
     {

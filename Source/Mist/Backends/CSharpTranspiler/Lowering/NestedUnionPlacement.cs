@@ -189,7 +189,7 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
         var factories = definition is ConcreteType concrete && TakesFactories(concrete, exposedOnly, copy) ? ConstructorWitnesses.Stored(concrete) : [];
         return constraints.SelectMany(constraint => constraint.ParameterTypes).Concat(factories.SelectMany(factory => factory.Signature))
             .Concat(definition.NestedTypes.OfType<MemberType>()
-                .Where(nested => !(exposedOnly && nested.Modifiers.Accessibility == Accessibility.Private) && !UnionSpecialization.Specializes(nested))
+                .Where(nested => !(exposedOnly && IsHidden(definition, nested.Modifiers.Accessibility, copy)) && !UnionSpecialization.Specializes(nested))
                 .SelectMany(nested => ConstructorInputs(nested, exposedOnly, copy)));
     }
 
@@ -197,7 +197,7 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
     {
         return !definition.ConstructorsList.Exists(constructor => !constructor.Modifiers.IsStatic)
             || definition.EnumerateDelegates().Any(method => (method is Constructor) != method.Modifiers.IsStatic && IsEmitted(method, copy?.Substitution)
-                && !(exposedOnly && method.Modifiers.Accessibility == Accessibility.Private));
+                && !(exposedOnly && IsHidden(definition, method.Modifiers.Accessibility, copy)));
     }
 
     private static bool IsHidden(MemberType declaring, Accessibility access, EmittedCopy? copy)

@@ -18,23 +18,33 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
             JudgeFrames(context, root);
         }
 
+        var reported = new HashSet<LocalReferenceExpression>(ReferenceEqualityComparer.Instance);
         foreach(var node in context.Nodes)
         {
             switch(node)
             {
                 case LambdaExpression { IsStatic: false } lambda:
-                    JudgeCaptures(context, "lambda", Captures.OwnNames(lambda.Parameters, Captures.Inside(lambda)), Captures.Inside(lambda));
+                    JudgeCaptures(context, "lambda", Captures.OwnNames(lambda.Parameters, Captures.Inside(lambda)), Captures.Inside(lambda), reported);
                     break;
 
                 case LocalFunctionStatement { Function.Modifiers.IsStatic: false } function:
-                    JudgeCaptures(context, "local function", Captures.OwnNames(function.Parameters, Captures.Inside(function)), Captures.Inside(function));
+                    JudgeCaptures(context, "local function", Captures.OwnNames(function.Parameters, Captures.Inside(function)), Captures.Inside(function), reported);
+                    break;
+
+                case AsyncBlockExpression block:
+                    JudgeCaptures(context, "async block", Captures.OwnNames([], Captures.Inside(block)), Captures.Inside(block), reported);
+                    break;
+
+                case AsyncExpression { IsLift: true } lift:
+                    JudgeCaptures(context, "async operand", Captures.OwnNames([], Captures.Inside(lift)), Captures.Inside(lift), reported);
                     break;
             }
         }
     }
 
     private static void JudgeCaptures(
-        AnalysisContext context, string closure, HashSet<LocalVariable> own, IReadOnlyList<object> inside)
+        AnalysisContext context, string closure, HashSet<LocalVariable> own, IReadOnlyList<object> inside,
+        HashSet<LocalReferenceExpression> reported)
     {
         var isOwnedValue = classifyOwnedValue;
 
@@ -45,9 +55,15 @@ internal sealed partial class EscapeAnalyzer : IProgramAnalyzer
                 continue;
             }
 
+            // A ref local read in a task may still be replayed from its lender, which the backend judges.
+            if(closure is "async block" or "async operand" && !RefStructs.Is(reference.Local.Type))
+            {
+                continue;
+            }
+
             var (kind, reason) = Why(reference.Local, isOwnedValue);
 
-            if(kind is not null)
+            if(kind is not null && reported.Add(reference))
             {
                 context.Report(ProgramAnalysisDiagnostics.CapturedBinding, reference.Node, [reference], new EnumValue(kind), new NameValue(reference.Local.Name), new EnumValue(closure), new NameValue(reason));
             }

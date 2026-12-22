@@ -16,7 +16,7 @@ internal static class EmittedType
 {
     private const string ClrRootName = "System.Object";
 
-    public static bool IsSame(IMistType left, IMistType right, TypeInterner interner)
+    public static bool IsSame(IMistType left, IMistType right, TypeInterner? interner)
     {
         if(left is LiftedType && right is LiftedType)
         {
@@ -169,12 +169,12 @@ internal static class EmittedType
         return Definition(type) is { } definition && MistType.StripArity(definition.FullyQualifiedName) == name;
     }
 
-    private static bool IsRoot(IMistType type)
+    public static bool IsRoot(IMistType type)
     {
         return type is UnknownType || type.FullyQualifiedName == ClrRootName;
     }
 
-    private static IMistType Stored(IMistType type, TypeInterner interner)
+    public static IMistType Stored(IMistType type, TypeInterner? interner)
     {
         type = ConversionRelation.Unrefined(ConversionClassifier.Normalized(type, interner));
 

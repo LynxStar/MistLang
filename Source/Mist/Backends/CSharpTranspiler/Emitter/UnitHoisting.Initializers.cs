@@ -42,7 +42,7 @@ internal static partial class UnitHoisting
         }
 
         var operands = Operands(root, reading);
-        var count = root is NewExpression creation ? creation.Arguments.Count : operands.Count;
+        var count = operands.Count(operand => !operand.Initializer);
         var start = prefix.Count;
         for(var index = 0; index < count; index++)
         {

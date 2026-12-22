@@ -108,7 +108,7 @@ internal static class UnprovenConversion
             || ConversionRelation.Bases(from).Any(wider => MayExist(wider, to, interner, throughOperator: false));
     }
 
-    private static HashSet<IMistType> Bounds(TypeParameter parameter)
+    internal static HashSet<IMistType> Bounds(TypeParameter parameter)
     {
         var bounds = new HashSet<IMistType>(ReferenceEqualityComparer.Instance);
         var pending = new Queue<TypeParameter>([parameter]);

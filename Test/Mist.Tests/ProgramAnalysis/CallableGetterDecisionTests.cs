@@ -23,7 +23,7 @@ public sealed class CallableGetterDecisionTests
     {
         var function = new FunctionType([], f.Int);
         var nothing = new StructType("Void", "Standard", null, null, null);
-        IMistType type = shape switch
+        var type = shape switch
         {
             CarrierShape.Function => function,
             CarrierShape.OptionalFunction => Union(function, nothing),

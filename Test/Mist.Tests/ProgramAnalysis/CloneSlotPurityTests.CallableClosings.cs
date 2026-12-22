@@ -1,7 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -141,7 +140,7 @@ public sealed partial class CloneSlotPurityTests
         var type = new FunctionType([], f.Int);
         var group = new FunctionReferenceExpression(HandBuiltModel.Node(25),
             new TypeReferenceExpression(HandBuiltModel.Node(), Closed(factory, derived)), touch, type);
-        IMistType declared = union ? f.Model.Interner.GetOrCreateUnionType([type, f.Int]) : type;
+        var declared = union ? f.Model.Interner.GetOrCreateUnionType([type, f.Int]) : type;
         var property = new Property("GetTouch", declared, Public with { IsStatic = true })
         {
             Scope = new MemberScope(f.Probe.Scope),

@@ -16,6 +16,7 @@ internal static partial class BodyEmitter
 {
     private static void EmitIfOrOwning(IfStatement branch, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        using var position = Evaluating(branch);
         EmitRenewed(branch, writer);
         EmitRefReplays(branch, writer);
         using var emitting = Emitting(branch);
@@ -161,6 +162,7 @@ internal static partial class BodyEmitter
 
         var held = new List<(string? Flag, string Release)>();
         var failed = new List<(string Flag, string Release)>();
+        var branch = failing ? owners[0].Site.Scope as IfStatement : null;
         foreach(var lifetime in owners)
         {
             if(lifetime.Site.Test is SwitchArm)
@@ -171,8 +173,8 @@ internal static partial class BodyEmitter
             if(lifetime is PatternHandoff { Temporary: true } handoff)
             {
                 var (temp, holding, type) = LifetimeLowering.Hold(handoff.Site.Scrutinee, writer);
-                held.Add((holding, Released(temp, type)));
-                failed.Add((holding, $"{holding} = false; {Released(temp, type)}"));
+                held.Add((holding, ending(temp, type)));
+                failed.Add((holding, $"{holding} = false; {beforeElse(temp, type)}"));
             }
 
             var binding = lifetime.Site.Binding;
@@ -180,16 +182,26 @@ internal static partial class BodyEmitter
             var flag = LifetimeLowering.Flag(binding, owned: false, writer);
             if(flag is not null)
             {
-                var release = $"{flag} = false; {Released(LocalNames.Of(binding), binding.Type)}";
-                held.Add((flag, release));
+                held.Add((flag, $"{flag} = false; {ending(LocalNames.Of(binding), binding.Type)}"));
                 if(failing && LifetimeLowering.Active.EndsOnFailure(lifetime))
                 {
-                    failed.Add((flag, release));
+                    failed.Add((flag, $"{flag} = false; {beforeElse(LocalNames.Of(binding), binding.Type)}"));
                 }
             }
         }
 
         return held.Count == 0 ? null : new PatternOwnerScope(held, failed, writer);
+
+        string ending(string name, IMistType type)
+        {
+            return owners[0].Site.Scope is Statement ? ReleasedAtScope(name, type) : Released(name, type);
+        }
+
+        string beforeElse(string name, IMistType type)
+        {
+            using var position = BeforeReading(branch?.ElseBranch is { } otherwise ? [otherwise] : []);
+            return ending(name, type);
+        }
     }
 
     private sealed class PatternOwnerScope : IDisposable
@@ -253,8 +265,13 @@ internal static partial class BodyEmitter
     internal static void EmitOwnedSequenced(
         Expression body, string? lead, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics, string? constructionReturn = null, bool lendsResult = false)
     {
-        EmitLending(body, writer, () => EmitWithPatternOwners(LifetimeLowering.Active.Bound(body),
-            () => EmitSequenced(body, lead, writer, diagnostics, slot: slot, constructionReturn: constructionReturn, lendsResult: lendsResult), writer));
+        EmitOwning(body, writer,
+            () => EmitSequenced(body, lead, writer, diagnostics, slot: slot, constructionReturn: constructionReturn, lendsResult: lendsResult));
+    }
+
+    internal static void EmitOwning(Expression body, CSharpWriter writer, Action emit)
+    {
+        EmitLending(body, writer, () => EmitWithPatternOwners(LifetimeLowering.Active.Bound(body), emit, writer));
     }
 
     internal static void EmitPatternIterator(Expression iterator, CSharpWriter writer, DiagnosticBag diagnostics)

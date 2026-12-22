@@ -148,6 +148,8 @@ Answer: the Qualified_Member, else the member the closing's `with` mapping names
 slot's default. `QualifiedAnswers.At` gives the same Answer for one closing.
 
 - One Answer: the backend writes the call to the qualified member (Requirement 7.4).
+  A receiver typed by a type parameter is answered by the class that bounds it (generic-constraints
+  Requirement 6.3), unless another bound reaches the abstract itself, through which C# then dispatches.
 - More than one: `QualifiedMemberAnalyzer` reports `MIST0638` at the call, method group, property access
   or property reference (Requirements 7.3, 7.5, 7.7 to 7.10).
 
@@ -200,9 +202,14 @@ int W.IA<Const_1>.Size() => this.__Size_Both0();
   `QualifiedCall.Restating` records the type and the closing the default was reached through. A call on
   `this`, explicit or implicit, of a slot of the split abstract is then answered at the closing that
   default reaches (`QualifiedAnswers.At`): a Qualified_Member by its hidden name, a `with` mapping by
-  the member it names, and anything else through a cast of `this` to that closing, which C# dispatches
-  (Requirement 8.5). The cast rides the same call-site path as a projected interface's native default
-  (abstract-type-unification 16.7).
+  the member it names (below), and anything else through a cast of `this` to that closing, which C# dispatches
+  (Requirement 8.5). The closing may be reached through a parent abstract in the base list; the type's
+  `with` blocks still answer it. A class reaches a mapped method through the cast, which boxes nothing and
+  leaves the closing to a subclass that answers it again. A struct reaches it through a private relay with
+  the slot's own signature and a generated name (`InheritedDefaultBridges.Relays`), because the mapped
+  member's name could bind to one of its overloads, or to a local or parameter of the default. A mapped
+  property has no overloads, so a class and a struct both read it by its name on `this`. The cast rides
+  the same call-site path as a projected interface's native default (abstract-type-unification 16.7).
 - `with` blocks go through `ConformanceEmitter` unchanged (Requirement 8.6).
 
 ## Testing
@@ -224,10 +231,12 @@ The programs e1 to e7 and the sample are run through the built `mist` binary, ou
   out of scope. It belongs to the runtime-dependent-values branch.
 - The ambiguity of abstract-type-unification 15.7 for an abstract the type qualifies no slot of is left
   to MIST-2350. `MIST0638` is ready for it.
+- A `with` mapping's async method that writes its struct is awaited on a copy, so a restated default on
+  that struct loses the write (MIST-3262).
 - In a restated default on a struct (Requirement 8.5), a slot whose Answer is neither qualified nor mapped
   is called through a cast of `this` to the closing, which boxes the struct. A mutation that call makes
   is lost, as it is for a projected interface's native default (abstract-type-unification 16.7). A
-  Qualified_Member or a `with` mapping is called by name and does not box.
+  Qualified_Member or a `with` mapping's member is called without boxing.
 - On main, a restated default that reads a dependent value (`N * 10`) emits an unbound `TN` and fails
   in Roslyn. This bug predates this feature (MIST-2350's area). A Qualified_Member avoids it, because
   the slot it fills is not restated (Requirement 8.3).

@@ -2,6 +2,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Statements;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -22,6 +23,9 @@ internal static class TupleRefinementSites
                 => Of(operand, parameter, interner),
             ResultConstructionExpression { Payload: TupleLiteralExpression payload } result when ResultTypes.Of(result.Type) is { } cases
                 => Of(payload, cases.PayloadType(result.Case), interner),
+            TupleDeconstructionStatement { Initializer: TupleLiteralExpression literal } deconstruction when literal.Elements.Count == deconstruction.Targets.Count
+                => literal.Elements.Zip(deconstruction.Targets).Where(pair => !PlainConstituent.Takes(pair.Second.Type, pair.First, PlainEntry.Factory))
+                    .SelectMany(pair => Slot(pair.First, pair.Second.Type, interner)),
             _ => [],
         });
 
@@ -42,9 +46,9 @@ internal static class TupleRefinementSites
             var element = literal.Elements[i];
             var slot = slots[i];
 
-            if(TupleLiteralConversion.RefinementTarget(element, slot, interner) is { } refined)
+            foreach(var own in Slot(element, slot, interner))
             {
-                yield return (element, refined);
+                yield return own;
             }
 
             foreach(var nested in Of(element, slot, interner))
@@ -52,5 +56,10 @@ internal static class TupleRefinementSites
                 yield return nested;
             }
         }
+    }
+
+    private static IEnumerable<(Expression Element, IMistType Target)> Slot(Expression element, IMistType slot, TypeInterner interner)
+    {
+        return TupleLiteralConversion.RefinementTarget(element, slot, interner) is { } refined ? [(element, refined)] : [];
     }
 }

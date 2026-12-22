@@ -200,6 +200,8 @@ internal static class MemberResolution
         {
             FieldResult field => new[] { Symbol(field.DeclaringType, field.Field.Name, $"field '{Qualified(field.DeclaringType, field.Field.Name)}'") },
             PropertyResult property => [Symbol(property.DeclaringType, property.Property.Name, $"property '{Qualified(property.DeclaringType, property.Property.Name)}'")],
+            ExtensionPropertyResult extension =>
+                [new SymbolValue($"{extension.Block.CarrierName}.{extension.Property.Name}", $"property '{extension.Block.NamespaceName}.{extension.Property.Name}'")],
             MethodGroupResult group => group.Methods.Select(method => DiagnosticSnapshot.Symbol(method, $"method '{Qualified(method.DeclaringType, method.Name)}'")),
             TypeResult type => [new SymbolValue(DiagnosticSnapshot.Type(type.Type).Identity, $"type '{type.Type.FullyQualifiedName}'")],
             EnumMemberResult member => [Symbol(member.DeclaringType, member.Member.Name, $"variant '{Qualified(member.DeclaringType, member.Member.Name)}'")],

@@ -120,6 +120,36 @@ public sealed class ReadonlyInitializerEntryRefusalTests
         Assert.Empty(Reported(Build(box, make(failed: true))));
     }
 
+    [Theory]
+    [InlineData(true, false, "MIST0262@38: Cannot assign to readonly field 'Level' outside a constructor of 'Box'.")]
+    [InlineData(true, true, "MIST0262@38: Cannot assign to readonly field 'Level' outside a constructor of 'Box'.")]
+    [InlineData(false, false, null)]
+    [InlineData(false, true, null)]
+    public void AnEntryNamingAReadonlyFieldIsRefusedInEveryContext(bool readonlyField, bool readonlyContext, string? expected)
+    {
+        var (box, _) = Holder(owned: false);
+        var level = new Field("Level", integer, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = readonlyField }) { DeclaringType = box };
+        box.FieldsList.Add(level);
+
+        Assert.Equal(expected is null ? [] : [expected], Reported(Build(box, FieldEntry(box, level, HandBuiltModel.Literal(integer, 5L, 51)), readonlyContext)));
+    }
+
+    [Fact]
+    public void AConstructorMayNotNameItsOwnTypesReadonlyFieldInAnInitializer()
+    {
+        var (box, _) = Holder(owned: false);
+        var level = new Field("Level", integer, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = box };
+        box.FieldsList.Add(level);
+        var made = new NewExpression(HandBuiltModel.Node(), box, [], box.ConstructorsList[0], [FieldEntry(box, level, HandBuiltModel.Literal(integer, 5L, 51))], []);
+        var constructor = new Constructor(box.Name, box, [new Parameter("seed", integer)], default)
+        {
+            Body = HandBuiltModel.Block(new LocalDeclarationStatement(new LocalVariable("made", box), made)),
+            DeclaringType = box,
+        };
+
+        Assert.Equal(["MIST0262@38: Cannot assign to readonly field 'Level' outside a constructor of 'Box'."], Reported(constructor));
+    }
+
     private (ClassType Box, Field Item) Holder(bool owned)
     {
         var box = owned ? HandBuiltModel.OwnedClass("Box") : HandBuiltModel.Class("Box");

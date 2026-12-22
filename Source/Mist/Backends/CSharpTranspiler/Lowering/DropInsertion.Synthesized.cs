@@ -148,10 +148,10 @@ internal static partial class DropInsertion
 
     public static string FieldDrop(Field field)
     {
-        return FieldDrop(field, null);
+        return FieldDrop(field, null, awaits: false);
     }
 
-    public static string FieldDrop(Field field, string? ownerState)
+    public static string FieldDrop(Field field, string? ownerState, bool awaits = false)
     {
         var value = $"{ReceiverSpelling.This}.{IdentifierSpelling.Of(field.Name)}";
         var type = TypeNameEmitter.Closed(field.Type);
@@ -159,11 +159,11 @@ internal static partial class DropInsertion
             ? $"{ReceiverSpelling.This}.{ConstructionLowering.FieldName(field)}"
             : ownerState is not null && ConstructionLowering.Carries(type)
                 ? $"{ownerState}.Field({ConstructionLowering.FieldKey(field)})" : null;
-        var release = SlotDrop(value, field.Type, state);
+        var release = SlotDrop(value, field.Type, state, awaits);
         return state is null ? release : $"if ({state}) {{ {release} }}";
     }
 
-    private static string SlotDrop(string held, IMistType type, string? state = null)
+    private static string SlotDrop(string held, IMistType type, string? state = null, bool awaits = false)
     {
         if(TaskResult.Awaits(type) && UnionDropEmitter.Carrier(type) is null)
         {
@@ -173,6 +173,14 @@ internal static partial class DropInsertion
                 : TaskReleases.Completion(held, type, blocking: true);
         }
 
-        return $"{HeldChain(held, type, state)};";
+        var closed = TypeNameEmitter.Closed(type);
+        if(UnionDropEmitter.Carrier(closed) is not null)
+        {
+            return $"{HeldChain(held, type, state)};";
+        }
+
+        return awaits && CanAwait(closed, state)
+            ? AwaitedDrop(held, closed, state)
+            : OwedDrop(held, closed, state) ?? $"{HeldChain(held, type, state)};";
     }
 }

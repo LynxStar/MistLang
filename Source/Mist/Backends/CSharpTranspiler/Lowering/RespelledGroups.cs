@@ -26,6 +26,7 @@ internal static class RespelledGroups
             || declaration.ParametersList.Any(parameter => ArgumentKeywords.BorrowsByRef(parameter, declaration)
                 || ValuePack.PackParameterOf(parameter) is not null)
             || AsyncPromotion.IsPromoted(reference.Method)
+            || (reference is { Receiver: not null, DefaultClosing: { } closing } && TypeParameterOccurrences.BearsUnknown(closing))
             || DefaultWitnesses.StaticParameters(reference.Method).Count > 0
             || reference.Method.TypeParametersList.Any(DefaultConstraintWitness.Constrains)
             || ConstructorWitnesses.Of(reference.Method.TypeParametersList).Count > 0
@@ -65,6 +66,12 @@ internal static class RespelledGroups
         {
             receiver = ReceiverSpelling.This;
             receiverType = OpenOwner(owner);
+        }
+
+        if(reference.Receiver is ThisExpression self && QualifiedCall.Receiver(self) is ConcreteType restated
+            && QualifiedCall.Name(restated, method, reference.DefaultClosing) is not null)
+        {
+            receiverType = OpenOwner(restated);
         }
 
         var absorbing = BodyEmitter.AbsorbingStaticHolder(method, reference.Receiver);

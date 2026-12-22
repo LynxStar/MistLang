@@ -90,10 +90,10 @@ internal static partial class ReadonlyLocalReceivers
 
     private static ReadonlyCall? MutableMember<T>(
         Expression? receiver, T? member, Func<T, bool> isReadonly, string name, Expression? access = null, bool includeDirectParameters = false,
-        CloneDerivation? clones = null)
+        CloneDerivation? clones = null, bool includeConstrained = true)
         where T : class
     {
-        var description = DescribeReceiver(receiver, access, includeDirectParameters, clones);
+        var description = DescribeReceiver(receiver, access, includeDirectParameters, clones, includeConstrained);
         if(description is null || (member is not null && isReadonly(member)))
         {
             return null;
@@ -103,7 +103,7 @@ internal static partial class ReadonlyLocalReceivers
     }
 
     private static string? DescribeReceiver(
-        Expression? receiver, Expression? access = null, bool includeDirectParameters = false, CloneDerivation? clones = null)
+        Expression? receiver, Expression? access = null, bool includeDirectParameters = false, CloneDerivation? clones = null, bool includeConstrained = true)
     {
         if(receiver is null)
         {
@@ -115,10 +115,19 @@ internal static partial class ReadonlyLocalReceivers
             return ReadonlyReceiverPath.Describe(receiver, root, "local variable");
         }
 
-        return ReadonlyParameterReceivers.PathOf(receiver) is { } path
-            && (path.CrossesViewOrCall || (access is not null && ReadonlyReceiverPath.IsView(access))
-                || (includeDirectParameters && (clones is null || !ReadonlyParameterReceivers.LeftToReferenceRules(path.Root.Local, clones))))
-            ? ReadonlyParameterReceivers.Describe(receiver, path.Root)
+        if(ReadonlyParameterReceivers.PathOf(receiver) is { } path)
+        {
+            var leased = clones is not null && ReadonlyParameterReceivers.LeftToReferenceRules(path.Root.Local, clones);
+            if(path.CrossesViewOrCall || (access is not null && ReadonlyReceiverPath.IsView(access)) || (includeDirectParameters && !leased))
+            {
+                return ReadonlyParameterReceivers.Describe(receiver, path.Root);
+            }
+
+            includeConstrained &= !leased;
+        }
+
+        return includeDirectParameters && includeConstrained && ReadonlyConstrainedReceivers.ParameterOf(receiver) is { } parameter
+            ? ReadonlyConstrainedReceivers.Describe(parameter)
             : null;
     }
 

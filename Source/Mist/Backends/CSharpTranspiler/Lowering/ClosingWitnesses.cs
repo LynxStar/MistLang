@@ -285,13 +285,36 @@ internal sealed class ClosingWitnesses : IDisposable
             writer.WriteBlankLine();
             writer.WriteLine($"private readonly {TypeNames.Of("System.Func")}<object[], T> stamp;");
             writer.WriteBlankLine();
-            writer.WriteLine($"public {Runtime}(object[] values, {TypeNames.Of("System.Func")}<object, object[], bool> test, {TypeNames.Of("System.Func")}<object[], T> stamp)");
+            var enters = HeldUnions.Enters;
+            var enter = $"{TypeNames.Of("System.Func")}<object, object[], object> enter";
+            if(enters)
+            {
+                writer.WriteLine($"private readonly {enter};");
+                writer.WriteBlankLine();
+            }
+
+            writer.WriteLine($"public {Runtime}(object[] values, {TypeNames.Of("System.Func")}<object, object[], bool> test, {TypeNames.Of("System.Func")}<object[], T> stamp{(enters ? $", {enter} = null" : "")})");
 
             using(writer.Block())
             {
                 writer.WriteLine("Values = values;");
                 writer.WriteLine("this.test = test;");
                 writer.WriteLine("this.stamp = stamp;");
+                if(enters)
+                {
+                    writer.WriteLine("this.enter = enter;");
+                }
+            }
+
+            if(enters)
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine("public object Enter(object value)");
+
+                using(writer.Block())
+                {
+                    writer.WriteLine("return enter == null ? value : enter(value, Values);");
+                }
             }
 
             writer.WriteBlankLine();

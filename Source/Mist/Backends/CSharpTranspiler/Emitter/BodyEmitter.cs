@@ -2406,6 +2406,15 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(!EmitEnteredUnion(typeTest, hoisted, writer, diagnostics))
+        {
+            EmitBoundTypeTest(typeTest, hoisted, writer, diagnostics);
+        }
+    }
+
+    private static void EmitBoundTypeTest(
+        TypeTestPattern typeTest, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
         EmitBoxedPatternState(typeTest.Binding, hoisted, writer);
         writer.Append(SlotBases.Answered(typeTest.NarrowedType) is null ? "" : "object and ");
         writer.Append(TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics));

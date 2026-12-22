@@ -116,6 +116,82 @@ public sealed class HeldUnionTests
         Assert.Contains("struct Union_Int32_String : MistUnion.ICarrier", Carrier());
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AFilledParameterConvertedToUnknown_LeavesItsCarrierBehind()
+    {
+        Assert.Equal("value", CastLowering.Implicit(ToUnknown(open), "value"));
+
+        using var held = HeldUnions.Enter([open]);
+
+        Assert.Equal("MistUnion.Held(value)", CastLowering.Implicit(ToUnknown(open), "value"));
+        Assert.Equal("MistUnion.Held(value)", CastLowering.Implicit(ToUnknown(new UnionType([open, model.Type("Void")])), "value"));
+        Assert.Equal("(value).Payload", CastLowering.Implicit(ToUnknown(Union()), "value"));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("Int32")]
+    [InlineData("String")]
+    public void AValueThatIsNotAFilledParameter_ConvertsToUnknownAsItStands(string name)
+    {
+        using var held = HeldUnions.Enter([open]);
+
+        Assert.Equal("value", CastLowering.Implicit(ToUnknown(model.Type(name)), "value"));
+        Assert.Equal("value", CastLowering.Implicit(ToUnknown(new TypeParameter("U", 1, new Scope(null), null)), "value"));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void OnlyAConversionToUnknownBoxesTheParameter()
+    {
+        var integer = model.Type("Int32");
+
+        Assert.Equal([open], HeldUnions.Boxed(open, UnknownType.Instance));
+        Assert.Equal([open], HeldUnions.Boxed(new TupleType([integer, open]), new TupleType([integer, UnknownType.Instance])));
+        Assert.Empty(HeldUnions.Boxed(open, open));
+        Assert.Empty(HeldUnions.Boxed(integer, UnknownType.Instance));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnUnknownBoundAsAFilledParameter_EntersTheUnionAgain()
+    {
+        var test = new TypeTestPattern(HandBuiltModel.Node(), open, new LocalVariable("t", open));
+        var boxed = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("boxed", UnknownType.Instance));
+        var expression = new IsPatternExpression(HandBuiltModel.Node(), boxed, test, model.Type("Boolean"));
+        using var witnesses = ClosingWitnesses.Enter([open]);
+
+        Assert.Equal("(boxed is T t && __closing_T.Is(t))", Emit(expression));
+
+        using var held = HeldUnions.Enter([open], [open]);
+
+        Assert.Equal("(boxed is var __e1 && __closing_T.Enter(__e1) is T t && __closing_T.Is(t))", Emit(expression));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AUnionsWitnessEntersItsPayload_OnlyWhereSomeTestBindsTheParameter()
+    {
+        using var witnesses = ClosingWitnesses.Enter([open]);
+
+        Assert.DoesNotContain("(object)", BodyEmitter.Witness(Union(), new DiagnosticBag()));
+
+        using var held = HeldUnions.Enter([open], [open]);
+
+        Assert.EndsWith(
+            "static (__v, __s) => __v is Union_Int32_String ? __v : __v is int ? (object)((Union_Int32_String)((int)__v))"
+            + " : __v is string ? (object)((Union_Int32_String)((string)__v)) : __v)",
+            BodyEmitter.Witness(Union(), new DiagnosticBag()));
+        Assert.Equal("MistClosing<int>.Plain", BodyEmitter.Witness(model.Type("Int32"), new DiagnosticBag()));
+    }
+
+    private static ImplicitConversionExpression ToUnknown(IMistType from)
+    {
+        var node = HandBuiltModel.Node();
+        return new ImplicitConversionExpression(node, new LocalReferenceExpression(node, new LocalVariable("value", from)), UnknownType.Instance, []);
+    }
+
     private UnionType Union()
     {
         return new UnionType([model.Type("Int32"), model.Type("String")]);

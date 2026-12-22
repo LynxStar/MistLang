@@ -82,6 +82,17 @@ public sealed class GenericPackSlotBridgeEmissionTests
             Bridge(type));
     }
 
+    [Fact]
+    public void AnOverloadRequiringMoreThanTheSlot_IsPassedOverForTheOneThatAnswersIt()
+    {
+        var type = Conformer(width: 2);
+        Slot("");
+        Answer(type, "U", "class", width: 2).ConstraintOverloadName = "Map\u02b90";
+        Answer(type, "V", "", width: 2).ConstraintOverloadName = "Map\u02b91";
+
+        Assert.Equal("string Probe.IMapper_2<int, int>.Map<T>((int, int) args) => this.Map\u02b91<T>(args.Item1, args.Item2);", Bridge(type));
+    }
+
     private ClassType Conformer(int width)
     {
         var type = HandBuiltModel.Class("Mapper");
@@ -121,6 +132,7 @@ public sealed class GenericPackSlotBridgeEmissionTests
             default:
                 parameter.ConstraintsList.Add(constraint switch
                 {
+                    "class" => new KeywordConstraint(TypeParameterConstraintKind.Class),
                     "struct" => new KeywordConstraint(TypeParameterConstraintKind.Struct),
                     "default" => new KeywordConstraint(TypeParameterConstraintKind.Default),
                     "new()" => new ConstructorConstraint([]),

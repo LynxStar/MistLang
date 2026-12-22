@@ -89,6 +89,24 @@ public sealed class SlotBridgeEmissionTests
     }
 
     [Fact]
+    public void AGenericSlotReturn_IsForwardedToTheOverloadThatRequiresNoMoreThanItPromises()
+    {
+        var (converter, slot) = Converter(declaration: null);
+        _ = Overload(converter, "T", Converted(slot));
+        var (implementor, nested) = Implementor(converter);
+        var result = new ConstructedType(nested, [built.Type("String")]);
+        var strict = Overload(implementor, "U", result);
+        strict.TypeParametersList[0].ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+        strict.ConstraintOverloadName = "Convert\u02b90";
+        Overload(implementor, "V", result).ConstraintOverloadName = "Convert\u02b91";
+
+        var (bridge, diagnostics) = Bridge(implementor);
+
+        Assert.Equal("Probe.ITransform<int, string> Probe.IConverter<int>.Convert<T>(T seed) => this.Convert\u02b91<T>(seed);", bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Fact]
     public void ASlotTypedParameter_IsRefusedAtTheAbstract_AndLeavesNothingToBridge()
     {
         var (converter, slot) = Converter(Declaration());
@@ -205,6 +223,15 @@ public sealed class SlotBridgeEmissionTests
     private static Method Member(MemberType owner, string name, IMistType result, params Parameter[] parameters)
     {
         var method = new Method(name, result, [.. parameters], Public) { DeclaringType = owner };
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
+    private static Method Overload(MemberType owner, string name, IMistType result)
+    {
+        var parameter = new TypeParameter(name, 0, new Scope(owner.Scope), declaringType: null);
+        var method = new Method("Convert", result, [new Parameter("seed", parameter)], Public) { DeclaringType = owner, DeclarationNode = HandBuiltModel.Node() };
+        method.TypeParametersList.Add(parameter);
         owner.MethodsList.Add(method);
         return method;
     }

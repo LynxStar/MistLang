@@ -32,8 +32,7 @@ internal static class PackSlotBridgeEmitter
             foreach(var slot in definition.MethodsList)
             {
                 if(slot.Modifiers.IsStatic
-                    || fillers.FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
-                        && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner: null))?.Method is not { } source
+                    || ConformanceAnswers.Forwarded(slot, substitution, fillers)?.Method is not { } source
                     || Arguments(slot, substitution, source) is not { } arguments)
                 {
                     continue;

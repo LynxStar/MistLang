@@ -375,7 +375,9 @@ internal static class ExpressionBinder
         IReadOnlyList<SlotCapture>? captures = null)
     {
         var (settled, writtenRef, choice) = BindConstructorCall(
-            type, argumentList, node, ctx, context, ReceiverAccess.Creatable(ConstructorsOf(type), ctx.Scope));
+            type, argumentList, node, ctx, context, type is TypeParameter parameter
+                ? TypeParameterConstruction.Candidates(parameter, argumentList, node, ctx, context)
+                : ReceiverAccess.Creatable(ConstructorsOf(type), ctx.Scope));
 
         if(initializer is null && settled is [var only] && LiteralBinder.AsRegexLiteral(only, type) is { } pattern)
         {
@@ -386,17 +388,20 @@ internal static class ExpressionBinder
         var parameterTypes = choice.Selected?.ParametersList.ConvertAll(
             parameter => choice.Substitution.Apply(parameter.Type, interner));
 
+        // A constructor constraint promises a signature; the constructor that answers it is each type argument's own.
+        var constructor = type is TypeParameter ? null : choice.Selected;
+
         var creation = new NewExpression(
             node,
             type,
             OwnedProvenance.AtParameters(
                 context.ProgramModel.Clones,
-                ImplicitConversions.AtParameters(settled, choice.Selected, parameterTypes, interner, (ctx.Scope, context)), choice.Selected?.ParametersList),
-            choice.Selected,
+                ImplicitConversions.AtParameters(settled, choice.Selected, parameterTypes, interner, (ctx.Scope, context)), constructor?.ParametersList),
+            constructor,
             ObjectInitializerBinder.Bind(initializer, type, ctx, context),
             parameterTypes)
         {
-            ContextTypes = ContextBinding.TypesOf(choice.Selected, contextType => choice.Substitution.Apply(contextType, interner)),
+            ContextTypes = ContextBinding.TypesOf(constructor, contextType => choice.Substitution.Apply(contextType, interner)),
             Captures = captures ?? [],
             WrittenRef = writtenRef,
         };
@@ -459,7 +464,7 @@ internal static class ExpressionBinder
     }
 
     /// <summary>
-    /// Nothing selected and no diagnostic when the type is not a concrete one to declare any, because a
+    /// Nothing selected and no diagnostic when a type that is not concrete offers no candidate, because a
     /// construction that reaches none is already being reported elsewhere.
     /// </summary>
     private static OverloadChoice<Constructor> SelectConstructor(
@@ -474,14 +479,13 @@ internal static class ExpressionBinder
     {
         var constructed = type as ConstructedType;
 
-        if(ConstructionTarget(type) is not ConcreteType definition)
-        {
-            return new OverloadChoice<Constructor> { Selected = null };
-        }
+        var definition = ConstructionTarget(type);
 
         if(declared.Count == 0)
         {
-            return ImplicitConstruction(definition, arguments, node, context);
+            return definition is ConcreteType concrete
+                ? ImplicitConstruction(concrete, arguments, node, context)
+                : new OverloadChoice<Constructor> { Selected = null };
         }
 
         var choice = OverloadResolution.Select(

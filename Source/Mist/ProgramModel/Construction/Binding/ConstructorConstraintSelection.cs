@@ -1,5 +1,6 @@
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -8,6 +9,14 @@ namespace Mist.ProgramModel.Construction.Binding;
 
 internal static class ConstructorConstraintSelection
 {
+    public static List<Constructor> Overloads(TypeParameter parameter)
+    {
+        return parameter.ConstraintsList.OfType<ConstructorConstraint>().Select(constraint => new Constructor(
+            parameter.Name, parameter,
+            [.. constraint.ParameterTypes.Select((type, i) => new Parameter($"p{i}", type))],
+            new MemberModifiers { Accessibility = Accessibility.Public })).ToList();
+    }
+
     public static Constructor? Find(ConcreteType type, TypeSubstitution closing, IReadOnlyList<IMistType> signature, TypeInterner? interner)
     {
         return type.ConstructorsList.Find(constructor =>

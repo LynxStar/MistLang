@@ -155,7 +155,7 @@ internal sealed class OverloadNames : IDisposable
         return [.. members.Where(member => parameters(member).Exists(parameter => ErasedSlots.Erases(parameter.Type))).Union<T>(coinciding, ReferenceEqualityComparer.Instance)];
     }
 
-    private static string ParameterKey(Parameter parameter)
+    internal static string ParameterKey(Parameter parameter)
     {
         return RefKeywords.For(parameter.Modifier.IsRef, parameter.Modifier.IsReadonly) + ParameterEmitter.SpelledType(parameter, NativeSlotNullability.Declares(parameter));
     }

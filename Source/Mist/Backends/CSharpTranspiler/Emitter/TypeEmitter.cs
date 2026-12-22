@@ -225,6 +225,15 @@ internal static partial class TypeEmitter
 
             SpreadProjectionEmitter.Emit(type, flattened, writer, ref anyEmitted);
 
+            foreach(var (indexer, path) in flattened is null ? [] : AbsorbedIndexers.Of((StructType)type, flattened))
+            {
+                using var inherited = Substituting(path);
+                SeparateMember(writer, ref anyEmitted);
+                IndexerEmitter.Emit(
+                    indexer, readonlyMembers.OnIndexer(indexer), readonlyMembers.OnGetterOf(indexer),
+                    writer, diagnostics, absorbing: (StructType)type);
+            }
+
             foreach(var indexer in type.IndexersList)
             {
                 SeparateMember(writer, ref anyEmitted);

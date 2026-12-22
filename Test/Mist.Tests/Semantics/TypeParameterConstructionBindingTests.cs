@@ -1,8 +1,10 @@
 using Mist.Generated;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -31,7 +33,7 @@ public sealed class TypeParameterConstructionBindingTests
 
         Assert.True(error.IsReported);
         var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
-        Assert.Equal("MIST0687", diagnostic.Number.Value);
+        Assert.Equal("MIST0688", diagnostic.Number.Value);
         Assert.Equal(41, diagnostic.Position().Start.Column);
         Assert.StartsWith("No constructor constraint on type parameter 'T' matches arguments '(", diagnostic.Message, StringComparison.Ordinal);
         Assert.EndsWith($"Available constructor constraints: {available}.", diagnostic.Message, StringComparison.Ordinal);
@@ -64,12 +66,69 @@ public sealed class TypeParameterConstructionBindingTests
         var f = new BindingFragments();
         _ = Parameter(f, "new(Byte)");
 
-        var literal = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
-        literal.IntegerLiteral = BindingFragments.Token("5");
-
-        _ = Assert.IsType<NewExpression>(Construct(f, BindingFragments.Expression(literal)));
+        _ = Assert.IsType<NewExpression>(Construct(f, Number("5")));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("lambda", "long function", "func<int, long>")]
+    [InlineData("lambda", "void function", "func<int, void>")]
+    [InlineData("lambda", "long function|long", "func<int, long>")]
+    [InlineData("array", "animal array", "Animal[1]")]
+    [InlineData("array", "string|animal array", "Animal[1]")]
+    [InlineData("array", "root array|animal array", "Animal[1]")]
+    [InlineData("switch", "byte", "byte")]
+    [InlineData("tuple", "tuple", "(Animal[], int)")]
+    public void AnArgumentThatFitsOnlyWhenTargeted_IsBoundAgainstTheSignatureThatTakesIt(string argument, string signatures, string type)
+    {
+        var f = new BindingFragments();
+        Declare(f, signatures);
+
+        var creation = Assert.IsType<NewExpression>(Construct(f, Targeted(argument, "cat")));
+
+        Assert.Equal(type, TypeDisplay.Mist(Assert.Single(creation.Arguments).Type));
+        Assert.Null(creation.Constructor);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData("lambda", "text function")]
+    [InlineData("lambda", "long")]
+    [InlineData("array", "animal array")]
+    [InlineData("array", "byte array|animal array")]
+    [InlineData("tuple", "tuple")]
+    [InlineData("switch", "string")]
+    public void AnArgumentWhosePartsDoNotFitTheTarget_IsRefusedAtTheExpression(string argument, string signatures)
+    {
+        var f = new BindingFragments();
+        Declare(f, signatures);
+
+        _ = Assert.IsType<ErrorExpression>(Construct(f, Targeted(argument, "text")));
+
+        Assert.Equal("MIST0688", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Fact]
+    public void ASwitchArmOutsideTheTargetsRange_IsRefusedAtTheExpression()
+    {
+        var f = new BindingFragments();
+        Declare(f, "byte");
+
+        _ = Assert.IsType<ErrorExpression>(Construct(f, Selection("1", "300")));
+
+        Assert.Equal("MIST0688", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+    }
+
+    [Fact]
+    public void AnArrayNoSignatureTakesBetterThanAnother_IsRefusedAtTheExpression()
+    {
+        var f = new BindingFragments();
+        Declare(f, "animal array|pet array");
+
+        _ = Assert.IsType<ErrorExpression>(Construct(f, Targeted("array", "cat")));
+
+        Assert.Equal("MIST0688", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
     [Fact]
@@ -93,6 +152,81 @@ public sealed class TypeParameterConstructionBindingTests
         _ = Assert.IsType<NewExpression>(Construct(f, ""));
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    private static void Declare(BindingFragments f, string signatures)
+    {
+        var interner = f.Built.Interner;
+        var int32 = f.Built.Type("Int32");
+        var root = HandBuiltModel.Class("Root");
+        var animal = HandBuiltModel.Class("Animal", root);
+        var pet = new AbstractType("Pet", "Probe", new Scope(null), null, null);
+        var cat = HandBuiltModel.Class("Cat", animal);
+        cat.BaseAbstractTypes.Add(pet);
+        _ = f.Local("cat", cat);
+        _ = f.Local("text", f.Built.Type("String"));
+
+        var array = new ClassType(WellKnownTypes.Array.Name, WellKnownTypes.Array.Namespace, new Scope(null), null, null);
+        array.TypeParametersList.Add(new TypeParameter("TValue", 0, array.Scope, array));
+        array.TypeParametersList.Add(new TypeParameter("Length", 1, array.Scope, array) { IsDependent = true });
+        _ = f.Built.Model.RegisterType(array);
+
+        Parameter(f, "none").ConstraintsList.AddRange(signatures.Split('|').Select(signature => new ConstructorConstraint([signature switch
+        {
+            "long function" => interner.GetOrCreateFunctionType([int32], f.Built.Type("Int64")),
+            "void function" => interner.GetOrCreateFunctionType([int32], f.Built.Type("Void")),
+            "text function" => interner.GetOrCreateFunctionType([int32], f.Built.Type("String")),
+            "root array" => f.Builder.Resolver.ConstructArray(root, null),
+            "animal array" => f.Builder.Resolver.ConstructArray(animal, null),
+            "pet array" => f.Builder.Resolver.ConstructArray(pet, null),
+            "byte array" => f.Builder.Resolver.ConstructArray(f.Built.Type("Byte"), null),
+            "tuple" => interner.GetOrCreateTupleType([f.Builder.Resolver.ConstructArray(animal, null), f.Built.Type("Byte")]),
+            "long" => f.Built.Type("Int64"),
+            "byte" => f.Built.Type("Byte"),
+            _ => f.Built.Type("String"),
+        }])));
+    }
+
+    private static ExpressionNode Targeted(string form, string element)
+    {
+        var array = BindingFragments.Expression(new ArrayLiteralExpressionPrimaryNode { Elements = new ArrayElementListNode { First = Value(element) } });
+
+        return form switch
+        {
+            "lambda" => new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Value("x"), "Int32") },
+            "array" => array,
+            "tuple" => BindingFragments.Expression(new TupleLiteralExpressionPrimaryNode
+            {
+                First = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = array },
+                Rest = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = Number("3") },
+            }),
+            _ => Selection("1", "2"),
+        };
+    }
+
+    private static ExpressionNode Selection(params string[] results)
+    {
+        var selection = BindingFragments.At<SwitchExpressionSuffixPostfixSuffixNode>(44);
+        var arms = results.Select(result => new SwitchArmNode
+        {
+            Pattern = new PatternNode
+            {
+                OrPattern = new OrPatternNode
+                {
+                    Left = new AndPatternNode { Left = new DirectPatternUnaryPatternNode { Primary = new DiscardPatternPrimaryPatternNode() } },
+                },
+            },
+            Result = Number(result),
+        }).ToList();
+        selection.Arms = new SwitchArmListNode { SwitchArm = arms[0], SwitchArms = [.. arms.Skip(1)] };
+        return BindingFragments.Expression(BindingFragments.Identifier("text"), selection);
+    }
+
+    private static ExpressionNode Number(string digits)
+    {
+        var literal = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();
+        literal.IntegerLiteral = BindingFragments.Token(digits);
+        return BindingFragments.Expression(literal);
     }
 
     private static TypeParameter Parameter(BindingFragments f, string constraints)

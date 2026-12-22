@@ -334,7 +334,7 @@ internal static class LiteralBinder
         return bound;
     }
 
-    private static IMistType? ArrayElementType(IMistType? type)
+    internal static IMistType? ArrayElementType(IMistType? type)
     {
         if(type is ConstructedType constructed
             && constructed.Definition.FullyQualifiedName == WellKnownTypes.Array.FullyQualifiedName

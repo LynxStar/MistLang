@@ -14,34 +14,35 @@ internal static class ConstructorConstraintSelection
 {
     /// <summary>
     /// Admits what <see cref="Assignability"/> cannot refuse rather than what <see cref="ConversionRelation"/> can
-    /// prove, because that relation declines conversions it does not know. The choice names no constructor: the
-    /// constraint promises a signature, and which constructor answers it is each type argument's.
+    /// prove, because that relation declines conversions it does not know.
     /// </summary>
-    public static OverloadChoice<Constructor> Judge(
-        TypeParameter parameter, IReadOnlyList<Expression> arguments, Storm.Runtime.SyntaxNode node, BuilderContext context)
+    public static bool Admits(TypeParameter parameter, IReadOnlyList<Expression> arguments, TypeInterner interner)
     {
-        var choice = new OverloadChoice<Constructor> { Selected = null };
+        return parameter.HasInvalidConstraints || Signatures(parameter).Exists(signature =>
+            signature.Count == arguments.Count && arguments.Zip(signature).All(pair => Fits(pair.First, pair.Second, interner)));
+    }
+
+    public static bool Fits(Expression argument, IMistType target, TypeInterner interner)
+    {
+        return Assignability.Judge(argument, target, interner) is null;
+    }
+
+    public static ErrorExpression Refuse(
+        TypeParameter parameter, IReadOnlyList<Expression> arguments, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
+    {
         var signatures = Signatures(parameter);
-        var interner = context.ProgramModel.TypeInterner;
 
-        if(parameter.HasInvalidConstraints || signatures.Exists(signature => Accepts(signature, arguments, interner)))
-        {
-            return choice;
-        }
-
-        choice.FailureExpression = OverloadFailure.Retain(arguments, node, context.Diagnostics, () =>
-            context.Diagnostics.ReportAtNodeTyped(
+        return OverloadFailure.Retain(arguments, node, diagnostics, () =>
+            diagnostics.ReportAtNodeTyped(
                 ProgramModelDiagnostics.NoMatchingConstructorConstraint, node, null,
                 new NameValue(parameter.Name),
                 new SequenceValue(SlotKind.Type, [.. arguments.Select(argument => (SlotValue)DiagnosticSnapshot.Type(argument.Type))]),
                 new SequenceValue(SlotKind.Text, signatures.Count == 0
                     ? [new TextValue("none")]
                     : [.. signatures.Select(signature => (SlotValue)new TextValue($"new({string.Join(", ", signature.Select(TypeDisplay.Mist))})"))])));
-
-        return choice;
     }
 
-    private static List<IReadOnlyList<IMistType>> Signatures(TypeParameter parameter)
+    public static List<IReadOnlyList<IMistType>> Signatures(TypeParameter parameter)
     {
         var signatures = parameter.ConstraintsList.OfType<ConstructorConstraint>().Select(constraint => constraint.ParameterTypes).ToList();
 
@@ -51,12 +52,6 @@ internal static class ConstructorConstraintSelection
         }
 
         return signatures;
-    }
-
-    private static bool Accepts(IReadOnlyList<IMistType> signature, IReadOnlyList<Expression> arguments, TypeInterner interner)
-    {
-        return signature.Count == arguments.Count
-            && arguments.Zip(signature).All(pair => Assignability.Judge(pair.First, pair.Second, interner) is null);
     }
 
     public static Constructor? Find(ConcreteType type, TypeSubstitution closing, IReadOnlyList<IMistType> signature, TypeInterner? interner)

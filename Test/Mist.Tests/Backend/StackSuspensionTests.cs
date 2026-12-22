@@ -76,6 +76,29 @@ public sealed class StackSuspensionTests
     }
 
     [Theory]
+    [InlineData("read after the await", 1)]
+    [InlineData("finished before the await", 0)]
+    [InlineData("in a lambda that blocks instead", 0)]
+    [InlineData("in a lambda that returns a task", 1)]
+    public void ASpanOwnedByAnAsyncBlockCannotCrossAnAwaitOfTheBlock(string shape, int expected)
+    {
+        var task = f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Task<>"), [f.Integer]);
+        Statement[] rest = shape == "finished before the await" ? [Run(Ref(span, 37)), Return(Slow())] : [Run(Slow()), Return(Ref(span, 37))];
+        Expression root = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block([Declare(span, f.Stackalloc()), .. rest]), task, isValueTask: false);
+        if(shape.StartsWith("in a lambda", StringComparison.Ordinal))
+        {
+            var returns = shape.EndsWith("a task", StringComparison.Ordinal) ? task : f.Integer;
+            root = new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(Run(root)), false, f.Model.Interner.GetOrCreateFunctionType([], returns));
+        }
+
+        var found = Judge(Run(root));
+
+        Assert.Equal(expected, found.Count);
+        Assert.All(found, diagnostic => Assert.Contains("keep 's' across an await: it is read after the await", diagnostic.Message, StringComparison.Ordinal));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void OnlyTheFieldsReadAfterTheAwaitNeedAssigningAgain(bool assigned)

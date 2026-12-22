@@ -347,23 +347,40 @@ public sealed class RefinedPositionProofTests
     }
 
     [Theory]
-    [InlineData("coalesce fallback", "violating literal", "Int32", null)]
-    [InlineData("coalesce fallback", "unproven local", "Int32", null)]
-    [InlineData("coalesce fallback", "violating literal", "Int64", "MIST0271")]
-    [InlineData("indexer getter", "violating literal", "Int32", null)]
-    [InlineData("indexer getter", "unproven local", "Int32", null)]
-    [InlineData("indexer getter", "unproven local", "Int64", "MIST0272")]
-    [InlineData("deconstructed literal", "violating literal", "Int32", null)]
-    [InlineData("deconstructed literal", "unproven local", "Int32", null)]
-    [InlineData("deconstructed literal", "violating literal", "Int64", "MIST0271")]
-    [InlineData("default entry", "violating literal", "Int32", "MIST0271")]
-    [InlineData("deconstructed variable", "unproven local", "Int32", "MIST0272")]
-    public void AValueOwesNoProofWhereItEntersAUnionAsItsPlainConstituent(string position, string written, string plain, string? expected)
+    [InlineData("coalesce fallback", "violating literal", "Pos", "Int32", null)]
+    [InlineData("coalesce fallback", "unproven local", "Pos", "Int32", null)]
+    [InlineData("coalesce fallback", "violating literal", "Pos", "Int64", "MIST0271")]
+    [InlineData("indexer getter", "violating literal", "Pos", "Int32", null)]
+    [InlineData("indexer getter", "unproven local", "Pos", "Int32", null)]
+    [InlineData("indexer getter", "unproven local", "Pos", "Int64", "MIST0272")]
+    [InlineData("deconstructed literal", "violating literal", "Pos", "Int32", null)]
+    [InlineData("deconstructed literal", "unproven local", "Pos", "Int32", null)]
+    [InlineData("deconstructed literal", "violating literal", "Pos", "Int64", "MIST0271")]
+    [InlineData("default entry", "violating literal", "Pos", "Int32", "MIST0271")]
+    [InlineData("deconstructed variable", "unproven local", "Pos", "Int32", "MIST0272")]
+    [InlineData("coalesce fallback", "violating literal", "Ratio", "Int64", null)]
+    [InlineData("coalesce fallback", "fitting literal", "Digit", "Int64", "MIST0271")]
+    [InlineData("indexer getter", "unproven local", "Ratio", "Int64", null)]
+    [InlineData("indexer getter", "fitting literal", "Digit", "Int64", "MIST0271")]
+    [InlineData("deconstructed literal", "violating literal", "Ratio", "Int64", null)]
+    [InlineData("deconstructed literal", "fitting literal", "Digit", "Int64", "MIST0271")]
+    [InlineData("default entry", "violating literal", "Ratio", "Int32", null)]
+    [InlineData("default entry", "violating literal", "Ratio", "Int64", null)]
+    [InlineData("default entry", "fitting literal", "Digit", "Int64", "MIST0271")]
+    [InlineData("deconstructed variable", "unproven local", "Ratio", "Int32", null)]
+    [InlineData("deconstructed variable", "unproven local", "Ratio", "Int64", null)]
+    [InlineData("deconstructed variable", "unproven local", "Pos", "Int64", "MIST0272")]
+    public void AValueOwesNoProofWhereItEntersAUnionAsItsPlainConstituent(string position, string written, string refined, string plain, string? expected)
     {
         var h = new HandBuiltRefinements();
-        var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
-        var union = h.Built.Interner.GetOrCreateUnionType([positive, h.Built.Type(plain)]);
-        var value = Value(h, written, positive);
+        var stated = refined switch
+        {
+            "Ratio" => h.Between(h.Double, 0.0, 1.0, refined),
+            "Digit" => h.Refine(h.Built.Type("Byte"), ComparisonKind.LessThan, 10L, refined),
+            _ => h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, refined),
+        };
+        var union = h.Built.Interner.GetOrCreateUnionType([stated, h.Built.Type(plain)]);
+        var value = Value(h, written, stated);
         var pair = h.Built.Interner.GetOrCreateTupleType([value.Type, h.Int]);
 
         var findings = position switch
@@ -395,6 +412,7 @@ public sealed class RefinedPositionProofTests
         return value switch
         {
             "admitted literal" => h.Literal(7L, offset: 24),
+            "fitting literal" => h.Literal(50L, offset: 24),
             "refined local" => HandBuiltRefinements.Local(refined, offset: 24),
             "unproven local" => HandBuiltRefinements.Local(h.Int, offset: 24),
             _ => h.Literal(-4L, offset: 24),

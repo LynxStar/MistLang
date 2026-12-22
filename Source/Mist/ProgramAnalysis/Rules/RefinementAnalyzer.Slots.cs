@@ -115,7 +115,7 @@ internal sealed partial class RefinementAnalyzer
             if(OwesRefinement(read))
             {
                 NeedRefinement(
-                    state, (Expression?)read.Conversion ?? new ElementReadExpression(read.Source.Node, read.Element), read.Variable.Type, read.Source,
+                    state, read.Value, read.Variable.Type, read.Source,
                     onConstraint: null, measured: null, Reading.None);
             }
         }
@@ -127,7 +127,8 @@ internal sealed partial class RefinementAnalyzer
 
         private static bool OwesRefinement(ElementRead read)
         {
-            return read is { Source: not TupleLiteralExpression, Element: not ErrorType } && Refined(read.Variable.Type) && !ReferenceEquals(read.Element, read.Variable.Type);
+            return read is { Source: not TupleLiteralExpression, Element: not ErrorType } && Refined(read.Variable.Type) && !ReferenceEquals(read.Element, read.Variable.Type)
+                && !PlainConstituent.Takes(read.Variable.Type, read.Value, read.Plain);
         }
 
         private void NeedSignature(FactState state, FunctionReferenceExpression reference, IFunctionType target)
@@ -224,10 +225,14 @@ internal sealed partial class RefinementAnalyzer
 
             return elements is null || elements.Count != deconstruction.Targets.Count
                 ? []
-                : elements.Select((element, i) => new ElementRead(deconstruction.Initializer, element, deconstruction.ElementConversions[i], deconstruction.Targets[i]));
+                : elements.Select((element, i) => new ElementRead(deconstruction.Initializer, element, deconstruction.ElementConversions[i], deconstruction.Targets[i], PlainEntry.Conversion));
         }
 
         // A tuple literal's elements are values of their own, proven where each is evaluated (TupleRefinementSites).
-        private sealed record ElementRead(Expression Source, IMistType Element, ImplicitConversionExpression? Conversion, LocalVariable Variable);
+        private sealed record ElementRead(
+            Expression Source, IMistType Element, ImplicitConversionExpression? Conversion, LocalVariable Variable, PlainEntry Plain = PlainEntry.None)
+        {
+            public Expression Value => (Expression?)Conversion ?? new ElementReadExpression(Source.Node, Element);
+        }
     }
 }

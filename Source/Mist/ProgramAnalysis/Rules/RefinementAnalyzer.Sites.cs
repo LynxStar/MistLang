@@ -223,12 +223,12 @@ internal sealed partial class RefinementAnalyzer
 
         private static bool EntersPlain(ArgumentClosing closing)
         {
-            return closing is { Parameter.IsFlattened: true, TypeOnly: false } && PlainConstituent.Takes(closing.Target, closing.Value);
+            return closing is { Parameter.IsFlattened: true, TypeOnly: false } && PlainConstituent.Takes(closing.Target, closing.Value, PlainEntry.Factory);
         }
 
         private static bool EntersPlain(Expression value, ClosingSites.Target owed)
         {
-            return owed.AdmitsPlain && PlainConstituent.Takes(owed.Type, value);
+            return PlainConstituent.Takes(owed.Type, value, owed.Plain);
         }
 
         private static bool Targets(IReadOnlyList<IMistType>? types)

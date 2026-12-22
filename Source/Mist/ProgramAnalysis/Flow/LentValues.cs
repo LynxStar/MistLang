@@ -84,7 +84,8 @@ internal static class LentValues
         return Operands.Unwrapped(receiver) switch
         {
             SwitchExpression or CoalesceExpression => Operands.Selected(receiver)
-                .Where(leaf => leaf is not ResultPropagationExpression && PatternBindings.Temporary(leaf)),
+                .Where(leaf => leaf is LocalReferenceExpression { Local: var local } ? PatternBindings.OwnedByArmWithin(receiver, local)
+                    : leaf is not ResultPropagationExpression && PatternBindings.Temporary(leaf)),
             var whole => EndedValues.IsTemporary(whole) ? [receiver] : [],
         };
     }

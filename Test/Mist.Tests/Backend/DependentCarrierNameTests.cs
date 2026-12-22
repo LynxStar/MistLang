@@ -159,6 +159,25 @@ public sealed class DependentCarrierNameTests
         Assert.Null(DependentCarrierNames.ValueProperty(Dependent("Size", StandardType("Int32"))));
     }
 
+    [Theory]
+    [InlineData("T", false, "T\u03bb1_0")]
+    [InlineData("T", true, "T\u03bb2_0")]
+    [InlineData("U", false, "U")]
+    [InlineData("U", true, "U")]
+    public void AMethodParameter_IsRenamedOnlyWhereItShadowsOneOfAnEnclosingType(string name, bool nested, string expected)
+    {
+        var box = HandBuiltModel.Class("Box<>");
+        var outer = new TypeParameter("T", 0, box.Scope, box);
+        box.TypeParametersList.Add(outer);
+        var owner = nested ? new ClassType("Inner", "Probe", new Scope(box.Scope), box, null) : box;
+        var method = new Method("Swap", owner, [], default) { DeclaringType = owner };
+        var own = new TypeParameter(name, 0, owner.Scope, owner) { DeclaringMethod = method };
+        method.TypeParametersList.Add(own);
+
+        Assert.Equal(expected, DependentCarrierNames.Parameter(own));
+        Assert.Equal("T", DependentCarrierNames.Parameter(outer));
+    }
+
     private static TypeParameter Dependent(string name, MistType domain)
     {
         return new TypeParameter(name, 0, new Scope(null), null) { IsDependent = true, Domain = domain };

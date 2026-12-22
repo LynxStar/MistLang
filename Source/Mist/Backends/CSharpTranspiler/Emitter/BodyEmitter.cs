@@ -556,6 +556,7 @@ internal static partial class BodyEmitter
 
             case ExpressionStatement exprStmt:
                 {
+                    using var settled = SettleAwaitedStore(exprStmt.Expression, writer, diagnostics);
                     using var hoisted = EmitHoisted(exprStmt.Expression, writer, diagnostics, discarded: true);
 
                     if(hoisted.Consumes(exprStmt.Expression))
@@ -1156,7 +1157,7 @@ internal static partial class BodyEmitter
                 ReportMissingIntrinsic(DiagnosticSnapshot.Symbol(unsupplied, IntrinsicSupply.Describe(unsupplied)), missing.Node, writer, diagnostics);
                 break;
 
-            case InvocationExpression located when AsyncStructReceiver.NeedsCell(located.Method):
+            case InvocationExpression located when AsyncStructReceiver.NeedsCell(located.Method) || SuppliesStorageForm(located):
                 EmitAsyncStructCall(located, writer, diagnostics);
                 break;
 
@@ -1696,6 +1697,10 @@ internal static partial class BodyEmitter
             case PropertyReferenceExpression projected when ProjectedValueAccess.Declaring(projected) is { } declaring:
                 writer.Append(ProjectedValue(declaring, projected.Property.ProjectedParameter, diagnostics)
                     ?? $"{TypeNameEmitter.Emit(declaring)}.{IdentifierSpelling.Of(projected.Property.Name)}");
+                break;
+
+            case PropertyReferenceExpression keyedRef when ClosingProperties.Access(keyedRef.Property, null, EnclosingType, diagnostics) is { } keyedAccess:
+                writer.Append(ReceiverSpelling.This + keyedAccess);
                 break;
 
             case PropertyReferenceExpression propertyRef:
@@ -3095,6 +3100,12 @@ internal static partial class BodyEmitter
         {
             using var inPlace = memberAccess.IsConditional ? null : LocatingValue(memberAccess.Receiver);
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);
+        }
+
+        if(ClosingProperties.Access((memberAccess.Member as PropertyResult)?.Property, memberAccess.Receiver, EnclosingType, diagnostics) is { } keyed)
+        {
+            writer.Append(memberAccess.IsConditional ? "?" + keyed : keyed);
+            return;
         }
 
         writer.Append(memberAccess.IsConditional ? "?." : ".");

@@ -15,7 +15,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// instantiation -- and Roslyn resolves a call written by name against the types it sees there, so
 /// a <c>this</c>, type-parameter-typed, or callable argument to an overloaded member can pick an
 /// overload the program never bound and the analysis never judged. Casting it to the selected
-/// parameter's type pins the call.
+/// parameter's type pins the call. C# also converts a switch arm by arm, so its constants reach a
+/// slot the switch's own type does not. The overloads that offer such a slot can sit where the callee
+/// does not show them, on another constraint or a base abstract, so a switch is pinned without
+/// counting them, and only one that already has the slot's type is left bare.
 /// </summary>
 internal static class OverloadPinning
 {
@@ -26,8 +29,46 @@ internal static class OverloadPinning
 
     public static string? CastFor(Expression argument, Parameter parameter, IMistType closedTarget, Method? callee)
     {
+        if(IntegralSwitch(argument) is not null)
+        {
+            return CastForSwitch(argument, parameter, closedTarget, callee);
+        }
+
         var target = argument is LambdaExpression or FunctionReferenceExpression ? closedTarget : parameter.Type;
         return callee is not null && !parameter.Modifier.IsRef ? CastFor(argument, target, callee is Operator || Overloaded(callee)) : null;
+    }
+
+    public static string? CastForSwitch(Expression argument, Parameter parameter, IMistType closedTarget, Method? callee)
+    {
+        return callee is null || parameter.Modifier.IsRef
+            ? null
+            : CastForSwitch(argument, closedTarget, exactMayTie: callee.ParametersList.Count > 1 && (callee is Operator || Overloaded(callee)));
+    }
+
+    private static string? CastForSwitch(Expression argument, IMistType target, bool exactMayTie)
+    {
+        return IntegralSwitch(argument) is { } choice && !CSharpEmitterV2.IsOpen(target)
+            && (exactMayTie || !ConversionRelation.IsIdentity(choice.Type, target))
+                ? TypeNameEmitter.Emit(target)
+                : null;
+    }
+
+    public static SwitchExpression? IntegralSwitch(Expression argument)
+    {
+        return argument switch
+        {
+            ImplicitConversionExpression { Operator: null } conversion => IntegralSwitch(conversion.Operand),
+            CloneExpression clone => IntegralSwitch(clone.Source),
+            ResultIdentityExpression identity => IntegralSwitch(identity.Operand),
+            InvocationExpression call when IntrinsicCalls.ClonedAsItself(call) is { } source => IntegralSwitch(source),
+            SwitchExpression choice when HoldsIntegral(choice.Type) => choice,
+            _ => null,
+        };
+    }
+
+    private static bool HoldsIntegral(IMistType type)
+    {
+        return IntegralConstant.IsIntegral(type) || (TypeNameEmitter.TupleSlots(type) is { } slots && slots.Any(HoldsIntegral));
     }
 
     public static string? CastForArgument(Expression argument, Parameter parameter, IMistType closedTarget, Method? callee)
@@ -45,7 +86,7 @@ internal static class OverloadPinning
     {
         if(argument is not TupleLiteralExpression tuple)
         {
-            return CastFor(argument, argument is LambdaExpression or FunctionReferenceExpression ? closedTarget : declaredTarget, overloaded);
+            return CastFor(argument, argument is LambdaExpression or FunctionReferenceExpression || IntegralSwitch(argument) is not null ? closedTarget : declaredTarget, overloaded);
         }
 
         return overloaded && !UnknownUnions.Widens(tuple.Type, closedTarget) && NeedsTupleTarget(tuple, closedTarget)
@@ -55,6 +96,11 @@ internal static class OverloadPinning
 
     public static string? CastFor(Expression argument, IMistType target, bool overloaded)
     {
+        if(IntegralSwitch(argument) is not null)
+        {
+            return CastForSwitch(argument, target, exactMayTie: false);
+        }
+
         if(!overloaded || UnknownUnions.Widens(argument.Type, target))
         {
             return null;
@@ -88,6 +134,7 @@ internal static class OverloadPinning
         {
             LambdaExpression lambda => CastFor(lambda, pair.Second, overloaded: true) is not null,
             TupleLiteralExpression nested => NeedsTupleTarget(nested, pair.Second),
+            _ when IntegralSwitch(pair.First) is not null => CastForSwitch(pair.First, pair.Second, exactMayTie: false) is not null,
             _ => pair.First.Type is TypeParameter
                 && !ConversionRelation.IsWithin(pair.First.Type, pair.Second)
                 && ConversionClassifier.IsFree(pair.First.Type, pair.Second, interner: null),

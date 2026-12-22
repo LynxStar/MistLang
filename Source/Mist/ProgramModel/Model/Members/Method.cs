@@ -117,6 +117,9 @@ internal class Method(
 
     public ExtensionBlock? DeclaringBlock { get; init; }
 
+    /// <summary>How a projected CLR extension method takes its receiver. Null for every other method.</summary>
+    public ParameterModifier? ClrReceiver { get; init; }
+
     internal ExtensionBlock? ProjectedBlock { get; init; }
 
     internal ExtensionBlock? ReceiverBlock => DeclaringBlock ?? ProjectedBlock;

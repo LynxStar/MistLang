@@ -196,7 +196,7 @@ internal static class CloneCopyEmitter
             .Where(property => !property.Modifiers.IsStatic
                 && AccessorEmitter.IsBodiless(property.Getter)
                 && AccessorEmitter.IsBodiless(property.Setter))
-            .Select(property => new Slot(definition, owner, $"<{property.Name}>k__BackingField", property.Type));
+            .Select(property => new Slot(definition, owner, BackingStorage.MetadataName(property), property.Type));
     }
 
     private sealed record Slot(ConcreteType Definition, IMistType Owner, string Storage, IMistType Type);

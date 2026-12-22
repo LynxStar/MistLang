@@ -309,6 +309,64 @@ public sealed class OverloadNameEmissionTests
     }
 
     [Fact]
+    public void ConstraintOverloadsThatAlsoDifferInASlotTakeFourNames()
+    {
+        var structThree = DeclareConstrained(0, slots.ArrayOf(slots.Literal(3)));
+        var classThree = DeclareConstrained(1, slots.ArrayOf(slots.Literal(3)));
+        var structFour = DeclareConstrained(0, slots.ArrayOf(slots.Literal(4)));
+        var classFour = DeclareConstrained(1, slots.ArrayOf(slots.Literal(4)));
+        using var routes = SlotRoutes.Enter([]);
+        using var names = OverloadNames.Enter([show.MethodsList]);
+
+        Assert.Equal(
+            [$"Put\u02B90{Mark}int_a3_z", $"Put\u02B91{Mark}int_a3_z", $"Put\u02B90{Mark}int_a4_z", $"Put\u02B91{Mark}int_a4_z"],
+            new[] { structThree, classThree, structFour, classFour }.Select(OverloadNames.Of));
+    }
+
+    [Fact]
+    public void AConstraintOverloadThatLeavesASlotOutBesideAWiderParameterTakesItsOwnName()
+    {
+        var wide = DeclareConstrained(0, Object(), slots.ArrayOf(slots.Literal(3)));
+        var narrow = DeclareConstrained(0, Text(), slots.ArrayOf(slots.Literal(4)));
+        using var routes = SlotRoutes.Enter([]);
+        using var names = OverloadNames.Enter([show.MethodsList]);
+
+        Assert.Equal($"Put\u02B90{Mark}Object{Mark}int_a3_z", OverloadNames.Of(wide));
+        Assert.Equal($"Put\u02B90{Mark}Text{Mark}int_a4_z", OverloadNames.Of(narrow));
+    }
+
+    [Fact]
+    public void ACopyOfASlotClosedForAMappingSpellsItsDeclarationsName()
+    {
+        var three = DeclareConstrained(0, slots.ArrayOf(slots.Literal(3)));
+        var four = DeclareConstrained(0, slots.ArrayOf(slots.Literal(4)));
+        var copy = new Method("Put", slots.Int, four.ParametersList, four.Modifiers)
+        {
+            DeclaringType = show,
+            Scope = show.Scope,
+            DeclarationNode = four.DeclarationNode,
+            ConstraintOverloadName = four.ConstraintOverloadName,
+        };
+        using var routes = SlotRoutes.Enter([]);
+        using var names = OverloadNames.Enter([show.MethodsList]);
+
+        Assert.Equal(OverloadNames.Of(four), OverloadNames.Of(copy));
+        Assert.NotEqual(OverloadNames.Of(three), OverloadNames.Of(copy));
+    }
+
+    [Fact]
+    public void ConstraintOverloadsOfOneSlotKeepTheirConstraintNames()
+    {
+        var ofStruct = DeclareConstrained(0, slots.ArrayOf(slots.Literal(3)));
+        var ofClass = DeclareConstrained(1, slots.ArrayOf(slots.Literal(3)));
+        using var routes = SlotRoutes.Enter([]);
+        using var names = OverloadNames.Enter([show.MethodsList]);
+
+        Assert.Equal("Put\u02B90", OverloadNames.Of(ofStruct));
+        Assert.Equal("Put\u02B91", OverloadNames.Of(ofClass));
+    }
+
+    [Fact]
     public void AGenericTypesOverloadsBesideItsTypeParameterTakeTheirOwnNames()
     {
         var generic = HandBuiltModel.Class("G<>");
@@ -453,6 +511,13 @@ public sealed class OverloadNameEmissionTests
     private Method Declare(string name, params IMistType[] parameters)
     {
         return DeclareIn(show, name, parameters);
+    }
+
+    private Method DeclareConstrained(int place, params IMistType[] parameters)
+    {
+        var method = Declare("Put", parameters);
+        method.ConstraintOverloadName = $"Put\u02B9{place}";
+        return method;
     }
 
     private Method DeclareIn(MemberType owner, string name, params IMistType[] parameters)

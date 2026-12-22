@@ -290,15 +290,16 @@ internal static partial class BodyEmitter
             return argument;
         }
 
-        var receiver = RenderAt(index.Receiver, PostfixPrecedence, diagnostics);
-        var count = IdentifierSpelling.Of(counted.Count.Name);
+        var count = Based(index) is not null && BaseMembers.CountRead(index, index.Receiver) is { } read
+            ? RenderAt(read, PostfixPrecedence, diagnostics)
+            : $"{RenderAt(index.Receiver, PostfixPrecedence, diagnostics)}.{IdentifierSpelling.Of(counted.Count.Name)}";
         if(CountedIndexDistance(index) is not null)
         {
             var distance = TemporaryName();
-            return $"(({argument}) is var {distance} ? {receiver}.{count} - {distance} : default)";
+            return $"(({argument}) is var {distance} ? {count} - {distance} : default)";
         }
 
-        return $"(({TypeNameEmitter.Emit(index.Index.Type)})({argument})).GetOffset({receiver}.{count})";
+        return $"(({TypeNameEmitter.Emit(index.Index.Type)})({argument})).GetOffset({count})";
     }
 
     private static Expression? CountedIndexDistance(IndexExpression index)

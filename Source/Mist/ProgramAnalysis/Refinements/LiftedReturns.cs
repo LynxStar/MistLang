@@ -14,7 +14,7 @@ namespace Mist.ProgramAnalysis.Refinements;
 /// into a member's inferred signature. As with <see cref="ReadonlyInference"/>, uses read that signature;
 /// flow narrowing contributes nothing beyond the returned expressions' types.
 /// </summary>
-internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null)
+internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null, Func<object, MistType?>? ownerOf = null)
 {
     private readonly Dictionary<object, Admitted?> settled = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> settling = new(ReferenceEqualityComparer.Instance);
@@ -44,11 +44,12 @@ internal sealed class LiftedReturns(Func<object, FlowGraph>? graphOf = null)
 
     // Requirement 18 lifts a body no use can reach past. A concrete receiver runs its own copy of a default body;
     // a call through the abstract, or through a type parameter, may run whatever a conforming type put in its place.
-    private static bool ReachesReplacement(InvocationExpression call, Method method)
+    // A call with no written receiver runs on an instance of the type whose body holds it.
+    private bool ReachesReplacement(InvocationExpression call, Method method)
     {
         return (method.SourceDeclaration ?? method) is { DeclaringType: AbstractType, DeclaringBlock: null, Modifiers.IsStatic: false }
-            && (Operands.ReceiverOf(call) is not { } receiver
-                || Rules.SlotReads.Receiving(receiver.Type) is not (ConcreteType or ConstructedType { Definition: ConcreteType }));
+            && (Operands.ReceiverOf(call) is { } receiver ? Rules.SlotReads.Receiving(receiver.Type) : ownerOf?.Invoke(call))
+                is not (ConcreteType or ConstructedType { Definition: ConcreteType });
     }
 
     private static object? Root(PropertyAccessor? getter)

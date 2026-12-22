@@ -124,7 +124,7 @@ internal sealed class AsyncCallGraph
     {
         if(!receiverWritesOnDrop.TryGetValue(drop, out var writes))
         {
-            writes = drop.DeclaringType is StructType receiver && AsyncReceiverWrites.Of(receiver, drop.Modifiers, drop.Body);
+            writes = drop.DeclaringType is StructType receiver && AsyncReceiverWrites.Of(receiver, drop.Modifiers, drop.Body, followsRebinds: false);
             receiverWritesOnDrop.Add(drop, writes);
         }
 

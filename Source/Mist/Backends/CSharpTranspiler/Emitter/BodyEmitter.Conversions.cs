@@ -159,6 +159,11 @@ internal static partial class BodyEmitter
         }
 
         var answer = SlotBases.Answered(asExpression.TargetType) is { } copiedBase && SlotBases.IsCopied(copiedBase) ? $"{bound}.{SlotBases.Copy}" : bound;
+        if(UnknownClosings.Of(asExpression.TargetType) is not null)
+        {
+            answer = $"({TypeNameEmitter.Dynamic}){bound}";
+        }
+
         if(reencodes)
         {
             answer = Reencoded(bound, asExpression.TargetType, erasing: false) ?? answer;

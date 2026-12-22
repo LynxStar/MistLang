@@ -115,6 +115,14 @@ internal sealed class FrameFragments
         return new ReturnStatement(value, value.Type, isRef);
     }
 
+    public Method ClrExtension(ByRefDirection direction)
+    {
+        return new Method("Slot", Integer, [], new MemberModifiers { IsRef = true, IsClrProjected = true })
+        {
+            ClrReceiver = new ParameterModifier(direction == ByRefDirection.In, direction != ByRefDirection.None, OwnershipKind.Unrestricted, direction),
+        };
+    }
+
     public Method RefReturning(string name, params Parameter[] parameters)
     {
         return new Method(name, Integer, [.. parameters], new MemberModifiers { IsRef = true, IsStatic = true });

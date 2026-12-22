@@ -17,8 +17,8 @@ internal static class GenericConstraintProjector
             if((special & GenericParameterAttributes.NotNullableValueTypeConstraint) != 0)
             {
                 parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
-                parameter.ClrDeclaresUnmanaged = clrParameter.GetCustomAttributesData().Any(attribute =>
-                    attribute.AttributeType.FullName == "System.Runtime.CompilerServices.IsUnmanagedAttribute");
+                parameter.ClrDeclaresUnmanaged = ClrAttributes.Contain(
+                    clrParameter.GetCustomAttributesData(), "System.Runtime.CompilerServices.IsUnmanagedAttribute");
             }
 
             if((special & GenericParameterAttributes.ReferenceTypeConstraint) != 0)

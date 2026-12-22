@@ -1,0 +1,134 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Lowering;
+
+/// <summary>
+/// The test against a class or struct closed with <c>unknown</c>, which <see cref="TypeNameEmitter"/> spells
+/// <c>dynamic</c>: C# has no pattern for "any closing of this declaration", so the object's own class is asked at run
+/// time (runtime-dependent-values Requirement 9.7). The asked closing is passed as its nominal C# type, where a type
+/// argument spelled <c>object</c> can only be <c>unknown</c> and so admits every argument. An <c>unknown</c> dependent slot
+/// is spelled as a stand-in nested in the runtime class, since <c>object</c> breaks the constraint to the slot's carriers.
+/// A declaration emitted once per instantiation has no C# generic its closings share, so each instance that fits is named
+/// instead; an instance holds a value-routed slot open, and the slot is compared beside this test.
+/// </summary>
+internal static class UnknownClosings
+{
+    private const string Runtime = "MistǀUnknownClosing";
+
+    [ThreadStatic]
+    private static SortedSet<DependentKind>? standIns;
+
+    [field: ThreadStatic]
+    public static bool Used { get; private set; }
+
+    public static void Reset()
+    {
+        Used = false;
+        standIns = null;
+    }
+
+    public static string? StandIn(TypeParameter slot, IMistType argument)
+    {
+        if(argument is not (UnknownType or UnknownValueType) || !slot.IsDependent
+            || slot.Domain is not { } domain || DependentDomains.Primitive(domain) is not { } primitive
+            || DependentDomains.KindOf(primitive) is not { } kind || DependentCarrierNames.Witness(kind) is null)
+        {
+            return null;
+        }
+
+        _ = (standIns ??= []).Add(kind);
+        return $"{TypeNames.Of(Runtime)}.Any{kind}";
+    }
+
+    public static bool ReadsMembers(PropertyPattern property)
+    {
+        return property.Subpatterns.Count > 0 && Of(property.TypeTest?.NarrowedType ?? property.NarrowedType) is not null;
+    }
+
+    public static ConstructedType? Of(IMistType? type)
+    {
+        if(type is null || Unwrapped(type) is not ConstructedType closing || !TypeParameterOccurrences.BearsUnknown(closing))
+        {
+            return null;
+        }
+
+        using var quiet = EmissionDiagnostics.Enter(new DiagnosticBag());
+        return TypeNameEmitter.Emit(closing) == TypeNameEmitter.Dynamic && TypeNameEmitter.EmitNominal(closing) != TypeNameEmitter.Dynamic
+            ? closing
+            : null;
+    }
+
+    public static string Test(ConstructedType closing, string value)
+    {
+        Used = true;
+        var asked = closing.Definition is MemberType definition && UnionSpecialization.Specializes(definition)
+            ? UnionSpecialization.InstancesOf(definition).Where(instance => Admits(closing, instance))
+            : [closing];
+        var types = asked.Select(TypeNameEmitter.EmitAsked).Distinct(StringComparer.Ordinal).Select(spelled => $", typeof({spelled})");
+        return $"{TypeNames.Of(Runtime)}.Is({value}{string.Concat(types)})";
+    }
+
+    private static bool Admits(IMistType asked, IMistType held)
+    {
+        var (target, source) = (Unwrapped(asked), Unwrapped(held));
+
+        return target is UnknownType
+            || (target is ConstructedType wide && source is ConstructedType narrow
+                ? ReferenceEquals(wide.Definition, narrow.Definition) && wide.TypeArguments.Count == narrow.TypeArguments.Count
+                    && wide.TypeArguments.Zip(narrow.TypeArguments).Where((_, ordinal) => SlotRoutes.ValueRoutedSlot(wide.Definition, ordinal) is null)
+                        .All(pair => Admits(pair.First, pair.Second))
+                : UnionTypeKey.Of(target) == UnionTypeKey.Of(source));
+    }
+
+    private static IMistType Unwrapped(IMistType type)
+    {
+        return ErasedShape.Unwrapped(type) is IQualifiedType qualified ? Unwrapped(qualified.ReferentType) : ErasedShape.Unwrapped(type);
+    }
+
+    public static void Emit(CSharpWriter writer)
+    {
+        var type = TypeNames.Of("System.Type");
+        writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
+        writer.WriteLine($"internal static class {Runtime}");
+        using var body = writer.Block();
+        writer.WriteLine($"public static bool Is(object? value, params {type}[] closings)");
+        using(writer.Block())
+        {
+            writer.WriteLine("for (var held = value?.GetType(); held is not null; held = held.BaseType)");
+            using(writer.Block())
+            {
+                writer.WriteLine("foreach (var closing in closings) { if (Fits(held, closing)) return true; }");
+            }
+
+            writer.WriteLine("return false;");
+        }
+
+        writer.WriteBlankLine();
+        writer.WriteLine($"private static bool Fits({type} held, {type} closing)");
+        using(writer.Block())
+        {
+            writer.WriteLine("if (held == closing) return true;");
+            writer.WriteLine("if (held.IsArray && closing.IsArray) return held.GetArrayRank() == closing.GetArrayRank() && Admits(held.GetElementType()!, closing.GetElementType()!);");
+            writer.WriteLine("if (!held.IsGenericType || !closing.IsGenericType || held.GetGenericTypeDefinition() != closing.GetGenericTypeDefinition()) return false;");
+            writer.WriteLine("var (arguments, asked) = (held.GetGenericArguments(), closing.GetGenericArguments());");
+            writer.WriteLine("for (var i = 0; i < asked.Length; i++) { if (!Admits(arguments[i], asked[i])) return false; }");
+            writer.WriteLine("return true;");
+        }
+
+        writer.WriteBlankLine();
+        writer.WriteLine($"private static bool Admits({type} held, {type} asked) => asked == typeof(object) || asked.DeclaringType == typeof({Runtime}) || Fits(held, asked);");
+
+        foreach(var kind in standIns ?? [])
+        {
+            writer.WriteBlankLine();
+            writer.WriteLine($"public readonly struct Any{kind} : {TypeNames.Of(DependentCarrierNames.Witness(kind)!)} {{ public static {DependentCarrierNames.WitnessType(kind)} Value => default; }}");
+        }
+    }
+}

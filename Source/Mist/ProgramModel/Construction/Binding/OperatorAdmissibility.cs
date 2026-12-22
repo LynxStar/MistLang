@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -75,9 +76,39 @@ internal static class OperatorAdmissibility
                     : null,
             BinaryOperatorKind.Concatenate => wellKnown(WellKnownTypes.String),
             BinaryOperatorKind.Add when Is(leftBase, WellKnownTypes.String) || Is(rightBase, WellKnownTypes.String)
-                => wellKnown(WellKnownTypes.String),
+                => HasText(leftBase) && HasText(rightBase) ? wellKnown(WellKnownTypes.String) : null,
             _ => Promoted(leftBase, rightBase) is { } promoted ? wellKnown(promoted) : null,
         };
+    }
+
+    /// <summary>
+    /// Any operand joined to a string has text but a ref struct, which cannot be boxed to be asked for it. C# reads
+    /// one only through an implicit conversion the ref struct declares itself, never an inherited one, and where it
+    /// declares several, only when one target takes in every other by a conversion C# itself supplies.
+    /// </summary>
+    private static bool HasText(IMistType operand)
+    {
+        if(!RefStructs.Is(operand))
+        {
+            return true;
+        }
+
+        var targets = ConversionRelation.DeclaredOn(operand)
+            .Where(function => function.Operator.IsImplicit && ConversionRelation.IsIdentity(function.Parameter, operand) && !RefStructs.Is(function.Result))
+            .Select(function => Present(Underlying(function.Result)))
+            .ToList();
+
+        return targets.Exists(target => targets.TrueForAll(other => ReferenceEquals(other, target) || TakesIn(target, other)));
+    }
+
+    private static bool TakesIn(IMistType target, IMistType other)
+    {
+        return (target is not UnionType || OptionalUnion.IsOptional(target)) && ConversionRelation.IsWithinAsItself(other, target);
+    }
+
+    private static IMistType Present(IMistType type)
+    {
+        return OptionalUnion.InnerType(type) is { } inner && Definition(inner) is ClassType ? inner : type;
     }
 
     public static IMistType? UnaryResultType(UnaryOperatorKind op, IMistType operand)

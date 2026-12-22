@@ -60,7 +60,7 @@ internal static class LentValues
                 continue;
             }
 
-            foreach(var leaf in Fresh(arguments[i], byLocation || readonlyTemporary))
+            foreach(var leaf in Fresh(arguments[i], byLocation || readonlyTemporary, yieldedOwners: true))
             {
                 yield return (leaf, parameter);
             }
@@ -152,7 +152,7 @@ internal static class LentValues
         return Fresh(value);
     }
 
-    private static IEnumerable<Expression> Fresh(Expression value, bool byLocation = false)
+    private static IEnumerable<Expression> Fresh(Expression value, bool byLocation = false, bool yieldedOwners = false)
     {
         return Operands.Selected(value).Where(leaf => LocalLifetimes.IsTracked(leaf.Type)
             && (leaf switch
@@ -162,6 +162,7 @@ internal static class LentValues
                 NewExpression or CloneExpression or InvocationExpression => true,
                 ReplaceExpression replace => !replace.DisplacesLoan,
                 CompoundAssignmentExpression compound => byLocation && StorageLocations.NotALocation(compound.Target) is not null,
+                LocalReferenceExpression { Local: var local } => yieldedOwners && PatternBindings.OwnedByArmWithin(value, local),
                 _ => IsConversionCall(leaf),
             }));
     }

@@ -118,6 +118,14 @@ internal sealed class LifetimeOwners
                 owners.Bind(site);
             }
 
+            foreach(var (lent, _) in LentValues.Of(node))
+            {
+                if(lent is LocalReferenceExpression { Local: var yielded } && owners.homes.GetValueOrDefault(yielded) is SwitchArm)
+                {
+                    _ = owners.selections.Add(lent);
+                }
+            }
+
             switch(node)
             {
                 case WithBlockStatement scope:

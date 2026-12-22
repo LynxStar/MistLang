@@ -261,6 +261,12 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         return Owning(pattern, scrutinee)?.Binding is { } binding && LocalLifetimes.IsTracked(binding.Type);
     }
 
+    internal static bool OwnedByArmWithin(Expression selection, LocalVariable binding)
+    {
+        return BodyWalker.DescendantsAndSelf(selection).OfType<SwitchExpression>().Any(choice => choice.Arms.Any(arm =>
+            ReferenceEquals((Moving(arm.Pattern) ?? (Temporary(choice.Scrutinee) ? Binding(arm.Pattern, includeCatchAll: true) : null))?.Binding, binding)));
+    }
+
     private static Pattern? Owning(Pattern pattern, Expression scrutinee)
     {
         return Moving(pattern) ?? (Temporary(scrutinee) ? Binding(pattern) : null);

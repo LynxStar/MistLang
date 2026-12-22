@@ -231,7 +231,7 @@ internal static partial class BodyEmitter
         Expression argument, Parameter? parameter, IMistType? closedTarget, CSharpWriter writer, DiagnosticBag diagnostics,
         Method? callee, IReadOnlyList<Expression>? arguments = null, int index = 0)
     {
-        if(UnitHoisting.EnteredArgument(argument) is { } entered)
+        if((UnitHoisting.EnteredArgument(argument) ?? UnitHoisting.EnteredArgument(LocationOperand(argument))) is { } entered)
         {
             writer.Append(entered);
             return;

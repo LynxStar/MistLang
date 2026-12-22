@@ -145,11 +145,32 @@ public sealed class StackSuspensionTests
     [Fact]
     public void ASpanReceiverOfAnExtensionMethodThatAwaitsIsRefused()
     {
-        var block = new ExtensionBlock("self", "Probe", new Mist.ProgramModel.Model.Scopes.Scope(null), null) { ResolvedReceiverType = f.Span };
+        var block = new ExtensionBlock("self", "Probe", new ProgramModel.Model.Scopes.Scope(null), null) { ResolvedReceiverType = f.Span };
         var method = new Method("Use", f.Integer, [], default) { DeclaringBlock = block, Body = HandBuiltModel.Block(Return(Slow())), DeclarationNode = HandBuiltModel.Node(21) };
         block.MethodsList.Add(method);
 
         Assert.Contains("keep 'self' across an await: it is the receiver of 'Use'", Assert.Single(Judge(method, block)).Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ARefReturnIsRefusedAtTheAwaitItCannotCross(bool awaits, bool isReadonly)
+    {
+        var use = new Method("Use", f.Integer, [], new MemberModifiers { IsRef = true, IsReadonly = isReadonly })
+        {
+            DeclaringType = f.Box,
+            Body = HandBuiltModel.Block([.. awaits ? [Run(Call(slow, null, 37))] : (Statement[])[], Return(new FieldReferenceExpression(HandBuiltModel.Node(), f.Value), isRef: true)]),
+            DeclarationNode = HandBuiltModel.Node(21),
+        };
+
+        var found = Judge(use);
+
+        Assert.Equal(awaits ? 1 : 0, found.Count);
+        Assert.All(found, diagnostic => Assert.Equal(BackendDiagnostics.AsyncMemberPosition.Number, diagnostic.Number));
+        Assert.All(found, diagnostic => Assert.Contains("a method that returns by reference", diagnostic.Message, StringComparison.Ordinal));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
     }
 
     private InvocationExpression Slow()

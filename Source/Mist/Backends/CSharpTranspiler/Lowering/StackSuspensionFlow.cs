@@ -136,7 +136,7 @@ internal sealed class StackSuspensionFlow(
 
     private static IEnumerable<LocalStoragePath> Written(FlowStep step)
     {
-        IEnumerable<Expression> targets = step switch
+        var targets = step switch
         {
             { Kind: FlowStepKind.Declare or FlowStepKind.Introduce or FlowStepKind.Bind } => [],
             { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } => Targets(assignment.Target),

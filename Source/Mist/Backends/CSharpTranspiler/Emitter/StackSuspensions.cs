@@ -70,7 +70,7 @@ internal static class StackSuspensions
                 case LocalFunctionStatement function when AsyncPromotion.EmitsAsync(function.Function):
                     yield return (function.Body, function.Function, true);
                     break;
-                case LambdaExpression { IsAsync: true } lambda when ((object?)lambda.Body ?? lambda.Result) is { } body:
+                case LambdaExpression { IsAsync: true } lambda when((object?)lambda.Body ?? lambda.Result) is { } body:
                     yield return (body, lambda, TaskResult.Of(BodyEmitter.ResultTypeOf(lambda)) is not null);
                     break;
             }
@@ -82,6 +82,10 @@ internal static class StackSuspensions
         List<(SyntaxNode At, string Value, string Reason)> found = [];
         switch(callable)
         {
+            case Method { Modifiers.IsRef: true, Body: { } body } returning and not (Constructor or Operator or CastOperator):
+                AsyncMemberPosition.Refuse(FirstAwait(body) ?? returning.DeclarationNode ?? body.Node, "a method that returns by reference", diagnostics);
+                return true;
+
             // These report the position that cannot suspend when they are emitted.
             case Constructor or Operator or CastOperator:
                 break;
@@ -120,6 +124,12 @@ internal static class StackSuspensions
         }
 
         return found.Count > 0;
+    }
+
+    private static SyntaxNode? FirstAwait(Block body)
+    {
+        return AsyncCallGraph.OwnNodes(body).Select(node => BodyEmitter.EvaluatedAwait(node, awaitsConditionalTasks: true)?.Node)
+            .OfType<SyntaxNode>().MinBy(node => node.Span.Start);
     }
 
     private static bool HoldsStackValue(object root)

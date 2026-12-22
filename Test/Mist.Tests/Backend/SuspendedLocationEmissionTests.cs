@@ -112,6 +112,30 @@ public sealed class SuspendedLocationEmissionTests
         Assert.Equal($"ref (new Token[] {{ MistOwnership.Taken({held.Temp} = Sink.Make(), ref {held.Flag}) }})[0], await pending", emitted);
     }
 
+    [Theory]
+    [InlineData(false, 1, false, "ref MistOwnership.Lent(ref held, new Ticket(), ref owed).Inner, 0")]
+    [InlineData(false, 2, false, "ref MistOwnership.Lent(ref held, new Ticket(), ref owed).Inner.Inner, 0")]
+    [InlineData(true, 1, false, "_ = MistOwnership.Taken(held = new Ticket(), ref owed);\nint __e1 = await pending;\nref held.Inner, __e1")]
+    [InlineData(true, 2, false, "_ = MistOwnership.Taken(held = new Ticket(), ref owed);\nint __e1 = await pending;\nref held.Inner.Inner, __e1")]
+    [InlineData(false, 1, true, "ref MistOwnership.Lent(ref held, ((Ticket)(new Ticket())), ref owed).Inner, 0")]
+    [InlineData(true, 1, true, "_ = MistOwnership.Taken(held = ((Ticket)(new Ticket())), ref owed);\nint __e1 = await pending;\nref held.Inner, __e1")]
+    public void AFieldOfAHeldStructIsLentFromTheStorageThatHoldsIt(bool awaitSecond, int depth, bool cast, string expected)
+    {
+        var type = LendingConventionTests.Type("linear struct");
+        var owner = cast ? Converted(Fresh(type), "cast") : Fresh(type);
+        var field = new Field("Inner", type, OwnershipKind.Owned, default) { DeclaringType = (MemberType)type };
+        var argument = owner;
+        for(var i = 0; i < depth; i++)
+        {
+            argument = new MemberAccessExpression(HandBuiltModel.Node(), argument, field.Name, type, member: new FieldResult(field, type, []));
+        }
+
+        using var lifetime = LifetimeLowering.Enter(LifetimePlan.Empty);
+        LifetimeLowering.AdoptLent(owner, "held", "owed");
+
+        Assert.Equal(expected, Emit(argument, awaitSecond: awaitSecond));
+    }
+
     [Fact]
     public void AnAssignmentSavesItsResultBeforeTheAwaitWithoutReopeningTheElement()
     {

@@ -74,7 +74,7 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
             }
         }
 
-        JudgeNamings(context);
+        JudgeExtensions(context, JudgeNamings(context));
 
         foreach(var type in context.Types)
         {
@@ -109,22 +109,48 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void JudgeNamings(AnalysisContext context)
+    private static void JudgeExtensions(AnalysisContext context, HashSet<MistType> named)
     {
+        var refusals = context.Nodes.Select(ExtensionReach.Of).OfType<ExtensionUse>()
+            .Select(use => ExtensionReach.Decide(context.OwnerOf(use.At), context.AssemblyOf(use.At), use))
+            .OfType<ExtensionRefusal>().Where(refusal => !named.Contains(refusal.Hidden)).ToList();
+
+        foreach(var (use, hidden, _) in refusals.Where(refusal => refusal.IsMember))
+        {
+            _ = named.Add(hidden);
+            ReportMember(context, use.At.Node, [use.At], use.Name, use.Modifiers.Accessibility, AccessDomains.Where(Accessibility.Internal));
+        }
+
+        foreach(var (use, hidden, _) in refusals.Where(refusal => !refusal.IsMember && !named.Contains(refusal.Hidden)))
+        {
+            ReportType(context, ProgramAnalysisDiagnostics.InaccessibleType, use.At.Node, hidden);
+        }
+    }
+
+    private static HashSet<MistType> JudgeNamings(AnalysisContext context)
+    {
+        var named = new HashSet<MistType>(ReferenceEqualityComparer.Instance);
         var judged = new HashSet<SyntaxNode>(ReferenceEqualityComparer.Instance);
 
         foreach(var naming in context.Namings)
         {
             if(DecideNaming(naming) is { } refusal && judged.Add(naming.Node))
             {
-                var blocking = refusal.Blocking;
-                var accessibility = Declarations.ModifiersOf(blocking)?.Accessibility ?? Accessibility.Public;
-
-                context.Report(
-                    refusal.Descriptor, naming.Node, [],
-                    DiagnosticSnapshot.Type(blocking, Qualified(blocking)), new EnumValue(accessibility.ToString().ToLowerInvariant()), new NameValue(AccessDomains.Where(accessibility)));
+                _ = named.Add(refusal.Blocking);
+                ReportType(context, refusal.Descriptor, naming.Node, refusal.Blocking);
             }
         }
+
+        return named;
+    }
+
+    private static void ReportType(AnalysisContext context, MistDiagnostic descriptor, SyntaxNode at, MistType blocking)
+    {
+        var accessibility = Declarations.ModifiersOf(blocking)?.Accessibility ?? Accessibility.Public;
+
+        context.Report(
+            descriptor, at, [],
+            DiagnosticSnapshot.Type(blocking, Qualified(blocking)), new EnumValue(accessibility.ToString().ToLowerInvariant()), new NameValue(AccessDomains.Where(accessibility)));
     }
 
     internal static (MistType Blocking, MistDiagnostic Descriptor)? DecideNaming(TypeNaming naming)

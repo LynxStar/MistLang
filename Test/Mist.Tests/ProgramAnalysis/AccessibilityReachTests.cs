@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -245,6 +246,27 @@ public sealed class AccessibilityReachTests
         fragment.Root = new NewExpression(HandBuiltModel.Node(30), token, [], constructor, [], []);
 
         Expect(fragment, refused ? "MIST0159" : null);
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Internal, false, "MIST0159")]
+    [InlineData(Accessibility.Public, false, "MIST0160")]
+    [InlineData(Accessibility.Internal, true, "MIST0160")]
+    public void AnExtensionUseOutsideItsReachIsReportedOnce(Accessibility access, bool named, string number)
+    {
+        var fragment = new DeclarationFragments();
+        var hidden = fragment.Class("Hidden", access: Accessibility.Internal);
+        hidden.Assembly = new MistAssembly("Lib", MistAssemblyKind.Reference);
+        var block = new ExtensionBlock("self", "Lib", new Scope(null), new ExtensionBlockDeclarationNode()) { ResolvedReceiverType = hidden };
+        var method = new Method("Peek", hidden, [], DeclarationFragments.Public with { Accessibility = access }) { DeclaringBlock = block };
+        fragment.Root = new FunctionReferenceExpression(HandBuiltModel.Node(30), new ThisExpression(HandBuiltModel.Node(), hidden), method, hidden);
+
+        if(named)
+        {
+            fragment.Namings.Add(new TypeNaming(hidden, HandBuiltModel.Node(40), null, MistAssembly.Synthetic));
+        }
+
+        Expect(fragment, number);
     }
 
     private static void Expect(DeclarationFragments fragment, string? number)

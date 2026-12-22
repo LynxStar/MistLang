@@ -339,6 +339,39 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
     }
 
     /// <summary>
+    /// The names the arms of <paramref name="selection"/> own a scrutinee by, read where <paramref name="leaf"/> yields such a
+    /// name, a field reached through it, or an inner arm's lease of either. What takes the leaf holds the name's value,
+    /// never the field on its own.
+    /// </summary>
+    internal static IEnumerable<LocalReferenceExpression> YieldedOwners(Expression selection, Expression leaf)
+    {
+        return OwnedTypes.IsOwnedValue(leaf.Type, FlowGraphs.Shared.Clones) ? Reached(selection, leaf) : [];
+    }
+
+    private static IEnumerable<LocalReferenceExpression> Reached(Expression selection, Expression path)
+    {
+        var root = Operands.Unwrapped(path);
+        while(root is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver })
+        {
+            root = Operands.Unwrapped(receiver);
+        }
+
+        if(root is not LocalReferenceExpression { Local: var local } name)
+        {
+            return [];
+        }
+
+        if(OwnedByArmWithin(selection, local))
+        {
+            return LocalLifetimes.IsTracked(local.Type) ? [name] : [];
+        }
+
+        return BodyWalker.DescendantsAndSelf(selection).OfType<SwitchExpression>()
+            .Where(choice => choice.Arms.Any(arm => ReferenceEquals(Binding(arm.Pattern, inArm: true)?.Binding, local)))
+            .SelectMany(choice => Operands.Selected(choice.Scrutinee)).SelectMany(lender => Reached(selection, lender));
+    }
+
+    /// <summary>
     /// <see cref="HoldsSelectedScrutinee"/> as a reader with no lifetime owners can ask it: a leaf that is an
     /// inner arm's binding counts only when that arm owns it by this same rule.
     /// </summary>

@@ -32,28 +32,17 @@ internal static class PackSlotBridgeEmitter
             foreach(var slot in definition.MethodsList)
             {
                 if(slot.Modifiers.IsStatic
-                    || fillers.FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
-                        && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner: null))?.Method is not { } source
+                    || ConformanceAnswers.Forwarded(slot, substitution, fillers)?.Method is not { } source
                     || Arguments(slot, substitution, source) is not { } arguments)
                 {
                     continue;
                 }
 
-                var typeParameters = slot.TypeParametersList.Count > 0
-                    ? $"<{string.Join(", ", slot.TypeParametersList.Select(DependentCarrierNames.Parameter))}>"
-                    : "";
-                string head;
-
-                using(TypeNameEmitter.Substituting(substitution))
+                foreach(var copied in UnionSpecialization.CopiesOf(slot, source))
                 {
-                    head = $"{MethodEmitter.EmitReturnType(slot)} {interfaceName}.{OverloadNames.Spelled(slot)}{typeParameters}"
-                        + $"({ParameterEmitter.Emit(slot.ParametersList, diagnostics, method: slot)})";
-                }
-
-                if(bridged.Add(head))
-                {
-                    TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                    SlotBridgeBody.Emit(type, source, writer, head, $"{OverloadNames.Spelled(source)}{typeParameters}", arguments);
+                    using var copy = TypeEmitter.Copying(slot, source, copied);
+                    SlotBridgeBody.EmitForwarder(
+                        type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted, arguments);
                 }
             }
         }

@@ -273,6 +273,14 @@ internal static class NativeSlotFills
             return ("set accessor", "no set accessor");
         }
 
+        foreach(var (keyword, filling, filled) in new[] { ("get", member.Getter, slot.Getter), ("set", member.Setter, slot.Setter) })
+        {
+            if(filling is not null && filled is not null && Level(filling, member) is var level && Level(filled, slot) is var required && level != required)
+            {
+                return ($"{keyword} accessibility", required.ToString().ToLowerInvariant());
+            }
+        }
+
         if(member.Member is Property property && IsAuto(property))
         {
             if(member.Getter is null && slot.Getter is not null)
@@ -295,6 +303,11 @@ internal static class NativeSlotFills
         }
 
         return null;
+    }
+
+    private static Accessibility Level(PropertyAccessor accessor, SlotMember member)
+    {
+        return accessor.Accessibility == Accessibility.Public ? member.Modifiers.Accessibility : accessor.Accessibility;
     }
 
     private static bool IsAuto(Property property)

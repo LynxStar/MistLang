@@ -92,7 +92,7 @@ internal static class ConstraintSlotBridgeEmitter
         }
     }
 
-    private static bool SamePassing(Method slot, Method answer)
+    internal static bool SamePassing(Method slot, Method answer)
     {
         return GenericReadonlyLoan.ReturnsLoan(slot) == GenericReadonlyLoan.ReturnsLoan(answer)
             && slot.ParametersList.Zip(answer.ParametersList).All(pair =>

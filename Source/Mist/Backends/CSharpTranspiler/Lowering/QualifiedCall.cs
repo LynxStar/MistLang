@@ -17,8 +17,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// than casting to the closing, which would box a struct and lose what the member writes to it. While a default
 /// is restated on a type (<see cref="Restating"/>), a call on <c>this</c> in its body of a slot of an abstract the
 /// type splits (<see cref="QualifiedAnswers.Splits"/>) would be ambiguous on the type, so it goes to the closing
-/// that default reaches instead: to the qualified member's or the `with` mapping's member by name, or else through
-/// a cast to that closing (<see cref="Through"/>), so C# dispatches it there.
+/// that default reaches instead: to the qualified member by name, to a `with` mapping's member by name on a struct
+/// where that member takes the slot's call as it is written, or else through a cast to that closing
+/// (<see cref="Through"/>), so C# dispatches it there.
 /// </summary>
 internal static class QualifiedCall
 {
@@ -33,9 +34,9 @@ internal static class QualifiedCall
         return new Scope(() => restating = previous);
     }
 
-    public static IMistType Receiver(MemberAccessExpression access)
+    public static IMistType Receiver(Expression receiver)
     {
-        return access.Receiver is ThisExpression && restating is { } scope ? scope.Type : access.Receiver.Type;
+        return receiver is ThisExpression && restating is { } scope ? scope.Type : receiver.Type;
     }
 
     public static string? Name(IMistType? receiver, object? selected, IMistType? selectedClosing = null)
@@ -51,7 +52,7 @@ internal static class QualifiedCall
             return within switch
             {
                 { Qualified: true } => HiddenName(within.Member),
-                { Member: Method { DeclaringType: not AbstractType } mapped } => mapped.Name,
+                { Member: Method { DeclaringType: not AbstractType } } => MappedName(selected, within),
                 { Member: Property { DeclaringType: not AbstractType } mapped } => mapped.Name,
                 _ => StructRestatement(receiver, within.Member, within.Closing)?.GeneratedName,
             };
@@ -62,11 +63,25 @@ internal static class QualifiedCall
 
     public static IMistType? Through(IMistType? receiver, Method? selected)
     {
-        return Within(receiver, selected, throughDefault: true) is { Qualified: false, Member: Method { DeclaringType: AbstractType } } within
+        return Within(receiver, selected, throughDefault: true) is { Qualified: false, Member: Method answering } within
             && restating is { } scope
+            && (answering.DeclaringType is AbstractType || MappedName(selected, within) is null)
             && (scope.Type is not StructType || DefaultMemberDuplication.ClosingCallName(selected, receiver) is null)
             && StructRestatement(receiver, within.Member, within.Closing) is not { NeedsAsyncStorage: false }
             ? SlotLift.Base(within.Closing, scope.Type) ?? within.Closing : null;
+    }
+
+    private static string? MappedName(object? selected, QualifiedAnswers.ClosingAnswer answer)
+    {
+        if(restating is not { Type: StructType type } || selected is not Method slot || answer.Member is not Method mapped || AsyncPromotion.IsPromoted(mapped))
+        {
+            return null;
+        }
+
+        var substitution = ConformanceAnalyzer.ReachedTypes([answer.Closing], interner: null, type).First().Substitution;
+        slot = slot.SourceDeclaration ?? slot;
+        return ConstraintSlotBridgeEmitter.Bridges(slot, mapped, substitution, TypeSubstitution.Empty) || !ConstraintSlotBridgeEmitter.SamePassing(slot, mapped)
+            ? null : OverloadNames.Of(mapped) ?? mapped.Name;
     }
 
     public static IMistType? ThroughSelectedDefault(IMistType? receiver, Method? method, IMistType? closing)
@@ -132,13 +147,22 @@ internal static class QualifiedCall
         var dispatchesDefault = throughDefault && scope.Type is ClassType && selected is Method method
             && (method.SourceDeclaration ?? method).Body is not null;
 
-        if(!dispatchesDefault && !QualifiedAnswers.Splits(scope.Type, abstractType) && DefaultSlots.CompetingClosings(start, selected).Count < 2)
+        var (closing, _, substitution) = ConformanceAnalyzer.ReachedTypes([scope.Through], interner: null, scope.Type).FirstOrDefault(each => ReferenceEquals(each.Abstract, abstractType));
+        if(closing is null)
         {
             return null;
         }
 
-        var closing = ConformanceAnalyzer.ReachedTypes([scope.Through], interner: null, scope.Type).FirstOrDefault(each => ReferenceEquals(each.Abstract, abstractType)).Type;
-        return closing is null ? null : QualifiedAnswers.At(scope.Type, closing, selected!);
+        var answer = QualifiedAnswers.At(scope.Type, closing, selected!);
+        return dispatchesDefault || QualifiedAnswers.Splits(scope.Type, abstractType) || DefaultSlots.CompetingClosings(start, selected).Count > 1
+            || OnlyMapped(scope.Type, answer, selected, substitution) ? answer : null;
+    }
+
+    private static bool OnlyMapped(ConcreteType type, QualifiedAnswers.ClosingAnswer? answer, object? selected, TypeSubstitution substitution)
+    {
+        return type is StructType && answer is { Qualified: false, Member: Method { DeclaringType: not AbstractType } }
+            && selected is Method slot
+            && ConformanceAnswers.Method(slot.SourceDeclaration ?? slot, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null) is null;
     }
 
     public static bool IsHidden(string name, Method method)

@@ -497,6 +497,88 @@ public sealed class QualifiedDefaultRestatementTests
         }
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void AStructsRestatedDefaultCallsTheMappedMemberByName(bool twoClosings, bool qualified)
+    {
+        var (shape, shout, owner) = MappedChild(new StructType("Value", "Refusal", null, null, null), twoClosings);
+        if(qualified)
+        {
+            _ = QualifiedFixture.Qualified(owner, shape.OfText, "Pick", shape.Text);
+        }
+
+        using(QualifiedCall.Restating(owner, shout, []))
+        {
+            var group = new FunctionReferenceExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), shout.DeclaringType!),
+                shape.Slot, new FunctionType([], shape.Integer));
+
+            Assert.Equal("Next", QualifiedCall.Name(owner, shape.Slot));
+            Assert.Null(QualifiedCall.Through(owner, shape.Slot));
+            Assert.Equal("Next", BodyEmitter.FunctionName(group));
+        }
+    }
+
+    [Fact]
+    public void AClassesRestatedDefaultReachesTheMappedMemberThroughTheClosingASubclassCanAnswerAgain()
+    {
+        var (shape, shout, owner) = MappedChild(new ClassType("Holder", "Refusal", null, null, null), twoClosings: true);
+
+        using(QualifiedCall.Restating(owner, shout, []))
+        {
+            Assert.Null(QualifiedCall.Name(owner, shape.Slot));
+            Assert.Same(shape.OfInt, QualifiedCall.Through(owner, shape.Slot));
+        }
+    }
+
+    [Fact]
+    public void AMappedMemberWithoutTheSlotsHiddenArgumentsIsCalledThroughTheClosing()
+    {
+        var (shape, shout, owner) = MappedChild(new StructType("Value", "Refusal", null, null, null), twoClosings: true);
+        var constrained = new TypeParameter("U", 0, shape.Contract.Scope, null);
+        constrained.ConstraintsList.Add(new ConstructorConstraint([shape.Integer]));
+        shape.Slot.TypeParametersList.Add(constrained);
+        var mapping = (MethodMapping)owner.ConformancesList[0].Mappings[0];
+        mapping.Target.TypeParametersList.Add(constrained);
+        mapping.Source.TypeParametersList.Add(new TypeParameter("U", 0, shape.Contract.Scope, null));
+
+        using(QualifiedCall.Restating(owner, shout, []))
+        {
+            Assert.Null(QualifiedCall.Name(owner, shape.Slot));
+            Assert.Same(shape.OfInt, QualifiedCall.Through(owner, shape.Slot));
+        }
+    }
+
+    [Fact]
+    public void AStructsPlainMemberKeepsAnsweringARestatedDefaultAtItsOnlyClosing()
+    {
+        var (shape, shout, owner) = MappedChild(new StructType("Value", "Refusal", null, null, null), twoClosings: false);
+        _ = DeclarationFragments.Method(owner, "Pick", shape.Integer);
+
+        using(QualifiedCall.Restating(owner, shout, []))
+        {
+            Assert.Null(QualifiedCall.Name(owner, shape.Slot));
+            Assert.Null(QualifiedCall.Through(owner, shape.Slot));
+        }
+    }
+
+    private static (QualifiedFixture Shape, Method Shout, ConcreteType Owner) MappedChild(ConcreteType owner, bool twoClosings)
+    {
+        var (shape, shout) = Child();
+        owner.BaseAbstractTypes.Add(shout.DeclaringType!);
+        if(twoClosings)
+        {
+            owner.BaseAbstractTypes.Add(shape.OfText);
+        }
+
+        var next = DeclarationFragments.Method(owner, "Next", shape.Integer);
+        var closed = new Method("Pick", shape.Integer, [], DeclarationFragments.Public) { DeclaringType = shape.Contract };
+        owner.ConformancesList.Add(new ConformanceDeclaration(owner, shape.OfInt, "Restatement",
+            [new MethodMapping(next, closed, shape.OfInt)], [], HandBuiltModel.Node(70)));
+        return (shape, shout, owner);
+    }
+
     private static (QualifiedFixture Shape, Method Shout) Child()
     {
         var shape = new QualifiedFixture(withDefault: true);

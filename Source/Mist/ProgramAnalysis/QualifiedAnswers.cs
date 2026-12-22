@@ -93,10 +93,10 @@ internal static class QualifiedAnswers
         var signature = chosen.Substitution is { } receiverSubstitution && selected is Method slot
             ? OverloadSignature.Of(slot, receiverSubstitution, interner: null)
             : null;
-        foreach(var (closing, substitution, conformance) in closings)
+        foreach(var (closing, substitution, mappings) in closings)
         {
             if((signature is null || signature == OverloadSignature.Of((Method)selected!, substitution, interner: null))
-                && Answer(start, closing, selected!, substitution, conformance) is { } answer)
+                && Answer(start, closing, selected!, substitution, mappings) is { } answer)
             {
                 answers.Add(answer);
             }
@@ -112,11 +112,11 @@ internal static class QualifiedAnswers
             return null;
         }
 
-        foreach(var (each, substitution, conformance) in Closings(receiver, abstractType))
+        foreach(var (each, substitution, mappings) in Closings(receiver, abstractType))
         {
             if(ContextKeys.Same(each, closing))
             {
-                return Answer(receiver, each, selected, substitution, conformance);
+                return Answer(receiver, each, selected, substitution, mappings);
             }
         }
 
@@ -150,13 +150,18 @@ internal static class QualifiedAnswers
         return closing is not null and not ErrorType && ReferenceEquals((closing as ConstructedType)?.Definition ?? closing, abstractType);
     }
 
-    private static List<(IMistType Closing, TypeSubstitution Substitution, ConformanceDeclaration? Conformance)> Closings(IMistType receiver, AbstractType abstractType)
+    private static List<(IMistType Closing, TypeSubstitution Substitution, IEnumerable<MemberMapping> Mappings)> Closings(IMistType receiver, AbstractType abstractType)
     {
-        return Reached(receiver).Where(each => ReferenceEquals(each.Abstract, abstractType))
-            .Select(each => (each.Closing, each.Substitution, each.Conformance)).ToList();
+        return ReachedByOwner(receiver).Where(each => ReferenceEquals(each.Abstract, abstractType))
+            .Select(each => (each.Closing, each.Substitution, each.Owner.ConformancesList.SelectMany(conformance => conformance.Mappings))).ToList();
     }
 
     internal static IEnumerable<(IMistType Closing, AbstractType Abstract, TypeSubstitution Substitution, ConformanceDeclaration? Conformance)> Reached(IMistType receiver)
+    {
+        return ReachedByOwner(receiver).Select(each => (each.Closing, each.Abstract, each.Substitution, each.Conformance));
+    }
+
+    private static IEnumerable<(ConcreteType Owner, IMistType Closing, AbstractType Abstract, TypeSubstitution Substitution, ConformanceDeclaration? Conformance)> ReachedByOwner(IMistType receiver)
     {
         var seen = new List<IMistType>();
 
@@ -172,32 +177,32 @@ internal static class QualifiedAnswers
                     if(!seen.Exists(other => ContextKeys.Same(other, closing)))
                     {
                         seen.Add(closing);
-                        yield return (closing, definition, substitution, conformance);
+                        yield return (owner, closing, definition, substitution, conformance);
                     }
                 }
             }
         }
     }
 
-    private static ClosingAnswer? Answer(IMistType receiver, IMistType closing, object selected, TypeSubstitution substitution, ConformanceDeclaration? conformance)
+    private static ClosingAnswer? Answer(IMistType receiver, IMistType closing, object selected, TypeSubstitution substitution, IEnumerable<MemberMapping> mappings)
     {
         if(selected is Property property)
         {
             return Property(receiver, closing, property, substitution, interner: null) is { } filled ? new ClosingAnswer(closing, filled, Qualified: true)
-                : Mapped(conformance, closing, property.Name, property) is { } mappedProperty ? new ClosingAnswer(closing, mappedProperty, Qualified: false) : null;
+                : Mapped(mappings, closing, property.Name, property, substitution) is { } mappedProperty ? new ClosingAnswer(closing, mappedProperty, Qualified: false) : null;
         }
 
         var slot = (Method)selected;
         slot = slot.SourceDeclaration ?? slot;
 
         return Method(receiver, closing, slot, substitution, interner: null) is { } qualified ? new ClosingAnswer(closing, qualified, Qualified: true)
-            : Mapped(conformance, closing, slot.Name, slot) is { } mapped ? new ClosingAnswer(closing, mapped, Qualified: false)
+            : Mapped(mappings, closing, slot.Name, slot, substitution) is { } mapped ? new ClosingAnswer(closing, mapped, Qualified: false)
             : slot.Body is not null ? new ClosingAnswer(closing, slot, Qualified: false) : null;
     }
 
-    private static object? Mapped(ConformanceDeclaration? conformance, IMistType closing, string name, object slot)
+    private static object? Mapped(IEnumerable<MemberMapping> mappings, IMistType closing, string name, object slot, TypeSubstitution substitution)
     {
-        foreach(var mapping in conformance?.Mappings ?? [])
+        foreach(var mapping in mappings)
         {
             if(mapping.TargetName != name || !ContextKeys.Same(mapping.Declarer, closing))
             {
@@ -207,7 +212,7 @@ internal static class QualifiedAnswers
             switch(mapping, slot)
             {
                 case (MethodMapping method, Method target)
-                    when ReferenceEquals(method.Target.SourceDeclaration ?? method.Target, target) || method.Target.ParametersList.Count == target.ParametersList.Count:
+                    when ReferenceEquals(method.Target, target) || SlotSignatures.Answers(target, method.Target, substitution, TypeSubstitution.Empty, interner: null):
                     return method.Source;
                 case (PropertyMapping property, Property _):
                     return property.Source;

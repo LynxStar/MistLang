@@ -39,6 +39,7 @@ internal static partial class TypeEmitter
             }
         }
 
+        AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
         if(method.Body is not null && AbstractDispatch.Dispatched(method))
         {
             var signature = MethodEmitter.EmitSignature(method, diagnostics);

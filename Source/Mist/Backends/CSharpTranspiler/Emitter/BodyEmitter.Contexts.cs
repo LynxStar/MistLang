@@ -69,6 +69,7 @@ internal static partial class BodyEmitter
         var keyed = ContextKeyWitnesses.Held(withBlock.KeyType);
         var type = keyed ?? TypeNameEmitter.EmitContextKey(withBlock.KeyType);
         EvaluateAhead(withBlock.Captures, writer, diagnostics);
+        using var apart = EvaluateApart(withBlock.Value, writer, diagnostics);
 
         var releaseSource = EmitContextValue(withBlock, bound, writer, diagnostics);
         var plan = LifetimeLowering.Active;

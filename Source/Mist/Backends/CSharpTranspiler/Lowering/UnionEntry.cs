@@ -16,7 +16,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// would have to choose a tag the C# value cannot show. So such a constituent is entered through a named
 /// factory, picked here from the value's Mist type -- the constituent identical to it, else the only one
 /// it reaches for free. A value no single constituent claims is left to C#, which refuses it, except where
-/// the value itself selects among refinements: see <see cref="Refinements"/>. A constituent spelled as an interface, an abstract's
+/// the value itself selects among refinements: see <see cref="Refinements"/>. A base closed with a lease qualification
+/// does not contest the only unqualified constituent that claims the value. A constituent spelled as an interface, an abstract's
 /// closing or one <see cref="SlotBases"/> answers, takes a factory too, since C# declares no user-defined
 /// conversion from an interface.
 /// </summary>
@@ -204,14 +205,28 @@ internal static class UnionEntry
         var normalized = ConversionClassifier.Normalized(from, interner: null);
 
         var key = UnionTypeKey.Of(normalized, keepsRoutedSlots: true);
-        if(union.Constituents.Where(constituent => UnionTypeKey.Of(constituent, keepsRoutedSlots: true) == key).ToList() is [var identical])
+        if(union.Constituents.FirstOrDefault(constituent => UnionTypeKey.Of(constituent, keepsRoutedSlots: true) == key) is { } identical)
         {
             return identical;
         }
 
-        return union.Constituents.Where(constituent => ConversionClassifier.IsFree(from, constituent, interner: null))
-            .GroupBy(constituent => UnionTypeKey.Of(constituent), StringComparer.Ordinal).ToList() is [var reached]
-            ? reached.First()
+        return Sole(
+            normalized,
+            [.. union.Constituents.Where(constituent => ConversionClassifier.IsFree(from, constituent, interner: null))
+                .DistinctBy(constituent => UnionTypeKey.Of(constituent), StringComparer.Ordinal)],
+            constituent => constituent);
+    }
+
+    public static T? Sole<T>(IMistType from, IReadOnlyList<T> claimants, Func<T, IMistType> member)
+        where T : class
+    {
+        if(claimants is [var only])
+        {
+            return only;
+        }
+
+        return claimants.Where(claimant => !ConversionRelation.InheritsQualified(from, member(claimant))).ToList() is [var uncontested]
+            ? uncontested
             : null
             ;
     }

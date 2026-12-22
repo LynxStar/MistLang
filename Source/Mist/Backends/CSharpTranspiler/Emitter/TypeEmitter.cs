@@ -222,6 +222,12 @@ internal static partial class TypeEmitter
                 using var statics = property.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
                 using var copied = property.Modifiers.IsStatic ? BodyEmitter.CopyingStatics(type, property.DeclaringType) : null;
                 SeparateMember(writer, ref anyEmitted);
+                if(ClosingProperties.IsKeyed(property))
+                {
+                    ClosingProperties.EmitDeclaration(property, writer);
+                    continue;
+                }
+
                 PropertyEmitter.Emit(
                     property, readonlyMembers.OnProperty(property), readonlyMembers.OnGetterOf(property),
                     writer, diagnostics, type is AbstractType abstractType && InterfaceHiding.Hides(property, abstractType),
@@ -392,7 +398,7 @@ internal static partial class TypeEmitter
                 }
 
                 ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers);
-                SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 TupleNameBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);

@@ -33,22 +33,12 @@ internal sealed partial class FactFlow
 
         foreach(var test in graph.Blocks.SelectMany(block => block.Steps).Select(step => step.Node).OfType<IsPatternExpression>())
         {
-            bind(test.Pattern, test.Scrutinee);
+            foreach(var binding in Whole(test.Pattern))
+            {
+                state = state with { PatternSources = state.PatternSources.SetItem(binding, test.Scrutinee) };
+            }
         }
 
         return state;
-
-        void bind(Pattern pattern, Expression scrutinee)
-        {
-            if(pattern.Binding is { } binding)
-            {
-                state = state with { PatternSources = state.PatternSources.SetItem(binding, scrutinee) };
-            }
-
-            if(pattern is TypeTestPattern { Refinement: { } refinement })
-            {
-                bind(refinement, scrutinee);
-            }
-        }
     }
 }

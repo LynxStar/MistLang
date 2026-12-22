@@ -82,16 +82,17 @@ internal static partial class MatchedSpaces
                 _ => null,
             };
 
-            for(var i = 0; i < union.Constituents.Count; i++)
-            {
-                if(test?.Constituent is { } constituent && ReferenceEquals(constituent, union.Constituents[i]) && Same(test.NarrowedType, constituent))
-                {
-                    return [.. slots.Select((slot, j) => j == i ? slot.Everything : slot.Nothing)];
-                }
-            }
-
-            return null;
+            return test?.Constituent is { } constituent && Same(test.NarrowedType, constituent) && union.Constituents.Any(member => SameConstituent(member, constituent))
+                ? [.. slots.Select((slot, i) => i < union.Constituents.Count && SameConstituent(union.Constituents[i], constituent) ? slot.Everything : slot.Nothing)]
+                : null;
         });
+    }
+
+    // Two refinements of one declaration may close it over different values, which TypeIdentity does not compare.
+    internal static bool SameConstituent(IMistType? left, IMistType? right)
+    {
+        return ReferenceEquals(left, right) || (left is not null && right is not null
+            && !ContractImplication.HasRefinement(left) && !ContractImplication.HasRefinement(right) && TypeIdentity.Same(left, right));
     }
 
     private static ValueAlgebra<object> Sum(IReadOnlyList<ValueAlgebra<object>> slots, Func<Pattern, object[]?> primary)

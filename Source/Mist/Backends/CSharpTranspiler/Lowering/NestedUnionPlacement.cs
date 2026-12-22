@@ -31,6 +31,7 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
             return null;
         }
 
+        NestedUnionPlacement? placement = null;
         var skipped = new List<string>();
         var enclosing = instance.Enclosing;
         var parentType = (IMistType?)enclosing ?? parent;
@@ -39,28 +40,32 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
         {
             if(UnionSpecialization.Specializes(owner) && enclosing is null)
             {
-                return null;
+                break;
             }
 
-            if(restrictions.FirstOrDefault(site => site.IsOwnedBy(owner, enclosing)) is { } restriction)
+            var owned = restrictions.Where(site => site.IsOwnedBy(owner, enclosing)).ToList();
+            if(skipped.Count == 0 && owned.Any(site => site.Access == Accessibility.Private))
             {
-                if(restriction.Access == Accessibility.Private && skipped.Count == 0)
+                break;
+            }
+
+            if(skipped.Count > 0 && owned.FirstOrDefault(site => Exposes(definition, instance, site)) is { } restriction)
+            {
+                if(restriction.Access == Accessibility.Private)
                 {
-                    return null;
+                    return new(owner, enclosing, RelocatedName(skipped, instance), Accessibility.Private);
                 }
 
-                var alreadyRestricted = skipped.Count == 0
-                    || (restriction.Access == Accessibility.Protected && childAccess == Accessibility.Protected)
-                    || restriction.IsInheritedBy(parentType);
-                if(!alreadyRestricted && Exposes(definition, instance, restriction))
+                // Types deriving from an inner owner may name the copy placed there, so only a private type moves it further out.
+                if(placement is null && childAccess != Accessibility.Protected && !restriction.IsInheritedBy(parentType))
                 {
-                    return new(owner, enclosing, RelocatedName(skipped, instance), restriction.Access);
+                    placement = new(owner, enclosing, RelocatedName(skipped, instance), Accessibility.Protected);
                 }
             }
 
             if(owner.Modifiers.Accessibility == Accessibility.Private)
             {
-                return null;
+                break;
             }
 
             skipped.Add(Segment(owner, enclosing));
@@ -68,7 +73,7 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
             childAccess = owner.Modifiers.Accessibility;
         }
 
-        return null;
+        return placement;
     }
 
     public static NestedUnionPlacement? ForDependency(ConstructedType instance, NestedUnionPlacement caller)
@@ -145,7 +150,6 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
 
     private static string RelocatedName(List<string> skipped, ConstructedType instance)
     {
-        skipped.Reverse();
-        return IdentifierSpelling.Generated("__MistUnion", $"{string.Join("_", skipped)}_{UnionSpecialization.Name(instance)}");
+        return IdentifierSpelling.Generated("__MistUnion", $"{string.Join("_", Enumerable.Reverse(skipped))}_{UnionSpecialization.Name(instance)}");
     }
 }

@@ -482,6 +482,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0320 | Local on non-instance member | The 'local' modifier is placed on a static member or a constructor, but it scopes mutation to the member's own instance and those declarations have none. Remove the modifier. | Error | Fixed | None | None |
 | MIST0321 | Purity modifier misplaced | A purity or scope modifier such as 'pure' or 'local' appears on a kind of declaration that cannot carry it. Remove the modifier, or move it to a declaration kind that accepts it. | Error | Fixed | modifier: Enum, declarationKind: Text, hint: Text | None |
 | MIST0322 | Pure on non-function type | A type is qualified with 'pure', but purity is a property of callables and only a function type such as 'func&lt;int, bool&gt;' can carry it. Remove the qualifier, or apply it to the function type you meant. | Error | Fixed | type: Type | None |
+| MIST0687 | Readonly property set | A readonly property is set only on 'this' while its declaring type is being constructed, and this write is elsewhere. Move the assignment into a constructor, or remove 'readonly' from the property or from its type. | Error | Fixed | property: Name, type: Type | None |
 
 ## BCK
 

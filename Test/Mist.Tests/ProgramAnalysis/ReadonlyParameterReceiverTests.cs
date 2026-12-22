@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -30,6 +31,8 @@ public sealed class ReadonlyParameterReceiverTests
     private readonly Property level;
     private readonly Property fixedLevel;
     private readonly Property self;
+    private readonly Property view;
+    private readonly Field action;
     private readonly Indexer slots;
 
     public ReadonlyParameterReceiverTests()
@@ -52,6 +55,8 @@ public sealed class ReadonlyParameterReceiverTests
             Getter = new PropertyAccessor { Body = writes },
             DeclaringType = counter,
         };
+        view = new Property("View", counter, default) { Getter = new PropertyAccessor { IsAuto = true }, DeclaringType = counter };
+        action = Member(new Field("Action", new FunctionType([], integer, isPure: false), default, default) { DeclaringType = counter });
         slots = new Indexer(integer, [new Parameter("index", integer)], default)
         {
             Getter = new PropertyAccessor { IsAuto = true },
@@ -63,7 +68,7 @@ public sealed class ReadonlyParameterReceiverTests
     [Theory]
     [InlineData("c.Inner.Bump()", CallsMutable, "Cannot call 'Bump' on 'c.Inner', reached through readonly parameter 'c': it is not readonly.")]
     [InlineData("c.Inner.Inner.Bump()", CallsMutable, "Cannot call 'Bump' on 'c.Inner.Inner', reached through readonly parameter 'c': it is not readonly.")]
-    [InlineData("c.Self.Bump()", CallsMutable, "Cannot call 'Bump' on 'c.Self', reached through readonly parameter 'c': it is not readonly.")]
+    [InlineData("c.View.Bump()", CallsMutable, "Cannot call 'Bump' on 'c.View', reached through readonly parameter 'c': it is not readonly.")]
     [InlineData("c.Inner.Count = 1", FieldAssigned, "Cannot assign to field 'Count' of 'c.Inner', reached through readonly parameter 'c'.")]
     [InlineData("c.Inner.Inner.Count = 1", FieldAssigned, "Cannot assign to field 'Count' of 'c.Inner.Inner', reached through readonly parameter 'c'.")]
     [InlineData("c.Inner.Level = 1", SetsProperty, "Cannot set 'Level' on 'c.Inner', reached through readonly parameter 'c': a readonly parameter admits no setter.")]
@@ -75,6 +80,19 @@ public sealed class ReadonlyParameterReceiverTests
         Assert.Equal(expected, finding.Number.Value);
         Assert.Equal(message, finding.Message);
         Assert.Equal(38, finding.Position().Start.Column);
+    }
+
+    [Theory]
+    [InlineData("(c.Inner ?? d).Count = 1", FieldAssigned, "Cannot assign to field 'Count' of 'c.Inner', reached through readonly parameter 'c'.")]
+    [InlineData("(c.Inner ?? d).Level = 1", SetsProperty, "Cannot set 'Level' on 'c.Inner', reached through readonly parameter 'c': a readonly parameter admits no setter.")]
+    [InlineData("(c.Inner ?? d).Bump()", CallsMutable, "Cannot call 'Bump' on 'c.Inner', reached through readonly parameter 'c': it is not readonly.")]
+    public void AMutationThroughACoalescedReceiverIsRefusedNamingTheOperandFromTheReadonlyParameter(string shape, string expected, string message)
+    {
+        var finding = Assert.Single(Analyze(shape, ParameterKind.Readonly));
+
+        Assert.Equal(expected, finding.Number.Value);
+        Assert.Equal(message, finding.Message);
+        Assert.Empty(Analyze(shape, ParameterKind.Plain));
     }
 
     [Theory]
@@ -95,11 +113,45 @@ public sealed class ReadonlyParameterReceiverTests
     [Theory]
     [InlineData("c.Inner.Peek()")]
     [InlineData("var read = c.Inner.Count")]
-    [InlineData("var read = c.Self")]
-    [InlineData("c.Inner.Fixed = 1")]
+    [InlineData("var read = c.View")]
     public void AReadOrAReadonlyAccessThroughAReadonlyParameterIsAdmitted(string shape)
     {
         Assert.Empty(Analyze(shape, ParameterKind.Readonly));
+    }
+
+    [Theory]
+    [InlineData("var read = c.Self", "Cannot call 'Self' on readonly parameter 'c': it is not readonly.")]
+    [InlineData("c is { Self: var s }", "Cannot call 'Self' on readonly parameter 'c': it is not readonly.")]
+    [InlineData("var bound = c.Bump", "Cannot call 'Bump' on readonly parameter 'c': it is not readonly.")]
+    [InlineData("c.Action()", "Cannot call 'Invoke' on 'c.Action', reached through readonly parameter 'c': it is not readonly.")]
+    public void AGetterMethodGroupOrStoredFunctionOnAReadonlyParameterIsRefusedAsACallIs(string shape, string message)
+    {
+        var finding = Assert.Single(Analyze(shape, ParameterKind.Readonly));
+
+        Assert.Equal(CallsMutable, finding.Number.Value);
+        Assert.Equal(message, finding.Message);
+        Assert.Empty(Analyze(shape, ParameterKind.Plain));
+    }
+
+    [Theory]
+    [InlineData("var read = c.Self")]
+    [InlineData("c is { Self: var s }")]
+    public void InAReadonlyMemberAMemberUsedOnAReadonlyParameterIsOneComplaintFromTheContext(string shape)
+    {
+        var finding = Assert.Single(Analyze(shape, ParameterKind.Readonly, readonlyMember: true));
+
+        Assert.Equal("MIST0257", finding.Number.Value);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReadonlySetterIsRefusedAsAReadonlyPropertyWhateverTheParameter(bool isReadonly)
+    {
+        var finding = Assert.Single(Analyze("c.Inner.Fixed = 1", isReadonly ? ParameterKind.Readonly : ParameterKind.Plain));
+
+        Assert.Equal("MIST0687", finding.Number.Value);
+        Assert.Equal("Cannot set readonly property 'Fixed' outside a constructor of 'Counter'.", finding.Message);
     }
 
     [Theory]
@@ -113,11 +165,57 @@ public sealed class ReadonlyParameterReceiverTests
     }
 
     [Theory]
-    [InlineData("c.Inner.Bump()")]
-    [InlineData("c.Inner.Level = 1")]
-    public void ACallOrSetterThroughAReadonlyRefParameterIsLeftToTheReferenceRules(string shape)
+    [InlineData("c.Bump()", CallsMutable, "Cannot call 'Bump' on readonly parameter 'c': it is not readonly.")]
+    [InlineData("c.Inner.Bump()", CallsMutable, "Cannot call 'Bump' on 'c.Inner', reached through readonly parameter 'c': it is not readonly.")]
+    [InlineData("var read = c.Self", CallsMutable, "Cannot call 'Self' on readonly parameter 'c': it is not readonly.")]
+    [InlineData("c.Level = 1", SetsProperty, "Cannot set 'Level' on readonly parameter 'c': a readonly parameter admits no setter.")]
+    [InlineData("c.Inner.Level = 1", SetsProperty, "Cannot set 'Level' on 'c.Inner', reached through readonly parameter 'c': a readonly parameter admits no setter.")]
+    public void ACallOrSetterThroughAReadonlyRefParameterIsRefusedAsThroughOnePassedByValue(string shape, string expected, string message)
     {
+        var finding = Assert.Single(Analyze(shape, ParameterKind.ReadonlyRef));
+
+        Assert.Equal(expected, finding.Number.Value);
+        Assert.Equal(message, finding.Message);
+    }
+
+    [Theory]
+    [InlineData("c.Bump()")]
+    [InlineData("c.Inner.Bump()")]
+    [InlineData("var read = c.Self")]
+    [InlineData("c.Level = 1")]
+    [InlineData("c.Inner.Level = 1")]
+    public void ACallOrSetterThroughAReadonlyRefParameterOfAnOwnedTypeIsLeftToTheReferenceRules(string shape)
+    {
+        counter.Modifiers = new MemberModifiers { IsOwned = true };
+
         Assert.Empty(Analyze(shape, ParameterKind.ReadonlyRef));
+    }
+
+    [Theory]
+    [InlineData(true, "Cannot set 'W' on readonly parameter 's': a readonly parameter admits no setter.")]
+    [InlineData(false, null)]
+    public void AnAutoPropertyOfAStructIsSetThroughARefParameterOnlyWhenTheParameterIsNotReadonly(bool isReadonly, string? message)
+    {
+        var point = HandBuiltModel.Struct("Pt");
+        var width = new Property("W", integer, default) { Getter = new PropertyAccessor { IsAuto = true }, Setter = new PropertyAccessor { IsAuto = true }, DeclaringType = point };
+        point.PropertiesList.Add(width);
+        var modifier = new ParameterModifier(isReadonly, true, OwnershipKind.Unrestricted, isReadonly ? ByRefDirection.In : ByRefDirection.Ref);
+        var s = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("s", point) { IsRef = true, Parameter = new Parameter("s", point, modifier) });
+        var set = new MemberAccessExpression(HandBuiltModel.Node(37), s, width.Name, integer, member: new PropertyResult(width, point, []));
+        var body = HandBuiltModel.Block(new ExpressionStatement(Write(set)));
+        var method = new Method("Set", integer, [], new MemberModifiers { IsStatic = true }) { Body = body, DeclaringType = counter };
+
+        var findings = model.Analyze(new ReadonlyAnalyzer(), body, owner: counter, member: method);
+
+        if(message is null)
+        {
+            Assert.Empty(findings);
+            return;
+        }
+
+        var finding = Assert.Single(findings);
+        Assert.Equal(SetsProperty, finding.Number.Value);
+        Assert.Equal(message, finding.Message);
     }
 
     [Fact]
@@ -397,7 +495,7 @@ public sealed class ReadonlyParameterReceiverTests
             "c.Bump()" => new ExpressionStatement(Call(c, bump)),
             "c.Inner.Bump()" => new ExpressionStatement(Call(FieldOf(c, inner), bump)),
             "c.Inner.Inner.Bump()" => new ExpressionStatement(Call(FieldOf(FieldOf(c, inner), inner), bump)),
-            "c.Self.Bump()" => new ExpressionStatement(Call(PropertyOf(c, self), bump)),
+            "c.View.Bump()" => new ExpressionStatement(Call(PropertyOf(c, view), bump)),
             "c.Inner.Peek()" => new ExpressionStatement(Call(FieldOf(c, inner), peek)),
             "c.Count = 1" => new ExpressionStatement(Write(FieldOf(c, count, 37))),
             "c.Inner.Count = 1" => new ExpressionStatement(Write(FieldOf(FieldOf(c, inner), count, 37))),
@@ -407,10 +505,26 @@ public sealed class ReadonlyParameterReceiverTests
             "c.Inner.Fixed = 1" => new ExpressionStatement(Write(PropertyOf(FieldOf(c, inner), fixedLevel, 37))),
             "c.Inner[0] = 1" => new ExpressionStatement(Write(
                 new IndexExpression(HandBuiltModel.Node(37), FieldOf(c, inner), HandBuiltModel.Literal(integer, 0L), integer) { Indexer = slots })),
+            "(c.Inner ?? d).Count = 1" => new ExpressionStatement(Write(FieldOf(Coalesced(c), count, 37))),
+            "(c.Inner ?? d).Level = 1" => new ExpressionStatement(Write(PropertyOf(Coalesced(c), level, 37))),
+            "(c.Inner ?? d).Bump()" => new ExpressionStatement(Call(Coalesced(c), bump)),
             "var read = c.Inner.Count" => new LocalDeclarationStatement(new LocalVariable("read", integer), FieldOf(FieldOf(c, inner), count)),
             "var read = c.Self" => new LocalDeclarationStatement(new LocalVariable("read", counter), PropertyOf(c, self)),
+            "var read = c.View" => new LocalDeclarationStatement(new LocalVariable("read", counter), PropertyOf(c, view)),
+            "c is { Self: var s }" => new ExpressionStatement(new IsPatternExpression(HandBuiltModel.Node(), c, new PropertyPattern(HandBuiltModel.Node(), counter,
+                [new PropertySubpattern(HandBuiltModel.Node(), self.Name, new CatchAllPattern(HandBuiltModel.Node(), counter, new LocalVariable("s", counter)),
+                    counter, new PropertyResult(self, counter, []))]), model.Type("Boolean"))),
+            "var bound = c.Bump" => new LocalDeclarationStatement(new LocalVariable("bound", action.Type),
+                new FunctionReferenceExpression(HandBuiltModel.Node(), c, bump, action.Type)),
+            "c.Action()" => new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(), FieldOf(c, action), [], integer, null, [])),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
+    }
+
+    private CoalesceExpression Coalesced(LocalReferenceExpression c)
+    {
+        var d = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("d", counter) { Parameter = new Parameter("d", counter) });
+        return new CoalesceExpression(HandBuiltModel.Node(), FieldOf(c, inner), d, counter);
     }
 
     private Field Member(Field field)

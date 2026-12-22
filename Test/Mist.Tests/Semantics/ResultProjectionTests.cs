@@ -45,6 +45,24 @@ public sealed class ResultProjectionTests
     }
 
     [Theory]
+    [InlineData("readonly-struct", "owner")]
+    [InlineData("readonly-class", "ordinary")]
+    [InlineData("owned-readonly-class", "owner")]
+    [InlineData("optional-readonly-struct", "ordinary")]
+    [InlineData("void", "ordinary")]
+    [InlineData("plain-parameter", "ordinary")]
+    [InlineData("owned-struct", "owner")]
+    [InlineData("linear-class", "source")]
+    public void AClassOtherThanResultStaysTheOwnerOfAnOwnedDeclaredCopyableArgument(string argument, string expected)
+    {
+        var (slots, ordinary, owner) = Projected("Demo", "Slots");
+
+        var selected = ClassType.Project(slots, [Argument(argument, slots), shapes.Text]).Definition;
+
+        Assert.Same(expected switch { "source" => slots, "owner" => owner, _ => ordinary }, selected);
+    }
+
+    [Theory]
     [InlineData("linear-class", "source")]
     [InlineData("owned-parameter", "owner")]
     [InlineData("readonly-struct", "ordinary")]
@@ -314,14 +332,14 @@ public sealed class ResultProjectionTests
         };
     }
 
-    private static (ClassType Result, ClassType Ordinary, ClassType Owner) Projected()
+    private static (ClassType Result, ClassType Ordinary, ClassType Owner) Projected(string space = "Standard", string name = "Result")
     {
-        var result = new ClassType("Result<,>", "Demo", new Scope(null), null, null);
+        var result = new ClassType($"{name}<,>", space, new Scope(null), null, null);
         result.TypeParametersList.Add(new TypeParameter("T", 0, result.Scope, result) { ProjectedOwnership = OwnershipKind.Owned });
         result.TypeParametersList.Add(new TypeParameter("E", 1, result.Scope, result));
-        var ordinary = new ClassType("ResultʹUnrestricted<,>", "Demo", result.Scope, null, null)
+        var ordinary = new ClassType($"{name}ʹUnrestricted<,>", space, result.Scope, null, null)
         { ProjectionSource = result, ProjectionMode = OwnershipKind.Unrestricted, IsUndisciplinedProjection = true };
-        var owner = new ClassType("ResultʹOwned<,>", "Demo", result.Scope, null, null)
+        var owner = new ClassType($"{name}ʹOwned<,>", space, result.Scope, null, null)
         { ProjectionSource = result, ProjectionMode = OwnershipKind.Owned, IsUndisciplinedProjection = true };
         result.UndisciplinedProjections.Add(OwnershipKind.Unrestricted, ordinary);
         result.UndisciplinedProjections.Add(OwnershipKind.Owned, owner);
@@ -333,7 +351,7 @@ public sealed class ResultProjectionTests
         var value = Struct("Amount");
         value.Modifiers = value.Modifiers with { IsOwned = true, IsReadonly = name != "owned-struct" };
         var text = Class("Text");
-        text.Modifiers = text.Modifiers with { IsReadonly = true };
+        text.Modifiers = text.Modifiers with { IsReadonly = true, IsOwned = name == "owned-readonly-class" };
         var token = Class("Token");
         token.Modifiers = token.Modifiers with { Discipline = SubstructuralDiscipline.Linear };
         var owned = new TypeParameter("U", 0, result.Scope, Class("Holder<>"));
@@ -341,7 +359,7 @@ public sealed class ResultProjectionTests
         return name switch
         {
             "readonly-struct" or "owned-struct" => value,
-            "readonly-class" => text,
+            "readonly-class" or "owned-readonly-class" => text,
             "optional-readonly-struct" => new UnionType([value, shapes.Void]),
             "void" => shapes.Void,
             "plain-parameter" => new TypeParameter("U", 0, result.Scope, Class("Holder<>")),

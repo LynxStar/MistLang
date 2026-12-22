@@ -43,8 +43,42 @@ public sealed class AccessibilityReachTests
         Expect(fragment, otherAssembly ? "MIST0159" : null);
     }
 
+    [Theory]
+    [InlineData("method", Accessibility.Private, false, true)]
+    [InlineData("method", Accessibility.Protected, false, true)]
+    [InlineData("method", Accessibility.Internal, false, false)]
+    [InlineData("method", Accessibility.Internal, true, true)]
+    [InlineData("method", Accessibility.Public, true, false)]
+    [InlineData("property", Accessibility.Private, false, true)]
+    [InlineData("property", Accessibility.Public, false, false)]
+    public void AWithBlockMapsOnlyMembersItCanReach(string kind, Accessibility access, bool otherAssembly, bool refused)
+    {
+        var fragment = new DeclarationFragments();
+        var integer = fragment.Built.Type("Int32");
+        var safe = fragment.Class("Safe");
+        var open = Abstract(fragment, "IOpen", Accessibility.Public);
+        var modifiers = DeclarationFragments.Public with { Accessibility = access };
+        MemberMapping mapping = kind == "method"
+            ? new MethodMapping(new Method("Reveal", integer, [], modifiers) { DeclaringType = safe }, DeclarationFragments.Method(open, "Open", integer), open)
+            : new PropertyMapping(new Property("Code", integer, modifiers) { DeclaringType = safe },
+                new Property("Open", integer, DeclarationFragments.Public) { DeclaringType = open }, open);
+        safe.ConformancesList.Add(new ConformanceDeclaration(safe, open, "Refusal", [mapping], [], HandBuiltModel.Node(30))
+        {
+            Assembly = otherAssembly ? new MistAssembly("App", MistAssemblyKind.Self) : safe.Assembly,
+        });
+
+        Expect(fragment, refused ? "MIST0159" : null);
+    }
+
     private static void Expect(DeclarationFragments fragment, string? number)
     {
         Assert.Equal(number is null ? [] : [number], fragment.Run(new AccessibilityAnalyzer()).Select(found => found.Number.Value));
+    }
+
+    private static AbstractType Abstract(DeclarationFragments fragment, string name, Accessibility access)
+    {
+        var type = fragment.Abstract(name);
+        type.Modifiers = type.Modifiers with { Accessibility = access };
+        return type;
     }
 }

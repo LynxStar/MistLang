@@ -79,6 +79,11 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
         {
             CheckExposure(context, type);
 
+            foreach(var conformance in (type as ConcreteType)?.ConformancesList ?? [])
+            {
+                JudgeMappings(context, conformance);
+            }
+
             foreach(var constructor in (type as ConcreteType)?.ConstructorsList ?? [])
             {
                 if(InaccessibleChain(constructor) is { } target)
@@ -139,6 +144,35 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
             && !AccessDomains.Admits(owner, owner.Assembly, target.Modifiers.Accessibility, declaring)
             ? target
             : null;
+    }
+
+    private static void JudgeMappings(AnalysisContext context, ConformanceDeclaration conformance)
+    {
+        var reported = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach(var mapping in conformance.Mappings)
+        {
+            var (modifiers, declaring) = mapping switch
+            {
+                MethodMapping { Source: var source } => (source.Modifiers, source.DeclaringType),
+                PropertyMapping { Source: var source } => (source.Modifiers, source.DeclaringType),
+                _ => default,
+            };
+
+            if(declaring is not null && AccessDomains.Reaches(owner: null, conformance.Assembly, declaring)
+                && !AccessDomains.Admits(owner: null, conformance.Assembly, modifiers.Accessibility, declaring) && reported.Add(mapping.SourceName))
+            {
+                ReportMember(context, conformance.DeclarationNode, [], mapping.SourceName, modifiers.Accessibility, AccessDomains.Where(modifiers.Accessibility));
+            }
+        }
+    }
+
+    private static void ReportMember(
+        AnalysisContext context, SyntaxNode at, IReadOnlyList<Expression> about, string name, Accessibility accessibility, string scope)
+    {
+        context.Report(
+            ProgramAnalysisDiagnostics.InaccessibleMember, at, about,
+            new NameValue(name), new EnumValue(accessibility.ToString().ToLowerInvariant()), new NameValue(scope));
     }
 
     private static string Qualified(MistType type)

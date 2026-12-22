@@ -174,7 +174,7 @@ internal sealed partial class FunctionValueUses(
                 var function = (Expression)step.Node;
                 return Remember(state, function, [Capture(function, state)]);
             case { Kind: FlowStepKind.Evaluate, Node: AsyncBlockExpression block }:
-                return Join(state, Invoke(Capture(block, state), state, report, call: null));
+                return ReplayWrites(state, Join(state, Invoke(Capture(block, state), state, report, call: null))!, report);
             case { Kind: FlowStepKind.Evaluate, Node: InvocationExpression call }:
                 state = Remember(state, call, Unknown);
                 return call.Method is { } method
@@ -249,7 +249,12 @@ internal sealed partial class FunctionValueUses(
             result = Join(result, Invoke(value, state, report, call: null))!;
         }
 
-        return result;
+        return ReplayWrites(state, result, report);
+    }
+
+    private State ReplayWrites(State before, State after, bool report)
+    {
+        return SameEntries(before.Values, after.Values) ? after : AfterWrite(after, report);
     }
 
     private State? Invoke(Callable value, State state, bool report, InvocationExpression? call)

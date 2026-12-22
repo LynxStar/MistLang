@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.Generated;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -39,7 +40,7 @@ internal static partial class PurityJudge
     {
         private void JudgeFieldRead(Expression at, Field field, Expression? receiver)
         {
-            if(IsStable(field, receiver) || (receiver is not null && IsValueStorage(receiver)))
+            if(IsStable(field, receiver) || (receiver is not null && (IsValueStorage(receiver) || at.Node is SpreadSuffixPostfixSuffixNode)))
             {
                 return;
             }

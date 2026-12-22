@@ -3,7 +3,6 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -85,7 +84,7 @@ internal static partial class BodyEmitter
             if(arms.Any(arm => arm.Guard is not null && pending.For(arm) is not null) && arms.Any(arm => pending.For(arm) is null))
             {
                 end = TemporaryName();
-                awaitsEnd = !blockingAwaits && arms.Any(LifetimeLowering.Active.AwaitsPatternExit);
+                awaitsEnd = arms.Select(pending.For).Any(slot => slot is not null && AwaitsHeldEnd(slot.Binding.Type));
                 writer.WriteLine($"{(awaitsEnd ? $"async {TaskOf("bool")}" : "bool")} {end}()");
                 using(writer.Block())
                 {
@@ -105,10 +104,11 @@ internal static partial class BodyEmitter
                 finish.Add(arm, method);
                 var type = TypeNameEmitter.Emit(slot.Binding.Type);
                 var resultType = TemporaryName();
-                var awaits = !blockingAwaits && TaskResult.Awaits(slot.Binding.Type);
+                var awaits = AwaitsHeldEnd(slot.Binding.Type);
                 var returns = awaits ? $"async {TaskOf(resultType)}" : resultType;
                 var release = awaits ? $"int _, {type} value" : $"ref int active, ref {type} value";
-                writer.WriteLine($"static {returns} {method}<{resultType}>({resultType} result, {release})");
+                var ending = Released("value", slot.Binding.Type);
+                writer.WriteLine($"{StaticUnlessOwing(ending)}{returns} {method}<{resultType}>({resultType} result, {release})");
                 using(writer.Block())
                 {
                     if(!awaits)
@@ -116,7 +116,7 @@ internal static partial class BodyEmitter
                         writer.WriteLine("active = 0;");
                     }
 
-                    writer.WriteLine(Released("value", slot.Binding.Type));
+                    writer.WriteLine(ending);
                     writer.WriteLine("return result;");
                 }
             }
@@ -175,7 +175,7 @@ internal static partial class BodyEmitter
                 }
 
                 var resultType = AnonymousReach.Mentions(choice.Type) ? "" : $"<{TypeNameEmitter.Emit(choice.Type)}>";
-                var awaits = !blockingAwaits && TaskResult.Awaits(slot.Binding.Type);
+                var awaits = AwaitsHeldEnd(slot.Binding.Type);
                 writer.Append($"{(awaits ? "await " : "")}{finish[arm]}{resultType}(");
                 using(LocalNames.RenamePatternBinding(slot.Binding, slot.Temp))
                 {

@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
 
@@ -23,6 +24,37 @@ internal static partial class BodyEmitter
         spreadSources[source] = local;
 
         return $"({(type == "var" ? $"({value})" : $"({type})({value})")} is var {local} ? {local} : default!)";
+    }
+
+    private static bool EmitAfterEmptySpreads(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(UnitHoisting.PlanInline(expression) is not { Count: > 0 } steps)
+        {
+            return false;
+        }
+
+        using var ahead = new UnitHoisting.Hoisting([], []);
+        for(var i = 0; i < steps.Count; i++)
+        {
+            writer.Append(i == 0 ? "(" : " && ");
+            EmitInlineSpill(steps[i], ahead, writer, diagnostics);
+        }
+
+        var returnsLocation = ReturnsLocation(expression)
+            && !GenericReadonlyLoan.ReturnsLoan((expression as InvocationExpression)?.Method);
+        writer.Append(returnsLocation ? " ? ref " : " ? ");
+        EmitUnmarked(expression, writer, diagnostics);
+        if(returnsLocation)
+        {
+            LifetimeLowering.RequireRuntime();
+            writer.Append($" : ref MistOwnership.NoMatchingLocation<{TypeNameEmitter.EmitInferable(expression.Type)}>())");
+        }
+        else
+        {
+            writer.Append(" : default!)");
+        }
+
+        return true;
     }
 
     private static string KeptSpreadSource(Expression source)

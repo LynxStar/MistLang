@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Scopes;
@@ -15,7 +16,7 @@ internal sealed partial class FunctionValueUses
         public int Depth { get; } = 1 + (Next?.Depth ?? 0);
     }
 
-    private sealed record ElementSlot(object Receiver, int Index);
+    private sealed record ElementSlot(object Receiver, int Index, int Arity);
 
     private static int? Position(MemberAccessExpression access)
     {
@@ -24,9 +25,14 @@ internal sealed partial class FunctionValueUses
             return null;
         }
 
-        var type = OptionalUnion.InnerType(access.Receiver.Type) ?? access.Receiver.Type;
+        var type = TupleOf(access.Receiver);
         var named = type as NamedTupleType;
         return (named?.Underlying ?? type as TupleType)?.DeclaredIndex(field.Field, named?.ElementNames);
+    }
+
+    private static ITupleType? TupleOf(Expression receiver)
+    {
+        return (OptionalUnion.InnerType(receiver.Type) ?? receiver.Type) as ITupleType;
     }
 
     private static IEnumerable<Callable> Embed(Sources sources, int index)
@@ -68,7 +74,7 @@ internal sealed partial class FunctionValueUses
         {
             LocalReferenceExpression local => Targets(state, local.Local),
             MemberAccessExpression access when Position(access) is { } position && Locations(state, access.Receiver) is { } parents
-                => parents.Select(parent => (object)new ElementSlot(parent, position)).ToImmutableHashSet(),
+                => parents.Select(parent => (object)new ElementSlot(parent, position, TupleOf(access.Receiver)!.ElementTypes.Count)).ToImmutableHashSet(),
             _ => null,
         };
     }
@@ -105,7 +111,7 @@ internal sealed partial class FunctionValueUses
             while(location is ElementSlot element)
             {
                 location = element.Receiver;
-                var siblings = ReadLocation(state, location).Where(value => value.Path is { } path && path.Index != element.Index);
+                var siblings = ReadLocation(state, location).SelectMany(value => Siblings(value, element));
                 values = siblings.Concat(Embed(values, element.Index)).ToImmutableHashSet();
             }
 
@@ -113,6 +119,17 @@ internal sealed partial class FunctionValueUses
         }
 
         return state;
+    }
+
+    private static IEnumerable<Callable> Siblings(Callable value, ElementSlot element)
+    {
+        return value switch
+        {
+            { Path: { } path } => path.Index == element.Index ? [] : [value],
+            { Expression: null } => Enumerable.Range(0, element.Arity).Where(index => index != element.Index)
+                .Select(index => value with { Path = new Projection(index, null) }),
+            _ => [],
+        };
     }
 
     private State Assign(State state, Expression target, Sources sources, bool report)

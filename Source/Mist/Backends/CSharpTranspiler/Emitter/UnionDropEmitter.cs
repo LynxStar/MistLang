@@ -59,7 +59,7 @@ internal static class UnionDropEmitter
             EmitRelease(Held, union, member => !DropSynthesis.InheritsDisposal(member), writer);
         }
 
-        if(union.Constituents.Any(TaskResult.IsTask))
+        if(union.Constituents.Any(TaskResult.IsTask) || DropInsertion.AwaitsDrop(union))
         {
             EmitRelease(AwaitAtScopeExit, union, DropInsertion.DropsAtScopeExit, writer, awaits: true);
         }
@@ -102,6 +102,12 @@ internal static class UnionDropEmitter
                 writer.WriteLine($"if (_tag == {entry.Tag})");
                 using(writer.Block())
                 {
+                    if(awaits && !task)
+                    {
+                        writer.WriteLine(DropInsertion.Release(value, member, awaits));
+                        continue;
+                    }
+
                     writer.WriteLine(task ? TaskReleases.Completion(value, member, blocking: !awaits) : $"{DropInsertion.DropChain(value, member, construction: tracked ? state : null)};");
                 }
             }

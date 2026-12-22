@@ -35,6 +35,11 @@ internal static class FlagsTarget
         return Plain(type, interner) is EnumType { IsFlags: true } flags ? flags : null;
     }
 
+    public static bool TakesLiteral(IMistType type, Func<IMistType, IMistType> arrayOf, TypeInterner interner)
+    {
+        return Enum(type, interner) is not null || TakesArray(type, UnknownType.Instance, arrayOf, interner);
+    }
+
     private static IMistType Plain(IMistType type, TypeInterner interner)
     {
         var plain = ConversionClassifier.Normalized(type, interner);
@@ -43,7 +48,7 @@ internal static class FlagsTarget
     }
 
     private static bool TakesArray(
-        IMistType member, EnumType flags, Func<IMistType, IMistType> arrayOf, TypeInterner interner, bool throughOperators = true)
+        IMistType member, IMistType written, Func<IMistType, IMistType> arrayOf, TypeInterner interner, bool throughOperators = true)
     {
         var plain = Plain(member, interner);
 
@@ -57,10 +62,10 @@ internal static class FlagsTarget
             return true;
         }
 
-        var elements = plain is ConstructedType constructed ? constructed.TypeArguments.Append(flags) : [flags];
+        var elements = plain is ConstructedType constructed ? constructed.TypeArguments.Append(written) : [written];
 
         return elements.Any(element => ConversionClassifier.IsImplicit(arrayOf(element), plain, interner))
             || (throughOperators && ConversionRelation.DeclaredOn(plain).Any(conversion =>
-                conversion.Operator.IsImplicit && TakesArray(conversion.Parameter, flags, arrayOf, interner, throughOperators: false)));
+                conversion.Operator.IsImplicit && TakesArray(conversion.Parameter, written, arrayOf, interner, throughOperators: false)));
     }
 }

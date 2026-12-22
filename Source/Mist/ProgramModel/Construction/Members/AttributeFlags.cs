@@ -110,8 +110,13 @@ internal sealed class AttributeFlags(IMistType attribute, Scope scope, BuilderCo
     {
         return arguments.Zip(slots).All(pair => pair.First is UnboundContextualExpression literal
             ? fits(literal, pair.Second)
-            : PriorFailure.Of(pair.First) || ConstantConversion.Fits(pair.First, pair.Second)
+            : PriorFailure.Of(pair.First) || ConstantConversion.Fits(pair.First, pair.Second) || IsZeroForEnum(pair.First, pair.Second)
                 || ConversionClassifier.IsImplicit(pair.First.Type, pair.Second, interner));
+    }
+
+    private static bool IsZeroForEnum(Expression argument, IMistType slot)
+    {
+        return slot is EnumType && ConstantConversion.IntegerConstant(argument) == 0;
     }
 
     private bool FitsAsArray(UnboundContextualExpression literal, IMistType slot)
@@ -144,6 +149,7 @@ internal sealed class AttributeFlags(IMistType attribute, Scope scope, BuilderCo
 
     private EnumType? Shared(IEnumerable<IMistType> slots)
     {
-        return slots.Select(slot => FlagsTarget.Enum(slot, interner)).Distinct().ToList() is [var only] ? only : null;
+        return slots.Where(slot => FlagsTarget.TakesLiteral(slot, element => context.Resolver.ConstructArray(element, null), interner))
+            .Select(slot => FlagsTarget.Enum(slot, interner)).Distinct().ToList() is [var only] ? only : null;
     }
 }

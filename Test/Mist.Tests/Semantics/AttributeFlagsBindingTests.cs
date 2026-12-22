@@ -193,6 +193,57 @@ public sealed class AttributeFlagsBindingTests
         Assert.Equal(["MIST0700"], f.Errors);
     }
 
+    [Theory]
+    [InlineData("number")]
+    [InlineData("only numbers")]
+    [InlineData("another enum")]
+    [InlineData("nested")]
+    public void AnElementThatIsNotAMemberIsRefusedBesideAConstructorThatTakesNoLiteral(string form)
+    {
+        Declare(f.Access);
+        Declare(f.Integer);
+        Declare(f.Text);
+        var number = Expression(IntegerLiteral("1"));
+
+        var bound = Assert.Single(Apply(form switch
+        {
+            "number" => Literal(Read, number),
+            "only numbers" => Literal(number),
+            "another enum" => Literal(Member("Share", "Open")),
+            _ => Literal(Read, Literal(Write, number)),
+        }).PositionalArguments);
+
+        Assert.Same(f.Access, bound.Type);
+        Assert.Equal(["MIST0700"], f.Errors);
+    }
+
+    [Fact]
+    public void AZeroFitsTheEnumBesideALiteralTakenAsAnArray()
+    {
+        Declare(f.Access, f.Integer);
+        Declare(f.Array(f.Access), f.Share);
+
+        var applied = Apply(Literal(Read, Write), Expression(IntegerLiteral("0")));
+
+        _ = Assert.IsType<ArrayLiteralExpression>(applied.PositionalArguments[0]);
+        Assert.Empty(f.Errors);
+    }
+
+    [Theory]
+    [InlineData("an array")]
+    [InlineData("two enums")]
+    public void ALiteralNoConstructorTakesStaysAnArrayWhereTheyDisagree(string declared)
+    {
+        Declare(f.Access);
+        Declare(declared == "an array" ? f.Array(f.Text) : f.Share);
+        Declare(f.Integer);
+
+        var literal = Assert.IsType<ArrayLiteralExpression>(Assert.Single(Apply(Literal(Expression(IntegerLiteral("1")))).PositionalArguments));
+
+        Assert.Same(f.Integer, literal.ElementType);
+        Assert.Empty(f.Errors);
+    }
+
     [Fact]
     public void AnElementThatDoesNotResolveIsReportedOnce()
     {

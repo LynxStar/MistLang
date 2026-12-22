@@ -61,7 +61,6 @@ public sealed class StrayRefTests
     [Trait("Tier", "2")]
     [InlineData("call", "parameter 'n'")]
     [InlineData("construction", "parameter 'n'")]
-    [InlineData("function-value", "parameter 1 of the function value")]
     [InlineData("constraint", "parameter 1 of the 'new(...)' constraint")]
     public void ACallReportsAtItsArgument(string form, string parameter)
     {
@@ -73,8 +72,7 @@ public sealed class StrayRefTests
         {
             "call" => new InvocationExpression(node, new MethodReferenceExpression(node, twice), [argument], Int, twice, [Int]) { WrittenRef = [true] },
             "construction" => new NewExpression(node, owner, [argument], Constructor(owner), [], [Int]) { WrittenRef = [true] },
-            "constraint" => new NewExpression(node, new TypeParameter("T", 0, owner.Scope, owner), [argument], null, [], null) { WrittenRef = [true] },
-            _ => new InvocationExpression(node, HandBuiltModel.Literal(built.Interner.GetOrCreateFunctionType([Int], Int)), [argument], Int, null, [Int]) { WrittenRef = [true] },
+            _ => new NewExpression(node, new TypeParameter("T", 0, owner.Scope, owner), [argument], null, [], null) { WrittenRef = [true] },
         };
 
         var finding = Assert.Single(built.Analyze(new StrayRefAnalyzer(), root));

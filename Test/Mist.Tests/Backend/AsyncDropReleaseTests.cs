@@ -6,7 +6,6 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
-using static Mist.Tests.Helpers.LifetimeFragments;
 
 namespace Mist.Tests.Backend;
 

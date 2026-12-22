@@ -183,7 +183,7 @@ internal static class ConstructorEmitter
                 : constructor.ChainArgumentsList.Where(argument => !inline.DelayedClones.Contains(argument))
                     .Concat(inline.Spills.Select(step => step.Expression));
             using var substitutions = new UnitHoisting.Hoisting([], []);
-            captured = inline is null ? ChainOperands.Of(constructor) : [];
+            captured = ChainOperands.Of(constructor).FindAll(operand => inline?.DelayedClones.Contains(operand.Argument) != true);
             var held = ChainLifetimes.Of(constructor);
             var clauseFlags = new Dictionary<Parameter, string>(ReferenceEqualityComparer.Instance);
             foreach(var argument in hostedArguments.Distinct<Expression>(ReferenceEqualityComparer.Instance))

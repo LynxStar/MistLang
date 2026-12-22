@@ -48,6 +48,17 @@ public sealed class HostedChainArgumentTests
     }
 
     [Fact]
+    public void AClauseThatClonesInPlaceEndsAValueItLendsAsTheBodyBeginsAndWhereALaterArgumentThrows()
+    {
+        var (copied, clone) = CloneInPlace();
+
+        var emitted = Emit([copied], clone, (new Parameter("t", f.Token, Frozen), f.New(1)), (new Parameter("n", f.Int32), f.Call(f.Risky)));
+
+        var held = Assert.Single(Regex.Matches(emitted, @"MistOwnership\.Present\(new Token\(1\), out var (?<held>__e\d+)\).*__ChainArgument\d+\(\k<held>\).*\n\s*\{\s*\k<held>\.Drop\(\);"));
+        Assert.Matches(@"return Sink\.Risky\(\);\s*\}\s*catch\s*\{\s*" + held.Groups["held"].Value + @"\.Drop\(\);\s*throw;", emitted);
+    }
+
+    [Fact]
     public void AnArgumentThatReadsAHiddenFactoryTellsTheBodyWhetherItHandedAParameterOn()
     {
         var make = new Method("Make", f.Token, [new Parameter("v", made)], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
@@ -62,6 +73,8 @@ public sealed class HostedChainArgumentTests
     [Theory]
     [InlineData("switch", true)]
     [InlineData("coalesce", true)]
+    [InlineData("switch", false)]
+    [InlineData("coalesce", false)]
     [InlineData("whole", true)]
     public void AnArgumentAfterACapturedValueIsPassedTheHiddenFactoryItReads(string selection, bool taken)
     {

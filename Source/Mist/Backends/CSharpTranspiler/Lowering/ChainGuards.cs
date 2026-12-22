@@ -11,7 +11,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// The constructors a chain clause reaches while it still holds a value to end. C# runs nothing of the
 /// chaining constructor when the chained one throws, so each of these is also written with a hidden last
-/// parameter carrying that end, which it runs where its own body or a constructor it chains to throws. A base
+/// parameter carrying that end, which it runs where its own body or a constructor it chains to throws. That
+/// overload is never more accessible than the original, whose parameter types need be no wider than it is. A base
 /// from outside the program, and one C# must be passed hidden arguments of its own for, stay unguarded.
 /// </summary>
 internal sealed class ChainGuards : IDisposable
@@ -56,9 +57,6 @@ internal sealed class ChainGuards : IDisposable
         return constructor is not null && guarded?.Contains(constructor) == true;
     }
 
-    /// <summary>
-    /// Never wider than the constructor it guards, whose parameter types need be no more accessible than it is.
-    /// </summary>
     public static string Accessibility(Constructor constructor)
     {
         return constructor.Modifiers.Accessibility switch

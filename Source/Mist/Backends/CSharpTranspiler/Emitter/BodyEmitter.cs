@@ -1627,6 +1627,11 @@ internal static partial class BodyEmitter
                     EmitSubExpression(closingTarget, PrefixPrecedence, writer, diagnostics);
                     writer.Append(").");
                 }
+                else if(functionRef.Receiver is { } view && !functionRef.Method.Modifiers.IsStatic && TypeNameEmitter.Emit(view.Type) == "dynamic")
+                {
+                    writer.Append(RespelledGroups.Lambda(functionRef, Render(view, diagnostics), diagnostics));
+                    break;
+                }
                 else if(functionRef.Receiver is { } plainTarget)
                 {
                     EmitExpression(plainTarget, writer, diagnostics);

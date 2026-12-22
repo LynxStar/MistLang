@@ -1402,15 +1402,7 @@ internal static partial class BodyEmitter
                 break;
 
             case IndexExpression elementAccess when Based(elementAccess) is { } indexed:
-                EmitReachReceiver(elementAccess.Receiver, indexed, writer, diagnostics);
-                writer.Append("[");
-                if(BaseMembers.MarkerArgument(indexed) is { } marker)
-                {
-                    writer.Append($"{marker}, ");
-                }
-
-                EmitEntering(elementAccess.Index, elementAccess.ParameterType, writer, diagnostics);
-                writer.Append("]");
+                EmitReachedIndex(elementAccess, indexed, writer, diagnostics);
                 break;
 
             case IndexExpression elementAccess:
@@ -1873,6 +1865,12 @@ internal static partial class BodyEmitter
             EmitMemberAccess(
                 callee, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, callee.TypeArguments), writer, diagnostics,
                 CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver), lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
+        }
+        else if(invocation.Receiver is LambdaExpression invoked)
+        {
+            writer.Append($"(({TypeNameEmitter.Emit(invoked.Type)})(");
+            EmitLambda(invoked, writer, diagnostics);
+            writer.Append("))");
         }
         else
         {

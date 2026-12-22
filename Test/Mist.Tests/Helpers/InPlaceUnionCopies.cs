@@ -10,8 +10,8 @@ using static Mist.Tests.Helpers.DeclarationFragments;
 namespace Mist.Tests.Helpers;
 
 /// <summary>
-/// A top-level <c>Holder&lt;T&gt;</c> and a method <c>Api.Run&lt;T&gt;</c>, both over <c>T | string</c>, which a test closes by
-/// types nested in <c>Outer</c>.
+/// A top-level generic class <c>Holder</c> and a generic method <c>Api.Run</c>, both over <c>T | string</c>, which a test
+/// closes by types nested in <c>Outer</c>.
 /// </summary>
 internal sealed class InPlaceUnionCopies
 {

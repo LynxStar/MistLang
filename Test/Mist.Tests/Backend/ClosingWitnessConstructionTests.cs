@@ -123,8 +123,8 @@ public sealed class ClosingWitnessConstructionTests
             Scope = tester.Scope,
             Body = HandBuiltModel.Block(),
         };
-        constructor.DeclaredAttributesList.Add(new DeclaredAttribute(new ClassType("JsonConstructorAttribute", "Probe", null, null, null), [], []));
-        constructor.DeclaredAttributesList.Add(new DeclaredAttribute(new ClassType("ObsoleteAttribute", "System", null, null, null), [], []));
+        constructor.DeclaredAttributesList.Add(new DeclaredAttribute(HandBuiltModel.Node(), new ClassType("JsonConstructorAttribute", "Probe", null, null, null), [], []));
+        constructor.DeclaredAttributesList.Add(new DeclaredAttribute(HandBuiltModel.Node(), new ClassType("ObsoleteAttribute", "System", null, null, null), [], []));
         tester.ConstructorsList.Add(constructor);
         using var routes = SlotRoutes.Enter([]);
         using var witnesses = ClosingWitnesses.Enter([t], sizedParameters: [t], plainParameters: [t]);

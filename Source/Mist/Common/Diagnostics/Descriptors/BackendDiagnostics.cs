@@ -340,6 +340,16 @@ public static class BackendDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("value", SlotKind.Name), new Slot("reason", SlotKind.Enum)]);
 
+    public static readonly MistDiagnostic FlagsOnMistDeclaration = new(
+        DiagnosticNumber.Mint("MIST0702"),
+        Title: "Flags attribute on Mist declaration",
+        Template: "{declaration} cannot be a flags enum. '[Flags]' applies to .NET enums only.",
+        Description: "The .NET attribute System.FlagsAttribute marks a .NET enum whose values combine as bits. A Mist enum is a closed set of named variants, not a .NET enum, and no other Mist declaration is a .NET enum either, so the attribute cannot be written on any of them. Remove the attribute. Flags enums declared in .NET libraries can still be used.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("declaration", SlotKind.Enum)]);
+
     public static readonly MistDiagnostic AccessorLocalReceiverUnavailable = new(
         DiagnosticNumber.Mint("MIST0628"),
         Title: "Struct accessor local receiver unavailable",

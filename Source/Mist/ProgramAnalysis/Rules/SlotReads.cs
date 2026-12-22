@@ -526,10 +526,9 @@ internal static partial class SlotReads
         return values.Intervals is [var only] && only.Low is { } low && low == only.High ? low : null;
     }
 
-    public static FactState LearnPattern(FactState state, FactReading reading, IsPatternExpression test, bool holds)
+    public static FactState LearnPattern(FactState state, FactReading reading, Expression scrutinee, Pattern pattern, bool holds)
     {
-        var scrutinee = test.Scrutinee;
-        if(Plain(scrutinee.Type) is StructType structure && MatchedRefinements(test.Pattern, structure, holds) is { IsEmpty: false } refinements
+        if(Plain(scrutinee.Type) is StructType structure && MatchedRefinements(pattern, structure, holds) is { IsEmpty: false } refinements
             && DependentDomains.KindOf(structure) == DependentKind.ReadonlyStampable
             && reading.Evaluated(ref state, scrutinee) is { Constant.IsZero: true, Variables: [var value] } matched && matched.Multipliers[0].IsOne)
         {
@@ -543,7 +542,7 @@ internal static partial class SlotReads
             }
         }
 
-        return holds && test.Pattern is TypeTestPattern typed ? Tested(state, reading, scrutinee, typed.NarrowedType) : state;
+        return holds && pattern is TypeTestPattern typed ? Tested(state, reading, scrutinee, typed.NarrowedType) : state;
     }
 
     private static ImmutableHashSet<RefinedType> MatchedRefinements(Pattern pattern, StructType domain, bool holds)

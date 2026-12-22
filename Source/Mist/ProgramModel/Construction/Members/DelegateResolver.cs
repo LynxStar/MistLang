@@ -37,6 +37,11 @@ internal sealed class DelegateResolver
         var modifiers = ModifierBuilder.ForMember(node, context.Diagnostics, host);
 
         var parameters = parameterBuilder.Resolve(node.Parameters, scope);
+        if(modifiers.IsIntrinsic)
+        {
+            parameters.ForEach(parameter => parameter.Type = DelegateShape.Projected(parameter.Type, context.ProgramModel.TypeInterner));
+        }
+
         var body = ResolveBody(node.Body);
 
         ValidateIntrinsicOrBody(node, host, memberName, modifiers, body);

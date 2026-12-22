@@ -1,10 +1,12 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 
@@ -21,12 +23,15 @@ internal static class DerivedConformances
     {
         return ValueTargets.Of(node, interner).SelectMany(Converted).Concat(node switch
         {
-            BinaryExpression { ParameterTypes: { } types } binary => Operands([binary.Left, binary.Right], types),
-            UnaryExpression { ParameterTypes: { } types } unary => Operands([unary.Operand], types),
-            CompoundAssignmentExpression { ParameterTypes: { } types } compound => Operands([compound.Target, compound.Value], types),
+            BinaryExpression { ParameterTypes: { } types } binary => Operated([binary.Left, binary.Right], types),
+            UnaryExpression { ParameterTypes: { } types } unary => Operated([unary.Operand], types),
+            CompoundAssignmentExpression { ParameterTypes: { } types } compound => Operated([compound.Target, compound.Value], types),
             CastExpression { Operator: null } cast => Converted(cast.Operand.Type, cast.Type),
-            AsExpression conversion => Converted(conversion.Operand.Type, conversion.TargetType),
-            TypeTestPattern { NarrowedType: var tested } when Structural(tested) is ConstructedType { TypeArguments: [var self] } => Converted(self, tested),
+            AsExpression conversion => Tested(conversion.TargetType),
+            TypeTestPattern test => Tested(test.NarrowedType),
+            InvocationExpression { Method: { } called } call => Received(Operands.ReceiverOf(call), called),
+            FunctionReferenceExpression reference => Received(reference.Receiver, reference.Method),
+            ExtensionPropertyAccessExpression { Property.Modifiers.IsStatic: false } access => Received(access.Receiver, access.Block, access.BlockClosing),
             _ => [],
         });
     }
@@ -41,6 +46,47 @@ internal static class DerivedConformances
         return ValueTargets.Getters(block).SelectMany(Converted);
     }
 
+    public static IEnumerable<TypeParameter> OpenlyTested(object node)
+    {
+        var tested = node switch
+        {
+            AsExpression conversion => conversion.TargetType,
+            TypeTestPattern test => test.NarrowedType,
+            _ => null,
+        };
+
+        return tested is null ? [] : TestedSelves(tested).Select(Structural).OfType<TypeParameter>();
+    }
+
+    public static IEnumerable<ConcreteType> Closing(IEnumerable<TypeParameter> tested, ConstraintClosureRegistry closures)
+    {
+        var pending = new Queue<TypeParameter>(tested);
+        if(pending.Count == 0)
+        {
+            yield break;
+        }
+
+        var arguments = closures.Closings.Concat(closures.OpenClosings).Select(closing => (closing.Parameter, closing.Argument))
+            .Concat(closures.MemberClosings.SelectMany(closing => closing.Substitution.Bindings.Select(bound => (Parameter: bound.Key, Argument: bound.Value))))
+            .ToLookup(closing => closing.Parameter, closing => Definition(closing.Argument), ReferenceEqualityComparer.Instance);
+        var seen = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+
+        while(pending.TryDequeue(out var parameter))
+        {
+            foreach(var argument in seen.Add(parameter) ? arguments[parameter] : [])
+            {
+                if(argument is TypeParameter forwarded)
+                {
+                    pending.Enqueue(forwarded);
+                }
+                else if(argument is ConcreteType { DerivedCloneConformance: not null } type)
+                {
+                    yield return type;
+                }
+            }
+        }
+    }
+
     public static bool Inherits(ConcreteType type, AbstractType clonable)
     {
         return type.DerivedCloneConformance is not null
@@ -50,9 +96,32 @@ internal static class DerivedConformances
                 .Any(closing => ReferenceEquals(Definition(closing.TypeArguments[0]), type));
     }
 
-    private static IEnumerable<ConcreteType> Operands(IReadOnlyList<Expression> operands, IReadOnlyList<IMistType> types)
+    private static IEnumerable<ConcreteType> Operated(IReadOnlyList<Expression> operands, IReadOnlyList<IMistType> types)
     {
         return operands.Zip(types).SelectMany(pair => Converted(pair.First.Type, pair.Second));
+    }
+
+    private static IEnumerable<ConcreteType> Received(Expression? receiver, Method called)
+    {
+        return called.Modifiers.IsStatic ? [] : Received(receiver, called.DeclaringBlock, called.BlockClosing);
+    }
+
+    private static IEnumerable<ConcreteType> Received(Expression? receiver, ExtensionBlock? block, TypeSubstitution? closing)
+    {
+        return receiver is not null && block?.ResolvedReceiverType is { } declared
+            ? Converted(receiver.Type, (closing ?? TypeSubstitution.Empty).Apply(declared, interner: null))
+            : [];
+    }
+
+    private static IEnumerable<ConcreteType> Tested(IMistType type)
+    {
+        return TestedSelves(type).SelectMany(self => Deriving(self, self));
+    }
+
+    private static IEnumerable<IMistType> TestedSelves(IMistType type)
+    {
+        var parts = Declarations.Parts(Structural(type)).SelectMany(TestedSelves);
+        return Clonable(type) is { } self ? parts.Prepend(self) : parts;
     }
 
     private static IEnumerable<ConcreteType> Converted(ValueTarget target)
@@ -68,10 +137,18 @@ internal static class DerivedConformances
             (var source, UnionType target) => target.Constituents.SelectMany(constituent => Converted(source, constituent)),
             (ITupleType source, ITupleType target) => source.ElementTypes.Zip(target.ElementTypes)
                 .SelectMany(pair => Converted(pair.First, pair.Second)),
-            (var source, ConstructedType { TypeArguments: [var self] } closing)
-                when closing.Definition.FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName => Deriving(source, self),
+            (TypeParameter source, var target) => UnprovenConversion.Bounds(source).SelectMany(bound => Converted(bound, target)),
+            (var source, var target) when LiteralBinder.ArrayElementType(source) is { } element
+                && LiteralBinder.ArrayElementType(target) is { } targetElement => Converted(element, targetElement),
+            (var source, var target) when Clonable(target) is { } self => Deriving(source, self),
             _ => [],
         };
+    }
+
+    private static IMistType? Clonable(IMistType type)
+    {
+        return Structural(type) is ConstructedType { TypeArguments: [var self] } closing
+            && closing.Definition.FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName ? self : null;
     }
 
     private static IEnumerable<ConcreteType> Deriving(IMistType source, IMistType self)

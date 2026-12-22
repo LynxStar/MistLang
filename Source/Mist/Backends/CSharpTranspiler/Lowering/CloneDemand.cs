@@ -104,6 +104,8 @@ internal sealed class CloneDemand
             }
         }
 
+        var openlyTested = new List<TypeParameter>();
+
         foreach(var root in SourceBodies.Of(model))
         {
             if(root.Member is Constructor { ChainedConstructor: { } chained } constructor
@@ -116,6 +118,7 @@ internal sealed class CloneDemand
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
                 NeedAll(DerivedConformances.ConvertedBy(node, model.TypeInterner));
+                openlyTested.AddRange(DerivedConformances.OpenlyTested(node));
 
                 var arguments = CallArguments.Of(node, clones);
                 if(arguments is not null)
@@ -186,6 +189,8 @@ internal sealed class CloneDemand
                 }
             }
         }
+
+        NeedAll(DerivedConformances.Closing(openlyTested, model.ConstructorConstraintClosures));
 
         while(pending.TryDequeue(out var type))
         {

@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Generated;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -32,6 +33,16 @@ public sealed class DerivedConformanceDemandTests
     [InlineData("cast")]
     [InlineData("as")]
     [InlineData("test")]
+    [InlineData("as from unknown")]
+    [InlineData("union test")]
+    [InlineData("array test")]
+    [InlineData("constrained")]
+    [InlineData("constrained through another")]
+    [InlineData("receiver")]
+    [InlineData("optional receiver")]
+    [InlineData("array receiver")]
+    [InlineData("receiver of a group")]
+    [InlineData("receiver of a property")]
     public void AValueReachingItsOwnClosingNeedsTheConformance(string site)
     {
         var point = HandBuiltModel.Struct("Point");
@@ -110,10 +121,112 @@ public sealed class DerivedConformanceDemandTests
         Assert.True(DerivedCloneEmitter.IsEmitted(point));
     }
 
+    [Fact]
+    public void AStaticExtensionCallConvertsNoReceiver()
+    {
+        var point = HandBuiltModel.Struct("Point");
+        var (block, closing) = Extension(point, array: false);
+        var called = Extended(block, closing, CloneFragments.Public with { IsStatic = true });
+        using var demand = Demand([new ExpressionStatement(CloneFragments.Call(called, Value("value", point), 1))], point);
+
+        Assert.False(DerivedCloneEmitter.IsEmitted(point));
+    }
+
+    [Theory]
+    [InlineData("written")]
+    [InlineData("forwarded")]
+    [InlineData("member")]
+    [InlineData("untested")]
+    public void AnOpenTestNeedsTheConformanceOfTheTypesThatCloseItsParameter(string closed)
+    {
+        var point = HandBuiltModel.Struct("Point");
+        var holder = HandBuiltModel.Class("Holder");
+        var outer = HandBuiltModel.Class("Outer");
+        var tested = Parameter("T", holder);
+        var other = Parameter("U", outer);
+        var closures = fragments.Model.Model.ConstructorConstraintClosures;
+        switch(closed)
+        {
+            case "written":
+                closures.RecordType(holder, [point], node);
+                break;
+            case "forwarded":
+                closures.RecordType(holder, [other], node);
+                closures.RecordType(outer, [point], node);
+                break;
+            case "member":
+                closures.RecordMember(holder.Scope, TypeSubstitution.ForParameters([tested], [point]), node, null);
+                break;
+            default:
+                closures.RecordType(outer, [point], node);
+                break;
+        }
+
+        using var demand = Demand(Site("test", Value("value", tested), Closing(tested)), point);
+
+        Assert.Equal(closed != "untested", DerivedCloneEmitter.IsEmitted(point));
+    }
+
+    private static TypeParameter Parameter(string name, ClassType owner)
+    {
+        var parameter = new TypeParameter(name, 0, owner.Scope, owner);
+        owner.TypeParametersList.Add(parameter);
+        return parameter;
+    }
+
+    private static TypeParameter Constrained(IMistType bound)
+    {
+        var parameter = new TypeParameter("U", 0, new Scope(null), null);
+        parameter.ConstraintsList.Add(new TypeConstraint(bound));
+        return parameter;
+    }
+
+    private ConstructedType Array(IMistType element)
+    {
+        return new ConstructedType(fragments.Model.Type("Array<,>"), [element, fragments.Model.Interner.GetOrCreateUnknownValue(integer)]);
+    }
+
+    private (ExtensionBlock Block, TypeSubstitution Closing) Extension(IMistType self, bool array)
+    {
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), null);
+        var parameter = new TypeParameter("T", 0, block.Scope, null);
+        block.TypeParametersList.Add(parameter);
+        block.ResolvedReceiverType = array ? Array(Closing(parameter)) : Closing(parameter);
+        return (block, TypeSubstitution.ForParameters([parameter], [self]));
+    }
+
+    private Method Extended(ExtensionBlock block, TypeSubstitution closing, MemberModifiers modifiers)
+    {
+        return new Method("Count", integer, [], modifiers) { DeclaringBlock = block, ClosedBlock = block, BlockClosing = closing };
+    }
+
+    private Expression Received(string site, Expression value, IMistType self)
+    {
+        var none = fragments.Model.Type("Void");
+        var receiver = site switch
+        {
+            "optional receiver" => Value("held", new UnionType([value.Type, none])),
+            "array receiver" => Value("held", Array(value.Type)),
+            _ => value,
+        };
+        var (block, closing) = Extension(self, site == "array receiver");
+        var called = Extended(block, closing, CloneFragments.Public);
+        return site switch
+        {
+            "receiver of a group" => new FunctionReferenceExpression(node, receiver, called, integer),
+            "receiver of a property" => new ExtensionPropertyAccessExpression(node, receiver, new Property("One", integer, CloneFragments.Public), "Carrier", integer)
+            {
+                Block = block,
+                BlockClosing = closing,
+            },
+            _ => CloneFragments.Call(called, receiver, 1),
+        };
+    }
+
     private Statement[] Site(string site, Expression value, IMistType closing)
     {
         var none = fragments.Model.Type("Void");
-        Expression expression = site switch
+        var expression = site switch
         {
             "argument" => Call(value, closing),
             "optional" => Call(value, new UnionType([closing, none])),
@@ -123,7 +236,12 @@ public sealed class DerivedConformanceDemandTests
             "cast" => new CastExpression(node, value, closing, [], closing),
             "as" => new AsExpression(node, value, closing, AsConversionKind.Widening, null, closing),
             "test" => new IsPatternExpression(node, value, new TypeTestPattern(node, closing, null), integer),
-            _ => throw new ArgumentOutOfRangeException(nameof(site)),
+            "as from unknown" => new AsExpression(node, Value("held", UnknownType.Instance), closing, AsConversionKind.Narrowing, null, closing),
+            "union test" => new IsPatternExpression(node, value, new TypeTestPattern(node, new UnionType([closing, integer]), null), integer),
+            "array test" => new IsPatternExpression(node, value, new TypeTestPattern(node, Array(closing), null), integer),
+            "constrained" => Call(Value("held", Constrained(value.Type)), closing),
+            "constrained through another" => Call(Value("held", Constrained(Constrained(value.Type))), closing),
+            _ => Received(site, value, value.Type),
         };
         return [new ExpressionStatement(expression)];
     }

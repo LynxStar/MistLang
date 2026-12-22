@@ -65,6 +65,7 @@ public sealed class PurityJudgeTests
     [InlineData("public pure int M() { var b = new Bag(); b.Add(Globals.Limit); return 1; }", null)]
     [InlineData("public pure int M() { int[] xs = [1, 2]; var t = 0; foreach (var x in xs) { t = t + x; } return t; }", null)]
     [InlineData("public pure int M(int[] xs) { var t = 0; foreach (var x in xs) { t = t + x; } return t; }", ReadsMutable)]
+    [InlineData("public pure int M(Access a) { foreach (var x in a) { } return 1; }", null)]
     [InlineData("public pure int M() { with (var r = new Res()) { } return 1; }", CallsImpure)]
     [InlineData("public pure int M() { var s = $\"limit={Globals.Limit}\"; return Globals.Limit; }", null)]
     public void APureMethod_IsJudgedByTheTable(string member, string? expected)
@@ -121,6 +122,7 @@ public sealed class PurityJudgeTests
     [InlineData("public local void M(Pt p) { var h = new Holder(); h.P = p; }", null)]
     [InlineData("public local int M() { int[] xs = [1, 2]; var t = 0; foreach (var x in xs) { t = t + x; } return t; }", null)]
     [InlineData("public local int M(int[] xs) { var t = 0; foreach (var x in xs) { t = t + x; } return t; }", ReadsArgument)]
+    [InlineData("public local int M(Access a) { foreach (var x in a) { } return 1; }", null)]
     [InlineData("public local int M() { with (var r = new Res()) { } return 1; }", CallsImpure)]
     [InlineData("public local int M() { var s = $\"limit={Globals.Limit}\"; return Globals.Limit; }", null)]
     public void ALocalMethod_IsJudgedByTheTable(string member, string? expected)
@@ -169,6 +171,7 @@ public sealed class PurityJudgeTests
     [InlineData("public local readonly int M() { var l = new Loud(); return l.V; }", CallsImpure)]
     [InlineData("public local readonly int M() { int[] xs = [1, 2]; var t = 0; foreach (var x in xs) { t = t + x; } return t; }", null)]
     [InlineData("public local readonly int M(int[] xs) { var t = 0; foreach (var x in xs) { t = t + x; } return t; }", ReadsArgument)]
+    [InlineData("public local readonly int M(Access a) { foreach (var x in a) { } return 1; }", null)]
     [InlineData("public local readonly int M() { with (var r = new Res()) { } return 1; }", CallsImpure)]
     [InlineData("public local readonly int M() { var s = $\"limit={Globals.Limit}\"; return Globals.Limit; }", null)]
     public void ALocalReadonlyMethod_IsJudgedByTheTable(string member, string? expected)

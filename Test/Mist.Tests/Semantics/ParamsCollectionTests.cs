@@ -72,6 +72,7 @@ public sealed class ParamsCollectionTests
     [InlineData("String", false)]
     [InlineData("(Int32, Int32)", false)]
     [InlineData("Int32[]?", false)]
+    [InlineData("flags", false)]
     public void ALoneArgumentIsHandedWhole_WhenItIsItselfASequence(string shape, bool whole)
     {
         Assert.Equal(whole, ParamsCollection.IsHandedWhole(Type(shape)));
@@ -102,6 +103,7 @@ public sealed class ParamsCollectionTests
             "T" => plain,
             "String" => built.Type("String"),
             "error" => ErrorType.Instance,
+            "flags" => Flags(),
             "(Int32, Int32)" => built.Interner.GetOrCreateTupleType([integer, integer]),
             "Int32[]" => LengthIndexed("Array<,>", integer),
             "Span<Int32>" => LengthIndexed("Span<,>", integer),
@@ -110,6 +112,13 @@ public sealed class ParamsCollectionTests
             "List<T>" => built.Interner.GetOrCreateConstructedType(List(), [plain]),
             _ => built.Interner.GetOrCreateConstructedType(Interface(shape[..shape.IndexOf('<')]), [integer]),
         };
+    }
+
+    private EnumType Flags()
+    {
+        var flags = HandBuiltModel.Enum("Access", built.Type("Int32"));
+        flags.IsFlags = true;
+        return flags;
     }
 
     private IMistType LengthIndexed(string definition, IMistType element)

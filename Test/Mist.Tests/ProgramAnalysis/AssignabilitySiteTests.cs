@@ -202,6 +202,26 @@ public sealed class AssignabilitySiteTests
     }
 
     [Theory]
+    [InlineData("sequence", true)]
+    [InlineData("element", true)]
+    [InlineData("loop", false)]
+    public void ACombinationIsNoSequenceAndItsLoopYieldsOnlyItsOwnEnum(string site, bool refused)
+    {
+        var input = new HandBuiltModel();
+        var flags = HandBuiltModel.Enum("Access", input.Type("Int32"));
+        flags.IsFlags = true;
+        var value = HandBuiltModel.Literal(flags, offset: 37);
+        var sequence = input.Interner.GetOrCreateConstructedType(new AbstractType("IEnumerable<>", "Standard", null, null, null), [flags]);
+        Statement root = site == "sequence"
+            ? new LocalDeclarationStatement(new LocalVariable("all", sequence), value)
+            : new ForEachStatement(new LocalVariable("one", site == "loop" ? flags : input.Type("String")), value, HandBuiltModel.Block());
+
+        var findings = input.Analyze(new AssignabilityAnalyzer(), root);
+
+        Assert.Equal(refused ? [("MIST0157", 38)] : [], findings.Select(finding => (finding.Number.Value, finding.Position().Start.Column)));
+    }
+
+    [Theory]
     [InlineData("method", true)]
     [InlineData("lambda", true)]
     [InlineData("void-method", false)]

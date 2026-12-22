@@ -108,7 +108,7 @@ internal static class ValueTargets
                 yield return ValueTarget.Of(result, target);
                 break;
 
-            case ForEachStatement { ElementConversion: null } loop when EnumerableElement.Of(loop.Collection.Type) is { } element:
+            case ForEachStatement { ElementConversion: null } loop when EnumerableElement.OfLoop(loop.Collection.Type) is { } element:
                 yield return new ValueTarget(null, element, loop.Variable.Type, loop.Collection.Node, [loop.Collection]);
                 break;
 

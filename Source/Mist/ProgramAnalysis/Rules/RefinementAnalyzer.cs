@@ -152,7 +152,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                         meeting: SlotMeeting.Fit with { Alike = true, Declared = local.Type, TargetSite = local.DeclarationNode });
                     break;
 
-                case { Kind: FlowStepKind.Introduce, Node: ForEachStatement { ElementConversion: null } loop } when EnumerableElement.Of(loop.Collection.Type) is { } element:
+                case { Kind: FlowStepKind.Introduce, Node: ForEachStatement { ElementConversion: null } loop } when EnumerableElement.OfLoop(loop.Collection.Type) is { } element:
                     NeedClosing(state, element, loop.Variable.Type, loop.Collection.Node, [loop.Collection],
                         SlotMeeting.Fit with { TargetSite = loop.Variable.DeclarationNode });
                     break;

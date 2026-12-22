@@ -13,7 +13,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// Each arm is a box of <see cref="Admitted"/> sets over scrutinee leaves, including nested tuple elements.
 /// A witness lies outside every box. An unreadable arm ends the search with no verdict because it may
 /// admit anything. A leaf with no domain accepts only a catch-all and renders as `_` in a witness; constants cover
-/// nothing of one that has more values than any switch has arms.
+/// nothing of one that has more values than any switch has arms, but leave a constituent of a union wider than an
+/// optional unjudged.
 /// A union element some arm looks into is searched once per constituent, each as a leaf of that constituent's
 /// type that <see cref="ConstituentCoverage"/> reads its arms for, and renders as the constituent's name.
 /// A leaf ranges over the values its refinement admits. Where that cannot be read, a constituent's leaf, and each
@@ -265,7 +266,7 @@ internal static class FiniteCoverage
                 INamedTupleType named => Of(named.Underlying, arms, selection, held, element),
                 ITupleType tuple => new Product(tuple, [.. tuple.ElementTypes.Select((part, index)
                     => Of(part, [.. At(arms, index, tuple.ElementTypes.Count)], selection, held, element: true) ?? new Leaf(part))]),
-                UnionType union when arms.Any(arm => !IsWhole(arm, union)) => new Leaf(selection.Pick(union), selection),
+                UnionType union when arms.Any(arm => !IsWhole(arm, union)) => new Leaf(selection.Pick(union), selection, optional: OptionalUnion.IsOptional(union)),
                 _ => new Leaf(type, held && !element ? selection : null, held),
             };
         }
@@ -336,7 +337,7 @@ internal static class FiniteCoverage
         }
     }
 
-    private sealed class Leaf(IMistType type, Selection? selected = null, bool held = false) : Shape
+    private sealed class Leaf(IMistType type, Selection? selected = null, bool held = false, bool optional = false) : Shape
     {
         public IMistType Type { get; } = type;
 
@@ -388,7 +389,7 @@ internal static class FiniteCoverage
                 return Admitted.Everything;
             }
 
-            if(selected is null && OnlyConstants(pattern) && (IsUnbounded(Type) || Unaliased(Type) is UnknownType))
+            if((selected is null || optional) && OnlyConstants(pattern) && (IsUnbounded(Type) || Unaliased(Type) is UnknownType))
             {
                 return Admitted.Nothing;
             }

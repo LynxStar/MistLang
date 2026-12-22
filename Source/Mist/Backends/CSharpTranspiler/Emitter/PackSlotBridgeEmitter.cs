@@ -53,7 +53,7 @@ internal static class PackSlotBridgeEmitter
                 if(bridged.Add(head))
                 {
                     TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                    SlotBridgeBody.Emit(type, source, writer, head, $"{OverloadNames.Spelled(source)}{typeParameters}", arguments);
+                    SlotBridgeBody.Emit(type, source, writer, head, $"{OverloadNames.Spelled(source)}{typeParameters}", arguments, slot);
                 }
             }
         }

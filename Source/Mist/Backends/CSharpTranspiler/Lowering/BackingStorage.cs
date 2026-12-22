@@ -21,6 +21,11 @@ internal static class BackingStorage
             : null;
     }
 
+    public static string Slot(Property property)
+    {
+        return DeclaredField(property) ?? property.Name;
+    }
+
     public static string Slot(InstanceStorage storage)
     {
         return storage.Property is { } property && DeclaredField(property) is { } field ? field : IdentifierSpelling.Of(storage.Name);

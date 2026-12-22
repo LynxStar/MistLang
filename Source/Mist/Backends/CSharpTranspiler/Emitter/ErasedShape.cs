@@ -125,7 +125,7 @@ internal static class ErasedShape
         return members.Count == 0 ? null : Clause(members);
     }
 
-    private static IMistType Unwrapped(IMistType type)
+    internal static IMistType Unwrapped(IMistType type)
     {
         return TypeNameEmitter.Closed(type) switch
         {

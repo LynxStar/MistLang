@@ -202,6 +202,31 @@ public sealed class AssignabilitySiteTests
     }
 
     [Theory]
+    [InlineData("method", true)]
+    [InlineData("lambda", true)]
+    [InlineData("void-method", false)]
+    [InlineData("unconstrained-lambda", false)]
+    public void ABareReturnIsRefusedAtTheReturnWhereTheBodyProducesAValue(string body, bool refused)
+    {
+        var input = new HandBuiltModel();
+        var integer = input.Type("Int32");
+        IMistType? result = body switch
+        {
+            "void-method" => input.Type("Void"),
+            "unconstrained-lambda" => null,
+            _ => integer,
+        };
+        var block = HandBuiltModel.Block(new ReturnStatement(null, result) { Node = HandBuiltModel.Node(37) });
+        object root = body.EndsWith("lambda", StringComparison.Ordinal)
+            ? new LambdaExpression(HandBuiltModel.Node(3), [], null, block, false, input.Interner.GetOrCreateFunctionType([], result ?? input.Type("Void")))
+            : block;
+
+        var findings = input.Analyze(new AssignabilityAnalyzer(), root);
+
+        Assert.Equal(refused ? [("MIST0689", 38)] : [], findings.Select(finding => (finding.Number.Value, finding.Position().Start.Column)));
+    }
+
+    [Theory]
     [InlineData("wider", true)]
     [InlineData("narrower", true)]
     [InlineData("identical", false)]

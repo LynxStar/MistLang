@@ -127,6 +127,7 @@ internal static class AsyncAccessorEmitter
             else if(accessor.ExpressionBody is { } expression)
             {
                 using var lifetimes = LifetimeLowering.Enter(expression, owner);
+                using var stamps = BodyEmitter.RegisterStamps(expression, writer);
                 BodyEmitter.EmitOwnedSequenced(expression, setter ? null : "return ", setter ? null : result, writer, diagnostics,
                     constructionReturn: setter ? null : construction);
             }

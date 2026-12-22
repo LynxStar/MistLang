@@ -161,7 +161,7 @@ internal sealed class StructFlattener
     /// inherited one needs a plain setter for that initializer to reach, private because nothing
     /// outside the struct gained the right to write it.
     /// </summary>
-    private static Property Inheritable(Property property)
+    internal static Property Inheritable(Property property)
     {
         if(property.Modifiers.IsStatic || property.Setter is { IsInit: false })
         {
@@ -177,6 +177,7 @@ internal sealed class StructFlattener
                 Accessibility = Accessibility.Private,
             },
             Initializer = property.Initializer,
+            UsesBackingField = property.UsesBackingField,
         };
     }
 

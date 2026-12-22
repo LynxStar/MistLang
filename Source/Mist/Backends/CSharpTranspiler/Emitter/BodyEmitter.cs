@@ -337,7 +337,7 @@ internal static partial class BodyEmitter
             if(statements[i] is ExpressionStatement discarded
                 && DropInsertion.IsDiscardedTask(discarded.Expression))
             {
-                EmitDiscardedTask(discarded, statements, i, writer, diagnostics);
+                EmitDiscardedTask(discarded, discarded.Expression, () => EmitStatements(statements, i + 1, writer, diagnostics), writer, diagnostics);
                 return;
             }
 
@@ -359,28 +359,23 @@ internal static partial class BodyEmitter
     /// takes the same shape. Only reachable in an ASYNC context: a sync one awaits the call where it
     /// stands, so the statement is an await by the time it arrives here and never a bare task.
     /// </summary>
-    private static void EmitDiscardedTask(
-        ExpressionStatement discarded,
-        IReadOnlyList<Statement> statements,
-        int index,
-        CSharpWriter writer,
-        DiagnosticBag diagnostics)
+    private static void EmitDiscardedTask(object scope, Expression task, Action rest, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var name = TemporaryName();
 
-        EmitPatternSequenced(discarded, discarded.Expression, $"var {name} = ", writer, diagnostics);
+        EmitPatternSequenced(scope, task, $"var {name} = ", writer, diagnostics);
         writer.WriteLine("try");
 
         using(writer.Block())
         {
-            EmitStatements(statements, index + 1, writer, diagnostics);
+            rest();
         }
 
         writer.WriteLine("finally");
 
         using(writer.Block())
         {
-            EmitRelease(name, discarded.Expression.Type, writer);
+            EmitRelease(name, task.Type, writer);
         }
     }
 
@@ -853,6 +848,8 @@ internal static partial class BodyEmitter
             writer.Append(substituted);
             return;
         }
+
+        RefuseSuspendedWrite(expression, diagnostics);
 
         if(blockingAwaits && AsyncPromotion.RequiresSpecialAwait(expression))
         {
@@ -1422,6 +1419,14 @@ internal static partial class BodyEmitter
             // same shape, and writing the elements out would say the same thing at length.
             case SpreadExpression spread:
                 EmitExpression(spread.Operand, writer, diagnostics);
+                break;
+
+            case SpreadSourceExpression source:
+                writer.Append(KeepSpreadSource(source, source.Operand, diagnostics));
+                break;
+
+            case SpreadSourceReadExpression read:
+                writer.Append(KeptSpreadSource(read.Source));
                 break;
 
             case TypeReferenceExpression typeRef:
@@ -2097,6 +2102,7 @@ internal static partial class BodyEmitter
     {
         temporaries = 0;
         captureLocals = 0;
+        spreadSources = null;
     }
 
     /// <summary>
@@ -2347,11 +2353,28 @@ internal static partial class BodyEmitter
 
     private static void ReportUnstatedElements(IMistType type, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
     {
-        if(ErasedShape.UnstatedElements(type, SharesUnionEntry(patternSubject, type)) is { } sequence)
+        var shared = SharesUnionEntry(patternSubject, type);
+
+        if(ErasedShape.UnstatedElements(type, shared) is { } sequence)
         {
-            diagnostics.ReportAtNodeTyped(
-                BackendDiagnostics.UnsupportedSizedElementTest, node, null, DiagnosticSnapshot.Type(sequence));
+            ReportSizedElementTest(sequence, node, diagnostics);
+            return;
         }
+
+        ReportUnstatedArguments(type, shared ? null : heldSubject, node, diagnostics);
+    }
+
+    private static void ReportUnstatedArguments(IMistType type, IMistType? subject, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
+    {
+        if(ErasedArguments.Unstated(type, subject) is { } closing)
+        {
+            ReportSizedElementTest(closing, node, diagnostics);
+        }
+    }
+
+    private static void ReportSizedElementTest(IMistType type, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
+    {
+        diagnostics.ReportAtNodeTyped(BackendDiagnostics.UnsupportedSizedElementTest, node, null, DiagnosticSnapshot.Type(type));
     }
 
     /// <summary>
@@ -2927,7 +2950,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(memberAccess.IsConditional ? "?." : ".");
-        writer.Append(CalleeName(memberName ?? TupleMemberNames.For(memberAccess), typeArguments.Arguments, typeArguments.Parameters));
+        writer.Append(EnumMemberSpelling.Of(memberAccess) ?? CalleeName(memberName ?? TupleMemberNames.For(memberAccess), typeArguments.Arguments, typeArguments.Parameters));
         writer.Append(AbstractDispatch.RouteTypeArguments(memberName, EmitTypeArguments(typeArguments.Arguments, typeArguments.Parameters)));
     }
 
@@ -3021,7 +3044,7 @@ internal static partial class BodyEmitter
     private static string CalleeName(
         string declaredName, IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter>? parameters)
     {
-        if(TypeNameEmitter.SpecializedCallName(typeArguments, parameters, out _) is { } specialized)
+        if(TypeNameEmitter.SpecializedCallName(typeArguments, parameters, out _, declaredName) is { } specialized)
         {
             return specialized;
         }

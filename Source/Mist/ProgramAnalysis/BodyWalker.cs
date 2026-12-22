@@ -128,6 +128,8 @@ internal static class BodyWalker
         add<ResultConstructionExpression>(e => [e.Payload]);
         add<ResultPropagationExpression>(e => [e.Operand, e.FailureReturn]);
         add<SpreadExpression>(e => [e.Operand]);
+        add<SpreadSourceExpression>(e => [e.Operand]);
+        add<SpreadSourceReadExpression>(_ => []);
         add<StackallocExpression>(e => [.. Written(e.Captures, e.Size), e.Size]);
         add<SwapExpression>(e => [e.Left, e.Right]);
         add<SwitchExpression>(e => [e.Scrutinee, .. e.Arms]);

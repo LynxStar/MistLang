@@ -123,6 +123,17 @@ internal static partial class PurityJudge
             }
         }
 
+        var lambdaResult = root is LambdaExpression lambda ? EndedValues.DiscardedBy(lambda) : null;
+        foreach(var pending in nodes.OfType<ExpressionStatement>().Select(statement => statement.Expression)
+            .Where(discarded => EndedValues.Discard(discarded) is DiscardedLifetime.Scope)
+            .Concat(EndedValues.AwaitedBy(root) is { } awaited ? [awaited] : []))
+        {
+            foreach(var (drop, isAwait) in Ending(pending.Type, awaitable: true))
+            {
+                yield return new ExitDrop("discarded task", drop, pending.Node, isAwait);
+            }
+        }
+
         var chained = chain is null ? null : LocalLifetimes.Plan(chain, tiers: tiers);
         foreach(var held in nodes.SelectMany(HeldOperands.Of).Where(held => planned().HoldsOperand(held))
             .Concat(chain is null ? [] : HeldOperands.Of(chain).Where(chained!.HoldsOperand)))
@@ -146,18 +157,25 @@ internal static partial class PurityJudge
             }
         }
 
-        var lambdaResult = root is LambdaExpression lambda ? EndedValues.DiscardedBy(lambda) : null;
         if(lambdaResult is not null || (expressed is not null && EndedValues.DiscardedRoot(member, expressed) is not null)
             || nodes.Any(node => EndedValues.DiscardedBy(node) is not null || node is IsPatternExpression or SwitchArm))
         {
             var scoped = nodes.ToHashSet(ReferenceEqualityComparer.Instance);
             var ended = planned().Discarded.Where(scoped.Contains)
-                .Concat(lambdaResult is null ? [] : EndedValues.Ending(lambdaResult, scopeless: true).Select(end => end.Value));
+                .Concat(lambdaResult is null ? [] : EndedValues.EndingAt(root).Select(end => end.Value));
             foreach(var value in ended)
             {
-                foreach(var (drop, isAwait) in Ending(value.Type, awaitable: false))
+                foreach(var (drop, isAwait) in Ending(value.Type, awaitable: true))
                 {
                     yield return new ExitDrop("discarded result", drop, value.Node, isAwait);
+                }
+            }
+
+            foreach(var leaf in nodes.OfType<SwitchExpression>().SelectMany(planned().HeldLeaves))
+            {
+                foreach(var (drop, isAwait) in Ending(leaf.Type, awaitable: false))
+                {
+                    yield return new ExitDrop("matched temporary", drop, leaf.Node, isAwait);
                 }
             }
 

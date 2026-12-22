@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -78,6 +79,18 @@ internal static partial class TypeEmitter
     {
         var (substitution, reach) = SlotReach.OfSpecialized(method, arguments);
         return new Both(UnionSpecialization.For(method, arguments), TypeNameEmitter.Substituting(substitution), reach);
+    }
+
+    internal static IDisposable? Copying(Method slot, Method? answer, IReadOnlyList<IMistType>? arguments)
+    {
+        if(arguments is null)
+        {
+            return null;
+        }
+
+        var (substitution, reach) = SlotReach.OfSpecialized(slot, arguments);
+        var closed = answer is null ? substitution : substitution.Extend(TypeSubstitution.ForMethod(answer, arguments));
+        return new Both(UnionSpecialization.For(slot, arguments, answer), TypeNameEmitter.Substituting(closed), reach);
     }
 
     private static bool IsSpecializing(MemberType type)

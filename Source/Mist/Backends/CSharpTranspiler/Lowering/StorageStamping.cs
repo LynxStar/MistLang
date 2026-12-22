@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -94,8 +95,12 @@ internal static class StorageStamping
         var mentioned = StampVisibility.Mentioned(body);
 
         var registrations = hidden
-            .Where(type => StampVisibility.Hidden(type) is var parts && parts.Any(mentioned.Contains) && parts.All(part => StampVisibility.Reaches(enclosing, part)))
-            .Select(type => $"{TypeNames.Of("MistDefault")}<{TypeNameEmitter.Emit(type)}>.Ensure(() => {DefaultSynthesis.Expression(type)});")
+            .Where(type => StampVisibility.Hidden(type) is var parts && parts.Any(mentioned.Contains) && parts.All(part => StampVisibility.Reaches(enclosing, part))
+                && StampVisibility.Spells(enclosing ?? FieldReceiver.Emitting, body, type))
+            .Select(type => (Type: TypeNameEmitter.Emit(type), Value: Value(type)))
+            .Where(stamp => stamp.Value is not null)
+            .Select(stamp => $"{TypeNames.Of("MistDefault")}<{stamp.Type}>.Ensure(() => {stamp.Value});")
+            .Distinct(StringComparer.Ordinal)
             .ToList();
 
         used |= registrations.Count > 0;
@@ -187,7 +192,7 @@ internal static class StorageStamping
                 writer.WriteLine($"if(type == typeof({TypeNameEmitter.Emit(type)}))");
                 using(writer.Block())
                 {
-                    writer.WriteLine($"return {DefaultSynthesis.Expression(type)};");
+                    writer.WriteLine($"return {Value(type)};");
                 }
 
                 writer.WriteBlankLine();
@@ -200,7 +205,12 @@ internal static class StorageStamping
     private static List<IMistType> Stamped(IReadOnlyList<IMistType> instances, bool nameable)
     {
         return [.. instances.Where(type => StampVisibility.Nameable(type) == nameable
-            && !DeclaredZero.Holds(type) && DefaultSynthesis.Expression(type) is not null)];
+            && (!DeclaredZero.Holds(type) || (StampRepresentation.AnyManaged && StampRepresentation.KeepsFactory(type))) && Value(type) is not null)];
+    }
+
+    private static string? Value(IMistType type)
+    {
+        return StampRepresentation.KeepsFactory(type) ? StructStamp.WithFactories(type, new DiagnosticBag()) : DefaultSynthesis.Expression(type);
     }
 
     private sealed class Scope : IDisposable

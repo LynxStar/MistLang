@@ -34,6 +34,11 @@ internal static class TypeParameterReach
         return parameter is PackElementType element ? element.Pack : parameter;
     }
 
+    public static IReadOnlyList<TypeParameter> Spelled(IMistType type)
+    {
+        return Collect(type, Reach.GlobalUnion);
+    }
+
     private static IReadOnlyList<TypeParameter> Collect(IMistType type, Reach reach)
     {
         var found = new List<TypeParameter>();

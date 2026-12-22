@@ -19,6 +19,37 @@ internal static class MemberAccess
         };
     }
 
+    /// <summary>
+    /// Whether a derivation reaches the protected member but not through this receiver. A receiver of a
+    /// shape no derivation can be read from is not refused here.
+    /// </summary>
+    public static bool ReceiverRefuses(MistType? owner, MistAssembly? assembly, Accessibility accessibility, MistType declaring, IMistType? receiver)
+    {
+        return accessibility == Accessibility.Protected
+            && Nominal(receiver) is { } nominal
+            && Admits(owner, assembly, accessibility, declaring)
+            && !Admits(owner, assembly, accessibility, declaring, nominal);
+    }
+
+    public static bool CreationRefuses(MistType? owner, MistAssembly? assembly, Accessibility accessibility, MistType declaring)
+    {
+        return accessibility == Accessibility.Protected
+            && Admits(owner, assembly, accessibility, declaring)
+            && !Encloses(declaring, owner);
+    }
+
+    private static IMistType? Nominal(IMistType? receiver)
+    {
+        return receiver switch
+        {
+            TypeAlias { AliasedType: { } aliased } => Nominal(aliased),
+            RefinedType refined => Nominal(refined.BaseType),
+            IQualifiedType qualified => Nominal(qualified.ReferentType),
+            ConcreteType or TypeParameter or ConstructedType { Definition: ConcreteType } => receiver,
+            _ => null,
+        };
+    }
+
     private static bool Encloses(MistType declaring, MistType? owner)
     {
         for(var type = owner; type is not null; type = type.DeclaringType)

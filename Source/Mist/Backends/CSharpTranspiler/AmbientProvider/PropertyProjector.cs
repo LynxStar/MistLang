@@ -15,7 +15,14 @@ internal static class PropertyProjector
         foreach(var prop in properties)
         {
             // Skip indexers — they're projected by IndexerProjector.
-            if(prop.GetIndexParameters().Length > 0)
+            var isIndexer = IndexerProjector.IsIndexer(prop);
+            if(isIndexer is null)
+            {
+                var reason = HasVisibleAccessor(prop) ? WithholdingReason.UnresolvableType : WithholdingReason.NonPublic;
+                memberType.WithheldMembers.Add(new Withholding(reason).Snapshot(prop));
+            }
+
+            if(isIndexer is not false)
             {
                 continue;
             }

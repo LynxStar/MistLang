@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
@@ -13,7 +14,7 @@ namespace Mist.Tests.Backend;
 /// The factory's declaration and its two kinds of call site, the ancestor conversion and a stamp, are
 /// written apart and only these decisions keep them matched: the name is free on the struct whichever
 /// kind of member holds the plain one, since C# refuses a duplicate member; the transported state is
-/// every instance field and then every auto-property, the same selection and order whether read as
+/// every instance field and then every property with storage of its own, the same selection and order whether read as
 /// members or as types; and the call passes each declared parameter in place, then a marker of the
 /// declared marker type.
 /// </summary>
@@ -81,6 +82,49 @@ public sealed class StructAncestorFactoryDecisionTests
             ],
             StructAncestorFactory.Members(flattened));
         Assert.Equal<IMistType>([integer, text, flag, integer], StructAncestorFactory.MemberTypes(flattened));
+    }
+
+    [Fact]
+    public void APropertyWhoseAccessorsUseFieldIsTransportedThroughItsStorageRatherThanItsAccessors()
+    {
+        var integer = built.Type("Int32");
+        var body = new PropertyAccessor { Body = HandBuiltModel.Block() };
+        var bodied = new Property("Backed", integer, Instance) { Getter = body, Setter = body, UsesBackingField = true };
+        var initialized = new Property("Once", integer, Instance)
+        {
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { Body = HandBuiltModel.Block(), IsInit = true },
+            UsesBackingField = true,
+        };
+        var shared = new Property("Total", integer, Shared) { Getter = body, Setter = body, UsesBackingField = true };
+        var flattened = new FlattenedStruct([], [], [bodied, initialized, shared]);
+
+        var members = StructAncestorFactory.Members(flattened);
+
+        Assert.Equal([BackingStorage.DeclaredField(bodied), BackingStorage.DeclaredField(initialized)], members.Select(member => member.Name));
+        Assert.Equal([BackingStorage.DeclaredField(bodied), "Once"], members.Select(member => member.Carried));
+        Assert.Equal<IMistType>([integer, integer], StructAncestorFactory.MemberTypes(flattened));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnInheritedPropertyIsTransportedOnlyWhereItsDeclarationHasStorage(bool usesField)
+    {
+        var root = HandBuiltModel.Struct("Root");
+        root.PropertiesList.Add(new Property("Value", built.Type("Int32"), Instance)
+        {
+            DeclaringType = root,
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block() },
+            Setter = usesField ? new PropertyAccessor { Body = HandBuiltModel.Block(), IsInit = true } : null,
+            UsesBackingField = usesField,
+        });
+        owner.BaseType = root;
+
+        var flattened = new StructFlattener(new DiagnosticBag()).Flatten(owner);
+
+        Assert.Equal(usesField ? 1 : 0, StructAncestorFactory.Members(flattened).Length);
+        Assert.Equal(usesField ? 1 : 0, StructAncestorFactory.MemberTypes(flattened).Length);
     }
 
     [Fact]

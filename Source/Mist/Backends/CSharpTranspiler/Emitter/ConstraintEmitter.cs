@@ -90,7 +90,7 @@ internal static class ConstraintEmitter
 
         if(stampable)
         {
-            kinds.Add("unmanaged");
+            kinds.Add(StampRepresentation.IsManaged(parameter) ? "struct" : "unmanaged");
         }
 
         foreach(var constraint in parameter.ConstraintsList)

@@ -107,7 +107,18 @@ internal static class RefinementClosings
 
     public static TypeParameter? NoValue(IMistType type, LookupResult? member = null)
     {
+        if(member is not null && SlotRead(member) is { } slot)
+        {
+            return TypeSubstitution.ForMember(Ancestry.Unwrap(type) as ConstructedType, member, interner: null).Apply(slot, interner: null)
+                is RefinementArgument or UnknownType or UnknownValueType ? slot : null;
+        }
+
         return member is null || HoldsStorage(member) ? Slot(type)?.Parameter : null;
+    }
+
+    private static TypeParameter? SlotRead(LookupResult member)
+    {
+        return member is PropertyResult { Property.ProjectedParameter: { } projected } ? projected : InstanceSlotRead.Parameter(member);
     }
 
     public static bool Refuse(IMistType type, LookupResult? member, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
@@ -136,7 +147,7 @@ internal static class RefinementClosings
         var name = member switch
         {
             FieldResult field => field.Field.Name,
-            PropertyResult property => property.Property.Name,
+            PropertyResult { Property: { ProjectedParameter: null } property } => property.Name,
             _ => null,
         };
 

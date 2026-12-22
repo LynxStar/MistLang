@@ -46,6 +46,29 @@ public sealed class InheritedStaticMethodGroupTests
         Assert.Equal(expected, RespelledGroups.BoundLambda(group, captured: null, receiverType: null, unitResult: false));
     }
 
+    [Theory]
+    [InlineData(true, false, "() => Read(__closing_T)")]
+    [InlineData(true, true, "() => Lone.Read(MistClosing<int>.Plain)")]
+    [InlineData(false, false, "() => Probe.Box<int>.Read(__closing_T)")]
+    public void AStaticGroupOfAStructSplitByLengthCallsTheAbsorbingStructsCopy(bool onlyForLengths, bool qualified, string expected)
+    {
+        var slots = new HandBuiltSlots();
+        var ancestor = HandBuiltModel.Struct("Box<>");
+        var parameter = new TypeParameter("T", 0, ancestor.Scope, ancestor);
+        ancestor.TypeParametersList.Add(parameter);
+        var absorbing = HandBuiltModel.Struct("Lone");
+        absorbing.BaseType = slots.Closed(ancestor, slots.Int);
+        var method = new Method("Read", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = ancestor };
+        var receiver = qualified ? new TypeReferenceExpression(HandBuiltModel.Node(), absorbing) : null;
+        var group = new FunctionReferenceExpression(HandBuiltModel.Node(), receiver, method, new FunctionType([], slots.Int));
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter([parameter], sizedParameters: [parameter], plainParameters: onlyForLengths ? [parameter] : []);
+        using var holding = FieldReceiver.Holding(absorbing, "Probe.Lone", []);
+        using var inherited = TypeEmitter.Substituting([(ConstructedType)absorbing.BaseType]);
+
+        Assert.Equal(expected, RespelledGroups.BoundLambda(group, captured: null, receiverType: null, unitResult: false));
+    }
+
     [Fact]
     public void AnUnqualifiedStaticGroupUsesTheEmittingClassOutsideAMethod()
     {

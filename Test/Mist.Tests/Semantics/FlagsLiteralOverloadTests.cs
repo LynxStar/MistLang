@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -119,6 +120,33 @@ public sealed class FlagsLiteralOverloadTests
         _ = Assert.Single(f.Errors);
     }
 
+    [Theory]
+    [InlineData("Int32")]
+    [InlineData("String")]
+    public void AConstructionFromALiteralIsAmbiguousBesideAPrimitive(string primitive)
+    {
+        var key = HandBuiltModel.Class("Key");
+        _ = GenericDefaultShapes.Constructor(key, f.Access);
+        f.Built.Type(primitive).Assembly = MistAssembly.Ambient;
+        _ = Declare(key);
+        _ = Declare(f.Built.Type(primitive));
+
+        _ = Assert.IsType<ErrorExpression>(f.Bind(Local("api", Call("Pick", New(Literal(Local("read")))))));
+
+        Assert.Equal(["MIST0386"], f.Errors);
+    }
+
+    [Fact]
+    public void APrimitiveConstructedFromSomethingElseLeavesTheFirstChoiceStanding()
+    {
+        ((MistType)f.Text).Assembly = MistAssembly.Ambient;
+        var many = Declare(f.Text, f.Array(f.Access));
+        _ = Declare(f.Text, f.Access);
+
+        Assert.Same(many, Pick(New(Local("number")), Literal()).Method);
+        Assert.Empty(f.Errors);
+    }
+
     [Fact]
     public void AnInferredTypeParameterReceivesAnArray()
     {
@@ -169,6 +197,13 @@ public sealed class FlagsLiteralOverloadTests
 
         Assert.Same(combines ? taking : other, bound.ParameterType);
         Assert.Empty(f.Errors);
+    }
+
+    private static ExpressionNode New(ExpressionNode argument)
+    {
+        var creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>();
+        creation.Arguments = BindingFragments.Arguments(argument);
+        return BindingFragments.Expression(creation);
     }
 
     private IMistType Returning(IMistType result)

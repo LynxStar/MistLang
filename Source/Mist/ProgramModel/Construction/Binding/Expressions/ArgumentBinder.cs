@@ -313,6 +313,11 @@ internal static class ArgumentBinder
         };
     }
 
+    internal static ArgumentListNode? TargetTypedArguments(ExpressionNode expression)
+    {
+        return (PrimaryOf(Unparenthesized(expression)) as TargetTypedNewExpressionPrimaryNode)?.Arguments;
+    }
+
     private static PrimaryNode? PrimaryOf(ExpressionNode expression)
     {
         return expression.AsAssignmentOrNull() is { Group0: null } bare

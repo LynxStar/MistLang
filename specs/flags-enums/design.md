@@ -104,7 +104,8 @@ Two paths lead to an overload today, and both have to stay as they are for the f
 
 So the first choice is made with the third and fourth rows of the table switched off. Only when it finds no candidate
 that can be called, and some argument is a literal that is empty or whose elements are all one Flags_Enum's, is the
-choice made once more with those rows on and the literals given no type of their own.
+choice made once more with those rows on and the literals given no type of their own. `new T(...)` follows the same two
+steps among the constructor constraints of `T`; a `[]` that no constraint could take as a flags value stays refused there.
 
 MIST-3301 (Unverified) records that a non-empty array literal matches no overload even for ordinary arrays.
 Requirement 3.3 is stated so that both can be delivered in either order.

@@ -19,11 +19,26 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// absence. So those C# may take for some signature are passed as first bound, even where only C# can tell. Only when
 /// it can take them for none are they bound again, each against the best signature's type or, where none is proven
 /// best, against a type every candidate gives it. A call that holds an array literal is refused where no candidate
-/// can be best.
+/// can be best. Where that takes reading an array literal as a flags value, <see cref="FlagsConstruction"/> chooses first.
 /// </summary>
 internal static class TypeParameterConstruction
 {
     public static (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice) Bind(
+        TypeParameter parameter,
+        ArgumentListNode? argumentList,
+        Storm.Runtime.SyntaxNode node,
+        BindingContext ctx,
+        BuilderContext context)
+    {
+        return FlagsConstruction.Bind(parameter, argumentList, node, ctx, context, asWritten) ?? asWritten();
+
+        (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice) asWritten()
+        {
+            return BindAsWritten(parameter, argumentList, node, ctx, context);
+        }
+    }
+
+    private static (ArgumentBinder.BoundArguments Bound, OverloadChoice<Constructor> Choice) BindAsWritten(
         TypeParameter parameter,
         ArgumentListNode? argumentList,
         Storm.Runtime.SyntaxNode node,
@@ -189,7 +204,7 @@ internal static class TypeParameterConstruction
 
     private static Reach ReachOf(Expression value, IMistType target, TypeInterner interner)
     {
-        if(Assignability.Boxing(value.Type, target, interner) is not null)
+        if(Assignability.Boxing(value.Type, target, interner) is not null || FlagsConstruction.IsCombination(value, target, interner))
         {
             return Reach.None;
         }
@@ -256,7 +271,7 @@ internal static class TypeParameterConstruction
         return reaches.Append(Reach.Proven).Min();
     }
 
-    private static IEnumerable<(Expression Value, IMistType Target)> Parts(Expression value, IMistType target, TypeInterner interner)
+    internal static IEnumerable<(Expression Value, IMistType Target)> Parts(Expression value, IMistType target, TypeInterner interner)
     {
         return value switch
         {

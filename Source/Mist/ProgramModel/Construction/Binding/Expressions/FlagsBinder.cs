@@ -190,6 +190,7 @@ internal static class FlagsBinder
     /// literals that could be flags values left to each candidate's slot. A second choice that finds nothing
     /// leaves the first one's answer standing, so its error stays the call's. Selection accepts a lambda for its
     /// result's type alone, so a candidate whose array refuses what the lambda lists is not one that can be called.
+    /// Nor is one that would construct a primitive from such a literal, which selection accepts for want of a constructor.
     /// </summary>
     internal static (IReadOnlyList<Expression> Arguments, OverloadChoice<T> Choice) Choose<T>(
         IReadOnlyList<Expression> arguments, ArgumentListNode? written, BindingContext ctx, BuilderContext context,
@@ -198,7 +199,7 @@ internal static class FlagsBinder
     {
         var (first, wanted) = ctx.Flags.Withhold(() => select(arguments));
 
-        if(written is null || (Answers(first, arguments, context) && !(wanted && MisfitsLambda(first, arguments, ctx, context))) || !(wanted || arguments.Any(argument => MayCombine(argument, context))))
+        if(written is null || (Answers(first, arguments, context) && !(wanted && CannotBeCalled(first, arguments, ctx, context))) || !(wanted || arguments.Any(argument => MayCombine(argument, context))))
         {
             return (arguments, first);
         }
@@ -305,6 +306,17 @@ internal static class FlagsBinder
                 inSecondChoice: true, context.ProgramModel.TypeInterner)).Any()).Result;
     }
 
+    private static bool CannotBeCalled<T>(OverloadChoice<T> choice, IReadOnlyList<Expression> arguments, BindingContext ctx, BuilderContext context)
+        where T : class, IOverload
+    {
+        return MisfitsLambda(choice, arguments, ctx, context) || (choice.Selected is not null && arguments.Where((argument, i) =>
+            argument is UnboundContextualExpression { Syntax: var written }
+            && ArgumentBinder.TargetTypedArguments(written) is { } given
+            && EmittedType.IsPrimitive(Slot(choice, i, arguments.Count, context))
+            && given.GetAllExpressions().Any(expression => IsLiteral(expression)
+                && MayCombine(Trial(() => ContextualExpressionTrials.BindAgainst(new(expression), null, ctx, context), ctx, context).Bound, context))).Any());
+    }
+
     private static bool Answers<T>(OverloadChoice<T> choice, IReadOnlyList<Expression> arguments, BuilderContext context)
         where T : class, IOverload
     {
@@ -372,9 +384,9 @@ internal static class FlagsBinder
         };
     }
 
-    internal static (Expression Bound, bool Failed) Trial(Func<Expression> bind, BindingContext ctx, BuilderContext context)
+    internal static (T Bound, bool Failed) Trial<T>(Func<T> bind, BindingContext ctx, BuilderContext context)
     {
-        Expression bound = null!;
+        T bound = default!;
         var enclosing = ctx.Scope;
         ctx.Scope = new BodyScope(enclosing);
 

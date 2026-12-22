@@ -1,0 +1,221 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.LifetimeFragments;
+
+namespace Mist.Tests.Backend;
+
+[Trait("Tier", "2")]
+public sealed class AsyncReceiverLoanTests
+{
+    private readonly LifetimeFragments f = new();
+    private readonly StructType meter = HandBuiltModel.Struct("Meter");
+    private readonly CSharpWriter writer = new();
+    private readonly DiagnosticBag diagnostics = new();
+    private readonly Field count;
+    private readonly Field kept;
+    private readonly Field many;
+
+    public AsyncReceiverLoanTests()
+    {
+        count = new Field("Count", f.Int32, default, default) { DeclaringType = meter };
+        meter.FieldsList.Add(count);
+        kept = new Field("kept", meter, default, default) { DeclaringType = f.Box };
+        many = new Field("many", ArrayOf(meter), default, default) { DeclaringType = f.Box };
+        f.Box.FieldsList.AddRange([kept, many]);
+        var unit = new CompilationUnit { SourcePath = "meter.mist" };
+        unit.Types.AddRange([meter, f.Box, f.Sink]);
+        f.Model.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
+        _ = f.Model.Model.RegisterType(((ConstructedType)f.Task).Definition);
+        f.Model.Model.TaskDrops.RecordDrop(f.Risky);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AFieldAndAnElementLendTheirOwnStorageToAWritingMember(bool rebinds)
+    {
+        var raise = Raise(rebinds);
+        var use = Use(Run(CallOn(Ref(kept), raise)), Run(CallOn(Element(), raise)));
+
+        Emit(raise, use);
+
+        var code = Result();
+        Assert.Contains("Raise(MistAsyncLoan<Meter> @this)", code);
+        Assert.Contains("Meter.Raise(new MistAsyncLoan<Meter>(() => ref this.kept))", code);
+        Assert.Matches(@"Meter\.Raise\(new MistAsyncLoan<Meter>\(.*MistArrayLocation\.Capture\(this\.many, 0\).*\(\) => ref (\w+)\.Array\[\1\.Index\]", code);
+    }
+
+    [Fact]
+    public void AReadonlyFieldKeepsTheInstanceCallOfAMemberThatWritesOnlyThroughARebind()
+    {
+        var solid = new Field("solid", meter, default, new MemberModifiers { IsReadonly = true }) { DeclaringType = f.Box };
+        f.Box.FieldsList.Add(solid);
+        var raise = Raise(rebinds: true);
+
+        Emit(raise, Use(Run(CallOn(Ref(solid), raise))));
+
+        var code = Result();
+        Assert.Contains("this.solid.Raise();", code);
+        Assert.Contains("new System.Runtime.CompilerServices.StrongBox<Meter>(this)", code);
+    }
+
+    [Fact]
+    public void ALocalLendsItsCellToAMemberThatWritesOnlyThroughARebind()
+    {
+        var raise = Raise(rebinds: true);
+        var spot = f.Local("spot", meter);
+
+        Emit(raise, Use(Declare(spot, Fresh(meter)), Run(CallOn(Ref(spot), raise))));
+
+        var code = Result();
+        Assert.Contains("Meter.Raise(spot)", code);
+        Assert.Contains("StrongBox<Meter> @this)", code);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGetterThatWritesOnlyThroughARebindTakesTheFieldOrACopyOfAReadonlyOne(bool isReadonly)
+    {
+        var level = new Property("Level", f.Int32, new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = meter,
+            Getter = new() { Body = HandBuiltModel.Block([.. Bind(rebinds: true), Run(f.Call(f.Risky)), Return(Ref(count))]) },
+        };
+        meter.PropertiesList.Add(level);
+        var field = new Field("probe", meter, default, new MemberModifiers { IsReadonly = isReadonly }) { DeclaringType = f.Box };
+        f.Box.FieldsList.Add(field);
+        var use = Use(Declare(f.Local("seen", f.Int32), new MemberAccessExpression(HandBuiltModel.Node(), Ref(field), "Level", f.Int32, member: new PropertyResult(level, meter, []))));
+
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
+        MethodEmitter.Emit(use, false, writer, diagnostics, f.Box);
+
+        Assert.Contains(isReadonly ? "StrongBox<Meter>(this.probe)" : "() => ref this.probe", Result());
+    }
+
+    [Fact]
+    public void AnAwaitedValueIsStoredThroughALoanOnlyAfterItArrives()
+    {
+        var raise = Raise(rebinds: false, Run(Store(count, f.Call(f.Risky))));
+
+        Emit(raise, Use(Run(CallOn(Ref(kept), raise))));
+
+        Assert.Matches(@"var (\w+) = await Sink\.Risky\(\);\s+@this\.Value\.Count = \1;", Result());
+    }
+
+    [Theory]
+    [InlineData("store awaited", false)]
+    [InlineData("store awaited sum", true)]
+    [InlineData("compound awaited", true)]
+    [InlineData("compound", false)]
+    [InlineData("read then await", false)]
+    [InlineData("own call with awaited argument", true)]
+    [InlineData("own call", false)]
+    public void OnlyStorageHeldWhileTheExpressionSuspendsRulesOutALoan(string shape, bool holds)
+    {
+        var plus = new Method("Plus", f.Int32, [new Parameter("n", f.Int32)], default) { DeclaringType = meter };
+        Expression expression = shape switch
+        {
+            "store awaited" => Store(count, f.Call(f.Risky)),
+            "store awaited sum" => Store(count, Add(Number(1), f.Call(f.Risky))),
+            "compound awaited" => Compound(f.Call(f.Risky)),
+            "compound" => Compound(Number(1)),
+            "read then await" => Add(Ref(count), f.Call(f.Risky)),
+            "own call with awaited argument" => CallOn(new ThisExpression(HandBuiltModel.Node(), meter), plus, f.Call(f.Risky)),
+            _ => CallOn(new ThisExpression(HandBuiltModel.Node(), meter), plus, Number(1)),
+        };
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+
+        Assert.Equal(holds, AsyncReceiverLoans.HoldsReceiver(HandBuiltModel.Block(Run(expression))));
+    }
+
+    private Statement[] Bind(bool rebinds)
+    {
+        var own = f.Local("own", f.Int32);
+        var slot = new LocalVariable("slot", f.Int32) { IsRef = true };
+        Statement[] bind = rebinds
+            ? [Declare(own, Number(1)), Declare(slot, Ref(own)), new RefRebindStatement(HandBuiltModel.Node(), Ref(slot), Ref(count))]
+            : [Declare(slot, Ref(count))];
+        return [.. bind, Run(Assign(slot, Number(5)))];
+    }
+
+    private Method Raise(bool rebinds, params Statement[] after)
+    {
+        var raise = new Method("Raise", f.Void, [], new MemberModifiers { IsAsync = true, Accessibility = Accessibility.Public })
+        {
+            DeclaringType = meter,
+            Body = HandBuiltModel.Block([.. Bind(rebinds), .. after]),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        meter.MethodsList.Add(raise);
+        return raise;
+    }
+
+    private Method Use(params Statement[] statements)
+    {
+        var use = new Method("Show", f.Void, [], new MemberModifiers { IsAsync = true })
+        {
+            DeclaringType = f.Box,
+            Body = HandBuiltModel.Block(statements),
+            DeclarationNode = HandBuiltModel.Node(),
+        };
+        f.Box.MethodsList.Add(use);
+        return use;
+    }
+
+    private void Emit(Method raise, Method use)
+    {
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
+        MethodEmitter.Emit(raise, false, writer, diagnostics, meter);
+        MethodEmitter.Emit(use, false, writer, diagnostics, f.Box);
+    }
+
+    private static InvocationExpression CallOn(Expression receiver, Method method, params Expression[] arguments)
+    {
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType);
+        return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, method.ReturnType, method, [.. method.ParametersList.Select(parameter => parameter.Type)]);
+    }
+
+    private IMistType ArrayOf(IMistType element)
+    {
+        return f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Array<,>"), [element, f.Model.Interner.GetOrCreateUnknownValue(f.Int32)]);
+    }
+
+    private IndexExpression Element()
+    {
+        return new IndexExpression(HandBuiltModel.Node(), Ref(many), Number(0), meter);
+    }
+
+    private CompoundAssignmentExpression Compound(Expression value)
+    {
+        return new CompoundAssignmentExpression(HandBuiltModel.Node(), Ref(count), BinaryOperatorKind.Add, value, f.Int32, null, IncrementForm.None);
+    }
+
+    private BinaryExpression Add(Expression left, Expression right)
+    {
+        return new BinaryExpression(left.Node, left, BinaryOperatorKind.Add, right, f.Int32);
+    }
+
+    private Expression Number(long value)
+    {
+        return HandBuiltModel.Literal(f.Int32, value);
+    }
+
+    private string Result()
+    {
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
+    }
+}

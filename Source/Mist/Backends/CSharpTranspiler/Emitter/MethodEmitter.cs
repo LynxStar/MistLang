@@ -37,8 +37,9 @@ internal static class MethodEmitter
             return;
         }
 
-        var receiver = AsyncStructReceiver.NeedsCell(method) ? RespelledGroups.OpenOwner(self!) : null;
-        if(receiver is not null && self is StructType structure && AsyncPromotion.Interner is { } interner
+        var hasStorageForm = AsyncStructReceiver.HasStorageForm(method);
+        var receiver = hasStorageForm || AsyncStructReceiver.NeedsCell(method) ? RespelledGroups.OpenOwner(self!) : null;
+        if(receiver is not null && !hasStorageForm && self is StructType structure && AsyncPromotion.Interner is { } interner
             && ContextCalls.Answers(structure, interner).Any(answer => ReferenceEquals(answer.Answer.Member, method)))
         {
             EmitSlotReceiver(method, receiver, writer, diagnostics);
@@ -51,6 +52,14 @@ internal static class MethodEmitter
         if(closing is not null)
         {
             declared = declared with { Accessibility = Accessibility.Public };
+        }
+
+        if(hasStorageForm)
+        {
+            AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
+            EmitCopyingForm(method, receiver!, hidden, MemberModifierEmitter.Emit(declared, emitReadonly, fills)
+                + (!fills && closing is null && HidesObjectToString(method) && !ValueRouteEmitter.RenamesToString(method) ? "new " : ""), fills, writer, diagnostics);
+            fills = false;
         }
 
         var modifiers = MemberModifierEmitter.Emit(receiver is not null ? declared with { IsStatic = true } : declared, receiver is null && emitReadonly, fills)
@@ -83,7 +92,7 @@ internal static class MethodEmitter
         var signature = EmitSignature(method, diagnostics, hidden, absorbing: absorbing, receiver: receiver,
             leadingParameter: construction is null ? null : $"{ConstructionLowering.Runtime()}.Call {construction}",
             trackConstruction: construction is not null);
-        if(construction is null)
+        if(construction is null && !hasStorageForm)
         {
             AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);
         }
@@ -95,7 +104,8 @@ internal static class MethodEmitter
         ConstraintEmitter.Emit(Kept(method), writer, liftSlots: true, overriding: fills);
 
         using var mutability = ReceiverSpelling.WithReadonly(receiver is null && (emitReadonly || self is StructType { IsReadonly: true }));
-        using var carried = receiver is not null ? ReceiverSpelling.Enter(receiver, qualifiesEveryMember: true, hasCell: true) : null;
+        using var carried = receiver is not null ? ReceiverSpelling.Enter(receiver, qualifiesEveryMember: true, hasCell: true,
+            isLent: AsyncReceiverSignatures.TakesLoan(AsyncPromotion.Declaration(method))) : null;
         using(writer.Block())
         {
             using var copied = owner is not null && method.Modifiers.IsStatic ? BodyEmitter.CopyingStatics(owner, method.DeclaringType) : null;
@@ -179,10 +189,22 @@ internal static class MethodEmitter
         // The slot preserves the receiver copy that a C# async struct method captures on entry.
         writer.WriteLine(MemberModifierEmitter.Emit(method.Modifiers, emitReadonly: false) + EmitSignature(method, diagnostics, out var name));
         ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true);
-        var cell = $"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(receiver))}(this)";
+        var cell = BodyEmitter.AsReceiverLoan($"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(receiver))}(this)", receiver, AsyncPromotion.Declaration(method));
         var arguments = ForwardingArguments(method);
         var tail = arguments.Length == 0 ? "" : ", " + arguments;
         writer.WriteLine($"    => {TypeNameEmitter.Emit(receiver)}.{name}({cell}{tail});");
+        writer.WriteBlankLine();
+    }
+
+    private static void EmitCopyingForm(Method method, IMistType receiver, string? name, string modifiers, bool fills, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        writer.WriteLine(modifiers + EmitSignature(method, diagnostics, out var callName, name));
+        ConstraintEmitter.Emit(Kept(method), writer, liftSlots: true, overriding: fills);
+        var type = TypeNameEmitter.Emit(receiver);
+        var arguments = HiddenParameters(method, Kept(method)).Select(parameter => parameter[(parameter.LastIndexOf(' ') + 1)..])
+            .Concat(method.ParametersList.Select((parameter, index) => ForwardArgument(method, parameter, null, index)))
+            .Prepend(BodyEmitter.AsReceiverLoan($"new {AsyncLentLocations.CellType(type)}(this)", receiver, AsyncPromotion.Declaration(method)));
+        writer.WriteLine($"    => {type}.{callName}({string.Join(", ", arguments)});");
         writer.WriteBlankLine();
     }
 
@@ -300,7 +322,7 @@ internal static class MethodEmitter
 
         if(receiver is not null)
         {
-            parts.Insert(0, $"{BodyEmitter.AsyncReceiverLoanType(receiver)} {ReceiverSpelling.Carrier}");
+            parts.Insert(0, $"{BodyEmitter.AsyncReceiverLoanType(receiver, AsyncPromotion.Declaration(method))} {ReceiverSpelling.Carrier}");
         }
 
         if(parameters.Length > 0)

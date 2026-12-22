@@ -63,6 +63,7 @@ public sealed class AsyncReceiverRebindDecisionTests
         var body = HandBuiltModel.Block([Declare(own, Number()), Declare(alias, Ref(own)), .. rest]);
 
         Assert.Equal(writes, AsyncReceiverWrites.Of(meter, default, body));
+        Assert.False(AsyncReceiverWrites.Of(meter, default, body, followsRebinds: false));
     }
 
     private static RefRebindStatement Rebind(LocalVariable local, Expression source)

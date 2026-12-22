@@ -164,6 +164,7 @@ internal sealed partial class CSharpEmitterV2
         }
 
         using var witnesses = ClosingWitnesses.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
+        using var heldUnions = HeldUnions.Enter(model);
         using var representation = StampRepresentation.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var bases = SlotBases.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var receiverSignatures = AsyncReceiverSignatures.Enter((ProgramModel.Model.ProgramModel)programModel);
@@ -373,7 +374,7 @@ internal sealed partial class CSharpEmitterV2
     private IEnumerable<UnionType> ClosedUnions()
     {
         var interner = ((ProgramModel.Model.ProgramModel)programModel).TypeInterner;
-        return interner.UnionTypes.Where(union => !OptionalUnion.IsOptional(union) && !IsOpen(union));
+        return interner.UnionTypes.Where(union => !OptionalUnion.IsOptional(union) && !IsOpen(union) && UnionCarrierEmitter.IsDeclarable(union));
     }
 
     private static void EmitVoidStandIn(string outputDir, GeneratedFiles files)

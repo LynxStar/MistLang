@@ -2,7 +2,9 @@
 // inference, and this pins that it agrees with the analysis.
 
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -59,6 +61,28 @@ public sealed class ReadonlyEmissionDecisionTests
         keeper.MethodsList.Add(drop);
 
         Assert.Equal(isReadonly, ReadonlyEmission.For(keeper).OnMethod(drop));
+    }
+
+    [Theory]
+    [InlineData(ThisTier.ReadonlyRef, false, true)]
+    [InlineData(ThisTier.Borrowed, false, false)]
+    [InlineData(ThisTier.Borrowed, true, true)]
+    public void AMemberThatBorrowsThisIsReadonlyOnlyWhereItSaysSo(ThisTier level, bool written, bool isReadonly)
+    {
+        var integer = new HandBuiltModel().Type("Int32");
+        var gauge = HandBuiltModel.OwnedStruct("Gauge");
+        var modifiers = new MemberModifiers { IsReadonly = written };
+        var body = HandBuiltModel.Block(LifetimeFragments.Return(HandBuiltModel.Literal(integer, 1)));
+        var method = new Method("Read", integer, [], modifiers) { DeclaringType = gauge, Body = body };
+        var property = new Property("Value", integer, modifiers) { DeclaringType = gauge, Getter = new PropertyAccessor { Body = body } };
+        gauge.MethodsList.Add(method);
+        gauge.PropertiesList.Add(property);
+        var signature = MemberSignature.Nothing with { Level = level };
+        using var signatures = StructReceivers.Enter(new Signatures(new Dictionary<object, MemberSignature> { [method] = signature },
+            new Dictionary<object, MemberSignature> { [property] = signature }, new Dictionary<object, MemberSignature>()));
+
+        Assert.Equal(isReadonly, ReadonlyEmission.For(gauge).OnMethod(method));
+        Assert.Equal(isReadonly, ReadonlyEmission.For(gauge).OnProperty(property));
     }
 
     private static Method Peek(StructType owner, string name, Property level, Field x, bool sets)

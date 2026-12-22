@@ -462,7 +462,13 @@ rule ElementTypeRef
     | ResultlessFunctionType as ResultlessFuncElementTypeRef
     | pure:PURE? name:QualifiedIdentifier typeArgs:TypeArgumentList? as NamedElementTypeRef
     | pure:PURE? FUNC typeArgs:TypeArgumentList as FuncElementTypeRef
+    | &TupleTypeStart tuple:SingleTypeRef as TupleElementTypeRef
+    | &UnionTypeStart LEFT_PARENTHESIS union:TypeReference RIGHT_PARENTHESIS as UnionElementTypeRef
     ;
+
+rule TupleTypeStart = LEFT_PARENTHESIS TupleTypeElement COMMA;
+
+rule UnionTypeStart = LEFT_PARENTHESIS SingleTypeRef PIPE;
 
 @memo
 rule TypeReference = first:SingleTypeRef (PIPE rest:SingleTypeRef)*;

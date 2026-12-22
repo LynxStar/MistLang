@@ -53,7 +53,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
         foreach(var (taken, call, settlesAt) in BodyWalker.DescendantsAndSelf(root).SelectMany(Taken))
         {
-            if(Peeled(taken) is var selection && selection is SwitchExpression or CoalesceExpression && owners.OwnerOf(selection) is null)
+            if(Peeled(taken) is var selection && selection is SwitchExpression or CoalesceExpression && !NamesOneOwner(selection, settlesAt))
             {
                 var leaves = Operands.Selected(selection).ToList();
                 var deferred = settlesAt is null ? null : new ArgumentSelection(settlesAt, leaves);
@@ -289,9 +289,11 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
     {
         FlowSolution<Holdings>.Solve(graph, this, entry).Replay((state, step) => Record(state, step, plan));
 
+        // A local function may take the receiver of the member around it, whose release then reads the same flag.
+        var inner = owners.Receiver is { } receiver ? Nothing.SetItem(receiver, Holding.Owned) : Nothing;
         foreach(var nested in graph.Nested.Values)
         {
-            Settle(nested, plan, Nothing);
+            Settle(nested, plan, inner);
         }
     }
 
@@ -435,7 +437,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             yield return new(previous, false, expression);
         }
 
-        if(step is { Kind: FlowStepKind.Evaluate, Node: Expression leaf } && selected.TryGetValue(leaf, out var selection) && Source(leaf, state) is { } chosen)
+        if(step is { Kind: FlowStepKind.Evaluate, Node: Expression leaf } && selected.TryGetValue(leaf, out var selection) && Chosen(leaf, state) is { } chosen)
         {
             yield return new(chosen, false, leaf, Deferred: selection.Deferred);
         }
@@ -492,10 +494,25 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                     yield return passed;
                 }
 
+                foreach(var held in HeldOperands.OfReceiver(invocation).Where(state.ContainsKey))
+                {
+                    var operands = OwnedReceivers.OperandsOf(invocation);
+                    yield return new(held, false, operands[Settled(operands, 0)], AtArgument: true);
+                }
+
                 if(invocation is { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var receiver } }
                     && Source(receiver, state) is { } dropped)
                 {
                     yield return new(dropped, false, receiver);
+                }
+                else if(OwnedReceivers.Takes(invocation) && ReceiverOf(invocation, state) is { } taken)
+                {
+                    var operands = OwnedReceivers.OperandsOf(invocation);
+                    var handed = operands.Count - invocation.Arguments.Count - 1;
+                    var settled = Settled(operands, handed);
+                    yield return settled > handed
+                        ? new(taken, false, operands[settled], AtArgument: true)
+                        : new(taken, false, Operands.ReceiverOf(invocation) ?? invocation.Receiver);
                 }
 
                 break;
@@ -589,12 +606,21 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             ArrayLiteralExpression literal => literal.Elements.Where(value => BorrowedElements.SelectLease(literal.ElementType, value) is null).Select(value => new TakenValue(value)),
             TupleDeconstructionStatement deconstruction => deconstruction.Targets.Select(owners.ElementOf).OfType<Expression>().Select(element => new TakenValue(element)),
             InvocationExpression { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var dropped } } => [new(dropped)],
-            InvocationExpression invocation => TakenArguments(invocation.Arguments, invocation.Parameters, invocation),
+            InvocationExpression invocation => TakenReceiver(invocation).Concat(TakenArguments(invocation.Arguments, invocation.Parameters, invocation)),
             NewExpression creation => TakenArguments(creation.Arguments, creation.Constructor?.ParametersList, null)
                 .Concat(creation.Initializer.Where(entry => entry.Member is FieldResult { Field: var field } && Keeps(field))
                     .Select(entry => new TakenValue(entry.Value))),
             _ => [],
         };
+    }
+
+    private static IEnumerable<TakenValue> TakenReceiver(InvocationExpression call)
+    {
+        if(OwnedReceivers.OperandsOf(call) is var operands && operands.Count > call.Arguments.Count)
+        {
+            var settled = Settled(operands, 0);
+            yield return new TakenValue(operands[0], SettlesAt: settled == 0 ? null : operands[settled]);
+        }
     }
 
     private static IEnumerable<TakenValue> TakenArguments(
@@ -652,6 +678,23 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
     {
         return ByReference(parameters, index)
             || (parameters is not null && index < parameters.Count && parameters[index].Modifier.Ownership is OwnershipKind.Frozen or OwnershipKind.Borrowed);
+    }
+
+    private bool NamesOneOwner(Expression selection, Expression? settlesAt)
+    {
+        return owners.OwnerOf(selection) is { } owner && !Operands.Selected(selection).Any(owners.HeldOperands.Contains)
+            && !(settlesAt is null && owners.HasHomeIn(owner, BodyWalker.DescendantsAndSelf(selection).ToHashSet(ReferenceEqualityComparer.Instance)));
+    }
+
+    private object? Chosen(Expression leaf, Holdings state)
+    {
+        return leaf is LocalReferenceExpression { Local: var local } && state.ContainsKey(local) ? local : Source(leaf, state);
+    }
+
+    private object? ReceiverOf(InvocationExpression call, Holdings state)
+    {
+        return Operands.ReceiverOf(call) is { } receiver ? Source(receiver, state)
+            : owners.Receiver is { } own && state.ContainsKey(own) ? own : null;
     }
 
     private object? Source(Expression expression, Holdings state)

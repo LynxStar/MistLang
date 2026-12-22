@@ -1283,6 +1283,7 @@ internal static partial class BodyEmitter
                     using var element = assignment.Target is MemberAccessExpression { Member: PropertyResult }
                         ? Locating(assignment.Target)
                         : LocatingElement(assignment.Target);
+                    using var storing = UnsafeReach.Storing(assignment.Target);
                     EmitExpression(assignment.Target, writer, diagnostics);
                 }
 
@@ -1566,7 +1567,7 @@ internal static partial class BodyEmitter
 
             case FieldReferenceExpression fieldRef:
                 writer.Append(
-                    UnsafeReach.Implicit(fieldRef.Field)
+                    UnsafeReach.Implicit(fieldRef)
                     ?? HeldStorage(fieldRef.Field, null, diagnostics)
                     ?? FieldReceiver.Of(fieldRef.Field) + IdentifierSpelling.Of(fieldRef.Field.Name));
                 break;
@@ -1577,7 +1578,7 @@ internal static partial class BodyEmitter
 
             case PropertyReferenceExpression propertyRef:
                 writer.Append(
-                    UnsafeReach.Implicit(propertyRef.Property)
+                    UnsafeReach.Implicit(propertyRef)
                     ?? HeldStorage(propertyRef.Property, null, diagnostics)
                     ?? ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic)
                         + (QualifiedCall.Name(EnclosingType, propertyRef.Property) ?? IdentifierSpelling.Of(propertyRef.Property.Name)));

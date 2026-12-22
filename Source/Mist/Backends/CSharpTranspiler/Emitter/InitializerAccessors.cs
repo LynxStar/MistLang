@@ -33,7 +33,7 @@ internal sealed class InitializerAccessors : IDisposable
 
     public static string Set(NewExpression creation, Property property, string target, string value)
     {
-        var owner = UnsafeReach.ClosedOwner(property.DeclaringType!, creation.Type);
+        var owner = UnsafeReach.Owner(property.DeclaringType!, property.Modifiers.IsStatic, creation.Type);
         using var oblivious = TypeNameEmitter.Oblivious();
         var setter = current!.Property(property, owner, isSetter: true);
         return $"global::{Container}.{setter}({target}, {value});";

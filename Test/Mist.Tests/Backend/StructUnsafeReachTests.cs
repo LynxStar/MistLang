@@ -137,6 +137,87 @@ public sealed class StructUnsafeReachTests
         Assert.Equal(expected, Emit(new InvocationExpression(HandBuiltModel.Node(), callee, [], Integer, PrivateMethod("Grown", Integer), null)).Emitted);
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void APrivateCallOnAPrivateAutoProperty_RunsOnTheValueItsGetterReturns()
+    {
+        var proto = new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), tree), "Proto", tree,
+            member: new PropertyResult(Auto("Proto", tree, isStatic: true), tree, []));
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), proto, "Bump", Integer);
+
+        Assert.Equal(
+            "__Out_Probe_Tree_Bump(__Out_Probe_Tree_get_Proto(default))",
+            Emit(new InvocationExpression(HandBuiltModel.Node(), callee, [], Integer, PrivateMethod("Bump", Integer), null)).Emitted);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APublicCallOnAPrivateAutoProperty_RunsOnTheValueItsGetterReturns(bool isImplicit)
+    {
+        var leaf = HandBuiltModel.Struct("Leaf");
+        var part = Auto("Part", leaf);
+        Expression read = isImplicit ? new PropertyReferenceExpression(HandBuiltModel.Node(), part)
+            : new MemberAccessExpression(HandBuiltModel.Node(), Local("copy", tree), "Part", leaf, member: new PropertyResult(part, tree, []));
+        var grow = new Method("Grow", Integer, [], new MemberModifiers()) { DeclaringType = leaf };
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), read, "Grow", Integer);
+
+        Assert.Equal(
+            $"__Out_Probe_Tree_get_Part({(isImplicit ? "this" : "copy")}).Grow()",
+            Emit(new InvocationExpression(HandBuiltModel.Node(), callee, [], Integer, grow, null)).Emitted);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AWriteToAPrivateAutoProperty_StoresThroughItsBackingField()
+    {
+        var target = new MemberAccessExpression(HandBuiltModel.Node(), Local("copy", tree), "Count", Integer, member: new PropertyResult(Auto("Count", Integer), tree, []));
+        var maybe = new MemberAccessExpression(
+            HandBuiltModel.Node(), Local("copy", tree), "Maybe", Optional(Integer), member: new PropertyResult(Auto("Maybe", Optional(Integer)), tree, []));
+        var two = HandBuiltModel.Literal(Integer, 2L);
+
+        Assert.Equal("__Out_Probe_Tree_Count(copy) = 2", Emit(new AssignmentExpression(HandBuiltModel.Node(), target, two, Integer)).Emitted);
+        Assert.Equal(
+            "__Out_Probe_Tree_Count(copy) += 2",
+            Emit(new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, two, Integer, null, IncrementForm.None)).Emitted);
+        Assert.Equal(
+            "__Out_Probe_Tree_Maybe(copy) ??= 2",
+            Emit(new AssignmentExpression(HandBuiltModel.Node(), maybe, two, Optional(Integer), isCoalescing: true)).Emitted);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, "ref int")]
+    [InlineData(true, "ref readonly int")]
+    public void APrivateFieldsAccessor_ReturnsAReadonlyReferenceWhereTheFieldIsReadonly(bool isReadonly, string returned)
+    {
+        var weight = new Field("weight", Integer, OwnershipKind.Unrestricted, new MemberModifiers { Accessibility = Accessibility.Private, IsReadonly = isReadonly })
+        {
+            DeclaringType = tree,
+        };
+
+        var (emitted, declared) = Emit(new MemberAccessExpression(HandBuiltModel.Node(), Local("copy", tree), "weight", Integer, member: new FieldResult(weight, tree, [])));
+
+        Assert.Equal("__Out_Probe_Tree_weight(copy)", emitted);
+        Assert.Contains($"static extern {returned} __Out_Probe_Tree_weight(", declared, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnInitializerSettingAnInheritedStructProperty_TargetsTheCreatedStruct()
+    {
+        var plant = HandBuiltModel.Struct("Plant");
+        tree.BaseType = plant;
+        var height = Auto("Height", Integer, declaring: plant);
+        var constructor = new Constructor(".ctor", tree, [], new MemberModifiers()) { DeclaringType = tree };
+        using var accessors = new InitializerAccessors(diagnostics);
+
+        Assert.Equal(
+            "global::__MistInitializerAccess.__Initialize_Probe_Tree_set_Height(made, 1);",
+            InitializerAccessors.Set(new NewExpression(HandBuiltModel.Node(), tree, [], constructor, [], []), height, "made", "1"));
+    }
+
     private (string Emitted, string Declared) Emit(Expression expression)
     {
         BodyEmitter.ResetTemporaries();
@@ -168,6 +249,16 @@ public sealed class StructUnsafeReachTests
             DeclaringType = tree,
             Getter = new PropertyAccessor { Body = HandBuiltModel.Block() },
             Setter = new PropertyAccessor { Body = HandBuiltModel.Block() },
+        };
+    }
+
+    private Property Auto(string name, IMistType type, bool isStatic = false, StructType? declaring = null)
+    {
+        return new Property(name, type, new MemberModifiers { Accessibility = Accessibility.Private, IsStatic = isStatic })
+        {
+            DeclaringType = declaring ?? tree,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true },
         };
     }
 

@@ -32,6 +32,7 @@ internal sealed class UnsafeReach : IDisposable
     private readonly MemberType? relocatedTo;
     private readonly UnsafeReach? previous;
     private int initializers;
+    private Expression? stored;
 
     private UnsafeReach(
         ConcreteType home, IMistType receiver, IMistType result, string prefix, DiagnosticBag diagnostics, MemberType? relocatedTo = null)
@@ -85,17 +86,24 @@ internal sealed class UnsafeReach : IDisposable
         return current is { } reach ? ClosedOwner(declaring, reach.receiver, reach.result) : declaring;
     }
 
-    public static string? Implicit(Field field)
+    public static string? Implicit(FieldReferenceExpression reference)
     {
+        var field = reference.Field;
         return current is { } reach && !reach.Reaches(field.Modifiers.Accessibility, field.Modifiers.IsStatic, field.DeclaringType, reach.receiver)
-            ? $"{reach.accessors.Field(field, Owner(field.DeclaringType!, field.Modifiers.IsStatic, reach.receiver, reach.result))}({Leading(field.DeclaringType, field.Modifiers.IsStatic, null)})"
+            ? $"{reach.accessors.Field(field, Owner(field.DeclaringType!, field.Modifiers.IsStatic, reach.receiver, reach.result), BodyEmitter.NeedsWritableTemporary(reference))}({Leading(field.DeclaringType, field.Modifiers.IsStatic, null)})"
             : null;
     }
 
-    public static string? Implicit(Property property)
+    public static IDisposable? Storing(Expression target)
     {
+        return current is { } reach ? new StoreScope(reach, target) : null;
+    }
+
+    public static string? Implicit(PropertyReferenceExpression reference)
+    {
+        var property = reference.Property;
         return current is { } reach && !reach.Reaches(Narrowest(property), property.Modifiers.IsStatic, property.DeclaringType, reach.receiver)
-            ? reach.Read(property, Owner(property.DeclaringType!, property.Modifiers.IsStatic, reach.receiver, reach.result), Leading(property.DeclaringType, property.Modifiers.IsStatic, null))
+            ? reach.Reached(reference, property, Owner(property.DeclaringType!, property.Modifiers.IsStatic, reach.receiver, reach.result), Leading(property.DeclaringType, property.Modifiers.IsStatic, null))
             : null;
     }
 
@@ -115,10 +123,10 @@ internal sealed class UnsafeReach : IDisposable
         {
             FieldResult { Field: var field }
                 when !reach.Reaches(field.Modifiers.Accessibility, field.Modifiers.IsStatic, field.DeclaringType, access.Receiver.Type)
-                => $"{reach.accessors.Field(field, Owner(field.DeclaringType!, field.Modifiers.IsStatic, access.Receiver.Type))}({Leading(field.DeclaringType, field.Modifiers.IsStatic, target)})",
+                => $"{reach.accessors.Field(field, Owner(field.DeclaringType!, field.Modifiers.IsStatic, access.Receiver.Type), BodyEmitter.NeedsWritableTemporary(access))}({Leading(field.DeclaringType, field.Modifiers.IsStatic, target)})",
             PropertyResult { Property: var property }
                 when !reach.Reaches(Narrowest(property), property.Modifiers.IsStatic, property.DeclaringType, access.Receiver.Type)
-                => reach.Read(property, Owner(property.DeclaringType!, property.Modifiers.IsStatic, access.Receiver.Type), Leading(property.DeclaringType, property.Modifiers.IsStatic, target)),
+                => reach.Reached(access, property, Owner(property.DeclaringType!, property.Modifiers.IsStatic, access.Receiver.Type), Leading(property.DeclaringType, property.Modifiers.IsStatic, target)),
             _ => null,
         };
 
@@ -540,7 +548,7 @@ internal sealed class UnsafeReach : IDisposable
         return false;
     }
 
-    private static IMistType Owner(MemberType declaring, bool isStatic, params IMistType[] starts)
+    internal static IMistType Owner(MemberType declaring, bool isStatic, params IMistType[] starts)
     {
         return !isStatic && declaring is StructType
             && starts.Select(start => OptionalUnion.InnerType(start) ?? start).FirstOrDefault(
@@ -640,9 +648,9 @@ internal sealed class UnsafeReach : IDisposable
         return $"__reached{node.Span.Start}";
     }
 
-    private string Read(Property property, IMistType owner, string leading)
+    private string Reached(Expression expression, Property property, IMistType owner, string leading)
     {
-        return IsAuto(property)
+        return IsAuto(property) && ReferenceEquals(expression, stored)
             ? $"{accessors.BackingField(property, owner)}({leading})"
             : $"{accessors.Property(property, owner, isSetter: false)}({leading})";
     }
@@ -652,5 +660,23 @@ internal sealed class UnsafeReach : IDisposable
         return IsAuto(property)
             ? $"{accessors.BackingField(property, owner)}({target}) = {value}"
             : $"{accessors.Property(property, owner, isSetter: true)}({target}, {value})";
+    }
+
+    private sealed class StoreScope : IDisposable
+    {
+        private readonly UnsafeReach reach;
+        private readonly Expression? enclosing;
+
+        public StoreScope(UnsafeReach reach, Expression target)
+        {
+            this.reach = reach;
+            enclosing = reach.stored;
+            reach.stored = target;
+        }
+
+        public void Dispose()
+        {
+            reach.stored = enclosing;
+        }
     }
 }

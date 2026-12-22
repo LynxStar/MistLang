@@ -28,9 +28,9 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
     public IEnumerable<AccessorHolder> Holders => holders.Select(
         holder => new AccessorHolder(HolderName(holder.Key), [.. HolderParameters(holder.Key)], [.. holder.Value.SelectMany(member => member.Lines)]));
 
-    public string Field(Field field, IMistType owner)
+    public string Field(Field field, IMistType owner, bool isReadonly = false)
     {
-        return Storage(field, field.Name, field.Name, field.Type, field.DeclaringType!, owner, field.Modifiers.IsStatic);
+        return Storage(isReadonly ? (field, isReadonly) : field, field.Name, field.Name, field.Type, field.DeclaringType!, owner, field.Modifiers.IsStatic, isReadonly);
     }
 
     public string BackingField(Property property, IMistType owner)
@@ -113,12 +113,12 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
         return Declare(stem, stem, declaration);
     }
 
-    private string Storage(object member, string storage, string memberName, IMistType type, MemberType declared, IMistType owner, bool isStatic)
+    private string Storage(object member, string storage, string memberName, IMistType type, MemberType declared, IMistType owner, bool isStatic, bool isReadonly = false)
     {
         return Declare(member, declared, owner, memberName, (declaring, accessibility, name) =>
         [
             $"{Attribute}.{(isStatic ? "StaticField" : "Field")}, Name = \"{storage}\")]",
-            $"{accessibility} static extern ref {TypeNameEmitter.Emit(type)} {name}({Target(declaring, isStatic)});",
+            $"{accessibility} static extern ref {(isReadonly ? "readonly " : "")}{TypeNameEmitter.Emit(type)} {name}({Target(declaring, isStatic)});",
         ]);
     }
 

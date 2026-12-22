@@ -24,6 +24,11 @@ internal static partial class BodyEmitter
     /// </summary>
     private static string CompoundAssignment(CompoundAssignmentExpression compound, DiagnosticBag diagnostics)
     {
+        if(compound.Value is FlagChangeExpression change)
+        {
+            return FlagChange(compound, change, diagnostics);
+        }
+
         if(UnitHoisting.CompoundRead(compound.Target) is { } old)
         {
             // Updating the saved value preserves C#'s compound-assignment conversions when the original field is reacquired.
@@ -53,7 +58,7 @@ internal static partial class BodyEmitter
 
     internal static bool SavesHeldCompoundTarget(Expression expression)
     {
-        return expression is CompoundAssignmentExpression compound && ReplaysHeldPatternLocation(compound.Target)
+        return expression is CompoundAssignmentExpression { Value: not FlagChangeExpression } compound && ReplaysHeldPatternLocation(compound.Target)
             && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones)
             && ContainsAwait(compound.Value);
     }
@@ -83,7 +88,7 @@ internal static partial class BodyEmitter
     private static string? ConstructedCompound(CompoundAssignmentExpression compound, string location, DiagnosticBag diagnostics)
     {
         var runtime = ConstructionLowering.Runtime();
-        if(blockingAwaits || !ContainsAwait(compound.Value))
+        if(blockingAwaits || IsFlagChange(compound) || !ContainsAwait(compound.Value))
         {
             var slot = TemporaryName();
             return $"({location} switch {{ var {slot} => {runtime}.State.AfterContentsWrite({update($"{slot}.Value")}, ref {slot}.Constructed) }})";
@@ -100,7 +105,9 @@ internal static partial class BodyEmitter
 
         string update(string target)
         {
-            return CarriedOperator.Applies(compound) ? CarriedUpdate(compound, target, diagnostics) : OperatorUpdate(compound, target, diagnostics);
+            return compound.Value is FlagChangeExpression change ? ChangedLocation(change, target, diagnostics)
+                : CarriedOperator.Applies(compound) ? CarriedUpdate(compound, target, diagnostics)
+                : OperatorUpdate(compound, target, diagnostics);
         }
     }
 
@@ -137,10 +144,15 @@ internal static partial class BodyEmitter
             return $"(new {carrier}(ref {source}) switch {{ var {boundTarget} => {CarriedUpdate(compound, location, diagnostics)} }})";
         }
 
+        return WithBoundParts(compound.Target, [.. BoundParts(compound.Target)], diagnostics,
+            () => CarriedUpdate(compound, Target(compound, diagnostics), diagnostics));
+    }
+
+    private static string WithBoundParts(Expression target, List<Expression> bound, DiagnosticBag diagnostics, Func<string> write)
+    {
         // A lone part governs the switch itself, so it binds tighter than one; a tuple element only needs to sit
         // in its parentheses.
-        var receiver = ReceiverOf(compound.Target);
-        var bound = BoundParts(compound).ToList();
+        var receiver = ReceiverOf(target);
         var hasLocationCarrier = receiver is not null && CarriesReceiver(receiver) && bound.Contains(receiver);
         var precedence = bound.Count > 1 && !hasLocationCarrier ? AssignmentPrecedence : SwitchPrecedence + 1;
         var parts = new List<(Expression Part, string Rendered, string Name, string Replacement)>();
@@ -150,7 +162,7 @@ internal static partial class BodyEmitter
                 ? IndexerLocations.Carrier(TypeNameEmitter.EmitInferable(part.Type))
                 : null;
             var rendered = carrier is null
-                ? HeldReceiver(compound.Target, part, diagnostics) ?? RenderAt(part, precedence, diagnostics)
+                ? HeldReceiver(target, part, diagnostics) ?? RenderAt(part, precedence, diagnostics)
                 : $"new {carrier}(ref {RenderLocation(part, diagnostics)})";
 
             var name = TemporaryName();
@@ -168,7 +180,7 @@ internal static partial class BodyEmitter
                 boundParts[part] = replacement;
             }
 
-            written = CarriedUpdate(compound, Target(compound, diagnostics), diagnostics);
+            written = write();
         }
         finally
         {
@@ -234,22 +246,22 @@ internal static partial class BodyEmitter
         };
     }
 
-    private static IEnumerable<Expression> BoundParts(CompoundAssignmentExpression compound)
+    private static IEnumerable<Expression> BoundParts(Expression target)
     {
-        var receiver = ReceiverOf(compound.Target);
+        var receiver = ReceiverOf(target);
         if(receiver is not (null or ThisExpression or TypeReferenceExpression)
             && (TypeNameEmitter.IsValueKind(receiver.Type) ? IsReceiverLocation(receiver) : receiver is not LocalReferenceExpression || receiver.Type is not TypeParameter))
         {
             yield return receiver;
         }
 
-        if(receiver is TypeReferenceExpression && compound.Target is MemberAccessExpression held
+        if(receiver is TypeReferenceExpression && target is MemberAccessExpression held
             && HeldTarget(held) is { Owner: var owner } && !StaticHolders.IsBuilding(owner))
         {
             yield return receiver;
         }
 
-        if(compound.Target is IndexExpression { Index: not LiteralExpression and var index })
+        if(target is IndexExpression { Index: not LiteralExpression and var index })
         {
             yield return index;
         }
@@ -314,8 +326,9 @@ internal static partial class BodyEmitter
                 && !LifetimeLowering.Active.EndsAtStatement(expression))
             || (expression is CompoundAssignmentExpression compound
                 && (MayWriteConstructedContents(compound.Target)
+                    || (IsFlagChange(compound) && StorageLocations.NotALocation(compound.Target) is not null && !WritesNatively(compound))
                     || (CarriedOperator.Applies(compound)
-                        && (compound.IncrementForm == IncrementForm.Postfix || ReturnsLocation(compound.Target) || BoundParts(compound).Any()))))
+                        && (compound.IncrementForm == IncrementForm.Postfix || ReturnsLocation(compound.Target) || BoundParts(compound.Target).Any()))))
             ? "_ = " : "";
     }
 

@@ -896,7 +896,7 @@ internal static partial class BodyEmitter
 
     private static void EmitUnmarkedValue(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(!CompletesPromoted(expression))
+        if(IsFlagChange(expression) || !CompletesPromoted(expression))
         {
             EmitUnchecked(expression, writer, diagnostics);
         }
@@ -3248,6 +3248,7 @@ internal static partial class BodyEmitter
             CloneExpression clone when CloneDemand.IsSkipped(clone) => GetPrecedence(clone.Source),
             LiteralExpression negative when EmitLiteral(negative).StartsWith('-') => PrefixPrecedence,
             InvocationExpression drop when TaskResult.Dropped(drop) is not null => PrefixPrecedence,
+            _ when IsFlagChange(expression) => int.MaxValue,
             _ when CompletesPromoted(expression) && !blockingAwaits => PrefixPrecedence,
             IsPatternExpression => RelationalPrecedence,
             AsExpression { Kind: AsConversionKind.Identity } identity => GetPrecedence(identity.Operand),

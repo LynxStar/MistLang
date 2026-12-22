@@ -183,6 +183,7 @@ internal static class RefinementFindings
             ThisExpression => "this",
             TypeReferenceExpression { ReferencedType: TypeParameter { IsDependent: true } named } => named.Name,
             MemberAccessExpression access => $"{Display(access.Receiver, OptionalUnion.InnerType(SlotReads.Plain(access.Receiver.Type)) ?? access.Receiver.Type)}.{access.MemberName}",
+            LiteralExpression { Value: bool constant } => constant ? "true" : "false",
             LiteralExpression { Value: { } constant } => Convert.ToString(constant, CultureInfo.InvariantCulture) ?? "",
             UnaryExpression { OperatorKind: UnaryOperatorKind.FromEnd, Operand: var offset } => $"^{Display(offset)}",
             UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operand: LiteralExpression { Value: not null } negated } => $"-{Display(negated)}",
@@ -197,6 +198,8 @@ internal static class RefinementFindings
             ArrayLiteralExpression literal => $"[{Listed(literal.Elements)}]",
             FlagsLiteralExpression literal => $"[{Listed(literal.Elements)}]",
             FlagReadExpression read => $"{Display(read.Receiver)}[{Display(read.Flags)}]",
+            CompoundAssignmentExpression { Value: FlagChangeExpression change } write => Changed(write.Target, change),
+            BinaryExpression { Right: FlagChangeExpression change } changed => Changed(changed.Left, change),
             CompoundAssignmentExpression { IncrementForm: IncrementForm.Postfix } step => $"{Display(step.Target)}{Arithmetic(step.OperatorKind)}{Arithmetic(step.OperatorKind)}",
             CompoundAssignmentExpression { IncrementForm: IncrementForm.Prefix } step => $"{Arithmetic(step.OperatorKind)}{Arithmetic(step.OperatorKind)}{Display(step.Target)}",
             CompoundAssignmentExpression compound => $"{Display(compound.Target)} {Arithmetic(compound.OperatorKind)}= {Display(compound.Value)}",
@@ -206,6 +209,11 @@ internal static class RefinementFindings
             CastExpression cast => $"({TypeDisplay.Mist(cast.TargetType)}){Grouped(cast.Operand)}",
             _ => TypeDisplay.Mist(spelled),
         };
+    }
+
+    private static string Changed(Expression target, FlagChangeExpression change)
+    {
+        return $"{Display(target)}[{Display(change.Flags)}] = {Display(change.On)}";
     }
 
     private static string Listed(IEnumerable<Expression> expressions)

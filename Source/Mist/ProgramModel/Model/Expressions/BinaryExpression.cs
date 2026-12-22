@@ -53,4 +53,6 @@ internal enum BinaryOperatorKind
     LogicalOr,
 
     Concatenate,
+
+    SetFlags,
 }

@@ -55,6 +55,11 @@ internal static class ExpressionBinder
                     return target;
                 }
 
+                if(target is FlagReadExpression flag)
+                {
+                    return FlagsBinder.BindChange(expression, flag, assignmentOp.Value, ctx, context);
+                }
+
                 // A target takes what the local was declared to hold, whatever a `??=` narrowed its
                 // reads to; the narrowing is of the value read back, not of the slot written.
                 if(target is LocalReferenceExpression { IsNarrowed: true } narrowedTarget)

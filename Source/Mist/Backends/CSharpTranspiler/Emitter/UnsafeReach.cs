@@ -44,6 +44,8 @@ internal sealed class UnsafeReach : IDisposable
         previous = current;
     }
 
+    public static bool IsActive => current is not null;
+
     public IReadOnlyList<IReadOnlyList<string>> Declarations => accessors.Declarations;
 
     public static UnsafeReach Enter(ConcreteType home, CastOperator conversion, string prefix, DiagnosticBag diagnostics)

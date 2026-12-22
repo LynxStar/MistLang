@@ -108,6 +108,11 @@ internal static class ValueTargets
                 yield return ValueTarget.Of(read.Flags, read.FlagsType);
                 break;
 
+            case FlagChangeExpression change:
+                yield return ValueTarget.Of(change.Flags, change.FlagsType);
+                yield return ValueTarget.Of(change.On, change.OnType);
+                break;
+
             case LambdaExpression { Result: { } result } lambda when ResultTarget(lambda) is { } target:
                 yield return ValueTarget.Of(result, target);
                 break;

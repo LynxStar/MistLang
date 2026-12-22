@@ -140,6 +140,7 @@ internal sealed partial class CSharpEmitterV2
         InvariantCulture.Reset();
         ClrExceptionKeys.Reset();
         ExchangeLowering.Reset();
+        FlagChanges.Reset();
         using var construction = ConstructionLowering.Enter();
         CapturedReceivers.Reset();
         BodyEmitter.ResetTemporaries();

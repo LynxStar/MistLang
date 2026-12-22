@@ -204,7 +204,7 @@ internal static class UnionEntry
         var normalized = ConversionClassifier.Normalized(from, interner: null);
 
         var key = UnionTypeKey.Of(normalized, keepsRoutedSlots: true);
-        if(union.Constituents.Where(constituent => UnionTypeKey.Of(constituent, keepsRoutedSlots: true) == key).ToList() is [var identical])
+        if(union.Constituents.FirstOrDefault(constituent => UnionTypeKey.Of(constituent, keepsRoutedSlots: true) == key) is { } identical)
         {
             return identical;
         }

@@ -165,7 +165,7 @@ internal static class UnionCarrierNames
 
     private static string Declaration(IMistType type, bool qualifies)
     {
-        return MistType.StripArity(qualifies ? type.FullyQualifiedName : type.Name).Replace('.', '_');
+        return MistType.StripArity(qualifies ? ClrSpelling.DeclaredName(type) : type.Name).Replace('.', '_');
     }
 
     private static IMistType? Erased(ConstructedType constructed, int ordinal)

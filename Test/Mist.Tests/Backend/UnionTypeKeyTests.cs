@@ -46,13 +46,50 @@ public sealed class UnionTypeKeyTests
         Assert.Equal(types.Length, types.Select(type => UnionTypeKey.Of(type)).Distinct(StringComparer.Ordinal).Count());
     }
 
+    [Theory]
+    [InlineData("Type", "Standard", "System", "System.Type")]
+    [InlineData("Regex", "Standard", "System.Text.RegularExpressions", "System.Text.RegularExpressions.Regex")]
+    [InlineData("List<>", "Standard", "System.Collections.Generic", "System.Collections.Generic.List`1")]
+    public void AStandardTypeAndItsRuntimeType_ShareAKeyAtEveryDepth(string name, string standard, string system, string runtimeType)
+    {
+        var intrinsic = Declared(name, standard, runtimeType);
+        var projected = Declared(name, system, runtimeType);
+
+        Assert.Equal(UnionTypeKey.Of(intrinsic), UnionTypeKey.Of(projected));
+        Assert.Equal(UnionTypeKey.Of(Borrowed(intrinsic)), UnionTypeKey.Of(Borrowed(projected)));
+        Assert.Equal(UnionTypeKey.Of(slots.Closed(intrinsic, slots.Int)), UnionTypeKey.Of(slots.Closed(projected, slots.Int)));
+        Assert.Equal(UnionTypeKey.Of(new TupleType([slots.Int, intrinsic])), UnionTypeKey.Of(new TupleType([slots.Int, projected])));
+    }
+
+    [Fact]
+    public void ADeclarationThatOnlySharesARuntimeTypesName_KeepsItsOwnKey()
+    {
+        var intrinsic = Declared("Type", "Standard", "System.Type");
+        var written = Declared("Type", "System");
+        var uri = Declared("Uri", "System", "System.Uri");
+
+        Assert.NotEqual(UnionTypeKey.Of(intrinsic), UnionTypeKey.Of(written));
+        Assert.Equal("System.Uri", UnionTypeKey.Of(uri));
+    }
+
+    [Fact]
+    public void BothSpellingsOfARuntimeType_NameOneCarrierBesideASameNamedType()
+    {
+        var own = Declared("Type", "Probe");
+        var intrinsic = new UnionType([own, Declared("Type", "Standard", "System.Type")]);
+        var projected = new UnionType([own, Declared("Type", "System", "System.Type")]);
+
+        Assert.Equal("Union_Probe_Type_Standard_Type", UnionCarrierNames.CarrierName(intrinsic));
+        Assert.Equal("Union_Probe_Type_Standard_Type", UnionCarrierNames.CarrierName(projected));
+    }
+
     private static IMistType Borrowed(IMistType type)
     {
         return QualifiedType.Create(type, OwnershipKind.Borrowed);
     }
 
-    private static ClassType Declared(string name, string @namespace)
+    private static ClassType Declared(string name, string @namespace, string? runtimeType = null)
     {
-        return new ClassType(name, @namespace, new Scope(null), null, null);
+        return new ClassType(name, @namespace, new Scope(null), null, null) { ClrMetadataName = runtimeType };
     }
 }

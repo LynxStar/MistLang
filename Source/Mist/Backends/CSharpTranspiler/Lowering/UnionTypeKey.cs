@@ -70,6 +70,6 @@ internal static class UnionTypeKey
 
     private static string Declaration(DeclaredType type)
     {
-        return type.DeclaringType is DeclaredType owner ? $"{Declaration(owner)}+{type.Name}" : type.FullyQualifiedName;
+        return type.DeclaringType is DeclaredType owner ? $"{Declaration(owner)}+{type.Name}" : ClrSpelling.DeclaredName(type);
     }
 }

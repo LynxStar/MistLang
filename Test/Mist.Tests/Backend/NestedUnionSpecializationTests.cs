@@ -257,9 +257,10 @@ public sealed class NestedUnionSpecializationTests
     }
 
     [Theory]
-    [InlineData(Accessibility.Private, "Probe.Outer.__MistUnion")]
-    [InlineData(Accessibility.Public, "Probe.Outer.Middle.Leaf__")]
-    public void AHelperNamedOnlyByACopyNestedInARelocatedOneMovesWithIt(Accessibility argumentAccess, string prefix)
+    [InlineData(Accessibility.Private, false, "Probe.Outer.__MistUnion")]
+    [InlineData(Accessibility.Public, false, "Probe.Outer.Middle.Leaf__")]
+    [InlineData(Accessibility.Private, true, "Probe.Outer.Middle.Leaf__")]
+    public void AHelperNamedOnlyByACopyNestedInARelocatedOneMovesWithIt(Accessibility argumentAccess, bool unmetCondition, string prefix)
     {
         var outer = Declare("Outer");
         var unit = new CompilationUnit { SourcePath = "outer.mist" };
@@ -278,13 +279,21 @@ public sealed class NestedUnionSpecializationTests
         AddUnionField(nested, AddParameter(nested, "Q"), text);
         var helper = built.Interner.GetOrCreateConstructedType(leaf, [integer]);
         var copy = built.Interner.GetOrCreateConstructedType(inner, [token]);
-        _ = built.Interner.GetOrCreateConstructedType(nested, [boolean], copy);
+        _ = built.Interner.GetOrCreateConstructedType(nested, [unmetCondition ? Declare("Held") : boolean], copy);
         var creation = new NewExpression(HandBuiltModel.Node(), helper, [], null, [], []);
-        nested.MethodsList.Add(new Method("Go", integer, [], Public)
+        var go = new Method("Go", integer, [], Public)
         {
+            DeclarationNode = HandBuiltModel.Node(),
             DeclaringType = nested,
             Body = HandBuiltModel.Block(new ExpressionStatement(creation), new ReturnStatement(HandBuiltModel.Literal(integer, 1), integer)),
-        });
+        };
+        nested.MethodsList.Add(go);
+        if(unmetCondition)
+        {
+            var condition = new TypeParameter("Q", 0, nested.Scope, nested) { EnclosingParameter = nested.TypeParametersList[0] };
+            condition.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
+            go.EnclosingConditions.Add(condition);
+        }
 
         using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
 

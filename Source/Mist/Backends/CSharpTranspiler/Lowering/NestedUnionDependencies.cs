@@ -42,8 +42,8 @@ internal sealed class NestedUnionDependencies
         {
             var placement = Placement(work.Instance) ?? work.Placement;
             var definition = (MemberType)work.Instance.Definition;
-            var written = nested.Where(instance => IsEmittedWithin(instance, work.Instance)).Prepend(work.Instance)
-                .SelectMany(instance => Written(instance, bodies)).ToList();
+            var written = nested.Where(instance => IsEmittedWithin(instance, work.Instance)).SelectMany(instance => Written(instance, bodies, new(instance)))
+                .Concat(Written(work.Instance, bodies, copy: null)).ToList();
             relocated[Key(work.Instance)] = (work.Instance, placement, written);
             foreach(var use in written.SelectMany(SlotSensitivity.Constructed).Select(Key).Distinct())
             {
@@ -227,13 +227,15 @@ internal sealed class NestedUnionDependencies
         return source.CanName(destination, target.Access);
     }
 
-    private static IEnumerable<IMistType> Written(ConstructedType instance, ILookup<MistType?, SourceRoot> bodies)
+    private static IEnumerable<IMistType> Written(ConstructedType instance, ILookup<MistType?, SourceRoot> bodies, NestedUnionPlacement.EmittedCopy? copy)
     {
         var definition = (MemberType)instance.Definition;
         var substitution = TypeSubstitution.ForReceiver(instance);
-        var signatures = NestedUnionPlacement.SignatureTypes(definition, exposedOnly: false)
+        var signatures = NestedUnionPlacement.SignatureTypes(definition, exposedOnly: false, copy)
             .Select(type => substitution.Apply(type, interner: null));
-        return signatures.Concat(InPlaceDefinitions(definition).SelectMany(owner => bodies[owner]).SelectMany(root => BodyTypes(root, substitution)));
+        return signatures.Concat(InPlaceDefinitions(definition).SelectMany(owner => bodies[owner])
+            .Where(root => copy is null || root.Member is not Method method || NestedUnionPlacement.IsEmitted(method, substitution))
+            .SelectMany(root => BodyTypes(root, substitution)));
     }
 
     private static IEnumerable<IMistType> BodyTypes(SourceRoot root, TypeSubstitution receiver)

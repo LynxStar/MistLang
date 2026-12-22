@@ -206,7 +206,7 @@ internal sealed record NestedUnionPlacement(MemberType Owner, ConstructedType? C
             && copy?.Restriction?.IsInheritedBy(ReferenceEquals(declaring, copy.Instance.Definition) ? copy.Instance : declaring) == true);
     }
 
-    private static bool IsEmitted(Method method, TypeSubstitution? copy)
+    internal static bool IsEmitted(Method method, TypeSubstitution? copy)
     {
         var admitted = method.EnclosingConditions.Count == 0
             || (copy is not null && OverloadResolution.AdmitsConstraintOverload(method, copy, new()));

@@ -190,6 +190,29 @@ public sealed class YieldedSelectionLeafTests
         Assert.Equal(4, Regex.Count(emitted, @"Sink\.Make\(\)"));
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AYieldedStructSelectionIsEvaluatedOnceWhereAnInitializerScopesAStackOnlyReceiver()
+    {
+        var type = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
+        var source = f.Local("source", type, OwnershipKind.Owned);
+        var read = f.Local("read", type, OwnershipKind.Borrowed);
+        var lease = new Method("MakeLease", f.Lease, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var count = new Method("Count", f.Int32, [], default) { DeclaringType = f.Lease };
+        var counted = new InvocationExpression(HandBuiltModel.Node(),
+            new MemberAccessExpression(HandBuiltModel.Node(), f.Call(lease), count.Name, f.Int32), [], f.Int32, count, []);
+        var choice = new SwitchExpression(HandBuiltModel.Node(), Onward(f.Selected("switch", f.Call(Make(type)), Ref(source))),
+        [
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), type, read), f.Condition(), counted),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), type, null), null, Drop(f.Local("pending", f.ValueTaskOf(f.Int32)))),
+        ], f.Int32);
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(source, f.Call(Make(type))), Declare(f.Local("picked", f.Int32), choice)));
+
+        Assert.Equal(2, Regex.Count(emitted, @"Sink\.Make\(\)"));
+        Assert.Contains("await pending", emitted, StringComparison.Ordinal);
+    }
+
     private SwitchExpression Onward(Expression scrutinee)
     {
         var bound = f.Local("onward", scrutinee.Type, OwnershipKind.Borrowed);

@@ -64,7 +64,10 @@ internal sealed partial class FactFlow(
                 return Learn(state, condition, step.Holds);
 
             case { Kind: FlowStepKind.Match, Node: SwitchArm arm, SelectionTarget: { } matched }:
-                return Matched(state, matched.Scrutinee, arm);
+                return Tested(state, matched, arm, holds: true);
+
+            case { Kind: FlowStepKind.End, Holds: false, RejectedGuard: false, Node: SwitchArm arm, SelectionTarget: { } passed }:
+                return Tested(state, passed, arm, holds: false);
 
             case { Kind: FlowStepKind.Bind, Variable: { } bound } when state.PatternSources.TryGetValue(bound, out var scrutinee):
                 return Give(state, bound, scrutinee, matched: true);
@@ -132,6 +135,9 @@ internal sealed partial class FactFlow(
             case { Kind: FlowStepKind.End, Holds: true, Node: SwitchArm arm, SelectionTarget: { } selection } when SlotReads.HasSlots(selection.Type):
                 return Select(state, selection, arm.Result);
 
+            case { Kind: FlowStepKind.Run, Node: IsPatternExpression }:
+                return Asked(state, step);
+
             case { Kind: FlowStepKind.Run, Node: NewExpression creation }:
                 return ApplyWrites(state, creation);
 
@@ -150,7 +156,7 @@ internal sealed partial class FactFlow(
                     state = ApplyWrites(state, expression);
                 }
 
-                var term = reading.Read(ref state, expression);
+                var term = Answer(ref state, step) ?? reading.Read(ref state, expression);
                 if(expression is TupleLiteralExpression && term is { Constant.IsZero: true, Variables: [var tuple] } && term.Multipliers[0].IsOne)
                 {
                     state = CarrySlots(state, term, expression, tuple, expression.Type);
@@ -162,7 +168,7 @@ internal sealed partial class FactFlow(
                     Bindings = expression is SwitchExpression && created.Bindings.Get(expression) is not null ? created.Bindings.Remove([expression]) : created.Bindings,
                     Results = created.Results.SetItem(expression, term),
                 };
-                return RangeProof.AfterEvaluation(state, expression, reading);
+                return Asked(Kept(RangeProof.AfterEvaluation(state, expression, reading), expression), step);
 
             default:
                 return state;
@@ -648,7 +654,7 @@ internal sealed partial class FactFlow(
         }
         else if(condition is IsPatternExpression test)
         {
-            state = LearnPattern(state, test.Scrutinee, test.Pattern, test.Node, holds);
+            state = LearnPattern(state, new Subject(test.Scrutinee), test.Pattern, test.Node, holds);
         }
         else if(condition is LocalReferenceExpression { Type.FullyQualifiedName: "Standard.Boolean" } boolean)
         {

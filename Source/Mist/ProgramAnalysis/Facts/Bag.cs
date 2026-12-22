@@ -23,6 +23,11 @@ internal sealed class Bag
         var viable = contradicted ? [] : alternatives.Where(alternative => !Contradicted(alternative)).Distinct().ToList();
         if(viable.Count > alternativeCap)
         {
+            viable = Combined(viable);
+        }
+
+        if(viable.Count > alternativeCap)
+        {
             var count = viable.Count - alternativeCap + 1;
             var merged = MergePerVariable(viable.Take(count).Select(alternative => alternative.Add(Common)), mergeBudget, retained);
             viable = [merged, .. viable.Skip(count)];
@@ -325,6 +330,38 @@ internal sealed class Bag
 
         return !left.IsReal && !right.IsReal && left.Values is null && left.Relation == Relation.LessThanOrEqual
             && left.Denial() is [var denial] && denial.Facts is [var fact] && fact.Equals(right);
+    }
+
+    // Alternatives that differ only in what they state of one value are one alternative holding that value's sets taken
+    // together: no other value differs between them, so no pairing is lost (flow-sensitive-refinement-inference
+    // Requirement 4.3), where merging the oldest per variable loses every pairing they hold (Requirement 4.4).
+    private static List<Alternative> Combined(List<Alternative> alternatives)
+    {
+        while(true)
+        {
+            var fewest = alternatives;
+            foreach(var value in alternatives.SelectMany(alternative => alternative.Facts).Where(fact => About(fact) is not null).Select(fact => fact.Term.Variables[0]).Distinct())
+            {
+                var combined = alternatives.GroupBy(alternative => new Alternative(alternative.Facts.Where(fact => !ReferenceEquals(About(fact), value)), alternative.IsExhausted))
+                    .Select(group => group.Count() == 1 ? group.First() : group.Key.Add([Fact.In(value,
+                        group.Select(alternative => Chain.SingleValue(alternative.Facts.Where(fact => ReferenceEquals(About(fact), value)), value)).Aggregate((left, right) => left.Or(right)),
+                        group.SelectMany(alternative => alternative.Facts).Any(fact => fact.IsMerged && ReferenceEquals(About(fact), value)))]))
+                    .ToList();
+                fewest = combined.Count < fewest.Count ? combined : fewest;
+            }
+
+            if(fewest.Count == alternatives.Count)
+            {
+                return alternatives;
+            }
+
+            alternatives = fewest;
+        }
+    }
+
+    private static Value? About(Fact fact)
+    {
+        return !fact.IsReal && fact.Term.Variables is [var value] ? value : null;
     }
 
     public static Alternative MergePerVariable(IEnumerable<Alternative> source, Budget? budget = null, IReadOnlySet<Value>? retained = null)

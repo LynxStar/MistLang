@@ -12,13 +12,15 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// </summary>
 internal static class TaskReleases
 {
-    public static string Completion(string name, IMistType type, bool blocking)
+    public static string Completion(string name, IMistType type, bool blocking, bool dropsResult = false)
     {
-        if(TaskResult.IsValueTask(type) && TaskResult.Of(type) is { } result && DropInsertion.Releases(result))
+        var single = TaskResult.IsValueTask(type);
+        if((single || dropsResult) && TaskResult.Of(type) is { } result && DropInsertion.Releases(result))
         {
             var taken = BodyEmitter.TemporaryName();
-            var completed = blocking ? $"{name}.AsTask().GetAwaiter().GetResult()" : $"(await {name})";
-            return $"if ({completed} is {{ }} {taken}) {{ {DropInsertion.DropChain(taken, result)}; }}";
+            var completed = blocking ? $"{name}{(single ? ".AsTask()" : "")}.GetAwaiter().GetResult()" : $"(await {name})";
+            var release = TaskResult.Awaits(result) ? Completion(taken, result, blocking, dropsResult) : $"{DropInsertion.DropChain(taken, result)};";
+            return $"if ({completed} is {{ }} {taken}) {{ {release} }}";
         }
 
         if(TaskResult.IsTask(type))
@@ -29,7 +31,7 @@ internal static class TaskReleases
         if(UnionMembers.Union(TypeNameEmitter.Closed(type)) is { } union && OptionalUnion.InnerType(union) is { } inner)
         {
             var present = BodyEmitter.TemporaryName();
-            return $"if ({name} is {{ }} {present}) {{ {Completion(present, inner, blocking)} }}";
+            return $"if ({name} is {{ }} {present}) {{ {Completion(present, inner, blocking, dropsResult)} }}";
         }
 
         return blocking ? $"{DropInsertion.ScopeExitChain(name, type)};" : $"await {name}.{UnionDropEmitter.AwaitAtScopeExit}();";

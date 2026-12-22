@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -177,6 +178,50 @@ public sealed class DiscardedLifetimePlanTests
         Assert.Equal([waited], EndedValues.AwaitedAtExit(Coalesce(maybe, waited)));
         Assert.Empty(EndedValues.AwaitedAtExit(Coalesce(maybe, kept)));
         Assert.Empty(EndedValues.AwaitedAtExit(Coalesce(maybe, Started(f.Task, inAsyncContext: false))));
+    }
+
+    [Theory]
+    [InlineData("call", true)]
+    [InlineData("replace", false)]
+    [InlineData("combinator", false)]
+    public void ADiscardedTaskOwesItsResultUnlessAnotherHolderMayHaveTakenIt(string shape, bool owes)
+    {
+        var task = f.TaskOf(f.Shared);
+        var combined = new Method("WhenAny", task, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Model.Type("Task<>") };
+        Expression discarded = shape switch
+        {
+            "call" => Started(task, inAsyncContext: true),
+            "replace" => Replace(task),
+            _ => f.Call(combined),
+        };
+
+        Assert.Equal(owes, EndedValues.OwesResult(discarded));
+    }
+
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public void ANamedTaskIsDiscardedOnlyWhenACallMadeItAndNothingReadsIt(bool read, bool called, bool unread)
+    {
+        var task = f.TaskOf(f.Shared);
+        var held = f.Local("held", task);
+        var declaration = Declare(held, called ? Started(task, inAsyncContext: true) : Ref(f.Local("other", task)));
+        var rest = f.Lambda(HandBuiltModel.Block(Run(read ? Ref(held) : f.Call(f.Risky))));
+
+        Assert.Equal(unread, EndedValues.IsUnread(declaration, [rest]));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADiscardedTasksResultDropIsAnExitEffect(bool named)
+    {
+        var task = f.TaskOf(f.Shared);
+        var started = Started(task, inAsyncContext: true);
+        var body = HandBuiltModel.Block(named ? Declare(f.Local("held", task), started) : Run(started));
+
+        Assert.Same(f.Shared.MethodsList[0], Assert.Single(PurityJudge.ExitDropEffects(body, null)).Drop);
     }
 
     [Fact]

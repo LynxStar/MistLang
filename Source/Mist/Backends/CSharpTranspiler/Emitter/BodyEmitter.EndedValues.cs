@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -28,7 +29,7 @@ internal static partial class BodyEmitter
         LifetimeLowering.RequireRuntime();
         writer.Append($"{TypeNames.Of("MistOwnership")}.Ended(");
         EmitUnmarked(expression, writer, diagnostics);
-        writer.Append($", static {ended} => {{ {DropInsertion.EndChain(ended, expression.Type, blocking: true)} }})");
+        writer.Append($", static {ended} => {{ {DropInsertion.EndChain(ended, expression.Type, blocking: true, dropsResult: EndedValues.OwesResult(expression))} }})");
         return true;
     }
 }

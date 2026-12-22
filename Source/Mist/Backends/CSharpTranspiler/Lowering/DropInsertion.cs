@@ -93,7 +93,7 @@ internal static partial class DropInsertion
         return null;
     }
 
-    public static string EndChain(string value, IMistType type, bool blocking, string? construction = null)
+    public static string EndChain(string value, IMistType type, bool blocking, string? construction = null, bool dropsResult = false)
     {
         var closed = TypeNameEmitter.Closed(type);
         if(!ReferenceEquals(closed, type) && OwnedTypes.CanCarryLinear(type) && !Releases(closed))
@@ -101,7 +101,7 @@ internal static partial class DropInsertion
             return "";
         }
 
-        return TaskResult.Awaits(closed) ? TaskReleases.Completion(value, closed, blocking) : $"{ScopeExitChain(value, type, construction)};";
+        return TaskResult.Awaits(closed) ? TaskReleases.Completion(value, closed, blocking, dropsResult) : $"{ScopeExitChain(value, type, construction)};";
     }
 
     /// <summary>

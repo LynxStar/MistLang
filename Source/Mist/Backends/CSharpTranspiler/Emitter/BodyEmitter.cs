@@ -302,7 +302,8 @@ internal static partial class BodyEmitter
                 {
                     EmitRefReplays(declaration, writer);
                     var guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
-                    EmitWrapped([(guard, ReleaseLocal(declaration.Local))], 0, () =>
+                    var ended = ReleaseLocal(declaration.Local, dropsResult: EndedValues.IsUnread(declaration, statements.Skip(i + 1)));
+                    EmitWrapped([(guard, ended)], 0, () =>
                     {
                         EmitRefReplays(declaration, writer, after: true);
                         EndInitializerLoans(declaration.Initializer, writer);
@@ -387,7 +388,7 @@ internal static partial class BodyEmitter
 
         using(writer.Block())
         {
-            var release = Released(held, type);
+            var release = DropInsertion.EndChain(held, type, blockingAwaits, dropsResult: EndedValues.OwesResult(task));
             writer.WriteLine(held == name ? release : $"if ({name} is {{ }} {held}) {{ {release} }}");
         }
     }

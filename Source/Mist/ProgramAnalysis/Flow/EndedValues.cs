@@ -125,6 +125,24 @@ internal static class EndedValues
             : [];
     }
 
+    /// <summary>
+    /// Whether nobody else can hold what a discarded task yields. A replaced task may have been awaited in its slot,
+    /// and a combinator of <c>Task</c> answers with the results of tasks that still have their own holders.
+    /// </summary>
+    public static bool OwesResult(Expression discarded)
+    {
+        return !Operands.Selected(discarded).Any(leaf => leaf is ReplaceExpression
+            || (leaf is InvocationExpression { Method.DeclaringType: { } declaring }
+                && (declaring.FullyQualifiedName == WellKnownTypes.TaskGeneric.FullyQualifiedName || declaring.FullyQualifiedName == WellKnownTypes.Task.FullyQualifiedName)));
+    }
+
+    public static bool IsUnread(LocalDeclarationStatement declaration, IEnumerable<object> remainder)
+    {
+        return declaration is { Local: { IsRef: false } local, Initializer: { } started } && TaskResult.IsTask(local.Type)
+            && Operands.Unwrapped(started) is InvocationExpression or AsyncExpression or AsyncBlockExpression && OwesResult(started)
+            && !remainder.SelectMany(BodyWalker.DescendantsAndSelf).Any(node => node is LocalReferenceExpression read && ReferenceEquals(read.Local, local));
+    }
+
     private static bool AwaitsSelection(Expression expression)
     {
         return expression is CoalesceExpression && Operands.Selected(expression).Any(leaf => leaf is InvocationExpression { InAsyncContext: true });

@@ -82,7 +82,7 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static string ReleaseLocal(LocalVariable local)
+    private static string ReleaseLocal(LocalVariable local, bool dropsResult = false)
     {
         if(awaitsCleanup && !blockingAwaits && LocalNames.HasCell(local) && DropInsertion.StructDrop(local.Type) is { } drop && AsyncStructReceiver.NeedsCell(drop))
         {
@@ -96,7 +96,7 @@ internal static partial class BodyEmitter
             return $"await {call};";
         }
 
-        return ConstructionLowering.Guard(local, LocalSlot(local), local.Type, blockingAwaits);
+        return ConstructionLowering.Guard(local, LocalSlot(local), local.Type, blockingAwaits, dropsResult);
     }
 
     private static void EmitLocalReceiver(Method? callee, bool more, CSharpWriter writer)

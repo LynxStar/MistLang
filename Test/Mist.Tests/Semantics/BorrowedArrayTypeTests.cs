@@ -4,6 +4,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -122,6 +123,49 @@ public sealed class BorrowedArrayTypeTests
         {
             Assert.False(ConversionRelation.IsWithin(from, to));
             Assert.Equal(ConversionKind.None, ConversionClassifier.Classify(from, to));
+        }
+    }
+
+    [Fact]
+    public void ATupleUpcastIsRefusedBesideAnElementTheEmittedCodeCannotConvert_AtAnyDepth()
+    {
+        var f = new OwnedSlotFragments();
+        var (holder, target, _) = Upcast(f);
+        var text = f.Model.Type("String");
+        var animal = HandBuiltModel.Class("Animal");
+        var dog = HandBuiltModel.Class("Dog", animal);
+        var named = new AbstractType("INamed", "Probe", new Scope(null), null, null);
+        var odd = new AbstractType("IOdd", "Probe", new Scope(null), null, null);
+        var twin = HandBuiltModel.Class("Twin");
+        twin.BaseAbstractTypes.AddRange([named, odd]);
+        var narrow = new UnionType([dog, text]);
+        var wide = new UnionType([animal, text]);
+        var entered = new UnionType([named, text]);
+
+        assertBeside(false, narrow, wide);
+        assertBeside(false, new TupleType([narrow, f.Int32]), new TupleType([wide, f.Int32]));
+        assertBeside(false, new UnionType([dog, twin]), new UnionType([animal, twin]));
+        assertBeside(false, twin, new UnionType([named, odd]));
+        assertBeside(false, new TupleType([twin, f.Int32]), new UnionType([new TupleType([entered, f.Int32]), text]));
+        assertBeside(false, new TupleType([twin, f.Int32]), new UnionType([new TupleType([entered, f.Int32]), f.Void]));
+        assertBeside(false, new UnionType([twin, f.Void]), new UnionType([named, text, f.Void]));
+
+        assertBeside(true, dog, animal);
+        assertBeside(true, dog, wide);
+        assertBeside(true, twin, entered);
+        assertBeside(true, narrow, narrow);
+        assertBeside(true, narrow, new UnionType([dog, text, f.Int32]));
+        assertBeside(true, new UnionType([dog, f.Void]), new UnionType([animal, f.Void]));
+        assertBeside(true, new UnionType([dog, f.Void]), new UnionType([animal, text, f.Void]));
+        assertBeside(true, new TupleType([dog, f.Int32]), new UnionType([new TupleType([wide, f.Int32]), text]));
+
+        void assertBeside(bool converts, IMistType from, IMistType to)
+        {
+            Assert.True(ConversionRelation.IsWithin(from, to));
+            Assert.Equal(converts, ConversionRelation.IsWithin(new TupleType([holder, from]), new TupleType([target, to])));
+            Assert.Equal(converts, ConversionRelation.IsWithinAsItself(new TupleType([from, holder]), new TupleType([to, target])));
+            Assert.Equal(converts ? ConversionKind.Implicit : ConversionKind.None,
+                ConversionClassifier.Classify(new TupleType([holder, from]), new TupleType([target, to])));
         }
     }
 

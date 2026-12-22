@@ -18,7 +18,7 @@ internal static class UnwitnessedConstructor
 {
     private const string Priority = "System.Runtime.CompilerServices.OverloadResolutionPriorityAttribute";
 
-    private static readonly HashSet<string> compilerRead =
+    private static readonly HashSet<string> CompilerReadNames =
     [
         Priority,
         "System.ObsoleteAttribute",
@@ -38,7 +38,7 @@ internal static class UnwitnessedConstructor
 
     public static IReadOnlyList<DeclaredAttribute> CompilerRead(IReadOnlyList<DeclaredAttribute> attributes)
     {
-        return [.. attributes.Where(attribute => compilerRead.Contains(attribute.AttributeType.FullyQualifiedName))];
+        return [.. attributes.Where(attribute => CompilerReadNames.Contains(attribute.AttributeType.FullyQualifiedName))];
     }
 
     public static void Emit(

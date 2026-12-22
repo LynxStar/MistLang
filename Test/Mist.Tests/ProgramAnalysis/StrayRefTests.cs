@@ -79,7 +79,7 @@ public sealed class StrayRefTests
 
         var finding = Assert.Single(built.Analyze(new StrayRefAnalyzer(), root));
 
-        Assert.Equal("MIST0697", finding.Number.Value);
+        Assert.Equal("MIST0698", finding.Number.Value);
         Assert.Contains(parameter, finding.Message, StringComparison.Ordinal);
         Assert.Equal(DiagnosticHelper.ResolveLocation(argument.Node).Location, finding.Location);
     }

@@ -173,9 +173,10 @@ internal sealed class RefLocalScopes
         for(var i = 0; parameters is not null && i < call.Arguments.Count && i < parameters.Count; i++)
         {
             var argument = call.Arguments[i];
-            if(parameters[i].Modifier.Direction is var direction and not ByRefDirection.None)
+            var modifier = parameters[i].Modifier;
+            if(modifier.Direction != ByRefDirection.None)
             {
-                depth = Math.Max(depth, Depth(argument, direction == ByRefDirection.Out ? 0 : MethodScope));
+                depth = Math.Max(depth, Depth(argument, modifier.IsScoped || modifier.Direction == ByRefDirection.Out ? 0 : MethodScope));
             }
 
             if(RefStructs.Is(argument.Type))

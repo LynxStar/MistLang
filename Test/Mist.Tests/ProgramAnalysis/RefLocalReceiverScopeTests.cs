@@ -35,6 +35,8 @@ public sealed class RefLocalReceiverScopeTests
     [InlineData("this.Nested.Own()")]
     [InlineData("alias of this.Nested, Own()")]
     [InlineData("Pick(out this.X)")]
+    [InlineData("Pick(scoped ref this.X)")]
+    [InlineData("Pick(scoped in this.X)")]
     public void WhatOutlivesTheReceiverLeavesTheRefLocalUnscoped(string source)
     {
         AssertScoped(Source(source, outer), scoped: false);
@@ -80,12 +82,14 @@ public sealed class RefLocalReceiverScopeTests
             "alias of this.Nested, Own()" => (Call(Own(inner), Ref(alias), 0), aliased),
             "Pick(ref this.X)" => (pick(ByRefDirection.Ref), []),
             "Pick(out this.X)" => (pick(ByRefDirection.Out), []),
+            "Pick(scoped ref this.X)" => (pick(ByRefDirection.Ref, isScoped: true), []),
+            "Pick(scoped in this.X)" => (pick(ByRefDirection.In, isScoped: true), []),
             _ => throw new ArgumentOutOfRangeException(nameof(shape), shape, null),
         };
 
-        Expression pick(ByRefDirection direction)
+        Expression pick(ByRefDirection direction, bool isScoped = false)
         {
-            var parameter = new Parameter("value", frames.Integer, new ParameterModifier(false, true, OwnershipKind.Unrestricted, direction));
+            var parameter = new Parameter("value", frames.Integer, new ParameterModifier(false, true, OwnershipKind.Unrestricted, direction, isScoped));
             return Call(frames.RefReturning("Pick", parameter), null, 0, Member(self, x));
         }
     }

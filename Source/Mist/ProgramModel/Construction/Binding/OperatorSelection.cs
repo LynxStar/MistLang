@@ -25,7 +25,8 @@ internal sealed record OperatorChoice(IMistType? Type, ClosedOperator? Selected,
 /// narrower integral parameter only of a declared operator (method-overloading Requirement 3.7), not of an
 /// intrinsic one: that is the target's own arithmetic, which promotes the constant with its type, so a byte
 /// plus 1 stays Int32's sum rather than Byte's. Several left unbeaten are a tie for the operator rule to
-/// report, never a choice.
+/// report, never a choice, except that a declaration repeating another's signature in one type is answered by
+/// the first, the repeat being refused where it is written.
 /// </summary>
 internal static class OperatorSelection
 {
@@ -43,7 +44,10 @@ internal static class OperatorSelection
         var unbeaten = applicable.FindAll(candidate => !applicable.Exists(
             other => !ReferenceEquals(other, candidate) && Beats(other, candidate, operands)));
 
-        return unbeaten.DistinctBy(Describe).Count() == 1 ? (unbeaten[0], []) : (null, unbeaten);
+        var distinct = unbeaten.DistinctBy(candidate => (
+            OverloadSignature.TypeOf(candidate.Owner), OverloadSignature.Of(candidate.Declaration, TypeSubstitution.Empty, null)));
+
+        return distinct.Count() == 1 ? (unbeaten[0], []) : (null, unbeaten);
     }
 
     public static IEnumerable<ClosedOperator> DeclaredOn(IMistType operand, OperatorKind kind, int arity, TypeInterner? interner)
@@ -171,6 +175,21 @@ internal static class OperatorSelection
         var parameters = string.Join(", ", candidate.ParameterTypes.Select(TypeDisplay.Mist));
 
         return $"{TypeDisplay.Mist(candidate.Owner)}.operator {candidate.Declaration.Symbol}({parameters})";
+    }
+
+    public static IReadOnlyList<string> DescribeTied(IReadOnlyList<ClosedOperator> tied)
+    {
+        var closed = tied.Select(Describe).ToList();
+
+        return closed.Distinct(StringComparer.Ordinal).Count() == closed.Count ? closed : [.. tied.Select(DescribeDeclared)];
+    }
+
+    private static string DescribeDeclared(ClosedOperator candidate)
+    {
+        var owner = candidate.Owner is ConstructedType constructed ? constructed.Definition : candidate.Owner;
+        var parameters = string.Join(", ", candidate.Declaration.ParametersList.Select(parameter => TypeDisplay.QualifiedMist(parameter.Type, null)));
+
+        return $"{TypeDisplay.QualifiedMist(owner, null)}.operator {candidate.Declaration.Symbol}({parameters})";
     }
 
     private static ClosedOperator? Close(ClosedOperator candidate, IReadOnlyList<IMistType> operands, TypeInterner? interner)

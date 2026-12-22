@@ -87,9 +87,9 @@ public class Program
         Pair pair = new Pair(true);
         try
         {
-            Lease scoped = new Lease(5);
+            Lease @scoped = new Lease(5);
             {
-                var __e3 = scoped;
+                var __e3 = @scoped;
                 MistContext.Push<Lease>(__e3);
                 try
                 {

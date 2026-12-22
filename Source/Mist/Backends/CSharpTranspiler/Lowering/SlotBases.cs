@@ -374,7 +374,7 @@ internal sealed partial class SlotBases : IDisposable
 
     public static string Name(MemberType definition)
     {
-        return $"{TypeEmitter.CleanName(definition)}ǀ{definition.TypeParametersList.Count}ǀAny";
+        return $"{IdentifierSpelling.Of(MistType.StripArity(definition.Name))}ǀ{definition.TypeParametersList.Count}ǀAny";
     }
 
     public static string Declared(MemberType definition)

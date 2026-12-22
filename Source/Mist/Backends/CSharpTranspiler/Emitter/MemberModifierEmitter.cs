@@ -12,11 +12,11 @@ internal static class MemberModifierEmitter
     /// from a readonly struct without declaring it. Deciding here would need the member kind and the
     /// declaring type, neither of which is in a <see cref="MemberModifiers"/>.
     /// </param>
-    public static string Emit(MemberModifiers modifiers, bool emitReadonly, bool fills = false)
+    public static string Emit(MemberModifiers modifiers, bool emitReadonly, bool fills = false, string? access = null)
     {
         var parts = new List<string>();
 
-        if(Keyword(modifiers.Accessibility) is { } accessibility)
+        if((access?.TrimEnd() ?? Keyword(modifiers.Accessibility)) is { } accessibility)
         {
             parts.Add(accessibility);
         }

@@ -199,6 +199,8 @@ internal static class RefinementFindings
             CompoundAssignmentExpression { IncrementForm: IncrementForm.Prefix } step => $"{Arithmetic(step.OperatorKind)}{Arithmetic(step.OperatorKind)}{Display(step.Target)}",
             CompoundAssignmentExpression compound => $"{Display(compound.Target)} {Arithmetic(compound.OperatorKind)}= {Display(compound.Value)}",
             ImplicitConversionExpression conversion => Display(conversion.Operand),
+            SpreadSourceExpression source => Display(source.Operand, spelled),
+            SpreadSourceReadExpression read => Display(read.Source, spelled),
             CastExpression cast => $"({TypeDisplay.Mist(cast.TargetType)}){Grouped(cast.Operand)}",
             _ => TypeDisplay.Mist(spelled),
         };

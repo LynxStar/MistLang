@@ -93,7 +93,8 @@ internal static class AsyncAccessorEmitter
             parameters = $"{runtime}.Call {construction}{(parameters.Length == 0 ? "" : $", {parameters}")}";
         }
 
-        using var carried = receiver is null ? null : ReceiverSpelling.Enter(RespelledGroups.OpenOwner(receiver.Owner), qualifiesEveryMember: true, hasCell: receiver.HasCell);
+        using var carried = receiver is null ? null : ReceiverSpelling.Enter(RespelledGroups.OpenOwner(receiver.Owner), qualifiesEveryMember: true, hasCell: receiver.HasCell,
+            isLent: receiver.HasCell && AsyncReceiverSignatures.TakesLoan(accessor));
         writer.WriteLine($"{prefix}async {task}<{type}> {nameOf}({parameters})");
         using(writer.Block())
         {

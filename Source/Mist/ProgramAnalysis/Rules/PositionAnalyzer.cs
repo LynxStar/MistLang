@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -123,7 +124,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case RefRebindStatement rebind when rebind.Local is { } rebound:
-                    JudgeReference(context, rebind.Source, $"bound to ref local '{rebound.Name}'", writable: !rebound.IsReadonly, storage);
+                    JudgeReference(
+                        context, rebind.Source, $"bound to ref local '{rebound.Name}'", writable: !rebound.IsReadonly, storage,
+                        () => ValueWrites.ThroughReference(context.RootOf(rebind), rebind.Source));
                     break;
 
                 case RefRebindStatement rebind when !context.HasFailure(rebind.Target):
@@ -131,7 +134,9 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case LocalDeclarationStatement { Local: { IsRef: true } local, Initializer: { } aliased }:
-                    JudgeReference(context, aliased, $"bound to ref local '{local.Name}'", writable: !local.IsReadonly, storage);
+                    JudgeReference(
+                        context, aliased, $"bound to ref local '{local.Name}'", writable: !local.IsReadonly, storage,
+                        () => ValueWrites.ThroughReference(context.RootOf(node), aliased));
                     break;
 
                 case LocalDeclarationStatement { Local: { IsRef: false } lease, Initializer: { } lent }
@@ -140,11 +145,12 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     break;
 
                 case ReturnStatement { IsRef: true, Value: { } value } returned:
-                    JudgeReference(context, value, "returned by ref", writable: !readonlyReturns.Contains(returned), storage);
+                    JudgeReference(context, value, "returned by ref", writable: !readonlyReturns.Contains(returned), storage, static () => false);
                     break;
 
                 case InvocationExpression { Parameters: { } parameters } call:
                     JudgeArguments(context, call.Arguments, parameters, call.Method, storage);
+                    JudgeReceiver(context, call, storage);
                     if(call is { Method: { Modifiers.IsStatic: false } method, Receiver: MemberAccessExpression { IsConditional: false, Receiver: var receiver } }
                         && HasOwnedValueReceiver(context, receiver) && level(method) == ThisTier.Borrowed)
                     {
@@ -275,12 +281,34 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
 
             if(PositionDecision.ByReferenceArgument(parameter.Modifier) is { } position)
             {
-                JudgeReference(context, arguments[i], position, writable: PositionDecision.WritableArgument(parameter.Modifier) is not null, storage);
+                JudgeReference(
+                    context, arguments[i], position, writable: PositionDecision.WritableArgument(parameter.Modifier) is not null, storage,
+                    () => ValueWrites.ThroughParameter(callee, slot));
             }
             else if(LendingConvention.LendsOriginalStorage(parameter, arguments[i].Type))
             {
                 JudgeLocationLend(context, arguments[i], storage);
             }
+        }
+    }
+
+    private static void JudgeReceiver(AnalysisContext context, InvocationExpression call, StorageCheck storage)
+    {
+        if(call is not { Signature.ClrReceiver.Direction: ByRefDirection.Ref, Method: { } method } || Operands.ReceiverOf(call) is not { } receiver
+            || OwnedTypes.IsOwnedValue(receiver.Type, context.Model.Clones))
+        {
+            return;
+        }
+
+        var position = $"passed as the ref receiver of '{method.Name}'";
+        var value = call.Receiver is MemberAccessExpression { IsConditional: true } ? "the value read by '?.'" : StorageLocations.NotALocation(receiver);
+        if(value is not null)
+        {
+            context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, receiver.Node, [receiver], new NameValue(value), new EnumValue(position));
+        }
+        else if(ReadonlyLocalReceivers.MutableCall(call, static _ => false, includeDirectParameters: true, context.Model.Clones) is null)
+        {
+            storage(receiver)?.Report(context, position);
         }
     }
 
@@ -304,7 +332,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         storage(source, use: access)?.Report(context, "lent by location", at);
     }
 
-    private static void JudgeReference(AnalysisContext context, Expression source, string position, bool writable, StorageCheck storage)
+    private static void JudgeReference(AnalysisContext context, Expression source, string position, bool writable, StorageCheck storage, Func<bool>? writes = null)
     {
         if(StorageLocations.NotALocation(source) is { } what)
         {
@@ -312,7 +340,8 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
         else if(writable)
         {
-            if(ReadonlyParameterReceivers.WriteThrough(source, context.Model.Clones, writableReference: true) is { } parameterWrite)
+            if(ReadonlyParameterReceivers.WriteThrough(source, context.Model.Clones, writableReference: true) is { } parameterWrite
+                && (!parameterWrite.ByConstraint || writes?.Invoke() != false))
             {
                 parameterWrite.Report(context, source);
                 return;

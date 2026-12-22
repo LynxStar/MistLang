@@ -1,0 +1,112 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.Backends.CSharpTranspiler.Emitter;
+
+internal static partial class BodyEmitter
+{
+    private static bool SuppliesStorageForm(InvocationExpression call)
+    {
+        if(call.Receiver is MemberAccessExpression { IsConditional: true } || !AsyncStructReceiver.HasStorageForm(call.Method))
+        {
+            return false;
+        }
+
+        var member = AsyncPromotion.Declaration(call.Method!);
+        return Operands.ReceiverOf(call) is { } receiver
+            ? SuppliesAsyncReceiver(receiver, receiver.Type, member)
+            : ReceiverSpelling.HasCell && LendsOwnReceiver(member);
+    }
+
+    internal static bool SuppliesAsyncReceiver(Expression receiver, IMistType type, object member)
+    {
+        if(receiver is ThisExpression)
+        {
+            return ReceiverSpelling.CellOwner is { } self && SameLocationType(self, type) && LendsOwnReceiver(member);
+        }
+
+        return AsyncReceiverStorage.Location(receiver) is { } location
+            && (AsyncLentLocations.EmitCell(location, type, new CSharpWriter()) is null || PlanReceiverLoan(location, type, member) is not null);
+    }
+
+    internal static string AsReceiverLoan(string cell, IMistType type, object member)
+    {
+        return AsyncReceiverSignatures.TakesLoan(member) ? $"({AsyncLoanRuntime.PlainType(TypeNameEmitter.EmitInferable(type))}){cell}" : cell;
+    }
+
+    private static bool LendsOwnReceiver(object member)
+    {
+        return !ReceiverSpelling.IsLent || AsyncReceiverSignatures.TakesLoan(member);
+    }
+
+    private static bool EmitAsyncReceiverLoan(Expression location, IMistType type, object member, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(PlanReceiverLoan(location, type, member) is not { } plan)
+        {
+            return false;
+        }
+
+        writer.Append($"new {AsyncLoanRuntime.PlainType(TypeNameEmitter.EmitInferable(type))}(");
+        if(plan.Storage!.Element is null && ResumableLocationRoot(plan.Operand) is null && ReferenceEquals(plan.Storage.Place.Root, BodyView.ThisRoot))
+        {
+            writer.Append($"() => ref {Render(plan.Operand, diagnostics)}");
+        }
+        else
+        {
+            EmitPlannedAsyncLocation(plan, writer, diagnostics, resumable: true);
+        }
+
+        writer.Append(")");
+        return true;
+    }
+
+    private static LenderPlan.Leaf? PlanReceiverLoan(Expression location, IMistType type, object member)
+    {
+        var operand = Operands.Unwrapped(location);
+        if(!AsyncReceiverSignatures.TakesLoan(member) || !SameLocationType(operand.Type, type) || NeedsWritableTemporary(operand)
+            || LenderStorage.Of(operand, static (field, _, _) => !field.Modifiers.IsReadonly && field.DeclaringType?.Modifiers.IsReadonly != true) is not { } storage
+            || BodyWalker.DescendantsAndSelf(operand).OfType<Expression>().Any(IsAlreadyPlaced))
+        {
+            return null;
+        }
+
+        var isStable = storage.Element is not null || ResumableLocationRoot(operand) is not null || storage.Place.Root switch
+        {
+            LocalVariable local => LocalNames.HasCell(local),
+            var root => ReferenceEquals(root, BodyView.ThisRoot)
+                && (ReceiverSpelling.HasCell || (EnclosingType is ClassType && !ReceiverSpelling.Carries)),
+        };
+        return isStable ? new LenderPlan.Leaf(operand, HasLender: true, PatternBinding: false, storage) : null;
+    }
+
+    private static bool IsAlreadyPlaced(Expression part)
+    {
+        return part is BackingFieldReferenceExpression || UnitHoisting.Substitution(part) is not null || boundParts?.ContainsKey(part) == true
+            || LifetimeLowering.LentAt(part) is not null || LifetimeLowering.MarksAfter(part).Any();
+    }
+
+    private static UnitHoisting.Hoisting? SettleAwaitedStore(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(!ReceiverSpelling.IsLent || !AsyncReceiverLoans.StoresAwaitedValue(expression))
+        {
+            return null;
+        }
+
+        var value = Exchanges.Unconverted(((AssignmentExpression)expression).Value);
+        var name = TemporaryName();
+        using(EmitHoisted(value, writer, diagnostics))
+        {
+            writer.WriteLine($"var {name} = {Render(value, diagnostics)};");
+        }
+
+        var settled = new UnitHoisting.Hoisting([], []);
+        settled.Bind(value, name);
+        return settled;
+    }
+}

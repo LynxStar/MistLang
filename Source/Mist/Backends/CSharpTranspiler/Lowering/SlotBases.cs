@@ -408,11 +408,11 @@ internal sealed partial class SlotBases : IDisposable
             TypeTestPattern test => test.NarrowedType,
             PropertyPattern { Subpatterns.Count: > 0 } property => property.NarrowedType,
             AsExpression cast => cast.TargetType,
-            MemberAccessExpression access when InstanceSlotReads.Through(access) is var (closing, _) => closing,
             _ => null,
         };
+        var read = InstanceSlotReads.Of(node).Select(each => each.Closing);
 
-        return named is null ? [] : [named];
+        return named is null ? read : read.Prepend(named);
     }
 
     public static ConstructedType? Placed(object node)
@@ -474,7 +474,7 @@ internal sealed partial class SlotBases : IDisposable
     public static bool NeedsGetters(object node, ConstructedType closing)
     {
         return closing.Definition is not AbstractType
-            && (node is MemberAccessExpression
+            && (InstanceSlotReads.Of(node).Any(read => ReferenceEquals(read.Closing.Definition, closing.Definition))
                 || Getters((MemberType)closing.Definition).Any(slot => !IsUnknown(closing.TypeArguments[slot.Ordinal])));
     }
 

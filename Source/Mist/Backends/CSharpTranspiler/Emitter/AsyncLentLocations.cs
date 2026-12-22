@@ -261,7 +261,7 @@ internal sealed class AsyncLentLocations
         }
 
         var method = AsyncPromotion.Declaration(target);
-        if(AsyncStructReceiver.NeedsCell(method))
+        if(AsyncStructReceiver.AcceptsStorage(method))
         {
             RegisterReceiver(receiver);
         }

@@ -213,7 +213,7 @@ internal static partial class BodyEmitter
 
         foreach(var (parameter, release) in DropInsertion.ReleasedParameters(method, body, LifetimeLowering.Active))
         {
-            var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(parameter, owned: true, writer) : null;
+            var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.EnterFlag(parameter, writer) : null;
             var name = LocalNames.ParameterCell(parameter) is { } cell
                 ? $"{cell}.Value"
                 : spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name);
@@ -541,6 +541,7 @@ internal static partial class BodyEmitter
 
             case ExpressionStatement exprStmt:
                 {
+                    using var settled = SettleAwaitedStore(exprStmt.Expression, writer, diagnostics);
                     using var hoisted = EmitHoisted(exprStmt.Expression, writer, diagnostics, discarded: true);
 
                     if(hoisted.Consumes(exprStmt.Expression))
@@ -1155,7 +1156,7 @@ internal static partial class BodyEmitter
                 ReportMissingIntrinsic(DiagnosticSnapshot.Symbol(unsupplied, IntrinsicSupply.Describe(unsupplied)), missing.Node, writer, diagnostics);
                 break;
 
-            case InvocationExpression located when AsyncStructReceiver.NeedsCell(located.Method):
+            case InvocationExpression located when AsyncStructReceiver.NeedsCell(located.Method) || SuppliesStorageForm(located):
                 EmitAsyncStructCall(located, writer, diagnostics);
                 break;
 
@@ -1199,7 +1200,7 @@ internal static partial class BodyEmitter
             case MemberAccessExpression memberAccess:
                 EmitMemberAccess(
                     memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics,
-                    memberAccess.Member is PropertyResult { Property: var accessed } ? QualifiedCall.Name(QualifiedCall.Receiver(memberAccess), accessed) : null);
+                    memberAccess.Member is PropertyResult { Property: var accessed } ? QualifiedCall.Name(QualifiedCall.Receiver(memberAccess.Receiver), accessed) : null);
                 break;
 
             case ExtensionPropertyAccessExpression closedProperty when ExtensionPropertyCalls.Getter(closedProperty) is { } getter:
@@ -1697,13 +1698,18 @@ internal static partial class BodyEmitter
                     ?? $"{TypeNameEmitter.Emit(declaring)}.{IdentifierSpelling.Of(projected.Property.Name)}");
                 break;
 
+            case PropertyReferenceExpression keyedRef when ClosingProperties.Access(keyedRef.Property, null, EnclosingType, diagnostics) is { } keyedAccess:
+                writer.Append(ReceiverSpelling.This + keyedAccess);
+                break;
+
             case PropertyReferenceExpression propertyRef:
                 writer.Append(
                     UnsafeReach.Implicit(propertyRef)
                     ?? HeldStorage(propertyRef.Property, null, diagnostics)
                     ?? AbsorbedStorage.Place(propertyRef.Property)
-                    ?? ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic)
-                        + (QualifiedCall.Name(EnclosingType, propertyRef.Property) ?? IdentifierSpelling.Of(propertyRef.Property.Name)));
+                    ?? (QualifiedCall.Name(EnclosingType, propertyRef.Property) is { } answering
+                        ? $"{ReceiverSpelling.This}.{answering}"
+                        : ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic) + IdentifierSpelling.Of(propertyRef.Property.Name)));
                 break;
             case BackingFieldReferenceExpression backing:
                 var storage = BackingStorage.DeclaredField(backing.Property);
@@ -1875,13 +1881,13 @@ internal static partial class BodyEmitter
                 invocation.Method?.Modifiers.IsStatic == true);
         }
         else if(invocation.Receiver is MemberAccessExpression throughClosing
-            && QualifiedCall.Through(QualifiedCall.Receiver(throughClosing), invocation.Method) is { } closing)
+            && QualifiedCall.Through(QualifiedCall.Receiver(throughClosing.Receiver), invocation.Method) is { } closing)
         {
             EmitMemberAccess(throughClosing, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, throughClosing.TypeArguments),
                 writer, diagnostics, OverloadNames.Of(invocation.Method) ?? invocation.Method!.Name, closing);
         }
         else if(invocation.Receiver is MemberAccessExpression qualified
-            && QualifiedCall.Name(QualifiedCall.Receiver(qualified), invocation.Method, invocation.DefaultClosing) is { } hidden)
+            && QualifiedCall.Name(QualifiedCall.Receiver(qualified.Receiver), invocation.Method, invocation.DefaultClosing) is { } hidden)
         {
             EmitMemberAccess(qualified, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, qualified.TypeArguments), writer, diagnostics, hidden,
                 lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
@@ -2085,7 +2091,7 @@ internal static partial class BodyEmitter
     /// kinds that need hoisting are not the same shape: an enum variant is an equality against an
     /// expression, a regex is a call.
     /// </param>
-    private readonly record struct HoistedTest(string Text);
+    private readonly record struct HoistedTest(string Text, bool ReadsSlot = false);
 
     private static void EmitSwitch(
         SwitchExpression switchExpression, CSharpWriter writer, DiagnosticBag diagnostics, bool construction = false)
@@ -2345,6 +2351,12 @@ internal static partial class BodyEmitter
             case ConjunctionPattern conjunction when EmitViewedConjunction(conjunction, hoisted, writer, diagnostics):
                 break;
 
+            case ConjunctionPattern conjunction when EmitUnknownClosingConjunction(conjunction, hoisted, writer, diagnostics):
+                break;
+
+            case ConjunctionPattern conjunction when EmitStructBesideSlot(conjunction, hoisted, writer, diagnostics):
+                break;
+
             case ConjunctionPattern conjunction:
                 EmitList.Separated(conjunction.Operands, " and ", writer, operand =>
                     EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics));
@@ -2361,6 +2373,10 @@ internal static partial class BodyEmitter
 
             case TuplePattern tuple:
                 EmitTuplePattern(tuple, hoisted, writer, diagnostics);
+                break;
+
+            case ListPattern list when hoisted is not null && SlotTested(hoisted):
+                EmitListAfterSlot(list, hoisted, writer, diagnostics);
                 break;
 
             case ListPattern list:
@@ -2405,7 +2421,7 @@ internal static partial class BodyEmitter
 
         if(EmitTupleSlotTest(typeTest, property: null, hoisted, writer, diagnostics)
             || EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics)
-            || EmitWitnessMembership(typeTest, hoisted, writer))
+            || EmitWitnessMembership(typeTest, hoisted, writer) || EmitUnknownClosingTest(typeTest, property: null, hoisted, writer, diagnostics))
         {
             return;
         }
@@ -2639,13 +2655,14 @@ internal static partial class BodyEmitter
         CSharpWriter writer,
         DiagnosticBag diagnostics)
     {
-        if(property.NarrowedType is UnknownType && property.Subpatterns.Count > 0)
+        if(property.Subpatterns.Count > 0 && (property.NarrowedType is UnknownType || (property.TypeTest is null && UnknownClosings.ReadsMembers(property))))
         {
             EmitUnknownPropertyPattern(property, hoisted, writer, diagnostics);
             return;
         }
 
-        if((property.TypeTest is { } tupleTest && EmitTupleSlotTest(tupleTest, property, hoisted, writer, diagnostics))
+        if((property.TypeTest is { } tupleTest
+                && (EmitTupleSlotTest(tupleTest, property, hoisted, writer, diagnostics) || EmitUnknownClosingTest(tupleTest, property, hoisted, writer, diagnostics)))
             || EmitViewedProperty(property, hoisted, writer, diagnostics))
         {
             return;
@@ -2698,31 +2715,13 @@ internal static partial class BodyEmitter
         PropertyPattern? property, IReadOnlyList<string> shape, string? bound,
         List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var subpatterns = property?.Subpatterns ?? [];
-        if(shape.Count == 0 && subpatterns.Count == 0)
+        var clause = new List<string>(shape);
+        var next = EmitNativeSubpatterns(property, 0, clause, hoisted, diagnostics);
+        writer.Append(clause.Count == 0 ? "{ }" : $"{{ {string.Join(", ", clause)} }}");
+        if(property is not null && next < property.Subpatterns.Count)
         {
-            writer.Append("{ }");
-        }
-        else
-        {
-            writer.Append($"{{ {string.Join(", ", shape)}");
-            writer.Append(shape.Count > 0 && subpatterns.Count > 0 ? ", " : "");
-            var tuple = TypeNameEmitter.TupleSlots(property?.NarrowedType) is not null;
-            EmitList.Separated(subpatterns, ", ", writer, subpattern =>
-            {
-                using var member = Subject(subpattern.MemberType);
-                var name = property is null ? null : BaseMembers.PatternForwarder(property, subpattern);
-                writer.Append($"{name ?? IdentifierSpelling.Of(subpattern.MemberName)}: ");
-                if(tuple)
-                {
-                    EmitStoredElementPattern(subpattern.Pattern, hoisted, writer, diagnostics);
-                }
-                else
-                {
-                    EmitPattern(subpattern.Pattern, 0, hoisted, writer, diagnostics);
-                }
-            });
-            writer.Append(" }");
+            bound = bound is null or "_" ? TemporaryName() : bound;
+            HoistFromSlot(property, next, bound, hoisted, diagnostics);
         }
 
         if(bound is not null)
@@ -2763,13 +2762,7 @@ internal static partial class BodyEmitter
         var bound = property.Binding is { } whole ? LocalNames.Of(whole) : TemporaryName();
         writer.Append($"not null and var {bound}");
 
-        foreach(var subpattern in property.Subpatterns)
-        {
-            var (text, nested) = RenderPattern(subpattern.Pattern, diagnostics);
-
-            hoisted.Add(new HoistedTest($"((dynamic){bound}).{IdentifierSpelling.Of(subpattern.MemberName)} is {text}"));
-            hoisted.AddRange(nested);
-        }
+        AddDynamicMemberTests(property.Subpatterns, bound, hoisted, diagnostics);
     }
 
     private static int PatternPrecedence(Pattern pattern)
@@ -3108,6 +3101,12 @@ internal static partial class BodyEmitter
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);
         }
 
+        if(ClosingProperties.Access((memberAccess.Member as PropertyResult)?.Property, memberAccess.Receiver, EnclosingType, diagnostics) is { } keyed)
+        {
+            writer.Append(memberAccess.IsConditional ? "?" + keyed : keyed);
+            return;
+        }
+
         writer.Append(memberAccess.IsConditional ? "?." : ".");
         writer.Append(EnumMemberSpelling.Of(memberAccess) ?? CalleeName(memberName ?? TupleMemberNames.For(memberAccess), typeArguments.Arguments, typeArguments.Parameters));
         writer.Append(AbstractDispatch.RouteTypeArguments(memberName, EmitTypeArguments(typeArguments.Arguments, typeArguments.Parameters)));
@@ -3195,7 +3194,7 @@ internal static partial class BodyEmitter
     {
         var (arguments, parameters) = ExtensionBlockEmitter.CallTypeArguments(reference.Method, reference.TypeArguments);
         var receiverType = CopiedStaticReceiver(reference.Method, reference.Receiver) ?? reference.Receiver?.Type;
-        var name = throughClosing ? OverloadNames.Of(reference.Method) : QualifiedCall.Name(reference.Receiver?.Type ?? EnclosingType, reference.Method, reference.DefaultClosing)
+        var name = throughClosing ? OverloadNames.Of(reference.Method) : QualifiedCall.Name(reference.Receiver is { } receiver ? QualifiedCall.Receiver(receiver) : EnclosingType, reference.Method, reference.DefaultClosing)
             ?? CollidingName(reference.Method, reference.DefaultClosing ?? receiverType, reference.Receiver);
         return CalleeName(name ?? LocalNames.Of(reference.Method), arguments, parameters) + AbstractDispatch.RouteTypeArguments(name, EmitTypeArguments(arguments, parameters));
     }

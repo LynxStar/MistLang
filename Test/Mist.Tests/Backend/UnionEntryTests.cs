@@ -1,4 +1,8 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -108,10 +112,68 @@ public sealed class UnionEntryTests
         Assert.Equal("Union_Int32Array_Int32Array3.FromInt32Array", UnionEntry.Factory(Unsized, either));
     }
 
+    [Theory]
+    [InlineData("Standard")]
+    [InlineData("System.Text.RegularExpressions")]
+    public void AValueWhoseTypeIsNamedInBothSpellings_EntersItRatherThanAnotherTypeItReaches(string spelling)
+    {
+        static FunctionType reading(string @namespace, bool isPure)
+        {
+            var regex = new ClassType("Regex", @namespace, new Scope(null), null, null)
+            {
+                ClrMetadataName = "System.Text.RegularExpressions.Regex",
+                Assembly = new MistAssembly("System.Text.RegularExpressions", MistAssemblyKind.Ambient),
+            };
+            return new FunctionType([regex], IntegerType, isPure);
+        }
+
+        var impure = reading(spelling, isPure: false);
+        var union = new UnionType([impure, reading("Standard", isPure: true), reading("System.Text.RegularExpressions", isPure: true)]);
+
+        Assert.EndsWith(".FromPureFunc_2_Regex_Int32", UnionEntry.Factory(reading(spelling, isPure: true), union));
+        Assert.EndsWith(".FromFunc_2_Regex_Int32", UnionEntry.Factory(impure, union));
+    }
+
     [Fact]
     public void AValueNoSingleConstituentClaims_IsLeftUnlowered()
     {
         Assert.Null(UnionEntry.Factory(Unsized, Sized));
+    }
+
+    [Fact]
+    public void AValueALeaseQualifiedBaseAlsoClaims_EntersThroughTheOnlyUnqualifiedOne()
+    {
+        var page = HandBuiltModel.OwnedClass("Page");
+        var definition = new AbstractType("IHolder<>", "Probe", new Scope(null), null, null);
+        definition.TypeParametersList.Add(new TypeParameter("T", 0, definition.Scope, definition));
+        var borrowed = new ConstructedType(definition, [ArrayOf(new QualifiedType(page, OwnershipKind.Borrowed), 1)]);
+        var frozen = new ConstructedType(definition, [ArrayOf(new QualifiedType(page, OwnershipKind.Frozen), 1)]);
+        var named = new AbstractType("INamed", "Probe", new Scope(null), null, null);
+        var tagged = new AbstractType("ITagged", "Probe", new Scope(null), null, null);
+        var holder = HandBuiltModel.Class("Holder");
+        holder.BaseAbstractTypes.AddRange([borrowed, frozen, named, tagged]);
+
+        Assert.Same(named, UnionEntry.Entered(holder, new UnionType([borrowed, named])));
+        Assert.Same(borrowed, UnionEntry.Entered(holder, new UnionType([borrowed, StringType])));
+        Assert.Null(UnionEntry.Entered(holder, new UnionType([borrowed, frozen])));
+        Assert.Null(UnionEntry.Entered(holder, new UnionType([borrowed, named, tagged])));
+        Assert.Null(UnionEntry.Entered(holder, new UnionType([named, tagged])));
+    }
+
+    [Fact]
+    public void AQualifiedValueWhoseLengthIsUnproven_IsGivenNoLengthItCouldEnter()
+    {
+        var slots = new HandBuiltSlots();
+        var row = HandBuiltModel.Class("Row<,>");
+        var length = new TypeParameter("N", 1, row.Scope, row) { IsDependent = true, Domain = (MistType)slots.Int };
+        row.TypeParametersList.AddRange([new TypeParameter("T", 0, row.Scope, row), length]);
+        var lent = new QualifiedType(HandBuiltModel.OwnedClass("Page"), OwnershipKind.Borrowed);
+        var three = new ConstructedType(row, [lent, slots.Literal(3)]);
+        var five = new ConstructedType(row, [lent, slots.Literal(5)]);
+        var counted = new ConstructedType(row, [lent, slots.Dependent("n")]);
+
+        Assert.Same(three, UnionEntry.Entered(counted, new UnionType([three, StringType])));
+        Assert.Null(UnionEntry.Entered(counted, new UnionType([three, five])));
     }
 
     [Fact]
@@ -153,6 +215,115 @@ public sealed class UnionEntryTests
         var (small, big) = Refinements();
 
         Assert.Null(UnionEntry.Factory(IntegerType, new UnionType([small, big])));
+    }
+
+    [Theory]
+    [InlineData(3L, "FromInt32_Small_Lt10")]
+    [InlineData(300L, "FromInt32_Big_Gt100")]
+    public void AConstant_SelectsTheRefinementItSatisfies(long constant, string factory)
+    {
+        var h = new HandBuiltRefinements();
+        var (small, big) = Refinements();
+        var value = h.Literal(constant, IntegerType);
+        var selected = UnionEntry.Refinements(value, new UnionType([small, big])).Where(refinement => UnionEntry.Satisfies(value, refinement.Constituent));
+
+        Assert.Equal([$"Union_Int32_Big_Gt100_Int32_Small_Lt10.{factory}"], selected.Select(refinement => refinement.Entry));
+    }
+
+    [Fact]
+    public void AValueOfNoKnownConstant_IsProvedToSatisfyNoneOfItsRefinements()
+    {
+        var h = new HandBuiltRefinements();
+        var (small, big) = Refinements();
+        var value = CloneFragments.Ref(new LocalVariable("n", IntegerType));
+        var refinements = UnionEntry.Refinements(value, new UnionType([small, big]));
+
+        Assert.Equal(2, refinements.Count);
+        Assert.DoesNotContain(refinements, refinement => UnionEntry.Satisfies(value, refinement.Constituent));
+        Assert.True(UnionEntry.Satisfies(CloneFragments.Ref(new LocalVariable("s", h.Refine(IntegerType, ComparisonKind.LessThan, 5L, "Less"))), small));
+    }
+
+    [Fact]
+    public void ARefinementOfTheValuesOwnType_IsAskedBeforeOneItConvertsTo()
+    {
+        var h = new HandBuiltRefinements();
+        var high = h.Refine(h.Built.Type("Int64"), ComparisonKind.GreaterThan, 1000L, "High");
+        var small = h.Refine(h.Int, ComparisonKind.LessThan, 10L, "Small");
+        var refinements = UnionEntry.Refinements(h.Literal(3000L), new UnionType([high, small]));
+
+        var tiny = h.Refine(h.Built.Type("Byte"), ComparisonKind.LessThan, 5L, "Tiny");
+        var fitting = UnionEntry.Refinements(h.Literal(3L), new UnionType([tiny, high]));
+
+        Assert.Equal([small, high], refinements.Select(refinement => refinement.Constituent));
+        Assert.Equal([tiny, high], fitting.Select(refinement => refinement.Constituent));
+    }
+
+    [Fact]
+    public void AValueCSharpPlacesInAnUnrefinedConstituent_StaysThere()
+    {
+        var h = new HandBuiltRefinements();
+        var (small, big) = Refinements();
+        var (wide, real, narrow) = (h.Built.Type("Int64"), h.Built.Type("Double"), h.Built.Type("Byte"));
+        var three = h.Literal(3L, IntegerType);
+        var number = CloneFragments.Ref(new LocalVariable("n", IntegerType));
+        var color = CloneFragments.Ref(new LocalVariable("c", HandBuiltModel.Enum("Color", IntegerType)));
+        var placing = new UnionType([wide, real, small, big]);
+
+        Assert.Empty(UnionEntry.Refinements(three, placing));
+        Assert.Empty(UnionEntry.Refinements(number, placing));
+        Assert.Empty(UnionEntry.Refinements(color, placing));
+        Assert.Empty(UnionEntry.Refinements(three, new UnionType([narrow, small, big])));
+        Assert.Equal(2, UnionEntry.Refinements(number, new UnionType([narrow, small, big])).Count);
+    }
+
+    [Theory]
+    [InlineData(1, 2, true)]
+    [InlineData('d', 'a', true)]
+    [InlineData(200, 100, false)]
+    public void ASumCSharpFolds_IsPlacedAsTheConstantItComesTo(object left, object right, bool fitsAByte)
+    {
+        var h = new HandBuiltRefinements();
+        var (small, big) = Refinements();
+        var operand = left is char ? h.Built.Type("Char") : IntegerType;
+        var sum = new BinaryExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(operand, left), BinaryOperatorKind.Add, HandBuiltModel.Literal(operand, right), IntegerType);
+
+        Assert.Equal(fitsAByte, UnionEntry.Refinements(sum, new UnionType([h.Built.Type("Byte"), small, big])).Count == 0);
+    }
+
+    [Fact]
+    public void ARefinementCSharpWouldChoose_IsAskedBeforeOneOfTheValuesOwnType()
+    {
+        var h = new HandBuiltRefinements();
+        var (small, big) = Refinements();
+        var low = h.Refine(h.Built.Type("Int64"), ComparisonKind.LessThan, 100L, "Low");
+        var refinements = UnionEntry.Refinements(h.Literal(3L, IntegerType), new UnionType([small, big, low]));
+
+        Assert.Equal([low, small, big], refinements.Select(refinement => refinement.Constituent));
+    }
+
+    [Fact]
+    public void UnrefinedConstituentsOutrankedByARefinementOfTheValuesType_DoNotHoldIt()
+    {
+        var h = new HandBuiltRefinements();
+        var (small, _) = Refinements();
+        var high = h.Refine(h.Built.Type("Int64"), ComparisonKind.GreaterThan, 1000L, "High");
+        var union = new UnionType([h.Built.Type("Single"), h.Built.Type("Double"), small, high]);
+
+        Assert.Equal([small, high], UnionEntry.Refinements(h.Literal(3L, IntegerType), union).Select(refinement => refinement.Constituent));
+    }
+
+    [Fact]
+    public void AValueItsTypeAlreadyPlaces_SelectsAmongNoRefinements()
+    {
+        var h = new HandBuiltRefinements();
+        var (small, big) = Refinements();
+        var three = h.Literal(3L, IntegerType);
+
+        Assert.Empty(UnionEntry.Refinements(three, new UnionType([small, StringType])));
+        Assert.Empty(UnionEntry.Refinements(three, new UnionType([small, big, IntegerType])));
+        Assert.Empty(UnionEntry.Refinements(CloneFragments.Ref(new LocalVariable("s", small)), new UnionType([small, big])));
+        Assert.Empty(UnionEntry.Refinements(three, small));
+        Assert.Empty(UnionEntry.Refinements(three, null));
     }
 
     [Fact]

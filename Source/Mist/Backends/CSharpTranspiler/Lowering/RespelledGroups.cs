@@ -68,6 +68,12 @@ internal static class RespelledGroups
             receiverType = OpenOwner(owner);
         }
 
+        if(reference.Receiver is ThisExpression self && QualifiedCall.Receiver(self) is ConcreteType restated
+            && QualifiedCall.Name(restated, method, reference.DefaultClosing) is not null)
+        {
+            receiverType = OpenOwner(restated);
+        }
+
         var absorbing = BodyEmitter.AbsorbingStaticHolder(method, reference.Receiver);
         if(absorbing is not null)
         {
@@ -92,7 +98,7 @@ internal static class RespelledGroups
         var factoryClosing = closing ?? BodyEmitter.OpenStaticOwner(absorbing);
         var values = BodyEmitter.StaticOwnerValues(absorbing, qualified, diagnostics).ToList();
         values.AddRange(ConstructorWitnesses.Arguments(factories, factoryClosing));
-        var types = slots.Select(slot => StaticHolders.AbsorbingGroupSlotType(slot, closing as ConstructedType))
+        var types = slots.Select(slot => StaticHolders.SlotTypeIn(slot, closing as ConstructedType))
             .Concat(factories.Select(factory => ConstructorWitnesses.ArgumentType(factory, factoryClosing)));
         var inputs = types.Zip(values, (type, value) => $"({type})({value})").ToList();
         var lambda = $"({function})({body})";
@@ -122,7 +128,7 @@ internal static class RespelledGroups
         {
             target = TypeNameEmitter.Emit(copied);
         }
-        else if(absorbingArguments is not null)
+        else if(absorbingArguments is not null || BodyEmitter.AbsorbsPlainStatic(method, reference.Receiver))
         {
             target = reference.Receiver is TypeReferenceExpression written ? TypeNameEmitter.Emit(written.ReferencedType) : null;
         }

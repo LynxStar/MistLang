@@ -159,6 +159,11 @@ internal static partial class BodyEmitter
         }
 
         var answer = SlotBases.Answered(asExpression.TargetType) is { } copiedBase && SlotBases.IsCopied(copiedBase) ? $"{bound}.{SlotBases.Copy}" : bound;
+        if(UnknownClosings.Of(asExpression.TargetType) is not null)
+        {
+            answer = $"({TypeNameEmitter.Dynamic}){bound}";
+        }
+
         if(reencodes)
         {
             answer = Reencoded(bound, asExpression.TargetType, erasing: false) ?? answer;
@@ -275,6 +280,12 @@ internal static partial class BodyEmitter
                 writer.Append(")");
                 break;
 
+            case var _ when OverloadPinning.IntegralSwitch(argument) is not null:
+                writer.Append("(");
+                EmitCoerced(argument, target, writer, diagnostics);
+                writer.Append(")");
+                break;
+
             default:
                 EmitSubExpression(argument, PrefixPrecedence, writer, diagnostics);
                 break;
@@ -368,6 +379,11 @@ internal static partial class BodyEmitter
         if(UnknownUnions.Entering(value, slot, "") is not null)
         {
             writer.Append(UnknownUnions.Entering(value, slot, Render(value, diagnostics))!);
+            return;
+        }
+
+        if(EmitSelectedRefinement(value, slot, writer, diagnostics))
+        {
             return;
         }
 

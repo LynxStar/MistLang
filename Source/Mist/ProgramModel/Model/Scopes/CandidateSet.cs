@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -238,16 +239,16 @@ internal sealed class CandidateSet(bool closesSignatures = false)
             .ToDictionary(fill => (Method)fill.Filler.Member, fill => (Method)fill.Slot.Member);
     }
 
-    private static Dictionary<MethodCandidate, (IMistType Closing, int Index)>? DefaultOverloadClosings(
+    private static Dictionary<MethodCandidate, (IMistType Closing, int? Index)>? DefaultOverloadClosings(
         IMistType? receiver, List<MethodCandidate> methods, HashSet<string> fills)
     {
-        if(methods.Count < 2 || receiver is null
-            || DefaultSlots.ConcreteReceiver(receiver) is not (ConcreteType or ConstructedType { Definition: ConcreteType }))
+        if(receiver is null || !methods.Exists(candidate => IsAbstractInstance(candidate.Method) && candidate.Method.Body is not null)
+            || DefaultSlots.ConcreteReceiver(receiver) is not { } concrete || concrete is not (ConcreteType or ConstructedType { Definition: ConcreteType }))
         {
             return null;
         }
 
-        var result = new Dictionary<MethodCandidate, (IMistType Closing, int Index)>();
+        var result = new Dictionary<MethodCandidate, (IMistType Closing, int? Index)>();
         var signatures = new HashSet<string>(StringComparer.Ordinal);
         var closings = new List<IMistType>();
         foreach(var candidate in methods)
@@ -273,7 +274,28 @@ internal sealed class CandidateSet(bool closesSignatures = false)
             result[candidate] = (closing, index);
         }
 
-        return closings.Count > 1 && signatures.Count > 1 ? result : null;
+        if(closings.Count != 1)
+        {
+            return signatures.Count > 1 ? result : null;
+        }
+
+        var overloaded = result.Keys.Where(candidate => ConformerOverloads(concrete, candidate.Method, closings[0])).ToList();
+        return overloaded.Count == 0 ? null : overloaded.ToDictionary(candidate => candidate, _ => (closings[0], (int?)null));
+    }
+
+    /// <summary>
+    /// A class that declares its own overload of a default at the same arity exposes that overload alone under the
+    /// name, so a call that selects the default has to say which closing answers it even where only one is left.
+    /// </summary>
+    private static bool ConformerOverloads(IMistType concrete, Method slot, IMistType closing)
+    {
+        var arity = ValuePack.Expand(slot.ParametersList, TypeSubstitution.ForReceiver(closing as ConstructedType), interner: null).Count;
+        var conformer = ConformanceAnalyzer.ReceiverChain(concrete).FirstOrDefault(link =>
+            AbstractInheritance.Reached(link.Type.BaseAbstractTypes, interner: null)
+                .Any(reached => ContextKeys.Same(link.Substitution.Apply(reached.Type, interner: null), closing)));
+
+        return conformer.Type is ClassType type && type.MethodsList.Exists(member =>
+            member.ImplementedClosing is null && member.Name == slot.Name && member.ParametersList.Count == arity);
     }
 
     private static HashSet<string> FilledSignatures(IMistType? receiver, List<MethodCandidate> methods)

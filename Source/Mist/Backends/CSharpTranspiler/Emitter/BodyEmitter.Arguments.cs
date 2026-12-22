@@ -296,6 +296,12 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(parameter is not null && OverloadPinning.CastForSwitch(argument, parameter, closedTarget ?? parameter.Type, callee) is { } chosen)
+        {
+            EmitPinnedArgument(argument, closedTarget ?? parameter.Type, chosen, writer, diagnostics);
+            return;
+        }
+
         if(callee?.Modifiers.IsIntrinsic == true || callee?.Modifiers.IsClrProjected == true)
         {
             if(EmitClrDelegate(argument, closedTarget ?? parameter?.Type, writer, diagnostics))

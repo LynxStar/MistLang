@@ -197,7 +197,7 @@ internal static partial class TypeEmitter
                 {
                     foreach(var ancestor in flattened.Ancestors)
                     {
-                        StructInitEmitter.EmitFor(ancestor, initNames!, writer, diagnostics, ref anyEmitted);
+                        StructInitEmitter.EmitFor(ancestor, initNames!, writer, diagnostics, ref anyEmitted, (StructType)type);
                     }
 
                     absorbed.EmitAccessors(writer);
@@ -222,6 +222,12 @@ internal static partial class TypeEmitter
                 using var statics = property.Modifiers.IsStatic ? SlotReach.OfInheritedStatics(inheritedSlots) : null;
                 using var copied = property.Modifiers.IsStatic ? BodyEmitter.CopyingStatics(type, property.DeclaringType) : null;
                 SeparateMember(writer, ref anyEmitted);
+                if(ClosingProperties.IsKeyed(property))
+                {
+                    ClosingProperties.EmitDeclaration(property, writer);
+                    continue;
+                }
+
                 PropertyEmitter.Emit(
                     property, readonlyMembers.OnProperty(property), readonlyMembers.OnGetterOf(property),
                     writer, diagnostics, type is AbstractType abstractType && InterfaceHiding.Hides(property, abstractType),
@@ -378,9 +384,9 @@ internal static partial class TypeEmitter
             if(concrete is not null)
             {
                 ConformanceEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                InheritedDefaultBridges.EmitRelays(concrete, writer, diagnostics, ref anyEmitted);
                 if(concrete is ClassType conformer)
                 {
-                    InheritedDefaultBridges.EmitRelays(conformer, writer, diagnostics, ref anyEmitted);
                     UnknownClosingRelays.Emit(conformer, writer, diagnostics, ref anyEmitted);
                     InheritedDefaultBridges.EmitInherited(conformer, reimplemented, writer, diagnostics, ref anyEmitted);
                 }
@@ -392,9 +398,10 @@ internal static partial class TypeEmitter
                 }
 
                 ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers);
-                SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                TupleNameBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 IteratorBoilerplateEmitter.Emit(
                     concrete, [.. methods, .. restated.Where(entry => !entry.Explicit && !entry.RoutedClosing && entry.GeneratedName is null).Select(entry => entry.Method)],
                     writer, ref anyEmitted);

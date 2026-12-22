@@ -333,6 +333,15 @@ internal static partial class BodyEmitter
 
     private static void EmitPatternTest(IsPatternExpression test, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(SharedReads.Plan([test.Pattern]) is { } reads)
+        {
+            using var sharing = reads.Enter();
+            writer.Append($"({reads.Cells} && ");
+            EmitPatternTest(test, writer, diagnostics);
+            writer.Append(")");
+            return;
+        }
+
         if(LifetimeLowering.Active.BindingAt(test) is { } lifetime)
         {
             EmitPatternMatch(test, lifetime, writer, diagnostics);

@@ -304,51 +304,45 @@ internal static partial class BodyEmitter
 
     internal static PatternStorage? EmitSwitchSubject(SwitchExpression choice, int precedence, CSharpWriter writer, DiagnosticBag diagnostics, out bool live)
     {
-        var storage = SwitchPatternStorage(choice, diagnostics) ?? ObserveClosingArms(choice, diagnostics);
+        var reads = SharedReads.Plan(choice, forwards: true);
+        using var sharing = reads?.Enter();
+        var storage = SwitchPatternStorage(choice, diagnostics);
         live = storage?.Selection is not null || RetestsLocation(choice, storage)
-            || (storage is not null && choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type)));
+            || (storage is not null && (reads is not null || choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type))));
         if(live)
         {
-            writer.Append(storage!.Selection is { } selection ? $"({selection})" : "true");
+            var selected = string.Join(" && ", new[] { storage!.Selection, reads?.Cells }.OfType<string>());
+            writer.Append(selected.Length > 0 ? $"({selected})" : "true");
         }
         else
         {
             var (readReceiver, _, copyOptional, retainOptional) = SwitchPatternReceiver(choice);
-            EmitScrutinee(choice.Scrutinee, precedence, writer, diagnostics, readReceiver, copyOptional, retainOptional);
+            var held = reads is null ? null : TemporaryName();
+            writer.Append(held is null ? "" : "(");
+            EmitScrutinee(choice.Scrutinee, held is null ? precedence : RelationalPrecedence + 1, writer, diagnostics, readReceiver, copyOptional, retainOptional);
+            writer.Append(held is null ? "" : $" is var {held} && {reads!.Cells} ? {held} : default!)");
         }
 
-        return storage;
+        return reads is null ? storage : new SharedStorage(reads, storage);
     }
 
     internal static void EmitArmTest(SwitchArm arm, SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics,
         bool live = false, string guardLead = " when ", bool includeGuard = true, Action<string>? emitGuard = null, bool forceGuard = false)
     {
-        if(storage is ObservedStorage observed && observed.Arms.TryGetValue(arm, out var decision)
-            && SwitchObservations.Render(decision, observed.Location, diagnostics) is var test && test != "true")
-        {
-            BindPatternLocations(arm.Pattern, choice.Scrutinee, arm, null, LifetimeLowering.Active.HoldsScrutinee(choice));
-            writer.Append($"var _{guardLead}{test}");
-            if(includeGuard && (arm.Guard is not null || forceGuard))
-            {
-                if(emitGuard is null)
-                {
-                    EmitSwitchGuard(arm.Guard!, " && ", writer, diagnostics);
-                }
-                else
-                {
-                    emitGuard(" && ");
-                }
-            }
-
-            return;
-        }
-
+        using var sharing = storage is SharedStorage shared ? shared.Reads.Enter() : null;
+        storage = storage is SharedStorage { Located: var located } ? located : storage;
         BindPatternLocations(arm.Pattern, choice.Scrutinee, arm, storage, LifetimeLowering.Active.HoldsScrutinee(choice));
         if(storage is not null && BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type))
         {
-            var condition = RenderLocatedPattern(arm.Pattern, storage.Location, choice.Scrutinee.Type, diagnostics);
+            var condition = sharedReads?.Forwards(choice.Scrutinee.Type) == true
+                ? sharedReads.RenderForwarded(arm, storage.Location, choice.Scrutinee.Type, diagnostics)
+                : RenderLocatedPattern(arm.Pattern, storage.Location, choice.Scrutinee.Type, diagnostics);
             writer.Append($"var _{guardLead}{condition}");
-            if(includeGuard && arm.Guard is { } guard)
+            if(includeGuard && emitGuard is not null && (arm.Guard is not null || forceGuard))
+            {
+                emitGuard(" && ");
+            }
+            else if(includeGuard && arm.Guard is { } guard)
             {
                 writer.Append($" && {RenderAt(guard, GetPrecedence(BinaryOperatorKind.LogicalAnd), diagnostics)}");
             }
@@ -375,7 +369,14 @@ internal static partial class BodyEmitter
         using var scrutinee = Subject(subject, copyOptional);
         using var armed = ArmHead();
         var owned = Evaluated(arm.Pattern);
+        var reads = SharedReads.Plan([arm.Pattern], SharedReads.Suspends(arm));
+        using var sharing = reads?.Enter();
         var hoisted = new List<HoistedTest>();
+        if(reads is not null)
+        {
+            hoisted.Add(new HoistedTest(reads.Cells));
+        }
+
         var evaluating = owned.Count > 0 ? TemporaryName() : null;
         var head = evaluating is null ? writer : new CSharpWriter();
         var (members, original, guardReceiver) = OptionalReceiverPatterns(arm.Pattern, subject, retainOptional);

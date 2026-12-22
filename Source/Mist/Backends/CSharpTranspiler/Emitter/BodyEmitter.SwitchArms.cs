@@ -97,6 +97,9 @@ internal static partial class BodyEmitter
 
         if(DeferredSwitchTail.Declare(arms, choice.Scrutinee.Type, plan, writer) is { } tail)
         {
+            var reads = SharedReads.Plan(choice);
+            using var sharing = reads?.Enter();
+            reads?.Declare(writer);
             using(writer.Block())
             {
                 EmitNativeArms(choice, tail.SubjectArms, guards, emitResult, writer, diagnostics, tail);

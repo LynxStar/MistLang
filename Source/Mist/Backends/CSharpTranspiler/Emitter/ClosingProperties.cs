@@ -57,6 +57,8 @@ internal sealed class ClosingProperties : IDisposable
         current = null;
     }
 
+    public static bool Any => current?.keyed.Count > 0;
+
     public static bool IsKeyed(Property? property)
     {
         return property is not null && current?.keyed.Contains((Property)BaseMembers.Canonical(property)) == true;

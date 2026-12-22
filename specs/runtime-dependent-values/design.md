@@ -1473,9 +1473,13 @@ answers one property differently at two closings, with qualified members or with
 whose key holds the closing the access goes through (`ClosingProperties`). Every
 read, write and property pattern through a closing goes to that indexer, and so
 does the count that a list pattern or an index from the end reads. Patterns test
-such a member in the order it is written, and read it once however many arms or
-alternatives name it, as C# reads a property. A property that no type answers in
-two ways stays a plain interface property.
+such a member in the order it is written. One `is` test reads it once however many
+alternatives name it, and one `switch` once however many arms do, as C# reads a
+property (`SharedReads`). The exception is a `switch` that C# cannot test as one
+decision, as where its result is a location or an arm takes ownership of the value.
+It tests its arms one after another, and each arm reads any property again,
+answered by closing or not. A property that no type answers in two ways stays a
+plain interface property.
 
 The delivery hands in two lists, each entry marked as above: every way a value
 enters, leaves and is tested in a union whose constituents coincide; and every

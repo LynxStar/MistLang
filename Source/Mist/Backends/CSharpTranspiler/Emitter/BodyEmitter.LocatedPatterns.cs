@@ -16,7 +16,7 @@ internal static partial class BodyEmitter
 {
     private static bool BorrowsPatternReceiver(Pattern pattern, IMistType scrutinee)
     {
-        return RunsStructGetterBesideSlot(pattern, scrutinee) || WritesPatternReceiver(pattern);
+        return RunsStructGetterBesideSlot(pattern, scrutinee) || WritesPatternReceiver(pattern) || sharedReads?.Forwards(scrutinee) == true;
     }
 
     private static bool WritesPatternReceiver(Pattern pattern)
@@ -46,6 +46,11 @@ internal static partial class BodyEmitter
             return RenderLocatedPattern(pattern, read, type, diagnostics);
         }
 
+        if(PropertyClauses(pattern).Select(clause => sharedReads?.Copy(clause)).FirstOrDefault(copy => copy is not null) is { } copied)
+        {
+            return $"({copied.Hold(read)} && {RenderLocatedPattern(pattern, copied.Value, type, diagnostics)})";
+        }
+
         var held = TemporaryName();
         return $"({read} is var {held} && {RenderLocatedPattern(pattern, held, type, diagnostics)})";
     }
@@ -53,14 +58,19 @@ internal static partial class BodyEmitter
     // C# structural patterns can copy a struct scrutinee before calling an accessor.
     private static string RenderLocatedPattern(Pattern pattern, string location, IMistType type, DiagnosticBag diagnostics)
     {
+        if(sharedReads?.Forwards(type) == true && AlwaysHolds(pattern, type))
+        {
+            return "true is var _";
+        }
+
         if(BorrowsPatternReceiver(pattern, type))
         {
             switch(pattern)
             {
                 case PropertyPattern property when SameLocationType(type, property.NarrowedType):
                     return RenderLocatedProperties(property, location, type, diagnostics);
-                case ListPattern list when SameLocationType(type, list.NarrowedType) && PatternCalls.CountOf(list) is { } count:
-                    return RenderLocatedList(list, count, location, diagnostics);
+                case ListPattern list when SameLocationType(type, list.NarrowedType) && (PatternCalls.CountOf(list) is not null || sharedReads?.Forwards(type) == true):
+                    return RenderLocatedList(list, location, diagnostics);
                 case ConjunctionPattern conjunction:
                     return "(" + string.Join(" && ", conjunction.Operands.Select(part => RenderLocatedPattern(part, location, type, diagnostics))) + ")";
                 case DisjunctionPattern disjunction:
@@ -74,6 +84,13 @@ internal static partial class BodyEmitter
         return EnumVariantTested(pattern) is { } variant
             ? $"({location} == {Render(variant, diagnostics)})"
             : RenderPatternCondition(pattern, location, diagnostics);
+    }
+
+    private static bool AlwaysHolds(Pattern pattern, IMistType type)
+    {
+        return !PatternCalls.TestsOrBinds(pattern)
+            || pattern is ListPattern { Binding: null, Elements: [{ IsSlice: true, Subpattern: null }] }
+            || (pattern is TypeTestPattern { Binding: null, Refinement: null, TestsAbsence: false, MovesScrutinee: false } && SameLocationType(type, pattern.NarrowedType));
     }
 
     private static string RenderLocatedProperties(PropertyPattern property, string location, IMistType type, DiagnosticBag diagnostics)
@@ -116,16 +133,15 @@ internal static partial class BodyEmitter
         return tests.Count == 0 ? "true" : "(" + string.Join(" && ", tests) + ")";
     }
 
-    private static string RenderLocatedList(ListPattern list, Property count, string location, DiagnosticBag diagnostics)
+    private static string RenderLocatedList(ListPattern list, string location, DiagnosticBag diagnostics)
     {
         CheckListSlice(list, diagnostics);
         var size = TemporaryName();
         var slice = SlicePosition(list);
-        var fixedSize = list.Elements.Count - (slice < 0 ? 0 : 1);
         var tests = new List<string>
         {
-            $"{ClosingProperties.Through(list.CountMember, list.NarrowedType, location, diagnostics) ?? $"{location}.{IdentifierSpelling.Of(count.Name)}"} is var {size}",
-            $"{size} {(slice < 0 ? "==" : ">=")} {fixedSize}",
+            $"{shared(null, ClosingProperties.Through(list.CountMember, list.NarrowedType, location, diagnostics) ?? $"{location}.{CountName(list)}")} is var {size}",
+            $"{size} {(slice < 0 ? "==" : ">=")} {FixedSize(list)}",
         };
         for(var i = 0; i < list.Elements.Count; i++)
         {
@@ -134,13 +150,33 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            var suffix = list.Elements.Count - i - 1;
-            var value = i == slice ? RenderLocatedSlice(list, location, size, i, suffix)
-                : $"{location}[{LocatedIndex(list, size, i, slice >= 0 && i > slice, suffix + 1)}]";
-            tests.Add(RenderLocatedMember(part, value, type, diagnostics));
+            tests.Add(RenderLocatedMember(part, shared(i, LocatedElement(list, location, size, i)), type, diagnostics));
         }
 
         return "(" + string.Join(" && ", tests) + ")";
+
+        string shared(int? element, string read)
+        {
+            return sharedReads?.Of(list, element)?.Read(read) ?? read;
+        }
+    }
+
+    private static string CountName(ListPattern list)
+    {
+        return PatternCalls.CountOf(list) is { } count ? IdentifierSpelling.Of(count.Name) : "Length";
+    }
+
+    private static int FixedSize(ListPattern list)
+    {
+        return list.Elements.Count - (SlicePosition(list) < 0 ? 0 : 1);
+    }
+
+    private static string LocatedElement(ListPattern list, string location, string size, int index)
+    {
+        var slice = SlicePosition(list);
+        var suffix = list.Elements.Count - index - 1;
+        return index == slice ? RenderLocatedSlice(list, location, size, index, suffix)
+            : $"{location}[{LocatedIndex(list, size, index, slice >= 0 && index > slice, suffix + 1)}]";
     }
 
     private static void CheckListSlice(ListPattern list, DiagnosticBag diagnostics)

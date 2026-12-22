@@ -1,7 +1,9 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -140,10 +142,18 @@ public sealed class ClosingPropertyEmissionTests
         using var properties = Keyed();
         var either = new DisjunctionPattern(HandBuiltModel.Node(), At(1), [Members((count, 1)), Members((count, 3))]);
 
-        var tested = Tested(either);
+        AssertSharesCount(Tested(either), reads: 2);
+    }
 
-        Assert.Contains("default(bool) is var __e1 && default(int)! is var __e2", tested);
-        Assert.Equal(2, tested.Split($"(__e1 || ((__e2 = __e3[{Key}]) is var _ && (__e1 = true)))").Length - 1);
+    [Fact]
+    public void AConjunctionThatBindsAMemberItTestedBindsTheValueItTested()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var bound = new CatchAllPattern(HandBuiltModel.Node(), slots.Int, new LocalVariable("c", slots.Int));
+        var both = new ConjunctionPattern(HandBuiltModel.Node(), At(1), [Members((count, 1)), Members(bound)]);
+
+        Assert.Equal($"(default(bool) is var __e1 && default(int)! is var __e2 && (a is {{ }} __e3 and {{ }} __e4 && ({Shared("__e3")} is 1) && ({Shared("__e4")} is var c)))", Tested(both));
     }
 
     [Fact]
@@ -151,17 +161,125 @@ public sealed class ClosingPropertyEmissionTests
     {
         using var routes = SlotRoutes.Enter([slot]);
         using var properties = Keyed();
-        var choice = new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(At(1), "a"),
-        [
-            new SwitchArm(HandBuiltModel.Node(), Members((count, 1)), null, HandBuiltModel.Literal(slots.Int, 10L)),
-            new SwitchArm(HandBuiltModel.Node(), Members((count, 3)), null, HandBuiltModel.Literal(slots.Int, 30L)),
-            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), At(1), null), null, HandBuiltModel.Literal(slots.Int, 0L)),
-        ], slots.Int);
 
-        var emitted = ValueRouteProbes.Emit(choice);
+        var emitted = Chosen(At(1), Members((count, 1)), Members((count, 3)));
 
-        Assert.StartsWith("(a is var __e3 && default(bool) is var __e1 && default(int)! is var __e2) switch", emitted, StringComparison.Ordinal);
-        Assert.Equal(2, emitted.Split($"(__e1 || ((__e2 = __e3[{Key}]) is var _ && (__e1 = true)))").Length - 1);
+        Assert.StartsWith("(a is var __e3 && default(bool) is var __e1 && default(int)! is var __e2 ? __e3 : default!) switch", emitted, StringComparison.Ordinal);
+        AssertSharesCount(emitted, reads: 2);
+    }
+
+    [Fact]
+    public void AnArmForAbsenceLeavesTheOtherArmsOneRead()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var optional = new UnionType([At(1), new HandBuiltModel().Type("Void")]);
+        var absent = new TypeTestPattern(HandBuiltModel.Node(), new HandBuiltModel().Type("Void"), null) { TestsAbsence = true };
+
+        var emitted = Chosen(optional, absent, Members((count, 1)), Members((count, 3)));
+
+        Assert.Contains("{ null => 0, ", emitted, StringComparison.Ordinal);
+        AssertSharesCount(emitted, reads: 2);
+    }
+
+    [Fact]
+    public void ArmsOverAUnionShareTheReadOfOneConstituent()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var union = new UnionType([At(1), HandBuiltModel.Class("Other")]);
+
+        AssertSharesCount(Chosen(union, held(1), held(3)), reads: 2);
+
+        ConjunctionPattern held(long value)
+        {
+            var test = new TypeTestPattern(HandBuiltModel.Node(), At(1), null, At(1)) { UnionInput = union };
+            return new ConjunctionPattern(HandBuiltModel.Node(), At(1), [test, Members((count, value))]) { UnionInput = union };
+        }
+    }
+
+    [Fact]
+    public void AMemberTestedInsideAPatternAndBesideAnotherIsReadOnce()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+
+        var emitted = Chosen(At(1), Members((count, 1), (first, 2)), Members((first, 3)));
+
+        Assert.DoesNotContain("First:", emitted, StringComparison.Ordinal);
+        Assert.Equal(2, emitted.Split(".First : ").Length - 1);
+    }
+
+    [Fact]
+    public void ArmsShareTheReadOfAnElementOfAnArray()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var array = new OwnedTypeArgumentShapes().ArrayOf(At(1));
+
+        AssertSharesCount(Chosen(array, held(1), held(3)), reads: 2);
+
+        ListPattern held(long value)
+        {
+            return new ListPattern(HandBuiltModel.Node(), [new ListPatternElement(Members((count, value)), IsSlice: false, At(1))], array);
+        }
+    }
+
+    [Fact]
+    public void AStructRunsItsGettersOnTheValueTheArmsTest()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+        var holder = HandBuiltModel.Struct("Holder");
+        var held = Computed(holder, "Held", At(1));
+        var size = Computed(holder, "Size", slots.Int);
+
+        var local = Chosen(holder, sized(1, 5), sized(3, 6));
+        var copied = Chosen(new HandBuiltModel().Type("Unknown"), sized(1, 5), sized(3, 6));
+
+        Assert.Equal(2, local.Split(" = a.Size : ").Length - 1);
+        Assert.Equal(2, local.Split(" = a.Held : ").Length - 1);
+        _ = Assert.Single(Regex.Matches(copied, @"default\(Holder\)! is var (__e\d+)"));
+        var copy = Regex.Match(copied, @"default\(Holder\)! is var (__e\d+)").Groups[1].Value;
+        Assert.Equal(2, copied.Split($" = {copy}.Size : ").Length - 1);
+        Assert.Equal(2, copied.Split($" = {copy}.Held : ").Length - 1);
+
+        PropertyPattern sized(long counted, long value)
+        {
+            return new PropertyPattern(HandBuiltModel.Node(), holder,
+            [
+                new PropertySubpattern(HandBuiltModel.Node(), held.Name, Members((count, counted)), At(1), new PropertyResult(held, holder, [])),
+                new PropertySubpattern(HandBuiltModel.Node(), size.Name, Equal(value), slots.Int, new PropertyResult(size, holder, [])),
+            ]);
+        }
+    }
+
+    [Fact]
+    public void ADiscardedMemberIsNotRead()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        using var properties = Keyed();
+
+        Assert.Equal("a is { }", Tested(Members(new CatchAllPattern(HandBuiltModel.Node(), slots.Int, null))));
+    }
+
+    private static string Shared(string receiver)
+    {
+        return $"(__e1 ? __e2 : (__e1 = true) ? __e2 = {receiver}[{Key}] : __e2)";
+    }
+
+    private static void AssertSharesCount(string emitted, int reads)
+    {
+        Assert.Contains("default(bool) is var __e1 && default(int)! is var __e2", emitted, StringComparison.Ordinal);
+        Assert.Equal(reads, emitted.Split("(__e1 ? __e2 : (__e1 = true) ? __e2 = ").Length - 1);
+        Assert.Equal(reads, emitted.Split($"[{Key}] : __e2)").Length - 1);
+    }
+
+    private string Chosen(IMistType subject, params Pattern[] patterns)
+    {
+        var arms = patterns.Append(new CatchAllPattern(HandBuiltModel.Node(), subject, null))
+            .Select((pattern, i) => new SwitchArm(HandBuiltModel.Node(), pattern, null, HandBuiltModel.Literal(slots.Int, (long)i)));
+        return ValueRouteProbes.Emit(new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(subject, "a"), [.. arms], slots.Int));
     }
 
     private ConstructedType At(long value)
@@ -196,6 +314,12 @@ public sealed class ClosingPropertyEmissionTests
             new PropertySubpattern(HandBuiltModel.Node(), member.Member.Name, Equal(member.Value), slots.Int, new PropertyResult(member.Member, contract, [])))]);
     }
 
+    private PropertyPattern Members(Pattern tested)
+    {
+        return new PropertyPattern(HandBuiltModel.Node(), At(1),
+            [new PropertySubpattern(HandBuiltModel.Node(), count.Name, tested, slots.Int, new PropertyResult(count, contract, []))]);
+    }
+
     private ListPattern Listed(params long?[] elements)
     {
         return new ListPattern(HandBuiltModel.Node(), [.. elements.Select(value => new ListPatternElement(
@@ -216,6 +340,13 @@ public sealed class ClosingPropertyEmissionTests
         }
 
         return type;
+    }
+
+    private static Property Computed(MemberType type, string name, IMistType read)
+    {
+        var property = new Property(name, (MistType)read, DeclarationFragments.Public) { DeclaringType = type, Getter = new PropertyAccessor() };
+        type.PropertiesList.Add(property);
+        return property;
     }
 
     private Property Declare(MemberType type, string name)

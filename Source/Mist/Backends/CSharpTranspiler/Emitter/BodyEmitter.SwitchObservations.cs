@@ -13,11 +13,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private sealed partial class SwitchObservations(bool allowStackStorage = false, bool narrows = false)
+    private sealed partial class SwitchObservations(bool allowStackStorage = false)
     {
         private readonly List<Observation> reads = [];
-
-        private readonly List<Observation> narrowings = [];
 
         public bool HasReads => reads.Count != 0;
 
@@ -26,23 +24,9 @@ internal static partial class BodyEmitter
             foreach(var read in reads)
             {
                 writer.WriteLine($"bool {read.Seen} = false;");
-                writer.WriteLine($"{Spelled(read)} {read.Value} = default!;");
+                var type = read.Type is { } valueType ? TypeNameEmitter.EmitInferable(valueType) : "int";
+                writer.WriteLine($"{type} {read.Value} = default!;");
             }
-        }
-
-        public string Cells()
-        {
-            return string.Join(" && ", reads.Select(read => $"default(bool) is var {read.Seen} && default({Spelled(read)})! is var {read.Value}"));
-        }
-
-        private static string Spelled(Observation read)
-        {
-            return read.Type is { } type ? TypeNameEmitter.EmitInferable(type) : "int";
-        }
-
-        public Decision? Plan(Pattern pattern, IMistType type)
-        {
-            return Plan(pattern, type, new HashSet<LocalVariable>());
         }
 
         public Decision? Plan(SwitchArm arm, IMistType type, IReadOnlySet<LocalVariable> bindings)
@@ -62,7 +46,6 @@ internal static partial class BodyEmitter
                     && test.Binding?.IsRef != true => TypeNameEmitter.IsValueKind(type) ? Accept(test.Binding, bindings, input) : new Leaf(test, input),
                 TypeTestPattern { Refinement: null, MovesScrutinee: false, Captures.Count: 0, Binding: null or { IsRef: false } }
                     when input is not null => new Leaf(pattern, input),
-                TypeTestPattern test when narrows && Tests(test) => new Narrow(test, type),
                 CatchAllPattern catchAll when catchAll.Binding?.IsRef != true => Accept(catchAll.Binding, bindings, input),
                 ComparisonPattern or RegexPattern when input is not null => new Leaf(pattern, input),
                 ListPattern list => PlanList(list, type, bindings, input),
@@ -135,53 +118,13 @@ internal static partial class BodyEmitter
                 }
 
                 parts.Add(part);
-
-                if(all && part is Narrow { Test.NarrowedType: var narrowed })
-                {
-                    if(Narrowed(narrowed) is not { } held)
-                    {
-                        return null;
-                    }
-
-                    (type, input) = (narrowed, held);
-                }
             }
 
             return new Group(parts, all);
         }
 
-        private static bool Tests(TypeTestPattern test)
-        {
-            return test is { Refinement: null, TestsAbsence: false, MovesScrutinee: false, UnionInput: null, Captures.Count: 0, Binding: null or { IsRef: false } };
-        }
-
-        private Observation? Narrowed(IMistType type)
-        {
-            if(!TypeNameEmitter.IsReferenceKind(type) || type is UnknownType || OptionalUnion.IsOptional(type) || SlotBases.Asked(type) is not null)
-            {
-                return null;
-            }
-
-            var previous = narrowings.Find(narrowed => narrowed.Type == type);
-            if(previous is null)
-            {
-                previous = new Observation(null, type, null, [], type, "") { Cast = TypeNameEmitter.Emit(type) };
-                narrowings.Add(previous);
-            }
-
-            return previous;
-        }
-
         private Decision? PlanProperty(PropertyPattern property, IMistType type, IReadOnlySet<LocalVariable> bindings, Observation? input)
         {
-            if(narrows && input is null && property.TypeTest is { } narrowing && !DeferredSwitchTail.IsSubjectType(narrowing, type))
-            {
-                return Tests(narrowing) && Narrowed(narrowing.NarrowedType) is { } held
-                    && PlanProperty(new PropertyPattern(property.Node, property.NarrowedType, property.Subpatterns, property.Binding), narrowing.NarrowedType, bindings, held) is { } members
-                        ? new Group([new Narrow(narrowing, type), members], All: true)
-                        : null;
-            }
-
             var payload = OptionalPayload(input);
             var receiver = payload ?? type;
             if(property.NarrowedType != receiver || (OptionalUnion.IsOptional(type) && payload is null) ||
@@ -292,7 +235,6 @@ internal static partial class BodyEmitter
             return decision switch
             {
                 Bind bind => $"({Value(bind.Input, subject, bind.UnwrapOptional)} is var {LocalNames.Of(bind.Local)})",
-                Narrow narrow => RenderNarrow(narrow, subject, diagnostics),
                 Leaf leaf => RenderLeaf(leaf, subject, diagnostics),
                 Present present => $"({Value(present.Input, subject)} is not null)",
                 ListLength length => $"({length.Input.Value} {(length.Exact ? "==" : ">=")} {length.Required})",
@@ -303,12 +245,6 @@ internal static partial class BodyEmitter
                 Group group => $"({string.Join(group.All ? " && " : " || ", group.Parts.Select(part => Render(part, subject, diagnostics)))})",
                 _ => throw new InvalidOperationException(),
             };
-        }
-
-        private static string RenderNarrow(Narrow narrow, string? subject, DiagnosticBag diagnostics)
-        {
-            using var receiver = Subject(narrow.Subject);
-            return RenderPatternCondition(narrow.Test, Value(null, subject), diagnostics);
         }
 
         private static string RenderLeaf(Leaf leaf, string? subject, DiagnosticBag diagnostics)
@@ -350,11 +286,6 @@ internal static partial class BodyEmitter
 
         private static string Value(Observation? input, string? subject, bool unwrapOptional = false)
         {
-            if(input?.Cast is { } cast)
-            {
-                return $"(({cast})(object){Value(null, subject)})";
-            }
-
             var value = input?.Value ?? subject ?? throw new InvalidOperationException("The switch continuation needs its original receiver.");
             return unwrapOptional && OptionalPayload(input) is { } payload && TypeNameEmitter.IsValueKind(payload)
                 ? $"{value}.GetValueOrDefault()" : value;
@@ -366,15 +297,11 @@ internal static partial class BodyEmitter
             public string Seen { get; } = TemporaryName();
 
             public string Value { get; } = TemporaryName();
-
-            public string? Cast { get; init; }
         }
 
         public abstract record Decision;
 
         public sealed record Bind(LocalVariable Local, Observation? Input, bool UnwrapOptional = false) : Decision;
-
-        public sealed record Narrow(TypeTestPattern Test, IMistType Subject) : Decision;
 
         public sealed record Leaf(Pattern Pattern, Observation? Input) : Decision;
 

@@ -2043,8 +2043,15 @@ internal static partial class BodyEmitter
     private static (string Text, List<HoistedTest> Hoisted) RenderPattern(
         Pattern pattern, DiagnosticBag diagnostics, UnionType? carrier = null, bool copyBindings = false, string? optionalGuardReceiver = null)
     {
+        var reads = SharedReads.Plan([pattern]);
+        using var sharing = reads?.Enter();
         var scratch = new CSharpWriter();
         var hoisted = new List<HoistedTest>();
+        if(reads is not null)
+        {
+            hoisted.Add(new HoistedTest(reads.Cells));
+        }
+
         // Bind independent snapshots after structural reads and before the guards that can use them.
         using var bindings = copyBindings ? new BindingCopies(hoisted, optionalGuardReceiver) : null;
 
@@ -2303,11 +2310,6 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(EmitObservedAlternatives(pattern, hoisted, writer, diagnostics))
-        {
-            return;
-        }
-
         if(hoisted is not null && BooleanPatternConditions.Requires(pattern, matchedSubject, patternSubject))
         {
             var bound = TemporaryName();
@@ -2387,7 +2389,7 @@ internal static partial class BodyEmitter
                 EmitTuplePattern(tuple, hoisted, writer, diagnostics);
                 break;
 
-            case ListPattern list when ReadsClosingProperty(list):
+            case ListPattern list when ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType) || (hoisted is not null && ReadsClosingProperty(list)):
                 EmitListByClosing(list, hoisted, writer, diagnostics);
                 break;
 

@@ -28,10 +28,15 @@ internal static partial class BodyEmitter
     {
         return node switch
         {
-            PropertyPattern property => property.Subpatterns.Any(subpattern => ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType)),
-            ListPattern list => ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType),
+            PropertyPattern property => property.Subpatterns.Any(subpattern => ReadsClosing(property, subpattern)),
+            ListPattern list => sharedReads?.Shares(list) == true || ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType),
             _ => false,
         };
+    }
+
+    private static bool ReadsClosing(PropertyPattern property, PropertySubpattern subpattern)
+    {
+        return sharedReads?.Of(subpattern) is not null || ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType);
     }
 
     private static bool RunsStructGetterBesideSlot(Pattern pattern, IMistType scrutinee)
@@ -42,8 +47,65 @@ internal static partial class BodyEmitter
         }
 
         var clauses = PropertyClauses(pattern).Where(clause => SameLocationType(scrutinee, clause.NarrowedType)).ToList();
-        return clauses.Exists(clause => InstanceSlotReads.Of(clause).Any())
-            && clauses.Exists(clause => clause.Subpatterns.Any(subpattern => subpattern.Member is PropertyResult { Property.Getter.IsAuto: false }));
+        return (clauses.Exists(clause => InstanceSlotReads.Of(clause).Any()) && clauses.Exists(clause => clause.Subpatterns.Any(RunsGetter)))
+            || clauses.Exists(clause => clause.Subpatterns.Any(subpattern => sharedReads?.Of(subpattern) is not null))
+            || (ClosingProperties.Any && !RefStructs.Is(scrutinee) && DisplacedStructClauses(pattern).Intersect(clauses).Any());
+    }
+
+    private static bool RunsGetter(PropertySubpattern subpattern)
+    {
+        return subpattern.Member is PropertyResult { Property: { Modifiers.IsStatic: false, Getter.IsAuto: false } };
+    }
+
+    private static List<PropertyPattern> DisplacedStructClauses(Pattern pattern)
+    {
+        var found = new List<PropertyPattern>();
+        var beside = false;
+        visit(pattern);
+        return found;
+
+        void visit(Pattern part)
+        {
+            beside |= part is ListPattern ? ReadsClosingProperty(part)
+                : part is NegatedPattern or DisjunctionPattern && SlotBases.WithRefinements(part).Any(ReadsClosingProperty);
+            switch(part)
+            {
+                case PropertyPattern property:
+                    foreach(var subpattern in property.Subpatterns.Where(subpattern => PatternCalls.TestsOrBinds(subpattern.Pattern)))
+                    {
+                        if(beside && RunsGetter(subpattern) && TypeNameEmitter.IsValueKind(property.NarrowedType))
+                        {
+                            found.Add(property);
+                        }
+
+                        beside |= ReadsClosing(property, subpattern);
+                        visit(subpattern.Pattern);
+                    }
+
+                    break;
+
+                default:
+                    foreach(var nested in Parts(part))
+                    {
+                        visit(nested);
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    private static IEnumerable<Pattern> Parts(Pattern pattern)
+    {
+        return pattern switch
+        {
+            NegatedPattern negated => [negated.Operand],
+            ConjunctionPattern conjunction => conjunction.Operands,
+            DisjunctionPattern disjunction => disjunction.Operands,
+            TuplePattern tuple => tuple.Elements,
+            ListPattern list => list.Elements.Select(element => element.Subpattern).OfType<Pattern>(),
+            _ => [],
+        };
     }
 
     private static IEnumerable<PropertyPattern> PropertyClauses(Pattern pattern)
@@ -110,6 +172,12 @@ internal static partial class BodyEmitter
 
         var held = TemporaryName();
         writer.Append($"{{ }} {held}");
+        if(PropertyClauses(tested).Select(clause => sharedReads?.Copy(clause)).FirstOrDefault(copy => copy is not null) is { } copied)
+        {
+            hoisted.Add(new HoistedTest(copied.Hold(held), ReadsSlot: true));
+            held = copied.Value;
+        }
+
         hoisted.Add(new HoistedTest(RenderLocatedPattern(tested, held, lead.NarrowedType, diagnostics), ReadsSlot: true));
         if(lead is TypeTestPattern { Binding: { } binding })
         {
@@ -131,7 +199,13 @@ internal static partial class BodyEmitter
         for(; property is not null && next < property.Subpatterns.Count; next++)
         {
             var subpattern = property.Subpatterns[next];
-            if(InstanceSlotReads.Through(property, subpattern) is not null || ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType) || (hoisted is not null && SlotTested(hoisted)))
+            var keyed = ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType);
+            if(keyed && !PatternCalls.TestsOrBinds(subpattern.Pattern))
+            {
+                continue;
+            }
+
+            if(InstanceSlotReads.Through(property, subpattern) is not null || keyed || (hoisted is not null && (SlotTested(hoisted) || sharedReads?.Of(subpattern) is not null)))
             {
                 break;
             }
@@ -161,10 +235,18 @@ internal static partial class BodyEmitter
             return;
         }
 
+        var bound = held;
+        var copy = sharedReads?.Copy(property);
+        if(copy is not null)
+        {
+            hoisted.Add(new HoistedTest(copy.Hold(held), ReadsSlot: true));
+            held = copy.Value;
+        }
+
         while(next < property.Subpatterns.Count)
         {
             var subpattern = property.Subpatterns[next];
-            if(SlotRead(property, subpattern, held, diagnostics) is { } read)
+            if(PatternCalls.TestsOrBinds(subpattern.Pattern) && SlotRead(property, subpattern, held, diagnostics) is { } read)
             {
                 using var member = Subject(subpattern.MemberType);
                 hoisted.Add(new HoistedTest(RenderPatternCondition(subpattern.Pattern, read, diagnostics), ReadsSlot: true));
@@ -180,15 +262,20 @@ internal static partial class BodyEmitter
             });
         }
 
+        if(copy is not null && property.Binding is not null)
+        {
+            hoisted.Add(new HoistedTest($"({bound} = {held}) is var _"));
+        }
+
         if(ReferenceEquals(bindingCopies?.Tests, hoisted))
         {
-            bindingCopies!.Place(held);
+            bindingCopies!.Place(bound);
         }
     }
 
     private static void EmitListByClosing(ListPattern list, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(PatternCalls.CountOf(list) is not { } count)
+        if(PatternCalls.CountOf(list) is null)
         {
             writer.Append("{ }");
             return;
@@ -202,7 +289,7 @@ internal static partial class BodyEmitter
 
         var held = TemporaryName();
         writer.Append($"{{ }} {held}");
-        hoisted.Add(new HoistedTest(RenderLocatedList(list, count, held, diagnostics), ReadsSlot: true));
+        hoisted.Add(new HoistedTest(RenderLocatedList(list, held, diagnostics), ReadsSlot: true));
     }
 
     private static void EmitListAfterSlot(ListPattern list, List<HoistedTest> hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -232,7 +319,8 @@ internal static partial class BodyEmitter
     {
         if(InstanceSlotReads.Through(property, subpattern) is null)
         {
-            return ClosingProperties.Through(subpattern.Member as PropertyResult, property.NarrowedType, held, diagnostics);
+            var read = ClosingProperties.Through(subpattern.Member as PropertyResult, property.NarrowedType, held, diagnostics);
+            return sharedReads?.Of(subpattern) is { } cell ? cell.Read(read ?? held + SharedReads.Access(property, subpattern)) : read;
         }
 
         var local = new LocalVariable(held, property.NarrowedType);

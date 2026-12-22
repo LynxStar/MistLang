@@ -78,7 +78,7 @@ internal static class StructStamp
             .Concat(Members(definition, closing).SelectMany(member => PartFactoryReads(member, seen)));
     }
 
-    private static bool HoldsWitnessed(IMistType type, HashSet<IMistType> seen, bool includeFactories = false)
+    private static bool HoldsWitnessed(IMistType type, HashSet<IMistType> seen)
     {
         if(!seen.Add(type))
         {
@@ -89,12 +89,11 @@ internal static class StructStamp
         {
             TypeParameter parameter => ClosingWitnesses.IsWitnessed(parameter),
             ConstructedType { Definition: StructType definition } constructed => ClosingWitnesses.Stored(definition).Count > 0
-                || (includeFactories && ConstructorWitnesses.RequiredBy(constructed).Any(factory => ClosingWitnesses.IsFactored(factory.Parameter)))
-                || Members(definition, TypeSubstitution.ForReceiver(constructed)).Any(member => HoldsWitnessed(member, seen, includeFactories)),
-            StructType definition when includeFactories => Members(definition, TypeSubstitution.Empty)
-                .Any(member => HoldsWitnessed(member, seen, includeFactories)),
-            TupleType tuple => tuple.ElementTypes.Any(element => HoldsWitnessed(element, seen, includeFactories)),
-            NamedTupleType named => named.ElementTypes.Any(element => HoldsWitnessed(element, seen, includeFactories)),
+                || ConstructorWitnesses.RequiredBy(constructed).Any(factory => ClosingWitnesses.IsFactored(factory.Parameter))
+                || Members(definition, TypeSubstitution.ForReceiver(constructed)).Any(member => HoldsWitnessed(member, seen)),
+            StructType definition => Members(definition, TypeSubstitution.Empty).Any(member => HoldsWitnessed(member, seen)),
+            TupleType tuple => tuple.ElementTypes.Any(element => HoldsWitnessed(element, seen)),
+            NamedTupleType named => named.ElementTypes.Any(element => HoldsWitnessed(element, seen)),
             _ => false,
         };
     }
@@ -125,7 +124,7 @@ internal static class StructStamp
 
     public static bool Needed(IMistType type)
     {
-        return HeldByValue(type) is not null || HoldsWitnessed(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance), includeFactories: true);
+        return HeldByValue(type) is not null || HoldsWitnessed(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
     }
 
     public static ConstructedType? HeldByValue(IMistType type)
@@ -135,12 +134,32 @@ internal static class StructStamp
 
     public static ConstructedType? ZeroedOutsideRefinement(IMistType type, bool checkedOnReturn = false)
     {
-        return HeldByValue(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance), checkedOnReturn ? Checked.OnReturn : Checked.Anchored);
+        return HeldByValue(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance), checkedOnReturn ? Checked.OnReturn : Checked.Anchored)
+            ?? DescribedByWitness(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
     }
 
-    public static bool ZeroesOutsideRefinement(IMistType type, bool checkedOnReturn = false)
+    private static ConstructedType? DescribedByWitness(IMistType type, HashSet<IMistType> seen)
     {
-        return ZeroedOutsideRefinement(type, checkedOnReturn) is not null || HoldsWitnessed(type, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+        if(!seen.Add(type))
+        {
+            return null;
+        }
+
+        return BodyEmitter.Unaliased(type) switch
+        {
+            ConstructedType { Definition: StructType definition } constructed => ClosingWitnesses.Stored(definition)
+                .SelectMany(parameter => SlotSensitivity.RoutedClosings(BodyEmitter.WitnessArgument(constructed, parameter))).FirstOrDefault()
+                ?? DescribedByWitness(Members(definition, TypeSubstitution.ForReceiver(constructed)), seen),
+            StructType definition => DescribedByWitness(Members(definition, TypeSubstitution.Empty), seen),
+            TupleType tuple => DescribedByWitness(tuple.ElementTypes, seen),
+            NamedTupleType named => DescribedByWitness(named.ElementTypes, seen),
+            _ => null,
+        };
+    }
+
+    private static ConstructedType? DescribedByWitness(IEnumerable<IMistType> parts, HashSet<IMistType> seen)
+    {
+        return parts.Select(part => DescribedByWitness(part, seen)).FirstOrDefault(found => found is not null);
     }
 
     private static bool Valid(ConstructedType closing, Checked valid)

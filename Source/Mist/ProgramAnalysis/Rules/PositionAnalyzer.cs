@@ -289,7 +289,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
     private static void JudgeReceiver(AnalysisContext context, InvocationExpression call, StorageCheck storage)
     {
         if(call is not { Signature.ClrReceiver.Direction: ByRefDirection.Ref, Method: { } method } || Operands.ReceiverOf(call) is not { } receiver
-            || HasOwnedValueReceiver(context, receiver))
+            || OwnedTypes.IsOwnedValue(receiver.Type, context.Model.Clones))
         {
             return;
         }

@@ -2072,7 +2072,7 @@ internal static partial class BodyEmitter
     /// kinds that need hoisting are not the same shape: an enum variant is an equality against an
     /// expression, a regex is a call.
     /// </param>
-    private readonly record struct HoistedTest(string Text);
+    private readonly record struct HoistedTest(string Text, bool ReadsSlot = false);
 
     private static void EmitSwitch(
         SwitchExpression switchExpression, CSharpWriter writer, DiagnosticBag diagnostics, bool construction = false)
@@ -2335,6 +2335,9 @@ internal static partial class BodyEmitter
             case ConjunctionPattern conjunction when EmitUnknownClosingConjunction(conjunction, hoisted, writer, diagnostics):
                 break;
 
+            case ConjunctionPattern conjunction when EmitStructBesideSlot(conjunction, hoisted, writer, diagnostics):
+                break;
+
             case ConjunctionPattern conjunction:
                 EmitList.Separated(conjunction.Operands, " and ", writer, operand =>
                     EmitPattern(operand, ConjunctionPrecedence, hoisted, writer, diagnostics));
@@ -2351,6 +2354,10 @@ internal static partial class BodyEmitter
 
             case TuplePattern tuple:
                 EmitTuplePattern(tuple, hoisted, writer, diagnostics);
+                break;
+
+            case ListPattern list when hoisted is not null && SlotTested(hoisted):
+                EmitListAfterSlot(list, hoisted, writer, diagnostics);
                 break;
 
             case ListPattern list:
@@ -2689,31 +2696,13 @@ internal static partial class BodyEmitter
         PropertyPattern? property, IReadOnlyList<string> shape, string? bound,
         List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var subpatterns = property?.Subpatterns ?? [];
-        if(shape.Count == 0 && subpatterns.Count == 0)
+        var clause = new List<string>(shape);
+        var next = EmitNativeSubpatterns(property, 0, clause, hoisted, diagnostics);
+        writer.Append(clause.Count == 0 ? "{ }" : $"{{ {string.Join(", ", clause)} }}");
+        if(property is not null && next < property.Subpatterns.Count)
         {
-            writer.Append("{ }");
-        }
-        else
-        {
-            writer.Append($"{{ {string.Join(", ", shape)}");
-            writer.Append(shape.Count > 0 && subpatterns.Count > 0 ? ", " : "");
-            var tuple = TypeNameEmitter.TupleSlots(property?.NarrowedType) is not null;
-            EmitList.Separated(subpatterns, ", ", writer, subpattern =>
-            {
-                using var member = Subject(subpattern.MemberType);
-                var name = property is null ? null : BaseMembers.PatternForwarder(property, subpattern);
-                writer.Append($"{name ?? IdentifierSpelling.Of(subpattern.MemberName)}: ");
-                if(tuple)
-                {
-                    EmitStoredElementPattern(subpattern.Pattern, hoisted, writer, diagnostics);
-                }
-                else
-                {
-                    EmitPattern(subpattern.Pattern, 0, hoisted, writer, diagnostics);
-                }
-            });
-            writer.Append(" }");
+            bound = bound is null or "_" ? TemporaryName() : bound;
+            HoistFromSlot(property, next, bound, hoisted, diagnostics);
         }
 
         if(bound is not null)

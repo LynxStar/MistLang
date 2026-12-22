@@ -54,6 +54,21 @@ public sealed class DependentValueLookupTests
     }
 
     [Fact]
+    public void AReadThatAdmitsInstanceAndStaticMembersFindsTheParameterOnce()
+    {
+        var (box, size) = Declare("Box");
+        var seven = new ConstructedType(box, [new LiftedType(Int32, 7L)]);
+        var child = new ClassType("Child", "Probe", new Scope(null), null, null) { BaseType = seven };
+
+        var own = Assert.IsType<TypeResult>(Qualified(box, "N", MemberVisibility.InstanceAndStatic));
+        var inherited = Assert.IsType<TypeResult>(Qualified(child, "N", MemberVisibility.InstanceAndStatic));
+
+        Assert.Same(size, own.Type);
+        Assert.Same(size, inherited.Type);
+        Assert.Same(seven, Assert.Single(inherited.BaseConstructions!));
+    }
+
+    [Fact]
     public void ADerivingTypeFindsTheBasesProjectionThroughTheConstructionItNamed()
     {
         var (box, size) = Declare("Box");

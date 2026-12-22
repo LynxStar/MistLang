@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
@@ -10,39 +11,123 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// <summary>
 /// A property pattern that names a dependent parameter. The closing answers it rather than the object
 /// (<see cref="InstanceSlotReads"/>), so no C# property pattern can name it: the matched value is bound and the
-/// slot, read as <c>value.N</c> is, is tested beside the pattern.
+/// slot, read as <c>value.N</c> is, is tested beside the pattern. What is written after the slot is tested after it, against
+/// the bound value, so a slot guards the members it precedes.
 /// </summary>
 internal static partial class BodyEmitter
 {
-    private static IReadOnlyList<PropertySubpattern> NativeSubpatterns(PropertyPattern? property)
+    private static bool ReadsSlot(Pattern pattern)
     {
-        return property is null ? [] : [.. property.Subpatterns.Where(subpattern => InstanceSlotReads.Through(property, subpattern) is null)];
+        return SlotBases.WithRefinements(pattern).Any(node => InstanceSlotReads.Of(node).Any());
     }
 
-    private static string? HoistSlotTests(PropertyPattern? property, string? bound, List<HoistedTest>? hoisted, DiagnosticBag diagnostics)
+    private static bool RunsStructGetterBesideSlot(Pattern pattern)
     {
-        if(property is null || !InstanceSlotReads.Of(property).Any())
+        var clauses = PropertyClauses(pattern).Where(clause => TypeNameEmitter.IsValueKind(clause.NarrowedType) && !IsBoxedStruct(clause.NarrowedType)).ToList();
+        return clauses.Exists(clause => InstanceSlotReads.Of(clause).Any())
+            && clauses.Exists(clause => clause.Subpatterns.Any(subpattern => subpattern.Member is PropertyResult { Property.Getter.IsAuto: false }));
+    }
+
+    private static IEnumerable<PropertyPattern> PropertyClauses(Pattern pattern)
+    {
+        return pattern switch
         {
-            return bound;
+            PropertyPattern property => [property],
+            NegatedPattern negated => PropertyClauses(negated.Operand),
+            ConjunctionPattern conjunction => conjunction.Operands.SelectMany(PropertyClauses),
+            DisjunctionPattern disjunction => disjunction.Operands.SelectMany(PropertyClauses),
+            _ => [],
+        };
+    }
+
+    private static bool SlotTested(List<HoistedTest> hoisted)
+    {
+        return hoisted.Any(test => test.ReadsSlot);
+    }
+
+    private static int EmitNativeSubpatterns(PropertyPattern? property, int start, List<string> clause, List<HoistedTest>? hoisted, DiagnosticBag diagnostics)
+    {
+        var tuple = TypeNameEmitter.TupleSlots(property?.NarrowedType) is not null;
+        var next = start;
+        for(; property is not null && next < property.Subpatterns.Count; next++)
+        {
+            var subpattern = property.Subpatterns[next];
+            if(InstanceSlotReads.Through(property, subpattern) is not null || (hoisted is not null && SlotTested(hoisted)))
+            {
+                break;
+            }
+
+            using var member = Subject(subpattern.MemberType);
+            var tested = new CSharpWriter();
+            if(tuple)
+            {
+                EmitStoredElementPattern(subpattern.Pattern, hoisted, tested, diagnostics);
+            }
+            else
+            {
+                EmitPattern(subpattern.Pattern, 0, hoisted, tested, diagnostics);
+            }
+
+            clause.Add($"{BaseMembers.PatternForwarder(property, subpattern) ?? IdentifierSpelling.Of(subpattern.MemberName)}: {tested}");
         }
 
+        return next;
+    }
+
+    private static void HoistFromSlot(PropertyPattern property, int next, string held, List<HoistedTest>? hoisted, DiagnosticBag diagnostics)
+    {
         if(hoisted is null)
         {
             EmissionDiagnostics.Report(diagnostics, "dependent parameter pattern", TypeDisplay.Mist(property.NarrowedType), property.Node);
-            return bound;
+            return;
         }
 
-        var held = bound is null or "_" ? TemporaryName() : bound;
-        foreach(var subpattern in property.Subpatterns)
+        while(next < property.Subpatterns.Count)
         {
+            var subpattern = property.Subpatterns[next];
             if(SlotRead(property, subpattern, held, diagnostics) is { } read)
             {
                 using var member = Subject(subpattern.MemberType);
-                hoisted.Add(new HoistedTest(RenderPatternCondition(subpattern.Pattern, read, diagnostics)));
+                hoisted.Add(new HoistedTest(RenderPatternCondition(subpattern.Pattern, read, diagnostics), ReadsSlot: true));
+                next++;
+                continue;
             }
+
+            var clause = new List<string>();
+            HoistAfterSlot(held, hoisted, nested =>
+            {
+                next = EmitNativeSubpatterns(property, next, clause, nested, diagnostics);
+                return $"{{ {string.Join(", ", clause)} }}";
+            });
         }
 
-        return held;
+        if(ReferenceEquals(bindingCopies?.Tests, hoisted))
+        {
+            bindingCopies!.Place(held);
+        }
+    }
+
+    private static void EmitListAfterSlot(ListPattern list, List<HoistedTest> hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var held = TemporaryName();
+        writer.Append($"var {held}");
+        HoistAfterSlot(held, hoisted, nested =>
+        {
+            var tested = new CSharpWriter();
+            EmitListPattern(list, nested, tested, diagnostics);
+            return tested.ToString();
+        });
+    }
+
+    private static void HoistAfterSlot(string held, List<HoistedTest> hoisted, Func<List<HoistedTest>, string> render)
+    {
+        var nested = new List<HoistedTest>();
+        using(ReferenceEquals(bindingCopies?.Tests, hoisted) ? new BindingCopies(nested, bindingCopies!.OptionalGuardReceiver) : null)
+        {
+            hoisted.Add(new HoistedTest($"({held} is {render(nested)})"));
+        }
+
+        hoisted.AddRange(nested);
     }
 
     private static string? SlotRead(PropertyPattern property, PropertySubpattern subpattern, string held, DiagnosticBag diagnostics)

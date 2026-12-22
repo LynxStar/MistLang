@@ -15,8 +15,8 @@ internal static partial class BodyEmitter
 {
     private static bool BorrowsPatternReceiver(Pattern pattern)
     {
-        return FlowGraphs.Shared.Check() is { } ownership
-            && BodyWalker.DescendantsAndSelf(pattern).Any(node => ownership.WritablePatternReceiverOf(node) is not null);
+        return RunsStructGetterBesideSlot(pattern) || (FlowGraphs.Shared.Check() is { } ownership
+            && BodyWalker.DescendantsAndSelf(pattern).Any(node => ownership.WritablePatternReceiverOf(node) is not null));
     }
 
     // C# structural patterns can copy a struct scrutinee before calling an accessor.

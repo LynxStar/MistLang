@@ -75,7 +75,7 @@ internal static partial class BodyEmitter
         {
             var bound = TemporaryName();
             writer.Append($"var {bound}");
-            hoisted.Add(new HoistedTest(RenderUnionCondition(pattern, union, bound, diagnostics, diagnosticSite)));
+            hoisted.Add(new HoistedTest(RenderUnionCondition(pattern, union, bound, diagnostics, diagnosticSite), ReadsSlot(pattern)));
             return;
         }
 
@@ -187,7 +187,7 @@ internal static partial class BodyEmitter
                     (pattern, subject) => BooleanPatternConditions.IsUnselectedVoid(pattern) ? $"((object){subject} is null or {TypeNames.Of("Standard.Void")})"
                         : RenderPatternCondition(pattern, subject, diagnostics),
                     expression => Render(expression, diagnostics),
-                    typeTest => TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics))));
+                    typeTest => TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics)), ReadsSlot(operand)));
             }
             else if(operand is CatchAllPattern { Binding: { } bound } && TypeNameEmitter.IsReferenceKind(bound.Type))
             {

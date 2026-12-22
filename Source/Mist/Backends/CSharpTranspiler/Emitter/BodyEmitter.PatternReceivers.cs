@@ -333,7 +333,7 @@ internal static partial class BodyEmitter
         var condition = BooleanPatternConditions.Render(pattern, receiver, subject,
             (nested, value) => RenderPatternCondition(nested, value, diagnostics), expression => Render(expression, diagnostics),
             typeTest => TestedType(typeTest.NarrowedType, typeTest.Node, diagnostics));
-        return new HoistedTest(snapshot is null ? condition : $"({bound}.{SlotBases.Copy} is var {snapshot} && {condition})");
+        return new HoistedTest(snapshot is null ? condition : $"({bound}.{SlotBases.Copy} is var {snapshot} && {condition})", ReadsSlot(pattern));
     }
 
     internal static string BooleanPatternReceiver(Pattern pattern, string value, IMistType? subject)
@@ -350,14 +350,14 @@ internal static partial class BodyEmitter
         }
 
         var receiver = TemporaryName();
-        copies.Add(new HoistedTest($"{receiver}.{SlotBases.Copy} is {declaration} {LocalNames.Of(binding)}"));
+        copies.Add(receiver, new HoistedTest($"{receiver}.{SlotBases.Copy} is {declaration} {LocalNames.Of(binding)}"));
         return receiver;
     }
 
     private sealed class BindingCopies : IDisposable
     {
         private readonly BindingCopies? previous = bindingCopies;
-        private readonly List<HoistedTest> copies = [];
+        private readonly List<(string Receiver, HoistedTest Test)> copies = [];
 
         public BindingCopies(List<HoistedTest> tests, string? optionalGuardReceiver = null)
         {
@@ -375,14 +375,20 @@ internal static partial class BodyEmitter
             return tests is not null && !ReferenceEquals(bindingCopies?.Tests, tests) ? new BindingCopies(tests) : null;
         }
 
-        public void Add(HoistedTest copy)
+        public void Add(string receiver, HoistedTest copy)
         {
-            copies.Add(copy);
+            copies.Add((receiver, copy));
+        }
+
+        public void Place(string receiver)
+        {
+            Tests.AddRange(copies.Where(copy => copy.Receiver == receiver).Select(copy => copy.Test));
+            _ = copies.RemoveAll(copy => copy.Receiver == receiver);
         }
 
         public void Dispose()
         {
-            Tests.InsertRange(0, copies);
+            Tests.InsertRange(0, copies.Select(copy => copy.Test));
             bindingCopies = previous;
         }
     }

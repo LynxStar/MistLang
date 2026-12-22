@@ -177,6 +177,7 @@ internal sealed partial class CSharpEmitterV2
 
         using var nullability = NativeSlotNullability.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var stamping = StorageStamping.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var declared = ErasedArguments.Enter(SourceTypes.Of((ProgramModel.Model.ProgramModel)programModel));
         using var demand = CloneDemand.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var carriedOperators = CarriedOperatorUses.Enter();
         using var initializerAccessors = new InitializerAccessors(diagnostics);

@@ -119,6 +119,8 @@ internal static partial class BodyEmitter
         }
 
         using var subjectType = Subject(asExpression.Operand.Type);
+        using var entrySubject = asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType union
+            ? EntrySubject(TypeNameEmitter.Closed(constituent), union) : null;
         string tested;
         using(reencodes ? TypeNameEmitter.Erasing() : null)
         {

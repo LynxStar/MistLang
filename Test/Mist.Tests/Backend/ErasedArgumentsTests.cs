@@ -75,7 +75,7 @@ public sealed class ErasedArgumentsTests
         var wider = slots.Closed(sequence, four);
 
         foreach(var subject in new IMistType[]
-            { closing, wider, new UnionType([wider, SizedSequenceTypes.VoidType]), new UnionType([closing, ListOf(slots.ArrayOf(slots.Literal(5)))]) })
+            { closing, wider, new UnionType([wider, SizedSequenceTypes.VoidType]), new UnionType([wider, closing, slots.Closed(sequence, slots.Int)]) })
         {
             Assert.Null(ErasedArguments.Unstated(closing, subject));
         }
@@ -94,6 +94,59 @@ public sealed class ErasedArgumentsTests
         Assert.Same(closing, ErasedArguments.Unstated(closing, slots.Closed(sequence, unsized)));
         Assert.Same(labelled, ErasedArguments.Unstated(labelled, slots.Closed(sequence, four)));
         Assert.Null(ErasedArguments.Unstated(slots.Closed(tagged, four, slots.Int), slots.Closed(sequence, four)));
+    }
+
+    [Fact]
+    public void AUnionLeavesTheTestUnstatedWhereAnyConstituentThatCouldPassDoesNotFixTheLength()
+    {
+        var four = slots.ArrayOf(slots.Literal(4));
+        var unsized = slots.ArrayOf(new UnknownValueType(slots.Int));
+        var closing = ListOf(four);
+
+        foreach(var subject in new IMistType[]
+            {
+                new UnionType([slots.Closed(sequence, four), ListOf(unsized)]),
+                new UnionType([slots.Closed(sequence, unsized), closing]),
+                new UnionType([closing, ListOf(slots.ArrayOf(slots.Literal(5)))]),
+                new UnionType([closing, UnknownType.Instance]),
+            })
+        {
+            Assert.Same(closing, ErasedArguments.Unstated(closing, subject));
+        }
+    }
+
+    [Fact]
+    public void ASubjectThatDescendsFromTheTestedClosingFixesItsArgument()
+    {
+        var four = slots.ArrayOf(slots.Literal(4));
+        var tested = slots.Closed(sequence, four);
+        var fixedList = HandBuiltModel.Struct("Fixed");
+        fixedList.BaseAbstractTypes.Add(tested);
+
+        Assert.Null(ErasedArguments.Unstated(tested, ListOf(four)));
+        Assert.Null(ErasedArguments.Unstated(tested, fixedList));
+        Assert.Null(ErasedArguments.Unstated(tested, new UnionType([fixedList, tested])));
+        Assert.Same(tested, ErasedArguments.Unstated(tested, ListOf(slots.ArrayOf(slots.Literal(5)))));
+    }
+
+    [Theory]
+    [InlineData(4L, true)]
+    [InlineData(5L, false)]
+    public void AnUnrelatedConstituentCountsOnlyWhereADeclaredTypeOfAnotherLengthDescendsFromBoth(long length, bool isSettled)
+    {
+        var marker = new AbstractType("Marker", "Probe", new(null), null, null);
+        var tested = slots.Closed(sequence, slots.ArrayOf(slots.Literal(4)));
+        var both = HandBuiltModel.Struct("Both");
+        both.BaseAbstractTypes.Add(marker);
+        both.BaseAbstractTypes.Add(slots.Closed(sequence, slots.ArrayOf(slots.Literal(length))));
+        var subject = new UnionType([marker, tested]);
+
+        Assert.Null(ErasedArguments.Unstated(tested, subject));
+
+        using(ErasedArguments.Enter([both]))
+        {
+            Assert.Equal(isSettled, ErasedArguments.Unstated(tested, subject) is null);
+        }
     }
 
     [Fact]

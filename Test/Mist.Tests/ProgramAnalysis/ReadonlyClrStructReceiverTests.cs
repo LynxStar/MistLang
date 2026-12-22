@@ -54,6 +54,25 @@ public sealed class ReadonlyClrStructReceiverTests
         Assert.All(refusals, refusal => Assert.Equal(admitted ? null : "MIST0253", refusal?.Diagnostic.Number.Value));
     }
 
+    [Theory]
+    [InlineData(ByRefDirection.None, true)]
+    [InlineData(ByRefDirection.In, true)]
+    [InlineData(ByRefDirection.Ref, false)]
+    [InlineData(ByRefDirection.Out, false)]
+    public void AClrMemberThatWritesThroughAnArgumentIsNotAdmitted(ByRefDirection direction, bool admitted)
+    {
+        var type = Struct(isReadonly: true, isClr: true);
+        var modifier = new ParameterModifier(direction == ByRefDirection.In, direction != ByRefDirection.None, OwnershipKind.Unrestricted, direction);
+        var method = new Method("Read", type, [new Parameter("x", type, modifier)], new MemberModifiers { IsClrProjected = true }) { DeclaringType = type };
+        var node = HandBuiltModel.Node();
+        var call = new InvocationExpression(
+            node, new MemberAccessExpression(node, ReadonlyParameter(type), method.Name, type), [], type, method, [type]);
+
+        var refusal = ReadonlyLocalReceivers.MutableCall(call, _ => false, includeDirectParameters: true);
+
+        Assert.Equal(admitted ? null : "MIST0253", refusal?.Diagnostic.Number.Value);
+    }
+
     [Fact]
     public void AMemberOfAClrReadonlyStructKeepsNoPromiseAReadonlyScopeCouldUse()
     {

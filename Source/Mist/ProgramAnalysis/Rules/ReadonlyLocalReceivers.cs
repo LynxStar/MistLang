@@ -45,12 +45,14 @@ internal static partial class ReadonlyLocalReceivers
     /// A member of a .NET readonly struct cannot change the receiver it is called on (readonly-contexts Requirement 8.1),
     /// nor can one the struct has from <c>System.Object</c>, whose slot an override is called through. That is no promise
     /// about what else it touches, which a readonly scope needs and a CLR member never keeps (purity Requirement 9.2), so
-    /// it is answered here for the receiver and not in <see cref="ReadonlyInference"/>.
+    /// it is answered here for the receiver and not in <see cref="ReadonlyInference"/>. A member that writes through an
+    /// argument may be handed the receiver's own storage, so it is not admitted.
     /// </summary>
     private static bool KeepsReceiver(Expression? receiver, Method method, Func<Method, bool> isReadonly)
     {
         return isReadonly(method) || (method.SourceDeclaration ?? method) switch
         {
+            var declared when declared.ParametersList.Exists(parameter => parameter.Modifier is { IsRef: true, IsReadonly: false }) => false,
             { Modifiers.IsClrProjected: true, DeclaringType: StructType declaring } => declaring.IsReadonly,
             { Modifiers.IsClrProjected: true, DeclaringType: ClassType } => receiver is not null
                 && PurityJudge.DefinitionOf(receiver.Type) is StructType { IsReadonly: true, ClrMetadataName: not null },

@@ -1856,6 +1856,12 @@ internal static partial class BodyEmitter
             EmitReachedCallee(invocation, based, reach, writer, diagnostics);
             marker = BaseMembers.MarkerArgument(reach);
         }
+        else if(invocation is { Receiver: MemberAccessExpression lending, DefaultClosing: null }
+            && UnknownLocationRelays.Name(lending.Receiver.Type, invocation.Method) is { } relay)
+        {
+            EmitMemberAccess(lending, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, lending.TypeArguments), writer, diagnostics, relay,
+                lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
+        }
         else if(invocation.Receiver is MemberAccessExpression hiddenCallee
             && (QualifiedCall.ThroughSelectedDefault(hiddenCallee.Receiver.Type, invocation.Method, invocation.DefaultClosing)
                 ?? HiddenBaseCall.ReceiverType(hiddenCallee.Receiver.Type, invocation.Method)

@@ -1,7 +1,9 @@
 using System.Text;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
@@ -33,9 +35,10 @@ internal static class UnknownClosingRelays
     public static IDisposable Enter(ProgramModelClass model)
     {
         var enclosing = called;
-        called = SourceBodies.Of(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root))
-            .Select(Called).OfType<string>().ToHashSet(StringComparer.Ordinal);
-        return new CalledScope(enclosing);
+        var nodes = SourceBodies.Of(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root))
+            .Where(node => node is InvocationExpression or FunctionReferenceExpression).ToList();
+        called = nodes.Select(Called).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        return new CalledScope(enclosing, UnknownLocationRelays.Enter(nodes));
     }
 
     private static string? Called(object node)
@@ -106,31 +109,82 @@ internal static class UnknownClosingRelays
 
         foreach(var (method, closing, name) in Of(type).Where(relay => names.Contains(relay.Name)))
         {
-            var target = TypeNameEmitter.Emit(SlotLift.Base(closing, type) ?? closing);
-            using var closed = closing is ConstructedType constructed ? TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(constructed)) : null;
+            EmitCopies(method, closing, type, name, [], writer, diagnostics, ref anyEmitted);
+        }
+    }
 
-            foreach(var arguments in UnionSpecialization.RestatedCopies(method, type))
+    internal static void EmitCopies(
+        Method method, IMistType? closing, ClassType type, string name, IReadOnlyList<Parameter> lent,
+        CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    {
+        var target = closing is null ? "this" : $"(({TypeNameEmitter.Emit(SlotLift.Base(closing, type) ?? closing)})this)";
+        using var closed = closing is ConstructedType constructed ? TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(constructed)) : null;
+
+        foreach(var arguments in UnionSpecialization.RestatedCopies(method, type))
+        {
+            using var copy = TypeEmitter.Copying(method, answer: null, arguments);
+            var member = arguments is null ? OverloadNames.Spelled(method) : UnionSpecialization.Name(method, arguments);
+            TypeEmitter.SeparateMember(writer, ref anyEmitted);
+            EmitRelay(method, UnionSpecialization.Copied(name, arguments), $"{target}.{member}", lent, writer, diagnostics);
+        }
+    }
+
+    private static void EmitRelay(
+        Method method, string name, string target, IReadOnlyList<Parameter> lent, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var access = MethodEmitter.ClosedSignatureAccessibility(method) == Accessibility.Public ? Accessibility.Public : Accessibility.Internal;
+        var restricted = method.ParametersList.FindAll(parameter =>
+            !parameter.IsFlattened && !LendingConvention.PassesLocation(parameter) && Restricted(parameter.Type));
+        var reference = GenericReadonlyLoan.RefPrefix(method);
+        var erasure = new SignatureErasure([.. restricted, .. lent], Returned: reference.Length == 0 && !method.Modifiers.IsRef && Restricted(method.ReturnType));
+        var signature = MethodEmitter.EmitSignature(method, diagnostics, name, erasure: erasure);
+        var constraints = string.Concat(MethodEmitter.ConstraintLines(method).Select(line => $" {line}"));
+        var forwarded = MethodEmitter.ForwardingArguments(method, spell: parameter =>
+            lent.Contains(parameter) ? Lend(parameter)
+                : restricted.Contains(parameter) ? $"({TypeNameEmitter.Emit(parameter.Type)}){IdentifierSpelling.Of(parameter.Name)}" : null);
+        var declaration = $"{MemberModifierEmitter.Spell(access)}{signature}{constraints}";
+        var call = $"{reference}{target}{MethodEmitter.ForwardingTypeArguments(method)}({forwarded});";
+        if(lent.Count == 0)
+        {
+            writer.WriteLine($"{declaration} => {call}");
+            return;
+        }
+
+        writer.WriteLine(declaration);
+        using(writer.Block())
+        {
+            foreach(var parameter in lent)
             {
-                using var copy = TypeEmitter.Copying(method, answer: null, arguments);
-                var member = arguments is null ? OverloadNames.Spelled(method) : UnionSpecialization.Name(method, arguments);
-                TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                EmitRelay(method, UnionSpecialization.Copied(name, arguments), $"(({target})this).{member}", writer, diagnostics);
+                var (type, location) = (TypeNameEmitter.Emit(parameter.Type), IdentifierSpelling.Of(parameter.Name));
+                writer.WriteLine($"var {Held(parameter)} = typeof({type}).IsValueType ? ({type})(dynamic){location} : ({type}){location};");
+            }
+
+            writer.WriteLine("try");
+            using(writer.Block())
+            {
+                writer.WriteLine(OptionalUnion.IsVoid(method.ReturnType) ? call : $"return {call}");
+            }
+
+            writer.WriteLine("finally");
+            using(writer.Block())
+            {
+                foreach(var parameter in lent)
+                {
+                    writer.WriteLine($"if (typeof({TypeNameEmitter.Emit(parameter.Type)}).IsValueType) {{ {IdentifierSpelling.Of(parameter.Name)} = {Held(parameter)}; }}");
+                }
             }
         }
     }
 
-    private static void EmitRelay(Method method, string name, string target, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static string Lend(Parameter parameter)
     {
-        var access = MethodEmitter.ClosedSignatureAccessibility(method) == Accessibility.Public ? Accessibility.Public : Accessibility.Internal;
-        var erased = method.ParametersList.FindAll(parameter =>
-            !parameter.IsFlattened && !LendingConvention.PassesLocation(parameter) && Restricted(parameter.Type));
-        var reference = GenericReadonlyLoan.RefPrefix(method);
-        var erasure = new SignatureErasure(erased, Returned: reference.Length == 0 && !method.Modifiers.IsRef && Restricted(method.ReturnType));
-        var signature = MethodEmitter.EmitSignature(method, diagnostics, name, erasure: erasure);
-        var constraints = string.Concat(MethodEmitter.ConstraintLines(method).Select(line => $" {line}"));
-        var forwarded = MethodEmitter.ForwardingArguments(method, spell: parameter =>
-            erased.Contains(parameter) ? $"({TypeNameEmitter.Emit(parameter.Type)}){IdentifierSpelling.Of(parameter.Name)}" : null);
-        writer.WriteLine($"{MemberModifierEmitter.Spell(access)}{signature}{constraints} => {reference}{target}{MethodEmitter.ForwardingTypeArguments(method)}({forwarded});");
+        var type = TypeNameEmitter.Emit(parameter.Type);
+        return $"ref (typeof({type}).IsValueType ? ref {Held(parameter)} : ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.As<object, {type}>(ref {IdentifierSpelling.Of(parameter.Name)}))";
+    }
+
+    private static string Held(Parameter parameter)
+    {
+        return IdentifierSpelling.Generated("__held", parameter.Name);
     }
 
     private static bool Restricted(IMistType exposed)
@@ -138,10 +192,11 @@ internal static class UnknownClosingRelays
         return Declarations.Effective(TypeNameEmitter.Closed(exposed)) is not (Accessibility.Public or Accessibility.Internal);
     }
 
-    private sealed class CalledScope(HashSet<string>? enclosing) : IDisposable
+    private sealed class CalledScope(HashSet<string>? enclosing, IDisposable locations) : IDisposable
     {
         public void Dispose()
         {
+            locations.Dispose();
             called = enclosing;
         }
     }

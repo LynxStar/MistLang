@@ -511,6 +511,18 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             return;
         }
 
+        if(StorageLocations.ReturnedReference(target) is { } returned)
+        {
+            if(frame.IsReadonly && frame.Origins.OfReferent(target) is not Origin.Own)
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.ReadonlyContextWritesThroughRef, target.Node, [target],
+                    new NameValue(returned), new NameValue(frame.Describe()));
+            }
+
+            return;
+        }
+
         if(target is LocalReferenceExpression { Local: { IsRef: true } alias })
         {
             if(frame.IsReadonly && !own)

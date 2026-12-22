@@ -12,22 +12,25 @@ internal enum PlainEntry
     None,
     Factory,
     Conversion,
+    Arm,
 }
 
 /// <summary>
 /// Whether a value enters a union as a constituent that states no refinement, so that it owes no proof.
-/// Accepting the value is not enough: emission enters an <c>int</c> into <c>Small | long</c> as the
-/// <c>int</c>-based Small, unproven. So this follows the choice emission makes. A constituent C# cannot declare a
+/// <see cref="Takes"/> answers where C# picks that constituent by itself. C# would enter an unproven <c>int</c> into
+/// <c>Small | long</c> as the <c>int</c>-based Small, so there <see cref="Admits"/> names the constituent for emission
+/// to spell. Takes follows the choice emission makes. A constituent C# cannot declare a
 /// conversion for, being abstract or spelled as another is, has a factory, which a <see cref="PlainEntry.Factory"/>
 /// position calls for the one plain constituent the value reaches. Otherwise C# converts to the most specific of the
 /// rest. An object stays an instance of its plain class or abstract whichever constituent it entered as. The result of
-/// a declared operator is widened by its own conversion, so it enters the other way from its position.
+/// a declared operator is widened by its own conversion, so it enters the other way from its position. C# may give a
+/// switch's arms one type before any enters the union, so an <see cref="PlainEntry.Arm"/> always has its constituent spelled.
 /// </summary>
 internal static class PlainConstituent
 {
     public static bool Takes(IMistType target, Expression value, PlainEntry entry)
     {
-        if(entry == PlainEntry.None || target is not UnionType union || value.Type is ErrorType)
+        if(entry is PlainEntry.None or PlainEntry.Arm || target is not UnionType union || value.Type is ErrorType)
         {
             return false;
         }
@@ -47,9 +50,39 @@ internal static class PlainConstituent
 
         var convertible = reached.Where(constituent => !NeedsFactory(union, constituent)).ToList();
         var entered = convertible.Find(constituent => Same(from, constituent))
-            ?? convertible.Find(constituent => convertible.TrueForAll(other => ReferenceEquals(constituent, other) || Reaches(constituent, other)));
+            ?? MostSpecific(convertible);
 
         return entered is not null && (IsPlain(entered) || (!Requirement.IsIntegral(Bare(from)) && plain.Exists(constituent => Definition(constituent) is ClassType or AbstractType)));
+    }
+
+    public static bool Admits(IMistType target, Expression value, PlainEntry entry, out IMistType? spelled)
+    {
+        spelled = null;
+        if(value is ImplicitConversionExpression { Operator: not null } || Takes(target, value, entry))
+        {
+            return Takes(target, value, entry == PlainEntry.Arm ? PlainEntry.Factory : entry);
+        }
+
+        spelled = entry != PlainEntry.None && target is UnionType union && value.Type is not ErrorType ? Spelled(value, union) : null;
+        return spelled is not null;
+    }
+
+    private static IMistType? Spelled(Expression value, UnionType union)
+    {
+        var free = union.Constituents.Where(constituent => IsPlain(constituent) && Casts(value.Type, constituent) && Reaches(value.Type, constituent)).ToList();
+        var constant = union.Constituents.Where(constituent => IsPlain(constituent) && ConstantConversion.Fits(value, constituent));
+
+        return free.Find(constituent => Same(value.Type, constituent)) ?? MostSpecific([.. free.Union(constant)]) ?? MostSpecific(free);
+    }
+
+    private static bool Casts(IMistType from, IMistType to)
+    {
+        return Same(from, to) || Requirement.IsIntegral(Bare(to)) || RealRequirement.KindOf(to) is not null || Bare(to) is ClassType or AbstractType;
+    }
+
+    private static IMistType? MostSpecific(List<IMistType> constituents)
+    {
+        return constituents.Find(constituent => constituents.TrueForAll(other => ReferenceEquals(constituent, other) || Reaches(constituent, other)));
     }
 
     private static IMistType? Entering(IMistType type, UnionType union, bool callsFactory)

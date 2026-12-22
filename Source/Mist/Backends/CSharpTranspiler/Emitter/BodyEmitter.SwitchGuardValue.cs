@@ -196,7 +196,7 @@ internal static partial class BodyEmitter
                 void emitResult()
                 {
                     using var replacements = Bind(fragments[arm.Result], diagnostics);
-                    EmitEntering(arm.Result, choice.Type, writer, diagnostics);
+                    EmitArmResult(arm, choice.Type, writer, diagnostics);
                 }
             });
 

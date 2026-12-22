@@ -15,11 +15,24 @@ namespace Mist.ProgramAnalysis;
 /// emits a test's slot check from it and works out no fact itself. Each answer lies inside the slot's domain,
 /// with an end the domain already imposes left open unless the answer there is one value, which a bool slot can only
 /// be compared with. A capture whose body was never solved has nothing kept,
-/// and the backend refuses to guess one.
+/// and the backend refuses to guess one. Beside them, the unrefined constituent an unproven value enters a union as,
+/// where C# would convert the value to a refined one.
 /// </summary>
 internal sealed class SlotRefinements
 {
     private readonly Dictionary<SlotCapture, IntegralSet> kept = new(ReferenceEqualityComparer.Instance);
+
+    private readonly Dictionary<object, (IMistType Constituent, IMistType Slot)> entered = new(ReferenceEqualityComparer.Instance);
+
+    public void Enter(object position, IMistType constituent, IMistType slot)
+    {
+        entered[position] = (constituent, slot);
+    }
+
+    public (IMistType Constituent, IMistType Slot)? EnteredAs(object position)
+    {
+        return entered.TryGetValue(position, out var entry) ? entry : null;
+    }
 
     public void Keep(SlotCapture capture, IntegralSet values)
     {

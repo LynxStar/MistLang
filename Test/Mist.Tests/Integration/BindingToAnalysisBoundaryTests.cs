@@ -122,7 +122,7 @@ public sealed class BindingToAnalysisBoundaryTests : ProgramModelProbe
         var bag = new DiagnosticBag();
         ProgramAnalysisRunner.Run(model, bag);
         Assert.Equal(
-            [("MIST0691", 3, 33), ("MIST0691", 4, 76), ("MIST0691", 5, 63)],
+            [("MIST0694", 3, 33), ("MIST0694", 4, 76), ("MIST0694", 5, 63)],
             bag.ToImmutableArray().Where(finding => finding.Severity == DiagnosticSeverity.Error)
                 .Select(finding => (finding.Number.Value, finding.Position().Start.Line, finding.Position().Start.Column)).Order());
     }

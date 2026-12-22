@@ -456,7 +456,15 @@ internal static partial class BodyEmitter
 
             void emit()
             {
-                EmitExpression(spread.Operand, writer, diagnostics);
+                if(width == 1 || spread.Operand is LocalReferenceExpression { Local.IsRef: false })
+                {
+                    EmitExpression(spread.Operand, writer, diagnostics);
+                }
+                else
+                {
+                    writer.Append(i == 0 ? KeepSpreadSource(spread, spread.Operand, diagnostics) : KeptSpreadSource(spread));
+                }
+
                 writer.Append($".Item{i + 1}");
             }
         }

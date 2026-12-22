@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -33,7 +34,8 @@ internal static class StampInstantiations
     public static IReadOnlyList<IMistType> Candidates(ProgramModelClass model)
     {
         var parameters = Edges(model).Select(edge => (IMistType)edge.Parameter);
-        var open = model.TypeInterner.ConstructedTypes.Where(constructed => TypeParameterReach.Collect(constructed).Count > 0);
+        var open = model.TypeInterner.ConstructedTypes
+            .Where(constructed => TypeParameterReach.Collect(constructed).Count > 0 && !AnonymousTypeArguments.HasNoName(constructed));
         var allocated = parameters.Concat(open).ToList();
 
         // A spelling that only keys an open instance reaches no enumerator; a registration that writes one spells it again.

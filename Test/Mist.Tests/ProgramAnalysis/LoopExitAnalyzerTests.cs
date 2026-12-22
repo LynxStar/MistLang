@@ -38,7 +38,7 @@ public sealed class LoopExitAnalyzerTests
 
         var finding = Assert.Single(input.Analyze(new LoopExitAnalyzer(), HandBuiltModel.Block(body)));
 
-        Assert.Equal(("MIST0691", 38), (finding.Number.Value, finding.Position().Start.Column));
+        Assert.Equal(("MIST0694", 38), (finding.Number.Value, finding.Position().Start.Column));
     }
 
     [Theory]

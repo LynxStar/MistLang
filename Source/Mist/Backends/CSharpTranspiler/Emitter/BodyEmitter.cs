@@ -849,6 +849,8 @@ internal static partial class BodyEmitter
             return;
         }
 
+        RefuseSuspendedWrite(expression, diagnostics);
+
         if(blockingAwaits && AsyncPromotion.RequiresSpecialAwait(expression))
         {
             AsyncMemberPosition.Refuse(expression.Node, "a synchronous delegate or contract", diagnostics);
@@ -1417,6 +1419,14 @@ internal static partial class BodyEmitter
             // same shape, and writing the elements out would say the same thing at length.
             case SpreadExpression spread:
                 EmitExpression(spread.Operand, writer, diagnostics);
+                break;
+
+            case SpreadSourceExpression source:
+                writer.Append(KeepSpreadSource(source, source.Operand, diagnostics));
+                break;
+
+            case SpreadSourceReadExpression read:
+                writer.Append(KeptSpreadSource(read.Source));
                 break;
 
             case TypeReferenceExpression typeRef:
@@ -2092,6 +2102,7 @@ internal static partial class BodyEmitter
     {
         temporaries = 0;
         captureLocals = 0;
+        spreadSources = null;
     }
 
     /// <summary>
@@ -2939,7 +2950,7 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(memberAccess.IsConditional ? "?." : ".");
-        writer.Append(CalleeName(memberName ?? TupleMemberNames.For(memberAccess), typeArguments.Arguments, typeArguments.Parameters));
+        writer.Append(EnumMemberSpelling.Of(memberAccess) ?? CalleeName(memberName ?? TupleMemberNames.For(memberAccess), typeArguments.Arguments, typeArguments.Parameters));
         writer.Append(AbstractDispatch.RouteTypeArguments(memberName, EmitTypeArguments(typeArguments.Arguments, typeArguments.Parameters)));
     }
 

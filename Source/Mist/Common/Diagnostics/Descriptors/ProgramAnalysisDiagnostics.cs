@@ -254,7 +254,7 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("member", SlotKind.Name), new Slot("previousMember", SlotKind.Name), new Slot("type", SlotKind.Type)]);
 
     public static readonly MistDiagnostic EnumValueCycle = new(
-        DiagnosticNumber.Mint("MIST0690"),
+        DiagnosticNumber.Mint("MIST0692"),
         Title: "Enum value cycle",
         Template: "The value of enum member '{member}' of '{type}' depends on itself.",
         Description: "Following the enum members this member's value names leads back to the member, so none of them has a value to start from. Give one of them a value that names no member of the cycle.",

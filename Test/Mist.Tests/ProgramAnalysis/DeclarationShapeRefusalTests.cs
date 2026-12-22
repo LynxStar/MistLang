@@ -35,7 +35,7 @@ public sealed class DeclarationShapeRefusalTests
     [InlineData("enum-base-not-readonly", "MIST0166", 1)]
     [InlineData("enum-duplicate-value", "MIST0167", 1)]
     [InlineData("enum-union-constituent-not-readonly", "MIST0166", 1)]
-    [InlineData("enum-value-cycle", "MIST0690", 1)]
+    [InlineData("enum-value-cycle", "MIST0692", 1)]
     [InlineData("field-redeclared-from-a-base", "MIST0177", 1)]
     [InlineData("field-redeclared-over-an-inherited-method", "MIST0177", 1)]
     [InlineData("indexer-redeclared-by-closing-a-generic-base", "MIST0177", 1)]

@@ -283,13 +283,13 @@ internal static class LifetimeLowering
 
     public static string? EnterFlag(Parameter parameter, CSharpWriter writer)
     {
-        var clause = "false";
+        string? clause = null;
         _ = carried?.Remove(parameter, out clause);
         return Flag(parameter, Active.EntryOf(parameter) switch
         {
             Holding.Owned => "true",
             Holding.Unowned => "false",
-            _ => clause ?? "false",
+            _ => clause ?? "true",
         }, writer);
     }
 
@@ -317,6 +317,11 @@ internal static class LifetimeLowering
 
     public static void Adopt(object owner, string flag, CSharpWriter writer)
     {
+        Adopt(owner, flag, choice => writer.WriteLine($"var {choice} = 0;"));
+    }
+
+    public static void Adopt(object owner, string flag, Action<string> declare)
+    {
         used = true;
         flags![owner] = flag;
         foreach(var selection in Active.ArgumentSelectionsOf(owner))
@@ -325,7 +330,7 @@ internal static class LifetimeLowering
             {
                 var choice = BodyEmitter.TemporaryName();
                 choices.Add(selection, choice);
-                writer.WriteLine($"var {choice} = 0;");
+                declare(choice);
             }
         }
     }

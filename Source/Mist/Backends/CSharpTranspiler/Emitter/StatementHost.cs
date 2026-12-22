@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
@@ -17,9 +18,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// </summary>
 internal static class StatementHost
 {
-    public static bool NeedsStatements(Expression value, bool inlineClones = false)
+    public static bool NeedsStatements(Expression value, bool inlineClones = false, Constructor? constructor = null)
     {
-        return LifetimeLowering.HoldsSwitchField(value) || Lends(value) || HostsMatches(value) || BodyEmitter.NeedsStatements(value, discarded: false, inlineClones: inlineClones);
+        return LifetimeLowering.HoldsSwitchField(value) || Lends(value) || HostsMatches(value, constructor) || BodyEmitter.NeedsStatements(value, discarded: false, inlineClones: inlineClones);
     }
 
     private static bool Lends(Expression value)
@@ -27,9 +28,10 @@ internal static class StatementHost
         return LentValues.Within(value).Count > 0 || LentValues.HeldWithin([value]).Any();
     }
 
-    private static bool HostsMatches(Expression value)
+    private static bool HostsMatches(Expression value, Constructor? constructor)
     {
-        return EndsMatches(value) && !RefStructs.Is(value.Type) && !BodyEmitter.ReadsHiddenValues(value);
+        return EndsMatches(value)
+            && (constructor is null ? !RefStructs.Is(value.Type) && !BodyEmitter.ReadsHiddenValues(value) : HostedArguments.CanHost(value, constructor));
     }
 
     private static bool EndsMatches(Expression value)
@@ -49,6 +51,26 @@ internal static class StatementHost
         BodyEmitter.EmitOwning(value, writer, emit);
     }
 
+    public static void EmitTelling(Expression value, ChainOperands.Owing owing, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        LifetimeLowering.RequireRuntime();
+        using var lifetimes = LifetimeLowering.Enter(owing.Plan ?? LocalLifetimes.Plan(value, handsOn: true));
+        var declared = owing.Parameters.Where(held => held.Declares).Select(held => Declaring("true", held.Flag!)).ToList();
+        foreach(var held in owing.Parameters)
+        {
+            LifetimeLowering.Adopt(held.Parameter, held.Flag!, choice => declared.Add(Declaring("0", choice)));
+        }
+
+        writer.Append(declared.Count == 0 ? "" : $"({string.Join(" && ", declared)} ? ");
+        BodyEmitter.WithInlineArgumentClones(() => BodyEmitter.EmitExpression(value, writer, diagnostics));
+        writer.Append(declared.Count == 0 ? "" : " : default!)");
+    }
+
+    private static string Declaring(string initial, string name)
+    {
+        return $"{TypeNames.Of("MistOwnership")}.Present({initial}, out var {name}) is var _";
+    }
+
     public static Hosted? Emit(
         Expression value,
         string name,
@@ -57,7 +79,7 @@ internal static class StatementHost
         CSharpWriter writer,
         DiagnosticBag diagnostics, string? construction = null, bool constructionValue = false, Constructor? constructor = null,
         IReadOnlyList<ChainOperands.Captured>? ending = null, ChainOperands.Owing? owing = null,
-        IReadOnlyList<ChainOperands.Captured>? leaves = null, bool guarded = false)
+        IReadOnlyList<ChainOperands.Captured>? leaves = null, bool guarded = false, IReadOnlyList<string>? hidden = null)
     {
         if(RefuseSuspendingInitializer(value, diagnostics))
         {
@@ -65,7 +87,7 @@ internal static class StatementHost
             return null;
         }
 
-        var plan = owing?.Plan is { } chained ? chained : Lends(value) || HostsMatches(value) || leaves is { Count: > 0 } ? LocalLifetimes.Plan(value, handsOn: true) : LifetimeLowering.SwitchFieldPlan([value]);
+        var plan = owing?.Plan is { } chained ? chained : Lends(value) || HostsMatches(value, constructor) || leaves is { Count: > 0 } ? LocalLifetimes.Plan(value, handsOn: true) : LifetimeLowering.SwitchFieldPlan([value]);
         var stamps = BodyEmitter.StampRegistrations(value);
         if(plan is null && stamps.Count == 0 && ending is not { Count: > 0 } && owing is null && !guarded && !BodyEmitter.NeedsStatements(value, discarded: false)
             && ((construction is null && !constructionValue) || !BodyWalker.DescendantsAndSelf(value).OfType<InvocationExpression>()
@@ -90,13 +112,15 @@ internal static class StatementHost
         var owed = owing?.Parameters ?? [];
         var read = Read(value, parameters, owed);
 
-        var passed = read.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name))
+        var passed = (hidden ?? []).Select(parameter => parameter[(parameter.LastIndexOf(' ') + 1)..])
+            .Concat(read.Select(parameter => (HostedArguments.ByReference(parameter, value, constructor) ? "ref " : ArgumentKeywords.Prefix(parameter, constructor))
+                + IdentifierSpelling.Of(parameter.Name)))
             .Concat((ending ?? []).SelectMany(operand => operand.Flag is null ? [operand.Name] : new[] { operand.Name, operand.Flag }))
             .Concat((leaves ?? []).SelectMany(leaf => new[] { $"out var {leaf.Name}", $"out var {leaf.Flag}" }))
             .Concat(owed.Where(held => held.Flag is not null).Select(held => $"{(held.Declares ? "out var" : "ref")} {held.Flag}"))
             .Concat(guarded ? [ChainGuards.Ends] : []);
         writer.Append($"{name}({string.Join(", ", passed)})");
-        return new Hosted(name, value, type, read, constructor, plan, construction, constructionValue, stamps) { Ending = ending ?? [], Owed = owed, Leaves = leaves ?? [], Guarded = guarded };
+        return new Hosted(name, value, type, read, constructor, plan, construction, constructionValue, stamps) { Ending = ending ?? [], Owed = owed, Leaves = leaves ?? [], Guarded = guarded, Hidden = hidden ?? [] };
     }
 
     public static void EmitMethods(IEnumerable<Hosted> hosted, CSharpWriter writer, DiagnosticBag diagnostics, bool instance = false)
@@ -106,10 +130,12 @@ internal static class StatementHost
             writer.WriteBlankLine();
             var type = TypeNameEmitter.Emit(method.Type);
             var result = method.ConstructionValue ? $"({type} Value, {ConstructionLowering.Runtime()}.State Constructed)" : type;
-            var parameters = new[] { ParameterEmitter.Emit(method.Parameters, diagnostics, method: method.Constructor) }.Where(part => part.Length > 0)
+            var parameters = method.Hidden.Concat(method.Parameters.Select(parameter => HostedArguments.ByReference(parameter, method.Value, method.Constructor)
+                    ? $"ref {ParameterEmitter.SpelledType(parameter, NativeSlotNullability.Declares(parameter))} {IdentifierSpelling.Of(parameter.Name)}"
+                    : ParameterEmitter.Emit([parameter], diagnostics, method: method.Constructor)))
                 .Concat(method.Ending.Select(operand => $"{TypeNameEmitter.Emit(operand.Value.Type)} {operand.Name}{(operand.Flag is null ? "" : $", bool {operand.Flag}")}"))
                 .Concat(method.Leaves.Select(leaf => $"out {TypeNameEmitter.Emit(leaf.Value.Type)} {leaf.Name}, out bool {leaf.Flag}"))
-                .Concat(method.Owed.Where(held => held.Flag is not null).Select(held => $"{(held.Declares ? "out" : "ref")} bool {held.Flag}"))
+                .Concat(method.Owed.Where(held => held.Flag is not null).Select(held => $"{(held.Declares ? "out" : "scoped ref")} bool {held.Flag}"))
                 .Concat(method.Guarded ? [$"{ChainGuards.Type} {ChainGuards.Ends}"] : []);
             writer.WriteLine($"private {(instance ? "" : "static ")}{result} {method.Name}({string.Join(", ", parameters)})");
 
@@ -182,5 +208,7 @@ internal static class StatementHost
         public IReadOnlyList<ChainOperands.Captured> Leaves { get; init; } = [];
 
         public bool Guarded { get; init; }
+
+        public IReadOnlyList<string> Hidden { get; init; } = [];
     }
 }

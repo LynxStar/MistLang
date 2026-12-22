@@ -43,7 +43,7 @@ internal static class ChainOperands
             {
                 captured.Add(new Captured(call.Arguments[i], operand, i, lends, BodyEmitter.TemporaryName()));
             }
-            else if(!lends && ParameterAt(chained, call.Arguments.Count, i) is { Modifier.IsRef: false } mixed && !ConstructionLowering.Carries(mixed.Type) && CanHost(operand))
+            else if(!lends && ParameterAt(chained, call.Arguments.Count, i) is { Modifier.IsRef: false } mixed && !ConstructionLowering.Carries(mixed.Type) && HostedArguments.CanHost(operand, constructor))
             {
                 captured.AddRange(leaves.Where(lent.Contains)
                     .Select(leaf => new Captured(call.Arguments[i], leaf, i, Lent: true, BodyEmitter.TemporaryName(), BodyEmitter.TemporaryName())));
@@ -56,22 +56,22 @@ internal static class ChainOperands
     public static List<Captured> EndedBy(Expression argument, Constructor constructor, List<Captured> captured)
     {
         var index = constructor.ChainArgumentsList.IndexOf(argument);
-        return index < 0 || constructor.ChainedConstructor is not { } chained || !LocalLifetimes.ArgumentMayThrow(argument)
-            || ParameterAt(chained, constructor.ChainArgumentsList.Count, index) is not { Modifier.IsRef: false }
-            ? []
-            : [.. captured.Where(operand => operand.Index < index)];
+        if(index < 0 || constructor.ChainedConstructor is not { } chained || !LocalLifetimes.ArgumentMayThrow(argument)
+            || ParameterAt(chained, constructor.ChainArgumentsList.Count, index) is not { Modifier.IsRef: false })
+        {
+            return [];
+        }
+
+        var hosts = HostedArguments.CanHost(argument, constructor);
+        return [.. captured.Where(operand => operand.Index < index
+            && (hosts || operand is { Flag: null, Value: not (SwitchExpression or CoalesceExpression) }))];
     }
 
     public static bool MayAbandon(Expression argument, Constructor constructor)
     {
         var index = constructor.ChainArgumentsList.FindIndex(passed => ReferenceEquals(passed, argument));
-        return index >= 0 && LocalLifetimes.ArgumentMayThrow(argument) && CanHost(argument) && constructor.ChainedConstructor is { } chained
+        return index >= 0 && LocalLifetimes.ArgumentMayThrow(argument) && HostedArguments.CanHost(argument, constructor) && constructor.ChainedConstructor is { } chained
             && ParameterAt(chained, constructor.ChainArgumentsList.Count, index) is { Modifier.IsRef: false };
-    }
-
-    public static bool CanHost(Expression value)
-    {
-        return !RefStructs.Is(value.Type) && !BodyEmitter.ReadsHiddenValues(value);
     }
 
     private static bool HandsSelection(NewExpression call, int index)
@@ -80,14 +80,10 @@ internal static class ChainOperands
             && LocalLifetimes.Hands(call.Arguments, call.Constructor?.ParametersList, index) && LocalLifetimes.Settled(call.Arguments, index) != index;
     }
 
-    /// <summary>
-    /// What the constructor's own parameters ask of the host of one argument, or null where the argument neither
-    /// throws while the clause holds one nor hands one on along some paths only.
-    /// </summary>
     public static Owing? OwedBy(Expression argument, Expression value, Constructor constructor, ChainLifetimes? lifetimes, Dictionary<Parameter, string> flags)
     {
         var index = constructor.ChainArgumentsList.FindIndex(passed => ReferenceEquals(passed, argument));
-        if(index < 0 || constructor.ChainedConstructor is not { } chained || !CanHost(value)
+        if(index < 0 || constructor.ChainedConstructor is not { } chained
             || ParameterAt(chained, constructor.ChainArgumentsList.Count, index) is not { Modifier.IsRef: false })
         {
             return null;
@@ -95,13 +91,19 @@ internal static class ChainOperands
 
         var plan = lifetimes?.At(index, value);
         var owed = new List<Owed>();
+        var hosts = HostedArguments.CanHost(value, constructor);
         foreach(var (parameter, release) in Released(constructor, plan, LocalLifetimes.ArgumentMayThrow(argument)))
         {
+            if(!hosts && release is not LifetimeRelease.Guarded)
+            {
+                continue;
+            }
+
             var declares = release is LifetimeRelease.Guarded && flags.TryAdd(parameter, BodyEmitter.TemporaryName());
             owed.Add(new Owed(parameter, release is LifetimeRelease.Guarded ? flags[parameter] : null, declares));
         }
 
-        return owed.Count == 0 ? null : new Owing(owed.Exists(held => LocalLifetimes.IsTracked(held.Parameter.Type)) ? plan : null, owed);
+        return owed.Count == 0 ? null : new Owing(owed.Exists(held => LocalLifetimes.IsTracked(held.Parameter.Type)) ? plan : null, owed, hosts);
     }
 
     public static IEnumerable<(Parameter Parameter, LifetimeRelease Release)> Released(Constructor constructor, LifetimePlan? plan, bool mayThrow)
@@ -111,10 +113,6 @@ internal static class ChainOperands
                 && (mayThrow || LocalLifetimes.IsTracked(owed.Parameter.Type)));
     }
 
-    /// <summary>
-    /// What the clause still holds as the chained constructor runs, for that constructor to end where it throws, or
-    /// null where it holds nothing. A closure carries it, which no by-reference value can enter.
-    /// </summary>
     public static string? EndsAtCall(Constructor constructor, IReadOnlyList<Captured> captured, Holdings? held, Dictionary<Parameter, string> flags)
     {
         var owed = constructor.ParametersList.Where(parameter => LocalLifetimes.IsTracked(parameter.Type)
@@ -207,7 +205,7 @@ internal static class ChainOperands
 
     internal sealed record Owed(Parameter Parameter, string? Flag, bool Declares);
 
-    internal sealed record Owing(LifetimePlan? Plan, IReadOnlyList<Owed> Parameters);
+    internal sealed record Owing(LifetimePlan? Plan, IReadOnlyList<Owed> Parameters, bool Hosts);
 
     internal sealed record Captured(Expression Argument, Expression Value, int Index, bool Lent, string Name, string? Flag = null);
 }

@@ -56,6 +56,7 @@ internal static class ConstructorEmitter
         var parts = SlotRoutes.HiddenParameters(routed)
             .Concat(witnesses.Select(DefaultConstraintWitness.Parameter)).Concat(ConstructorWitnesses.Parameters(constructionWitnesses)).ToList();
         parts.AddRange(ContextKeyWitnesses.Parameters(constructor));
+        var hidden = parts.ToList();
         using var contextScope = ContextKeyWitnesses.Entering(constructor);
         var marker = OverloadNames.Marker(constructor);
 
@@ -191,22 +192,26 @@ internal static class ConstructorEmitter
                 var leaves = captured.FindAll(kept => kept.Flag is not null && ReferenceEquals(kept.Argument, argument));
                 var ending = ChainOperands.EndedBy(argument, constructor, captured);
                 var value = operand?.Value ?? argument;
-                var owing = inline is null ? ChainOperands.OwedBy(argument, value, constructor, held, clauseFlags) : null;
+                var owing = ChainOperands.OwedBy(argument, value, constructor, held, clauseFlags);
                 var abandons = guarded && ChainOperands.MayAbandon(argument, constructor);
-                var hosts = ending.Count > 0 || owing is not null || leaves.Count > 0 || abandons || StatementHost.NeedsStatements(value, inlineClones: true)
+                var hosts = ending.Count > 0 || owing?.Hosts == true || leaves.Count > 0 || abandons || StatementHost.NeedsStatements(value, inlineClones: true, constructor)
                     || RegistersStamps(argument, constructor);
-                if(!hosts && operand is null)
+                if(!hosts && operand is null && owing is null)
                 {
                     continue;
                 }
 
                 var call = new CSharpWriter();
-                if(!hosts)
+                if(!hosts && owing is not null)
+                {
+                    StatementHost.EmitTelling(value, owing, call, diagnostics);
+                }
+                else if(!hosts)
                 {
                     BodyEmitter.WithInlineArgumentClones(() => BodyEmitter.EmitExpression(value, call, diagnostics));
                 }
                 else if(StatementHost.Emit(value, $"__ChainArgument{argument.Node.Span.Start}", value.Type,
-                    constructor.ParametersList, call, diagnostics, constructor: constructor, ending: ending, owing: owing, leaves: leaves, guarded: abandons) is { } host)
+                    constructor.ParametersList, call, diagnostics, constructor: constructor, ending: ending, owing: owing, leaves: leaves, guarded: abandons, hidden: hidden) is { } host)
                 {
                     hosted.Add(host);
                 }

@@ -137,6 +137,24 @@ public sealed class ReadonlyFramePrivilegeTests
     }
 
     [Theory]
+    [InlineData(true, "MIST0687@38: Cannot set readonly property 'Amount' outside a constructor of 'Money'.")]
+    [InlineData(false, null)]
+    public void AnAutoPropertyOfAReadonlyTypeIsNotSetThroughALocalOutsideTheType(bool readonlyType, string? expected)
+    {
+        var money = HandBuiltModel.Class("Money");
+        money.Modifiers = new MemberModifiers { IsReadonly = readonlyType };
+        var amount = Settable(money, "Amount", new MemberModifiers { IsReadonly = readonlyType }, new PropertyAccessor { IsAuto = true });
+        var before = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("before", money));
+        var main = new Method("Main", unit, [], new MemberModifiers { IsStatic = true })
+        {
+            Body = HandBuiltModel.Block(Run(Write(Access(before, amount)))),
+            DeclaringType = tally,
+        };
+
+        Assert.Equal(Expect(expected), Reported(main.Body!, main));
+    }
+
+    [Theory]
     [InlineData("readonly-block", "set", "MIST0259@38: Cannot set 'Fixed' from readonly block in constructor: " + CallsNoSetter)]
     [InlineData("lambda", "set", "MIST0259@38: Cannot set 'Fixed' from readonly constructor: " + CallsNoSetter)]
     [InlineData("lambda", "assign", "MIST0251@38: Cannot assign to field 'Value' within readonly member 'Box'.")]

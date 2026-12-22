@@ -13,7 +13,7 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal sealed class AbstractSlotViews(AnalysisContext context)
 {
-    private readonly Lazy<AbstractArgumentValues> values = new(() => new AbstractArgumentValues(context.Nodes));
+    private readonly Lazy<AbstractArgumentValues> values = new(() => new AbstractArgumentValues(context));
     private readonly HashSet<(SyntaxNode At, MistDiagnostic Descriptor, string Type)> reported = [];
 
     public void Check(Method slot, ConformanceAnswers.MethodAnswer answer, SyntaxNode at)

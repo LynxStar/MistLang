@@ -73,4 +73,16 @@ public static partial class ProgramAnalysisDiagnostics
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("member", SlotKind.Name), new Slot("type", SlotKind.Type), new Slot("remedy", SlotKind.Text)]);
+
+    public static readonly MistDiagnostic SlotReceiverLevel = new(
+        DiagnosticNumber.Mint("MIST0695"),
+        Title: "Slot filler requires stronger access",
+        Template: "'{type}' does not fill slot '{slot}' of '{abstractType}': its '{member}' requires {required} access to 'this', and the slot guarantees {available} access.",
+        Description: "A caller that reaches a value through an abstract type calls a slot at the level the slot states: the level its 'with' clause writes, 'readonly ref' for a slot that writes 'readonly', 'local readonly' or 'pure', and 'borrowed' otherwise. The member that fills the slot must be callable at that level, or a lease could move or change the value it only borrows. Lower what the member does with 'this', or remove the slot's 'with readonly ref' or readonly promise where its fillers need 'borrowed'. No slot grants 'owned', so a member that consumes its receiver fills none.",
+        Category: DiagnosticCategory.Dec,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type), new Slot("slot", SlotKind.Name), new Slot("abstractType", SlotKind.Type), new Slot("member", SlotKind.Name),
+            new Slot("required", SlotKind.Enum), new Slot("available", SlotKind.Enum)],
+        Related: [DiagnosticNumber.Mint("MIST0544")]);
 }

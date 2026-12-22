@@ -10,6 +10,8 @@
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <PublishTrimmed>true</PublishTrimmed>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <TieredPGO>false</TieredPGO>
     <!-- IL2104 = "Assembly produced trim warnings" meta-warning from third-party NuGet packages
          (Microsoft.CodeAnalysis, Newtonsoft.Json, NuGet.Configuration, Tomlyn, MetadataLoadContext).
          IL2026 = The MetadataLoadContext package (System.Reflection.MetadataLoadContext) is marked

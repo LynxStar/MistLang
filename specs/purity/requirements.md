@@ -200,8 +200,8 @@ int Count(List<int> xs)
 
 #### Acceptance Criteria
 
-1. A member with no Mist body -- intrinsic, CLR-projected or extern -- SHALL keep a promise only when its Mist declaration states it, or for a CLR member's `readonly`, as criterion 2 says. The compiler cannot see what such a member touches, so one that states nothing SHALL be treated as touching anything and performing input or output.
-2. A CLR member with no Mist declaration SHALL keep no `local` or `pure` promise, and SHALL keep `readonly` only as [`readonly-contexts`](../readonly-contexts/requirements.md) Requirement 21 says. To use one from a scope whose promise it lacks, Standard declares it as an intrinsic with its promise, or the program wraps it in a member of its own.
+1. A member with no Mist body -- intrinsic, CLR-projected or extern -- SHALL keep a promise only when its Mist declaration states it, or for a CLR member's `readonly`, as criterion 2 says. The compiler cannot see what such a member touches, so one that states nothing SHALL be treated as touching anything and performing input or output, except where criterion 2 leaves a getter open.
+2. A CLR member with no Mist declaration SHALL keep no `local` or `pure` promise, and SHALL keep `readonly` only as [`readonly-contexts`](../readonly-contexts/requirements.md) Requirement 21 says. That requirement leaves open whether a CLR getter that keeps no `readonly` promise may be read through a readonly view. To use a member from a scope that refuses it, Standard declares it as an intrinsic with its promise, or the program wraps it in a member of its own.
 3. THE Standard declarations SHALL state the promise of each member they declare that keeps one: the primitive types' and `String`'s operations as `pure`, `Regex` matching as `pure`, and for any collection Standard declares, its constructors `pure`, its read-only members `local readonly`, and its adding and removing members `local`. Standard declares `List<T>` as such an intrinsic over the CLR list, with a pure constructor, so a constructorless type may hold one (defaultability Requirement 6).
 
 ### Requirement 10: Diagnostics

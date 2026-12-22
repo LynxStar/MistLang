@@ -50,6 +50,7 @@ internal static class AsyncReceiverWrites
                     case SwapExpression or ReplaceExpression when Exchanges.Written(node).Any(Stores):
                     case PropertyReferenceExpression { Property: { Modifiers.IsStatic: false } property } when parameter is null && Reads(property):
                     case MemberAccessExpression { Member: PropertyResult { Property: var reached }, Receiver: var holder } when Through(holder) && On(holder).Reads(reached):
+                    case ExtensionPropertyAccessExpression extended when Through(extended.Receiver) && StructReceivers.ByLocation(extended.Property):
                     case IndexExpression index when Through(index.Receiver) && On(index.Receiver).Reads(index):
                     case IsPatternExpression match when Through(match.Scrutinee) && On(match.Scrutinee).PatternReads(match.Pattern):
                     case SwitchExpression selection when Through(selection.Scrutinee) && selection.Arms.Any(arm => On(selection.Scrutinee).PatternReads(arm.Pattern)):

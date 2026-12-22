@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>Mist.Tests</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../../../Source/Mist/Mist.csproj" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <Compile Include="../../../../../Test/Mist.Tests/Helpers/StdlibTestHelper.cs" Link="StdlibTestHelper.cs" />
+    <Compile Include="../../../../../Test/Mist.Tests/Helpers/StandardInteropAmbient.cs" Link="StandardInteropAmbient.cs" />
+    <Compile Include="../../../../../Test/Mist.Tests/ProgramAnalysis/IntrinsicIndexDecisionTests.cs" Link="IntrinsicIndexDecisionTests.cs" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

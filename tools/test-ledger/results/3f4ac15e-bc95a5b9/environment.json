@@ -1,0 +1,78 @@
+{
+ "schema": 1,
+ "source": {
+  "head": "3f4ac15e7affd0e5d000b3c79a73ceaacf6ce91d",
+  "origin_main": "3f4ac15e7affd0e5d000b3c79a73ceaacf6ce91d",
+  "merge_base_with_origin_main": "3f4ac15e7affd0e5d000b3c79a73ceaacf6ce91d",
+  "submodule_status": "b71f605438263e820b6271123f1eb703af458563 Source/Storm.SourceGenerator (remotes/origin/codex/storm-generated-ast-fidelity-20-gb71f605)",
+  "tracked_changes_outside_tools_test_ledger": "",
+  "source_and_test_tree_equal_to_origin_main": true
+ },
+ "sdk": {
+  "dotnet_path": "~/.dotnet/dotnet",
+  "version": "10.0.113",
+  "info_excerpt": [
+   "Version:           10.0.113",
+   "Commit:            4099f83977",
+   "MSBuild version:   18.0.36+4099f8397",
+   "OS Name:     Mac OS X",
+   "OS Version:  27.2",
+   "OS Platform: Darwin",
+   "RID:         osx-arm64",
+   "Base Path:   ~/.dotnet/sdk/10.0.113/",
+   "Version:      10.0.13",
+   "Architecture: arm64",
+   "Commit:       4099f83977",
+   "Microsoft.NETCore.App 10.0.13 [~/.dotnet/shared/Microsoft.NETCore.App]"
+  ],
+  "global_json_present": false
+ },
+ "host": {
+  "sw_vers": [
+   "ProductName:\t\tmacOS",
+   "ProductVersion:\t\t27.2.1",
+   "BuildVersion:\t\t26B131"
+  ],
+  "kernel": "27.2.0",
+  "machine": "arm64",
+  "cpu": "Apple M5 Pro",
+  "logical_cpus": 18,
+  "hw_perflevel0_logicalcpu": "6",
+  "hw_perflevel1_logicalcpu": "12",
+  "memory_bytes": 68719476736,
+  "python": "3.9.6",
+  "power": [
+   "Now drawing from 'AC Power'"
+  ],
+  "low_power_mode": [
+   "powermode            0"
+  ]
+ },
+ "environment_allowlist": {
+  "DOTNET_USE_POLLING_FILE_WATCHER": null,
+  "MSBUILDDISABLENODEREUSE": null,
+  "LEDGER_NO_BUILD": null,
+  "DOTNET_GCServer": null,
+  "DOTNET_gcServer": null,
+  "DOTNET_gcConcurrent": null,
+  "DOTNET_TieredCompilation": null,
+  "DOTNET_TieredPGO": null,
+  "DOTNET_TC_QuickJitForLoops": null,
+  "DOTNET_ReadyToRun": null,
+  "COMPlus_gcServer": null,
+  "COMPlus_TieredCompilation": null,
+  "DOTNET_ROOT": null,
+  "DOTNET_CLI_TELEMETRY_OPTOUT": null,
+  "DOTNET_NOLOGO": null,
+  "MSBUILDNODECOUNT": null,
+  "NUGET_PACKAGES": null,
+  "VSTEST_HOST_DEBUG": null,
+  "XUNIT_MAX_PARALLEL_THREADS": null
+ },
+ "capture_environment_set_by_wrapper": {
+  "DOTNET_USE_POLLING_FILE_WATCHER": "1",
+  "MSBUILDDISABLENODEREUSE": "1"
+ },
+ "cache_policy": "No cache cleared or pre-warmed beyond the first-use restore/build and the untimed preparation build before every attempt; NuGet global packages at the default location; bin/obj kept between attempts; fresh testhost processes every attempt; OS file cache warm, not controlled.",
+ "worktree": "isolated Carbonek Session worktree; path contains spaces; raw ledgers under ignored TestResults/"
+}

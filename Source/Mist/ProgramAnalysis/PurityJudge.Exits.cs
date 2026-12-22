@@ -111,7 +111,8 @@ internal static partial class PurityJudge
             }
         }
 
-        foreach(var node in nodes)
+        var chain = owning is Constructor chaining ? ChainCalls.Of(chaining) : null;
+        foreach(var node in chain is null ? nodes : nodes.Append(chain))
         {
             foreach(var (value, parameter) in LentValues.Of(node))
             {
@@ -119,6 +120,16 @@ internal static partial class PurityJudge
                 {
                     yield return new ExitDrop($"lent {parameter.Name}", drop, value.Node, isAwait);
                 }
+            }
+        }
+
+        var chained = chain is null ? null : LocalLifetimes.Plan(chain, tiers: tiers);
+        foreach(var held in nodes.SelectMany(HeldOperands.Of).Where(held => planned().HoldsOperand(held))
+            .Concat(chain is null ? [] : HeldOperands.Of(chain).Where(chained!.HoldsOperand)))
+        {
+            foreach(var (drop, isAwait) in Ending(held.Type, awaitable: false))
+            {
+                yield return new ExitDrop("held operand", drop, held.Node, isAwait);
             }
         }
 

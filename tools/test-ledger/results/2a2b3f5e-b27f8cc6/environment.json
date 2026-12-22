@@ -1,0 +1,154 @@
+{
+ "architecture": "arm64",
+ "cache_policy": "shared compiler server, OS and NuGet caches left as found; nothing purged",
+ "cpu": "Apple M5 Pro",
+ "dotnet_path": "/Users/lynxstar/.dotnet/dotnet",
+ "environment_set_by_wrapper": {
+  "DOTNET_USE_POLLING_FILE_WATCHER": "1",
+  "LEDGER_NO_BUILD": "1",
+  "MSBUILDDISABLENODEREUSE": "1"
+ },
+ "gc_and_tiering": "runtime defaults (workstation concurrent GC, tiered compilation on): no runtimeconfig knob, MSBuild property, environment variable, xunit.runner.json or runsettings sets them; see test_hosts and each attempt's environment",
+ "global_json": false,
+ "host_runtime": "10.0.13",
+ "logical_cpus": 18,
+ "memory_bytes": 68719476736,
+ "mist_core_sha256_by_attempt": {
+  "harness-1": null,
+  "harness-2": "7c88caa9d494c4f294d5c011c505feb337c026f42902d24106e6b0fb7e463643",
+  "harness-3": "7c88caa9d494c4f294d5c011c505feb337c026f42902d24106e6b0fb7e463643",
+  "harness-4": "7c88caa9d494c4f294d5c011c505feb337c026f42902d24106e6b0fb7e463643",
+  "plain-1": "8d29ac4bc98ad2b014a3a2293ff28e0a766e70f53e8fde6070d1eed04f4c8e8f",
+  "plain-2": "8d29ac4bc98ad2b014a3a2293ff28e0a766e70f53e8fde6070d1eed04f4c8e8f",
+  "probe-1": "7c88caa9d494c4f294d5c011c505feb337c026f42902d24106e6b0fb7e463643",
+  "probe-2": "7c88caa9d494c4f294d5c011c505feb337c026f42902d24106e6b0fb7e463643",
+  "smoke-1": "7c88caa9d494c4f294d5c011c505feb337c026f42902d24106e6b0fb7e463643"
+ },
+ "msbuild": "18.0.36+4099f8397",
+ "origin_main_sha_fetched_at_session_start": "2a2b3f5ed8f06f2bf7184ba25d47defcfc34194f",
+ "origin_main_tracking_ref_at_extraction": "119311f06dfe1fe34d4de1df20a290907895a544",
+ "os": "27.0.1 (26A434)",
+ "probe_patch_sha256": "80bfa7b2d8ab62f9c9e7bffe92016d89333688b422ed8905dc261a4b9eb975d1",
+ "python": "3.12.15",
+ "schema": 1,
+ "sdk": "10.0.113",
+ "source_sha": "2a2b3f5ed8f06f2bf7184ba25d47defcfc34194f",
+ "source_test_status_at_extraction": "",
+ "source_tree_sha": "55ff379d35d765d94203aa972b96f7f25415800d",
+ "storm_gitlink": "b71f605438263e820b6271123f1eb703af458563",
+ "storm_status_at_extraction": "",
+ "test_files_named_Test_or_Tests": 1841,
+ "test_hosts": {
+  "Source/Storm.SourceGenerator/Test/Storm.SourceGenerator.Tests": {
+   "gc_or_tiering_msbuild_properties": [],
+   "packages": {
+    "FsCheck.Xunit": "3.1.0",
+    "Microsoft.CodeAnalysis.CSharp": "4.12.0",
+    "Microsoft.NET.Test.Sdk": "17.14.1",
+    "coverlet.collector": "6.0.4",
+    "xunit": "2.9.3",
+    "xunit.runner.visualstudio": "3.1.4"
+   },
+   "project": "Storm.SourceGenerator.Tests.csproj",
+   "runtimeconfig": {
+    "Storm.SourceGenerator.Tests.runtimeconfig.json": {
+     "runtimeOptions": {
+      "configProperties": {
+       "MSTest.EnableParentProcessQuery": true,
+       "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+      },
+      "framework": {
+       "name": "Microsoft.NETCore.App",
+       "version": "10.0.0"
+      },
+      "tfm": "net10.0"
+     }
+    }
+   },
+   "xunit_runner_json": false
+  },
+  "Test/Mist.CLI.Tests": {
+   "gc_or_tiering_msbuild_properties": [],
+   "packages": {
+    "FsCheck.Xunit": "3.1.0",
+    "Microsoft.NET.Test.Sdk": "17.14.1",
+    "coverlet.collector": "6.0.4",
+    "xunit": "2.9.3",
+    "xunit.runner.visualstudio": "3.1.4"
+   },
+   "project": "Mist.CLI.Tests.csproj",
+   "runtimeconfig": {
+    "Mist.CLI.Tests.runtimeconfig.json": {
+     "runtimeOptions": {
+      "configProperties": {
+       "MSTest.EnableParentProcessQuery": true,
+       "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+      },
+      "framework": {
+       "name": "Microsoft.NETCore.App",
+       "version": "10.0.0"
+      },
+      "tfm": "net10.0"
+     }
+    }
+   },
+   "xunit_runner_json": false
+  },
+  "Test/Mist.StormIntegration.Tests": {
+   "gc_or_tiering_msbuild_properties": [],
+   "packages": {
+    "FsCheck.Xunit": "3.1.0",
+    "Microsoft.CodeAnalysis.CSharp": "4.12.0",
+    "Microsoft.NET.Test.Sdk": "17.14.1",
+    "coverlet.collector": "6.0.4",
+    "xunit": "2.9.3",
+    "xunit.runner.visualstudio": "3.1.4"
+   },
+   "project": "Mist.StormIntegration.Tests.csproj",
+   "runtimeconfig": {
+    "Storm.ConsumerIntegration.Tests.runtimeconfig.json": {
+     "runtimeOptions": {
+      "configProperties": {
+       "MSTest.EnableParentProcessQuery": true,
+       "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+      },
+      "framework": {
+       "name": "Microsoft.NETCore.App",
+       "version": "10.0.0"
+      },
+      "tfm": "net10.0"
+     }
+    }
+   },
+   "xunit_runner_json": false
+  },
+  "Test/Mist.Tests": {
+   "gc_or_tiering_msbuild_properties": [],
+   "packages": {
+    "FsCheck.Xunit": "3.1.0",
+    "Microsoft.NET.Test.Sdk": "17.14.1",
+    "coverlet.collector": "6.0.4",
+    "xunit": "2.9.3",
+    "xunit.runner.visualstudio": "3.1.4"
+   },
+   "project": "Mist.Tests.csproj",
+   "runtimeconfig": {
+    "Mist.Tests.runtimeconfig.json": {
+     "runtimeOptions": {
+      "configProperties": {
+       "MSTest.EnableParentProcessQuery": true,
+       "System.Runtime.Serialization.EnableUnsafeBinaryFormatterSerialization": false
+      },
+      "framework": {
+       "name": "Microsoft.NETCore.App",
+       "version": "10.0.0"
+      },
+      "tfm": "net10.0"
+     }
+    }
+   },
+   "xunit_runner_json": false
+  }
+ },
+ "test_tree_sha": "4a756c87e72883f4d506e6f079344c22d4c9374e"
+}

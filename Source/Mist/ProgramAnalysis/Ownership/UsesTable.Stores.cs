@@ -45,6 +45,7 @@ internal static partial class UsesTable
             Row.For<SwitchArm>(Surviving, (node, step, view) => step.Kind == FlowStepKind.Run ? Arming(node, view) : []),
             Row.For<TupleLiteralExpression>(Yielded, GatheringTuple),
             Row.For<ArrayLiteralExpression>(Yielded, (node, _, view) => ArrayEntries(node, view)),
+            Row.For<FlagReadExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering([node.Receiver, node.Flags], _ => null, UseAction.Read, [], view)),
             Row.For<FlagsLiteralExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Elements, _ => null, UseAction.Read, [], view)),
             Row.For<AnonymousObjectExpression>((_, _) => Stands.Copy, (node, _, view) => Gathering(node.Values, _ => (RowReason.Shared, node.Type), UseAction.Move, [], view, "in an anonymous object")),
             Row.For<DefaultExpression>(Yielded, (node, _, view) => Gathering([], _ => null, UseAction.Move, YieldedBy(node, view), view)),

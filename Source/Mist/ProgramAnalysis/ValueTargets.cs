@@ -104,6 +104,10 @@ internal static class ValueTargets
 
                 break;
 
+            case FlagReadExpression read:
+                yield return ValueTarget.Of(read.Flags, read.FlagsType);
+                break;
+
             case LambdaExpression { Result: { } result } lambda when ResultTarget(lambda) is { } target:
                 yield return ValueTarget.Of(result, target);
                 break;

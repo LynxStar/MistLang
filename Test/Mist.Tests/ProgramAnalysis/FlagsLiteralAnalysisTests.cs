@@ -97,11 +97,11 @@ public sealed class FlagsLiteralAnalysisTests
     }
 
     [Theory]
-    [InlineData("flags", " Write 'x == [Access.Hidden]'.")]
+    [InlineData("flags", " Write 'x == [Access.Hidden]' or 'x[Access.Hidden]'.")]
     [InlineData("flags without a member", " Write 'x == []'.")]
     [InlineData("optional", "to match against it.")]
     [InlineData("ordinary", "to match against it.")]
-    public void AListPatternOnAFlagsEnumIsToldToCompare(string matched, string ending)
+    public void AListPatternOnAFlagsEnumIsToldWhatToWrite(string matched, string ending)
     {
         var ordinary = HandBuiltModel.Enum("Day", f.Integer);
         if(matched == "flags")

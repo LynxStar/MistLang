@@ -196,7 +196,7 @@ public sealed class AttributeFlagsBindingTests
 
         _ = Apply(Marker, [isNamed ? Named("Rights", Literal(Write, element)) : Positional(Literal(Write, element))]);
 
-        Assert.Equal(["MIST0700"], f.Errors);
+        Assert.Equal(["MIST0702"], f.Errors);
     }
 
     [Theory]
@@ -220,7 +220,7 @@ public sealed class AttributeFlagsBindingTests
         }).PositionalArguments);
 
         Assert.Same(f.Access, bound.Type);
-        Assert.Equal(["MIST0700"], f.Errors);
+        Assert.Equal(["MIST0702"], f.Errors);
     }
 
     [Fact]

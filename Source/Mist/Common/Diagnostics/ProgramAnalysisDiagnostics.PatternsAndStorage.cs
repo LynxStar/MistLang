@@ -206,6 +206,16 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("target", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic IndexNamesNoFlag = new(
+        DiagnosticNumber.Mint("MIST0701"),
+        Title: "Index names no flag",
+        Template: "'{index}' has no flag to test. Write '{receiver} == []' to ask whether nothing is on.",
+        Description: "Brackets after a flags enum value ask whether every flag of the index is on. This index is written as a member with no flag on, or as '[]', so the answer would always be true. Name the flags to test, or compare the value with '[]' to ask whether nothing is on.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("index", SlotKind.Name), new Slot("receiver", SlotKind.Name)]);
+
     public static readonly MistDiagnostic StaticLambdaCapture = new(
         DiagnosticNumber.Mint("MIST0211"),
         Title: "Static lambda captures",

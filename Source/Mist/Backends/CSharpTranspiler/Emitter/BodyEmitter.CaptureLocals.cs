@@ -194,6 +194,11 @@ internal static partial class BodyEmitter
             case FunctionReferenceExpression reference:
                 var (typeArguments, typeParameters, method) = CallTypeArguments(reference.Method, reference.TypeArguments);
 
+                foreach(var capture in reference.Receiver is TypeReferenceExpression closing ? ClosingCaptures(closing.ReferencedType) : [])
+                {
+                    yield return capture;
+                }
+
                 foreach(var (slot, argument) in RoutedCallSlots(typeArguments, typeParameters))
                 {
                     if(argument is CapturedValue captured

@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -113,7 +114,9 @@ internal static class ExtensionBlockEmitter
         var target = name + TypeParameters(typeParameters, liftSlots: true);
         var arguments = ParameterEmitter.Emit(method.ParametersList, diagnostics, method: method);
         var signature = Parameters([.. parameters, arguments], method.Modifiers.IsStatic, block, receiver, located);
-        writer.WriteLine($"public static {asyncModifier}{returnType} {target}({signature})");
+        var access = MemberModifierEmitter.Spell(specialized is null ? Accessibility.Public
+            : UnionSpecialization.CopyAccessibility(method, owner: null, Accessibility.Public));
+        writer.WriteLine($"{access}static {asyncModifier}{returnType} {target}({signature})");
         ConstraintEmitter.Emit(typeParameters, writer, liftSlots: true);
 
         using(writer.Block())

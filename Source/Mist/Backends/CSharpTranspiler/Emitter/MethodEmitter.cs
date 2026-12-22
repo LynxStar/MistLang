@@ -52,6 +52,10 @@ internal static class MethodEmitter
         {
             declared = declared with { Accessibility = Accessibility.Public };
         }
+        else if(copy is not null)
+        {
+            declared = declared with { Accessibility = UnionSpecialization.CopyAccessibility(method, self, declared.Accessibility) };
+        }
 
         var modifiers = MemberModifierEmitter.Emit(receiver is not null ? declared with { IsStatic = true } : declared, receiver is null && emitReadonly, fills)
             + (!fills && closing is null && HidesObjectToString(method) && !ValueRouteEmitter.RenamesToString(method) ? "new " : "")

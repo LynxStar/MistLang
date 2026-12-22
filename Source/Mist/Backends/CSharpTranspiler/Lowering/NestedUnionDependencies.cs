@@ -17,7 +17,7 @@ internal sealed partial class NestedUnionDependencies
     private readonly Dictionary<(IMistType Definition, string Name), NestedUnionPlacement> placements = [];
     private readonly HashSet<(IMistType Definition, string Name)> granted = [];
 
-    public NestedUnionDependencies(ProgramModelClass model, IReadOnlyCollection<ConstructedType> instances)
+    public NestedUnionDependencies(ProgramModelClass model, IReadOnlyCollection<ConstructedType> instances, IReadOnlyCollection<Method> methods)
     {
         var bodies = new Lazy<ILookup<MistType?, SourceRoot>>(() => SourceBodies.Of(model).ToLookup(root => root.Owner));
         var relocated = Relocate(instances, bodies);
@@ -30,7 +30,7 @@ internal sealed partial class NestedUnionDependencies
             }
         }
 
-        foreach(var type in BeyondReach(instances, bodies).ToList())
+        foreach(var type in BeyondReach(instances, methods, bodies).ToList())
         {
             Grant(type, widened);
         }

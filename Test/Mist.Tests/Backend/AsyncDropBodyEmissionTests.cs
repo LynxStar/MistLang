@@ -2,6 +2,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -107,6 +108,19 @@ public sealed class AsyncDropBodyEmissionTests
         var emitted = Emitted(true, new IfStatement(test, HandBuiltModel.Block(Run(f.Call(f.Risky))), HandBuiltModel.Block(Run(f.Call(f.Make)))));
 
         AssertOrdered(emitted, "Risky()", "await held.Drop();", "Make()");
+    }
+
+    [Fact]
+    public void ARejectedArmsDropIsAwaitedBeforeTheStatementAfterTheSwitch()
+    {
+        var held = f.Local("held", slow);
+        var guarded = new SwitchArm(HandBuiltModel.Node(), new TypeTestPattern(HandBuiltModel.Node(), slow, held), f.Condition(), f.Condition());
+        var fallback = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Optional(slow), null), null, f.Condition());
+        var choice = new SwitchExpression(HandBuiltModel.Node(), f.Call(Maybe()), [guarded, fallback], f.Boolean);
+        var emitted = Emitted(true, Declare(f.Local("chosen", f.Boolean), choice), Run(f.Call(f.Risky)));
+
+        AssertOrdered(emitted, "switch (", "case ", "await __e", ".Drop();", "Risky()");
+        Assert.DoesNotContain("Owe(", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

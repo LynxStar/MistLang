@@ -14,7 +14,7 @@ public static class DependencyRestore
     {
         var diagnostics = new DiagnosticBag(operation ?? new DiagnosticOperation());
         var packages = PackageResolver.ResolvePackages(
-            configuration.Packages, configuration.FrameworkReferences, configuration.TargetFramework, diagnostics);
+            configuration.Packages, configuration.FrameworkReferences, configuration.TargetFramework, diagnostics, alwaysRestore: true);
         var frameworks = FrameworkReferenceResolver.Resolve(
             configuration.FrameworkReferences, configuration.TargetFramework, diagnostics);
 

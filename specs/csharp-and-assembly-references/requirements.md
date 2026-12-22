@@ -153,6 +153,9 @@ that my Mist code compiles against its current output and the build runs from a 
    C# project that bridges back to the project referencing it fails once instead of recursing.
 8. THE CSharp_Project_Builder SHALL bound the build with a timeout, as `DotnetRestoreProcess` bounds a
    restore, and SHALL report a timeout as `MIST0074`.
+9. WHERE every input of a referenced C# project can be checked without MSBuild, and neither those inputs nor the
+   output has changed since a build this compiler ran, THE CSharp_Project_Builder SHALL use that output instead
+   of running criteria 1 and 2 again. A project with an input it cannot check SHALL be built every time.
 
 ### Requirement 5: Assembly references
 

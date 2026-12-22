@@ -50,6 +50,7 @@ emitted type names, the assembly version and the output directory.
 | `ReferenceKind` | `Source/Mist/Driver/Contracts/ReferenceKind.cs` | `MistProject`, `CSharpProject`, `Assembly`. |
 | `ReferenceClassifier` | `Source/Mist/Driver/ReferenceClassifier.cs` | Pure: `Classify(string path, bool isDirectory, IReadOnlyList<string> directoryFileNames)` returns a kind and resolved path, or a classification failure (`None`, `Ambiguous(candidates)`, `Unsupported`). |
 | `CSharpProjectBuilder` | `Source/Mist/Driver/CSharpProjectBuilder.cs` | Runs `dotnet build`, reads `TargetPath`, returns `ExternalAssembly`. Modelled on `DotnetRestoreProcess`. |
+| `CSharpBuildReuse`, `PlainCSharpProject`, `BuildSurroundings`, `SdkPropertyNames`, `GitRevision` | `Source/Mist/Driver/` | Decide whether the previous build of a C# project still stands. |
 | `ExternalAssembly` | `Source/Mist/Driver/Contracts/ExternalAssembly.cs` | `(string Name, string Path, ImmutableArray<string> Closure, string? RuntimeConfigPath, ReferenceKind Kind)`. |
 | `BuildChain` | `Source/Mist/Driver/BuildChain.cs` | Reads and extends `MIST_BUILD_CHAIN`; pure `Contains(chain, manifest)` decision. |
 | `FacadeEmitter` | `Source/Mist/Backends/CSharpTranspiler/FacadeEmitter.cs` | Writes the facade with `MetadataBuilder` and `ManagedPEBuilder`: exported-type forwarder rows, one assembly reference to the primary output, deterministic MVID. |
@@ -135,6 +136,25 @@ and reads the single line of output. The closure is every `.dll` in `TargetPath`
 `TargetPath` itself, and `RuntimeConfigPath` is the sibling `<name>.runtimeconfig.json` when it exists. A
 non-zero exit or a timeout of 600 seconds reports `MIST0074` with the build's error
 lines, filtered to lines containing `error`.
+
+Both commands are skipped when the previous build still stands. `CSharpBuildReuse` leaves a stamp in the C#
+project's `obj/` holding a hash of what the build could read, taken before it ran, a hash of what it wrote, and
+`TargetPath`. The inputs are the project text, the size and time of every file beside or below it, the current
+commit (the SDK writes it into the assembly), the environment, the installed SDKs, packs and workloads, and the
+NuGet and `.editorconfig` files that apply. Only a project `PlainCSharpProject` accepts qualifies: literal, listed
+properties in a `Microsoft.NET.Sdk` project. An item, import, target, condition or expression, a
+`Directory.Build.*`, `Directory.Packages.props` or `global.json` above it, or a `.resx` or `.user` file beside it
+can bring in an input nothing here watches, so each means a build every time. A bridge project is therefore
+always built.
+
+MSBuild takes every environment variable as a property, so a variable can name an import, a file, a signing key or a
+command to run. `SdkPropertyNames` collects the names the installed SDKs' own build files read, once per set of
+installed SDKs, in `~/.mist/sdk-properties.cache`. A variable with one of those names means a build every time,
+whatever its value, except for the few every machine sets, such as `OS` and `LOCALAPPDATA`. A file any other
+variable names is an input.
+When a build file cannot be read the names are unknown, so that also means a build every time. An SDK counts by its
+folder names, not its contents: names collected while an installer is still writing files stay incomplete until the
+set of SDKs, packs or workloads changes.
 
 Order: the driver walks the resolved Mist graph deepest first, as it already does for loading units, and
 builds each manifest's C# references in declaration order, so a library's C# dependency is built before the

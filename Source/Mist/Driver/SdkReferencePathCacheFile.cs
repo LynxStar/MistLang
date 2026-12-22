@@ -18,7 +18,7 @@ internal sealed class SdkReferencePathCacheFile(string path, TimeSpan lockTimeou
     {
         _ = Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         using var transaction = Lock();
-        Write(revise(Read()));
+        Replace(path, revise(Read()));
     }
 
     // The lock is a sibling that is never deleted: deleting it would let one process lock the removed
@@ -40,7 +40,7 @@ internal sealed class SdkReferencePathCacheFile(string path, TimeSpan lockTimeou
         }
     }
 
-    private void Write(string contents)
+    internal static void Replace(string path, string contents)
     {
         // Replacing the file whole means a concurrent reader sees the old entries or the new, never a
         // truncated path that could name an existing ancestor directory.

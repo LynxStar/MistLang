@@ -3,6 +3,7 @@ using Mist.ProgramModel.Construction.Binding.StorageWrites;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -196,14 +197,7 @@ public sealed class StorageEffectsDecisionTests
         var (sink, observe) = SinkWithDefault();
         var plain = Conformer("Plain<>", sink);
         var p = plain.TypeParametersList[0];
-        var filler = new Method("Observe", Int32, [new Parameter("value", fragments.Built.Type("Object"))], DeclarationFragments.Public)
-        {
-            DeclaringType = plain,
-            Scope = new MethodScope(plain.Scope),
-            Body = HandBuiltModel.Block(),
-            ImplementedClosing = Interner.GetOrCreateConstructedType(sink, [p]),
-        };
-        plain.MethodsList.Add(filler);
+        var filler = Qualify(plain, Interner.GetOrCreateConstructedType(sink, [p]), fragments.Built.Type("Object"), HandBuiltModel.Block());
         var holder = UnknownViewDecisionTests.Generic("Holder<>", null, "V");
         var v = holder.TypeParametersList[0];
         var target = Local("target", Interner.GetOrCreateConstructedType(plain, [v]));
@@ -215,11 +209,120 @@ public sealed class StorageEffectsDecisionTests
         Assert.Same(v, edge.Substitution.Apply(p, Interner));
     }
 
-    private (AbstractType Sink, Method Observe) SinkWithDefault()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACallThatSelectedOneOfTwoClosingsIsReadAtThatClosing(bool selectsQualified)
+    {
+        var (sink, observe) = SinkWithDefault(takesItsParameter: true);
+        var s = sink.TypeParametersList[0];
+        var list = UnknownViewDecisionTests.Generic("List<>", null, "E");
+        var two = UnknownViewDecisionTests.Generic("Two<>", null, "P");
+        var qualified = Interner.GetOrCreateConstructedType(sink, [Int32]);
+        var unqualified = Interner.GetOrCreateConstructedType(sink, [Interner.GetOrCreateConstructedType(list, [two.TypeParametersList[0]])]);
+        two.BaseAbstractTypes.AddRange(selectsQualified ? [unqualified, qualified] : [qualified, unqualified]);
+        var filler = Qualify(two, qualified, Int32, HandBuiltModel.Block());
+        var holder = UnknownViewDecisionTests.Generic("Holder<>", null, "V");
+        var items = Interner.GetOrCreateConstructedType(list, [holder.TypeParametersList[0]]);
+        var target = Local("target", Interner.GetOrCreateConstructedType(two, [holder.TypeParametersList[0]]));
+        var closedBy = selectsQualified ? (IMistType)Int32 : items;
+        var call = new InvocationExpression(
+            Node(), new MemberAccessExpression(Node(), target, observe.Name, Int32), [Local("value", closedBy)], Int32, observe, [closedBy])
+        {
+            DefaultClosing = Interner.GetOrCreateConstructedType(sink, [closedBy]),
+            ReceiverPath = [selectsQualified ? qualified : unqualified],
+        };
+
+        var edges = Collect(call, holder).Edges;
+
+        Assert.Same(closedBy, Assert.Single(edges, edge => ReferenceEquals(edge.Callee, observe)).Substitution.Apply(s, Interner));
+        Assert.Equal(selectsQualified ? 1 : 0, edges.Count(edge => ReferenceEquals(edge.Callee, filler)));
+    }
+
+    [Fact]
+    public void AnUnknownClosingHidesADefaultByItsSignatureUnlessItsClassIsKnown()
+    {
+        var (sink, observe) = SinkWithDefault(takesItsParameter: true);
+        var size = new Method("Size", Int32, [], DeclarationFragments.Public)
+        {
+            DeclaringType = sink,
+            Scope = new MethodScope(sink.Scope),
+            Body = HandBuiltModel.Block(),
+        };
+        sink.MethodsList.Add(size);
+        var child = new AbstractType("Child<>", "Probe", new Scope(null), null, null);
+        child.TypeParametersList.Add(new TypeParameter("C", 0, child.Scope, child));
+        child.BaseAbstractTypes.Add(Interner.GetOrCreateConstructedType(sink, [child.TypeParametersList[0]]));
+        var plain = Conformer("Plain<>", sink);
+        var reader = Conformer("Reader<>", sink);
+        _ = Qualify(reader, (ConstructedType)reader.BaseAbstractTypes[0], reader.TypeParametersList[0], HandBuiltModel.Block());
+        var writer = Conformer("Writer<>", sink);
+        var kept = new Field("Kept", writer.TypeParametersList[0], OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = writer };
+        writer.FieldsList.Add(kept);
+        _ = Qualify(writer, (ConstructedType)writer.BaseAbstractTypes[0], writer.TypeParametersList[0], HandBuiltModel.Block(
+            new ExpressionStatement(Assign(new FieldReferenceExpression(Node(), kept), Local("value", kept.Type)))));
+        Register(sink, child, plain, reader, writer);
+
+        Assert.Equal([size], visible(sink, []));
+        Assert.Equal([size], visible(child, [(ConstructedType)child.BaseAbstractTypes[0]]));
+        Assert.Equal([observe, size], visible(plain, [(ConstructedType)plain.BaseAbstractTypes[0]]));
+        Assert.Equal([observe, size], visible(reader, [(ConstructedType)reader.BaseAbstractTypes[0]]));
+        Assert.Equal([size], visible(writer, [(ConstructedType)writer.BaseAbstractTypes[0]]));
+
+        IReadOnlyList<Method> visible(MemberType definition, IReadOnlyList<ConstructedType> path)
+        {
+            var group = new MethodGroupResult([observe, size], new Dictionary<Method, IReadOnlyList<ConstructedType>> { [observe] = path, [size] = path });
+            return UnknownViews.Filter(group, Interner.GetOrCreateConstructedType(definition, [UnknownType.Instance]), fragments.Builder, out _)!.Methods;
+        }
+    }
+
+    private void Register(params MemberType[] types)
+    {
+        var source = new MistAssembly("Probe", MistAssemblyKind.Self);
+
+        foreach(var type in types)
+        {
+            type.Assembly = source;
+            _ = fragments.Built.Model.RegisterType(type);
+
+            foreach(var method in type.MethodsList)
+            {
+                fragments.Builder.StorageWrites.MarkComplete(method);
+            }
+        }
+    }
+
+    private Method Qualify(ClassType owner, ConstructedType closing, IMistType parameter, Block body)
+    {
+        var filler = new Method("Observe", Int32, [new Parameter("value", parameter)], DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+            Scope = new MethodScope(owner.Scope),
+            Body = body,
+            ImplementedClosing = closing,
+        };
+        owner.MethodsList.Add(filler);
+        return filler;
+    }
+
+    private (AbstractType Sink, Method Observe) SinkWithDefault(bool takesItsParameter = false)
     {
         var sink = new AbstractType("Sink<>", "Probe", new Scope(null), null, null);
         sink.TypeParametersList.Add(new TypeParameter("S", 0, sink.Scope, sink));
-        return (sink, ObjectMethod(sink, "Observe", HandBuiltModel.Block()));
+
+        if(!takesItsParameter)
+        {
+            return (sink, ObjectMethod(sink, "Observe", HandBuiltModel.Block()));
+        }
+
+        var observe = new Method("Observe", Int32, [new Parameter("value", sink.TypeParametersList[0])], DeclarationFragments.Public)
+        {
+            DeclaringType = sink,
+            Scope = new MethodScope(sink.Scope),
+            Body = HandBuiltModel.Block(),
+        };
+        sink.MethodsList.Add(observe);
+        return (sink, observe);
     }
 
     private ClassType Conformer(string name, AbstractType sink)

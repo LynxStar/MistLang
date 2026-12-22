@@ -42,11 +42,8 @@ internal sealed class NestedUnionDependencies
         {
             var placement = Placement(work.Instance) ?? work.Placement;
             var definition = (MemberType)work.Instance.Definition;
-            var substitution = TypeSubstitution.ForReceiver(work.Instance);
-            var signatures = NestedUnionPlacement.SignatureTypes(definition, exposedOnly: false)
-                .Select(type => substitution.Apply(type, interner: null));
-            var bodyTypes = InPlaceDefinitions(definition).SelectMany(owner => bodies[owner]).SelectMany(root => BodyTypes(root, substitution));
-            var written = signatures.Concat(bodyTypes).ToList();
+            var written = nested.Where(instance => IsEmittedWithin(instance, work.Instance)).Prepend(work.Instance)
+                .SelectMany(instance => Written(instance, bodies)).ToList();
             relocated[Key(work.Instance)] = (work.Instance, placement, written);
             foreach(var use in written.SelectMany(SlotSensitivity.Constructed).Select(Key).Distinct())
             {
@@ -95,6 +92,23 @@ internal sealed class NestedUnionDependencies
         {
             widened.Enqueue(type);
         }
+    }
+
+    private bool IsEmittedWithin(ConstructedType instance, ConstructedType copy)
+    {
+        if(instance.Enclosing is null)
+        {
+            return false;
+        }
+
+        var placement = Placement(instance) ?? NestedUnionPlacement.ForPayload(instance);
+        var container = placement is null ? instance.Enclosing : placement.Construction;
+        while(container is not null && Specialized(container) is null)
+        {
+            container = container.Enclosing;
+        }
+
+        return container is not null && (Key(container) == Key(copy) || IsEmittedWithin(container, copy));
     }
 
     private bool IsNameable(IMistType type, ConstructedType caller, NestedUnionPlacement placement)
@@ -211,6 +225,15 @@ internal sealed class NestedUnionDependencies
         var source = new CarrierVisibility.Site(from.Owner, from.Construction, from.Access);
         var destination = new CarrierVisibility.Site(target.Owner, target.Construction, target.Access);
         return source.CanName(destination, target.Access);
+    }
+
+    private static IEnumerable<IMistType> Written(ConstructedType instance, ILookup<MistType?, SourceRoot> bodies)
+    {
+        var definition = (MemberType)instance.Definition;
+        var substitution = TypeSubstitution.ForReceiver(instance);
+        var signatures = NestedUnionPlacement.SignatureTypes(definition, exposedOnly: false)
+            .Select(type => substitution.Apply(type, interner: null));
+        return signatures.Concat(InPlaceDefinitions(definition).SelectMany(owner => bodies[owner]).SelectMany(root => BodyTypes(root, substitution)));
     }
 
     private static IEnumerable<IMistType> BodyTypes(SourceRoot root, TypeSubstitution receiver)

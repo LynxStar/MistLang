@@ -256,6 +256,41 @@ public sealed class NestedUnionSpecializationTests
         Assert.Contains($"\n    private readonly struct {UnionCarrierNames.CarrierName(mixed)}", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(Accessibility.Private, "Probe.Outer.__MistUnion")]
+    [InlineData(Accessibility.Public, "Probe.Outer.Middle.Leaf__")]
+    public void AHelperNamedOnlyByACopyNestedInARelocatedOneMovesWithIt(Accessibility argumentAccess, string prefix)
+    {
+        var outer = Declare("Outer");
+        var unit = new CompilationUnit { SourcePath = "outer.mist" };
+        unit.Types.Add(outer);
+        built.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
+        var token = Declare("Token", outer);
+        token.Modifiers = Public with { Accessibility = argumentAccess };
+        var middle = Declare("Middle", outer);
+        var leaf = Declare("Leaf<>", middle);
+        leaf.Modifiers = Public with { Accessibility = Accessibility.Private };
+        var inner = Declare("Inner<>", middle);
+        var nested = Declare("Nested<>", inner);
+        var text = built.Type("String");
+        AddUnionField(leaf, AddParameter(leaf, "P"), text);
+        AddUnionField(inner, AddParameter(inner, "T"), text);
+        AddUnionField(nested, AddParameter(nested, "Q"), text);
+        var helper = built.Interner.GetOrCreateConstructedType(leaf, [integer]);
+        var copy = built.Interner.GetOrCreateConstructedType(inner, [token]);
+        _ = built.Interner.GetOrCreateConstructedType(nested, [boolean], copy);
+        var creation = new NewExpression(HandBuiltModel.Node(), helper, [], null, [], []);
+        nested.MethodsList.Add(new Method("Go", integer, [], Public)
+        {
+            DeclaringType = nested,
+            Body = HandBuiltModel.Block(new ExpressionStatement(creation), new ReturnStatement(HandBuiltModel.Literal(integer, 1), integer)),
+        });
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.StartsWith(prefix, TypeNameEmitter.Emit(helper), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ARelocatedBodyRetainsProtectedAccessInheritedThroughAClosedBase()
     {

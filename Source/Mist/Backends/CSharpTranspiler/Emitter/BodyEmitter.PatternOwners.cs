@@ -16,6 +16,7 @@ internal static partial class BodyEmitter
 {
     private static void EmitIfOrOwning(IfStatement branch, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        EmitRenewed(branch, writer);
         EmitRefReplays(branch, writer);
         using var emitting = Emitting(branch);
         var bound = LifetimeLowering.Active.Bound(branch);
@@ -243,12 +244,17 @@ internal static partial class BodyEmitter
         return LifetimeLowering.Active.Bound(body).Count > 0;
     }
 
+    internal static void EmitLending(Expression body, CSharpWriter writer, Action emit)
+    {
+        List<(string?, string)> held = [.. LifetimeLowering.Lend(body, writer).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
+        EmitWrapped(held, 0, emit, writer);
+    }
+
     internal static void EmitOwnedSequenced(
         Expression body, string? lead, IMistType? slot, CSharpWriter writer, DiagnosticBag diagnostics, string? constructionReturn = null, bool lendsResult = false)
     {
-        List<(string?, string)> held = [.. LifetimeLowering.Lend(body, writer).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
-        EmitWrapped(held, 0, () => EmitWithPatternOwners(LifetimeLowering.Active.Bound(body),
-            () => EmitSequenced(body, lead, writer, diagnostics, slot: slot, constructionReturn: constructionReturn, lendsResult: lendsResult), writer), writer);
+        EmitLending(body, writer, () => EmitWithPatternOwners(LifetimeLowering.Active.Bound(body),
+            () => EmitSequenced(body, lead, writer, diagnostics, slot: slot, constructionReturn: constructionReturn, lendsResult: lendsResult), writer));
     }
 
     internal static void EmitPatternIterator(Expression iterator, CSharpWriter writer, DiagnosticBag diagnostics)

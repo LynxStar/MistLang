@@ -272,7 +272,8 @@ internal static partial class BodyEmitter
         var element = TypeNameEmitter.Emit(array.ElementType);
         var runtime = ConstructionLowering.Runtime();
         writer.Append($"{runtime}.ArrayFrom(new ({element}, {runtime}.State)[] {{ ");
-        EmitList.Separated(array.Elements, ", ", writer, value => EmitConstructionValue(value, array.ElementType, writer, diagnostics));
+        EmitList.Separated(array.Elements, ", ", writer, value => EmitArgumentHandoff(
+            value, array.ElementType, "", () => EmitConstructionValue(value, array.ElementType, writer, diagnostics), writer));
         writer.Append(" })");
     }
 

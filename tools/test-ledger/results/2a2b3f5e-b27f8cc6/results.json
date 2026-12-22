@@ -1,0 +1,5668 @@
+{
+ "accepted_comparison": [
+  [
+   [
+    0,
+    0,
+    0
+   ],
+   2,
+   0
+  ],
+  [
+   [
+    0,
+    1,
+    0
+   ],
+   2442,
+   2390
+  ],
+  [
+   [
+    0,
+    2,
+    0
+   ],
+   24,
+   17
+  ],
+  [
+   [
+    1,
+    0,
+    0
+   ],
+   2,
+   0
+  ],
+  [
+   [
+    1,
+    38,
+    38
+   ],
+   1,
+   1
+  ],
+  [
+   [
+    1,
+    39,
+    38
+   ],
+   332,
+   249
+  ],
+  [
+   [
+    1,
+    40,
+    38
+   ],
+   3,
+   3
+  ],
+  [
+   [
+    1,
+    41,
+    38
+   ],
+   1,
+   1
+  ],
+  [
+   [
+    1,
+    42,
+    38
+   ],
+   1,
+   1
+  ],
+  [
+   [
+    1,
+    218,
+    38
+   ],
+   1,
+   0
+  ],
+  [
+   [
+    1,
+    241,
+    38
+   ],
+   0,
+   1
+  ]
+ ],
+ "attempts": [
+  {
+   "busy_dotnet_before": [],
+   "command": null,
+   "elapsed_seconds": null,
+   "exclusion": "harness build failed or reported warnings",
+   "exit": 1,
+   "label": "harness-1",
+   "ledger": null,
+   "load_after": null,
+   "load_before": null,
+   "mist_core_sha256": null,
+   "utc": null,
+   "variant": "harness"
+  },
+  {
+   "busy_dotnet_before": [
+    "VBCSCompiler 202.2%"
+   ],
+   "command": [
+    "tools/test-ledger/run.sh",
+    "Test/Mist.Tests",
+    "--filter",
+    "FullyQualifiedName~CastSelectionTests|FullyQualifiedName~InspectionReportTests|FullyQualifiedName~DependentDomain"
+   ],
+   "elapsed_seconds": 6.3840066669508815,
+   "exclusion": null,
+   "exit": 0,
+   "label": "smoke-1",
+   "ledger": "TestResults/ledger/20261222-051003-1-AudtVR",
+   "load_after": [
+    22.5673828125,
+    16.51953125,
+    12.7138671875
+   ],
+   "load_before": [
+    20.2666015625,
+    15.9716796875,
+    12.50048828125
+   ],
+   "mist_core_sha256": "7c88caa9d494c4f294d5c011c505feb337c026f42902d24106e6b0fb7e463643",
+   "utc": "2026-12-22T10:10:03Z",
+   "variant": "probe"
+  },
+  {
+   "busy_dotnet_before": [
+    "VBCSCompiler 90.7%"
+   ],
+   "command": [
+    "tools/test-ledger/run.sh",
+    "Mist.slnx"
+   ],
+   "elapsed_seconds": 78.52680654171854,
+   "exclusion": null,
+   "exit": 0,
+   "label": "probe-1",
+   "ledger": "TestResults/ledger/20261222-051018-2-cczRzi",
+   "load_after": [
+    21.57763671875,
+    18.263671875,
+    13.78369140625
+   ],
+   "load_before": [
+    26.8935546875,
+    17.62646484375,
+    13.14990234375
+   ],
+   "mist_core_sha256": "7c88caa9d494c4f294d5c011c505feb337c026f42902d24106e6b0fb7e463643",
+   "utc": "2026-12-22T10:10:18Z",
+   "variant": "probe"
+  },
+  {
+   "busy_dotnet_before": [],
+   "command": [
+    "tools/test-ledger/run.sh",
+    "Mist.slnx"
+   ],
+   "elapsed_seconds": 105.41861945949495,
+   "exclusion": null,
+   "exit": 0,
+   "label": "plain-1",
+   "ledger": "TestResults/ledger/20261222-051222-3-U4XcM2",
+   "load_after": [
+    17.3447265625,
+    18.4150390625,
+    14.60400390625
+   ],
+   "load_before": [
+    20.125,
+    18.49658203125,
+    14.1083984375
+   ],
+   "mist_core_sha256": "8d29ac4bc98ad2b014a3a2293ff28e0a766e70f53e8fde6070d1eed04f4c8e8f",
+   "utc": "2026-12-22T10:12:22Z",
+   "variant": "plain"
+  },
+  {
+   "busy_dotnet_before": [],
+   "command": [
+    "tools/test-ledger/run.sh",
+    "Mist.slnx"
+   ],
+   "elapsed_seconds": 96.43283962551504,
+   "exclusion": null,
+   "exit": 0,
+   "label": "plain-2",
+   "ledger": "TestResults/ledger/20261222-051413-4-oqV7aH",
+   "load_after": [
+    23.087890625,
+    20.1484375,
+    15.7119140625
+   ],
+   "load_before": [
+    18.93115234375,
+    18.70166015625,
+    14.7490234375
+   ],
+   "mist_core_sha256": "8d29ac4bc98ad2b014a3a2293ff28e0a766e70f53e8fde6070d1eed04f4c8e8f",
+   "utc": "2026-12-22T10:14:13Z",
+   "variant": "plain"
+  },
+  {
+   "busy_dotnet_before": [
+    "VBCSCompiler 450.9%",
+    "dotnet 39.5%",
+    "dotnet 97.8%"
+   ],
+   "command": [
+    "tools/test-ledger/run.sh",
+    "Mist.slnx"
+   ],
+   "elapsed_seconds": 102.03307883348316,
+   "exclusion": null,
+   "exit": 0,
+   "label": "probe-2",
+   "ledger": "TestResults/ledger/20261222-051628-5-qJm4M0",
+   "load_after": [
+    39.3681640625,
+    25.80517578125,
+    18.49658203125
+   ],
+   "load_before": [
+    20.73291015625,
+    19.9169921875,
+    15.80712890625
+   ],
+   "mist_core_sha256": "7c88caa9d494c4f294d5c011c505feb337c026f42902d24106e6b0fb7e463643",
+   "utc": "2026-12-22T10:16:28Z",
+   "variant": "probe"
+  },
+  {
+   "busy_dotnet_before": [
+    "VBCSCompiler 23.6%",
+    "dotnet 228.5%"
+   ],
+   "command": [
+    "dotnet",
+    "harness/bin/Debug/net10.0/Mist.Tests.dll",
+    "5",
+    "30"
+   ],
+   "elapsed_seconds": 51.794387167319655,
+   "exclusion": null,
+   "exit": 0,
+   "label": "harness-2",
+   "ledger": null,
+   "load_after": [
+    33.32763671875,
+    29.65283203125,
+    20.97314453125
+   ],
+   "load_before": [
+    49.765625,
+    30.96728515625,
+    20.86865234375
+   ],
+   "mist_core_sha256": "7c88caa9d494c4f294d5c011c505feb337c026f42902d24106e6b0fb7e463643",
+   "utc": "2026-12-22T10:19:06Z",
+   "variant": "harness"
+  },
+  {
+   "busy_dotnet_before": [
+    "dotnet 307.6%"
+   ],
+   "command": [
+    "dotnet",
+    "harness/bin/Debug/net10.0/Mist.Tests.dll",
+    "5",
+    "30"
+   ],
+   "elapsed_seconds": 41.88806066662073,
+   "exclusion": null,
+   "exit": 0,
+   "label": "harness-3",
+   "ledger": null,
+   "load_after": [
+    24.50341796875,
+    27.8955078125,
+    20.8212890625
+   ],
+   "load_before": [
+    32.0595703125,
+    29.49951171875,
+    21.02001953125
+   ],
+   "mist_core_sha256": "7c88caa9d494c4f294d5c011c505feb337c026f42902d24106e6b0fb7e463643",
+   "utc": "2026-12-22T10:20:05Z",
+   "variant": "harness"
+  },
+  {
+   "busy_dotnet_before": [
+    "dotnet 186.1%"
+   ],
+   "command": [
+    "dotnet",
+    "harness/bin/Debug/net10.0/Mist.Tests.dll",
+    "5",
+    "30"
+   ],
+   "elapsed_seconds": 36.74663541652262,
+   "exclusion": null,
+   "exit": 0,
+   "label": "harness-4",
+   "ledger": null,
+   "load_after": [
+    15.9306640625,
+    25.29833984375,
+    20.1953125
+   ],
+   "load_before": [
+    24.50341796875,
+    27.8955078125,
+    20.8212890625
+   ],
+   "mist_core_sha256": "7c88caa9d494c4f294d5c011c505feb337c026f42902d24106e6b0fb7e463643",
+   "utc": "2026-12-22T10:20:48Z",
+   "variant": "harness"
+  }
+ ],
+ "build_counts": {
+  "probe-1": {
+   "child_cli": 6,
+   "incomplete": 0,
+   "nested": 0,
+   "processes": 7,
+   "test_host": 2657,
+   "total": 2663
+  },
+  "probe-2": {
+   "child_cli": 6,
+   "incomplete": 0,
+   "nested": 0,
+   "processes": 7,
+   "test_host": 2657,
+   "total": 2663
+  }
+ },
+ "class_detail": [
+  [
+   0,
+   1,
+   0,
+   0,
+   0,
+   "Mist.Tests.Helpers.ProgramModelProbe+StandardTypesAmbientProvider",
+   "ProgramModelBuilder.Build",
+   "testhost",
+   2346
+  ],
+  [
+   0,
+   1,
+   0,
+   0,
+   0,
+   "Mist.Tests.Integration.BodyBindingIntegrationTests+StandardTypesAmbientProvider",
+   "ProgramModelBuilder.Build",
+   "testhost",
+   8
+  ],
+  [
+   0,
+   1,
+   0,
+   0,
+   0,
+   "Mist.Tests.Integration.UnknownStorageBanTests+StandardTypesAmbientProvider",
+   "ProgramModelBuilder.Build",
+   "testhost",
+   19
+  ],
+  [
+   0,
+   1,
+   0,
+   0,
+   0,
+   "Mist.Tests.Semantics.TargetTypedNewTests+StandardTypesAmbientProvider",
+   "ProgramModelBuilder.Build",
+   "testhost",
+   17
+  ],
+  [
+   0,
+   2,
+   0,
+   1,
+   1,
+   "Mist.Tests.Helpers.ProgramModelProbe+StandardTypesAmbientProvider",
+   "ProgramModelBuilder.Build",
+   "testhost",
+   17
+  ],
+  [
+   1,
+   38,
+   38,
+   0,
+   0,
+   "Mist.Tests.Helpers.StandardInteropAmbient",
+   "TypeInspector.ProjectBesideStandard",
+   "testhost",
+   1
+  ],
+  [
+   1,
+   39,
+   38,
+   0,
+   0,
+   "Mist.Backends.CSharpTranspiler.AmbientProvider.AmbientTypeProviderV2",
+   "CompilerDriver.Compile",
+   "testhost",
+   5
+  ],
+  [
+   1,
+   39,
+   38,
+   0,
+   0,
+   "Mist.Backends.CSharpTranspiler.AmbientProvider.AmbientTypeProviderV2",
+   "Program.Main",
+   "mist",
+   3
+  ],
+  [
+   1,
+   39,
+   38,
+   0,
+   0,
+   "Mist.Tests.Driver.CompilerDriverExternalAssemblyTests+FixtureTypes",
+   "CompilerDriver.Compile",
+   "testhost",
+   2
+  ],
+  [
+   1,
+   39,
+   38,
+   0,
+   0,
+   "Mist.Tests.Helpers.StandardInteropAmbient",
+   "ProgramModelBuilder.Build",
+   "testhost",
+   216
+  ],
+  [
+   1,
+   39,
+   38,
+   0,
+   0,
+   "Mist.Tests.Helpers.StubAmbientTypeSource",
+   "CompilerDriver.Compile",
+   "testhost",
+   23
+  ],
+  [
+   1,
+   40,
+   38,
+   1,
+   1,
+   "Mist.Backends.CSharpTranspiler.AmbientProvider.AmbientTypeProviderV2",
+   "Program.Main",
+   "mist",
+   1
+  ],
+  [
+   1,
+   40,
+   38,
+   1,
+   1,
+   "Mist.Tests.Helpers.StubAmbientTypeSource",
+   "CompilerDriver.Compile",
+   "testhost",
+   2
+  ],
+  [
+   1,
+   41,
+   38,
+   2,
+   2,
+   "Mist.Tests.Helpers.StubAmbientTypeSource",
+   "CompilerDriver.Compile",
+   "testhost",
+   1
+  ],
+  [
+   1,
+   42,
+   38,
+   0,
+   0,
+   "Mist.Backends.CSharpTranspiler.AmbientProvider.AmbientTypeProviderV2",
+   "Program.Main",
+   "mist",
+   1
+  ],
+  [
+   1,
+   241,
+   38,
+   201,
+   112,
+   "Mist.Backends.CSharpTranspiler.AmbientProvider.AmbientTypeProviderV2",
+   "Program.Main",
+   "mist",
+   1
+  ]
+ ],
+ "classes": {
+  "no stdlib, 1 unit": 2390,
+  "no stdlib, 2 units (1 referenced project)": 17,
+  "stdlib only, TypeInspector": 1,
+  "stdlib, Standard helper": 216,
+  "stdlib, driver, real CLR provider": 11,
+  "stdlib, driver, stub or fixture provider": 28,
+  "zero-unit": 0
+ },
+ "controls": {
+  "empty_bracket_bytes_all_zero": true,
+  "known_128_bytes_all_exact": true,
+  "processes": 18,
+  "trailer_counts_equal_rows": true,
+  "trailers_present": 18
+ },
+ "harness": {
+  "harness-2": {
+   "control": [
+    1000,
+    0,
+    0,
+    49915,
+    34833,
+    128,
+    128
+   ],
+   "inputs": {
+    "shell-large": {
+     "ambient": "Shells",
+     "builds": 35,
+     "chars": 1854,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4600,
+       "bytes_median": 4600.0,
+       "bytes_min": 4600,
+       "ns_max": 26916,
+       "ns_median": 15104.5,
+       "ns_min": 11334,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 16984,
+       "bytes_median": 16984.0,
+       "bytes_min": 16984,
+       "ns_max": 80375,
+       "ns_median": 35458.5,
+       "ns_min": 25959,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 101336,
+       "bytes_median": 101336.0,
+       "bytes_min": 101336,
+       "ns_max": 101000,
+       "ns_median": 54458.5,
+       "ns_min": 42708,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3344,
+       "bytes_median": 3344.0,
+       "bytes_min": 3344,
+       "ns_max": 21250,
+       "ns_median": 8896.0,
+       "ns_min": 7084,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 1408,
+       "bytes_median": 1408.0,
+       "bytes_min": 1408,
+       "ns_max": 20166,
+       "ns_median": 12187.5,
+       "ns_min": 8833,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 64776,
+       "bytes_median": 64776.0,
+       "bytes_min": 64776,
+       "ns_max": 159875,
+       "ns_median": 117187.5,
+       "ns_min": 96167,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 45904,
+       "bytes_median": 45904.0,
+       "bytes_min": 45904,
+       "ns_max": 140666,
+       "ns_median": 65333.5,
+       "ns_min": 53166,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 311496,
+       "bytes_median": 311496.0,
+       "bytes_min": 311496,
+       "ns_max": 5735625,
+       "ns_median": 724853.5,
+       "ns_min": 601209,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 0,
+     "total": {
+      "bytes_max": 549848,
+      "bytes_median": 549848.0,
+      "bytes_min": 549848,
+      "first_build_bytes": 558312,
+      "first_build_ns": 13044750,
+      "ns_max": 6041542,
+      "ns_median": 1046312.5,
+      "ns_min": 855167
+     },
+     "units": 1
+    },
+    "shell-median": {
+     "ambient": "Shells",
+     "builds": 35,
+     "chars": 771,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4600,
+       "bytes_median": 4600.0,
+       "bytes_min": 4600,
+       "ns_max": 19458,
+       "ns_median": 10624.5,
+       "ns_min": 6625,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 11128,
+       "bytes_median": 11128.0,
+       "bytes_min": 11128,
+       "ns_max": 38667,
+       "ns_median": 22583.5,
+       "ns_min": 17958,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 101864,
+       "bytes_median": 101864.0,
+       "bytes_min": 101864,
+       "ns_max": 75916,
+       "ns_median": 46291.5,
+       "ns_min": 38417,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3344,
+       "bytes_median": 3344.0,
+       "bytes_min": 3344,
+       "ns_max": 11708,
+       "ns_median": 6937.0,
+       "ns_min": 5666,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 1352,
+       "bytes_median": 1352.0,
+       "bytes_min": 1352,
+       "ns_max": 10042,
+       "ns_median": 6229.0,
+       "ns_min": 5333,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 36136,
+       "bytes_median": 36136.0,
+       "bytes_min": 36136,
+       "ns_max": 99083,
+       "ns_median": 66250.0,
+       "ns_min": 58125,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 31680,
+       "bytes_median": 31680.0,
+       "bytes_min": 31680,
+       "ns_max": 69375,
+       "ns_median": 43791.5,
+       "ns_min": 38209,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 99752,
+       "bytes_median": 99752.0,
+       "bytes_min": 99752,
+       "ns_max": 1420792,
+       "ns_median": 187125.0,
+       "ns_min": 174875,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 0,
+     "total": {
+      "bytes_max": 289856,
+      "bytes_median": 289856.0,
+      "bytes_min": 289856,
+      "first_build_bytes": 291984,
+      "first_build_ns": 10068625,
+      "ns_max": 1618667,
+      "ns_median": 390083.5,
+      "ns_min": 361459
+     },
+     "units": 1
+    },
+    "shell-referenced": {
+     "ambient": "Shells",
+     "builds": 35,
+     "chars": 295,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4880,
+       "bytes_median": 4880.0,
+       "bytes_min": 4880,
+       "ns_max": 16958,
+       "ns_median": 7521.0,
+       "ns_min": 5375,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 7152,
+       "bytes_median": 7152.0,
+       "bytes_min": 7152,
+       "ns_max": 37042,
+       "ns_median": 18083.0,
+       "ns_min": 13708,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 102200,
+       "bytes_median": 102200.0,
+       "bytes_min": 102200,
+       "ns_max": 67334,
+       "ns_median": 42542.0,
+       "ns_min": 33250,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3440,
+       "bytes_median": 3440.0,
+       "bytes_min": 3440,
+       "ns_max": 9333,
+       "ns_median": 5791.5,
+       "ns_min": 4625,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 1288,
+       "bytes_median": 1288.0,
+       "bytes_min": 1288,
+       "ns_max": 8709,
+       "ns_median": 4875.0,
+       "ns_min": 3625,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 9704,
+       "bytes_median": 9704.0,
+       "bytes_min": 9704,
+       "ns_max": 42500,
+       "ns_median": 22291.5,
+       "ns_min": 18000,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 11880,
+       "bytes_median": 11880.0,
+       "bytes_min": 11880,
+       "ns_max": 3804416,
+       "ns_median": 21333.5,
+       "ns_min": 17875,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 61648,
+       "bytes_median": 61648.0,
+       "bytes_min": 61648,
+       "ns_max": 270167,
+       "ns_median": 131833.0,
+       "ns_min": 113083,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 0,
+     "total": {
+      "bytes_max": 202192,
+      "bytes_median": 202192.0,
+      "bytes_min": 202192,
+      "first_build_bytes": 202192,
+      "first_build_ns": 1482917,
+      "ns_max": 4196125,
+      "ns_median": 253021.0,
+      "ns_min": 209958
+     },
+     "units": 2
+    },
+    "shell-small": {
+     "ambient": "Shells",
+     "builds": 35,
+     "chars": 267,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4600,
+       "bytes_median": 4600.0,
+       "bytes_min": 4600,
+       "ns_max": 13250,
+       "ns_median": 6520.5,
+       "ns_min": 5083,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 5040,
+       "bytes_median": 5040.0,
+       "bytes_min": 5040,
+       "ns_max": 24959,
+       "ns_median": 13375.0,
+       "ns_min": 10875,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 102112,
+       "bytes_median": 102112.0,
+       "bytes_min": 102112,
+       "ns_max": 624500,
+       "ns_median": 42604.5,
+       "ns_min": 33916,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3344,
+       "bytes_median": 3344.0,
+       "bytes_min": 3344,
+       "ns_max": 19875,
+       "ns_median": 5812.5,
+       "ns_min": 4500,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 1288,
+       "bytes_median": 1288.0,
+       "bytes_min": 1288,
+       "ns_max": 10250,
+       "ns_median": 4750.0,
+       "ns_min": 3458,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 10400,
+       "bytes_median": 10400.0,
+       "bytes_min": 10400,
+       "ns_max": 46125,
+       "ns_median": 22625.5,
+       "ns_min": 19000,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 11880,
+       "bytes_median": 11880.0,
+       "bytes_min": 11880,
+       "ns_max": 35292,
+       "ns_median": 21708.5,
+       "ns_min": 17875,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 64400,
+       "bytes_median": 64400.0,
+       "bytes_min": 64400,
+       "ns_max": 5272292,
+       "ns_median": 135396.0,
+       "ns_min": 116917,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 0,
+     "total": {
+      "bytes_max": 203064,
+      "bytes_median": 203064.0,
+      "bytes_min": 203064,
+      "first_build_bytes": 234944,
+      "first_build_ns": 100140000,
+      "ns_max": 5407833,
+      "ns_median": 251291.5,
+      "ns_min": 217667
+     },
+     "units": 1
+    },
+    "standard-clr": {
+     "ambient": "Mist.Backends.CSharpTranspiler.AmbientProvider.AmbientTypeProviderV2",
+     "builds": 35,
+     "chars": 223,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4744,
+       "bytes_median": 4744.0,
+       "bytes_min": 4744,
+       "ns_max": 23125,
+       "ns_median": 15521.0,
+       "ns_min": 11959,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 182952,
+       "bytes_median": 182952.0,
+       "bytes_min": 182952,
+       "ns_max": 2733084,
+       "ns_median": 193771.0,
+       "ns_min": 173708,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 563234144,
+       "bytes_median": 562858172.0,
+       "bytes_min": 562488272,
+       "ns_max": 1897700084,
+       "ns_median": 1157665000.0,
+       "ns_min": 609861750,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3368,
+       "bytes_median": 3368.0,
+       "bytes_min": 3368,
+       "ns_max": 1359959,
+       "ns_median": 160938.0,
+       "ns_min": 124917,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 229152,
+       "bytes_median": 229152.0,
+       "bytes_min": 229152,
+       "ns_max": 542958,
+       "ns_median": 412687.5,
+       "ns_min": 347584,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 10656832,
+       "bytes_median": 10656832.0,
+       "bytes_min": 10656832,
+       "ns_max": 64008792,
+       "ns_median": 11578333.5,
+       "ns_min": 9448542,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 303816,
+       "bytes_median": 303288.0,
+       "bytes_min": 303288,
+       "ns_max": 3436334,
+       "ns_median": 306854.5,
+       "ns_min": 254833,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 123558544,
+       "bytes_median": 123551360.0,
+       "bytes_min": 123551360,
+       "ns_max": 337962916,
+       "ns_median": 104577479.0,
+       "ns_min": 84561167,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 38,
+     "total": {
+      "bytes_max": 698165840,
+      "bytes_median": 697789868.0,
+      "bytes_min": 697419968,
+      "first_build_bytes": 699656504,
+      "first_build_ns": 1371795042,
+      "ns_max": 2100547583,
+      "ns_median": 1295832646.0,
+      "ns_min": 707852250
+     },
+     "units": 39
+    },
+    "standard-stub": {
+     "ambient": "Mist.Tests.Helpers.StubAmbientTypeSource",
+     "builds": 35,
+     "chars": 223,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4744,
+       "bytes_median": 4744.0,
+       "bytes_min": 4744,
+       "ns_max": 24458,
+       "ns_median": 17271.0,
+       "ns_min": 14667,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 182952,
+       "bytes_median": 182952.0,
+       "bytes_min": 182952,
+       "ns_max": 464333,
+       "ns_median": 219437.5,
+       "ns_min": 190417,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 2424,
+       "bytes_median": 2424.0,
+       "bytes_min": 2424,
+       "ns_max": 5083,
+       "ns_median": 3833.5,
+       "ns_min": 2583,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3368,
+       "bytes_median": 3368.0,
+       "bytes_min": 3368,
+       "ns_max": 23667,
+       "ns_median": 11833.0,
+       "ns_min": 8834,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 233832,
+       "bytes_median": 233832.0,
+       "bytes_min": 233832,
+       "ns_max": 1576708,
+       "ns_median": 318791.5,
+       "ns_min": 284333,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 9663984,
+       "bytes_median": 9663976.0,
+       "bytes_min": 9663976,
+       "ns_max": 19323834,
+       "ns_median": 11977229.5,
+       "ns_min": 10065000,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 303816,
+       "bytes_median": 303288.0,
+       "bytes_min": 303288,
+       "ns_max": 4163083,
+       "ns_median": 345000.0,
+       "ns_min": 318250,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 111246216,
+       "bytes_median": 111241624.0,
+       "bytes_min": 111241624,
+       "ns_max": 318809875,
+       "ns_median": 96438770.5,
+       "ns_min": 88951000,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 38,
+     "total": {
+      "bytes_max": 121640800,
+      "bytes_median": 121636208.0,
+      "bytes_min": 121636208,
+      "first_build_bytes": 121755104,
+      "first_build_ns": 219831417,
+      "ns_max": 330856250,
+      "ns_median": 110251625.5,
+      "ns_min": 102567875
+     },
+     "units": 39
+    },
+    "zero-unit": {
+     "ambient": "NoAmbient",
+     "builds": 35,
+     "chars": 0,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4600,
+       "bytes_median": 4600.0,
+       "bytes_min": 4600,
+       "ns_max": 2417,
+       "ns_median": 1979.5,
+       "ns_min": 1666,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 0,
+       "bytes_median": 0.0,
+       "bytes_min": 0,
+       "ns_max": 42,
+       "ns_median": 41.0,
+       "ns_min": 0,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 0,
+       "bytes_median": 0.0,
+       "bytes_min": 0,
+       "ns_max": 42,
+       "ns_median": 0.0,
+       "ns_min": 0,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3232,
+       "bytes_median": 3232.0,
+       "bytes_min": 3232,
+       "ns_max": 2000,
+       "ns_median": 1583.5,
+       "ns_min": 1458,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 1088,
+       "bytes_median": 1088.0,
+       "bytes_min": 1088,
+       "ns_max": 1084,
+       "ns_median": 708.0,
+       "ns_min": 541,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 2272,
+       "bytes_median": 2272.0,
+       "bytes_min": 2272,
+       "ns_max": 1584,
+       "ns_median": 1125.0,
+       "ns_min": 1041,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 2320,
+       "bytes_median": 2320.0,
+       "bytes_min": 2320,
+       "ns_max": 2542,
+       "ns_median": 1917.0,
+       "ns_min": 1750,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 784,
+       "bytes_median": 784.0,
+       "bytes_min": 784,
+       "ns_max": 1167,
+       "ns_median": 750.0,
+       "ns_min": 708,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 0,
+     "total": {
+      "bytes_max": 14296,
+      "bytes_median": 14296.0,
+      "bytes_min": 14296,
+      "first_build_bytes": 21048,
+      "first_build_ns": 15474916,
+      "ns_max": 9125,
+      "ns_median": 8395.5,
+      "ns_min": 7875
+     },
+     "units": 0
+    }
+   }
+  },
+  "harness-3": {
+   "control": [
+    1000,
+    0,
+    0,
+    42456,
+    28166,
+    128,
+    128
+   ],
+   "inputs": {
+    "shell-large": {
+     "ambient": "Shells",
+     "builds": 35,
+     "chars": 1854,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4600,
+       "bytes_median": 4600.0,
+       "bytes_min": 4600,
+       "ns_max": 21666,
+       "ns_median": 12854.5,
+       "ns_min": 7792,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 16984,
+       "bytes_median": 16984.0,
+       "bytes_min": 16984,
+       "ns_max": 60333,
+       "ns_median": 28874.5,
+       "ns_min": 21750,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 101336,
+       "bytes_median": 101336.0,
+       "bytes_min": 101336,
+       "ns_max": 57959,
+       "ns_median": 45249.5,
+       "ns_min": 38125,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3344,
+       "bytes_median": 3344.0,
+       "bytes_min": 3344,
+       "ns_max": 11125,
+       "ns_median": 7604.0,
+       "ns_min": 5667,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 1408,
+       "bytes_median": 1408.0,
+       "bytes_min": 1408,
+       "ns_max": 43625,
+       "ns_median": 9729.0,
+       "ns_min": 7250,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 64776,
+       "bytes_median": 64776.0,
+       "bytes_min": 64776,
+       "ns_max": 163958,
+       "ns_median": 94646.0,
+       "ns_min": 79334,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 45904,
+       "bytes_median": 45904.0,
+       "bytes_min": 45904,
+       "ns_max": 104041,
+       "ns_median": 55270.5,
+       "ns_min": 46458,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 311496,
+       "bytes_median": 311496.0,
+       "bytes_min": 311496,
+       "ns_max": 5296250,
+       "ns_median": 567062.5,
+       "ns_min": 477042,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 0,
+     "total": {
+      "bytes_max": 549848,
+      "bytes_median": 549848.0,
+      "bytes_min": 549848,
+      "first_build_bytes": 558312,
+      "first_build_ns": 11408625,
+      "ns_max": 5671125,
+      "ns_median": 822792.0,
+      "ns_min": 684084
+     },
+     "units": 1
+    },
+    "shell-median": {
+     "ambient": "Shells",
+     "builds": 35,
+     "chars": 771,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4600,
+       "bytes_median": 4600.0,
+       "bytes_min": 4600,
+       "ns_max": 13750,
+       "ns_median": 7541.5,
+       "ns_min": 4625,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 11128,
+       "bytes_median": 11128.0,
+       "bytes_min": 11128,
+       "ns_max": 28000,
+       "ns_median": 17312.5,
+       "ns_min": 12084,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 101864,
+       "bytes_median": 101864.0,
+       "bytes_min": 101864,
+       "ns_max": 44791,
+       "ns_median": 35895.5,
+       "ns_min": 32792,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3344,
+       "bytes_median": 3344.0,
+       "bytes_min": 3344,
+       "ns_max": 8000,
+       "ns_median": 5479.0,
+       "ns_min": 4500,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 1352,
+       "bytes_median": 1352.0,
+       "bytes_min": 1352,
+       "ns_max": 7125,
+       "ns_median": 4708.0,
+       "ns_min": 3959,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 36136,
+       "bytes_median": 36136.0,
+       "bytes_min": 36136,
+       "ns_max": 68917,
+       "ns_median": 51208.5,
+       "ns_min": 44791,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 31680,
+       "bytes_median": 31680.0,
+       "bytes_min": 31680,
+       "ns_max": 44792,
+       "ns_median": 34896.5,
+       "ns_min": 30000,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 99752,
+       "bytes_median": 99752.0,
+       "bytes_min": 99752,
+       "ns_max": 962000,
+       "ns_median": 146917.0,
+       "ns_min": 130125,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 0,
+     "total": {
+      "bytes_max": 289856,
+      "bytes_median": 289856.0,
+      "bytes_min": 289856,
+      "first_build_bytes": 291984,
+      "first_build_ns": 8503833,
+      "ns_max": 1133250,
+      "ns_median": 307521.0,
+      "ns_min": 264709
+     },
+     "units": 1
+    },
+    "shell-referenced": {
+     "ambient": "Shells",
+     "builds": 35,
+     "chars": 295,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4880,
+       "bytes_median": 4880.0,
+       "bytes_min": 4880,
+       "ns_max": 14291,
+       "ns_median": 5458.5,
+       "ns_min": 4875,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 7152,
+       "bytes_median": 7152.0,
+       "bytes_min": 7152,
+       "ns_max": 31375,
+       "ns_median": 14562.5,
+       "ns_min": 13000,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 102200,
+       "bytes_median": 102200.0,
+       "bytes_min": 102200,
+       "ns_max": 3153500,
+       "ns_median": 33917.0,
+       "ns_min": 31958,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3440,
+       "bytes_median": 3440.0,
+       "bytes_min": 3440,
+       "ns_max": 15333,
+       "ns_median": 6208.0,
+       "ns_min": 5416,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 1288,
+       "bytes_median": 1288.0,
+       "bytes_min": 1288,
+       "ns_max": 7500,
+       "ns_median": 3812.5,
+       "ns_min": 3500,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 9704,
+       "bytes_median": 9704.0,
+       "bytes_min": 9704,
+       "ns_max": 36417,
+       "ns_median": 19791.5,
+       "ns_min": 18459,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 11880,
+       "bytes_median": 11880.0,
+       "bytes_min": 11880,
+       "ns_max": 33083,
+       "ns_median": 19603.5,
+       "ns_min": 18042,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 61648,
+       "bytes_median": 61648.0,
+       "bytes_min": 61648,
+       "ns_max": 222667,
+       "ns_median": 127312.5,
+       "ns_min": 119917,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 0,
+     "total": {
+      "bytes_max": 202192,
+      "bytes_median": 202192.0,
+      "bytes_min": 202192,
+      "first_build_bytes": 202192,
+      "first_build_ns": 1351167,
+      "ns_max": 3403416,
+      "ns_median": 231979.5,
+      "ns_min": 217417
+     },
+     "units": 2
+    },
+    "shell-small": {
+     "ambient": "Shells",
+     "builds": 35,
+     "chars": 267,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4600,
+       "bytes_median": 4600.0,
+       "bytes_min": 4600,
+       "ns_max": 12375,
+       "ns_median": 5438.0,
+       "ns_min": 3959,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 5040,
+       "bytes_median": 5040.0,
+       "bytes_min": 5040,
+       "ns_max": 24584,
+       "ns_median": 11958.5,
+       "ns_min": 8291,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 102112,
+       "bytes_median": 102112.0,
+       "bytes_min": 102112,
+       "ns_max": 535584,
+       "ns_median": 33479.0,
+       "ns_min": 29667,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3344,
+       "bytes_median": 3344.0,
+       "bytes_min": 3344,
+       "ns_max": 13583,
+       "ns_median": 4917.0,
+       "ns_min": 4000,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 1288,
+       "bytes_median": 1288.0,
+       "bytes_min": 1288,
+       "ns_max": 7875,
+       "ns_median": 3979.5,
+       "ns_min": 3208,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 10400,
+       "bytes_median": 10400.0,
+       "bytes_min": 10400,
+       "ns_max": 35250,
+       "ns_median": 19604.0,
+       "ns_min": 15708,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 11880,
+       "bytes_median": 11880.0,
+       "bytes_min": 11880,
+       "ns_max": 29333,
+       "ns_median": 19438.0,
+       "ns_min": 14625,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 64400,
+       "bytes_median": 64400.0,
+       "bytes_min": 64400,
+       "ns_max": 3898042,
+       "ns_median": 117042.0,
+       "ns_min": 96292,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 0,
+     "total": {
+      "bytes_max": 203064,
+      "bytes_median": 203064.0,
+      "bytes_min": 203064,
+      "first_build_bytes": 234944,
+      "first_build_ns": 74080625,
+      "ns_max": 4008167,
+      "ns_median": 216500.5,
+      "ns_min": 178000
+     },
+     "units": 1
+    },
+    "standard-clr": {
+     "ambient": "Mist.Backends.CSharpTranspiler.AmbientProvider.AmbientTypeProviderV2",
+     "builds": 35,
+     "chars": 223,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4744,
+       "bytes_median": 4744.0,
+       "bytes_min": 4744,
+       "ns_max": 18000,
+       "ns_median": 11624.5,
+       "ns_min": 10167,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 182952,
+       "bytes_median": 182952.0,
+       "bytes_min": 182952,
+       "ns_max": 237209,
+       "ns_median": 165396.0,
+       "ns_min": 151541,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 563233304,
+       "bytes_median": 562872900.0,
+       "bytes_min": 562493656,
+       "ns_max": 1215486541,
+       "ns_median": 933940417.0,
+       "ns_min": 716675375,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3368,
+       "bytes_median": 3368.0,
+       "bytes_min": 3368,
+       "ns_max": 156375,
+       "ns_median": 121229.0,
+       "ns_min": 103541,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 229152,
+       "bytes_median": 229152.0,
+       "bytes_min": 229152,
+       "ns_max": 3381583,
+       "ns_median": 357624.5,
+       "ns_min": 291333,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 10657360,
+       "bytes_median": 10656832.0,
+       "bytes_min": 10656832,
+       "ns_max": 58997292,
+       "ns_median": 10638979.0,
+       "ns_min": 8149750,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 303288,
+       "bytes_median": 303288.0,
+       "bytes_min": 303288,
+       "ns_max": 5694125,
+       "ns_median": 245708.0,
+       "ns_min": 211417,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 123552904,
+       "bytes_median": 123551360.0,
+       "bytes_min": 123551360,
+       "ns_max": 227217833,
+       "ns_median": 86621416.5,
+       "ns_min": 77596500,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 38,
+     "total": {
+      "bytes_max": 698165000,
+      "bytes_median": 697804596.0,
+      "bytes_min": 697425376,
+      "first_build_bytes": 699655216,
+      "first_build_ns": 1227062792,
+      "ns_max": 1344918541,
+      "ns_median": 1044208167.0,
+      "ns_min": 805367500
+     },
+     "units": 39
+    },
+    "standard-stub": {
+     "ambient": "Mist.Tests.Helpers.StubAmbientTypeSource",
+     "builds": 35,
+     "chars": 223,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4744,
+       "bytes_median": 4744.0,
+       "bytes_min": 4744,
+       "ns_max": 17042,
+       "ns_median": 12541.5,
+       "ns_min": 9875,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 182952,
+       "bytes_median": 182952.0,
+       "bytes_min": 182952,
+       "ns_max": 3532958,
+       "ns_median": 199062.5,
+       "ns_min": 164125,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 2424,
+       "bytes_median": 2424.0,
+       "bytes_min": 2424,
+       "ns_max": 5458,
+       "ns_median": 3209.0,
+       "ns_min": 2583,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3368,
+       "bytes_median": 3368.0,
+       "bytes_min": 3368,
+       "ns_max": 21458,
+       "ns_median": 9187.5,
+       "ns_min": 7541,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 233832,
+       "bytes_median": 233832.0,
+       "bytes_min": 233832,
+       "ns_max": 1705750,
+       "ns_median": 279646.0,
+       "ns_min": 232625,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 9666424,
+       "bytes_median": 9663976.0,
+       "bytes_min": 9663976,
+       "ns_max": 20799667,
+       "ns_median": 10834104.5,
+       "ns_min": 8382917,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 304008,
+       "bytes_median": 303288.0,
+       "bytes_min": 303288,
+       "ns_max": 3160541,
+       "ns_median": 300354.0,
+       "ns_min": 245250,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 111286376,
+       "bytes_median": 111241624.0,
+       "bytes_min": 111241624,
+       "ns_max": 127045625,
+       "ns_median": 84334375.0,
+       "ns_min": 73936375,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 38,
+     "total": {
+      "bytes_max": 121684128,
+      "bytes_median": 121636472.0,
+      "bytes_min": 121636208,
+      "first_build_bytes": 121705992,
+      "first_build_ns": 290644209,
+      "ns_max": 140329958,
+      "ns_median": 96823770.5,
+      "ns_min": 83790917
+     },
+     "units": 39
+    },
+    "zero-unit": {
+     "ambient": "NoAmbient",
+     "builds": 35,
+     "chars": 0,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4600,
+       "bytes_median": 4600.0,
+       "bytes_min": 4600,
+       "ns_max": 1791,
+       "ns_median": 1375.0,
+       "ns_min": 1291,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 0,
+       "bytes_median": 0.0,
+       "bytes_min": 0,
+       "ns_max": 42,
+       "ns_median": 41.0,
+       "ns_min": 0,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 0,
+       "bytes_median": 0.0,
+       "bytes_min": 0,
+       "ns_max": 42,
+       "ns_median": 0.0,
+       "ns_min": 0,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3232,
+       "bytes_median": 3232.0,
+       "bytes_min": 3232,
+       "ns_max": 1500,
+       "ns_median": 1125.0,
+       "ns_min": 1000,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 1088,
+       "bytes_median": 1088.0,
+       "bytes_min": 1088,
+       "ns_max": 833,
+       "ns_median": 459.0,
+       "ns_min": 416,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 2272,
+       "bytes_median": 2272.0,
+       "bytes_min": 2272,
+       "ns_max": 1167,
+       "ns_median": 833.0,
+       "ns_min": 750,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 2320,
+       "bytes_median": 2320.0,
+       "bytes_min": 2320,
+       "ns_max": 1750,
+       "ns_median": 1395.5,
+       "ns_min": 1291,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 784,
+       "bytes_median": 784.0,
+       "bytes_min": 784,
+       "ns_max": 667,
+       "ns_median": 583.0,
+       "ns_min": 542,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 0,
+     "total": {
+      "bytes_max": 14296,
+      "bytes_median": 14296.0,
+      "bytes_min": 14296,
+      "first_build_bytes": 21048,
+      "first_build_ns": 11567834,
+      "ns_max": 6667,
+      "ns_median": 6125.5,
+      "ns_min": 5667
+     },
+     "units": 0
+    }
+   }
+  },
+  "harness-4": {
+   "control": [
+    1000,
+    0,
+    0,
+    41752,
+    29208,
+    128,
+    128
+   ],
+   "inputs": {
+    "shell-large": {
+     "ambient": "Shells",
+     "builds": 35,
+     "chars": 1854,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4600,
+       "bytes_median": 4600.0,
+       "bytes_min": 4600,
+       "ns_max": 6625,
+       "ns_median": 4000.0,
+       "ns_min": 3667,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 16984,
+       "bytes_median": 16984.0,
+       "bytes_min": 16984,
+       "ns_max": 17167,
+       "ns_median": 12208.5,
+       "ns_min": 11584,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 101336,
+       "bytes_median": 101336.0,
+       "bytes_min": 101336,
+       "ns_max": 38667,
+       "ns_median": 27874.5,
+       "ns_min": 26667,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3344,
+       "bytes_median": 3344.0,
+       "bytes_min": 3344,
+       "ns_max": 5375,
+       "ns_median": 3813.0,
+       "ns_min": 3666,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 1408,
+       "bytes_median": 1408.0,
+       "bytes_min": 1408,
+       "ns_max": 6208,
+       "ns_median": 4729.5,
+       "ns_min": 4500,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 64776,
+       "bytes_median": 64776.0,
+       "bytes_min": 64776,
+       "ns_max": 72375,
+       "ns_median": 57604.5,
+       "ns_min": 56042,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 45904,
+       "bytes_median": 45904.0,
+       "bytes_min": 45904,
+       "ns_max": 42542,
+       "ns_median": 32583.5,
+       "ns_min": 31167,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 311496,
+       "bytes_median": 311496.0,
+       "bytes_min": 311496,
+       "ns_max": 3882209,
+       "ns_median": 375208.5,
+       "ns_min": 366417,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 0,
+     "total": {
+      "bytes_max": 549848,
+      "bytes_median": 549848.0,
+      "bytes_min": 549848,
+      "first_build_bytes": 558312,
+      "first_build_ns": 8009041,
+      "ns_max": 4040292,
+      "ns_median": 517812.0,
+      "ns_min": 505250
+     },
+     "units": 1
+    },
+    "shell-median": {
+     "ambient": "Shells",
+     "builds": 35,
+     "chars": 771,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4600,
+       "bytes_median": 4600.0,
+       "bytes_min": 4600,
+       "ns_max": 4375,
+       "ns_median": 3750.0,
+       "ns_min": 3500,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 11128,
+       "bytes_median": 11128.0,
+       "bytes_min": 11128,
+       "ns_max": 10625,
+       "ns_median": 9750.0,
+       "ns_min": 9334,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 101864,
+       "bytes_median": 101864.0,
+       "bytes_min": 101864,
+       "ns_max": 28291,
+       "ns_median": 27395.5,
+       "ns_min": 26708,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3344,
+       "bytes_median": 3344.0,
+       "bytes_min": 3344,
+       "ns_max": 3834,
+       "ns_median": 3625.0,
+       "ns_min": 3500,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 1352,
+       "bytes_median": 1352.0,
+       "bytes_min": 1352,
+       "ns_max": 3583,
+       "ns_median": 3333.0,
+       "ns_min": 3250,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 36136,
+       "bytes_median": 36136.0,
+       "bytes_min": 36136,
+       "ns_max": 41292,
+       "ns_median": 37354.5,
+       "ns_min": 36667,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 31680,
+       "bytes_median": 31680.0,
+       "bytes_min": 31680,
+       "ns_max": 28750,
+       "ns_median": 24979.5,
+       "ns_min": 24542,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 99752,
+       "bytes_median": 99752.0,
+       "bytes_min": 99752,
+       "ns_max": 689750,
+       "ns_median": 109229.5,
+       "ns_min": 107375,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 0,
+     "total": {
+      "bytes_max": 289856,
+      "bytes_median": 289856.0,
+      "bytes_min": 289856,
+      "first_build_bytes": 291984,
+      "first_build_ns": 6399625,
+      "ns_max": 799583,
+      "ns_median": 219625.0,
+      "ns_min": 216834
+     },
+     "units": 1
+    },
+    "shell-referenced": {
+     "ambient": "Shells",
+     "builds": 35,
+     "chars": 295,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4880,
+       "bytes_median": 4880.0,
+       "bytes_min": 4880,
+       "ns_max": 29625,
+       "ns_median": 3812.5,
+       "ns_min": 3541,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 7152,
+       "bytes_median": 7152.0,
+       "bytes_min": 7152,
+       "ns_max": 11041,
+       "ns_median": 9437.5,
+       "ns_min": 9042,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 102200,
+       "bytes_median": 102200.0,
+       "bytes_min": 102200,
+       "ns_max": 2438417,
+       "ns_median": 26188.0,
+       "ns_min": 25417,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3440,
+       "bytes_median": 3440.0,
+       "bytes_min": 3440,
+       "ns_max": 4833,
+       "ns_median": 3604.5,
+       "ns_min": 3417,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 1288,
+       "bytes_median": 1288.0,
+       "bytes_min": 1288,
+       "ns_max": 4041,
+       "ns_median": 2812.5,
+       "ns_min": 2750,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 9704,
+       "bytes_median": 9704.0,
+       "bytes_min": 9704,
+       "ns_max": 15334,
+       "ns_median": 12917.0,
+       "ns_min": 12542,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 11880,
+       "bytes_median": 11880.0,
+       "bytes_min": 11880,
+       "ns_max": 13917,
+       "ns_median": 12729.5,
+       "ns_min": 12166,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 61648,
+       "bytes_median": 61648.0,
+       "bytes_min": 61648,
+       "ns_max": 98000,
+       "ns_median": 79875.0,
+       "ns_min": 77292,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 0,
+     "total": {
+      "bytes_max": 202192,
+      "bytes_median": 202192.0,
+      "bytes_min": 202192,
+      "first_build_bytes": 202192,
+      "first_build_ns": 905834,
+      "ns_max": 2575834,
+      "ns_median": 151916.5,
+      "ns_min": 147542
+     },
+     "units": 2
+    },
+    "shell-small": {
+     "ambient": "Shells",
+     "builds": 35,
+     "chars": 267,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4600,
+       "bytes_median": 4600.0,
+       "bytes_min": 4600,
+       "ns_max": 5708,
+       "ns_median": 3833.0,
+       "ns_min": 3375,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 5040,
+       "bytes_median": 5040.0,
+       "bytes_min": 5040,
+       "ns_max": 12458,
+       "ns_median": 7583.0,
+       "ns_min": 7166,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 102112,
+       "bytes_median": 102112.0,
+       "bytes_min": 102112,
+       "ns_max": 505834,
+       "ns_median": 27958.5,
+       "ns_min": 26792,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3344,
+       "bytes_median": 3344.0,
+       "bytes_min": 3344,
+       "ns_max": 5083,
+       "ns_median": 3645.5,
+       "ns_min": 3375,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 1288,
+       "bytes_median": 1288.0,
+       "bytes_min": 1288,
+       "ns_max": 4666,
+       "ns_median": 2917.0,
+       "ns_min": 2833,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 10400,
+       "bytes_median": 10400.0,
+       "bytes_min": 10400,
+       "ns_max": 20917,
+       "ns_median": 14437.5,
+       "ns_min": 13792,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 11880,
+       "bytes_median": 11880.0,
+       "bytes_min": 11880,
+       "ns_max": 20125,
+       "ns_median": 13458.5,
+       "ns_min": 12958,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 64400,
+       "bytes_median": 64400.0,
+       "bytes_min": 64400,
+       "ns_max": 133584,
+       "ns_median": 89146.0,
+       "ns_min": 85500,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 0,
+     "total": {
+      "bytes_max": 203064,
+      "bytes_median": 203064.0,
+      "bytes_min": 203064,
+      "first_build_bytes": 234944,
+      "first_build_ns": 62660542,
+      "ns_max": 645333,
+      "ns_median": 162208.5,
+      "ns_min": 157375
+     },
+     "units": 1
+    },
+    "standard-clr": {
+     "ambient": "Mist.Backends.CSharpTranspiler.AmbientProvider.AmbientTypeProviderV2",
+     "builds": 35,
+     "chars": 223,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4744,
+       "bytes_median": 4744.0,
+       "bytes_min": 4744,
+       "ns_max": 16500,
+       "ns_median": 8625.0,
+       "ns_min": 7917,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 182952,
+       "bytes_median": 182952.0,
+       "bytes_min": 182952,
+       "ns_max": 200833,
+       "ns_median": 143646.0,
+       "ns_min": 132375,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 561575600,
+       "bytes_median": 561173520.0,
+       "bytes_min": 560810192,
+       "ns_max": 1462097875,
+       "ns_median": 821326750.0,
+       "ns_min": 639170083,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3368,
+       "bytes_median": 3368.0,
+       "bytes_min": 3368,
+       "ns_max": 183083,
+       "ns_median": 93812.5,
+       "ns_min": 72291,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 229152,
+       "bytes_median": 229152.0,
+       "bytes_min": 229152,
+       "ns_max": 3350667,
+       "ns_median": 307666.5,
+       "ns_min": 271125,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 10657360,
+       "bytes_median": 10656832.0,
+       "bytes_min": 10656832,
+       "ns_max": 35656000,
+       "ns_median": 9142791.5,
+       "ns_min": 7437125,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 303816,
+       "bytes_median": 303288.0,
+       "bytes_min": 303288,
+       "ns_max": 3339375,
+       "ns_median": 206854.5,
+       "ns_min": 189625,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 123552968,
+       "bytes_median": 123551360.0,
+       "bytes_min": 123551360,
+       "ns_max": 255977458,
+       "ns_median": 74538104.0,
+       "ns_min": 70845875,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 38,
+     "total": {
+      "bytes_max": 696507296,
+      "bytes_median": 696105216.0,
+      "bytes_min": 695742000,
+      "first_build_bytes": 699653992,
+      "first_build_ns": 1012002458,
+      "ns_max": 1728680209,
+      "ns_median": 921164937.5,
+      "ns_min": 720042166
+     },
+     "units": 39
+    },
+    "standard-stub": {
+     "ambient": "Mist.Tests.Helpers.StubAmbientTypeSource",
+     "builds": 35,
+     "chars": 223,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4744,
+       "bytes_median": 4744.0,
+       "bytes_min": 4744,
+       "ns_max": 16000,
+       "ns_median": 10396.0,
+       "ns_min": 7333,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 183480,
+       "bytes_median": 182952.0,
+       "bytes_min": 182952,
+       "ns_max": 3628917,
+       "ns_median": 138270.5,
+       "ns_min": 115208,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 2424,
+       "bytes_median": 2424.0,
+       "bytes_min": 2424,
+       "ns_max": 6583,
+       "ns_median": 1687.0,
+       "ns_min": 1208,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3368,
+       "bytes_median": 3368.0,
+       "bytes_min": 3368,
+       "ns_max": 17125,
+       "ns_median": 7291.5,
+       "ns_min": 4750,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 233832,
+       "bytes_median": 233832.0,
+       "bytes_min": 233832,
+       "ns_max": 329625,
+       "ns_median": 192791.5,
+       "ns_min": 166958,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 9666424,
+       "bytes_median": 9663976.0,
+       "bytes_min": 9663976,
+       "ns_max": 10939750,
+       "ns_median": 7937124.5,
+       "ns_min": 6618375,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 303816,
+       "bytes_median": 303288.0,
+       "bytes_min": 303288,
+       "ns_max": 2693209,
+       "ns_median": 197854.0,
+       "ns_min": 175250,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 111286376,
+       "bytes_median": 111241624.0,
+       "bytes_min": 111241624,
+       "ns_max": 79711667,
+       "ns_median": 63361541.5,
+       "ns_min": 59391959,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 38,
+     "total": {
+      "bytes_max": 121683600,
+      "bytes_median": 121636216.0,
+      "bytes_min": 121636208,
+      "first_build_bytes": 121705992,
+      "first_build_ns": 133414458,
+      "ns_max": 88513042,
+      "ns_median": 73157812.0,
+      "ns_min": 66995791
+     },
+     "units": 39
+    },
+    "zero-unit": {
+     "ambient": "NoAmbient",
+     "builds": 35,
+     "chars": 0,
+     "measured": 30,
+     "phases": [
+      {
+       "bytes_max": 4600,
+       "bytes_median": 4600.0,
+       "bytes_min": 4600,
+       "ns_max": 1584,
+       "ns_median": 1313.0,
+       "ns_min": 1084,
+       "phase": "setup"
+      },
+      {
+       "bytes_max": 0,
+       "bytes_median": 0.0,
+       "bytes_min": 0,
+       "ns_max": 42,
+       "ns_median": 0.0,
+       "ns_min": 0,
+       "phase": "declare units"
+      },
+      {
+       "bytes_max": 0,
+       "bytes_median": 0.0,
+       "bytes_min": 0,
+       "ns_max": 42,
+       "ns_median": 0.0,
+       "ns_min": 0,
+       "phase": "ambient provider"
+      },
+      {
+       "bytes_max": 3232,
+       "bytes_median": 3232.0,
+       "bytes_min": 3232,
+       "ns_max": 1333,
+       "ns_median": 958.5,
+       "ns_min": 916,
+       "phase": "usings and newtype clones"
+      },
+      {
+       "bytes_max": 1088,
+       "bytes_median": 1088.0,
+       "bytes_min": 1088,
+       "ns_max": 791,
+       "ns_median": 417.0,
+       "ns_min": 375,
+       "phase": "aliases and domains"
+      },
+      {
+       "bytes_max": 2272,
+       "bytes_median": 2272.0,
+       "bytes_min": 2272,
+       "ns_max": 1167,
+       "ns_median": 687.5,
+       "ns_min": 666,
+       "phase": "member signatures"
+      },
+      {
+       "bytes_max": 2320,
+       "bytes_median": 2320.0,
+       "bytes_min": 2320,
+       "ns_max": 1459,
+       "ns_median": 1208.0,
+       "ns_min": 1125,
+       "phase": "extensions, conformances, synthesis"
+      },
+      {
+       "bytes_max": 784,
+       "bytes_median": 784.0,
+       "bytes_min": 784,
+       "ns_max": 1208,
+       "ns_median": 500.0,
+       "ns_min": 458,
+       "phase": "body binding"
+      }
+     ],
+     "stdlib_units": 0,
+     "total": {
+      "bytes_max": 14296,
+      "bytes_median": 14296.0,
+      "bytes_min": 14296,
+      "first_build_bytes": 21048,
+      "first_build_ns": 10135584,
+      "ns_max": 6083,
+      "ns_median": 5354.5,
+      "ns_min": 4875
+     },
+     "units": 0
+    }
+   }
+  }
+ },
+ "helpers": [
+  [
+   "no stdlib, 1 unit",
+   "ProgramModelProbe.Build",
+   2346
+  ],
+  [
+   "stdlib, Standard helper",
+   "StandardModelProbe.Build",
+   216
+  ],
+  [
+   "no stdlib, 1 unit",
+   "UnknownStorageBanTests.Build",
+   19
+  ],
+  [
+   "no stdlib, 1 unit",
+   "TargetTypedNewTests.Build",
+   17
+  ],
+  [
+   "no stdlib, 2 units (1 referenced project)",
+   "ProgramModelProbe.Build",
+   17
+  ],
+  [
+   "no stdlib, 1 unit",
+   "BodyBindingIntegrationTests.BuildProgramModel",
+   8
+  ],
+  [
+   "stdlib, driver, real CLR provider",
+   "(child process) Program.Main",
+   6
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "CompilerDriverGlobalUsingsTests.Errors",
+   3
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "EntryPointManifestSeamTests.Compile",
+   3
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "LibraryOutputEmissionTests.Compile",
+   3
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "CompilerDriverExternalAssemblyTests.Compile",
+   2
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "FunctionTypeBridgeTests.Compile",
+   2
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "PackageResolutionStageTests.RepeatedCompiles_EachDeliverTheirOwnFailureOnce",
+   2
+  ],
+  [
+   "stdlib only, TypeInspector",
+   "TypeInspectorProjectionFixture..ctor",
+   1
+  ],
+  [
+   "stdlib, driver, real CLR provider",
+   "ClrTupleSignatureRuntimeTests.CompileAndRun",
+   1
+  ],
+  [
+   "stdlib, driver, real CLR provider",
+   "CultureInvariantEmissionTests.Compile",
+   1
+  ],
+  [
+   "stdlib, driver, real CLR provider",
+   "GeneratedProjectNullabilityTests.EmitterToMSBuild_TheGeneratedProjectRaisesNoNullableWarning",
+   1
+  ],
+  [
+   "stdlib, driver, real CLR provider",
+   "NativeDefaultInterfaceRuntimeFixture..ctor",
+   1
+  ],
+  [
+   "stdlib, driver, real CLR provider",
+   "ResolvedPackagesReachV2CompilationTests.PackageTypeInEmittedCSharp_CompilesOnTheStandardPipeline",
+   1
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "CompilerDriverProgressReportingTests.Capture",
+   1
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "PackageResolutionStageTests.QuietBuild_WithFailedPackage_DoesNotEmitStage1_5_ButDiagnosticSurfaces",
+   1
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "PackageResolutionStageTests.QuietBuild_WithPackages_DoesNotEmitStage1_5",
+   1
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "PackageResolutionStageTests.ResolutionError_RunsStagesOneToFive_AndFailsTheBuildWithoutEmitting",
+   1
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "PackageResolutionStageTests.ResolutionError_SurfacesInQuietMode",
+   1
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "PackageResolutionStageTests.ResolutionError_SurfacesInVerboseMode",
+   1
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "PackageResolutionStageTests.ResolutionFailures_ReachTheListenerOneByOneBeforeLexing_AndStayInTheResult",
+   1
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "PackageResolutionStageTests.UnresolvedType_ProducesDiagnostic_WithoutAbortingBuild",
+   1
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "PackageResolutionStageTests.VerboseBuild_EmitsStage1_5_HeaderDetailSummary",
+   1
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "PackageResolutionStageTests.VerboseResolution_DeliversTheFailureInsideTheStage",
+   1
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "ReferencedManifestDependenciesTests.FrameworkDeclaredByAReferencedProject_ReachesResolutionAndTheProjectFile",
+   1
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "StandardPipelineProgressSeamTests.Compile",
+   1
+  ],
+  [
+   "stdlib, driver, stub or fixture provider",
+   "StdlibParseCacheTests.Compile_AfterACompileWhoseLexerRejectedTheStdlib_ParsesAndRecordsTheWholeStdlib",
+   1
+  ]
+ ],
+ "host_share": {
+  "attempts": {
+   "probe-1": {
+    "classes": {
+     "no stdlib, 1 unit": {
+      "body_binding_bytes": 463269904,
+      "builds": 2390,
+      "bytes": 1232005952
+     },
+     "no stdlib, 2 units (1 referenced project)": {
+      "body_binding_bytes": 3644640,
+      "builds": 17,
+      "bytes": 10189592
+     },
+     "stdlib only, TypeInspector": {
+      "body_binding_bytes": 111344240,
+      "builds": 1,
+      "bytes": 130686552
+     },
+     "stdlib, Standard helper": {
+      "body_binding_bytes": 24151387104,
+      "builds": 216,
+      "bytes": 26520610048
+     },
+     "stdlib, driver, real CLR provider": {
+      "body_binding_bytes": 624637352,
+      "builds": 5,
+      "bytes": 3543307392
+     },
+     "stdlib, driver, stub or fixture provider": {
+      "body_binding_bytes": 3115463496,
+      "builds": 28,
+      "bytes": 3406887792
+     }
+    },
+    "host_build_bytes": 34843687328,
+    "share_of_reference_median": 0.2840130728226982
+   },
+   "probe-2": {
+    "classes": {
+     "no stdlib, 1 unit": {
+      "body_binding_bytes": 463108296,
+      "builds": 2390,
+      "bytes": 1231531568
+     },
+     "no stdlib, 2 units (1 referenced project)": {
+      "body_binding_bytes": 3634472,
+      "builds": 17,
+      "bytes": 10174264
+     },
+     "stdlib only, TypeInspector": {
+      "body_binding_bytes": 111342368,
+      "builds": 1,
+      "bytes": 130663480
+     },
+     "stdlib, Standard helper": {
+      "body_binding_bytes": 24152246792,
+      "builds": 216,
+      "bytes": 26521602712
+     },
+     "stdlib, driver, real CLR provider": {
+      "body_binding_bytes": 624654376,
+      "builds": 5,
+      "bytes": 3542647944
+     },
+     "stdlib, driver, stub or fixture provider": {
+      "body_binding_bytes": 3115303312,
+      "builds": 28,
+      "bytes": 3406735792
+     }
+    },
+    "host_build_bytes": 34843355760,
+    "share_of_reference_median": 0.2840103701912103
+   }
+  },
+  "reference": {
+   "max": 123008925760,
+   "median": 122683392640,
+   "min": 122502894232,
+   "source": "tools/test-ledger/results/60f9a0f5-f82b0c72/REPORT.md, main Mist.Tests host at 60f9a0f5 (five recorder-only samples for the median, twelve attempts for the range)"
+  }
+ },
+ "inputs_from": "working tree",
+ "overhead": {
+  "probe-1": {
+   "begin_ns": 3478165131,
+   "build_inclusive_ns": 263435271122,
+   "host_builds": 2657,
+   "self_ns": 4239892190,
+   "self_ns_per_build": 1595744.1437711704
+  },
+  "probe-2": {
+   "begin_ns": 3251149874,
+   "build_inclusive_ns": 313373203652,
+   "host_builds": 2657,
+   "self_ns": 4032015231,
+   "self_ns_per_build": 1517506.6733157698
+  },
+  "wrapper": {
+   "plain": [
+    96.43283962551504,
+    105.41861945949495
+   ],
+   "probe": [
+    78.52680654171854,
+    102.03307883348316
+   ]
+  }
+ },
+ "owner_classes": [
+  [
+   "(child mist CLI process)",
+   "child process",
+   {
+    "stdlib, driver, real CLR provider": 6
+   }
+  ],
+  [
+   "Mist.Tests.Backend.AccessorPromiseTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 8
+   }
+  ],
+  [
+   "Mist.Tests.Backend.AsyncBindingTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 17
+   }
+  ],
+  [
+   "Mist.Tests.Backend.AsyncCompletionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 9
+   }
+  ],
+  [
+   "Mist.Tests.Backend.AwaitedCallParenthesesTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 1
+   }
+  ],
+  [
+   "Mist.Tests.Backend.CastLoweringTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 14
+   }
+  ],
+  [
+   "Mist.Tests.Backend.ClrSpellingTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 2
+   }
+  ],
+  [
+   "Mist.Tests.Backend.DefaultSynthesisTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 6
+   }
+  ],
+  [
+   "Mist.Tests.Backend.DefaultableInitializerEmissionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 4
+   }
+  ],
+  [
+   "Mist.Tests.Backend.EntryPointEmissionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 3,
+    "no stdlib, 2 units (1 referenced project)": 2
+   }
+  ],
+  [
+   "Mist.Tests.Backend.ErasedNamespaceImportEmissionTests",
+   "test method",
+   {
+    "no stdlib, 2 units (1 referenced project)": 1
+   }
+  ],
+  [
+   "Mist.Tests.Backend.FunctionAllocationElementTypeTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 12
+   }
+  ],
+  [
+   "Mist.Tests.Backend.ImplicitCloneTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 20
+   }
+  ],
+  [
+   "Mist.Tests.Backend.InheritedStampabilityAnalysisTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 2
+   }
+  ],
+  [
+   "Mist.Tests.Backend.LibraryOutputEmissionTests",
+   "test method",
+   {
+    "stdlib, driver, stub or fixture provider": 3
+   }
+  ],
+  [
+   "Mist.Tests.Backend.LocalFunctionEmissionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 5
+   }
+  ],
+  [
+   "Mist.Tests.Backend.MonomorphSetTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 4
+   }
+  ],
+  [
+   "Mist.Tests.Backend.NamedAllocationElementTypeTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 46
+   }
+  ],
+  [
+   "Mist.Tests.Backend.NarrowArithmeticEmissionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 11
+   }
+  ],
+  [
+   "Mist.Tests.Backend.OperandParenthesesEmissionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 1
+   }
+  ],
+  [
+   "Mist.Tests.Backend.OperatorEmissionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 3
+   }
+  ],
+  [
+   "Mist.Tests.Backend.OptionalOverTypeParameterEmissionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 6
+   }
+  ],
+  [
+   "Mist.Tests.Backend.PackConstraintOwnerEmissionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 4
+   }
+  ],
+  [
+   "Mist.Tests.Backend.PackElementDefaultEmissionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 1
+   }
+  ],
+  [
+   "Mist.Tests.Backend.PackElementUnionRefusalTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 9
+   }
+  ],
+  [
+   "Mist.Tests.Backend.PackForwardingEmissionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 1
+   }
+  ],
+  [
+   "Mist.Tests.Backend.PackWidthEmissionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 1
+   }
+  ],
+  [
+   "Mist.Tests.Backend.PureFunctionTypeTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 11
+   }
+  ],
+  [
+   "Mist.Tests.Backend.PurityModifierTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 55
+   }
+  ],
+  [
+   "Mist.Tests.Backend.ReadonlyInferenceEmissionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 7
+   }
+  ],
+  [
+   "Mist.Tests.Backend.ReadonlyTypeEmissionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 10
+   }
+  ],
+  [
+   "Mist.Tests.Backend.RefStructEmissionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 6
+   }
+  ],
+  [
+   "Mist.Tests.Backend.RestatedDefaultEmissionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 2
+   }
+  ],
+  [
+   "Mist.Tests.Backend.SlotStampBindingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 2
+   }
+  ],
+  [
+   "Mist.Tests.Backend.SpanLengthResolutionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 5
+   }
+  ],
+  [
+   "Mist.Tests.Backend.SpreadProjectionEmissionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 7
+   }
+  ],
+  [
+   "Mist.Tests.Backend.StackallocLengthInferenceTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 11
+   }
+  ],
+  [
+   "Mist.Tests.Backend.StackallocLengthWideningTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 12
+   }
+  ],
+  [
+   "Mist.Tests.Backend.StackallocTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 5
+   }
+  ],
+  [
+   "Mist.Tests.Backend.StampableAllocationAnalysisTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 10
+   }
+  ],
+  [
+   "Mist.Tests.Backend.StampableConstraintTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 45
+   }
+  ],
+  [
+   "Mist.Tests.Backend.StampableDeclarationTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 20
+   }
+  ],
+  [
+   "Mist.Tests.Backend.StandardDeclarationEmissionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 3
+   }
+  ],
+  [
+   "Mist.Tests.Backend.StandardIntrinsicFixture",
+   "fixture constructor",
+   {
+    "stdlib, Standard helper": 1
+   }
+  ],
+  [
+   "Mist.Tests.Backend.StructuredContextTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 16
+   }
+  ],
+  [
+   "Mist.Tests.Backend.TypeInspectorProjectionFixture",
+   "fixture constructor",
+   {
+    "stdlib only, TypeInspector": 1
+   }
+  ],
+  [
+   "Mist.Tests.Backend.TypeModifierEmissionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 10
+   }
+  ],
+  [
+   "Mist.Tests.Backend.UnionPatternMatchingEmissionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 1
+   }
+  ],
+  [
+   "Mist.Tests.Backend.UnspellableTypeGuardTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 7
+   }
+  ],
+  [
+   "Mist.Tests.Construction.EntryPointRecordingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 6,
+    "no stdlib, 2 units (1 referenced project)": 2
+   }
+  ],
+  [
+   "Mist.Tests.Construction.ExchangeBindingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 15
+   }
+  ],
+  [
+   "Mist.Tests.Construction.RegexLiteralSugarTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 7
+   }
+  ],
+  [
+   "Mist.Tests.Construction.StandardResultArithmeticFixture",
+   "fixture constructor",
+   {
+    "stdlib, Standard helper": 1
+   }
+  ],
+  [
+   "Mist.Tests.Construction.WrittenOwnershipBindingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 2,
+    "no stdlib, 2 units (1 referenced project)": 1
+   }
+  ],
+  [
+   "Mist.Tests.Driver.CompilerDriverExternalAssemblyTests",
+   "test method",
+   {
+    "stdlib, driver, stub or fixture provider": 2
+   }
+  ],
+  [
+   "Mist.Tests.Driver.CompilerDriverGlobalUsingsTests",
+   "test method",
+   {
+    "stdlib, driver, stub or fixture provider": 3
+   }
+  ],
+  [
+   "Mist.Tests.Driver.CompilerDriverProgressReportingTests",
+   "test method",
+   {
+    "stdlib, driver, stub or fixture provider": 1
+   }
+  ],
+  [
+   "Mist.Tests.Driver.EntryPointManifestSeamTests",
+   "test method",
+   {
+    "stdlib, driver, stub or fixture provider": 3
+   }
+  ],
+  [
+   "Mist.Tests.Driver.PackageResolutionStageTests",
+   "test method",
+   {
+    "stdlib, driver, stub or fixture provider": 11
+   }
+  ],
+  [
+   "Mist.Tests.Driver.ReferencedManifestDependenciesTests",
+   "test method",
+   {
+    "stdlib, driver, stub or fixture provider": 1
+   }
+  ],
+  [
+   "Mist.Tests.Driver.StandardPipelineProgressSeamTests",
+   "test method",
+   {
+    "stdlib, driver, stub or fixture provider": 1
+   }
+  ],
+  [
+   "Mist.Tests.Driver.StdlibParseCacheTests",
+   "test method",
+   {
+    "stdlib, driver, stub or fixture provider": 1
+   }
+  ],
+  [
+   "Mist.Tests.Integration.BindingToAnalysisBoundaryTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 8
+   }
+  ],
+  [
+   "Mist.Tests.Integration.BodyBindingIntegrationTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 8
+   }
+  ],
+  [
+   "Mist.Tests.Integration.ClrTupleSignatureRuntimeTests",
+   "test method",
+   {
+    "stdlib, driver, real CLR provider": 1
+   }
+  ],
+  [
+   "Mist.Tests.Integration.CultureInvariantEmissionTests",
+   "test method",
+   {
+    "stdlib, driver, real CLR provider": 1
+   }
+  ],
+  [
+   "Mist.Tests.Integration.ExchangeAnalysisBoundaryTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 3
+   }
+  ],
+  [
+   "Mist.Tests.Integration.FunctionTypeBridgeTests",
+   "test method",
+   {
+    "stdlib, driver, stub or fixture provider": 2
+   }
+  ],
+  [
+   "Mist.Tests.Integration.GeneratedProjectNullabilityTests",
+   "test method",
+   {
+    "stdlib, driver, real CLR provider": 1
+   }
+  ],
+  [
+   "Mist.Tests.Integration.NativeDefaultInterfaceRuntimeFixture",
+   "fixture constructor",
+   {
+    "stdlib, driver, real CLR provider": 1
+   }
+  ],
+  [
+   "Mist.Tests.Integration.ResolvedPackagesReachV2CompilationTests",
+   "test method",
+   {
+    "stdlib, driver, real CLR provider": 1
+   }
+  ],
+  [
+   "Mist.Tests.Integration.StandardClonableTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 2
+   }
+  ],
+  [
+   "Mist.Tests.Integration.StandardListPurityTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 2
+   }
+  ],
+  [
+   "Mist.Tests.Integration.UnknownStorageBanTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 19
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.AccessorDecisionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 25
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.CastDecisionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 23
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.ClonableNewtypeConversionDecisionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 14
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.ConformanceDecisionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 16
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.DeclarationShapeDecisionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 207,
+    "no stdlib, 2 units (1 referenced project)": 7
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.DecodedSliceDecisionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 8
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.ExhaustivenessDecisionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 21
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.FlowDecisionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 101
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.FlowGraphTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 15
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.InequalityGuardDecisionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 21
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.IntrinsicIndexDecisionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 24
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.LiteralPredicateDecisionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 81
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.LocalFunctionDecisionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 30
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.NewtypeConversionDecisionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 70
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.NewtypeLiteralDecisionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 17
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.OperatorDecisionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 27
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.ParamsLambdaBindingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 2
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.PatternDecisionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 30
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.PurityBindingRefusalTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 5
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.RangeIndexMemberDecisionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 2
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.ReadonlyContextDecisionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 13
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.RealFlowDecisionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 3
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.RealImplementationDecisionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 4
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.RefinedReferenceContractDecisionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 12
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.RefinedReturnDispatchDecisionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 2
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.RefinementDecisionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 172
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.SpanLengthDecisionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 15
+   }
+  ],
+  [
+   "Mist.Tests.ProgramAnalysis.StoredRangeDecisionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 2
+   }
+  ],
+  [
+   "Mist.Tests.RuntimeDependentValues.BodySiteClosingBindingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 15
+   }
+  ],
+  [
+   "Mist.Tests.RuntimeDependentValues.NestedClosingBindingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 5
+   }
+  ],
+  [
+   "Mist.Tests.RuntimeDependentValues.OverloadedSlotArgumentBindingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 15
+   }
+  ],
+  [
+   "Mist.Tests.RuntimeDependentValues.ReceiverSlotBindingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 4
+   }
+  ],
+  [
+   "Mist.Tests.RuntimeDependentValues.SlotArgumentBindingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 2,
+    "stdlib, Standard helper": 3
+   }
+  ],
+  [
+   "Mist.Tests.RuntimeDependentValues.SlotReadBindingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 9
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.AnonymousTypeResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 8
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.CallableArgumentInferenceTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 67
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.CastSelectionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 24
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.ConformanceResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 24
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.ConstructedGenericMemberAccessTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 22,
+    "stdlib, Standard helper": 1
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.ConversionClassifierTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 44
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.DeclarationDefaultAccessibilityTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 5
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.EnumUnderlyingInferenceTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 16
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.EnumVariantPatternResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 18
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.ExplicitGenericInvocationTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 3
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.ExtensionLookupTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 10
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.ExtensionReceiverScopeTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 4
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.FunctionTypeResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 56
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.GenericSelfReceiverTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 9
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.ImplicitConversionSelectionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 39
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.InferenceThroughBasesTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 3
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.InferenceThroughOptionalsTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 8
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.InheritedGenericMemberTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 12
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.InheritedGenericMethodTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 7
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.IntrinsicCloneTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 16
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.ListPatternResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 12
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.NestedTypeResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 6
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.NewtypeCloneTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 35
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.NewtypeResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 5
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.OverloadSelectionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 101
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.PackBindingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 14
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.PackForwardingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 18
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.PackPositionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 37
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.PackSlotCallBindingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 11
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.PackSpreadTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 13
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.PackTypePositionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 21
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.PatternResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 48
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.PropertyPatternResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 77
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.RangeAndIndexResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 13
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.ReadonlyBlockTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 4
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.RefOverloadSelectionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 3
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.RegexChainSelectionTests",
+   "test method",
+   {
+    "stdlib, Standard helper": 13
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.SelectionRecordingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 7
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.SignatureHidingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 14
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.SwitchExpressionResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 16
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.TargetTypedNewTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 17
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.TupleDeconstructionResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 9
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.TuplePatternResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 22
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.TupleTypeIdentityTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 10
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.TypeAliasResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 8
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.TypeArgumentFixingTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 23
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.TypePackDeclarationTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 8
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.TypeParameterDomainTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 15
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.UninitializedLocalTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 2
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.UnionNarrowingResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 9
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.UnionTypeResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 12
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.UnknownCovariantWideningTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 14
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.UnknownViewFilteringTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 10
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.UsingResolutionTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 1,
+    "no stdlib, 2 units (1 referenced project)": 4
+   }
+  ],
+  [
+   "Mist.Tests.Semantics.ValuePackTests",
+   "test method",
+   {
+    "no stdlib, 1 unit": 58
+   }
+  ]
+ ],
+ "owner_kinds": {
+  "child process": 6,
+  "fixture constructor": 4,
+  "test method": 2653
+ },
+ "population": {
+  "plain-1": {
+   "mist.cli.tests.dll": {
+    "definitions": 331,
+    "executions": 331,
+    "outcomes": {
+     "Passed": 331
+    }
+   },
+   "mist.tests.dll": {
+    "definitions": 25450,
+    "executions": 25469,
+    "outcomes": {
+     "Passed": 25469
+    }
+   },
+   "storm.consumerintegration.tests.dll": {
+    "definitions": 46,
+    "executions": 46,
+    "outcomes": {
+     "Passed": 46
+    }
+   },
+   "storm.sourcegenerator.tests.dll": {
+    "definitions": 918,
+    "executions": 935,
+    "outcomes": {
+     "Passed": 935
+    }
+   }
+  },
+  "plain-2": {
+   "mist.cli.tests.dll": {
+    "definitions": 331,
+    "executions": 331,
+    "outcomes": {
+     "Passed": 331
+    }
+   },
+   "mist.tests.dll": {
+    "definitions": 25450,
+    "executions": 25469,
+    "outcomes": {
+     "Passed": 25469
+    }
+   },
+   "storm.consumerintegration.tests.dll": {
+    "definitions": 46,
+    "executions": 46,
+    "outcomes": {
+     "Passed": 46
+    }
+   },
+   "storm.sourcegenerator.tests.dll": {
+    "definitions": 918,
+    "executions": 935,
+    "outcomes": {
+     "Passed": 935
+    }
+   }
+  },
+  "probe-1": {
+   "mist.cli.tests.dll": {
+    "definitions": 331,
+    "executions": 331,
+    "outcomes": {
+     "Passed": 331
+    }
+   },
+   "mist.tests.dll": {
+    "definitions": 25450,
+    "executions": 25469,
+    "outcomes": {
+     "Passed": 25469
+    }
+   },
+   "storm.consumerintegration.tests.dll": {
+    "definitions": 46,
+    "executions": 46,
+    "outcomes": {
+     "Passed": 46
+    }
+   },
+   "storm.sourcegenerator.tests.dll": {
+    "definitions": 918,
+    "executions": 935,
+    "outcomes": {
+     "Passed": 935
+    }
+   }
+  },
+  "probe-2": {
+   "mist.cli.tests.dll": {
+    "definitions": 331,
+    "executions": 331,
+    "outcomes": {
+     "Passed": 331
+    }
+   },
+   "mist.tests.dll": {
+    "definitions": 25450,
+    "executions": 25469,
+    "outcomes": {
+     "Passed": 25469
+    }
+   },
+   "storm.consumerintegration.tests.dll": {
+    "definitions": 46,
+    "executions": 46,
+    "outcomes": {
+     "Passed": 46
+    }
+   },
+   "storm.sourcegenerator.tests.dll": {
+    "definitions": 918,
+    "executions": 935,
+    "outcomes": {
+     "Passed": 935
+    }
+   }
+  }
+ },
+ "population_multiset_identical_across_full_attempts": true,
+ "probed_attempts_identical_build_multiset": true,
+ "reconciliation": {
+  "builds_owned_by_test_methods": 2653,
+  "executions_of_those_methods": 2480,
+  "executions_total": 26781,
+  "max_builds_per_execution": 4.0,
+  "median_builds_per_execution": 1.0,
+  "methods_with_builds_equal_executions": 967,
+  "methods_with_fewer_builds_than_executions": 6,
+  "methods_with_more_builds_than_executions": 93,
+  "test_methods_total": 12365,
+  "test_methods_with_builds": 1066
+ },
+ "schema": 1,
+ "site_map": {
+  "all_counts_match_map": true,
+  "builds_outside_helper": 40,
+  "by_judgement": {
+   "required": {
+    "builds": 29,
+    "bytes": 11183246712,
+    "ns": 66272829877
+   },
+   "undetermined": {
+    "builds": 11,
+    "bytes": 1338209984,
+    "ns": 10841219960
+   }
+  },
+  "sites": [
+   {
+    "builds": 3,
+    "bytes": 365075624,
+    "expected_builds": 3,
+    "id": "S01",
+    "judgement": "required",
+    "ns": 3058392667,
+    "units": [
+     39,
+     39,
+     39
+    ]
+   },
+   {
+    "builds": 2,
+    "bytes": 243609280,
+    "expected_builds": 2,
+    "id": "S02",
+    "judgement": "required",
+    "ns": 2135556376,
+    "units": [
+     39,
+     39
+    ]
+   },
+   {
+    "builds": 3,
+    "bytes": 364990560,
+    "expected_builds": 3,
+    "id": "S03",
+    "judgement": "required",
+    "ns": 2654075375,
+    "units": [
+     39,
+     39,
+     41
+    ]
+   },
+   {
+    "builds": 2,
+    "bytes": 243306360,
+    "expected_builds": 2,
+    "id": "S04a",
+    "judgement": "required",
+    "ns": 1941745375,
+    "units": [
+     39,
+     40
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 121663768,
+    "expected_builds": 1,
+    "id": "S04b",
+    "judgement": "undetermined",
+    "ns": 959743250,
+    "units": [
+     39
+    ]
+   },
+   {
+    "builds": 3,
+    "bytes": 364895104,
+    "expected_builds": 3,
+    "id": "S05a",
+    "judgement": "required",
+    "ns": 2552427125,
+    "units": [
+     39,
+     39,
+     39
+    ]
+   },
+   {
+    "builds": 8,
+    "bytes": 973117232,
+    "expected_builds": 8,
+    "id": "S05b",
+    "judgement": "undetermined",
+    "ns": 7537020252,
+    "units": [
+     39,
+     39,
+     39,
+     39,
+     39,
+     39,
+     39,
+     39
+    ]
+   },
+   {
+    "builds": 2,
+    "bytes": 243515312,
+    "expected_builds": 2,
+    "id": "S06",
+    "judgement": "required",
+    "ns": 1835122875,
+    "units": [
+     39,
+     39
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 121643504,
+    "expected_builds": 1,
+    "id": "S07",
+    "judgement": "required",
+    "ns": 1057162875,
+    "units": [
+     39
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 121737952,
+    "expected_builds": 1,
+    "id": "S08",
+    "judgement": "undetermined",
+    "ns": 1215968916,
+    "units": [
+     39
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 703891440,
+    "expected_builds": 1,
+    "id": "S09",
+    "judgement": "required",
+    "ns": 7812911084,
+    "units": [
+     39
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 710462536,
+    "expected_builds": 1,
+    "id": "S10",
+    "judgement": "required",
+    "ns": 7372657041,
+    "units": [
+     39
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 710400560,
+    "expected_builds": 1,
+    "id": "S11",
+    "judgement": "required",
+    "ns": 7238892250,
+    "units": [
+     39
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 716932720,
+    "expected_builds": 1,
+    "id": "S12",
+    "judgement": "required",
+    "ns": 8772063792,
+    "units": [
+     39
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 701620136,
+    "expected_builds": 1,
+    "id": "S13",
+    "judgement": "required",
+    "ns": 6073507292,
+    "units": [
+     39
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 121691032,
+    "expected_builds": 1,
+    "id": "S14",
+    "judgement": "undetermined",
+    "ns": 1128487542,
+    "units": [
+     40
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 121642064,
+    "expected_builds": 1,
+    "id": "S15",
+    "judgement": "required",
+    "ns": 1571244125,
+    "units": [
+     39
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 130686552,
+    "expected_builds": 1,
+    "id": "S16",
+    "judgement": "required",
+    "ns": 1108799625,
+    "units": [
+     38
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 700043016,
+    "expected_builds": 1,
+    "id": "S17a",
+    "judgement": "required",
+    "ns": 1565822333,
+    "units": [
+     42
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 700033264,
+    "expected_builds": 1,
+    "id": "S17b",
+    "judgement": "required",
+    "ns": 1227693167,
+    "units": [
+     40
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 699899584,
+    "expected_builds": 1,
+    "id": "S17c",
+    "judgement": "required",
+    "ns": 1612699458,
+    "units": [
+     39
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 775733728,
+    "expected_builds": 1,
+    "id": "S17d",
+    "judgement": "required",
+    "ns": 1369968167,
+    "units": [
+     39
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 701499056,
+    "expected_builds": 1,
+    "id": "S17e",
+    "judgement": "required",
+    "ns": 1161976583,
+    "units": [
+     39
+    ]
+   },
+   {
+    "builds": 1,
+    "bytes": 1863366312,
+    "expected_builds": 1,
+    "id": "S17f",
+    "judgement": "required",
+    "ns": 4150112292,
+    "units": [
+     241
+    ]
+   }
+  ],
+  "unmatched_or_ambiguous": []
+ },
+ "standard_helper": {
+  "accepted_builds_at_44314c04": 299,
+  "builds": 216,
+  "by_calling_type": [
+   [
+    "Mist.Tests.Backend.AsyncBindingTests",
+    17,
+    17
+   ],
+   [
+    "Mist.Tests.Backend.AsyncCompletionTests",
+    9,
+    9
+   ],
+   [
+    "Mist.Tests.Backend.CastEmissionTests",
+    6,
+    0
+   ],
+   [
+    "Mist.Tests.Backend.CloneConversionFixture",
+    1,
+    0
+   ],
+   [
+    "Mist.Tests.Backend.ClrSpellingTests",
+    5,
+    2
+   ],
+   [
+    "Mist.Tests.Backend.ConstructorConstraintInterfaceEmissionTests",
+    1,
+    0
+   ],
+   [
+    "Mist.Tests.Backend.ExtensionCarrierEmissionTests",
+    1,
+    0
+   ],
+   [
+    "Mist.Tests.Backend.GenericMethodGroupEmissionTests",
+    11,
+    0
+   ],
+   [
+    "Mist.Tests.Backend.ImplicitConversionEmissionTests",
+    21,
+    0
+   ],
+   [
+    "Mist.Tests.Backend.IntrinsicCloneEmissionTests",
+    7,
+    0
+   ],
+   [
+    "Mist.Tests.Backend.NarrowArithmeticEmissionTests",
+    11,
+    11
+   ],
+   [
+    "Mist.Tests.Backend.NestedGenericTypeEmissionTests",
+    3,
+    0
+   ],
+   [
+    "Mist.Tests.Backend.NestedIntrinsicTypeEmissionTests",
+    6,
+    0
+   ],
+   [
+    "Mist.Tests.Backend.PackElementDefaultEmissionTests",
+    1,
+    1
+   ],
+   [
+    "Mist.Tests.Backend.PackForwardingEmissionTests",
+    1,
+    1
+   ],
+   [
+    "Mist.Tests.Backend.PackSlotBridgeEmissionTests",
+    1,
+    0
+   ],
+   [
+    "Mist.Tests.Backend.PackWidthEmissionTests",
+    1,
+    1
+   ],
+   [
+    "Mist.Tests.Backend.ParamsCollectionEmissionTests",
+    1,
+    0
+   ],
+   [
+    "Mist.Tests.Backend.ParenthesesMethodBodies",
+    2,
+    2
+   ],
+   [
+    "Mist.Tests.Backend.SpanLengthResolutionTests",
+    5,
+    5
+   ],
+   [
+    "Mist.Tests.Backend.StackallocLengthWideningTests",
+    12,
+    12
+   ],
+   [
+    "Mist.Tests.Backend.StackallocTests",
+    5,
+    5
+   ],
+   [
+    "Mist.Tests.Backend.StandardIntrinsicFixture",
+    1,
+    1
+   ],
+   [
+    "Mist.Tests.Backend.TaskCombinatorEmissionTests",
+    2,
+    0
+   ],
+   [
+    "Mist.Tests.Backend.UnionPatternMatchingEmissionTests",
+    1,
+    1
+   ],
+   [
+    "Mist.Tests.Backend.UnionSpecializationTests",
+    10,
+    0
+   ],
+   [
+    "Mist.Tests.Backend.VoidPatternEmissionTests",
+    12,
+    0
+   ],
+   [
+    "Mist.Tests.Construction.RegexLiteralSugarTests",
+    7,
+    7
+   ],
+   [
+    "Mist.Tests.Construction.StandardResultArithmeticFixture",
+    0,
+    1
+   ],
+   [
+    "Mist.Tests.Integration.StandardClonableTests",
+    2,
+    2
+   ],
+   [
+    "Mist.Tests.Integration.StandardListPurityTests",
+    2,
+    2
+   ],
+   [
+    "Mist.Tests.ProgramAnalysis.ClonableConversionPrograms",
+    14,
+    14
+   ],
+   [
+    "Mist.Tests.ProgramAnalysis.DecodedSliceDecisionTests",
+    8,
+    8
+   ],
+   [
+    "Mist.Tests.ProgramAnalysis.IntrinsicIndexDecisionTests",
+    24,
+    24
+   ],
+   [
+    "Mist.Tests.ProgramAnalysis.NewtypeLiteralDecisionTests",
+    18,
+    17
+   ],
+   [
+    "Mist.Tests.ProgramAnalysis.RangeIndexMemberDecisionTests",
+    2,
+    2
+   ],
+   [
+    "Mist.Tests.ProgramAnalysis.RealFlowDecisionTests",
+    3,
+    3
+   ],
+   [
+    "Mist.Tests.ProgramAnalysis.RealImplementationDecisionTests",
+    4,
+    4
+   ],
+   [
+    "Mist.Tests.ProgramAnalysis.RefinedReturnContractDecisionTests",
+    14,
+    14
+   ],
+   [
+    "Mist.Tests.ProgramAnalysis.SpanLengthDecisionTests",
+    15,
+    15
+   ],
+   [
+    "Mist.Tests.ProgramAnalysis.StoredRangeDecisionTests",
+    2,
+    2
+   ],
+   [
+    "Mist.Tests.RuntimeDependentValues.SlotArgumentBindingTests",
+    0,
+    3
+   ],
+   [
+    "Mist.Tests.Semantics.ConstructedGenericMemberAccessTests",
+    1,
+    1
+   ],
+   [
+    "Mist.Tests.Semantics.IntrinsicCloneTests",
+    16,
+    16
+   ],
+   [
+    "Mist.Tests.Semantics.RegexChainSelectionTests",
+    13,
+    13
+   ]
+  ],
+  "outside_helper": 40,
+  "stdlib_loading_builds": 256
+ },
+ "stdlib_floor": {
+  "probe-1": {
+   "all_build_bytes": 40284262288,
+   "body_binding_max": 643955080,
+   "body_binding_median": 111313660.0,
+   "body_binding_min": 111219584,
+   "body_binding_sum": 29274864552,
+   "builds": 256,
+   "floor_bytes": 28472213504,
+   "member_signatures_min": 9648840
+  },
+  "probe-2": {
+   "all_build_bytes": 40284030832,
+   "body_binding_max": 644053432,
+   "body_binding_median": 111314144.0,
+   "body_binding_min": 111234640,
+   "body_binding_sum": 29275725392,
+   "builds": 256,
+   "floor_bytes": 28476067840,
+   "member_signatures_min": 9648808
+  }
+ },
+ "suite_against_isolation": [
+  {
+   "attempt": "probe-1",
+   "class": "no stdlib, 1 unit",
+   "host_builds": 2390,
+   "input": "shell-small",
+   "isolated_bytes": 203064.0,
+   "isolated_median_ns": [
+    162208.5,
+    251291.5
+   ],
+   "ratio": [
+    17.525545034352536,
+    27.150368198953817
+   ],
+   "suite_median_bytes": 318756.0,
+   "suite_median_ns": 4404020.5
+  },
+  {
+   "attempt": "probe-1",
+   "class": "no stdlib, 1 unit",
+   "host_builds": 2390,
+   "input": "shell-median",
+   "isolated_bytes": 289856.0,
+   "isolated_median_ns": [
+    219625.0,
+    390083.5
+   ],
+   "ratio": [
+    11.28994305065454,
+    20.05245532157086
+   ],
+   "suite_median_bytes": 318756.0,
+   "suite_median_ns": 4404020.5
+  },
+  {
+   "attempt": "probe-1",
+   "class": "no stdlib, 1 unit",
+   "host_builds": 2390,
+   "input": "shell-large",
+   "isolated_bytes": 549848.0,
+   "isolated_median_ns": [
+    517812.0,
+    1046312.5
+   ],
+   "ratio": [
+    4.209087151305179,
+    8.505056854611325
+   ],
+   "suite_median_bytes": 318756.0,
+   "suite_median_ns": 4404020.5
+  },
+  {
+   "attempt": "probe-2",
+   "class": "no stdlib, 1 unit",
+   "host_builds": 2390,
+   "input": "shell-small",
+   "isolated_bytes": 203064.0,
+   "isolated_median_ns": [
+    162208.5,
+    251291.5
+   ],
+   "ratio": [
+    17.62693923192786,
+    27.307446897049168
+   ],
+   "suite_median_bytes": 318664.0,
+   "suite_median_ns": 4429500.0
+  },
+  {
+   "attempt": "probe-2",
+   "class": "no stdlib, 1 unit",
+   "host_builds": 2390,
+   "input": "shell-median",
+   "isolated_bytes": 289856.0,
+   "isolated_median_ns": [
+    219625.0,
+    390083.5
+   ],
+   "ratio": [
+    11.355261117171068,
+    20.168468981217984
+   ],
+   "suite_median_bytes": 318664.0,
+   "suite_median_ns": 4429500.0
+  },
+  {
+   "attempt": "probe-2",
+   "class": "no stdlib, 1 unit",
+   "host_builds": 2390,
+   "input": "shell-large",
+   "isolated_bytes": 549848.0,
+   "isolated_median_ns": [
+    517812.0,
+    1046312.5
+   ],
+   "ratio": [
+    4.233438862672481,
+    8.55426293712776
+   ],
+   "suite_median_bytes": 318664.0,
+   "suite_median_ns": 4429500.0
+  },
+  {
+   "attempt": "probe-1",
+   "class": "no stdlib, 2 units (1 referenced project)",
+   "host_builds": 17,
+   "input": "shell-referenced",
+   "isolated_bytes": 202192.0,
+   "isolated_median_ns": [
+    151916.5,
+    253021.0
+   ],
+   "ratio": [
+    20.090395658858355,
+    33.46109211310161
+   ],
+   "suite_median_bytes": 200800,
+   "suite_median_ns": 5083292
+  },
+  {
+   "attempt": "probe-2",
+   "class": "no stdlib, 2 units (1 referenced project)",
+   "host_builds": 17,
+   "input": "shell-referenced",
+   "isolated_bytes": 202192.0,
+   "isolated_median_ns": [
+    151916.5,
+    253021.0
+   ],
+   "ratio": [
+    19.023290556910297,
+    31.68379998222708
+   ],
+   "suite_median_bytes": 200800,
+   "suite_median_ns": 4813292
+  },
+  {
+   "attempt": "probe-1",
+   "class": "stdlib, driver, stub or fixture provider",
+   "host_builds": 28,
+   "input": "standard-stub",
+   "isolated_bytes": 121636208.0,
+   "isolated_median_ns": [
+    73157812.0,
+    110251625.5
+   ],
+   "ratio": [
+    8.645275597319879,
+    13.028761542239673
+   ],
+   "suite_median_bytes": 121646872.0,
+   "suite_median_ns": 953155687.5
+  },
+  {
+   "attempt": "probe-2",
+   "class": "stdlib, driver, stub or fixture provider",
+   "host_builds": 28,
+   "input": "standard-stub",
+   "isolated_bytes": 121636208.0,
+   "isolated_median_ns": [
+    73157812.0,
+    110251625.5
+   ],
+   "ratio": [
+    9.934534738447008,
+    14.971724461907089
+   ],
+   "suite_median_bytes": 121645864.0,
+   "suite_median_ns": 1095298603.5
+  },
+  {
+   "attempt": "probe-1",
+   "class": "stdlib, Standard helper",
+   "host_builds": 216,
+   "input": "standard-stub",
+   "isolated_bytes": 121636208.0,
+   "isolated_median_ns": [
+    73157812.0,
+    110251625.5
+   ],
+   "ratio": [
+    8.0375587432949,
+    12.112908960426537
+   ],
+   "suite_median_bytes": 121761376.0,
+   "suite_median_ns": 886153916.5
+  },
+  {
+   "attempt": "probe-2",
+   "class": "stdlib, Standard helper",
+   "host_builds": 216,
+   "input": "standard-stub",
+   "isolated_bytes": 121636208.0,
+   "isolated_median_ns": [
+    73157812.0,
+    110251625.5
+   ],
+   "ratio": [
+    10.086004169616528,
+    15.199994697763788
+   ],
+   "suite_median_bytes": 121760288.0,
+   "suite_median_ns": 1111998354.5
+  },
+  {
+   "attempt": "probe-1",
+   "class": "stdlib, driver, real CLR provider",
+   "host_builds": 5,
+   "input": "standard-clr",
+   "isolated_bytes": 697789868.0,
+   "isolated_median_ns": [
+    921164937.5,
+    1295832646.0
+   ],
+   "ratio": [
+    5.689513274540546,
+    8.003623174161469
+   ],
+   "suite_median_bytes": 710400560,
+   "suite_median_ns": 7372657041
+  },
+  {
+   "attempt": "probe-2",
+   "class": "stdlib, driver, real CLR provider",
+   "host_builds": 5,
+   "input": "standard-clr",
+   "isolated_bytes": 697789868.0,
+   "isolated_median_ns": [
+    921164937.5,
+    1295832646.0
+   ],
+   "ratio": [
+    5.219894987118576,
+    7.342995871464115
+   ],
+   "suite_median_bytes": 709924024,
+   "suite_median_ns": 6764110333
+  }
+ ],
+ "suite_phase_distribution": {
+  "no stdlib, 1 unit": {
+   "aliases and domains": {
+    "bytes_max": 41720,
+    "bytes_median": 2472.0,
+    "bytes_min": 1272,
+    "bytes_sum": 17325704,
+    "ticks_median": 19875.0
+   },
+   "ambient provider": {
+    "bytes_max": 105816,
+    "bytes_median": 101864.0,
+    "bytes_min": 100248,
+    "bytes_sum": 244067952,
+    "ticks_median": 61916.0
+   },
+   "body binding": {
+    "bytes_max": 900720,
+    "bytes_median": 104920.0,
+    "bytes_min": 29232,
+    "bytes_sum": 463269904,
+    "ticks_median": 589124.5
+   },
+   "declare units": {
+    "bytes_max": 114200,
+    "bytes_median": 11292.0,
+    "bytes_min": 3528,
+    "bytes_sum": 51903008,
+    "ticks_median": 40396.0
+   },
+   "extensions, conformances, synthesis": {
+    "bytes_max": 332256,
+    "bytes_median": 29680.0,
+    "bytes_min": 5480,
+    "bytes_sum": 141822024,
+    "ticks_median": 66562.0
+   },
+   "member signatures": {
+    "bytes_max": 603160,
+    "bytes_median": 44528.0,
+    "bytes_min": 2472,
+    "bytes_sum": 237491056,
+    "ticks_median": 138979.0
+   },
+   "setup": {
+    "bytes_max": 4688,
+    "bytes_median": 4672.0,
+    "bytes_min": 4648,
+    "bytes_sum": 11153928,
+    "ticks_median": 13834.0
+   },
+   "usings and newtype clones": {
+    "bytes_max": 1036224,
+    "bytes_median": 3344.0,
+    "bytes_min": 3344,
+    "bytes_sum": 64972376,
+    "ticks_median": 13500.0
+   }
+  },
+  "no stdlib, 2 units (1 referenced project)": {
+   "aliases and domains": {
+    "bytes_max": 20328,
+    "bytes_median": 1304,
+    "bytes_min": 1288,
+    "bytes_sum": 146640,
+    "ticks_median": 25750
+   },
+   "ambient provider": {
+    "bytes_max": 103360,
+    "bytes_median": 102200,
+    "bytes_min": 101840,
+    "bytes_sum": 1745296,
+    "ticks_median": 58375
+   },
+   "body binding": {
+    "bytes_max": 469592,
+    "bytes_median": 53240,
+    "bytes_min": 29832,
+    "bytes_sum": 3644640,
+    "ticks_median": 598666
+   },
+   "declare units": {
+    "bytes_max": 85616,
+    "bytes_median": 10072,
+    "bytes_min": 7008,
+    "bytes_sum": 675488,
+    "ticks_median": 48292
+   },
+   "extensions, conformances, synthesis": {
+    "bytes_max": 226080,
+    "bytes_median": 19720,
+    "bytes_min": 5488,
+    "bytes_sum": 1694280,
+    "ticks_median": 67083
+   },
+   "member signatures": {
+    "bytes_max": 295464,
+    "bytes_median": 6584,
+    "bytes_min": 2472,
+    "bytes_sum": 2128488,
+    "ticks_median": 52625
+   },
+   "setup": {
+    "bytes_max": 4968,
+    "bytes_median": 4952,
+    "bytes_min": 4928,
+    "bytes_sum": 84144,
+    "ticks_median": 15459
+   },
+   "usings and newtype clones": {
+    "bytes_max": 9240,
+    "bytes_median": 3968,
+    "bytes_min": 3440,
+    "bytes_sum": 70616,
+    "ticks_median": 24042
+   }
+  },
+  "stdlib only, TypeInspector": {
+   "aliases and domains": {
+    "bytes_max": 232048,
+    "bytes_median": 232048,
+    "bytes_min": 232048,
+    "bytes_sum": 232048,
+    "ticks_median": 484375
+   },
+   "ambient provider": {
+    "bytes_max": 8906328,
+    "bytes_median": 8906328,
+    "bytes_min": 8906328,
+    "bytes_sum": 8906328,
+    "ticks_median": 84676000
+   },
+   "body binding": {
+    "bytes_max": 111344240,
+    "bytes_median": 111344240,
+    "bytes_min": 111344240,
+    "bytes_sum": 111344240,
+    "ticks_median": 912965875
+   },
+   "declare units": {
+    "bytes_max": 182320,
+    "bytes_median": 182320,
+    "bytes_min": 182320,
+    "bytes_sum": 182320,
+    "ticks_median": 10506917
+   },
+   "extensions, conformances, synthesis": {
+    "bytes_max": 299504,
+    "bytes_median": 299504,
+    "bytes_min": 299504,
+    "bytes_sum": 299504,
+    "ticks_median": 594250
+   },
+   "member signatures": {
+    "bytes_max": 9713832,
+    "bytes_median": 9713832,
+    "bytes_min": 9713832,
+    "bytes_sum": 9713832,
+    "ticks_median": 95066375
+   },
+   "setup": {
+    "bytes_max": 4912,
+    "bytes_median": 4912,
+    "bytes_min": 4912,
+    "bytes_sum": 4912,
+    "ticks_median": 16375
+   },
+   "usings and newtype clones": {
+    "bytes_max": 3368,
+    "bytes_median": 3368,
+    "bytes_min": 3368,
+    "bytes_sum": 3368,
+    "ticks_median": 4489458
+   }
+  },
+  "stdlib, Standard helper": {
+   "aliases and domains": {
+    "bytes_max": 251952,
+    "bytes_median": 233856.0,
+    "bytes_min": 233112,
+    "bytes_sum": 50751160,
+    "ticks_median": 451875.0
+   },
+   "ambient provider": {
+    "bytes_max": 7992,
+    "bytes_median": 2424.0,
+    "bytes_min": 2424,
+    "bytes_sum": 668352,
+    "ticks_median": 5042.0
+   },
+   "body binding": {
+    "bytes_max": 116478840,
+    "bytes_median": 111321688.0,
+    "bytes_min": 111228544,
+    "bytes_sum": 24151387104,
+    "ticks_median": 794503833.5
+   },
+   "declare units": {
+    "bytes_max": 212904,
+    "bytes_median": 185688.0,
+    "bytes_min": 182424,
+    "bytes_sum": 40806552,
+    "ticks_median": 347875.0
+   },
+   "extensions, conformances, synthesis": {
+    "bytes_max": 397688,
+    "bytes_median": 311000.0,
+    "bytes_min": 303000,
+    "bytes_sum": 69423064,
+    "ticks_median": 645958.5
+   },
+   "member signatures": {
+    "bytes_max": 13494280,
+    "bytes_median": 9676240.0,
+    "bytes_min": 9649336,
+    "bytes_sum": 2202279272,
+    "ticks_median": 79186062.5
+   },
+   "setup": {
+    "bytes_max": 4816,
+    "bytes_median": 4816.0,
+    "bytes_min": 4816,
+    "bytes_sum": 1040256,
+    "ticks_median": 15063.0
+   },
+   "usings and newtype clones": {
+    "bytes_max": 225256,
+    "bytes_median": 3368.0,
+    "bytes_min": 3368,
+    "bytes_sum": 4254288,
+    "ticks_median": 18166.5
+   }
+  },
+  "stdlib, driver, real CLR provider": {
+   "aliases and domains": {
+    "bytes_max": 809816,
+    "bytes_median": 237240,
+    "bytes_min": 229152,
+    "bytes_sum": 3198768,
+    "ticks_median": 11514250
+   },
+   "ambient provider": {
+    "bytes_max": 1178038368,
+    "bytes_median": 565665408,
+    "bytes_min": 564865136,
+    "bytes_sum": 6931394304,
+    "ticks_median": 2360050083
+   },
+   "body binding": {
+    "bytes_max": 643955080,
+    "bytes_median": 124513200,
+    "bytes_min": 123614200,
+    "bytes_sum": 1896669712,
+    "ticks_median": 598509334
+   },
+   "declare units": {
+    "bytes_max": 2432592,
+    "bytes_median": 190320,
+    "bytes_min": 184832,
+    "bytes_sum": 4345720,
+    "ticks_median": 6721042
+   },
+   "extensions, conformances, synthesis": {
+    "bytes_max": 6682352,
+    "bytes_median": 312264,
+    "bytes_min": 304008,
+    "bytes_sum": 9830752,
+    "ticks_median": 10730500
+   },
+   "member signatures": {
+    "bytes_max": 30482640,
+    "bytes_median": 10697376,
+    "bytes_min": 9649896,
+    "bytes_sum": 137383560,
+    "ticks_median": 81579000
+   },
+   "setup": {
+    "bytes_max": 41736,
+    "bytes_median": 6128,
+    "bytes_min": 4800,
+    "bytes_sum": 97096,
+    "ticks_median": 4882250
+   },
+   "usings and newtype clones": {
+    "bytes_max": 923728,
+    "bytes_median": 3656,
+    "bytes_min": 3368,
+    "bytes_sum": 962440,
+    "ticks_median": 1459917
+   }
+  },
+  "stdlib, driver, stub or fixture provider": {
+   "aliases and domains": {
+    "bytes_max": 236760,
+    "bytes_median": 233832.0,
+    "bytes_min": 233112,
+    "bytes_sum": 6565712,
+    "ticks_median": 965062.5
+   },
+   "ambient provider": {
+    "bytes_max": 95976,
+    "bytes_median": 2424.0,
+    "bytes_min": 2424,
+    "bytes_sum": 255248,
+    "ticks_median": 4917.0
+   },
+   "body binding": {
+    "bytes_max": 111468240,
+    "bytes_median": 111246368.0,
+    "bytes_min": 111219584,
+    "bytes_sum": 3115463496,
+    "ticks_median": 861278396.0
+   },
+   "declare units": {
+    "bytes_max": 194800,
+    "bytes_median": 185076.0,
+    "bytes_min": 184560,
+    "bytes_sum": 5204016,
+    "ticks_median": 395812.5
+   },
+   "extensions, conformances, synthesis": {
+    "bytes_max": 323792,
+    "bytes_median": 304008.0,
+    "bytes_min": 301240,
+    "bytes_sum": 8541416,
+    "ticks_median": 1162625.0
+   },
+   "member signatures": {
+    "bytes_max": 9677504,
+    "bytes_median": 9664680.0,
+    "bytes_min": 9648840,
+    "bytes_sum": 270624544,
+    "ticks_median": 86451041.5
+   },
+   "setup": {
+    "bytes_max": 5520,
+    "bytes_median": 4808.0,
+    "bytes_min": 4752,
+    "bytes_sum": 136016,
+    "ticks_median": 14187.5
+   },
+   "usings and newtype clones": {
+    "bytes_max": 5672,
+    "bytes_median": 3368.0,
+    "bytes_min": 3368,
+    "bytes_sum": 97344,
+    "ticks_median": 18020.5
+   }
+  }
+ },
+ "suite_phase_totals": {
+  "probe-1": {
+   "bytes": 40284262288,
+   "classes": {
+    "no stdlib, 1 unit": {
+     "builds": 2390,
+     "group_bytes": {
+      "ambient provider": 244067952,
+      "body binding": 463269904,
+      "declaration": 63056936,
+      "signature, import and base population": 461611160
+     },
+     "group_ticks": {
+      "ambient provider": 1508519171,
+      "body binding": 8906245922,
+      "declaration": 837926439,
+      "signature, import and base population": 7021854759
+     },
+     "phase_bytes": [
+      11153928,
+      51903008,
+      244067952,
+      64972376,
+      17325704,
+      237491056,
+      141822024,
+      463269904
+     ],
+     "phase_ticks": [
+      233189110,
+      604737329,
+      1508519171,
+      974597447,
+      329363058,
+      3981253587,
+      1736640667,
+      8906245922
+     ]
+    },
+    "no stdlib, 2 units (1 referenced project)": {
+     "builds": 17,
+     "group_bytes": {
+      "ambient provider": 1745296,
+      "body binding": 3644640,
+      "declaration": 759632,
+      "signature, import and base population": 4040024
+     },
+     "group_ticks": {
+      "ambient provider": 9120668,
+      "body binding": 47708583,
+      "declaration": 19445252,
+      "signature, import and base population": 48185249
+     },
+     "phase_bytes": [
+      84144,
+      675488,
+      1745296,
+      70616,
+      146640,
+      2128488,
+      1694280,
+      3644640
+     ],
+     "phase_ticks": [
+      4518169,
+      14927083,
+      9120668,
+      4249707,
+      791795,
+      12389373,
+      30754374,
+      47708583
+     ]
+    },
+    "stdlib only, TypeInspector": {
+     "builds": 1,
+     "group_bytes": {
+      "ambient provider": 8906328,
+      "body binding": 111344240,
+      "declaration": 187232,
+      "signature, import and base population": 10248752
+     },
+     "group_ticks": {
+      "ambient provider": 84676000,
+      "body binding": 912965875,
+      "declaration": 10523292,
+      "signature, import and base population": 100634458
+     },
+     "phase_bytes": [
+      4912,
+      182320,
+      8906328,
+      3368,
+      232048,
+      9713832,
+      299504,
+      111344240
+     ],
+     "phase_ticks": [
+      16375,
+      10506917,
+      84676000,
+      4489458,
+      484375,
+      95066375,
+      594250,
+      912965875
+     ]
+    },
+    "stdlib, Standard helper": {
+     "builds": 216,
+     "group_bytes": {
+      "ambient provider": 668352,
+      "body binding": 24151387104,
+      "declaration": 41846808,
+      "signature, import and base population": 2326707784
+     },
+     "group_ticks": {
+      "ambient provider": 9107872,
+      "body binding": 159620390163,
+      "declaration": 437962994,
+      "signature, import and base population": 18943026213
+     },
+     "phase_bytes": [
+      1040256,
+      40806552,
+      668352,
+      4254288,
+      50751160,
+      2202279272,
+      69423064,
+      24151387104
+     ],
+     "phase_ticks": [
+      14775961,
+      423187033,
+      9107872,
+      35515303,
+      513153446,
+      17728131717,
+      666225747,
+      159620390163
+     ]
+    },
+    "stdlib, driver, real CLR provider": {
+     "builds": 11,
+     "group_bytes": {
+      "ambient provider": 6931394304,
+      "body binding": 1896669712,
+      "declaration": 4442816,
+      "signature, import and base population": 151375520
+     },
+     "group_ticks": {
+      "ambient provider": 38052655498,
+      "body binding": 8187134335,
+      "declaration": 90102500,
+      "signature, import and base population": 2028411126
+     },
+     "phase_bytes": [
+      97096,
+      4345720,
+      6931394304,
+      962440,
+      3198768,
+      137383560,
+      9830752,
+      1896669712
+     ],
+     "phase_ticks": [
+      32258039,
+      57844461,
+      38052655498,
+      23831335,
+      128317625,
+      1756886958,
+      119375208,
+      8187134335
+     ]
+    },
+    "stdlib, driver, stub or fixture provider": {
+     "builds": 28,
+     "group_bytes": {
+      "ambient provider": 255248,
+      "body binding": 3115463496,
+      "declaration": 5340032,
+      "signature, import and base population": 285829016
+     },
+     "group_ticks": {
+      "ambient provider": 7988503,
+      "body binding": 24908952207,
+      "declaration": 89402835,
+      "signature, import and base population": 2640603208
+     },
+     "phase_bytes": [
+      136016,
+      5204016,
+      255248,
+      97344,
+      6565712,
+      270624544,
+      8541416,
+      3115463496
+     ],
+     "phase_ticks": [
+      7918297,
+      81484538,
+      7988503,
+      3927580,
+      77332338,
+      2488206872,
+      71136418,
+      24908952207
+     ]
+    }
+   },
+   "ticks": 274523543122
+  },
+  "probe-2": {
+   "bytes": 40284030832,
+   "classes": {
+    "no stdlib, 1 unit": {
+     "builds": 2390,
+     "group_bytes": {
+      "ambient provider": 244068040,
+      "body binding": 463108296,
+      "declaration": 63057480,
+      "signature, import and base population": 461297752
+     },
+     "group_ticks": {
+      "ambient provider": 1435246591,
+      "body binding": 8579959995,
+      "declaration": 935511328,
+      "signature, import and base population": 7372499784
+     },
+     "phase_bytes": [
+      11153952,
+      51903528,
+      244068040,
+      64972152,
+      17329912,
+      237181656,
+      141814032,
+      463108296
+     ],
+     "phase_ticks": [
+      155448876,
+      780062452,
+      1435246591,
+      666196049,
+      576499073,
+      4349810573,
+      1779994089,
+      8579959995
+     ]
+    },
+    "no stdlib, 2 units (1 referenced project)": {
+     "builds": 17,
+     "group_bytes": {
+      "ambient provider": 1745296,
+      "body binding": 3634472,
+      "declaration": 759632,
+      "signature, import and base population": 4034864
+     },
+     "group_ticks": {
+      "ambient provider": 12974586,
+      "body binding": 107780456,
+      "declaration": 54674874,
+      "signature, import and base population": 22659167
+     },
+     "phase_bytes": [
+      84144,
+      675488,
+      1745296,
+      70616,
+      146640,
+      2123328,
+      1694280,
+      3634472
+     ],
+     "phase_ticks": [
+      50229084,
+      4445790,
+      12974586,
+      318791,
+      722792,
+      3600247,
+      18017337,
+      107780456
+     ]
+    },
+    "stdlib only, TypeInspector": {
+     "builds": 1,
+     "group_bytes": {
+      "ambient provider": 8888520,
+      "body binding": 111342368,
+      "declaration": 186704,
+      "signature, import and base population": 10245888
+     },
+     "group_ticks": {
+      "ambient provider": 62891834,
+      "body binding": 539896875,
+      "declaration": 531416,
+      "signature, import and base population": 85837583
+     },
+     "phase_bytes": [
+      4912,
+      181792,
+      8888520,
+      3368,
+      232048,
+      9711688,
+      298784,
+      111342368
+     ],
+     "phase_ticks": [
+      16500,
+      514916,
+      62891834,
+      21625,
+      5209541,
+      80137292,
+      469125,
+      539896875
+     ]
+    },
+    "stdlib, Standard helper": {
+     "builds": 216,
+     "group_bytes": {
+      "ambient provider": 668352,
+      "body binding": 24152246792,
+      "declaration": 41850752,
+      "signature, import and base population": 2326836816
+     },
+     "group_ticks": {
+      "ambient provider": 1118867,
+      "body binding": 202586436127,
+      "declaration": 582884751,
+      "signature, import and base population": 24756927587
+     },
+     "phase_bytes": [
+      1040256,
+      40810496,
+      668352,
+      4258680,
+      50757008,
+      2202395344,
+      69425784,
+      24152246792
+     ],
+     "phase_ticks": [
+      3434654,
+      579450097,
+      1118867,
+      42698420,
+      685514329,
+      23099075915,
+      929638923,
+      202586436127
+     ]
+    },
+    "stdlib, driver, real CLR provider": {
+     "builds": 11,
+     "group_bytes": {
+      "ambient provider": 6930772736,
+      "body binding": 1896832920,
+      "declaration": 4492672,
+      "signature, import and base population": 151224688
+     },
+     "group_ticks": {
+      "ambient provider": 39886250291,
+      "body binding": 9096759373,
+      "declaration": 127944166,
+      "signature, import and base population": 1584202459
+     },
+     "phase_bytes": [
+      97096,
+      4395576,
+      6930772736,
+      962376,
+      3150456,
+      137232840,
+      9879016,
+      1896832920
+     ],
+     "phase_ticks": [
+      35987164,
+      91957002,
+      39886250291,
+      31816834,
+      183958706,
+      1169042086,
+      199384833,
+      9096759373
+     ]
+    },
+    "stdlib, driver, stub or fixture provider": {
+     "builds": 28,
+     "group_bytes": {
+      "ambient provider": 255248,
+      "body binding": 3115303312,
+      "declaration": 5338432,
+      "signature, import and base population": 285838800
+     },
+     "group_ticks": {
+      "ambient provider": 10158503,
+      "body binding": 28126155415,
+      "declaration": 63569871,
+      "signature, import and base population": 2709753794
+     },
+     "phase_bytes": [
+      136016,
+      5202416,
+      255248,
+      97440,
+      6564088,
+      270637120,
+      8540152,
+      3115303312
+     ],
+     "phase_ticks": [
+      445877,
+      63123994,
+      10158503,
+      671292,
+      79853540,
+      2525125168,
+      104103794,
+      28126155415
+     ]
+    }
+   },
+   "ticks": 328742625693
+  }
+ }
+}

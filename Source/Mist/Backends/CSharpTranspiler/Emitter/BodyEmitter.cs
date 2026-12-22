@@ -1976,7 +1976,7 @@ internal static partial class BodyEmitter
             {
                 EmitConstructionValue(arm.Result, switchExpression.Type, writer, diagnostics);
             }
-            else
+            else if(!EmitClrDelegate(arm.Result, switchExpression.Type, writer, diagnostics))
             {
                 EmitEntering(arm.Result, switchExpression.Type, writer, diagnostics);
             }

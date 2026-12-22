@@ -214,6 +214,17 @@ internal static partial class BodyEmitter
         }
     }
 
+    private static bool EmitClrDelegate(Expression value, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(DelegateLowering.ClrDelegate(value, target) is not { } nominal)
+        {
+            return false;
+        }
+
+        writer.Append($"new {TypeNameEmitter.Emit(nominal)}({RenderAt(value, PostfixPrecedence, diagnostics)}.Invoke)");
+        return true;
+    }
+
     internal static void EmitCoerced(
         Expression expression, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics, IMistType? entered = null)
     {

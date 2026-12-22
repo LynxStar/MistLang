@@ -29,8 +29,7 @@ internal static class DistinctDeclarations
             (ITupleType first, ITupleType second) => AmongAny(first.ElementTypes, second.ElementTypes),
             (FunctionType first, FunctionType second) => Among(first.ReturnType, second.ReturnType)
                 || AmongAny(first.ParameterTypes, second.ParameterTypes),
-            (UnionType first, UnionType second) => first.Constituents.Any(
-                constituent => second.Constituents.All(other => Among(constituent, other))),
+            (UnionType first, UnionType second) => AmongAny(first.Constituents, second.Constituents),
             (DeclaredType first, DeclaredType second) => !NamesOneType(first, second),
             _ => false,
         };

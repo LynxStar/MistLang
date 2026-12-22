@@ -59,6 +59,20 @@ public sealed class RuntimeIdentityTests
     }
 
     [Fact]
+    public void SameNamedDeclarationsBesideAStructuralConstituent_StayDifferentInsideAUnion()
+    {
+        var number = built.Type("Int32");
+        var left = Runtime("C", "A", null);
+        var right = Runtime("C", "B", null);
+
+        foreach(var beside in new IMistType[] { Constructed(built.Type("List<>"), number), Tuple("Int32", "Int32"), new FunctionType([number], number) })
+        {
+            AssertDistinct(TupleOf(built.Interner.GetOrCreateUnionType([left, beside]), number), TupleOf(built.Interner.GetOrCreateUnionType([right, beside]), number));
+            Assert.True(ConversionRelation.IsIdentity(TupleOf(new UnionType([left, beside]), number), TupleOf(new UnionType([left, beside]), number)));
+        }
+    }
+
+    [Fact]
     public void TwoDeclarationsOfOneRuntimeType_AreOneType()
     {
         var intrinsic = Runtime("List<>", "Standard", "System.Collections.Generic.List`1");

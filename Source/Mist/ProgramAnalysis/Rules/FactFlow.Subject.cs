@@ -1,6 +1,9 @@
 using Mist.ProgramAnalysis.Facts;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 
 namespace Mist.ProgramAnalysis.Rules;
 
@@ -8,14 +11,28 @@ internal sealed partial class FactFlow
 {
     /// <summary>
     /// What a pattern is tested on. <see cref="Evaluated"/> is the value the test saw; a subject with none is read now.
-    /// A part of it is read through <see cref="Read"/>, which is the part the test saw only while the flow still holds
-    /// the evaluated value under <see cref="FactState.Results"/>: <see cref="PartWritten"/> forgets it at a write to any
-    /// part, because such a write leaves the whole the same value. <see cref="As"/> is the type an earlier test of the
-    /// same value settled.
+    /// A write to one element of a tuple leaves the tuple the same value, so an element the test saw cannot be read
+    /// back through <see cref="Read"/> later: <see cref="Kept"/> reads every element of a tested tuple where the tuple
+    /// is evaluated and holds each under <see cref="FactState.Results"/>. <see cref="As"/> is the type an earlier test
+    /// of the same value settled.
     /// </summary>
     private readonly record struct Subject(Expression Read, Term? Evaluated = null, IMistType? As = null)
     {
         public IMistType Type => As ?? Read.Type;
+    }
+
+    private readonly HashSet<Expression> subjects = new(Tested(graph), ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<(Expression Whole, Field Element), MemberAccessExpression> elements = [];
+
+    private static IEnumerable<Expression> Tested(FlowGraph? graph)
+    {
+        var tested = new Stack<Expression>((graph?.Blocks.SelectMany(block => block.Steps) ?? [])
+            .Select(step => step.SelectionTarget?.Scrutinee ?? (step.Node as IsPatternExpression)?.Scrutinee).OfType<Expression>().Distinct());
+        while(tested.TryPop(out var read))
+        {
+            yield return read;
+            ((read as TupleLiteralExpression)?.Elements.ToList() ?? []).ForEach(tested.Push);
+        }
     }
 
     private Term Term(ref FactState state, Subject subject)
@@ -28,22 +45,43 @@ internal sealed partial class FactFlow
         return subject.Evaluated is not { } evaluated || evaluated.Equals(reading.Read(ref state, subject.Read));
     }
 
-    private static FactState PartWritten(FactState state, object holder)
+    private FactState Kept(FactState state, Expression whole)
     {
-        if(holder is not MemberHolder part || !IsTupleField(part))
+        return whole is TupleLiteralExpression || !subjects.Contains(whole) ? state : Elements(state, whole);
+    }
+
+    private FactState Elements(FactState state, Expression whole)
+    {
+        foreach(var field in TupleStorage.PositionalFields(whole.Type))
         {
-            return state;
+            if(!elements.TryGetValue((whole, field), out var element))
+            {
+                element = FactReading.Through(whole, field);
+                elements.Add((whole, field), element);
+            }
+
+            var seen = reading.Read(ref state, element);
+            state = Elements(state with { Results = state.Results.SetItem(element, seen) }, element);
         }
 
-        var wholes = new HashSet<Value> { part.Receiver };
-        var members = state.Bindings.Order.OfType<MemberHolder>().Where(IsTupleField).ToList();
-        while(members.Any(member => wholes.Contains(state.Bindings.Values[member]) && wholes.Add(member.Receiver)))
+        return state;
+    }
+
+    private Subject? Element(ref FactState state, Subject whole, Field field)
+    {
+        if(elements.TryGetValue((whole.Read, field), out var kept))
         {
-            continue;
+            return state.Results.TryGetValue(kept, out var seen) ? new Subject(kept, seen) : null;
         }
 
-        var stale = state.Results.Where(result => result.Value.Variables.Any(wholes.Contains)).Select(result => result.Key).ToList();
-        return stale.Count == 0 ? state : state with { Results = state.Results.RemoveRange(stale) };
+        if(whole.Evaluated is not null)
+        {
+            return null;
+        }
+
+        var element = FactReading.Through(whole.Read, field);
+        _ = reading.Read(ref state, element);
+        return new Subject(element);
     }
 
     private static FactState Never(FactState state)

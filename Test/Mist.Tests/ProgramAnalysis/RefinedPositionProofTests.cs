@@ -341,7 +341,7 @@ public sealed class RefinedPositionProofTests
     [InlineData("pattern test held", null)]
     [InlineData("comparison held after a guarded arm", null)]
     [InlineData("rejected after a guard wrote the scrutinee, then bound", null)]
-    [InlineData("rejected after a guard wrote the scrutinee, then read", "MIST0272")]
+    [InlineData("bound after a guard wrote the scrutinee, the scrutinee read", "MIST0272")]
     public void AnArmKnowsWhatATestOfTheWholeValueSettles(string arms, string? expected)
     {
         var h = new HandBuiltRefinements();
@@ -377,7 +377,7 @@ public sealed class RefinedPositionProofTests
             "pattern test held" => (new IsPatternExpression(HandBuiltModel.Node(3), HandBuiltRefinements.Read(n, offset: 3), atLeastZero, h.Bool), natural, [arm(isTrue, read(n)), otherwise]),
             "comparison held after a guarded arm" => (compare(n, BinaryOperatorKind.GreaterThanOrEqual), natural, [isFalse, arm(isTrue, read(n)), otherwise]),
             "rejected after a guard wrote the scrutinee, then bound" => (HandBuiltRefinements.Read(n, offset: 3), natural, [rewrites, arm(negative, one), arm(new CatchAllPattern(HandBuiltModel.Node(3), h.Int, w), read(w))]),
-            "rejected after a guard wrote the scrutinee, then read" => (HandBuiltRefinements.Read(n, offset: 3), natural, [rewrites, arm(negative, one), arm(new CatchAllPattern(HandBuiltModel.Node(3), h.Int, w), read(n))]),
+            "bound after a guard wrote the scrutinee, the scrutinee read" => (HandBuiltRefinements.Read(n, offset: 3), natural, [rewrites, arm(new CatchAllPattern(HandBuiltModel.Node(3), h.Int, w), read(n))]),
             "type and comparison matched and bound" => (o, natural, [arm(typed, read(w)), otherwise]),
             "type matched, its guard rejected, type matched again" => (o, natural, [guarded, again, otherwise]),
             "another type rejected, type matched" => (o, natural, [arm(new TypeTestPattern(HandBuiltModel.Node(3), h.String, null), one), again, otherwise]),
@@ -414,6 +414,7 @@ public sealed class RefinedPositionProofTests
     [InlineData("typed member matched, whole bound", null)]
     [InlineData("typed member rejected, type matched", null)]
     [InlineData("member bound, its guard rejected, member bound again", null)]
+    [InlineData("member rejected under the value's own type, whole bound", null)]
     [InlineData("typed member rejected, another member read", "MIST0272")]
     public void AnArmKnowsWhatAPatternTestedOfAStableMember(string arms, string? expected)
     {
@@ -439,6 +440,8 @@ public sealed class RefinedPositionProofTests
                     arm(property(new CatchAllPattern(HandBuiltModel.Node(3), h.Int, low)), one, h.Binary(HandBuiltRefinements.Read(low, offset: 3), BinaryOperatorKind.LessThan, h.Literal(0L, offset: 3))),
                     arm(property(new CatchAllPattern(HandBuiltModel.Node(3), h.Int, rest)), HandBuiltRefinements.Read(rest, offset: 24)),
                 ]),
+            "member rejected under the value's own type, whole bound" => (HandBuiltRefinements.Read(p, offset: 3),
+                [arm(property(h.Compare(h.Int, ComparisonKind.LessThan, 0L), typed), one), arm(new CatchAllPattern(HandBuiltModel.Node(3), point, w), through(w, x))]),
             _ => (o, [arm(property(h.Compare(h.Int, ComparisonKind.LessThan, 0L), typed), one), arm(new TypeTestPattern(HandBuiltModel.Node(3), point, w), through(w, y)), otherwise]),
         };
 

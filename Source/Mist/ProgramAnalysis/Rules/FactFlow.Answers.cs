@@ -14,30 +14,21 @@ internal sealed partial class FactFlow
     private static Dictionary<object, List<Expression>> Answers(FlowGraph? graph)
     {
         var answers = new Dictionary<object, List<Expression>>(ReferenceEqualityComparer.Instance);
-        var tested = new Stack<Expression>((graph?.Blocks.SelectMany(block => block.Steps) ?? [])
-            .Select(step => step.SelectionTarget?.Scrutinee ?? (step.Node as IsPatternExpression)?.Scrutinee).OfType<Expression>().Distinct());
-        while(tested.TryPop(out var read))
+        foreach(var read in Tested(graph).Where(IsAnswer))
         {
-            if(read is TupleLiteralExpression tuple)
+            var first = read;
+            while(first is BinaryExpression or UnaryExpression && IsAnswer(first))
             {
-                tuple.Elements.ToList().ForEach(tested.Push);
+                first = first is BinaryExpression both ? both.Left : ((UnaryExpression)first).Operand;
             }
-            else if(IsAnswer(read))
+
+            if(!answers.TryGetValue(first, out var opened))
             {
-                var first = read;
-                while(first is BinaryExpression or UnaryExpression && IsAnswer(first))
-                {
-                    first = first is BinaryExpression both ? both.Left : ((UnaryExpression)first).Operand;
-                }
-
-                if(!answers.TryGetValue(first, out var opened))
-                {
-                    opened = [];
-                    answers.Add(first, opened);
-                }
-
-                opened.Add(read);
+                opened = [];
+                answers.Add(first, opened);
             }
+
+            opened.Add(read);
         }
 
         return answers;

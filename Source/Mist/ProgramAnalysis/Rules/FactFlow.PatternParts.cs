@@ -19,14 +19,15 @@ internal sealed partial class FactFlow
 
     private FactState LearnParts(FactState state, Subject subject, Pattern pattern, SyntaxNode node, bool holds)
     {
-        if(Truth(pattern, holds) is { } truth)
+        if(Requirement.Unrefined(subject.Type).FullyQualifiedName == WellKnownTypes.Boolean.FullyQualifiedName && Truth(pattern, holds) is { } truth)
         {
             if(subject.Read is BinaryExpression { Left: var left, Right: var right } && state.Results.ContainsKey(left) && state.Results.ContainsKey(right))
             {
                 state = Learn(state, subject.Read, truth);
             }
 
-            return state with { Bag = state.Bag.Add(new Fact(Term(ref state, subject).Subtract(new Term(truth ? 1 : 0)), Relation.Equal)) };
+            var answer = Term(ref state, subject);
+            return state with { Bag = state.Bag.Add(new Fact(answer.Subtract(new Term(truth ? 1 : 0)), Relation.Equal)) };
         }
 
         switch(pattern)
@@ -47,7 +48,7 @@ internal sealed partial class FactFlow
                 return Every(state, Operands(subject, conjunction.Operands, node), holds);
 
             case DisjunctionPattern disjunction:
-                return Every(state, [.. Operands(subject, disjunction.Operands, node).Select<Test, Test>(operand => (tested, held) => operand(tested, !held))], !holds);
+                return Every(state, [.. disjunction.Operands.Select<Pattern, Test>(operand => (tested, held) => LearnPattern(tested, subject, operand, node, !held))], !holds);
 
             case TuplePattern or PropertyPattern:
                 var parts = Parts(ref state, subject, pattern);
@@ -159,9 +160,9 @@ internal sealed partial class FactFlow
                 {
                     element = i < literal.Elements.Count && state.Results.TryGetValue(literal.Elements[i], out var evaluated) ? new Subject(literal.Elements[i], evaluated) : null;
                 }
-                else if(unchanged && i < fields.Count && tuple.Elements[i] is not CatchAllPattern { Binding: null })
+                else if(i < fields.Count && tuple.Elements[i] is not CatchAllPattern { Binding: null })
                 {
-                    element = Now(ref state, FactReading.Through(subject.Read, fields[i]));
+                    element = Element(ref state, subject, fields[i]);
                 }
 
                 parts.Add((element, tuple.Elements[i]));
@@ -171,15 +172,11 @@ internal sealed partial class FactFlow
         foreach(var member in (pattern as PropertyPattern)?.Subpatterns ?? [])
         {
             var stable = unchanged && member is { IsMemberFailed: false, Member: FieldResult or PropertyResult } && StableMembers.IsStable(member.Member);
-            parts.Add((stable ? Now(ref state, new MemberAccessExpression(member.Node, subject.Read, member.MemberName, member.MemberType, member: member.Member)) : null, member.Pattern));
+            var read = new MemberAccessExpression(member.Node, subject.Read, member.MemberName, member.MemberType, member: member.Member);
+            parts.Add((stable ? new Subject(read, reading.Read(ref state, read)) : null, member.Pattern));
         }
 
         return parts;
-    }
-
-    private Subject Now(ref FactState state, Expression part)
-    {
-        return new Subject(part, reading.Read(ref state, part));
     }
 
     private static bool AlwaysMatches(Pattern pattern)
@@ -206,8 +203,9 @@ internal sealed partial class FactFlow
 
     private FactState Typed(FactState state, Subject subject, IMistType asked, Pattern test, bool holds)
     {
-        if(test is not TypeTestPattern { TestsAbsence: true } && Requirement.Unrefined(subject.Type).FullyQualifiedName == Requirement.Unrefined(asked).FullyQualifiedName
-            && (Countable(subject.Type) || RealRequirement.KindOf(subject.Type) is not null))
+        var (held, named) = (Requirement.Unrefined(subject.Type), Requirement.Unrefined(asked));
+        if(test is not TypeTestPattern { TestsAbsence: true } && (ReferenceEquals(held, asked)
+            || (held.FullyQualifiedName == named.FullyQualifiedName && (Countable(held) || RealRequirement.KindOf(held) is not null))))
         {
             return holds ? state : Never(state);
         }
@@ -218,12 +216,12 @@ internal sealed partial class FactFlow
             return state;
         }
 
-        if(!typeTests.TryGetValue((owner, asked), out var answer))
+        if(!typeTests.TryGetValue((owner, asked), out var settled))
         {
-            answer = new Value(subject.Read.Type, $"{RefinementFindings.Display(subject.Read)} is {asked.Name}", test.Node);
-            typeTests.Add((owner, asked), answer);
+            settled = new Value(subject.Read.Type, $"{RefinementFindings.Display(subject.Read)} is {asked.Name}", test.Node);
+            typeTests.Add((owner, asked), settled);
         }
 
-        return state with { Bag = state.Bag.Add(new Fact(new Term(answer).Subtract(new Term(holds ? 1 : 0)), Relation.Equal)) };
+        return state with { Bag = state.Bag.Add(new Fact(new Term(settled).Subtract(new Term(holds ? 1 : 0)), Relation.Equal)) };
     }
 }

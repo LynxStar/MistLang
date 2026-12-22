@@ -15,7 +15,10 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// converts to every other the value reaches. There a refinement is its base, unknown is System.Object, a .NET
 /// interface follows its declared variance, and a written constant reaches each integral type that holds it.
 /// <see cref="Passes(IMistType, IMistType)"/> answers null where the emitted conversion is not decided here, and a
-/// tuple no member is certain for is taken to be in any member it may reach.
+/// tuple no member is certain for is taken to be in any member it may reach. A Standard type the emitter writes as a
+/// .NET type is described by neither its Mist declaration nor that type's metadata: the bases it declares may not be
+/// emitted and the .NET type's own are not listed. So nothing is derived through one, and only the primitive types,
+/// whose built-in conversions are the numeric widenings, are ever certain not to convert.
 /// </summary>
 internal static partial class UsesTable
 {
@@ -111,9 +114,12 @@ internal static partial class UsesTable
             return null;
         }
 
-        return Derives(held, slot) ? true
-            : Closed(held, slot) && !Operated(held, slot) && !Converts(held, slot) ? false
-            : null;
+        return Derives(held, slot) switch
+        {
+            true => true,
+            false when Closed(held, slot) && !Operated(held, slot) && !Converts(held, slot) => false,
+            _ => null,
+        };
     }
 
     private static bool? Every(IEnumerable<bool?> passed)
@@ -121,6 +127,13 @@ internal static partial class UsesTable
         var all = passed.ToList();
 
         return all.Contains(false) ? false : all.Contains(null) ? null : true;
+    }
+
+    private static bool? Some(IEnumerable<bool?> passed)
+    {
+        var all = passed.ToList();
+
+        return all.Contains(true) ? true : all.Contains(null) ? null : false;
     }
 
     private static bool Converts(IMistType from, IMistType to)
@@ -165,50 +178,79 @@ internal static partial class UsesTable
     {
         return ConversionRelation.DeclaredOn(held).Concat(ConversionRelation.DeclaredOn(slot))
             .Any(declared => declared.Operator.IsImplicit && Spelling(declared.Result) is var result
-                && (!Nominal(result) || Spelt(result, slot) || Derives(result, slot) || ConversionRelation.WidensNumerically(result.FullyQualifiedName, slot.FullyQualifiedName)));
+                && (!Nominal(result) || Spelt(result, slot) || Derives(result, slot) != false || ConversionRelation.WidensNumerically(result.FullyQualifiedName, slot.FullyQualifiedName)));
     }
 
     private static bool Closed(IMistType held, IMistType slot)
     {
         return (Generic(held), Generic(slot)) switch
         {
+            var (from, to) when Opaque(from) || Opaque(to) => false,
             (_, StructType or ClassType { IsSealed: true }) => true,
             (AbstractType, ClassType) => true,
-            (MemberType { DeclarationNode: not null }, MemberType { DeclarationNode: not null } or AbstractType) => true,
+            (MemberType { DeclarationNode: not null }, MemberType { DeclarationNode: not null }) => true,
+            (MemberType { DeclarationNode: not null } from, AbstractType) => !Substituted(from) && !Above(held, emitted: false).Exists(Opaque),
             _ => false,
         };
     }
 
-    private static bool Derives(IMistType held, IMistType slot)
+    private static bool Substituted(IMistType type)
+    {
+        return Generic(type) is MemberType { DeclarationNode: not null } declared && (declared.ClrMetadataName is not null || declared is ConcreteType { IsIntrinsic: true });
+    }
+
+    private static bool Opaque(IMistType type)
+    {
+        return Generic(type) is var declared && (declared.FullyQualifiedName is "System.IntPtr" or "System.UIntPtr"
+            || (Substituted(declared) && !WellKnownTypes.PrimitiveTypes.Any(primitive => primitive.FullyQualifiedName == declared.FullyQualifiedName)));
+    }
+
+    private static List<IMistType> Above(IMistType held, bool emitted)
     {
         List<IMistType> above = [held];
 
         for(var next = 0; next < above.Count; next++)
         {
-            above.AddRange(ConversionRelation.Bases(above[next]).Where(wider => !above.Exists(seen => Spelt(seen, wider))));
+            if(!emitted || !Substituted(above[next]))
+            {
+                above.AddRange(ConversionRelation.Bases(above[next]).Where(wider => !above.Exists(seen => Spelt(seen, wider))));
+            }
         }
 
-        return above.Exists(wider => Spelt(wider, slot) || Varies(wider, slot));
+        return above;
     }
 
-    private static bool Varies(IMistType held, IMistType slot)
+    private static bool? Derives(IMistType held, IMistType slot)
+    {
+        return reached(emitted: true) == true ? true : reached(emitted: false) is false ? false : null;
+
+        bool? reached(bool emitted)
+        {
+            return Some(Above(held, emitted).Select(wider => Spelt(wider, slot) ? true : Varies(wider, slot)));
+        }
+    }
+
+    private static bool? Varies(IMistType held, IMistType slot)
     {
         return held is ConstructedType { Definition: MemberType { DeclarationNode: null } contract } from && slot is ConstructedType to
             && ConversionRelation.IsIdentity(contract, to.Definition) && from.TypeArguments.Count == to.TypeArguments.Count
             && contract.TypeParametersList.Count == from.TypeArguments.Count
-            && Enumerable.Range(0, from.TypeArguments.Count).All(index => (from.TypeArguments[index], to.TypeArguments[index]) switch
+            ? Every(Enumerable.Range(0, from.TypeArguments.Count).Select(index => (from.TypeArguments[index], to.TypeArguments[index]) switch
             {
                 var (given, taken) when Spelt(given, taken) => true,
                 var (given, taken) when contract.TypeParametersList[index].ClrDeclaresOut => Refers(given, taken),
                 var (given, taken) when contract.TypeParametersList[index].ClrDeclaresIn => Refers(taken, given),
                 _ => false,
-            });
+            }))
+            : false;
     }
 
-    private static bool Refers(IMistType from, IMistType to)
+    private static bool? Refers(IMistType from, IMistType to)
     {
         var (held, slot) = (Spelling(from), Spelling(to));
 
-        return Generic(held) is ClassType or AbstractType && (Rooted(slot) || Derives(held, slot));
+        return Generic(held) is not (ClassType or AbstractType) ? false
+            : Rooted(slot) ? true
+            : Derives(held, slot);
     }
 }

@@ -125,6 +125,56 @@ public sealed class UsesTablePatternRouteTests
     }
 
     [Theory]
+    [InlineData("a built-in type", "a .NET interface", true, true)]
+    [InlineData("a built-in type", "a native integer", true, true)]
+    [InlineData("a built-in type", "a Standard struct that is a .NET type", true, true)]
+    [InlineData("a built-in type", "a Standard abstract type that is a .NET type", true, true)]
+    [InlineData("a built-in type", "an abstract type only its Mist declaration lists", true, true)]
+    [InlineData("a built-in type", "a source-declared abstract type", false, true)]
+    [InlineData("a built-in type", "another built-in type", false, true)]
+    [InlineData("a source-declared type that lists a Standard abstract type that is a .NET type", "a .NET interface", true, true)]
+    [InlineData("a source-declared type that lists a Standard abstract type that is a .NET type", "a source-declared abstract type", false, true)]
+    public void ATupleWithAnElementWhoseEmittedTypeItsDeclarationDoesNotDescribeIsInEveryMemberThatTypeMayReach(string element, string slot, bool underNarrow, bool underWide)
+    {
+        var loud = new AbstractType("ILoud", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        var siren = OwnedSlotFragments.Class("Siren", new MemberModifiers { IsOwned = true });
+        loud.BaseAbstractTypes.Add(poke);
+        siren.BaseAbstractTypes.Add(loud);
+        var clonable = new AbstractType("IClonable", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        var sequence = new AbstractType("IEnumerable", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()) { ClrMetadataName = "System.Collections.IEnumerable" };
+        var number = new StructType("Int32", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+        {
+            Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsOwned = true, IsReadonly = true },
+        };
+        var bag = OwnedSlotFragments.Class("Bag", new MemberModifiers { IsReadonly = true });
+        number.BaseAbstractTypes.Add(clonable);
+        bag.BaseAbstractTypes.Add(sequence);
+        IMistType held = element == "a built-in type" ? number : bag;
+        IMistType taken = slot switch
+        {
+            "a .NET interface" => new AbstractType("IFormattable", "System", new Scope(null), null, null),
+            "a native integer" => new StructType("IntPtr", "System", new Scope(null), null, null),
+            "a Standard struct that is a .NET type" => new StructType("Index", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+            {
+                Modifiers = DeclarationFragments.Public with { IsIntrinsic = true },
+            },
+            "a Standard abstract type that is a .NET type" => sequence,
+            "an abstract type only its Mist declaration lists" => clonable,
+            "a source-declared abstract type" => new AbstractType("IHas", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()),
+            _ => new ClassType("String", "Standard", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>())
+            {
+                Modifiers = DeclarationFragments.Public with { IsIntrinsic = true, IsOwned = true, IsReadonly = true },
+            },
+        };
+        var wide = OwnedSlotFragments.Tuple(poke, top);
+        var narrow = OwnedSlotFragments.Tuple(loud, taken);
+        var converted = p.Mixed(new UnionType([wide, narrow, u.Text]), UsesFragments.Ref(u.Local("t", OwnedSlotFragments.Tuple(siren, held))));
+
+        Assert.Equal(underNarrow ? [RowReason.Shared] : [], Refused(Test(narrow, u.Local("w", narrow)), converted));
+        Assert.Equal(underWide ? [RowReason.Shared] : [], Refused(Test(wide, u.Local("v", wide)), converted));
+    }
+
+    [Theory]
     [InlineData("bound to a member its constant is narrowed for", "that member", true)]
     [InlineData("bound to a member its constant is narrowed for", "the wide member", false)]
     [InlineData("bound to no member", "the member its constant fits", true)]

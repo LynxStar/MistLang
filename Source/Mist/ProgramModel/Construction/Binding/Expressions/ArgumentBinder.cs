@@ -207,6 +207,19 @@ internal static class ArgumentBinder
         return value;
     }
 
+    internal static Expression BindIndex(ExpressionNode expression, BindingContext ctx, BuilderContext context)
+    {
+        if(PrimaryOf(Unparenthesized(expression)) is not TupleLiteralExpressionPrimaryNode tuple)
+        {
+            return ExpressionBinder.BindExpression(expression, ctx, context);
+        }
+
+        using(ctx.PushTargetType(null))
+        {
+            return BindUnsettledTuple(tuple, ctx, context);
+        }
+    }
+
     internal static Expression BindUnsettledTuple(
         TupleLiteralExpressionPrimaryNode tuple, BindingContext ctx, BuilderContext context, bool deferOtherContexts = true)
     {
@@ -268,7 +281,7 @@ internal static class ArgumentBinder
         }
     }
 
-    internal static ExpressionNode Unparenthesized(ExpressionNode expression)
+    private static ExpressionNode Unparenthesized(ExpressionNode expression)
     {
         while(PrimaryOf(expression) is ParenthesizedExpressionPrimaryNode parenthesized)
         {
@@ -289,7 +302,7 @@ internal static class ArgumentBinder
         };
     }
 
-    internal static PrimaryNode? PrimaryOf(ExpressionNode expression)
+    private static PrimaryNode? PrimaryOf(ExpressionNode expression)
     {
         return expression.AsAssignmentOrNull() is { Group0: null } bare
             && AssignmentTargets.BarePostfix(bare.Target) is { Suffix.IsDefaultOrEmpty: true } value

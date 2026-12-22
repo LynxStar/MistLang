@@ -47,7 +47,6 @@ internal sealed partial class RefinementAnalyzer
                     }
 
                     JudgeTupleElement(state, step, tupleSites);
-                    JudgeOwedRefinement(state, step);
                 });
                 nestedEntries?.RecordUncalled(solution);
             }
@@ -100,28 +99,6 @@ internal sealed partial class RefinementAnalyzer
             {
                 ReportClosing(unproven, at, about);
             }
-        }
-
-        private void NeedElement(FactState state, ForEachStatement loop, IMistType element)
-        {
-            if(loop.ElementConversion is null && element is not ErrorType
-                && SlotIdentity.Judge(state, element, loop.Variable.Type, through: null, factReading, budget, Met(SlotMeeting.Fit with { TargetSite = loop.Variable.DeclarationNode })) is { } unproven)
-            {
-                ReportClosing(unproven, loop.Collection.Node, [loop.Collection]);
-                return;
-            }
-
-            if(OwesElementRefinement(loop, element))
-            {
-                NeedRefinement(
-                    state, (Expression?)loop.ElementConversion ?? new ElementReadExpression(loop.Collection.Node, element), loop.Variable.Type, loop.Collection,
-                    onConstraint: null, measured: null, Reading.None);
-            }
-        }
-
-        private static bool OwesElementRefinement(ForEachStatement loop, IMistType? element)
-        {
-            return element is not null and not ErrorType && Refined(loop.Variable.Type) && !ReferenceEquals(element, loop.Variable.Type);
         }
 
         private void NeedSignature(FactState state, FunctionReferenceExpression reference, IFunctionType target)

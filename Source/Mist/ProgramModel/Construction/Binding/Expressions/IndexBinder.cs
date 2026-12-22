@@ -20,7 +20,7 @@ internal static class IndexBinder
     internal static Expression Bind(
         IndexSuffixPostfixSuffixNode node, Expression receiver, BindingContext ctx, BuilderContext context)
     {
-        var index = IndexTarget.Bind(node.Index, receiver.Type, ctx, context);
+        var index = ArgumentBinder.BindIndex(node.Index, ctx, context);
 
         var isRange = Indexability.IsRange(index.Type);
         var receiverType = AssignmentTargets.ContextualTypeOf(receiver);

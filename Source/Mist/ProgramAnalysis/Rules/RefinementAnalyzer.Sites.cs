@@ -21,11 +21,10 @@ internal sealed partial class RefinementAnalyzer
         {
             return graph.Blocks.SelectMany(block => block.Steps).Any(step => sites.OwesProof(step.Node) || step switch
             {
-                { Kind: FlowStepKind.Evaluate, Node: Expression met }
-                    when sites.TargetOf(met) is { OwesRefinement: true } owed && Refined(owed.Type) => true,
+                { Kind: FlowStepKind.Evaluate, Node: Expression getter }
+                    when sites.TargetOf(getter) is { IsPropertyGetter: true } returned && Refined(returned.Type) => true,
                 { Kind: FlowStepKind.Evaluate, Node: Expression element } when tupleSites.Contains(element) => true,
-                { Node: ForEachStatement loop } => (loop.ElementConversion is null && SlotIdentity.Owes(EnumerableElement.Of(loop.Collection.Type), loop.Variable.Type))
-                    || OwesElementRefinement(loop, EnumerableElement.Of(loop.Collection.Type)),
+                { Node: ForEachStatement loop } => loop.ElementConversion is null && SlotIdentity.Owes(EnumerableElement.Of(loop.Collection.Type), loop.Variable.Type),
                 { Node: TupleDeconstructionStatement deconstruction } => Deconstructed(deconstruction).Any(pair => SlotIdentity.Owes(pair.Element, pair.Target.Type)),
                 { Node: LocalDeclarationStatement { Local: SlotCapture } } => true,
                 { Node: LocalDeclarationStatement declaration } => Refined(declaration.Local.Type) || SlotIdentity.OwesThroughOperands(declaration.Initializer, declaration.Local.Type)

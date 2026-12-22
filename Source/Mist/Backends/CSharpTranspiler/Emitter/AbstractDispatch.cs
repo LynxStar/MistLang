@@ -54,10 +54,10 @@ internal static partial class AbstractDispatch
             return null;
         }
 
-        return Closing(definition, RouteName(method, receiver) is null ? receiver?.Type ?? enclosing : null);
+        return RouteName(method, receiver) is not null
+            ? new ConstructedType(definition, definition.TypeParametersList)
+            : Closing(definition, receiver?.Type ?? enclosing);
     }
-
-    public static IMistType? CopiedFrom => routing?.Closing.Definition;
 
     public static ConstructedType? Closing(AbstractType definition, IMistType? held)
     {
@@ -72,6 +72,8 @@ internal static partial class AbstractDispatch
                 : SlotReads.Closing(bound, definition))
             .FirstOrDefault(found => found is not null);
     }
+
+    public static string? HostedClosing => routing?.Spelled;
 
     public static List<string> Values(Method method, Expression? receiver, IMistType? enclosing, DiagnosticBag? diagnostics, string? bound = null)
     {
@@ -167,15 +169,22 @@ internal static partial class AbstractDispatch
 
         var fillers = ConformanceAnalyzer.Fillers(concrete).ToList();
         var closings = ConversionClassifier.ClosingsOf(concrete, definition).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).ToList();
-        var answers = closings.Count == 1 && SlotReads.Closing(receiving, definition) is { } only ? [only] : closings;
-        var found = answers.ConvertAll(closing => ConformanceAnswers.Method(member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, concrete)?.Member);
+        var reached = closings.Count == 1 ? SlotReads.Closing(receiving, definition) : null;
+        var answers = reached is not null ? [reached] : closings;
+        var qualifying = reached is not null ? receiving : concrete;
+        var found = answers.ConvertAll(closing => ConformanceAnswers.Method(member, TypeSubstitution.ForReceiver(closing), fillers, mappings: null, interner: null, qualifying, closing)?.Member);
 
         return found.Count == 0 || Defaults(member, found[0]) || found.Exists(answer => !ReferenceEquals(answer, found[0])) ? null : found[0];
     }
 
     public static string? AnswerName(Method? method, IMistType? held)
     {
-        return Answer(method, held) is { } answer ? DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name) : null;
+        return Answer(method, held) is { } answer ? AnsweringName(answer) : null;
+    }
+
+    private static string AnsweringName(Method answer)
+    {
+        return answer.ImplementedClosing is not null ? QualifiedCall.HiddenName(answer) : DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name);
     }
 
     /// <summary>
@@ -248,7 +257,7 @@ internal static partial class AbstractDispatch
                 .Where(member => valueRouted || !closings.Exists(closing => QualifiedAnswers.Method(
                     concrete, closing, member, TypeSubstitution.ForReceiver(closing), interner: null) is not null))
                 .Select(member => Answering.Of(member, closings.ConvertAll(closing => (closing, ConformanceAnswers.Method(
-                    member, TypeSubstitution.ForReceiver(closing), fillers, valueRouted ? Mapped(concrete, closing) : null, interner: null, concrete)?.Member)), concrete, valueRouted))
+                    member, TypeSubstitution.ForReceiver(closing), fillers, valueRouted ? Mapped(concrete, closing) : null, interner: null, concrete, valueRouted ? closing : null)?.Member)), concrete, valueRouted))
                 .Where(each => each.Answers.TrueForAll(answer => answer.Answer is not null || each.Member.Body is not null)).ToList();
             var hosted = valueRouted ? members.Exists(each => each.NeedsHostedDefault(concrete)) : members.Exists(each => each.Shadowed);
             var emitted = members.FindAll(each => valueRouted || each.Shadowed || (hosted && each.Member.Body is not null));
@@ -263,6 +272,8 @@ internal static partial class AbstractDispatch
 
                 written = true;
             }
+
+            written |= valueRouted && ClosingProperties.EmitAnswers(concrete, spelled, definition, closings, fillers, closing => Mapped(concrete, closing), writer, diagnostics);
 
             foreach(var bridge in valueRouted ? definition.PropertiesList.Select(property => Bridged(concrete, spelled, property, fillers)).OfType<string>() : [])
             {
@@ -323,7 +334,7 @@ internal static partial class AbstractDispatch
     /// </summary>
     private static string? Bridged(ConcreteType owner, string spelled, Property slot, List<ConformanceAnalyzer.Filler> fillers)
     {
-        if(slot.Modifiers.IsStatic
+        if(slot.Modifiers.IsStatic || ClosingProperties.IsKeyed(slot)
             || owner.ConformancesList.Exists(conformance => conformance.Mappings.OfType<PropertyMapping>().Any(mapping => ReferenceEquals(mapping.Target, slot)))
             || fillers.Find(filler => filler.Property is { } property && property.Name == slot.Name) is not { Property: { } answer } found)
         {

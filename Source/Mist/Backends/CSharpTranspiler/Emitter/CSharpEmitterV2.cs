@@ -142,12 +142,14 @@ internal sealed partial class CSharpEmitterV2
         ExchangeLowering.Reset();
         using var construction = ConstructionLowering.Enter();
         CapturedReceivers.Reset();
+        UnknownClosings.Reset();
         BodyEmitter.ResetTemporaries();
         using var promotion = AsyncPromotion.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var readonlySetters = ReadonlySetters.Enter((ProgramModel.Model.ProgramModel)programModel);
         var closures = ConstraintClosureMap.Build((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var supply = IntrinsicSupply.Enter((ProgramModel.Model.ProgramModel)programModel, clrType);
         using var routes = SlotRoutes.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var properties = ClosingProperties.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var predicates = SlotPredicates.Enter(refinements);
         var model = (ProgramModel.Model.ProgramModel)programModel;
         var constructionCount = model.TypeInterner.ConstructedTypes.Count;
@@ -192,7 +194,6 @@ internal sealed partial class CSharpEmitterV2
         using var chainGuards = ChainGuards.Enter(SourceTypes.Of(model).OfType<ConcreteType>());
         using var staticCopyReach = StaticCopyReach.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var closingRelays = UnknownClosingRelays.Enter((ProgramModel.Model.ProgramModel)programModel);
-        using var closingProperties = ClosingProperties.Enter((ProgramModel.Model.ProgramModel)programModel);
 
         if(model.TypeInterner.ConstructedTypes.Count != constructionCount && !DiscoverMonomorphs(model))
         {

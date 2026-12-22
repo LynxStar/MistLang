@@ -87,9 +87,9 @@ public sealed class SlotRouteDecisionTests
         var slot = buffer.TypeParametersList[0];
         var cols = matrix.TypeParametersList[1];
 
-        Assert.Null(SlotRoutes.ReadThroughUnknown(Read(slots.Closed(buffer, UnknownType.Instance), slot)));
-        Assert.Null(SlotRoutes.ReadThroughUnknown(Read(slots.Closed(matrix, UnknownType.Instance, slots.Literal(2)), cols)));
-        Assert.Null(SlotRoutes.ReadThroughUnknown(Read(slots.Closed(buffer, slots.Literal(4)), slot)));
+        Assert.Empty(SlotRoutes.ReadThroughUnknown(Read(slots.Closed(buffer, UnknownType.Instance), slot)));
+        Assert.Empty(SlotRoutes.ReadThroughUnknown(Read(slots.Closed(matrix, UnknownType.Instance, slots.Literal(2)), cols)));
+        Assert.Empty(SlotRoutes.ReadThroughUnknown(Read(slots.Closed(buffer, slots.Literal(4)), slot)));
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class SlotRouteDecisionTests
         stack.Modifiers = new MemberModifiers { IsRef = true };
         var slot = stack.TypeParametersList[0];
 
-        Assert.Same(slot, SlotRoutes.ReadThroughUnknown(Read(slots.Closed(stack, UnknownType.Instance), slot)));
+        Assert.Same(slot, Assert.Single(SlotRoutes.ReadThroughUnknown(Read(slots.Closed(stack, UnknownType.Instance), slot))));
     }
 
     [Fact]

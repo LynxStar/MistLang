@@ -119,7 +119,7 @@ internal static partial class AbstractDispatch
     {
         var arguments = MethodEmitter.ForwardingArguments(member, answer,
             spell: kept.Count == 0 ? null : parameter => ForwardClosedArgument(member, answer, parameter, closing, kept));
-        var call = $"this.{DistinctName(answer) ?? IdentifierSpelling.Of(answer.Name)}{MethodEmitter.ForwardingTypeArguments(member, answer)}({arguments})"
+        var call = $"this.{AnsweringName(answer)}{MethodEmitter.ForwardingTypeArguments(member, answer)}({arguments})"
             + (AsyncPromotion.IsPromoted(answer) ? ".GetAwaiter().GetResult()" : "");
         if(kept.Count == 0)
         {
@@ -201,11 +201,6 @@ internal static partial class AbstractDispatch
             AbstractType or ClassType { IsSealed: false, IsIntrinsic: false } => true,
             _ => false,
         };
-    }
-
-    public static TypeSubstitution KeepingSlots(ConstructedType closing)
-    {
-        return Keeping(TypeSubstitution.ForReceiver(closing), [.. AbstractClosingEmitter.Slots(closing.Definition)]);
     }
 
     private static TypeSubstitution Keeping(TypeSubstitution substitution, List<TypeParameter> kept)

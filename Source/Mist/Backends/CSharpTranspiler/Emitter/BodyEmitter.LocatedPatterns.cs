@@ -6,6 +6,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 
@@ -13,16 +14,46 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private static bool BorrowsPatternReceiver(Pattern pattern)
+    private static bool BorrowsPatternReceiver(Pattern pattern, IMistType scrutinee)
+    {
+        return RunsStructGetterBesideSlot(pattern, scrutinee) || WritesPatternReceiver(pattern);
+    }
+
+    private static bool WritesPatternReceiver(Pattern pattern)
     {
         return FlowGraphs.Shared.Check() is { } ownership
             && BodyWalker.DescendantsAndSelf(pattern).Any(node => ownership.WritablePatternReceiverOf(node) is not null);
     }
 
+    // C# tests a by-value local in place and any other struct scrutinee on one copy, so its getters write to that.
+    private static PatternStorage? LocateTestedSource(
+        IEnumerable<Pattern> patterns, Expression scrutinee, DiagnosticBag diagnostics, PatternLocationBinding[] bindings)
+    {
+        if(bindings.Length > 0 || patterns.Any(WritesPatternReceiver)
+            || scrutinee is LocalReferenceExpression { Local: { IsRef: false, Parameter: null or { Modifier.Direction: ByRefDirection.None } } })
+        {
+            return LocatePatternSource(scrutinee, diagnostics, bindings);
+        }
+
+        var held = TemporaryName();
+        return new PatternStorage(held, $"{RenderAt(scrutinee, RelationalPrecedence, diagnostics)} is var {held}");
+    }
+
+    private static string RenderLocatedMember(Pattern pattern, string read, IMistType type, DiagnosticBag diagnostics)
+    {
+        if(!RunsStructGetterBesideSlot(pattern, type) || WritesPatternReceiver(pattern))
+        {
+            return RenderLocatedPattern(pattern, read, type, diagnostics);
+        }
+
+        var held = TemporaryName();
+        return $"({read} is var {held} && {RenderLocatedPattern(pattern, held, type, diagnostics)})";
+    }
+
     // C# structural patterns can copy a struct scrutinee before calling an accessor.
     private static string RenderLocatedPattern(Pattern pattern, string location, IMistType type, DiagnosticBag diagnostics)
     {
-        if(BorrowsPatternReceiver(pattern))
+        if(BorrowsPatternReceiver(pattern, type))
         {
             switch(pattern)
             {
@@ -67,7 +98,14 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            tests.Add(RenderLocatedPattern(part.Pattern, $"{location}{PatternMemberAccess(property, part, diagnostics)}", part.MemberType, diagnostics));
+            if(SlotRead(property, part, location, diagnostics) is { } read)
+            {
+                tests.Add(RenderLocatedPattern(part.Pattern, read, part.MemberType, diagnostics));
+                continue;
+            }
+
+            var name = BaseMembers.PatternForwarder(property, part) ?? IdentifierSpelling.Of(part.MemberName);
+            tests.Add(RenderLocatedMember(part.Pattern, $"{location}.{name}", part.MemberType, diagnostics));
         }
 
         if(property.Binding is { } binding && LocalNames.PatternLocation(binding) is null)
@@ -99,7 +137,7 @@ internal static partial class BodyEmitter
             var suffix = list.Elements.Count - i - 1;
             var value = i == slice ? RenderLocatedSlice(list, location, size, i, suffix)
                 : $"{location}[{LocatedIndex(list, size, i, slice >= 0 && i > slice, suffix + 1)}]";
-            tests.Add(RenderLocatedPattern(part, value, type, diagnostics));
+            tests.Add(RenderLocatedMember(part, value, type, diagnostics));
         }
 
         return "(" + string.Join(" && ", tests) + ")";

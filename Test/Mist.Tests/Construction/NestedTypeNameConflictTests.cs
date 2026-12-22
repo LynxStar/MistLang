@@ -18,7 +18,7 @@ public sealed class NestedTypeNameConflictTests
     {
         var refusal = Assert.Single(Build(Class("Holder", 0, "T", Nested(Class("T", 30)))));
 
-        Assert.Equal("MIST0693", refusal.Number.Value);
+        Assert.Equal("MIST0695", refusal.Number.Value);
         Assert.Equal(31, refusal.Position().Start.Column);
         Assert.Contains("'T' of 'Holder'", refusal.Message, StringComparison.Ordinal);
     }
@@ -31,7 +31,7 @@ public sealed class NestedTypeNameConflictTests
 
         var refusal = Assert.Single(Build(Class("Holder", 0, "T", new NestedEnumMemberMemberDeclarationNode { NestedEnum = enumeration })));
 
-        Assert.Equal(("MIST0693", 41), (refusal.Number.Value, refusal.Position().Start.Column));
+        Assert.Equal(("MIST0695", 41), (refusal.Number.Value, refusal.Position().Start.Column));
     }
 
     [Fact]

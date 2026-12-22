@@ -56,7 +56,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0648 | Ambiguous inherited type name | Two or more equally near bases contribute a nested type with the same name. Qualify the name with the declaring type and namespace to select the intended type. | Error | Fixed | name: Name, candidates: Sequence&lt;Type&gt; | None |
 | MIST0676 | Unresolved associated type | A two-part type reference through a constrained type parameter must name an associated type declared by one of its constraining interfaces or traits. | Error | Fixed | parameter: Name, name: Name | None |
 | MIST0688 | Duplicate anonymous type member | Each member of an anonymous type needs its own name, whether the name is written or taken from the value it projects. Remove the repeated member or give it another name with 'Name = '. | Error | Fixed | name: Name | None |
-| MIST0693 | Nested type named like type parameter | A nested type repeats the name of a type parameter declared on the type that contains it, so the name inside that type could mean either. Rename the nested type or the type parameter. | Error | Fixed | name: Name, parent: Type | None |
+| MIST0695 | Nested type named like type parameter | A nested type repeats the name of a type parameter declared on the type that contains it, so the name inside that type could mean either. Rename the nested type or the type parameter. | Error | Fixed | name: Name, parent: Type | None |
 
 ## TYP
 
@@ -210,6 +210,8 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0682 | Unsupported lease-qualified type argument | Borrowed, frozen and readonly ref element storage require a holder that tracks the lease. | Error | Fixed | None | None |
 | MIST0689 | Return needs a value | Only a body whose result is void may return without a value. Return a value of the body's result type; a lambda with no declared result takes its type from its other returns. | Error | Fixed | type: Type | None |
 | MIST0690 | Anonymous type as a type argument | An anonymous type has no name outside the scope that creates it, so a generic call or an extension over a type parameter cannot be closed with one, or with a type built from one. Declare a class or struct with the same members and create that instead, or read the members the call needs before making it. | Error | Fixed | type: Type, parameter: Name | None |
+| MIST0691 | Coalescing assignment to non-optional | The '??=' operator assigns only while its target is 'void', and the target's type has no 'void' alternative, so the assignment could never run. Assign with '=', or declare the target with an optional type. | Error | Fixed | type: Type | None |
+| MIST0693 | Coalescing a non-optional value | The '??' operator supplies its right operand when the left one is 'void', and the left operand's type has no 'void' alternative, so the fallback could never be used. Use the left operand alone, or give it an optional type. | Error | Fixed | type: Type | None |
 
 ## DEC
 
@@ -348,6 +350,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0223 | Field not definitely assigned | The field's type has no default and the field has no initializer, so the constructor must assign it on every path before completing, and some path does not. Assign it on every path, add an initializer, or use a defaultable type. | Error | Fixed | field: Name, constructor: Name, type: Type | None |
 | MIST0348 | Binding inside or/not pattern | A pattern nested under 'or' or 'not' declares a variable, but a disjunction only proves that some operand matched and a negation only proves its operand did not, so no value exists for the name to hold; allowing it would declare a local that no emitted pattern produces. Hoist the binding above the 'or' or 'not', or drop it. | Error | Fixed | name: Name | None |
 | MIST0639 | Optional narrowing invalidated | This read uses the non-void type established by a coalescing assignment. Flow analysis cannot prove the local keeps a value on every path to the read. A write in a loop or through a captured local can clear it. Use an optional read or establish the value where flow analysis can prove it holds. | Error | Fixed | local: Name | None |
+| MIST0694 | Break outside a loop | A 'break' exits the innermost 'while', 'for' or 'foreach' around it in the same body. A lambda, a local function and an async block each start a body of their own, so a 'break' inside one cannot exit a loop outside it. Move the statement into a loop, or use 'return' to leave the body. | Error | Fixed | None | None |
 
 ## OWN
 

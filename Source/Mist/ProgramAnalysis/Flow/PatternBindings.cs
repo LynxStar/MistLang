@@ -83,7 +83,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
     {
         var moving = Moving(arm.Pattern);
         var relevant = ReleasingCallBinding(arm.Pattern, scrutinee);
-        var pattern = moving ?? relevant ?? (directTemporary || switchCustody ? Binding(arm.Pattern, includeCatchAll: true) : null)
+        var pattern = moving ?? relevant ?? (directTemporary || switchCustody ? Binding(arm.Pattern, inArm: true) : null)
             ?? UntrackedOwner(arm.Pattern, scrutinee);
         if(pattern is { Binding: { } binding })
         {
@@ -112,7 +112,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
     private Pattern? UntrackedOwner(Pattern pattern, Expression scrutinee)
     {
-        return Binding(pattern, includeCatchAll: true) is { Binding: { } binding } bound
+        return Binding(pattern, inArm: true) is { Binding: { } binding } bound
             && !LocalLifetimes.IsTracked(binding.Type) && ownedValue(binding.Type) && SelectsTemporary(scrutinee)
             ? bound : null;
     }
@@ -250,7 +250,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
     internal static bool BindsScrutinee(SwitchArm arm)
     {
-        return Binding(arm.Pattern, includeCatchAll: true)?.Binding is { } binding && LocalLifetimes.IsTracked(binding.Type);
+        return Binding(arm.Pattern, inArm: true)?.Binding is { } binding && LocalLifetimes.IsTracked(binding.Type);
     }
 
     private (int LastTest, bool Resumes) GuardedTemporaryCustody(SwitchExpression choice)
@@ -271,7 +271,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
             }
 
             if(arm.Guard is not null && Moving(arm.Pattern) is null
-                && Binding(arm.Pattern, includeCatchAll: true)?.Binding is { } binding
+                && Binding(arm.Pattern, inArm: true)?.Binding is { } binding
                 && (ownedValue(binding.Type) || LocalLifetimes.IsTracked(binding.Type))
                 && guardCanFail(arm))
             {
@@ -307,7 +307,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
     {
         return BodyWalker.DescendantsAndSelf(selection).OfType<SwitchExpression>().Any(choice => choice.Arms.Any(arm =>
             ReferenceEquals((Moving(arm.Pattern) ?? (Temporary(choice.Scrutinee) || HoldsOwnedSelection(choice.Scrutinee)
-                ? Binding(arm.Pattern, includeCatchAll: true) : null))?.Binding, binding)));
+                ? Binding(arm.Pattern, inArm: true) : null))?.Binding, binding)));
     }
 
     /// <summary>
@@ -325,14 +325,14 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
         return Moving(pattern) ?? (Temporary(scrutinee) ? Binding(pattern) : null);
     }
 
-    private static Pattern? Binding(Pattern pattern, bool includeCatchAll = false)
+    private static Pattern? Binding(Pattern pattern, bool inArm = false)
     {
         return pattern switch
         {
             TypeTestPattern { Binding: not null } => pattern,
-            CatchAllPattern { Binding: not null } when includeCatchAll => pattern,
-            NegatedPattern negated => Binding(negated.Operand, includeCatchAll),
-            ConjunctionPattern conjunction => conjunction.Operands.Select(operand => Binding(operand, includeCatchAll)).FirstOrDefault(found => found is not null),
+            CatchAllPattern { Binding: not null } or PropertyPattern { Binding: not null } when inArm => pattern,
+            NegatedPattern negated => Binding(negated.Operand, inArm),
+            ConjunctionPattern conjunction => conjunction.Operands.Select(operand => Binding(operand, inArm)).FirstOrDefault(found => found is not null),
             _ => null,
         };
     }

@@ -337,7 +337,7 @@ internal static partial class BodyEmitter
             if(statements[i] is ExpressionStatement discarded
                 && DropInsertion.IsDiscardedTask(discarded.Expression))
             {
-                EmitDiscardedTask(discarded, statements, i, writer, diagnostics);
+                EmitDiscardedTask(discarded, discarded.Expression, () => EmitStatements(statements, i + 1, writer, diagnostics), writer, diagnostics);
                 return;
             }
 
@@ -359,28 +359,23 @@ internal static partial class BodyEmitter
     /// takes the same shape. Only reachable in an ASYNC context: a sync one awaits the call where it
     /// stands, so the statement is an await by the time it arrives here and never a bare task.
     /// </summary>
-    private static void EmitDiscardedTask(
-        ExpressionStatement discarded,
-        IReadOnlyList<Statement> statements,
-        int index,
-        CSharpWriter writer,
-        DiagnosticBag diagnostics)
+    private static void EmitDiscardedTask(object scope, Expression task, Action rest, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var name = TemporaryName();
 
-        EmitPatternSequenced(discarded, discarded.Expression, $"var {name} = ", writer, diagnostics);
+        EmitPatternSequenced(scope, task, $"var {name} = ", writer, diagnostics);
         writer.WriteLine("try");
 
         using(writer.Block())
         {
-            EmitStatements(statements, index + 1, writer, diagnostics);
+            rest();
         }
 
         writer.WriteLine("finally");
 
         using(writer.Block())
         {
-            EmitRelease(name, discarded.Expression.Type, writer);
+            EmitRelease(name, task.Type, writer);
         }
     }
 
@@ -3038,7 +3033,7 @@ internal static partial class BodyEmitter
     private static string CalleeName(
         string declaredName, IReadOnlyList<IMistType> typeArguments, IReadOnlyList<TypeParameter>? parameters)
     {
-        if(TypeNameEmitter.SpecializedCallName(typeArguments, parameters, out _) is { } specialized)
+        if(TypeNameEmitter.SpecializedCallName(typeArguments, parameters, out _, declaredName) is { } specialized)
         {
             return specialized;
         }

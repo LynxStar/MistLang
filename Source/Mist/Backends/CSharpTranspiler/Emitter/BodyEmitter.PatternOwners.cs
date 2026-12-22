@@ -439,7 +439,7 @@ internal static partial class BodyEmitter
     internal static bool SwitchOwns(SwitchExpression choice)
     {
         var plan = LifetimeLowering.Active;
-        return plan.HoldsScrutinee(choice) || plan.SwitchFieldOwner(choice) is not null || choice.Arms.Any(arm => plan.Bound(arm).Count > 0);
+        return SwitchNeedsHandoff(choice) || choice.Arms.Any(arm => plan.Bound(arm).Count > 0);
     }
 
     internal static void EmitSequentialArms(
@@ -461,6 +461,10 @@ internal static partial class BodyEmitter
         else if(plan.HoldsScrutinee(choice) || choice.Arms.SelectMany(plan.Bound).OfType<PatternHandoff>().Any(handoff => handoff.Temporary && ReferenceEquals(handoff.Site.Scrutinee, choice.Scrutinee)))
         {
             HoldScrutinee(choice.Scrutinee, held, writer);
+        }
+        else
+        {
+            HoldSelectedLeaves(choice, held, writer);
         }
 
         var arms = PackTuplePatterns.Reached(choice.Arms).ToList();
@@ -635,6 +639,7 @@ internal static partial class BodyEmitter
 
                     void restore()
                     {
+                        EndSelectedLeaves(choice, arm, completeSwitch);
                         if(relevantFlag is not null && pending?.For(arm) is not null)
                         {
                             pending.Defer(arm, writer);

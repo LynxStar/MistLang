@@ -13,7 +13,29 @@ internal static partial class BodyEmitter
     internal static bool SwitchNeedsHandoff(SwitchExpression choice)
     {
         var plan = LifetimeLowering.Active;
-        return plan.HoldsScrutinee(choice) || plan.SwitchFieldOwner(choice) is not null || choice.Arms.SelectMany(plan.Bound).Any(lifetime => lifetime is PatternHandoff);
+        return plan.HoldsScrutinee(choice) || plan.HeldLeaves(choice).Count > 0 || plan.SwitchFieldOwner(choice) is not null
+            || choice.Arms.SelectMany(plan.Bound).Any(lifetime => lifetime is PatternHandoff);
+    }
+
+    private static void HoldSelectedLeaves(SwitchExpression choice, List<(string? Flag, string Release)> held, CSharpWriter writer)
+    {
+        foreach(var leaf in LifetimeLowering.Active.HeldLeaves(choice))
+        {
+            HoldScrutinee(leaf, held, writer);
+        }
+    }
+
+    /// <summary>
+    /// The failed guard of a binding arm ends the leaves the switch holds when no later arm can test them.
+    /// </summary>
+    private static void EndSelectedLeaves(SwitchExpression choice, SwitchArm arm, Action release)
+    {
+        var plan = LifetimeLowering.Active;
+        if(plan.HeldLeaves(choice).Count > 0 && plan.BindingAt(arm) is null && PatternBindings.BindsScrutinee(arm)
+            && !PatternBindings.TestsSwitchResultAfter(choice, arm))
+        {
+            release();
+        }
     }
 
     internal static void EmitSwitchArms(SwitchExpression choice, Action<SwitchArm> emitResult, CSharpWriter writer, DiagnosticBag diagnostics)

@@ -13,7 +13,12 @@ internal static class CarrierVisibility
     public static string Spell(Accessibility access, bool assemblyAccess)
     {
         // Relocated code and derived types must both reach the same generated declaration.
-        return access == Accessibility.Protected && assemblyAccess ? "protected internal " : MemberModifierEmitter.Spell(access);
+        return (access, assemblyAccess) switch
+        {
+            (Accessibility.Protected, true) => "protected internal ",
+            (Accessibility.Private, true) => MemberModifierEmitter.Spell(Accessibility.Internal),
+            _ => MemberModifierEmitter.Spell(access),
+        };
     }
 
     public static Accessibility Restrict(Accessibility declared, IMistType? instance)
@@ -27,6 +32,11 @@ internal static class CarrierVisibility
 
             foreach(var restriction in Restrictions(closing))
             {
+                if(restriction is { Access: Accessibility.Private, AssemblyAccess: true })
+                {
+                    continue;
+                }
+
                 if(restriction.IsOwnedBy(owner, closing.Enclosing) || restriction.IsInheritedBy(closing.Enclosing ?? (IMistType)owner))
                 {
                     declared = Declarations.Narrowest(declared, restriction.Access);
@@ -64,9 +74,8 @@ internal static class CarrierVisibility
 
         if(emitted && construction is not null && NestedUnionPlacement.For(construction) is { } placement)
         {
-            yield return new Site(placement.Owner, placement.Construction, placement.Access,
-                placement.Access == Accessibility.Protected && UnionSpecialization.GrantsAssemblyAccess(construction));
-            foreach(var restriction in Restrictions((IMistType?)placement.Construction ?? placement.Owner, emitted))
+            var site = new Site(placement.Owner, placement.Construction, placement.Access, UnionSpecialization.GrantsAssemblyAccess(construction));
+            foreach(var restriction in Restrictions((IMistType?)placement.Construction ?? placement.Owner, emitted).Prepend(site))
             {
                 yield return restriction;
             }
@@ -77,9 +86,7 @@ internal static class CarrierVisibility
         if(definition is DeclaredType { DeclaringType: MemberType owner }
             && Declarations.ModifiersOf(definition)?.Accessibility is (Accessibility.Private or Accessibility.Protected) and var access)
         {
-            yield return new Site(owner, construction?.Enclosing, access,
-                emitted && access == Accessibility.Protected && construction is not null
-                    && UnionSpecialization.GrantsAssemblyAccess(construction));
+            yield return new Site(owner, construction?.Enclosing, access, UnionSpecialization.GrantsAssemblyAccess(type));
         }
 
         if(definition is DeclaredType { DeclaringType: MemberType declaring })
@@ -90,20 +97,24 @@ internal static class CarrierVisibility
             }
         }
 
-        var parts = type switch
-        {
-            ConstructedType constructed => constructed.TypeArguments.Where((_, ordinal) => SlotRoutes.ValueRoutedSlot(definition, ordinal) is null),
-            LiftedType { Value: TypePackValue pack } => pack.Elements,
-            SpreadType spread => [spread.Operand],
-            _ => Declarations.Parts(type),
-        };
-        foreach(var part in parts)
+        foreach(var part in Parts(type))
         {
             foreach(var restriction in Restrictions(part, emitted))
             {
                 yield return restriction;
             }
         }
+    }
+
+    public static IEnumerable<IMistType> Parts(IMistType type)
+    {
+        return type switch
+        {
+            ConstructedType constructed => constructed.TypeArguments.Where((_, ordinal) => SlotRoutes.ValueRoutedSlot(constructed.Definition, ordinal) is null),
+            LiftedType { Value: TypePackValue pack } => pack.Elements,
+            SpreadType spread => [spread.Operand],
+            _ => Declarations.Parts(type),
+        };
     }
 
     internal sealed record Site(MemberType Owner, ConstructedType? Construction, Accessibility Access, bool AssemblyAccess = false)

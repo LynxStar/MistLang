@@ -70,7 +70,7 @@ internal sealed class ClosingSites
                 case ArrayLiteralExpression literal:
                     foreach(var element in literal.Elements)
                     {
-                        sites.targets[element] = new Target(literal.ElementType, null);
+                        sites.targets[element] = new Target(literal.ElementType, null, OwesRefinement: true);
                     }
 
                     break;

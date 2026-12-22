@@ -36,6 +36,38 @@ public sealed class RefinedPositionProofTests
         AssertReportedAtTheValue(findings, expected);
     }
 
+    [Theory]
+    [InlineData("violating literal", "MIST0271")]
+    [InlineData("unproven local", "MIST0272")]
+    [InlineData("unmatched text", "MIST0271")]
+    [InlineData("admitted literal", null)]
+    [InlineData("refined local", null)]
+    [InlineData("unrefined element", null)]
+    public void AnArrayLiteralElementMeetsItsRefinedElementType(string element, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var positive = h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
+        var elementType = element switch
+        {
+            "unmatched text" => h.Regex("^[0-9]+$", "Code"),
+            "unrefined element" => h.Int,
+            _ => positive,
+        };
+        Expression value = element switch
+        {
+            "violating literal" or "unrefined element" => h.Literal(-2L, offset: 24),
+            "admitted literal" => h.Literal(2L, offset: 24),
+            "unmatched text" => h.Literal("abc", offset: 24),
+            "refined local" => HandBuiltRefinements.Local(positive, offset: 24),
+            _ => HandBuiltRefinements.Local(h.Int, offset: 24),
+        };
+        var literal = new ArrayLiteralExpression(HandBuiltModel.Node(3), elementType, [value], h.Sequence(length: 1)) { IsTargetTyped = true };
+
+        var findings = h.Built.Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(literal));
+
+        AssertReportedAtTheValue(findings, expected);
+    }
+
     private static void AssertReportedAtTheValue(IReadOnlyList<Diagnostic> findings, string? expected)
     {
         if(expected is null)

@@ -8,11 +8,11 @@ using Mist.ProgramModel.Model.Scopes;
 namespace Mist.ProgramAnalysis.Rules;
 
 internal readonly record struct ReadonlyParameterWrite(
-    MistDiagnostic Diagnostic, object Root, string Receiver, string Member)
+    MistDiagnostic Diagnostic, LocalReferenceExpression Root, Expression Receiver, string Member)
 {
     public void Report(AnalysisContext context, Expression target)
     {
-        context.Report(Diagnostic, target.Node, [target], new NameValue(Member), new NameValue(Receiver));
+        context.Report(Diagnostic, target.Node, [target], new NameValue(Member), new NameValue(ReadonlyParameterReceivers.Describe(Receiver, Root)));
     }
 }
 
@@ -57,27 +57,19 @@ internal static class ReadonlyParameterReceivers
         }
 
         var receiver = ReadonlyReceiverPath.ReceiverOf(location);
-        if(receiver is null)
+        if(receiver is null || PathOf(receiver) is not { } path)
         {
             return null;
         }
 
-        var path = PathOf(receiver);
-        var constrained = ReadonlyConstrainedReceivers.ParameterOf(receiver);
-        if(path is null && constrained is null)
-        {
-            return null;
-        }
-
-        object root = path is { } rooted ? rooted.Root.Local : constrained!;
-        var described = path is { } reached ? Describe(receiver, reached.Root) : ReadonlyConstrainedReceivers.Describe(constrained!);
+        var (root, crossesViewOrCall) = path;
         if(writableReference
             || location is MemberAccessExpression { Member: FieldResult or PropertyResult { Property.Modifiers.IsRef: true } }
                 or IndexExpression { Indexer: null or { Modifiers.IsRef: true } }
                 or InvocationExpression
-            || path is { CrossesViewOrCall: true })
+            || crossesViewOrCall)
         {
-            return new ReadonlyParameterWrite(ProgramAnalysisDiagnostics.FieldAssignedOnReadonlyParameter, root, described, name);
+            return new ReadonlyParameterWrite(ProgramAnalysisDiagnostics.FieldAssignedOnReadonlyParameter, root, receiver, name);
         }
 
         var (setter, modifiers) = location switch
@@ -88,8 +80,8 @@ internal static class ReadonlyParameterReceivers
             _ => default,
         };
 
-        return (path is { } leased && LeftToReferenceRules(leased.Root.Local, clones)) || ReadonlyInference.Declared(setter, modifiers).IsReadonly
+        return LeftToReferenceRules(root.Local, clones) || ReadonlyInference.Declared(setter, modifiers).IsReadonly
             ? null
-            : new ReadonlyParameterWrite(ProgramAnalysisDiagnostics.ReadonlyParameterSetsProperty, root, described, name);
+            : new ReadonlyParameterWrite(ProgramAnalysisDiagnostics.ReadonlyParameterSetsProperty, root, receiver, name);
     }
 }

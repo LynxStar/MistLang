@@ -1567,6 +1567,10 @@ internal static partial class BodyEmitter
                     ?? $"{TypeNameEmitter.Emit(declaring)}.{IdentifierSpelling.Of(projected.Property.Name)}");
                 break;
 
+            case PropertyReferenceExpression keyedRef when ClosingProperties.Access(keyedRef.Property, null, EnclosingType, diagnostics) is { } keyedAccess:
+                writer.Append(ReceiverSpelling.This + keyedAccess);
+                break;
+
             case PropertyReferenceExpression propertyRef:
                 writer.Append(
                     UnsafeReach.Implicit(propertyRef.Property)
@@ -2543,7 +2547,13 @@ internal static partial class BodyEmitter
         PropertyPattern? property, IReadOnlyList<string> shape, string? bound,
         List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var subpatterns = property?.Subpatterns ?? [];
+        var written = property?.Subpatterns ?? [];
+        var subpatterns = hoisted is null ? written : written.Where(subpattern => !ClosingProperties.IsKeyed((subpattern.Member as PropertyResult)?.Property)).ToList();
+        if(subpatterns.Count < written.Count && bound is null or "_")
+        {
+            bound = TemporaryName();
+        }
+
         if(shape.Count == 0 && subpatterns.Count == 0)
         {
             writer.Append("{ }");
@@ -2573,6 +2583,14 @@ internal static partial class BodyEmitter
         if(bound is not null)
         {
             writer.Append($" {bound}");
+        }
+
+        foreach(var keyed in written.Except(subpatterns))
+        {
+            using var member = Subject(keyed.MemberType);
+            var (text, nested) = RenderPattern(keyed.Pattern, diagnostics);
+            hoisted!.Add(new HoistedTest($"{ClosingProperties.Through(keyed.Member as PropertyResult, property!.NarrowedType, bound!, diagnostics)} is {text}"));
+            hoisted.AddRange(nested);
         }
     }
 
@@ -2936,6 +2954,12 @@ internal static partial class BodyEmitter
         {
             using var inPlace = memberAccess.IsConditional ? null : LocatingValue(memberAccess.Receiver);
             EmitSubExpression(memberAccess.Receiver, PostfixPrecedence, writer, diagnostics);
+        }
+
+        if(ClosingProperties.Access((memberAccess.Member as PropertyResult)?.Property, memberAccess.Receiver, EnclosingType, diagnostics) is { } keyed)
+        {
+            writer.Append(memberAccess.IsConditional ? "?" + keyed : keyed);
+            return;
         }
 
         writer.Append(memberAccess.IsConditional ? "?." : ".");

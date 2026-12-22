@@ -82,7 +82,7 @@ internal static class InheritedDefaultBridges
             {
                 foreach(var method in definition.MethodsList)
                 {
-                    if(QualifiedAnswers.Method(baseType, closing, method, substitution, interner: null) is { } answer)
+                    if(!AbstractDispatch.Dispatched(method) && QualifiedAnswers.Method(baseType, closing, method, substitution, interner: null) is { } answer)
                     {
                         foreach(var arguments in UnionSpecialization.CopiesOf(method, answer))
                         {
@@ -96,7 +96,7 @@ internal static class InheritedDefaultBridges
 
                 foreach(var property in definition.PropertiesList)
                 {
-                    if(QualifiedAnswers.Property(baseType, closing, property, substitution, interner: null) is { } answer)
+                    if(!ClosingProperties.IsKeyed(property) && QualifiedAnswers.Property(baseType, closing, property, substitution, interner: null) is { } answer)
                     {
                         TypeEmitter.SeparateMember(writer, ref anyEmitted);
                         EmitProperty(property, "", $"{interfaceName}.{IdentifierSpelling.Of(property.Name)}", QualifiedCall.HiddenName(answer), writer, answer);
@@ -131,7 +131,7 @@ internal static class InheritedDefaultBridges
 
                             break;
 
-                        case PropertyMapping property:
+                        case PropertyMapping property when !ClosingProperties.IsKeyed(property.Target):
                             TypeEmitter.SeparateMember(writer, ref anyEmitted);
                             EmitProperty(property.Target, "", $"{interfaceName}.{IdentifierSpelling.Of(property.TargetName)}", relay, writer);
                             break;

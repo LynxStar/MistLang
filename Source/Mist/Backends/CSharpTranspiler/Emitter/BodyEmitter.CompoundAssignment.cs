@@ -269,6 +269,7 @@ internal static partial class BodyEmitter
 
     private static string Target(CompoundAssignmentExpression compound, DiagnosticBag diagnostics)
     {
+        using var storing = UnsafeReach.Storing(compound.Target);
         if(LifetimeLowering.LentAt(compound.Target) is not null)
         {
             var writer = new CSharpWriter();

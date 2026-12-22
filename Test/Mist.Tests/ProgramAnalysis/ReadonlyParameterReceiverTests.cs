@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -30,6 +31,8 @@ public sealed class ReadonlyParameterReceiverTests
     private readonly Property level;
     private readonly Property fixedLevel;
     private readonly Property self;
+    private readonly Property view;
+    private readonly Field action;
     private readonly Indexer slots;
 
     public ReadonlyParameterReceiverTests()
@@ -52,6 +55,8 @@ public sealed class ReadonlyParameterReceiverTests
             Getter = new PropertyAccessor { Body = writes },
             DeclaringType = counter,
         };
+        view = new Property("View", counter, default) { Getter = new PropertyAccessor { IsAuto = true }, DeclaringType = counter };
+        action = Member(new Field("Action", new FunctionType([], integer, isPure: false), default, default) { DeclaringType = counter });
         slots = new Indexer(integer, [new Parameter("index", integer)], default)
         {
             Getter = new PropertyAccessor { IsAuto = true },
@@ -63,7 +68,7 @@ public sealed class ReadonlyParameterReceiverTests
     [Theory]
     [InlineData("c.Inner.Bump()", CallsMutable, "Cannot call 'Bump' on 'c.Inner', reached through readonly parameter 'c': it is not readonly.")]
     [InlineData("c.Inner.Inner.Bump()", CallsMutable, "Cannot call 'Bump' on 'c.Inner.Inner', reached through readonly parameter 'c': it is not readonly.")]
-    [InlineData("c.Self.Bump()", CallsMutable, "Cannot call 'Bump' on 'c.Self', reached through readonly parameter 'c': it is not readonly.")]
+    [InlineData("c.View.Bump()", CallsMutable, "Cannot call 'Bump' on 'c.View', reached through readonly parameter 'c': it is not readonly.")]
     [InlineData("c.Inner.Count = 1", FieldAssigned, "Cannot assign to field 'Count' of 'c.Inner', reached through readonly parameter 'c'.")]
     [InlineData("c.Inner.Inner.Count = 1", FieldAssigned, "Cannot assign to field 'Count' of 'c.Inner.Inner', reached through readonly parameter 'c'.")]
     [InlineData("c.Inner.Level = 1", SetsProperty, "Cannot set 'Level' on 'c.Inner', reached through readonly parameter 'c': a readonly parameter admits no setter.")]
@@ -108,10 +113,34 @@ public sealed class ReadonlyParameterReceiverTests
     [Theory]
     [InlineData("c.Inner.Peek()")]
     [InlineData("var read = c.Inner.Count")]
-    [InlineData("var read = c.Self")]
+    [InlineData("var read = c.View")]
     public void AReadOrAReadonlyAccessThroughAReadonlyParameterIsAdmitted(string shape)
     {
         Assert.Empty(Analyze(shape, ParameterKind.Readonly));
+    }
+
+    [Theory]
+    [InlineData("var read = c.Self", "Cannot call 'Self' on readonly parameter 'c': it is not readonly.")]
+    [InlineData("c is { Self: var s }", "Cannot call 'Self' on readonly parameter 'c': it is not readonly.")]
+    [InlineData("var bound = c.Bump", "Cannot call 'Bump' on readonly parameter 'c': it is not readonly.")]
+    [InlineData("c.Action()", "Cannot call 'Invoke' on 'c.Action', reached through readonly parameter 'c': it is not readonly.")]
+    public void AGetterMethodGroupOrStoredFunctionOnAReadonlyParameterIsRefusedAsACallIs(string shape, string message)
+    {
+        var finding = Assert.Single(Analyze(shape, ParameterKind.Readonly));
+
+        Assert.Equal(CallsMutable, finding.Number.Value);
+        Assert.Equal(message, finding.Message);
+        Assert.Empty(Analyze(shape, ParameterKind.Plain));
+    }
+
+    [Theory]
+    [InlineData("var read = c.Self")]
+    [InlineData("c is { Self: var s }")]
+    public void InAReadonlyMemberAMemberUsedOnAReadonlyParameterIsOneComplaintFromTheContext(string shape)
+    {
+        var finding = Assert.Single(Analyze(shape, ParameterKind.Readonly, readonlyMember: true));
+
+        Assert.Equal("MIST0257", finding.Number.Value);
     }
 
     [Theory]
@@ -420,7 +449,7 @@ public sealed class ReadonlyParameterReceiverTests
             "c.Bump()" => new ExpressionStatement(Call(c, bump)),
             "c.Inner.Bump()" => new ExpressionStatement(Call(FieldOf(c, inner), bump)),
             "c.Inner.Inner.Bump()" => new ExpressionStatement(Call(FieldOf(FieldOf(c, inner), inner), bump)),
-            "c.Self.Bump()" => new ExpressionStatement(Call(PropertyOf(c, self), bump)),
+            "c.View.Bump()" => new ExpressionStatement(Call(PropertyOf(c, view), bump)),
             "c.Inner.Peek()" => new ExpressionStatement(Call(FieldOf(c, inner), peek)),
             "c.Count = 1" => new ExpressionStatement(Write(FieldOf(c, count, 37))),
             "c.Inner.Count = 1" => new ExpressionStatement(Write(FieldOf(FieldOf(c, inner), count, 37))),
@@ -435,6 +464,13 @@ public sealed class ReadonlyParameterReceiverTests
             "(c.Inner ?? d).Bump()" => new ExpressionStatement(Call(Coalesced(c), bump)),
             "var read = c.Inner.Count" => new LocalDeclarationStatement(new LocalVariable("read", integer), FieldOf(FieldOf(c, inner), count)),
             "var read = c.Self" => new LocalDeclarationStatement(new LocalVariable("read", counter), PropertyOf(c, self)),
+            "var read = c.View" => new LocalDeclarationStatement(new LocalVariable("read", counter), PropertyOf(c, view)),
+            "c is { Self: var s }" => new ExpressionStatement(new IsPatternExpression(HandBuiltModel.Node(), c, new PropertyPattern(HandBuiltModel.Node(), counter,
+                [new PropertySubpattern(HandBuiltModel.Node(), self.Name, new CatchAllPattern(HandBuiltModel.Node(), counter, new LocalVariable("s", counter)),
+                    counter, new PropertyResult(self, counter, []))]), model.Type("Boolean"))),
+            "var bound = c.Bump" => new LocalDeclarationStatement(new LocalVariable("bound", action.Type),
+                new FunctionReferenceExpression(HandBuiltModel.Node(), c, bump, action.Type)),
+            "c.Action()" => new ExpressionStatement(new InvocationExpression(HandBuiltModel.Node(), FieldOf(c, action), [], integer, null, [])),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
     }

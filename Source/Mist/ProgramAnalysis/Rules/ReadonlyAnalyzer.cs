@@ -107,7 +107,8 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             JudgeFormatting(formatted, frame, context, inference, promises);
         }
 
-        if(ReadonlyLocalReceivers.MutableImplicitCall(node, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter) is { } implicitCall)
+        if(ReadonlyLocalReceivers.MutableImplicitCall(
+            node, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter, includeDirectParameters: !frame.IsReadonly) is { } implicitCall)
         {
             var expression = node is ForEachStatement loop ? loop.Collection : node as Expression;
             var at = node switch
@@ -126,7 +127,8 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             ? ReadonlyLocalReceivers.MutableCall(callSite, inference.IsReadonly, includeDirectParameters: !frame.IsReadonly)
             : null;
         var getterCall = node is Expression getterSite && getterSite is MemberAccessExpression { Member: PropertyResult } or ExtensionPropertyAccessExpression or IndexExpression
-            ? ReadonlyLocalReceivers.MutableGetter(getterSite, context.DirectionOf(getterSite), inference.IsReadonlyGetter, inference.IsReadonlyGetter)
+            ? ReadonlyLocalReceivers.MutableGetter(
+                getterSite, context.DirectionOf(getterSite), inference.IsReadonlyGetter, inference.IsReadonlyGetter, includeDirectParameters: !frame.IsReadonly)
             : null;
         JudgeCounted(node, frame, context, inference, getterCall?.Member, memberCall is not null);
 

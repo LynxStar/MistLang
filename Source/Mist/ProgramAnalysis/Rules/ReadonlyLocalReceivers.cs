@@ -34,7 +34,8 @@ internal static partial class ReadonlyLocalReceivers
     public static ReadonlyCall? MutableCall(Expression expression, Func<Method, bool> isReadonly, bool includeDirectParameters = false)
     {
         var (method, receiver) = CallOf(expression);
-        return MutableMember(receiver, method, isReadonly, method?.Name ?? "Invoke", expression, includeDirectParameters && method is not null);
+        var throughMember = method is not null || (receiver is not null && Operands.Unwrapped(receiver) is not LocalReferenceExpression);
+        return MutableMember(receiver, method, isReadonly, method?.Name ?? "Invoke", expression, includeDirectParameters && throughMember);
     }
 
     private static (Method? Method, Expression? Receiver) CallOf(Expression expression)
@@ -49,7 +50,8 @@ internal static partial class ReadonlyLocalReceivers
     }
 
     public static ReadonlyCall? MutableGetter(
-        Expression expression, AccessDirection direction, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly)
+        Expression expression, AccessDirection direction, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly,
+        bool includeDirectParameters = false)
     {
         if(direction != AccessDirection.Read)
         {
@@ -57,7 +59,7 @@ internal static partial class ReadonlyLocalReceivers
         }
 
         var receiver = ReadonlyReceiverPath.ReceiverOf(expression);
-        var receiverName = DescribeReceiver(receiver, expression);
+        var receiverName = DescribeReceiver(receiver, expression, includeDirectParameters);
 
         if(receiverName is null)
         {

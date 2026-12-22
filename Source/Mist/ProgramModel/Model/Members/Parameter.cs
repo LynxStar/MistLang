@@ -50,6 +50,8 @@ internal sealed class Parameter(
 
     public bool IsClrProjected { get; init; }
 
+    public ArgumentReading Reading { get; init; }
+
     public List<AttributeData> AttributesList { get; } = [];
 
     public List<DeclaredAttribute> DeclaredAttributesList { get; } = [];

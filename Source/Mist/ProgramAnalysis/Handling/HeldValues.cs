@@ -1,0 +1,330 @@
+using System.Collections.Immutable;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramAnalysis.Handling;
+
+/// <summary>
+/// Which variables each value of one member's body may be held by or be reached from. A local holds what the paths to a use of
+/// it may have put there, so reassigning it ends what it held. What the member stores in its own instance is followed by the name of the field, in any order,
+/// while a value stored in any other object is not followed.
+/// </summary>
+internal sealed partial class HeldValues
+{
+    private static readonly ImmutableHashSet<object> Nowhere = ImmutableHashSet.Create<object>(ReferenceEqualityComparer.Instance);
+
+    private readonly Changeability changeability;
+    private readonly Func<CalledMember, HandlingSignature?> signatureOf;
+    private readonly MistType? enclosing;
+    private readonly Dictionary<object, Expression> writtenBy = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, Expression> readFrom = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, NewExpression> building = new(ReferenceEqualityComparer.Instance);
+
+    public HeldValues(IReadOnlyList<object> roots, object member, MistType? enclosing, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf)
+    {
+        this.changeability = changeability;
+        this.signatureOf = signatureOf;
+        this.enclosing = enclosing;
+        IsInstanceFollowed = member is Constructor || enclosing is StructType;
+
+        foreach(var root in roots)
+        {
+            Relate(root, null);
+        }
+
+        foreach(var argument in roots.OfType<Expression>())
+        {
+            Follow(argument, member);
+        }
+
+        if(member is Constructor constructor && CalledMember.Chaining(constructor) is { } chained)
+        {
+            Keep(WholeInstance, StoredBy(chained));
+        }
+
+        foreach(var root in roots.Where(root => root is not Expression))
+        {
+            Follow(root, member);
+        }
+    }
+
+    public bool IsInstanceFollowed { get; }
+
+    public ImmutableHashSet<Held> Instance => Stored.Add(new Held(Held.This));
+
+    public ImmutableHashSet<Held> Of(Expression expression)
+    {
+        return expression.Type is ErrorType ? Held.Nothing : changeability.Narrowed(Reached(expression), expression.Type);
+    }
+
+    public ImmutableHashSet<Held> ReturnedBy(object body)
+    {
+        var returned = body is Expression result ? [result] : BodyWalker.Returns(body).Select(statement => statement.Value).OfType<Expression>();
+
+        return Union(returned);
+    }
+
+    public AccessDirection DirectionOf(object node)
+    {
+        return writtenBy.TryGetValue(node, out var assignment) && StorageLocations.ReturnedReference(node) is null
+            ? AnalysisContext.AssignmentDirection(assignment)
+            : AccessDirection.Read;
+    }
+
+    public Expression? ScrutineeOf(object pattern)
+    {
+        return readFrom.GetValueOrDefault(pattern);
+    }
+
+    public bool IsFollowed(IReadOnlySet<object> storages)
+    {
+        return storages.Count > 0 && (IsInstanceFollowed || !storages.Contains(Held.This));
+    }
+
+    public IReadOnlySet<object> StoragesOf(Expression location)
+    {
+        return location switch
+        {
+            LocalReferenceExpression { Local: { IsRef: true } alias } => strays.Contains(alias) ? Nowhere : aliased.GetValueOrDefault(alias, Nowhere),
+            LocalReferenceExpression local => Nowhere.Add(local.Local),
+            SpreadExpression spread => StoragesOf(spread.Operand),
+            ThisExpression or BackingFieldReferenceExpression or FieldReferenceExpression { Field.Modifiers.IsStatic: false } => Nowhere.Add(Held.This),
+            PropertyReferenceExpression { Property: var property } when IsStored(property) => Nowhere.Add(Held.This),
+            MemberAccessExpression { Member: var member, Receiver: var receiver }
+                when(member is FieldResult { Field.Modifiers.IsStatic: false } || (member is PropertyResult { Property: var property } && IsStored(property)))
+                && (receiver is ThisExpression || OwnedTypes.IsValueHolder(receiver.Type)) => StoragesOf(receiver),
+            _ => Nowhere,
+        };
+    }
+
+    public IReadOnlySet<object> HomeOf(CalledMember called)
+    {
+        return called switch
+        {
+            { Building: { } creation } => Nowhere.Add(creation),
+            { Receiver: null or ThisExpression } => Nowhere.Add(Held.This),
+            { Receiver: var receiver } when OwnedTypes.IsValueHolder(receiver.Type)
+                => StorageLocations.NotALocation(Operands.Unwrapped(receiver)) is not null && StoragesOf(receiver).Count == 0 ? Nowhere.Add(receiver) : StoragesOf(receiver),
+            _ => Nowhere,
+        };
+    }
+
+    public bool IsOwnCopy(Expression receiver)
+    {
+        return OwnedTypes.IsValueHolder(receiver.Type)
+            && (IsFollowed(StoragesOf(receiver)) || StorageLocations.NotALocation(Operands.Unwrapped(receiver)) is not null);
+    }
+
+    public IEnumerable<CalledMember> CallsAt(object node)
+    {
+        return CalledMember.Of(node, enclosing, DirectionOf, building.GetValueOrDefault(node));
+    }
+
+    public CalledMember? SetterAt(Expression target, Expression value)
+    {
+        return CalledMember.Setting(target, value, enclosing);
+    }
+
+    private ImmutableHashSet<Held> Reached(Expression expression)
+    {
+        switch(expression)
+        {
+            case LocalReferenceExpression local:
+                return observed.GetValueOrDefault(local, Held.Nothing);
+
+            case ThisExpression or BackingFieldReferenceExpression:
+                return Instance;
+
+            case FieldReferenceExpression { Field.Modifiers.IsStatic: false } or PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, Getter.IsAuto: true } }
+                or MemberAccessExpression
+            {
+                Receiver: ThisExpression,
+                Member: FieldResult { Field.Modifiers.IsStatic: false } or PropertyResult { Property: { Modifiers.IsStatic: false, Getter.IsAuto: true } },
+            }:
+                return InstanceAt(PlaceOf(expression));
+
+            case FieldReferenceExpression or LiteralExpression or TypeReferenceExpression:
+                return Held.Nothing;
+
+            case MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: true } or PropertyResult { Property: { Modifiers.IsStatic: true, Getter: null or { IsAuto: true } } } }:
+                return Held.Nothing;
+
+            case SpreadSourceReadExpression read:
+                return Of(read.Source);
+
+            case ElementReadExpression element:
+                return (element.OwnershipSource ?? readFrom.GetValueOrDefault(element)) is { } source ? Of(source) : Held.Nothing;
+
+            case NewExpression when ResultTransfers.Source(expression) is { } payload:
+                return Of(payload);
+
+            case NewExpression creation:
+                return Built(creation);
+
+            case StackallocExpression or DefaultExpression:
+                return Held.Nothing;
+
+            case ArrayLiteralExpression array:
+                return array.Elements.Aggregate(Held.Nothing, (held, element) => held.Union(element is SpreadExpression spread
+                    ? ElementsOf(Of(spread.Operand), array.Type) : Of(element)));
+
+            case IndexExpression { Indexer: null, Slice: null } slice when Indexability.IsRange(slice.Index.Type) && Indexability.ArrayElement(slice.Receiver.Type) is not null:
+                return ElementsOf(Of(slice.Receiver), slice.Type);
+
+            case CloneExpression { CopiesOwnedFields: false } clone:
+                return PurityJudge.CloneOf(clone.Type) switch
+                {
+                    { IsDerivedClone: true } => Held.Nothing,
+                    { } declared => Resulting(new CalledMember(declared, declared.Name, TypeSubstitution.ForReceiver(clone.Type as ConstructedType), [])
+                    {
+                        Receiver = clone.Source,
+                        RunsOnInstance = true,
+                        DeclaringType = declared.DeclaringType,
+                        IsForeign = ForeignMembers.Is(declared),
+                    }),
+                    null => Of(clone.Source),
+                };
+
+            case LambdaExpression lambda:
+                return ((object?)lambda.Body ?? lambda.Result) is { } body ? ReturnedBy(body) : Held.Nothing;
+
+            case AsyncBlockExpression block:
+                return ReturnedBy(block.Body);
+
+            case AssignmentExpression assignment:
+                return Of(assignment.Value);
+
+            case ReplaceExpression replace:
+                return Of(replace.Slot);
+
+            case SwitchExpression choice:
+                return Union(choice.Arms.Select(arm => arm.Result));
+
+            case InvocationExpression when ResultTransfers.Source(expression) is { } payload:
+                return Of(payload);
+        }
+
+        var called = CallsAt(expression).ToList();
+
+        return called.Count > 0
+            ? called.Aggregate(Held.Nothing, (held, member) => held.Union(Resulting(member, expression)))
+            : Union(BodyWalker.ChildrenOf(expression).OfType<Expression>());
+    }
+
+    private ImmutableHashSet<Held> ElementsOf(ImmutableHashSet<Held> held, IMistType container)
+    {
+        return Indexability.ArrayElement(container) is { } element ? changeability.Narrowed(held, element) : held;
+    }
+
+    private ImmutableHashSet<Held> Resulting(CalledMember called, Expression? at = null)
+    {
+        if(signatureOf(called) is not { } signature)
+        {
+            return Union(called.Arguments.Select(argument => argument.Value)).Union(ReceiverOf(called))
+                .Union(called.Member is null && at is InvocationExpression call ? Of(call.Receiver) : Held.Nothing);
+        }
+
+        return [.. signature.Results.SelectMany(result => Mapped(called, result.Source, result.OnlyIf))];
+    }
+
+    private IEnumerable<Held> Mapped(CalledMember called, object source, TypeParameter? onlyIf)
+    {
+        var passed = source switch
+        {
+            _ when ReferenceEquals(source, Held.This) && called.RunsOnInstance => ReceiverOf(called),
+            _ when IsParameterOf(called, source) => Union(called.Arguments.Where(argument => ReferenceEquals(argument.Parameter, source)).Select(argument => argument.Value)),
+            _ => [new Held(source)],
+        };
+
+        return changeability.Closed(onlyIf, called.Closing).SelectMany(parameter => passed.Select(held => held with { OnlyIf = held.OnlyIf ?? parameter }));
+    }
+
+    private static bool IsParameterOf(CalledMember called, object source)
+    {
+        return called.Member is PropertyAccessor ? source is not null && !ReferenceEquals(source, Held.This)
+            : source is Parameter parameter && called.Member is Method method && method.ParametersList.Contains(parameter);
+    }
+
+    private ImmutableHashSet<Held> ReceiverOf(CalledMember called)
+    {
+        return called.Receiver is { } receiver ? Of(receiver) : called.RunsOnInstance ? Instance : Held.Nothing;
+    }
+
+    private ImmutableHashSet<Held> Union(IEnumerable<Expression> values)
+    {
+        return values.Aggregate(Held.Nothing, (held, value) => held.Union(Of(value)));
+    }
+
+    private void Relate(object node, Expression? scrutinee)
+    {
+        switch(node)
+        {
+            case AssignmentExpression assignment:
+                writtenBy[assignment.Target] = assignment;
+                break;
+
+            case CompoundAssignmentExpression compound:
+                writtenBy[compound.Target] = compound;
+                break;
+
+            case SwapExpression or ReplaceExpression:
+                foreach(var written in Exchanges.Written(node))
+                {
+                    writtenBy[written] = (Expression)node;
+                }
+
+                break;
+
+            case ForEachStatement { ElementConversion: { } conversion } loop:
+                ReadFrom(conversion, loop.Collection);
+                break;
+
+            case TupleDeconstructionStatement deconstruction:
+                foreach(var conversion in deconstruction.ElementConversions.OfType<ImplicitConversionExpression>())
+                {
+                    ReadFrom(conversion, deconstruction.Initializer);
+                }
+
+                break;
+
+            case NewExpression creation:
+                foreach(var entry in creation.Initializer)
+                {
+                    building[entry] = creation;
+                }
+
+                break;
+
+            case Pattern or PropertySubpattern or ListPatternElement when scrutinee is not null:
+                readFrom[node] = scrutinee;
+                break;
+        }
+
+        foreach(var child in BodyWalker.ChildrenOf(node))
+        {
+            Relate(child, node switch
+            {
+                IsPatternExpression test when child is Pattern => test.Scrutinee,
+                SwitchExpression match when child is SwitchArm => match.Scrutinee,
+                Pattern or PropertySubpattern or ListPatternElement => scrutinee,
+                SwitchArm when child is Pattern => scrutinee,
+                _ => null,
+            });
+        }
+    }
+
+    private void ReadFrom(ImplicitConversionExpression conversion, Expression source)
+    {
+        foreach(var element in BodyWalker.DescendantsAndSelf(conversion).OfType<ElementReadExpression>())
+        {
+            readFrom[element] = source;
+        }
+    }
+}

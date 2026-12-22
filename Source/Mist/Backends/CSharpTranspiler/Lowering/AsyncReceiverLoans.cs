@@ -172,7 +172,7 @@ internal static class AsyncReceiverLoans
 
     private static bool IsValue(Expression expression)
     {
-        return !TypeNameEmitter.IsReferenceKind(expression.Type);
+        return !TypeNameEmitter.IsHeldByReference(expression.Type);
     }
 
     private static bool Suspends(object body)

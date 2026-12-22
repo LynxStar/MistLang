@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -64,6 +65,34 @@ public sealed class AsyncReceiverRebindDecisionTests
 
         Assert.Equal(writes, AsyncReceiverWrites.Of(meter, default, body));
         Assert.False(AsyncReceiverWrites.Of(meter, default, body, followsRebinds: false));
+    }
+
+    [Theory]
+    [InlineData("class", false)]
+    [InlineData("class through another parameter", false)]
+    [InlineData("abstract", true)]
+    [InlineData("none", true)]
+    public void ARebindOntoAFieldOfAHeldObjectIsNoWriteOfTheReceiver(string bound, bool writes)
+    {
+        var holder = new TypeParameter("T", 0, meter.Scope, meter);
+        var outer = new TypeParameter("U", 1, meter.Scope, meter);
+        outer.ConstraintsList.Add(new TypeConstraint(f.Box));
+        if(bound != "none")
+        {
+            holder.ConstraintsList.Add(new TypeConstraint(bound switch
+            {
+                "class" => f.Box,
+                "abstract" => new AbstractType("IHeld", "Probe", new Scope(null), null, null),
+                _ => outer,
+            }));
+        }
+
+        var held = new Field("Held", holder, default, default) { DeclaringType = meter };
+        var part = new Field("Part", f.Int32, default, default) { DeclaringType = f.Box };
+        var source = new MemberAccessExpression(HandBuiltModel.Node(), Ref(held), "Part", f.Int32, member: new FieldResult(part, f.Box, []));
+        var body = HandBuiltModel.Block(Declare(own, Number()), Declare(alias, Ref(own)), Rebind(alias, source), Write(alias));
+
+        Assert.Equal(writes, AsyncReceiverWrites.Of(meter, default, body));
     }
 
     private static RefRebindStatement Rebind(LocalVariable local, Expression source)

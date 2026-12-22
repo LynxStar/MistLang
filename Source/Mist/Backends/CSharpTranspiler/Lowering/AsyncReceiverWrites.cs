@@ -5,6 +5,7 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -126,7 +127,13 @@ internal static class AsyncReceiverWrites
 
         private bool Through(Expression receiver)
         {
-            return ((receiver is ThisExpression && conformer is not null) || !TypeNameEmitter.IsReferenceKind(receiver.Type)) && Location(receiver);
+            return ((receiver is ThisExpression && conformer is not null) || !IsReference(receiver.Type)) && Location(receiver);
+        }
+
+        private bool IsReference(IMistType type)
+        {
+            // Without rebinds this judges who takes a cell, and a narrower answer there would hand a copy to members that share storage today.
+            return followsRebinds ? TypeNameEmitter.IsHeldByReference(type) : TypeNameEmitter.IsReferenceKind(type);
         }
 
         private bool OnReceiver(InvocationExpression call)
@@ -227,7 +234,7 @@ internal static class AsyncReceiverWrites
             return pattern switch
             {
                 PropertyPattern property => property.Subpatterns.Any(part => (part.Member is PropertyResult found && Reads(found.Property))
-                    || (part.Member is FieldResult && !TypeNameEmitter.IsReferenceKind(part.MemberType) && For(PurityJudge.DefinitionOf(part.MemberType) as StructType).PatternReads(part.Pattern))),
+                    || (part.Member is FieldResult && !IsReference(part.MemberType) && For(PurityJudge.DefinitionOf(part.MemberType) as StructType).PatternReads(part.Pattern))),
                 ListPattern list => Accessor(Answer(list.Count)?.Getter) || Accessor(Answer(list.Indexer)?.Getter) || Slice(list.Slice),
                 _ => BodyWalker.ChildrenOf(pattern).OfType<Pattern>().Any(PatternReads),
             };

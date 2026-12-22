@@ -76,6 +76,27 @@ public sealed class AsyncReceiverLoanTests
         Assert.DoesNotContain("=> ref this", code);
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public void AFieldTypedByAParameterBoundToAClassIsLentFromTheInstanceHeldWhenTheCallBegan(bool inStruct, bool throughAnotherParameter)
+    {
+        ConcreteType owner = inStruct ? HandBuiltModel.Struct("Own") : HandBuiltModel.Class("Own");
+        var inner = new Field("inner", Bounded(owner, throughAnotherParameter ? Bounded(owner, f.Box) : f.Box), default, default) { DeclaringType = owner };
+        owner.FieldsList.Add(inner);
+        unit.Types.Add(owner);
+        var raise = Raise(rebinds: true);
+        var receiver = new MemberAccessExpression(HandBuiltModel.Node(), Ref(inner), "kept", meter, member: new FieldResult(kept, f.Box, []));
+
+        Emit(raise, Use(owner, Run(CallOn(receiver, raise))));
+
+        var code = Result();
+        Assert.Matches(@"Meter\.Raise\(new MistAsyncLoan<Meter>\(\(\(\(this\.inner \?\? throw .*\) is var (\w+) \? .*\(\) => ref \1\.kept\)", code);
+        Assert.DoesNotContain("=> ref this", code);
+    }
+
     [Fact]
     public void AReadonlyFieldKeepsTheInstanceCallOfAMemberThatWritesOnlyThroughARebind()
     {
@@ -141,17 +162,22 @@ public sealed class AsyncReceiverLoanTests
     [InlineData("compound awaited", true)]
     [InlineData("compound", false)]
     [InlineData("read then await", false)]
+    [InlineData("compound awaited on an object held as a parameter's type", false)]
     [InlineData("own call with awaited argument", true)]
     [InlineData("own call", false)]
     public void OnlyStorageHeldWhileTheExpressionSuspendsRulesOutALoan(string shape, bool holds)
     {
         var plus = new Method("Plus", f.Int32, [new Parameter("n", f.Int32)], default) { DeclaringType = meter };
+        var level = new Field("Level", f.Int32, default, default) { DeclaringType = f.Box };
+        var held = new Field("held", Bounded(meter, f.Box), default, default) { DeclaringType = meter };
+        var onObject = new MemberAccessExpression(HandBuiltModel.Node(), Ref(held), "Level", f.Int32, member: new FieldResult(level, f.Box, []));
         Expression expression = shape switch
         {
             "store awaited" => Store(count, f.Call(f.Risky)),
             "store awaited sum" => Store(count, Add(Number(1), f.Call(f.Risky))),
-            "compound awaited" => Compound(f.Call(f.Risky)),
-            "compound" => Compound(Number(1)),
+            "compound awaited" => Compound(Ref(count), f.Call(f.Risky)),
+            "compound" => Compound(Ref(count), Number(1)),
+            "compound awaited on an object held as a parameter's type" => Compound(onObject, f.Call(f.Risky)),
             "read then await" => Add(Ref(count), f.Call(f.Risky)),
             "own call with awaited argument" => CallOn(new ThisExpression(HandBuiltModel.Node(), meter), plus, f.Call(f.Risky)),
             _ => CallOn(new ThisExpression(HandBuiltModel.Node(), meter), plus, Number(1)),
@@ -159,6 +185,14 @@ public sealed class AsyncReceiverLoanTests
         using var promotion = AsyncPromotion.Enter(f.Model.Model);
 
         Assert.Equal(holds, AsyncReceiverLoans.HoldsReceiver(HandBuiltModel.Block(Run(expression))));
+    }
+
+    private static TypeParameter Bounded(ConcreteType owner, IMistType bound)
+    {
+        var parameter = new TypeParameter($"T{owner.TypeParametersList.Count}", owner.TypeParametersList.Count, owner.Scope, owner);
+        parameter.ConstraintsList.Add(new TypeConstraint(bound));
+        owner.TypeParametersList.Add(parameter);
+        return parameter;
     }
 
     private Statement[] Bind(bool rebinds)
@@ -224,9 +258,9 @@ public sealed class AsyncReceiverLoanTests
         return new IndexExpression(HandBuiltModel.Node(), Ref(many), Number(0), meter);
     }
 
-    private CompoundAssignmentExpression Compound(Expression value)
+    private CompoundAssignmentExpression Compound(Expression target, Expression value)
     {
-        return new CompoundAssignmentExpression(HandBuiltModel.Node(), Ref(count), BinaryOperatorKind.Add, value, f.Int32, null, IncrementForm.None);
+        return new CompoundAssignmentExpression(HandBuiltModel.Node(), target, BinaryOperatorKind.Add, value, f.Int32, null, IncrementForm.None);
     }
 
     private BinaryExpression Add(Expression left, Expression right)

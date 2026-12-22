@@ -128,7 +128,9 @@ internal static partial class UsesTable
 
         if(!HoldsOwned(scope, view))
         {
-            return Takes.After([value]);
+            return Shares(value, scope.Value, scope.KeyType, view)
+                ? Takes.After([value], new Call { Refused = [Sharing(scope.Value, (object?)scope.Binding ?? scope.KeyType, scope.KeyType, view)] })
+                : Takes.After([value]);
         }
 
         var held = PlaceOf(scope, view);
@@ -139,9 +141,11 @@ internal static partial class UsesTable
         return Takes.After([value], new Call { Uses = uses, Starts = [held] });
     }
 
+    // A scope whose key is an Ordinary_Type would hand its value out as a Shared_Reference, to its binding and to every
+    // reader of that key, so it holds nothing: the installation is refused and its source keeps its state (Requirement 2.4).
     private static bool HoldsOwned(WithBlockStatement scope, BodyView view)
     {
-        return view.IsOwnedValue(scope.Value.Type);
+        return view.IsOwnedValue(scope.Value.Type) && (scope.KeyType is ErrorType || OwnedTypes.IsOwnedType(scope.KeyType, view.Clones));
     }
 
     private static bool IsOwned(Place place, BodyView view)

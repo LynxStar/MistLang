@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -232,6 +233,31 @@ public sealed class RefRebindAnalysisTests
         {
             Assert.Empty(diagnostics);
         }
+    }
+
+    [Theory]
+    [InlineData(ByRefDirection.Ref, false, true)]
+    [InlineData(ByRefDirection.In, false, true)]
+    [InlineData(ByRefDirection.In, true, true)]
+    [InlineData(ByRefDirection.None, false, false)]
+    [InlineData(ByRefDirection.None, true, false)]
+    public void AClrExtensionLendsTheLifetimeOfAReceiverItTakesByReference(ByRefDirection direction, bool temporary, bool refused)
+    {
+        var frames = new FrameFragments();
+        var alias = new LocalVariable("alias", frames.Integer) { IsRef = true };
+        var original = new LocalVariable("original", frames.Integer);
+        var inner = new LocalVariable("inner", frames.Point);
+        var make = new Method("Make", frames.Point, [], new MemberModifiers { IsStatic = true });
+        Expression receiver = temporary ? FrameFragments.Call(make, null, 27) : Ref(inner, 27);
+        var body = HandBuiltModel.Block(
+            new LocalDeclarationStatement(alias, Ref(original, 12)),
+            HandBuiltModel.Block(
+                new LocalDeclarationStatement(inner, FrameFragments.Call(make, null, 15)),
+                Rebind(alias, FrameFragments.Call(frames.ClrExtension(direction), receiver, 25))));
+
+        var diagnostics = frames.Model.Analyze(new EscapeAnalyzer(), body);
+
+        Assert.Equal(refused ? ["MIST0657"] : [], diagnostics.Select(diagnostic => diagnostic.Number.Value));
     }
 
     private static RefRebindStatement Rebind(LocalVariable alias, Expression source)

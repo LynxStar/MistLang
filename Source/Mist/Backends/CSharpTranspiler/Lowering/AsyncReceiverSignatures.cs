@@ -11,9 +11,25 @@ internal static class AsyncReceiverSignatures
     [ThreadStatic]
     private static IReadOnlyDictionary<(object Member, StructType Receiver), bool>? inScope;
 
+    [ThreadStatic]
+    private static IReadOnlySet<(object Member, StructType Receiver)>? rebinding;
+
+    [ThreadStatic]
+    private static IReadOnlySet<object>? lent;
+
     public static bool Writes(object member, StructType receiver)
     {
         return inScope?.GetValueOrDefault((member, receiver)) == true;
+    }
+
+    public static bool WritesThroughRebind(object member, StructType receiver)
+    {
+        return rebinding?.Contains((member, receiver)) == true;
+    }
+
+    public static bool TakesLoan(object member)
+    {
+        return lent?.Contains(member) == true;
     }
 
     public static bool MayAliasReceiver(Method method)
@@ -25,6 +41,7 @@ internal static class AsyncReceiverSignatures
     public static IDisposable Enter(Model model)
     {
         var signatures = new Dictionary<(object, StructType), bool>();
+        var rebinds = new HashSet<(object, StructType)>();
         foreach(var receiver in SourceTypes.Of(model).OfType<StructType>())
         {
             foreach(var owner in Declarations(receiver, model))
@@ -32,11 +49,7 @@ internal static class AsyncReceiverSignatures
                 foreach(var method in owner.EnumerateDelegates().Where(AsyncPromotion.EmitsAsync))
                 {
                     var declaration = AsyncPromotion.Declaration(method);
-                    var key = (declaration, receiver);
-                    if(!signatures.ContainsKey(key))
-                    {
-                        signatures.Add(key, AsyncReceiverWrites.Of(receiver, declaration.Modifiers, declaration.Body));
-                    }
+                    record(declaration, declaration.Modifiers, declaration.Body);
                 }
 
                 foreach(var property in owner.PropertiesList)
@@ -54,21 +67,37 @@ internal static class AsyncReceiverSignatures
 
             void recordAccessor(PropertyAccessor? accessor, MemberModifiers modifiers)
             {
-                if(accessor is not null && AsyncPromotion.IsPromoted(accessor) && !signatures.ContainsKey((accessor, receiver)))
+                if(accessor is not null && AsyncPromotion.IsPromoted(accessor))
                 {
-                    signatures.Add((accessor, receiver), AsyncReceiverWrites.Of(receiver, accessor.OwnModifiers ?? modifiers,
-                        accessor.Body ?? (object?)accessor.ExpressionBody));
+                    record(accessor, accessor.OwnModifiers ?? modifiers, accessor.Body ?? (object?)accessor.ExpressionBody);
+                }
+            }
+
+            void record(object member, MemberModifiers modifiers, object? body)
+            {
+                if(signatures.TryAdd((member, receiver), false))
+                {
+                    signatures[(member, receiver)] = AsyncReceiverWrites.Of(receiver, modifiers, body, followsRebinds: false);
+                    if(!signatures[(member, receiver)] && AsyncReceiverWrites.Of(receiver, modifiers, body))
+                    {
+                        _ = rebinds.Add((member, receiver));
+                    }
                 }
             }
         }
 
-        return Enter(signatures);
+        var scope = Enter(signatures, rebinds);
+        lent = AsyncReceiverLoans.Of(model);
+        return scope;
     }
 
-    internal static IDisposable Enter(IReadOnlyDictionary<(object Member, StructType Receiver), bool> signatures)
+    internal static IDisposable Enter(IReadOnlyDictionary<(object Member, StructType Receiver), bool> signatures,
+        IReadOnlySet<(object Member, StructType Receiver)>? rebinds = null)
     {
-        var scope = new Scope(inScope);
+        var scope = new Scope(inScope, rebinding, lent);
         inScope = signatures;
+        rebinding = rebinds;
+        lent = null;
         return scope;
     }
 
@@ -85,11 +114,14 @@ internal static class AsyncReceiverSignatures
         }
     }
 
-    private sealed class Scope(IReadOnlyDictionary<(object Member, StructType Receiver), bool>? outer) : IDisposable
+    private sealed class Scope(IReadOnlyDictionary<(object Member, StructType Receiver), bool>? outer,
+        IReadOnlySet<(object Member, StructType Receiver)>? outerRebinding, IReadOnlySet<object>? outerLent) : IDisposable
     {
         public void Dispose()
         {
             inScope = outer;
+            rebinding = outerRebinding;
+            lent = outerLent;
         }
     }
 }

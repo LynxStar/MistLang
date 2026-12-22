@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -20,6 +21,7 @@ namespace Mist.Tests.Backend;
 public sealed class SlotBridgeEmissionTests
 {
     private static readonly MemberModifiers Public = new() { Accessibility = Accessibility.Public };
+    private static readonly MemberModifiers Qualified = new() { Accessibility = Accessibility.Private };
     private static readonly MistAssembly Source = new("Probe", MistAssemblyKind.Self);
 
     private readonly HandBuiltModel built = new();
@@ -50,11 +52,11 @@ public sealed class SlotBridgeEmissionTests
     [InlineData("hidden", "Probe.ITransform<int, string> Probe.IConverter<int>.Again(int input) => ((Parent)this).Again(input);")]
     [InlineData("overload", "")]
     [InlineData("absent", "")]
-    [InlineData("qualified", "")]
+    [InlineData("qualified", "Probe.ITransform<int, string> Probe.IConverter<int>.Again(int input) => this.__Again_IntConverter0(input);")]
     public void ADefaultedSlotReturn_IsBridgedOnlyToAMemberThatFillsTheSlot(string filler, string expected)
     {
         var (converter, slot) = Converter(declaration: null);
-        Defaulted(converter, slot);
+        Defaulted(converter, "Again", Converted(slot), new Parameter("input", converter.TypeParametersList[0]));
         var (implementor, nested) = Implementor(converter);
         var parent = HandBuiltModel.Class("Parent");
         implementor.BaseType = parent;
@@ -94,7 +96,7 @@ public sealed class SlotBridgeEmissionTests
     public void ADefaultedSlot_IsBridgedWhereADerivedClassImplementsItsAbstractAgain()
     {
         var (converter, slot) = Converter(declaration: null);
-        Defaulted(converter, slot);
+        Defaulted(converter, "Again", Converted(slot), new Parameter("input", converter.TypeParametersList[0]));
         var (parent, nested) = Implementor(converter);
         var derived = HandBuiltModel.Class("Derived", parent);
         _ = Member(derived, "Again", new ConstructedType(nested, [built.Type("String")]), new Parameter("input", built.Type("Int32")));
@@ -200,9 +202,8 @@ public sealed class SlotBridgeEmissionTests
         var (converter, slot) = Converter(declaration: null);
         Property(converter, Converted(slot), settable);
         var (implementor, nested) = Implementor(converter);
-        var bound = Assert.IsType<ConstructedType>(Assert.IsType<TypeConstraint>(Assert.Single(slot.ConstraintsList)).ConstraintType);
         var answer = spellsBound
-            ? new ConstructedType(bound.Definition, [built.Type("Int32"), built.Type("String")])
+            ? Spelling(slot)
             : new ConstructedType(nested, [built.Type("String")]);
         Property(implementor, answer, settable);
 
@@ -230,6 +231,404 @@ public sealed class SlotBridgeEmissionTests
         Assert.Equal("Current", Assert.IsType<NameValue>(refusal.Arguments[2]).Name);
     }
 
+    [Theory]
+    [InlineData("inherited-abstract")]
+    [InlineData("optional")]
+    [InlineData("indexer")]
+    [InlineData("inherited-answer")]
+    [InlineData("qualified")]
+    public void EachFormAnErasedSlotIsAnsweredIn_IsBridgedToItsAnswerOnce(string form)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        var (implementor, nested) = Implementor(converter);
+        IMistType declared = Converted(slot);
+        IMistType answer = new ConstructedType(nested, [built.Type("String")]);
+        ConcreteType answering = implementor;
+        IMistType? qualifier = null;
+        var (erased, method, property) = ("Probe.ITransform<int, string>", "Make", "Current");
+
+        switch(form)
+        {
+            case "inherited-abstract":
+                implementor.BaseAbstractTypes.Clear();
+                implementor.BaseAbstractTypes.Add(Deriving(converter));
+                break;
+            case "optional":
+                (declared, answer, erased) = (Optional(declared), Optional(answer), erased + "?");
+                break;
+            case "inherited-answer":
+                answering = HandBuiltModel.Class("Root");
+                implementor.BaseType = answering;
+                break;
+            case "qualified":
+                qualifier = Assert.Single(implementor.BaseAbstractTypes);
+                (method, property) = ("__Make_IntConverter0", "__Current_IntConverter0");
+                break;
+        }
+
+        const string contract = "Probe.IConverter<int>";
+        var expected = new List<string>();
+
+        if(form == "indexer")
+        {
+            Index(converter, declared, settable: false, new Parameter("at", converter.TypeParametersList[0]));
+            Index(implementor, answer, settable: false, new Parameter("index", built.Type("Int32")));
+            expected.Add($"{erased} {contract}.this[int at] => this[at];");
+        }
+        else
+        {
+            _ = Member(converter, "Make", declared, new Parameter("seed", converter.TypeParametersList[0]));
+            Property(converter, declared, settable: false);
+            _ = Member(answering, "Make", answer, qualifier, new Parameter("from", built.Type("Int32")));
+            Property(answering, answer, settable: false, qualifier);
+            expected.Add($"{erased} {contract}.Make(int seed) => this.{method}(seed);");
+            expected.Add($"{erased} {contract}.Current => this.{property};");
+        }
+
+        var (bridge, diagnostics) = Bridge(implementor);
+
+        Assert.Equal(expected, bridge.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AQualifiedMember_WritesItsOwnForwarderOnlyWhereItsSlotIsNotErased(bool erased, bool forwards)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        converter.TypeSlotsList.Add(new TypeSlot("Item", 1, converter.Scope, converter));
+        var (implementor, nested) = Implementor(converter);
+        implementor.NestedTypes.Add(new TypeAlias("Item", "Probe", new Scope(implementor.Scope), implementor, new TypeAliasDeclarationNode()) { AliasedType = built.Type("Boolean") });
+        var closing = Assert.Single(implementor.BaseAbstractTypes);
+        IMistType declared = erased ? Converted(slot) : built.Type("String");
+        IMistType answer = erased ? new ConstructedType(nested, [built.Type("String")]) : built.Type("String");
+        _ = Member(converter, "Make", declared);
+        Property(converter, declared, settable: false);
+        var method = Member(implementor, "Make", answer, closing);
+        Property(implementor, answer, settable: false, closing);
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
+
+        MethodEmitter.Emit(method, emitReadonly: false, writer, diagnostics);
+        PropertyEmitter.Emit(Assert.Single(implementor.PropertiesList), emitReadonly: false, readonlyGetter: false, writer, diagnostics);
+
+        var emitted = writer.ToString();
+        const string contract = "string Probe.IConverter<int, bool>.";
+        Assert.Contains("__Make_IntConverter0()", emitted, StringComparison.Ordinal);
+        Assert.Equal(forwards, emitted.Contains(contract + "Make() => this.__Make_IntConverter0();", StringComparison.Ordinal));
+        Assert.Equal(forwards, emitted.Contains(contract + "Current { get => this.__Current_IntConverter0; }", StringComparison.Ordinal));
+        Assert.Equal(forwards, emitted.Contains("IConverter", StringComparison.Ordinal));
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData("optional", false)]
+    [InlineData("optional", true)]
+    [InlineData("inherited-abstract", false)]
+    [InlineData("inherited-abstract", true)]
+    [InlineData("indexer", false)]
+    [InlineData("indexer", true)]
+    [InlineData("indexer-value", false)]
+    [InlineData("indexer-value", true)]
+    [InlineData("qualified-over-default", false)]
+    [InlineData("qualified-over-default", true)]
+    public void AnArgumentTypedByAnErasedSlot_IsRefusedOnlyWhereItsAnswerDoesNotSpellTheBound(string form, bool spellsBound)
+    {
+        var (converter, slot) = Converter(Declaration());
+        var (implementor, nested) = Implementor(converter);
+        IMistType declared = Converted(slot);
+        IMistType answer = spellsBound
+            ? Spelling(slot)
+            : new ConstructedType(nested, [built.Type("String")]);
+        var (parameter, member) = ("held", "this[]");
+
+        switch(form)
+        {
+            case "optional":
+                member = "Put";
+                _ = Member(converter, member, built.Type("String"), new Parameter("held", Optional(declared)));
+                _ = Member(implementor, member, built.Type("String"), new Parameter("held", Optional(answer)));
+                break;
+            case "inherited-abstract":
+                member = "Put";
+                _ = Member(converter, member, built.Type("String"), new Parameter("held", declared));
+                _ = Member(implementor, member, built.Type("String"), new Parameter("held", answer));
+                implementor.BaseAbstractTypes.Clear();
+                implementor.BaseAbstractTypes.Add(Deriving(converter));
+                break;
+            case "qualified-over-default":
+                member = "Put";
+                Defaulted(converter, member, built.Type("String"), new Parameter("held", declared));
+                _ = Member(implementor, member, built.Type("String"), Assert.Single(implementor.BaseAbstractTypes), new Parameter("held", answer));
+                break;
+            case "indexer":
+                Index(converter, built.Type("String"), settable: false, new Parameter("held", declared));
+                Index(implementor, built.Type("String"), settable: false, new Parameter("held", answer));
+                break;
+            default:
+                parameter = "value";
+                Index(converter, declared, settable: true, new Parameter("at", built.Type("Int32")));
+                Index(implementor, answer, settable: true, new Parameter("at", built.Type("Int32")));
+                break;
+        }
+
+        var (bridge, diagnostics) = Bridge(implementor);
+
+        Assert.Empty(bridge);
+        (DiagnosticNumber, string, string)[] refused = spellsBound ? [] : [(BackendDiagnostics.ParameterizedTypeSlotInParameter.Number, parameter, member)];
+        Assert.Equal(refused, diagnostics.Admitted.Select(refusal =>
+            (refusal.Number, Assert.IsType<NameValue>(refusal.Arguments[0]).Name, Assert.IsType<NameValue>(refusal.Arguments[2]).Name)));
+    }
+
+    [Theory]
+    [InlineData(true, "")]
+    [InlineData(false, "Probe.ITransform<int, string> Probe.IConverter<int>.Make<T>(T? seed) where T : class => this.Make<T>(seed);")]
+    public void AGenericAnswer_IsBridgedUnderItsSlotsClassConstraintUnlessItAlreadySpellsTheBound(bool spellsBound, string expected)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        var (implementor, nested) = Implementor(converter);
+        IMistType answer = spellsBound
+            ? Spelling(slot)
+            : new ConstructedType(nested, [built.Type("String")]);
+
+        foreach(var (owner, result) in new (MemberType, IMistType)[] { (converter, Converted(slot)), (implementor, answer) })
+        {
+            var seed = new TypeParameter("T", 0, owner.Scope, owner);
+            seed.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Class));
+            var method = Member(owner, "Make", result, new Parameter("seed", Optional(seed)));
+            method.TypeParametersList.Add(seed);
+            seed.DeclaringMethod = method;
+        }
+
+        var (bridge, diagnostics) = Bridge(implementor);
+
+        Assert.Equal(expected, bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData("promoted", "this.Make(seed).GetAwaiter().GetResult()")]
+    [InlineData("fewer-constraints", "this.Make<T>(seed)")]
+    [InlineData("constraint-overload", "this.Make\u02B91<T>(seed)")]
+    [InlineData("qualified", "this.__Make_IntConverter0(seed)")]
+    public void ADefaultedOptionalSlot_IsBridgedOnceToAnAnswerCSharpDoesNotMatch(string form, string call)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        var (implementor, nested) = Implementor(converter);
+        var declared = Optional(Converted(slot));
+        IMistType answer = Optional(form == "constraint-overload" ? Spelling(slot) : new ConstructedType(nested, [built.Type("String")]));
+
+        if(form is "promoted" or "qualified")
+        {
+            Defaulted(converter, "Make", declared, new Parameter("seed", built.Type("Int32")));
+            built.Model.TaskDrops.RecordDrop(Member(implementor, "Make", answer, new Parameter("seed", built.Type("Int32"))));
+
+            if(form == "qualified")
+            {
+                _ = Member(implementor, "Make", answer, Assert.Single(implementor.BaseAbstractTypes), new Parameter("seed", built.Type("Int32")));
+            }
+        }
+        else
+        {
+            _ = Generic(converter, declared, TypeParameterConstraintKind.Class, HandBuiltModel.Block());
+
+            if(form == "constraint-overload")
+            {
+                Overloads(implementor, answer, TypeParameterConstraintKind.Struct, TypeParameterConstraintKind.Class);
+                implementor.MethodsList.Reverse();
+            }
+            else
+            {
+                _ = Generic(implementor, answer, constraint: null);
+            }
+        }
+
+        var (bridge, diagnostics) = Bridge(implementor, everyEmitter: true);
+
+        var generic = form is "fewer-constraints" or "constraint-overload";
+        Assert.Equal($"Probe.ITransform<int, string>? Probe.IConverter<int>.Make{(generic ? "<T>(T seed)" : "(int seed)")} => {call};", bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAnswerAmongConstraintOverloads_IsTheOneItsSlotsConstraintSelects(bool optional)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        var (implementor, nested) = Implementor(converter);
+        IMistType answer = new ConstructedType(nested, [built.Type("String")]);
+        _ = Generic(converter, optional ? Optional(Converted(slot)) : Converted(slot), TypeParameterConstraintKind.Class);
+        Overloads(implementor, optional ? Optional(answer) : answer, TypeParameterConstraintKind.Struct, TypeParameterConstraintKind.Class);
+
+        var (bridge, diagnostics) = Bridge(implementor, everyEmitter: true);
+
+        Assert.Equal($"Probe.ITransform<int, string>{(optional ? "?" : "")} Probe.IConverter<int>.Make<T>(T seed) => this.Make\u02B91<T>(seed);", bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData("optional", true, false)]
+    [InlineData("defaulted", true, false)]
+    [InlineData("required", true, true)]
+    [InlineData("optional", false, true)]
+    [InlineData("lifted", true, true)]
+    public void ABaseClassesQualifiedMember_IsBridgedAgainOnlyWhereItsOwnForwarderDoesNotAnswer(string form, bool spellsBound, bool bridges)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        var (implementor, nested) = Implementor(converter);
+        var closing = Assert.Single(implementor.BaseAbstractTypes);
+        IMistType declared = Converted(slot);
+        IMistType answer = spellsBound ? Spelling(slot) : new ConstructedType(nested, [built.Type("String")]);
+        var (erased, contract) = ("Probe.ITransform<int, string>", "Probe.IConverter<int>");
+
+        if(form is "optional" or "lifted")
+        {
+            (declared, answer, erased) = (Optional(declared), Optional(answer), erased + "?");
+        }
+
+        if(form == "lifted")
+        {
+            converter.TypeSlotsList.Add(new TypeSlot("Item", 1, converter.Scope, converter));
+            implementor.NestedTypes.Add(new TypeAlias("Item", "Probe", new Scope(implementor.Scope), implementor, new TypeAliasDeclarationNode()) { AliasedType = built.Type("Boolean") });
+            contract = "Probe.IConverter<int, bool>";
+        }
+
+        if(form == "defaulted")
+        {
+            Defaulted(converter, "Make", declared);
+        }
+        else
+        {
+            _ = Member(converter, "Make", declared);
+        }
+
+        var root = HandBuiltModel.Class("Root");
+        root.BaseAbstractTypes.Add(closing);
+        _ = Member(root, "Make", answer, closing);
+        implementor.BaseType = root;
+        _ = Member(implementor, "Make", answer);
+
+        var (bridge, diagnostics) = Bridge(implementor, everyEmitter: true);
+
+        Assert.Equal(bridges ? $"{erased} {contract}.Make() => this.__Make_Root0();" : "", bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Theory]
+    [InlineData("bound", true, "")]
+    [InlineData("bound", false, "")]
+    [InlineData("narrowed", true, "this.Make()")]
+    [InlineData("narrowed", false, "")]
+    [InlineData("promoted", true, "this.Make().GetAwaiter().GetResult()")]
+    [InlineData("promoted", false, "")]
+    [InlineData("private", true, "this.Make()")]
+    [InlineData("private", false, "")]
+    [InlineData("undeclared", true, "")]
+    public void ABaseClassThatQualifiesASlotItReachesThroughAnotherAbstract_LeavesItToTheMemberTheDerivingTypeDeclares(
+        string own, bool listsTheSlotsAbstract, string call)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        _ = Member(converter, "Make", Converted(slot));
+        var (implementor, nested) = Implementor(converter);
+        var closing = Assert.Single(implementor.BaseAbstractTypes);
+        var root = HandBuiltModel.Class("Root");
+        root.BaseAbstractTypes.Add(Deriving(converter));
+        _ = Member(root, "Make", Spelling(slot), closing);
+        implementor.BaseType = root;
+
+        if(!listsTheSlotsAbstract)
+        {
+            implementor.BaseAbstractTypes[0] = Deriving(converter);
+        }
+
+        if(own != "undeclared")
+        {
+            var answer = own == "narrowed" ? new ConstructedType(nested, [built.Type("String")]) : Spelling(slot);
+            var declared = new Method("Make", answer, [], own == "private" ? Qualified : Public) { DeclaringType = implementor };
+            implementor.MethodsList.Add(declared);
+
+            if(own == "promoted")
+            {
+                built.Model.TaskDrops.RecordDrop(declared);
+            }
+        }
+
+        var (bridge, diagnostics) = Bridge(implementor, everyEmitter: true);
+
+        Assert.Equal(call.Length > 0 ? $"Probe.ITransform<int, string> Probe.IConverter<int>.Make() => {call};" : "", bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    private static void Overloads(MemberType owner, IMistType result, params TypeParameterConstraintKind[] constraints)
+    {
+        foreach(var (constraint, place) in constraints.Select((constraint, place) => (constraint, place)))
+        {
+            Generic(owner, result, constraint).ConstraintOverloadName = $"Make\u02B9{place}";
+        }
+    }
+
+    private static Method Generic(MemberType owner, IMistType result, TypeParameterConstraintKind? constraint, Block? body = null)
+    {
+        var type = new TypeParameter("T", 0, owner.Scope, owner);
+        var method = new Method("Make", result, [new Parameter("seed", type)], Public)
+        {
+            DeclaringType = owner,
+            DeclarationNode = Declaration(),
+            Body = body,
+        };
+
+        if(constraint is { } kind)
+        {
+            type.ConstraintsList.Add(new KeywordConstraint(kind));
+        }
+
+        method.TypeParametersList.Add(type);
+        type.DeclaringMethod = method;
+        owner.MethodsList.Add(method);
+        return method;
+    }
+
+    private static void Defaulted(MemberType owner, string name, IMistType result, params Parameter[] parameters)
+    {
+        owner.MethodsList.Add(new Method(name, result, [.. parameters], Public) { DeclaringType = owner, Body = HandBuiltModel.Block() });
+    }
+
+    private ConstructedType Spelling(TypeSlot slot)
+    {
+        return new ConstructedType(Bound(slot).Definition, [built.Type("Int32"), built.Type("String")]);
+    }
+
+    private ConstructedType Deriving(AbstractType converter)
+    {
+        var derived = new AbstractType("IDerived<>", "Probe", new Scope(null), null, null) { Assembly = Source };
+        var input = new TypeParameter("TSeed", 0, derived.Scope, derived);
+        derived.TypeParametersList.Add(input);
+        derived.BaseAbstractTypes.Add(new ConstructedType(converter, [input]));
+        return new ConstructedType(derived, [built.Type("Int32")]);
+    }
+
+    private UnionType Optional(IMistType type)
+    {
+        return new UnionType([type, built.Type("Void")]);
+    }
+
+    private static ConstructedType Bound(TypeSlot slot)
+    {
+        return Assert.IsType<ConstructedType>(Assert.IsType<TypeConstraint>(Assert.Single(slot.ConstraintsList)).ConstraintType);
+    }
+
+    private static void Index(MemberType owner, IMistType type, bool settable, Parameter parameter)
+    {
+        owner.IndexersList.Add(new Indexer(type, [parameter], Public)
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = settable ? new PropertyAccessor { IsAuto = true } : null,
+        });
+    }
+
     private static BodyTypeTypeDeclarationNode Declaration()
     {
         return new BodyTypeTypeDeclarationNode
@@ -239,10 +638,11 @@ public sealed class SlotBridgeEmissionTests
         };
     }
 
-    private static void Property(MemberType owner, IMistType type, bool settable)
+    private static void Property(MemberType owner, IMistType type, bool settable, IMistType? closing = null)
     {
-        owner.PropertiesList.Add(new Property("Current", type, Public)
+        owner.PropertiesList.Add(new Property("Current", type, closing is null ? Public : Qualified)
         {
+            ImplementedClosing = closing,
             DeclaringType = owner,
             Getter = new PropertyAccessor { IsAuto = true },
             Setter = settable ? new PropertyAccessor { IsAuto = true } : null,
@@ -281,18 +681,14 @@ public sealed class SlotBridgeEmissionTests
         return (implementor, nested);
     }
 
-    private void Defaulted(AbstractType converter, TypeSlot slot)
-    {
-        converter.MethodsList.Add(new Method("Again", Converted(slot), [new Parameter("input", converter.TypeParametersList[0])], Public)
-        {
-            DeclaringType = converter,
-            Body = HandBuiltModel.Block(),
-        });
-    }
-
     private static Method Member(MemberType owner, string name, IMistType result, params Parameter[] parameters)
     {
-        var method = new Method(name, result, [.. parameters], Public) { DeclaringType = owner };
+        return Member(owner, name, result, closing: null, parameters);
+    }
+
+    private static Method Member(MemberType owner, string name, IMistType result, IMistType? closing, params Parameter[] parameters)
+    {
+        var method = new Method(name, result, [.. parameters], closing is null ? Public : Qualified) { DeclaringType = owner, ImplementedClosing = closing };
         owner.MethodsList.Add(method);
         return method;
     }
@@ -306,7 +702,8 @@ public sealed class SlotBridgeEmissionTests
         return method;
     }
 
-    private (string Bridge, DiagnosticBag Diagnostics) Bridge(ClassType implementor, bool packs = false, IReadOnlyList<IMistType>? reimplemented = null)
+    private (string Bridge, DiagnosticBag Diagnostics) Bridge(
+        ClassType implementor, bool everyEmitter = false, bool packs = false, IReadOnlyList<IMistType>? reimplemented = null)
     {
         var writer = new CSharpWriter();
         var diagnostics = new DiagnosticBag(PipelineStage.Backend);
@@ -314,7 +711,14 @@ public sealed class SlotBridgeEmissionTests
 
         using(AsyncPromotion.Enter(built.Model))
         {
-            SlotBridgeEmitter.Emit(implementor, writer, diagnostics, ref any, reimplemented);
+            if(everyEmitter)
+            {
+                AsyncSlotBridgeEmitter.Emit(implementor, writer, diagnostics, ref any);
+                ConstraintSlotBridgeEmitter.Emit(implementor, writer, diagnostics, ref any);
+                DistinctAnswerEmitter.Emit(implementor, writer, diagnostics, ref any);
+            }
+
+            SlotBridgeEmitter.Emit(implementor, writer, diagnostics, ref any, reimplemented: reimplemented);
             if(packs)
             {
                 PackSlotBridgeEmitter.Emit(implementor, writer, diagnostics, ref any);

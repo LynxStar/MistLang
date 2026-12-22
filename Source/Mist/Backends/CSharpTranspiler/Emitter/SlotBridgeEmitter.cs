@@ -2,76 +2,56 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// Reconciles a method, or a property read, whose type is a parameterized associated type slot with the
-/// erased signature the emitted interface declares for it.
+/// Reconciles a method, a property read or an indexer read whose type is a parameterized associated type slot,
+/// or an optional of one, with the erased signature the emitted interface declares for it.
 /// <para>
 /// The implementor keeps returning its own nested type, because that is what the call site named and
 /// what its members are reached through; the interface asks for the slot's bound, because
 /// <see cref="SlotLift"/> has no higher-kinded parameter to lift the slot to. An EXPLICIT
-/// implementation forwarding to the public member satisfies both, and only in return position --
+/// implementation forwarding to the answering member satisfies both, and only in return position --
 /// widening a result is sound where narrowing an argument, a setter's value included, is not.
 /// </para>
 /// </summary>
 internal static class SlotBridgeEmitter
 {
-    public static void Emit(
-        ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted,
-        IReadOnlyList<IMistType>? reimplemented = null, IReadOnlyCollection<(Method Slot, string Signature)>? explicitDispatchers = null)
+    public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted,
+        IReadOnlyCollection<(Method Slot, string Signature)>? explicitDispatchers = null, IReadOnlyList<IMistType>? reimplemented = null)
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
+        var bridged = (explicitDispatchers ?? []).Select(dispatch => dispatch.Signature).ToHashSet(StringComparer.Ordinal);
 
-        foreach(var reached in SlotLift.Reached(type))
+        foreach(var (reached, definition, substitution) in ConformanceAnalyzer.ReachedTypes(SlotLift.Reached(type), interner: null, type))
         {
-            if(SlotLift.Definition(reached) is not AbstractType definition)
+            var closing = new Closing(type, reached, definition, substitution, fillers, bridged);
+
+            foreach(var slot in definition.MethodsList)
             {
-                continue;
+                EmitMethod(closing, slot, writer, diagnostics, ref anyEmitted);
             }
 
-            var substitution = TypeSubstitution.ForParameters(
-                definition.TypeParametersList,
-                reached is ConstructedType constructed ? constructed.TypeArguments : []);
-
-            foreach(var method in definition.MethodsList)
+            foreach(var slot in definition.PropertiesList)
             {
-                if(method.Body is not null || !type.MethodsList.Any(own => own.Name == method.Name))
-                {
-                    continue;
-                }
-
-                ReportParameters(method, definition, diagnostics);
-
-                if(SlotLift.Erased(method.ReturnType) is null || PackSlotBridgeEmitter.Arguments(method, substitution) is not null)
-                {
-                    continue;
-                }
-
-                var interfaceName = TypeNameEmitter.Emit(SlotLift.Base(reached, type) ?? reached);
-                var source = ConformanceAnswers.Forwarded(method, substitution, fillers)?.Method;
-
-                TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                var name = $"{interfaceName}.{OverloadNames.Spelled(method)}";
-                var (signature, arguments) = MethodEmitter.Forwarder(method, source, name, diagnostics, substitution);
-                var target = OverloadNames.Spelled(source ?? method) + MethodEmitter.ForwardingTypeArguments(method, source);
-                using var closed = TypeNameEmitter.Substituting(substitution);
-                SlotBridgeBody.Emit(type, source, writer, signature, target, arguments, method);
+                EmitProperty(closing, slot, writer, diagnostics, ref anyEmitted);
             }
 
-            foreach(var property in definition.PropertiesList)
+            foreach(var slot in definition.IndexersList)
             {
-                EmitProperty(type, reached, definition, property, substitution, fillers, writer, diagnostics, ref anyEmitted);
+                EmitIndexer(closing, slot, writer, diagnostics, ref anyEmitted);
             }
         }
 
-        EmitFilledDefaults(type, reimplemented ?? [], explicitDispatchers ?? [], fillers, writer, diagnostics, ref anyEmitted);
+        EmitFilledDefaults(type, reimplemented ?? [], fillers, bridged, writer, diagnostics, ref anyEmitted);
     }
 
     /// <summary>
@@ -80,11 +60,9 @@ internal static class SlotBridgeEmitter
     /// slot that also takes an erased parameter keeps its default: no forwarder can narrow the argument.
     /// </summary>
     private static void EmitFilledDefaults(
-        ConcreteType type, IReadOnlyList<IMistType> reimplemented, IReadOnlyCollection<(Method Slot, string Signature)> explicitDispatchers,
-        IReadOnlyList<ConformanceAnalyzer.Filler> fillers, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+        ConcreteType type, IReadOnlyList<IMistType> reimplemented, IReadOnlyList<ConformanceAnalyzer.Filler> fillers,
+        HashSet<string> bridged, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
     {
-        var bridged = explicitDispatchers.Select(dispatch => dispatch.Signature).ToHashSet(StringComparer.Ordinal);
-
         foreach(var (reached, definition, substitution) in ConformanceAnalyzer.ReachedTypes(SlotLift.Reached(type).Concat(reimplemented), interner: null, type))
         {
             foreach(var slot in definition.MethodsList)
@@ -110,48 +88,224 @@ internal static class SlotBridgeEmitter
         }
     }
 
-    private static void EmitProperty(
-        ConcreteType type, IMistType reached, AbstractType definition, Property property, TypeSubstitution substitution,
-        IReadOnlyList<ConformanceAnalyzer.Filler> fillers, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    public static bool Owns(ConcreteType type, IMistType reached, Method slot, TypeSubstitution substitution)
     {
-        if(SlotLift.Erased(property.Type) is null || property.Modifiers.IsRef
-            || QualifiedAnswers.Property(type, reached, property, substitution, interner: null) is not null
-            || ConformanceAnswers.Property(property, substitution, fillers, mappings: null, interner: null) is not { } answer)
-        {
-            return;
-        }
-
-        using var closed = TypeNameEmitter.Substituting(substitution);
-        var erased = TypeNameEmitter.Emit(property.Type);
-        if(erased == Spelled(answer))
-        {
-            return;
-        }
-
-        if(property.Setter is not null)
-        {
-            ReportParameter("value", property.Type, property.Name, definition, diagnostics);
-            return;
-        }
-
-        TypeEmitter.SeparateMember(writer, ref anyEmitted);
-        var name = $"{TypeNameEmitter.Emit(SlotLift.Base(reached, type) ?? reached)}.{IdentifierSpelling.Of(property.Name)}";
-        writer.WriteLine($"{erased} {name} => this.{IdentifierSpelling.Of(answer.Member.Name)};");
+        return SlotLift.Erased(slot.ReturnType) is not null
+            || (SlotLift.ErasesResult(slot.ReturnType)
+                && (QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is { } qualified
+                    ? !IsLeftToBaseClass(type, reached, slot, qualified, substitution)
+                    : slot.Body is null));
     }
 
-    private static string Spelled(ConformanceAnswers.PropertyAnswer answer)
+    /// <summary>
+    /// A base class's qualified member whose own forwarder C# already matches stays with C#'s interface mapping, where a
+    /// public member of the deriving type comes first, as it does for a slot whose type is not erased. A lifted slot the
+    /// deriving type refills names another C# interface, which the base class's forwarder does not implement. A base class
+    /// that lists the closing of a required erased slot itself keeps its qualified member as the answer.
+    /// </summary>
+    private static bool IsLeftToBaseClass(ConcreteType type, IMistType reached, Method slot, Method qualified, TypeSubstitution substitution)
     {
-        using var inherited = TypeNameEmitter.Substituting(answer.Source);
-        return TypeNameEmitter.Emit(answer.Member.Type);
+        return !ReferenceEquals(qualified.DeclaringType, type)
+            && (slot.Body is not null || SlotLift.Erased(slot.ReturnType) is null || !ListsQualifiedClosing(qualified))
+            && SlotLift.Lifted(reached).Count == 0
+            && Spelled(slot.ReturnType, SlotSignatures.Closing(slot, qualified, substitution))
+                == Spelled(qualified.ReturnType, ConformanceAnswers.SourceClosing(qualified, [], type));
     }
 
-    private static void ReportParameters(Method method, AbstractType definition, DiagnosticBag diagnostics)
+    private static bool ListsQualifiedClosing(Method qualified)
     {
-        foreach(var parameter in method.ParametersList)
+        return qualified is { DeclaringType: { } owner, ImplementedClosing: { } closing }
+            && SlotLift.Reached(owner).Any(listed => ContextKeys.Same(listed, closing));
+    }
+
+    public static bool Implements(Method qualified)
+    {
+        return Contract(qualified.ImplementedClosing) is var (definition, substitution)
+            && definition.MethodsList.Exists(slot => slot.Name == qualified.Name && SlotLift.ErasesResult(slot.ReturnType)
+                && SlotSignatures.Answers(slot, qualified, substitution, TypeSubstitution.Empty, interner: null));
+    }
+
+    public static bool Implements(Property qualified)
+    {
+        return Contract(qualified.ImplementedClosing) is var (definition, substitution)
+            && definition.PropertiesList.Find(slot => slot.Name == qualified.Name && SlotLift.ErasesResult(slot.Type)) is { } slot
+            && Spelled(slot.Type, substitution) != TypeNameEmitter.Emit(qualified.Type);
+    }
+
+    private static (AbstractType Definition, TypeSubstitution Substitution)? Contract(IMistType? closing)
+    {
+        return closing is not null && SlotLift.Definition(closing) is AbstractType definition
+            ? (definition, TypeSubstitution.ForReceiver(closing as ConstructedType))
+            : null;
+    }
+
+    private static void EmitMethod(Closing closing, Method slot, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    {
+        var (type, reached, _, substitution, fillers, bridged) = closing;
+        var answer = Answer(closing, slot);
+        var qualified = answer?.Member.ImplementedClosing is not null;
+
+        if(slot.Body is not null && !qualified)
         {
-            if(SlotLift.Erased(parameter.Type) is not null)
+            return;
+        }
+
+        var inherited = answer is null ? TypeSubstitution.Empty : ConformanceAnswers.SourceClosing(answer.Member, fillers, type);
+        ReportParameters(closing, slot, answer?.Member, inherited, diagnostics);
+
+        if(answer is not { Member: { } source } || !SlotLift.ErasesResult(slot.ReturnType) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
+            || AsyncSlotBridgeEmitter.IsWithheld(slot, reached)
+            || (qualified ? IsLeftToBaseClass(type, reached, slot, source, substitution) : ImplementsImplicitly(slot, source, substitution, inherited)))
+        {
+            return;
+        }
+
+        foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
+        {
+            using var copy = TypeEmitter.Copying(slot, source, arguments);
+            SlotBridgeBody.EmitForwarder(type, slot, source, closing.InterfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+        }
+    }
+
+    private static ConformanceAnswers.MethodAnswer? Answer(Closing closing, Method slot)
+    {
+        var (type, reached, _, substitution, fillers, _) = closing;
+        var answer = ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, type, reached);
+
+        if(answer is not { Member: { ImplementedClosing: not null } qualified } || !Declares(closing, slot)
+            || SlotLift.Erased(slot.ReturnType) is null || !IsLeftToBaseClass(type, reached, slot, qualified, substitution))
+        {
+            return answer;
+        }
+
+        var hidden = type.MethodsList.Where(own => own is { ImplementedClosing: null, Modifiers: { IsStatic: false, Accessibility: not Accessibility.Public } })
+            .Select(own => new ConformanceAnalyzer.Filler(own, null, null, TypeSubstitution.Empty));
+        return ConformanceAnswers.Method(slot, substitution, [.. fillers, .. hidden], mappings: null, interner: null, type) ?? answer;
+    }
+
+    private static bool Declares(Closing closing, Method slot)
+    {
+        return slot.Body is null && closing.Conformer.MethodsList.Exists(own => own.Name == slot.Name)
+            && SlotLift.Reached(closing.Conformer).Any(listed => ContextKeys.Same(listed, closing.Type));
+    }
+
+    private static bool ImplementsImplicitly(Method slot, Method answer, TypeSubstitution substitution, TypeSubstitution inherited)
+    {
+        return answer.Modifiers.Accessibility == Accessibility.Public
+            && Spelled(slot.ReturnType, SlotSignatures.Closing(slot, answer, substitution)) == Spelled(answer.ReturnType, inherited)
+            && OverloadNames.Spelled(slot) == OverloadNames.Spelled(answer)
+            && !AsyncPromotion.IsPromoted(answer)
+            && !ConstraintSlotBridgeEmitter.Diverges(slot, answer, substitution, inherited);
+    }
+
+    private static void EmitProperty(Closing closing, Property slot, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    {
+        var (type, reached, _, substitution, fillers, _) = closing;
+
+        if(!SlotLift.ErasesResult(slot.Type) || slot.Modifiers.IsRef
+            || ConformanceAnswers.Property(slot, substitution, fillers, mappings: null, interner: null, type, reached) is not { } answer
+            || !Widens(closing, slot.Type, answer.Member.Type, answer.Source, slot.Setter, slot.Name, diagnostics))
+        {
+            return;
+        }
+
+        var member = answer.Member.ImplementedClosing is null ? IdentifierSpelling.Of(answer.Member.Name) : QualifiedCall.HiddenName(answer.Member);
+        EmitRead(closing, slot.Type, IdentifierSpelling.Of(slot.Name), $"this.{member}", writer, ref anyEmitted);
+    }
+
+    private static void EmitIndexer(Closing closing, Indexer slot, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    {
+        const string name = "this[]";
+
+        if(slot.Modifiers.IsRef || closing.Fillers.FirstOrDefault(filler => filler.Indexer is { } own
+            && SlotSignatures.Answers(slot, own, closing.Substitution, filler.Substitution, interner: null)) is not { Indexer: { } answer } filler)
+        {
+            return;
+        }
+
+        foreach(var (declared, supplied) in slot.ParametersList.Zip(answer.ParametersList))
+        {
+            if(SlotLift.ErasesResult(declared.Type) && Spelled(declared.Type, closing.Substitution) != Spelled(supplied.Type, filler.Substitution))
             {
-                ReportParameter(parameter.Name, parameter.Type, method.Name, definition, diagnostics);
+                ReportParameter(declared.Name, declared.Type, name, closing.Definition, diagnostics);
+            }
+        }
+
+        if(!SlotLift.ErasesResult(slot.Type) || !Widens(closing, slot.Type, answer.Type, filler.Substitution, slot.Setter, name, diagnostics))
+        {
+            return;
+        }
+
+        using var closed = TypeNameEmitter.Substituting(closing.Substitution);
+        var parameters = ParameterEmitter.Emit(slot.ParametersList, diagnostics, isIndexer: true);
+        var arguments = slot.ParametersList.Select(parameter => ArgumentKeywords.For(parameter) + IdentifierSpelling.Of(parameter.Name));
+
+        if(OverloadNames.Marker(slot) is { } declaredMarker)
+        {
+            parameters = $"{OverloadNames.MarkerParameter(declaredMarker)}, {parameters}";
+        }
+
+        if(OverloadNames.Marker(answer) is { } marker)
+        {
+            arguments = arguments.Prepend(OverloadNames.MarkerArgument(marker));
+        }
+
+        EmitRead(closing, slot.Type, $"this[{parameters}]", $"this[{string.Join(", ", arguments)}]", writer, ref anyEmitted);
+    }
+
+    private static void EmitRead(Closing closing, IMistType type, string member, string read, CSharpWriter writer, ref bool anyEmitted)
+    {
+        var name = $"{closing.InterfaceName}.{member}";
+
+        if(closing.Bridged.Add(name))
+        {
+            TypeEmitter.SeparateMember(writer, ref anyEmitted);
+            writer.WriteLine($"{Spelled(type, closing.Substitution)} {name} => {read};");
+        }
+    }
+
+    private static bool Widens(Closing closing, IMistType slot, IMistType answer, TypeSubstitution source, PropertyAccessor? setter,
+        string member, DiagnosticBag diagnostics)
+    {
+        if(Spelled(slot, closing.Substitution) == Spelled(answer, source))
+        {
+            return false;
+        }
+
+        if(setter is not null)
+        {
+            ReportParameter("value", slot, member, closing.Definition, diagnostics);
+        }
+
+        return setter is null;
+    }
+
+    private static string Spelled(IMistType type, TypeSubstitution substitution)
+    {
+        using var closed = TypeNameEmitter.Substituting(substitution);
+        return TypeNameEmitter.Emit(type);
+    }
+
+    private static void ReportParameters(Closing closing, Method slot, Method? source, TypeSubstitution inherited, DiagnosticBag diagnostics)
+    {
+        if(!slot.ParametersList.Exists(parameter => SlotLift.ErasesResult(parameter.Type)))
+        {
+            return;
+        }
+
+        var (type, _, definition, substitution, _, _) = closing;
+        var declared = Declares(closing, slot);
+        var renaming = source is null ? substitution : SlotSignatures.Closing(slot, source, substitution);
+        var narrowed = ValuePack.Expand(slot.ParametersList, renaming, interner: null)
+            .Zip(source?.ParametersList ?? [])
+            .Where(pair => SlotLift.ErasesResult(pair.First.Type) && Spelled(pair.First.Type, renaming) != Spelled(pair.Second.Type, inherited))
+            .Select(pair => pair.First.Name).ToList();
+
+        foreach(var parameter in slot.ParametersList)
+        {
+            if((declared && SlotLift.Erased(parameter.Type) is not null) || narrowed.Contains(parameter.Name))
+            {
+                ReportParameter(parameter.Name, parameter.Type, slot.Name, definition, diagnostics);
             }
         }
     }
@@ -165,7 +319,14 @@ internal static class SlotBridgeEmitter
                 new NameValue(parameter),
                 DiagnosticSnapshot.Type(definition),
                 new NameValue(member),
-                DiagnosticSnapshot.Type(SlotLift.Definition(type)));
+                DiagnosticSnapshot.Type(SlotLift.Definition(OptionalUnion.InnerType(type) ?? type)));
         }
+    }
+
+    private sealed record Closing(
+        ConcreteType Conformer, IMistType Type, AbstractType Definition, TypeSubstitution Substitution,
+        IReadOnlyList<ConformanceAnalyzer.Filler> Fillers, HashSet<string> Bridged)
+    {
+        public string InterfaceName { get; } = TypeNameEmitter.Emit(SlotLift.Base(Type, Conformer) ?? Type);
     }
 }

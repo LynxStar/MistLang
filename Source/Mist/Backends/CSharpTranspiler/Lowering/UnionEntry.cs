@@ -1,7 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
@@ -12,8 +15,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// conversion by the CLR type alone: two implicit operators from <c>int[]</c> are a duplicate, and one
 /// would have to choose a tag the C# value cannot show. So such a constituent is entered through a named
 /// factory, picked here from the value's Mist type -- the constituent identical to it, else the only one
-/// it reaches for free. A value no single constituent claims is left to C#, which refuses it: choosing a
-/// tag for it is a language decision, not a lowering. A constituent spelled as an interface, an abstract's
+/// it reaches for free. A value no single constituent claims is left to C#, which refuses it, except where
+/// the value itself selects among refinements: see <see cref="Refinements"/>. A constituent spelled as an interface, an abstract's
 /// closing or one <see cref="SlotBases"/> answers, takes a factory too, since C# declares no user-defined
 /// conversion from an interface.
 /// </summary>
@@ -98,15 +101,85 @@ internal static class UnionEntry
             return null;
         }
 
-        return (constituent, NeedsFactory(union, constituent)
+        return (constituent, Entry(constituent, union, slot));
+    }
+
+    private static string Entry(IMistType constituent, UnionType union, IMistType slot)
+    {
+        return NeedsFactory(union, constituent)
             ? $"{UnionCarriers.Reference(union)}.{UnionCarrierNames.EntryFactory(constituent, union)}"
-            : $"({TypeNameEmitter.Emit(slot)})");
+            : $"({TypeNameEmitter.Emit(slot)})";
+    }
+
+    /// <summary>
+    /// The refined constituents a value of no constituent's type may satisfy, as Stage 5 reads them. The value
+    /// selects the first whose predicate it satisfies (type-unions spec Requirement 10.5), and Stage 5 has proved
+    /// there is one. The constituent C#'s own operators would select comes first, so a value it places rightly stays
+    /// there. Empty where that one is unrefined, since it holds every value, and where fewer than two could take it.
+    /// </summary>
+    public static IReadOnlyList<(IMistType Constituent, string Entry)> Refinements(Expression value, IMistType? slot)
+    {
+        var from = TypeNameEmitter.Closed(value.Type);
+
+        if(slot is null || Carrier(slot) is not { } union || Carrier(from) is not null || Entered(from, union) is not null)
+        {
+            return [];
+        }
+
+        var plain = Requirement.Unrefined(from);
+        var placed = Placed(value, Unwrapped(from, slot) ?? plain, union);
+
+        if(placed is not null && Requirement.Refined(placed) is null)
+        {
+            return [];
+        }
+
+        var admitting = union.Constituents.Where(constituent => Requirement.Refined(constituent) is not null
+            && (ConversionClassifier.Classify(plain, Requirement.Unrefined(constituent)) is ConversionKind.Identity or ConversionKind.Implicit
+                || ConstantConversion.Fits(value, constituent))).ToList();
+
+        return admitting.Count < 2
+            ? []
+            : [.. admitting.OrderByDescending(constituent => ReferenceEquals(constituent, placed))
+                .ThenBy(constituent => Distance(plain, Requirement.Unrefined(constituent), admitting))
+                .Select(constituent => (constituent, Entry(constituent, union, slot)))];
+    }
+
+    public static bool Satisfies(Expression value, IMistType refinement)
+    {
+        var known = Requirement.Constant(value) is { } constant ? Admitted.Exactly(constant) : Requirement.ValuesOf(value.Type) ?? Admitted.Everything;
+
+        return RefinementDecision.Judge(value, refinement, known, LiteralValue.Of(value)) is null;
+    }
+
+    private static IMistType? Placed(Expression value, IMistType from, UnionType union)
+    {
+        var constant = ConstantArithmetic.Value(value);
+        var applicable = union.Constituents.Where(constituent => !NeedsFactory(union, constituent)
+            && (ConversionRelation.IsWithinAsItself(from, Requirement.Unrefined(constituent))
+                || (constant is { } folded && ConstantConversion.Fits(folded, from, constituent)))).ToList();
+
+        return applicable.Find(constituent => ConversionRelation.IsIdentity(from, Requirement.Unrefined(constituent)))
+            ?? applicable.Find(constituent => applicable.All(other =>
+                ConversionRelation.IsWithinAsItself(Requirement.Unrefined(constituent), Requirement.Unrefined(other))));
+    }
+
+    private static int Distance(IMistType from, IMistType to, IReadOnlyList<IMistType> among)
+    {
+        if(ConversionClassifier.Classify(from, to) is not (ConversionKind.Identity or ConversionKind.Implicit))
+        {
+            return int.MaxValue;
+        }
+
+        return ConversionRelation.IsIdentity(from, to)
+            ? 0
+            : among.Count(other => ConversionClassifier.IsFree(Requirement.Unrefined(other), to, interner: null));
     }
 
     public static bool NeedsFactory(UnionType union, IMistType constituent)
     {
         var plain = Unaliased(constituent);
-        return plain is AbstractType or ConstructedType { Definition: AbstractType } || SlotBases.Answered(plain) is not null || SharesSpelling(union, constituent);
+        return plain is AbstractType or ConstructedType { Definition: AbstractType } || SlotBases.Answered(plain) is not null || UnknownClosings.Of(plain) is not null || SharesSpelling(union, constituent);
     }
 
     public static bool SharesSpelling(UnionType union, IMistType constituent, bool ignoreRefinements = false)

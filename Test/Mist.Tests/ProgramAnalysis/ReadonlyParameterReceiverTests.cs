@@ -96,10 +96,20 @@ public sealed class ReadonlyParameterReceiverTests
     [InlineData("c.Inner.Peek()")]
     [InlineData("var read = c.Inner.Count")]
     [InlineData("var read = c.Self")]
-    [InlineData("c.Inner.Fixed = 1")]
     public void AReadOrAReadonlyAccessThroughAReadonlyParameterIsAdmitted(string shape)
     {
         Assert.Empty(Analyze(shape, ParameterKind.Readonly));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReadonlySetterIsRefusedAsAReadonlyPropertyWhateverTheParameter(bool isReadonly)
+    {
+        var finding = Assert.Single(Analyze("c.Inner.Fixed = 1", isReadonly ? ParameterKind.Readonly : ParameterKind.Plain));
+
+        Assert.Equal("MIST0687", finding.Number.Value);
+        Assert.Equal("Cannot set readonly property 'Fixed' outside a constructor of 'Counter'.", finding.Message);
     }
 
     [Theory]

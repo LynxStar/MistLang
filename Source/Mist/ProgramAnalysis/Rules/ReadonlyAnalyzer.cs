@@ -539,6 +539,12 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                     ProgramAnalysisDiagnostics.ReadonlyContextSetsProperty, target.Node,
                     [target], new NameValue(set.Name), new NameValue(frame.Describe()));
             }
+            else if(frame.SetsOutsideConstruction(set, target))
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.ReadonlyPropertySet, target.Node,
+                    [target], new NameValue(set.Name), set.DeclaringType is { } declaring ? DiagnosticSnapshot.Type(declaring, declaring.Name) : new TypeValue("unavailable", "?"));
+            }
 
             return;
         }

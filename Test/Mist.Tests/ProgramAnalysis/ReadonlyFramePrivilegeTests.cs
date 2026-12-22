@@ -103,6 +103,40 @@ public sealed class ReadonlyFramePrivilegeTests
     }
 
     [Theory]
+    [InlineData("readonly-through-this", "MIST0687@38: Cannot set readonly property 'Fixed' outside a constructor of 'Box'.")]
+    [InlineData("readonly-bare", "MIST0687@38: Cannot set readonly property 'Fixed' outside a constructor of 'Box'.")]
+    [InlineData("readonly-through-another-instance", "MIST0687@38: Cannot set readonly property 'Fixed' outside a constructor of 'Box'.")]
+    [InlineData("readonly-getter-through-this", null)]
+    public void AnOrdinaryMethodSetsNoReadonlyProperty(string target, string? expected)
+    {
+        var reset = new Method("Reset", unit, [], default)
+        {
+            Body = HandBuiltModel.Block(Run(Write(SetTarget(target, Input("other", box))))),
+            DeclaringType = box,
+        };
+
+        Assert.Equal(Expect(expected), Reported(reset.Body!, reset));
+    }
+
+    [Theory]
+    [InlineData("readonly-through-this", false, null)]
+    [InlineData("readonly-bare", false, null)]
+    [InlineData("readonly-through-another-instance", false, "MIST0687@38: Cannot set readonly property 'Fixed' outside a constructor of 'Box'.")]
+    [InlineData("readonly-of-the-base-type", false, "MIST0687@38: Cannot set readonly property 'Inherited' outside a constructor of 'Root'.")]
+    [InlineData("readonly-through-this", true, "MIST0687@38: Cannot set readonly property 'Fixed' outside a constructor of 'Box'.")]
+    public void AnOrdinaryConstructorSetsOnlyItsOwnTypesReadonlyPropertiesThroughThis(string target, bool inLambda, string? expected)
+    {
+        var other = Input("other", box);
+        var set = Run(Write(SetTarget(target, other)));
+        var body = inLambda
+            ? Run(new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(set), false, new FunctionType([], unit)))
+            : set;
+        var constructor = new Constructor(box.Name, box, [other.Local.Parameter!], default) { Body = HandBuiltModel.Block(body), DeclaringType = box };
+
+        Assert.Equal(Expect(expected), Reported(constructor));
+    }
+
+    [Theory]
     [InlineData("readonly-block", "set", "MIST0259@38: Cannot set 'Fixed' from readonly block in constructor: " + CallsNoSetter)]
     [InlineData("lambda", "set", "MIST0259@38: Cannot set 'Fixed' from readonly constructor: " + CallsNoSetter)]
     [InlineData("lambda", "assign", "MIST0251@38: Cannot assign to field 'Value' within readonly member 'Box'.")]

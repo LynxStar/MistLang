@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -92,6 +93,11 @@ internal static class IntrinsicCalls
     public static bool ClonesAsItself(IMistType? type)
     {
         return type is not null && SlotLift.Definition(type) is ConcreteType { IsIntrinsic: true };
+    }
+
+    public static Expression? ClonedAsItself(InvocationExpression call)
+    {
+        return Classify(call.Method) == Respelling.CloneAsSelf ? (call.Receiver as MemberAccessExpression)?.Receiver : null;
     }
 
     private static string Receiver(Method callee, string? receiver)

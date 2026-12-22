@@ -96,7 +96,7 @@ internal sealed partial class UnionSpecialization
         active = plan;
         try
         {
-            plan.dependencies = new NestedUnionDependencies(model, [.. plan.types.Values.SelectMany(instances => instances)], plan.methods.Keys);
+            plan.dependencies = plan.Place(model);
         }
         catch
         {
@@ -143,6 +143,25 @@ internal sealed partial class UnionSpecialization
     internal static NestedUnionPlacement? DependencyPlacement(ConstructedType instance)
     {
         return active?.dependencies?.Placement(instance);
+    }
+
+    internal static bool MovesFurther(ConstructedType instance)
+    {
+        return active?.dependencies?.MovesFurther(instance) ?? true;
+    }
+
+    private NestedUnionDependencies Place(ProgramModelClass model)
+    {
+        List<ConstructedType> instances = [.. types.Values.SelectMany(instances => instances)];
+        dependencies = new NestedUnionDependencies(model, instances, methods.Keys, moving: []);
+        var moving = dependencies.NeededMoves(model, instances);
+        if(moving.Count == 0)
+        {
+            return dependencies;
+        }
+
+        dependencies = null;
+        return new NestedUnionDependencies(model, instances, methods.Keys, moving);
     }
 
     internal static bool GrantsAssemblyAccess(IMistType type)

@@ -332,7 +332,7 @@ internal sealed partial class FlowGraphBuilder
     private static (FlowBlock, FlowBlock) Evaluated(Expression node, FlowBlock whenTrue, FlowBlock whenFalse)
     {
         whenTrue.Steps.Add(Evaluate(node));
-        whenFalse.Steps.Add(Evaluate(node));
+        whenFalse.Steps.Add(Evaluate(node) with { Holds = false });
         return (whenTrue, whenFalse);
     }
 

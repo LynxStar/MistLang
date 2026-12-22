@@ -1,3 +1,4 @@
+using System.Reflection;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
@@ -22,8 +23,13 @@ internal static class TypeParameterProjector
             var inheritedCount = clrType.DeclaringType?.GetGenericArguments().Length ?? 0;
             for(var i = inheritedCount; i < clrTypeParams.Length; i++)
             {
+                var variance = clrTypeParams[i].GenericParameterAttributes & GenericParameterAttributes.VarianceMask;
                 projectedType.TypeParametersList.Add(new TypeParameter(
-                    clrTypeParams[i].Name, i - inheritedCount, projectedType.Scope, projectedType));
+                    clrTypeParams[i].Name, i - inheritedCount, projectedType.Scope, projectedType)
+                {
+                    ClrDeclaresOut = variance == GenericParameterAttributes.Covariant,
+                    ClrDeclaresIn = variance == GenericParameterAttributes.Contravariant,
+                });
             }
 
             return true;

@@ -32,6 +32,7 @@ internal sealed class LifetimeOwners
     private HashSet<object>? homeNodes;
 
     private readonly LocalTiers locals;
+    private bool replacesInherited;
 
     private LifetimeOwners(LocalTiers locals, Func<SwitchArm, bool> guardCanFail)
     {
@@ -58,6 +59,8 @@ internal sealed class LifetimeOwners
 
     public IEnumerable<object> All => homes.Keys;
 
+    public IEnumerable<object> Followed => homes.Keys.Where(owner => owner is LocalVariable local ? FollowsInherited(local) : owner is Parameter parameter && FollowsInherited(parameter));
+
     public List<PatternLifetime> Patterns { get; } = [];
 
     public IEnumerable<(WithBlockStatement Scope, object Owner)> Scopes => scopes.Values;
@@ -78,6 +81,8 @@ internal sealed class LifetimeOwners
             }
         }
 
+        owners.replacesInherited = BodyWalker.DescendantsAndSelf(root).OfType<AssignmentExpression>().Any(ReplacementLifetimes.EndsInherited);
+
         if(method is not null && ReferenceEquals(method.Body, root))
         {
             if(OwnedReceivers.Of(method) is { Owner: var self })
@@ -86,7 +91,10 @@ internal sealed class LifetimeOwners
                 owners.Enter(self, root);
             }
 
-            foreach(var parameter in method.ParametersList.Where(parameter => Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)))
+            var chained = method is Constructor chain && ChainCalls.Of(chain) is { } call
+                ? BodyWalker.DescendantsAndSelf(call).OfType<LocalReferenceExpression>().Select(passed => passed.Local.Parameter).ToHashSet() : [];
+            foreach(var parameter in method.ParametersList.Where(parameter => Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)
+                || (!chained.Contains(parameter) && owners.FollowsInherited(parameter))))
             {
                 owners.Enter(parameter, root);
             }
@@ -147,9 +155,10 @@ internal sealed class LifetimeOwners
                 ? LentValues.HeldReceivers(node is LambdaExpression { Result: { } result } ? result : node) : [];
             foreach(var lent in LentValues.Of(node).Select(found => found.Value).Concat(receivers))
             {
-                if(lent is LocalReferenceExpression { Local: var yielded } && owners.homes.GetValueOrDefault(yielded) is SwitchArm)
+                var leaf = Operands.Unwrapped(lent);
+                if(leaf is ResultPropagationExpression || (leaf is LocalReferenceExpression { Local: var yielded } && owners.homes.GetValueOrDefault(yielded) is SwitchArm))
                 {
-                    _ = owners.selections.Add(lent);
+                    _ = owners.selections.Add(leaf);
                 }
             }
 
@@ -184,7 +193,8 @@ internal sealed class LifetimeOwners
                     break;
 
                 case LocalFunctionStatement function:
-                    foreach(var parameter in function.Function.ParametersList.Where(parameter => Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)))
+                    foreach(var parameter in function.Function.ParametersList.Where(parameter =>
+                        Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership) || owners.FollowsInherited(parameter)))
                     {
                         owners.homes[parameter] = function.Body;
                     }
@@ -361,7 +371,7 @@ internal sealed class LifetimeOwners
             {
                 for(var i = 0; i < tuple.Elements.Count; i++)
                 {
-                    if(Owns(deconstruction.Targets[i]))
+                    if(Owns(deconstruction.Targets[i]) || FollowsInherited(deconstruction.Targets[i]))
                     {
                         homes[deconstruction.Targets[i]] = block;
                         elements[deconstruction.Targets[i]] = tuple.Elements[i];
@@ -373,6 +383,17 @@ internal sealed class LifetimeOwners
 
     private void Declare(LocalDeclarationStatement declaration, object home)
     {
+        if(FollowsInherited(declaration.Local))
+        {
+            homes[declaration.Local] = home;
+            return;
+        }
+
+        if(replacesInherited && declaration.Local.IsRef && LocalLifetimes.InheritsTracked(declaration.Local.Type) && declaration.Initializer is { } aliased)
+        {
+            references[declaration.Local] = aliased;
+        }
+
         var relevant = LocalLifetimes.IsRelevant(declaration.Local.Type) && !declaration.Local.IsRef;
         if(!LocalLifetimes.IsTracked(declaration.Local.Type) && !LocalLifetimes.IsScoped(declaration.Local.Type) && !relevant && !locals.IsLoan(declaration.Local))
         {
@@ -507,7 +528,8 @@ internal sealed class LifetimeOwners
 
     private void Alias(Pattern pattern, object owner)
     {
-        if(pattern.Binding is { } binding && !homes.ContainsKey(binding) && LocalLifetimes.IsTracked(binding.Type))
+        if(pattern.Binding is { } binding && !homes.ContainsKey(binding)
+            && (LocalLifetimes.IsTracked(binding.Type) || (replacesInherited && LocalLifetimes.InheritsTracked(binding.Type))))
         {
             aliases[binding] = owner;
         }
@@ -546,6 +568,18 @@ internal sealed class LifetimeOwners
 
                 break;
         }
+    }
+
+    private bool FollowsInherited(Parameter parameter)
+    {
+        return replacesInherited && parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Frozen or OwnershipKind.Borrowed) }
+            && LocalLifetimes.InheritsTracked(parameter.Type);
+    }
+
+    private bool FollowsInherited(LocalVariable local)
+    {
+        return replacesInherited && local is { IsRef: false, Ownership: not (OwnershipKind.Frozen or OwnershipKind.Borrowed) }
+            && !locals.IsLoan(local) && LocalLifetimes.InheritsTracked(local.Type);
     }
 
     private bool Owns(LocalVariable local)

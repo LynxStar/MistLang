@@ -495,7 +495,8 @@ internal static partial class BodyEmitter
                 storageOwner.Bind(owner, holder!, isLocation: true);
             }
 
-            var storage = SwitchPatternStorage(choice, diagnostics);
+            using var selected = PrepareHeldSelection(choice, writer, diagnostics, out var located);
+            var storage = located ?? SwitchPatternStorage(choice, diagnostics);
             var scrutinee = EmitSwitchStorage(choice, storage, writer, diagnostics);
             // A guard can refill the source while the switch still holds the original scrutinee.
             var available = arms.Count(arm => plan.Taken(arm) is not null) > 1 ? TemporaryName() : null;
@@ -527,7 +528,7 @@ internal static partial class BodyEmitter
                     var branching = arm.Guard is { } guard && splitGuard?.Invoke(guard) == true ? emitGuard : null;
                     var observation = observed?.GetValueOrDefault(arm);
                     EmitSequentialArm(arm, choice, storage, scrutinee, available, done, pending, result, observation,
-                        () => CompleteArmReleases(held, writer), branching, () => emitFrom(next, matched ?? possible), writer, diagnostics);
+                        held, branching, () => emitFrom(next, matched ?? possible), writer, diagnostics);
                     if(possible is not null && arm.Guard is null && admitted is not null && values!.Not(admitted) is { } missed)
                     {
                         possible = values.And(possible, missed) ?? possible;
@@ -542,7 +543,7 @@ internal static partial class BodyEmitter
 
     private static void EmitSequentialArm(
         SwitchArm arm, SwitchExpression choice, PatternStorage? storage, string scrutinee, string? available, string done,
-        PendingPatternReleases? pending, Action<SwitchArm, Action?> result, SwitchObservations.Decision? observation, Action completeSwitch,
+        PendingPatternReleases? pending, Action<SwitchArm, Action?> result, SwitchObservations.Decision? observation, List<(string? Flag, string Release)> switchHeld,
         Action<Expression, Action, Action>? emitGuard, Action remaining, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var lifetime = LifetimeLowering.Active.BindingAt(arm);
@@ -645,18 +646,22 @@ internal static partial class BodyEmitter
                             pending?.End(writer);
                         }
 
-                        result(arm, () =>
+                        EmitEndingUnyieldedLeaves(choice, arm, endLeaves =>
                         {
-                            completeOwners();
-                            CompleteArmReleases(held, writer);
-                            completeSwitch();
-                        });
-                        writer.WriteLine($"goto {done};");
+                            result(arm, () =>
+                            {
+                                completeOwners();
+                                CompleteArmReleases(held, writer);
+                                CompleteArmReleases(switchHeld, writer);
+                                endLeaves();
+                            });
+                            writer.WriteLine($"goto {done};");
+                        }, writer);
                     }
 
                     void restore()
                     {
-                        EndSelectedLeaves(choice, arm, completeSwitch);
+                        EndSelectedLeaves(choice, arm, switchHeld, writer);
                         if(relevantFlag is not null && pending?.For(arm) is not null)
                         {
                             pending.Defer(arm, writer);
@@ -671,15 +676,6 @@ internal static partial class BodyEmitter
                     }
                 }, writer);
             }
-        }
-    }
-
-    private static void CompleteArmReleases(List<(string? Flag, string Release)> held, CSharpWriter writer)
-    {
-        for(var index = held.Count - 1; index >= 0; index--)
-        {
-            var (flag, release) = held[index];
-            EmitGuarded(flag, flag is null ? release : $"{flag} = false; {release}", writer);
         }
     }
 

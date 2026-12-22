@@ -33,7 +33,7 @@ public sealed class FlowStepsAdditiveTests
             ([], []),
             ([Evaluate(scrutinee)], [2, 3]),
             ([new(FlowStepKind.Bind, test.Pattern, bound, BindingSource: scrutinee), Evaluate(test), Assume(test, true), Evaluate(one), Evaluate(first), Leave(then)], [5]),
-            ([Evaluate(test), Assume(test, false), Evaluate(leave), Leave(otherwise), Leave(body)], [0]),
+            ([Evaluate(test) with { Holds = false }, Assume(test, false), Evaluate(leave), Leave(otherwise), Leave(body)], [0]),
             ([Leave(otherwise)], [5]),
             ([Evaluate(two), Evaluate(second), Leave(body)], [0]));
     }

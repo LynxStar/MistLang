@@ -188,6 +188,7 @@ internal static partial class UsesTable
                 : Takes.After([value], new Call { Uses = owned ? [] : Takes.By(value, UseAction.Read, from, view), Starts = [place] });
         }
 
+        var limit = value.Leases.IsEmpty ? (Holder?)null : Holder.Borrowed;
         var holds = HoldsValue(local, place, view, value);
         if(holds && value.As == StandsAs.Places)
         {
@@ -196,7 +197,7 @@ internal static partial class UsesTable
 
         if(Lends(view.HolderOf(place)) is not { } grant || holds)
         {
-            return Takes.After([value], new Call { Uses = MoveTo(value, from, view, "store", $"in '{local.Name}'"), Starts = [place] });
+            return Takes.After([value], new Call { Uses = MoveTo(value, from, view, "store", $"in '{local.Name}'"), Starts = [place], BindingTierLimit = limit });
         }
 
         var unowned = value.As != StandsAs.Nothing && (value.As != StandsAs.Places || value.Places.Any(lender => !IsHeldByAName(lender)));
@@ -206,7 +207,7 @@ internal static partial class UsesTable
         var role = reborrow ? UseRole.Reborrow : UseRole.Operand;
         return unowned && !HeldInPlace(local.Type)
             ? [RefusedAt(RowReason.LeaseOfUnownedValue, from, local, place)]
-            : Takes.After([value], new Call { Uses = For(Takes.By(value, grant, from, view, local, role), local), Starts = [place] });
+            : Takes.After([value], new Call { Uses = For(Takes.By(value, grant, from, view, local, role), local), Starts = [place], BindingTierLimit = limit });
     }
 
     private static ImmutableArray<Call> Deconstructing(TupleDeconstructionStatement node, FlowStep step, BodyView view)
@@ -223,7 +224,7 @@ internal static partial class UsesTable
         var from = (Expression?)conversion ?? node.Initializer;
         var read = conversion is null ? Field(node, tuple with { First = [] }, [index], node.Targets[index].Type, view) : Operand(conversion.Operand, view);
         var value = conversion is null ? read : Operand(conversion, view);
-        var moves = HandsOwned(tuple, node.Initializer, view) && !tuple.Places.Any(place => Lends(view.HolderOf(place)) is not null);
+        var moves = HandsOwned(tuple, node.Initializer, view) && tuple.Leases.IsEmpty && !tuple.Places.Any(place => Lends(view.HolderOf(place)) is not null);
         var calls = new List<Call>();
 
         if(index == 0)
@@ -231,13 +232,17 @@ internal static partial class UsesTable
             calls.AddRange(tuple.First);
             calls.AddRange(node.ElementConversions.OfType<ImplicitConversionExpression>().SelectMany(converted => Of(new FlowStep(FlowStepKind.Evaluate, converted), view)));
 
-            if(moves)
+            if(moves && !(tuple.As == StandsAs.Places && Enumerable.Range(0, node.Targets.Count).Any(position => SharedTarget(node, position, view) is not null)))
             {
                 calls.Add(new Call { Uses = MoveTo(tuple, node.Initializer, view, "store", "in the deconstructed bindings") });
             }
         }
 
-        if(moves && !value.Places.IsEmpty && value.Places.All(place => tuple.Places.Any(held => held.IsAncestorOf(place))))
+        if(SharedTarget(node, index, view) is { } shared)
+        {
+            calls.Add(RefusedAt(shared, Named(node, new Place(node.Targets[index]), view)));
+        }
+        else if(moves && !value.Places.IsEmpty && value.Places.All(place => tuple.Places.Any(held => held.IsAncestorOf(place))))
         {
             calls.Add(new Call { Starts = [Named(node, new Place(node.Targets[index]), view)] });
         }
@@ -252,6 +257,34 @@ internal static partial class UsesTable
         }
 
         return index == node.Targets.Count - 1 ? [.. calls, .. Finished(node, view)] : [.. calls];
+    }
+
+    // A target is typed by its own declaration, so what it is handed is asked of the tuple's type at its position, and of
+    // each tuple a selecting initializer may yield, as <see cref="HandedType"/> reads one; a conversion the binder wrote
+    // there is judged by its own row. A refused target leaves a named tuple unmoved, because the refusal changes no state
+    // of its source (ownership-v3 Requirement 2.4).
+    private static RowRefusal? SharedTarget(TupleDeconstructionStatement node, int index, BodyView view)
+    {
+        var target = node.Targets[index];
+
+        if(node.ElementConversions[index] is not null || target.Type is ErrorType || OwnedTypes.IsOwnedType(target.Type, view.Clones))
+        {
+            return null;
+        }
+
+        foreach(var yielded in Operands.Selected(node.Initializer).Append(node.Initializer))
+        {
+            if(yielded.Type is ITupleType source && index < source.ElementTypes.Count && view.IsOwnedValue(source.ElementTypes[index]))
+            {
+                var element = yielded is TupleLiteralExpression literal && index < literal.Elements.Count ? literal.Elements[index] : null;
+
+                return new RowRefusal(
+                    RowReason.Shared, element ?? yielded, target, source.ElementTypes[index], target.Type,
+                    ValueName: element is null ? null : ReportOperand.Name(element), ValueRole: element is null ? "an element of the deconstructed tuple" : null);
+            }
+        }
+
+        return null;
     }
 
     private static ImmutableArray<Call> Returning(ReturnStatement node, BodyView view)

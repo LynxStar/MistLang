@@ -30,6 +30,30 @@ public sealed class RefinementIndexRefusalTests
     }
 
     [Theory]
+    [InlineData(2L, false, 0)]
+    [InlineData(2L, true, 0)]
+    [InlineData(3L, false, 1)]
+    [InlineData(3L, true, 1)]
+    public void AnElementSpreadOverSeveralSlotsIsJudgedOnceByTheIndexAsWritten(long position, bool kept, int expected)
+    {
+        var h = new HandBuiltRefinements();
+        var items = HandBuiltRefinements.Local(h.Sequence(length: 3), "items");
+        var index = h.Literal(position);
+        var array = new SpreadSourceExpression(HandBuiltModel.Node(), items);
+        var place = new SpreadSourceExpression(HandBuiltModel.Node(), index);
+        var first = kept ? h.At(array, place) : h.At(items, index);
+        var later = new IndexExpression(
+            HandBuiltModel.Node(), kept ? new SpreadSourceReadExpression(HandBuiltModel.Node(), array) : items,
+            kept ? new SpreadSourceReadExpression(HandBuiltModel.Node(), place) : index, h.Int)
+        { ParameterType = h.Int, IsRepeated = true };
+
+        var body = HandBuiltModel.Block(HandBuiltRefinements.Evaluate(first), HandBuiltRefinements.Evaluate(later));
+        var diagnostics = h.Built.Analyze(new RefinementAnalyzer(), body);
+
+        Assert.Equal(Enumerable.Repeat("MIST0274", expected), diagnostics.Select(diagnostic => diagnostic.Number.Value));
+    }
+
+    [Theory]
     [InlineData(1L, null)]
     [InlineData(0L, "MIST0274")]
     public void ARefinedStringStillChecksFromEndBounds(long offset, string? expected)

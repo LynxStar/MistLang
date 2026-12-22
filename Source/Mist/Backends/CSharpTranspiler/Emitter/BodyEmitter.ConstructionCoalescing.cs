@@ -148,7 +148,7 @@ internal static partial class BodyEmitter
 
         if(CoalescingSetter(target) is { } member)
         {
-            if(target is IndexExpression { FromEnd: not null } index)
+            if(target is IndexExpression { FromEnd: not null } index && !UnitHoisting.HoldsPosition(index))
             {
                 target = CaptureCoalescingIndex(index, writer, diagnostics);
             }

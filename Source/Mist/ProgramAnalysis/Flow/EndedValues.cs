@@ -26,9 +26,31 @@ internal static class EndedValues
         {
             ExpressionStatement statement => statement.Expression,
             ForStatement loop => loop.Iterator,
-            LambdaExpression { Body: null, Result: { } result, IsAsync: false } lambda when ReturnsNothing(lambda) => result,
+            LambdaExpression { Body: null, Result: { } result } lambda when ReturnsNothing(lambda) => result,
             _ => null,
         };
+    }
+
+    /// <summary>
+    /// An end in place completes a task by blocking, which an async expression lambda must never do: the task
+    /// it discards is awaited at the lambda's end instead, and a task inside the discarded value is left alone.
+    /// </summary>
+    public static Expression? AwaitedBy(object site)
+    {
+        return site is LambdaExpression { IsAsync: true } && DiscardedBy(site) is { } result
+            && TaskResult.Awaits(result.Type) && Discard(result) is not DiscardedLifetime.None ? result : null;
+    }
+
+    public static IEnumerable<DiscardedEnd> EndingAt(object site)
+    {
+        if(DiscardedBy(site) is not { } discarded || AwaitedBy(site) is not null)
+        {
+            return [];
+        }
+
+        return site is LambdaExpression { IsAsync: true }
+            ? Ending(discarded).Where(end => !TaskResult.Awaits(end.Value.Type))
+            : Ending(discarded, scopeless: site is ForStatement or LambdaExpression);
     }
 
     public static Expression? DiscardedRoot(object? member, Expression root)

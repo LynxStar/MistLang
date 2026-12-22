@@ -13,7 +13,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// A property pattern that names a dependent parameter. The closing answers it rather than the object
 /// (<see cref="InstanceSlotReads"/>), so no C# property pattern can name it: the matched value is bound and the
 /// slot, read as <c>value.N</c> is, is tested beside the pattern. What is written after the slot is tested after it, against
-/// the bound value, so a slot guards the members it precedes.
+/// the bound value, so a slot guards the members it precedes. A property <see cref="ClosingProperties"/> declares as a C#
+/// indexer has no name a C# pattern could give either, and is tested the same way.
 /// </summary>
 internal static partial class BodyEmitter
 {
@@ -119,7 +120,7 @@ internal static partial class BodyEmitter
         for(; property is not null && next < property.Subpatterns.Count; next++)
         {
             var subpattern = property.Subpatterns[next];
-            if(InstanceSlotReads.Through(property, subpattern) is not null || (hoisted is not null && SlotTested(hoisted)))
+            if(InstanceSlotReads.Through(property, subpattern) is not null || ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType) || (hoisted is not null && SlotTested(hoisted)))
             {
                 break;
             }
@@ -201,7 +202,7 @@ internal static partial class BodyEmitter
     {
         if(InstanceSlotReads.Through(property, subpattern) is null)
         {
-            return null;
+            return ClosingProperties.Through(subpattern.Member as PropertyResult, property.NarrowedType, held, diagnostics);
         }
 
         var local = new LocalVariable(held, property.NarrowedType);

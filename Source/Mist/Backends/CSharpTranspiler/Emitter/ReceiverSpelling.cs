@@ -35,6 +35,9 @@ internal static class ReceiverSpelling
 
     public static bool HasCell => asyncReceiverCell == true;
 
+    [field: ThreadStatic]
+    public static bool IsLent { get; private set; }
+
     public static bool QualifiesBackingStorage => asyncReceiverCell.HasValue;
 
     [field: ThreadStatic]
@@ -76,9 +79,10 @@ internal static class ReceiverSpelling
         }
     }
 
-    public static IDisposable Enter(IMistType type, bool qualifiesEveryMember = false, bool? hasCell = null, string? name = null)
+    public static IDisposable Enter(IMistType type, bool qualifiesEveryMember = false, bool? hasCell = null, string? name = null, bool isLent = false)
     {
-        var scope = new Scope(CarriedType, ReceiverSpelling.qualifiesEveryMember, Extension, asyncReceiverCell, carriedName);
+        var scope = new Scope(CarriedType, ReceiverSpelling.qualifiesEveryMember, Extension, asyncReceiverCell, carriedName, IsLent);
+        IsLent = isLent;
         CarriedType = type;
         carriedName = name;
         asyncReceiverCell = hasCell;
@@ -88,7 +92,7 @@ internal static class ReceiverSpelling
 
     public static IDisposable EnterExtension(ExtensionBlock block)
     {
-        var scope = new Scope(CarriedType, qualifiesEveryMember, Extension, asyncReceiverCell, carriedName);
+        var scope = new Scope(CarriedType, qualifiesEveryMember, Extension, asyncReceiverCell, carriedName, IsLent);
         Extension = block;
         return scope;
     }
@@ -108,13 +112,14 @@ internal static class ReceiverSpelling
         }
     }
 
-    private sealed class Scope(IMistType? outer, bool outerQualifies, ExtensionBlock? outerExtension, bool? outerCell, string? outerName) : IDisposable
+    private sealed class Scope(IMistType? outer, bool outerQualifies, ExtensionBlock? outerExtension, bool? outerCell, string? outerName, bool outerLent) : IDisposable
     {
         public void Dispose()
         {
             CarriedType = outer;
             asyncReceiverCell = outerCell;
             carriedName = outerName;
+            IsLent = outerLent;
             qualifiesEveryMember = outerQualifies;
             Extension = outerExtension;
         }

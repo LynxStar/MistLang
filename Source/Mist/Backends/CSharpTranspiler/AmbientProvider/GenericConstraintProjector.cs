@@ -1,4 +1,5 @@
 using System.Reflection;
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
@@ -17,8 +18,8 @@ internal static class GenericConstraintProjector
             if((special & GenericParameterAttributes.NotNullableValueTypeConstraint) != 0)
             {
                 parameter.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Struct));
-                parameter.ClrDeclaresUnmanaged = clrParameter.GetCustomAttributesData().Any(attribute =>
-                    attribute.AttributeType.FullName == "System.Runtime.CompilerServices.IsUnmanagedAttribute");
+                parameter.ClrDeclaresUnmanaged = ClrAttributes.Contain(
+                    clrParameter.GetCustomAttributesData(), "System.Runtime.CompilerServices.IsUnmanagedAttribute");
             }
 
             if((special & GenericParameterAttributes.ReferenceTypeConstraint) != 0)
@@ -30,6 +31,14 @@ internal static class GenericConstraintProjector
             {
                 parameter.ConstraintsList.Add(new ConstructorConstraint([]));
             }
+
+            var named = clrParameter.GetCustomAttributesData()
+                .Select(attribute => (attribute.AttributeType.FullName, attribute.ConstructorArguments.FirstOrDefault().Value)).ToList();
+            var unreferenced = clrParameter.DeclaringMethod?.GetCustomAttributesData().Any(attribute =>
+                attribute.AttributeType.FullName == ClrConstruction.Unreferenced) == true;
+            parameter.ClrMaySkipConstructor = unreferenced || named.Exists(attribute => ClrConstruction.NamesHiddenConstructors(attribute.FullName, attribute.Value));
+            parameter.ClrConstructs = parameter.ClrMaySkipConstructor || (special & GenericParameterAttributes.DefaultConstructorConstraint) != 0
+                || named.Exists(attribute => ClrConstruction.NamesConstructors(attribute.FullName, attribute.Value));
 
             foreach(var constraint in constraints)
             {

@@ -113,6 +113,28 @@ public sealed class StampVisibilityDecisionTests
 
     [Fact]
     [Trait("Tier", "1")]
+    public void BodyOfADerivedType_ReachesAProtectedNestedTypeButNotAPrivateOne()
+    {
+        var ancestor = HandBuiltModel.Class("Base");
+        var generic = HandBuiltModel.Class("Generic<>");
+        _ = Parameter(generic);
+        var derived = HandBuiltModel.Class("Derived");
+        derived.BaseType = ancestor;
+        var closed = HandBuiltModel.Class("Closed");
+        closed.BaseType = Construct(generic, shapes.Integer);
+        var guarded = Nested("Guarded", ancestor, Accessibility.Protected);
+
+        Assert.True(StampVisibility.Reaches(ancestor, guarded));
+        Assert.True(StampVisibility.Reaches(derived, guarded));
+        Assert.True(StampVisibility.Reaches(Nested("Inner", derived, Accessibility.Public), guarded));
+        Assert.True(StampVisibility.Reaches(closed, Nested("Cell", generic, Accessibility.Protected)));
+        Assert.False(StampVisibility.Reaches(derived, Nested("Secret", ancestor, Accessibility.Private)));
+        Assert.False(StampVisibility.Reaches(derived, Nested("Low", guarded, Accessibility.Protected)));
+        Assert.False(StampVisibility.Reaches(Top("Other"), guarded));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
     public void EveryHiddenLink_MustEncloseTheBody()
     {
         var outer = Top("Outer");

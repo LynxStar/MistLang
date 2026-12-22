@@ -1,5 +1,6 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -9,9 +10,10 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// Where a stamped default can be registered. The generated registrar sits at the top level, so it can
 /// name only types whose every declaring link is public or internal; a type behind a private or
-/// protected link is registered instead by a body that both mentions it and lies inside the declaring
-/// type that hides it, because only there could the source have named it. A body whose enclosing type
-/// the emitter does not track, an accessor's, is trusted on its mention alone for the same reason.
+/// protected link is registered instead by a body that both mentions it and lies inside the domain of
+/// every link that hides it (<see cref="MemberAccess"/>), because only there could the source have named
+/// it. A body whose enclosing type the emitter does not track, an accessor's, is trusted on its mention
+/// alone for the same reason.
 /// </summary>
 internal static class StampVisibility
 {
@@ -59,30 +61,18 @@ internal static class StampVisibility
             return true;
         }
 
+        var owner = enclosing is ConstructedType { Definition: MistType definition } ? definition : enclosing as MistType;
+
         for(MistType? link = hidden; link is not null; link = link.DeclaringType)
         {
-            if(Hides(link) && !Encloses(link.DeclaringType, enclosing))
+            if(link is ConcreteType { Modifiers.Accessibility: var accessibility } && Hides(link)
+                && (link.DeclaringType is not { } declaring || !MemberAccess.Admits(owner, assembly: null, accessibility, declaring)))
             {
                 return false;
             }
         }
 
         return true;
-    }
-
-    private static bool Encloses(MistType? outer, IMistType? enclosing)
-    {
-        var inner = enclosing is ConstructedType { Definition: MistType definition } ? definition : enclosing as MistType;
-
-        for(; inner is not null; inner = inner.DeclaringType)
-        {
-            if(ReferenceEquals(inner, outer))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static bool Hides(MistType type)

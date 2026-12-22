@@ -203,12 +203,12 @@ internal static partial class CloneDispatch
                 case AssignmentExpression assignment:
                     foreach(var (target, _) in Deconstructions.Pairs(assignment))
                     {
-                        directions[target] = AnalysisContext.AssignmentDirection(assignment);
+                        directions[target] = StorageLocations.ReturnedReference(target) is null ? AnalysisContext.AssignmentDirection(assignment) : AccessDirection.Read;
                     }
 
                     break;
                 case CompoundAssignmentExpression compound:
-                    directions[compound.Target] = AccessDirection.ReadWrite;
+                    directions[compound.Target] = StorageLocations.ReturnedReference(compound.Target) is null ? AccessDirection.ReadWrite : AccessDirection.Read;
                     break;
                 case SwapExpression or ReplaceExpression:
                     foreach(var target in Exchanges.Written(node))

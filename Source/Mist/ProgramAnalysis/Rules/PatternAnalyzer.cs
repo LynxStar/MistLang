@@ -281,22 +281,27 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     internal static MistDiagnostic? ComparisonFinding(ComparisonPattern comparison, IMistType input, TypeInterner interner)
     {
-        if(Comparability.IsIndeterminate(input) || input is UnionType || comparison.Bound.Type is ErrorType)
+        var held = OptionalLifting.NonVoidPortion(input, interner);
+
+        if(Comparability.IsIndeterminate(held) || held is UnionType || comparison.Bound.Type is ErrorType)
         {
             return null;
         }
 
         if(!Comparability.IsConstant(comparison.Bound))
         {
-            return ProgramAnalysisDiagnostics.PatternBoundNotConstant;
+            // An optional's bound can be a CLR constant, which C# compares and IsConstant does not recognise.
+            return input is UnionType ? null : ProgramAnalysisDiagnostics.PatternBoundNotConstant;
         }
 
         if(comparison.Kind == ComparisonKind.Equal)
         {
-            return Comparability.HoldsConstant(input, comparison.Bound, interner) ? null : ProgramAnalysisDiagnostics.PatternConstantMismatch;
+            return ConversionRelation.CloneSourceOf(Requirement.Unrefined(held)) is null && Comparability.HoldsConstant(held, comparison.Bound, interner)
+                ? null
+                : ProgramAnalysisDiagnostics.PatternConstantMismatch;
         }
 
-        if(!Comparability.Supports(input))
+        if(!Comparability.Supports(held))
         {
             return ProgramAnalysisDiagnostics.PatternNotComparable;
         }

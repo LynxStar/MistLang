@@ -54,6 +54,79 @@ public sealed class PatternRefusalTests
 
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData("Boolean", nameof(ComparisonKind.Equal), true, "MIST0197")]
+    [InlineData("Int32", nameof(ComparisonKind.Equal), 4, "MIST0197")]
+    [InlineData("String", nameof(ComparisonKind.Equal), "x", "MIST0197")]
+    [InlineData("Int32", nameof(ComparisonKind.LessThan), 0, "MIST0196")]
+    public void AConstantOfItsSourceTypeIsNoValueOfANewtype(string source, string comparison, object constant, string expected)
+    {
+        var h = new HandBuiltRefinements();
+        var kind = Enum.Parse<ComparisonKind>(comparison);
+        var newtype = Wrapping(h.Built.Type(source));
+        var refined = h.Refine(newtype, ComparisonKind.Equal, constant);
+        var optional = new UnionType([newtype, h.Built.Type("Void")]);
+
+        Assert.All(new IMistType[] { newtype, refined, optional }, input =>
+            Assert.Equal(expected, PatternAnalyzer.ComparisonFinding(h.Compare(input, kind, constant), input, h.Built.Interner)?.Number.Value));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("Int32", nameof(ComparisonKind.Equal), "x", "MIST0197")]
+    [InlineData("String", nameof(ComparisonKind.GreaterThan), 3, "MIST0196")]
+    [InlineData("Int32", nameof(ComparisonKind.GreaterThan), "x", "MIST0197")]
+    [InlineData("Int64", nameof(ComparisonKind.Equal), 3, null)]
+    [InlineData("Byte", nameof(ComparisonKind.Equal), 3, null)]
+    [InlineData("Int32", nameof(ComparisonKind.Equal), 'c', null)]
+    [InlineData("String", nameof(ComparisonKind.Equal), "x", null)]
+    [InlineData("Double", nameof(ComparisonKind.GreaterThan), 2, null)]
+    public void AnOptionalIsComparedAsTheValueItHolds(string held, string comparison, object constant, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var kind = Enum.Parse<ComparisonKind>(comparison);
+        var type = h.Built.Type(held);
+        var optional = new UnionType([type, h.Built.Type("Void")]);
+
+        Assert.Equal(expected, PatternAnalyzer.ComparisonFinding(h.Compare(type, kind, constant), type, h.Built.Interner)?.Number.Value);
+        Assert.Equal(expected, PatternAnalyzer.ComparisonFinding(h.Compare(optional, kind, constant), optional, h.Built.Interner)?.Number.Value);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("optional-with-a-clr-constant-bound")]
+    [InlineData("optional-unknown")]
+    [InlineData("carrier-with-a-newtype")]
+    public void AConstantTheHeldValueMightMeetStaysSilent(string shape)
+    {
+        var h = new HandBuiltRefinements();
+        var none = h.Built.Type("Void");
+        var limit = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(h.Double), "PI", h.Double);
+        var (input, bound) = shape switch
+        {
+            "optional-with-a-clr-constant-bound" => (new UnionType([h.Double, none]), (Expression)limit),
+            "optional-unknown" => (new UnionType([UnknownType.Instance, none]), h.Literal(3)),
+            "carrier-with-a-newtype" => (new UnionType([Wrapping(h.Built.Type("Int32")), h.Int, none]), h.Literal(3)),
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        Assert.Null(PatternAnalyzer.ComparisonFinding(h.Compare(input, ComparisonKind.Equal, bound), input, h.Built.Interner));
+    }
+
+    private static ClassType Wrapping(ConcreteType source)
+    {
+        var newtype = HandBuiltModel.Class("Wrapped");
+        newtype.CloneSource = source;
+        newtype.CloneSourceType = source;
+        newtype.CastOperatorsList.Add(new CastOperator(source, new Parameter("value", newtype), true, new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = newtype,
+            CopiesClone = true,
+        });
+        return newtype;
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
     [InlineData("switch-arm-unreachable", "Int32", "Int32")]
     [InlineData("switch-arm-after-catch-all", "Animal", "Cat")]
     public void CoveredArmKeepsItsDiagnostic(string caseName, string earlier, string later)

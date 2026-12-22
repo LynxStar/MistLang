@@ -2,6 +2,16 @@ namespace Mist.Common.Diagnostics;
 
 public static partial class ProgramModelDiagnostics
 {
+    public static readonly MistDiagnostic NoMatchingConstructorConstraint = new(
+        DiagnosticNumber.Mint("MIST0699"),
+        Title: "No matching constructor constraint",
+        Template: "No constructor constraint on type parameter '{parameter}' matches arguments '({arguments})'. Available constructor constraints: {constraints}.",
+        Description: "A type parameter can be constructed only through a signature its 'new(...)' constraints promise, because nothing else is known about the type argument's constructors. Declare the constraint, or construct with arguments a declared one accepts.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name), new Slot("arguments", SlotKind.Sequence, SlotKind.Type), new Slot("constraints", SlotKind.Sequence, SlotKind.Text)]);
+
     public static readonly MistDiagnostic InvalidStorageCondition = new(
         DiagnosticNumber.Mint("MIST0686"),
         Title: "Invalid storage precondition",
@@ -434,7 +444,7 @@ public static partial class ProgramModelDiagnostics
         Slots: [new Slot("name", SlotKind.Name)]);
 
     public static readonly MistDiagnostic NestedTypeNamedLikeTypeParameter = new(
-        DiagnosticNumber.Mint("MIST0695"),
+        DiagnosticNumber.Mint("MIST0697"),
         Title: "Nested type named like type parameter",
         Template: "Nested type '{name}' has the same name as type parameter '{name}' of '{parent}'. Rename one of them.",
         Description: "A nested type repeats the name of a type parameter declared on the type that contains it, so the name inside that type could mean either. Rename the nested type or the type parameter.",
@@ -616,7 +626,7 @@ public static partial class ProgramModelDiagnostics
         DiagnosticNumber.Mint("MIST0629"),
         Title: "Closing has no value",
         Template: "'{type}' names no single value of '{parameter}', so it cannot be created, defaulted or have its static field or auto-property{member} reached. Name a value instead.",
-        Description: "A dependent slot written with a refinement type, as in 'Cell<Range>', stands for every value the refinement admits and names none of them. An object is created with exactly one value, and each value has its own static storage, so 'new', 'default' and a static field or auto-property need the value itself. Write a literal, or the name of a variable that holds the value, in the slot.",
+        Description: "A dependent slot written with a refinement type, as in 'Cell<Range>', or with 'unknown' stands for every value it admits and names none of them. An object is created with exactly one value, and each value has its own static storage, so 'new', 'default', the base of a class or struct, an abstract it implements and a static field or auto-property need the value itself. Write a literal, or the name of a variable that holds the value, in the slot.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,

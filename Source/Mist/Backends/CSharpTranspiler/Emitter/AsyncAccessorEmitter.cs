@@ -59,8 +59,7 @@ internal static class AsyncAccessorEmitter
         }
 
         var nameOf = AsyncAccessors.Name(name, setter, offset);
-        var visibility = accessor.Accessibility == Accessibility.Private ? Accessibility.Private
-            : StructAccessibility.Of(modifiers.Accessibility, self ?? (owner as Property)?.DeclaringType ?? (owner as Indexer)?.DeclaringType);
+        var visibility = AccessorAccess.Level(accessor, modifiers.Accessibility, self ?? (owner as Property)?.DeclaringType ?? (owner as Indexer)?.DeclaringType);
         var receiver = AsyncAccessorReceiver.ForPromoted(owner, accessor, self);
         var prefix = MemberModifierEmitter.Emit(modifiers with { Accessibility = visibility, IsStatic = modifiers.IsStatic || receiver is not null }, false);
         var type = TypeNameEmitter.Emit(result);

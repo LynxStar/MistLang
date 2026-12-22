@@ -47,12 +47,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic SwitchNotExhaustive = new(
         DiagnosticNumber.Mint("MIST0148"),
         Title: "Switch not exhaustive",
-        Template: "Switch expression is not exhaustive. Missing cases: {missing}",
-        Description: "Some value of the scrutinee reaches no arm of this switch expression. The program still compiles, and an unmatched value throws at runtime, which is why the finding is a warning rather than an error; whether Mist should refuse such a switch is the open policy question MIST-106. Add arms for the listed cases, or a discard arm to cover the remainder.",
+        Template: "Switch expression is not exhaustive. Missing cases: {missing}{combined?. Members of {combined} can be combined, so naming them never covers every value; add a '_' arm for the rest.}",
+        Description: "Some value of the scrutinee reaches no arm of this switch expression. The program still compiles, and an unmatched value throws at runtime, which is why the finding is a warning rather than an error; whether Mist should refuse such a switch is the open policy question MIST-106. Add arms for the listed cases, or a discard arm to cover the remainder. Members of a .NET enum marked [Flags] can be combined, so a switch over one needs an arm that takes every value, even when each member has its own.",
         Category: DiagnosticCategory.Flw,
         Policy: PolicyClass.Optional,
         DefaultSeverity: DiagnosticSeverity.Warning,
-        Slots: [new Slot("missing", SlotKind.Sequence, SlotKind.Name)]);
+        Slots: [new Slot("missing", SlotKind.Sequence, SlotKind.Name), new Slot("combined", SlotKind.Optional, SlotKind.Sequence)]);
 
     public static readonly MistDiagnostic CastHasNoConversion = new(
         DiagnosticNumber.Mint("MIST0149"),

@@ -388,6 +388,8 @@ This prints `Read: True`, `ReadWrite: False`, `on: True`, `is: False`, `read onl
 
 `is` and the arms of a `switch` compare the whole value, as they do for any enum. `both is FileAccess.Read` is false because `Write` is on as well; `both[FileAccess.Read]` asks about `Read` alone.
 
+A `switch` over a flags enum therefore needs an arm for everything else, as `Describe` has. Arms for `Read`, `Write` and `ReadWrite` name every member of `FileAccess` and still leave out `[]`; in a larger enum they also leave out the combinations no member names. Without an unguarded `_`, `var` or `FileAccess` arm the compiler gives the warning `MIST0148`, and the program stops when a value reaches no arm.
+
 An index written as `[]`, or as a member with nothing on such as `FileAttributes.None`, is refused with `MIST0701`, because the answer would always be true. Compare with `value == []` to ask whether nothing is on.
 
 ### Changing a Flag

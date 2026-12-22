@@ -9,7 +9,7 @@ namespace Mist.ProgramAnalysis.Refinements;
 /// <summary>
 /// <see cref="Covered"/> refuses nothing C# would run, so an enum has no domain there: its arms are emitted
 /// as equality guards, which C# never judges. <see cref="Admits"/> asks what values exist, so there an enum
-/// is its variants.
+/// is its variants, and a flags enum has one point more, <see cref="Rest"/>, for every value no member names.
 /// </summary>
 internal static class MatchedValues
 {
@@ -37,16 +37,39 @@ internal static class MatchedValues
 
     public static Admitted? Domain(IMistType input)
     {
-        return IntegralDomain(input) ?? (Requirement.Unrefined(input) is EnumType enumType ? Variants(enumType) : null);
+        if(IntegralDomain(input) is { } integral)
+        {
+            return integral;
+        }
+
+        if(Requirement.Unrefined(input) is not EnumType enumType)
+        {
+            return null;
+        }
+
+        return Rest(enumType) is { } rest && Stated(input, enumType) is { } stated && !stated.Contains(rest)
+            ? Members(enumType)
+            : Variants(enumType);
+    }
+
+    public static long? Rest(EnumType enumType)
+    {
+        return enumType.IsFlags ? enumType.MembersList.Count : null;
     }
 
     /// <summary>
     /// The part of <see cref="Domain"/> a refinement type holds, null where its predicate has no exact reading.
     /// An enum's predicate states declared constants while its domain numbers variants by position, so each
-    /// variant is asked for by its constant.
+    /// variant is asked for by its constant. A flags enum's predicate is read as an arm is, which places
+    /// <see cref="Rest"/> as well.
     /// </summary>
     public static Admitted? Held(IMistType input)
     {
+        if(Requirement.Unrefined(input) is EnumType { IsFlags: true } flags)
+        {
+            return Stated(input, flags);
+        }
+
         if(Domain(input) is not { } domain || Requirement.OfType(input) is not { Bounds.Length: 0 } stated)
         {
             return null;
@@ -180,7 +203,24 @@ internal static class MatchedValues
             : null;
     }
 
+    private static Admitted? Stated(IMistType input, EnumType enumType)
+    {
+        return input switch
+        {
+            RefinedType { Predicate: { } predicate } refined
+                => Admits(predicate, enumType) is { } own && Stated(refined.BaseType, enumType) is { } beneath ? own.And(beneath) : null,
+            RefinedType => null,
+            TypeAlias { AliasedType: { } aliased } => Stated(aliased, enumType),
+            _ => Variants(enumType),
+        };
+    }
+
     private static Admitted Variants(EnumType enumType)
+    {
+        return Rest(enumType) is { } rest ? Members(enumType).Or(Admitted.Exactly(rest)) : Members(enumType);
+    }
+
+    private static Admitted Members(EnumType enumType)
     {
         return Admitted.Between(0, enumType.MembersList.Count - 1);
     }

@@ -1,7 +1,9 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
@@ -35,13 +37,17 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
         foreach(var node in context.Nodes)
         {
             if(node is SwitchExpression switchExpression
-                && Missing(switchExpression, context.Model.TypeInterner) is { Count: > 0 } missing)
+                && Witnesses(switchExpression, context.Model.TypeInterner) is { Count: > 0 } missing)
             {
+                var combined = missing.SelectMany(witness => witness.Combined).Distinct().ToList();
+
                 context.Report(
                     ProgramAnalysisDiagnostics.SwitchNotExhaustive,
                     switchExpression.Node,
                     [switchExpression.Scrutinee],
-                    new SequenceValue(SlotKind.Name, [.. missing.Select(item => new NameValue(item))]));
+                    new SequenceValue(SlotKind.Name, [.. missing.Select(witness => new NameValue(witness.Text))]),
+                    new OptionalValue(SlotKind.Sequence, combined.Count == 0 ? null
+                        : new SequenceValue(SlotKind.Type, [.. combined.Select(DiagnosticSnapshot.Type)], " and ", "'", "'")));
             }
         }
     }
@@ -52,6 +58,11 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
     }
 
     internal static IReadOnlyList<string>? Missing(SwitchExpression switchExpression, TypeInterner? interner = null)
+    {
+        return Witnesses(switchExpression, interner)?.Select(witness => witness.Text).ToList();
+    }
+
+    internal static IReadOnlyList<FiniteCoverage.Witness>? Witnesses(SwitchExpression switchExpression, TypeInterner? interner = null)
     {
         var scrutinee = switchExpression.Scrutinee.Type;
         var arms = switchExpression.Arms;
@@ -72,16 +83,19 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
         {
             UnionType union
                 => MissingUnion(union, unguarded, interner),
-            _ => FiniteCoverage.Missing(scrutinee, unguarded, interner) ?? (OnlyBounded(arms, scrutinee) ? ["_"] : null),
+            _ => FiniteCoverage.Witnesses(scrutinee, unguarded, interner)
+                ?? (OnlyBounded(arms, scrutinee) ? [new("_", Requirement.Unrefined(scrutinee) is EnumType { IsFlags: true } flags ? [flags] : [])] : null),
         };
     }
 
-    private static IReadOnlyList<string> MissingUnion(UnionType union, IReadOnlyList<Pattern> patterns, TypeInterner? interner)
+    private static IReadOnlyList<FiniteCoverage.Witness> MissingUnion(UnionType union, IReadOnlyList<Pattern> patterns, TypeInterner? interner)
     {
-        return [.. union.Constituents.Where(constituent => Misses(constituent, patterns, interner)).Select(TypeDisplay.Mist)];
+        return [.. union.Constituents.SelectMany(constituent => Missing(constituent, patterns, interner))
+            .GroupBy(witness => witness.Text)
+            .Select(same => new FiniteCoverage.Witness(same.Key, [.. same.SelectMany(witness => witness.Combined)]))];
     }
 
-    private static bool Misses(IMistType constituent, IReadOnlyList<Pattern> patterns, TypeInterner? interner)
+    private static IReadOnlyList<FiniteCoverage.Witness> Missing(IMistType constituent, IReadOnlyList<Pattern> patterns, TypeInterner? interner)
     {
         var reading = new List<Pattern>();
 
@@ -96,7 +110,7 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
 
             if(reach == ConstituentReach.Whole)
             {
-                return false;
+                return [];
             }
 
             if(reach == ConstituentReach.Read)
@@ -105,14 +119,17 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
             }
         }
 
-        if(FiniteCoverage.Missing(constituent, reading, interner, held: true) is { } missing)
+        IReadOnlyList<FiniteCoverage.Witness> whole = [new(TypeDisplay.Mist(constituent), [])];
+
+        if(FiniteCoverage.Witnesses(constituent, reading, interner, held: true) is { } missing)
         {
-            return missing.Count > 0;
+            var combined = missing.Where(witness => witness.Combined.Count > 0).ToList();
+            return combined.Count > 0 ? combined : missing.Count > 0 ? whole : [];
         }
 
         var untested = reading.Where(pattern => pattern is not TypeTestPattern).ToList();
 
-        return untested.Count == 0 || (untested.Count == reading.Count && FiniteCoverage.IsUnbounded(constituent) && untested.TrueForAll(FiniteCoverage.IsConstant));
+        return untested.Count == 0 || (untested.Count == reading.Count && FiniteCoverage.IsUnbounded(constituent) && untested.TrueForAll(FiniteCoverage.IsConstant)) ? whole : [];
     }
 
     private static bool CoversAll(Pattern pattern, IMistType scrutinee)

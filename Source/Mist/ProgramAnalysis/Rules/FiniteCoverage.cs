@@ -19,6 +19,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// type that <see cref="ConstituentCoverage"/> reads its arms for, and renders as the constituent's name.
 /// A leaf ranges over the values its refinement admits. Where that cannot be read, a constituent's leaf, and each
 /// element's leaf of a tuple constituent, has no domain, and any other ranges over its unrefined type.
+/// A flags enum's <see cref="MatchedValues.Rest"/> renders as `_`, and <see cref="Witness.Combined"/> names the enum
+/// where the rest is what the arms leave out: no arm takes it, or one covers the witness but for it.
 /// </summary>
 internal static class FiniteCoverage
 {
@@ -27,11 +29,18 @@ internal static class FiniteCoverage
     private const int CellBudget = 20_000;
     private const int SelectionLimit = 64;
 
+    internal readonly record struct Witness(string Text, IReadOnlyList<EnumType> Combined);
+
     public static IReadOnlyList<string>? Missing(IMistType scrutinee, IEnumerable<Pattern> arms, TypeInterner? interner = null, bool held = false)
+    {
+        return Witnesses(scrutinee, arms, interner, held)?.Select(witness => witness.Text).ToList();
+    }
+
+    public static IReadOnlyList<Witness>? Witnesses(IMistType scrutinee, IEnumerable<Pattern> arms, TypeInterner? interner = null, bool held = false)
     {
         var patterns = arms.ToList();
         var selection = new Selection(interner);
-        var witnesses = new List<string>();
+        var witnesses = new List<Witness>();
         var open = false;
 
         do
@@ -43,7 +52,7 @@ internal static class FiniteCoverage
 
             if(Missing(shape, patterns) is { } found)
             {
-                witnesses.AddRange(found.Where(witness => !witnesses.Contains(witness)));
+                witnesses.AddRange(found.Where(witness => !witnesses.Exists(known => known.Text == witness.Text)));
             }
             else
             {
@@ -55,7 +64,7 @@ internal static class FiniteCoverage
         return witnesses.Count > 0 || !open ? witnesses : null;
     }
 
-    private static List<string>? Missing(Shape shape, IReadOnlyList<Pattern> arms)
+    private static List<Witness>? Missing(Shape shape, IReadOnlyList<Pattern> arms)
     {
         var boxes = new List<Admitted[]>();
 
@@ -70,10 +79,13 @@ internal static class FiniteCoverage
         }
 
         var leaves = shape.Leaves().ToList();
-        var witnesses = new List<string>();
+        var cells = new List<long?[]>();
         var budget = CellBudget;
 
-        return Search(shape, leaves, 0, boxes, new string[leaves.Count], witnesses, ref budget) ? witnesses : null;
+        return Search(leaves, 0, boxes, new long?[leaves.Count], cells, ref budget)
+            ? [.. cells.OrderBy(cell => leaves.Where((leaf, i) => leaf.Rest is { } rest && cell[i] == rest).Any())
+                .Select(cell => Describe(shape, leaves, boxes, cell))]
+            : null;
     }
 
     /// <summary>
@@ -198,11 +210,11 @@ internal static class FiniteCoverage
     }
 
     private static bool Search(
-        Shape shape, IReadOnlyList<Leaf> leaves, int depth, IReadOnlyList<Admitted[]> boxes, string[] chosen, List<string> witnesses, ref int budget)
+        IReadOnlyList<Leaf> leaves, int depth, IReadOnlyList<Admitted[]> boxes, long?[] chosen, List<long?[]> witnesses, ref int budget)
     {
         if(boxes.Count == 0)
         {
-            Uncovered(shape, leaves, depth, chosen, witnesses);
+            Uncovered(leaves, depth, chosen, witnesses);
             return true;
         }
 
@@ -218,9 +230,9 @@ internal static class FiniteCoverage
                 return false;
             }
 
-            chosen[depth] = leaves[depth].Describe(cell);
+            chosen[depth] = cell.Low > 0 ? cell.Low : cell.High < 0 ? cell.High : 0;
 
-            if(!Search(shape, leaves, depth + 1, [.. boxes.Where(box => box[depth].Contains(cell.Low))], chosen, witnesses, ref budget))
+            if(!Search(leaves, depth + 1, [.. boxes.Where(box => box[depth].Contains(cell.Low))], chosen, witnesses, ref budget))
             {
                 return false;
             }
@@ -234,25 +246,50 @@ internal static class FiniteCoverage
         return true;
     }
 
-    private static void Uncovered(Shape shape, IReadOnlyList<Leaf> leaves, int depth, string[] chosen, List<string> witnesses)
+    private static void Uncovered(IReadOnlyList<Leaf> leaves, int depth, long?[] chosen, List<long?[]> witnesses)
     {
-        for(var i = depth; i < leaves.Count; i++)
-        {
-            chosen[i] = leaves[i].Unsearched;
-        }
+        Array.Fill(chosen, null, depth, leaves.Count - depth);
 
         if(depth == 0 && leaves.Count > 0 && leaves[0].Points() is { } points)
         {
             foreach(var point in points)
             {
-                chosen[0] = leaves[0].Describe(point);
-                witnesses.Add(shape.Render(chosen));
+                chosen[0] = point;
+                witnesses.Add([.. chosen]);
             }
 
             return;
         }
 
-        witnesses.Add(shape.Render(chosen));
+        witnesses.Add([.. chosen]);
+    }
+
+    private static Witness Describe(Shape shape, IReadOnlyList<Leaf> leaves, IReadOnlyList<Admitted[]> boxes, long?[] cell)
+    {
+        var texts = new string[leaves.Count];
+        var combined = new List<EnumType>();
+
+        for(var i = 0; i < leaves.Count; i++)
+        {
+            if(leaves[i] is { Rest: { } rest, Flags: { } flags } && LacksRest(leaves[i], i, rest, boxes, cell))
+            {
+                texts[i] = "_";
+                combined.Add(flags);
+            }
+            else
+            {
+                texts[i] = leaves[i].Describe(cell[i]);
+            }
+        }
+
+        return new Witness(shape.Render(texts), combined);
+    }
+
+    private static bool LacksRest(Leaf leaf, int index, long rest, IReadOnlyList<Admitted[]> boxes, long?[] cell)
+    {
+        return boxes.Any(box => box[index].Contains(rest))
+            ? cell[index] == rest && boxes.Any(box => Enumerable.Range(0, cell.Length).All(i => i == index || cell[i] is not { } value || box[i].Contains(value)))
+            : cell[index] is null || cell[index] == rest || leaf.IsConstituent;
     }
 
     private abstract class Shape
@@ -346,7 +383,13 @@ internal static class FiniteCoverage
 
         public Admitted Everything => Domain ?? Admitted.Everything;
 
-        public string Unsearched => selected is null ? "_" : TypeDisplay.Mist(Type);
+        public EnumType? Flags { get; } = Requirement.Unrefined(type) is EnumType { IsFlags: true } flags ? flags : null;
+
+        public long? Rest => Flags is not null && MatchedValues.Rest(Flags) is { } rest && Domain?.Contains(rest) == true ? rest : null;
+
+        public bool IsConstituent => selected is not null;
+
+        private string Unsearched => IsConstituent ? TypeDisplay.Mist(Type) : "_";
 
         public Admitted? Admits(Pattern pattern)
         {
@@ -413,10 +456,15 @@ internal static class FiniteCoverage
         {
             if(Points() is { } points)
             {
-                return points.Select(point => new Interval(point, point));
+                return RestFirst(points.Select(point => new Interval(point, point)));
             }
 
             var cuts = new SortedSet<long>();
+
+            if(Rest is { } rest)
+            {
+                _ = cuts.Add(rest);
+            }
 
             foreach(var interval in Everything.Intervals.Concat(sets.SelectMany(set => set.Intervals)))
             {
@@ -437,16 +485,21 @@ internal static class FiniteCoverage
                 cells.AddRange(Everything.And(Admitted.Between(edges[i], high)).Intervals);
             }
 
-            return cells;
+            return RestFirst(cells);
         }
 
-        public string Describe(Interval cell)
+        private IEnumerable<Interval> RestFirst(IEnumerable<Interval> cells)
         {
-            return selected is not null || Domain is null ? Unsearched : Describe(cell.Low > 0 ? cell.Low : cell.High < 0 ? cell.High : 0);
+            return Rest is { } rest ? cells.OrderByDescending(cell => cell.Low == rest) : cells;
         }
 
-        public string Describe(long value)
+        public string Describe(long? cell)
         {
+            if(IsConstituent || Domain is null || cell is not { } value || value == Rest)
+            {
+                return Unsearched;
+            }
+
             var unrefined = Requirement.Unrefined(Type);
 
             if(unrefined is EnumType enumType)

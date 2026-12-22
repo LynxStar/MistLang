@@ -456,6 +456,8 @@ CLR `in` parameters are projected as Mist `ref` parameters. The `in` keyword in 
 
 CLR `out` parameters are projected as Mist `ref` parameters, so a method such as `Dictionary.TryGetValue` is callable: you pass the argument with `ref` at the call site, and the compiler emits the `out` keyword in the generated C#.
 
+An `out` parameter is a result, so one whose type is a reference is `T | void` unless the CLR declares that it is never null. `TryGetValue` leaves nothing behind when it misses, so the variable you pass for a `Dictionary<string, Point>` is declared `Point?` and narrowed before use. A `Point` variable there is refused with `MIST0157`. A dictionary of `int` still takes an `int` variable, which a miss sets to zero.
+
 ### CLR Ref Returns
 
 CLR methods with mutable `ref` returns are supported. The method appears with a `ref` return type in Mist, and you can bind the result to a `ref` local:
@@ -716,7 +718,8 @@ replaces.
 `GetHashCode` only when it reaches `System.Object` through a CLR base class. A parameter written
 `object` or `object | void` matches the slot's `System.Object` parameter, so `public bool Equals(object other)`
 fills `Equals`. That match is made only against a CLR slot: between Mist members, `object` and
-`System.Object` stay different parameter types. Three cases are refused
+`System.Object` stay different parameter types. A reference parameter written optional, such as `string?`,
+matches the CLR's `string`, because the CLR has one type for both. Three cases are refused
 instead of hiding the CLR member:
 
 ```

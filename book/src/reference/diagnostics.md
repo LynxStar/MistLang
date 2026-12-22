@@ -208,7 +208,8 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0675 | Value type as base constraint | A base class constraint must name a class. Use the struct keyword for a value type requirement. | Error | Fixed | type: Type | None |
 | MIST0682 | Unsupported lease-qualified type argument | Borrowed, frozen and readonly ref element storage require a holder that tracks the lease. | Error | Fixed | None | None |
 | MIST0689 | Return needs a value | Only a body whose result is void may return without a value. Return a value of the body's result type; a lambda with no declared result takes its type from its other returns. | Error | Fixed | type: Type | None |
-| MIST0690 | No matching constructor constraint | A type parameter can be constructed only through a signature its 'new(...)' constraints promise, because nothing else is known about the type argument's constructors. Declare the constraint, or construct with arguments a declared one accepts. | Error | Fixed | parameter: Name, arguments: Sequence&lt;Type&gt;, constraints: Sequence&lt;Text&gt; | None |
+| MIST0690 | Anonymous type as a type argument | An anonymous type has no name outside the scope that creates it, so a generic call or an extension over a type parameter cannot be closed with one, or with a type built from one. Declare a class or struct with the same members and create that instead, or read the members the call needs before making it. | Error | Fixed | type: Type, parameter: Name | None |
+| MIST0693 | No matching constructor constraint | A type parameter can be constructed only through a signature its 'new(...)' constraints promise, because nothing else is known about the type argument's constructors. Declare the constraint, or construct with arguments a declared one accepts. | Error | Fixed | parameter: Name, arguments: Sequence&lt;Type&gt;, constraints: Sequence&lt;Text&gt; | None |
 
 ## DEC
 
@@ -333,6 +334,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0637 | Slot filled twice at one closing | Two qualified members, or a qualified member and a 'with' block mapping, fill the same slot of the same closing, so the closing would have two answers for one call. Keep one of them. | Error | Fixed | slot: Name, closing: Type, type: Type, member: Name, other: Text | None |
 | MIST0644 | Read-only extension property | Extension properties expose only a getter. Remove the setter, init accessor, or assignment. Use an extension method for operations that change the receiver. | Error | Fixed | member: Name | None |
 | MIST0647 | Extension receiver name shadowed | An extension member and its receiver parameter share a name. Rename either declaration so the member and receiver have distinct names. | Warning | Promotable | name: Name | None |
+| MIST0692 | Enum value cycle | Following the enum members this member's value names leads back to the member, so none of them has a value to start from. Give one of them a value that names no member of the cycle. | Error | Fixed | member: Name, type: Type | None |
 
 ## FLW
 

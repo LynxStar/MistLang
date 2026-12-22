@@ -35,6 +35,7 @@ internal static class ProgramAnalysisRunner
         new DeclarationPlacementAnalyzer(),
         new ConstraintAnalyzer(),
         new OwnedTypeArgumentAnalyzer(),
+        new AnonymousTypeArgumentAnalyzer(),
         new DefaultabilityAnalyzer(),
         new UnknownClosureAnalyzer(),
         new StaticThroughRefinementAnalyzer(),

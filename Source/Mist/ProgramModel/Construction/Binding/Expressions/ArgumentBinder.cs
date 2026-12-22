@@ -329,7 +329,7 @@ internal static class ArgumentBinder
             return;
         }
 
-        var tuple = elements.Count > 1 && spread.Operand is not LocalReferenceExpression { Local.IsRef: false }
+        var tuple = elements.Count > 1 && !IsPlace(spread.Operand)
             ? new SpreadSourceExpression(spread.Node, spread.Operand)
             : spread.Operand;
 
@@ -338,8 +338,21 @@ internal static class ArgumentBinder
         for(var i = 0; i < elements.Count; i++)
         {
             var receiver = i > 0 && tuple is SpreadSourceExpression source ? new SpreadSourceReadExpression(spread.Node, source) : tuple;
-            bound.Add(new MemberAccessExpression(spread.Node, receiver, $"Item{i + 1}", elements[i]));
+            var name = TupleType.PositionalName(i + 1);
+            var element = TypeMemberLookup.Find(spread.Operand.Type, LookupRequest.Member(name, MemberVisibility.InstanceOnly, null));
+            bound.Add(new MemberAccessExpression(spread.Node, receiver, name, elements[i], member: element));
         }
+    }
+
+    private static bool IsPlace(Expression operand)
+    {
+        return operand switch
+        {
+            LocalReferenceExpression or FieldReferenceExpression => true,
+            MemberAccessExpression { Member: FieldResult, IsConditional: false, IsFailed: false, Receiver: var receiver } =>
+                receiver is ThisExpression or TypeReferenceExpression || IsPlace(receiver),
+            _ => false,
+        };
     }
 
     /// <summary>

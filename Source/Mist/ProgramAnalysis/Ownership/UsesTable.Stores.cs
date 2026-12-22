@@ -33,7 +33,7 @@ internal static partial class UsesTable
             Row.For<ResultIdentityExpression>((node, view) => Operand(node.Operand, view), (_, _, _) => []),
             Row.For<SpreadExpression>((node, view) => Operand(node.Operand, view), (_, _, _) => []),
             Row.For<SpreadSourceExpression>((node, view) => Operand(node.Operand, view), (_, _, _) => []),
-            Row.For<SpreadSourceReadExpression>((_, _) => Stands.Copy, (_, _, _) => []),
+            Row.For<SpreadSourceReadExpression>((node, view) => Operand(node.Source, view) with { First = [] }, (_, _, _) => []),
             Row.For<ResultPropagationExpression>(
                 (node, view) => view.IsOwnedValue(node.Type) ? Operand(node.Operand, view) with { First = [] } : Stands.Copy,
                 (node, _, view) => Testing(view, node.Operand)),

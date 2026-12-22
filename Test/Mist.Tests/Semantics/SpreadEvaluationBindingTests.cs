@@ -1,7 +1,9 @@
 using Mist.Generated;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -46,6 +48,32 @@ public sealed class SpreadEvaluationBindingTests
         var call = BindTake(BindingFragments.Expression(BindingFragments.Identifier("t"), new SpreadSuffixPostfixSuffixNode()));
 
         Assert.All(call.Arguments, argument => _ = Assert.IsType<LocalReferenceExpression>(Assert.IsType<MemberAccessExpression>(argument).Receiver));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void EachElement_NamesTheFieldItReads()
+    {
+        _ = f.Local("t", triple);
+
+        var call = BindTake(BindingFragments.Expression(BindingFragments.Identifier("t"), new SpreadSuffixPostfixSuffixNode()));
+
+        Assert.Equal(triple.PositionalFields, call.Arguments.Select(argument =>
+            Assert.IsType<FieldResult>(Assert.IsType<MemberAccessExpression>(argument).Member).Field));
+    }
+
+    [Fact]
+    public void AFieldSpreadIntoFixedSlots_IsReadInPlaceByEachElement()
+    {
+        var holder = HandBuiltModel.Class("Holder");
+        holder.FieldsList.Add(new Field("Pack", triple, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = holder });
+        _ = f.Local("h", holder);
+        var pack = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
+        pack.Name = BindingFragments.Token("Pack");
+
+        var call = BindTake(BindingFragments.Expression(BindingFragments.Identifier("h"), pack, new SpreadSuffixPostfixSuffixNode()));
+
+        Assert.All(call.Arguments, argument => Assert.Equal("Pack", Assert.IsType<MemberAccessExpression>(Assert.IsType<MemberAccessExpression>(argument).Receiver).MemberName));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
     }
 

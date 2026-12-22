@@ -211,7 +211,8 @@ internal static partial class BodyEmitter
     {
         return LocationOperand(source) switch
         {
-            SwitchExpression choice => SwitchOwns(choice) || PackTuplePatterns.Reached(choice.Arms).Any(arm => SelectionOwnsScrutinee(arm.Result)),
+            SwitchExpression choice => SwitchHoldsScrutinee(choice) || choice.Arms.Any(arm => LifetimeLowering.Active.Bound(arm).Count > 0)
+                || PackTuplePatterns.Reached(choice.Arms).Any(arm => SelectionOwnsScrutinee(arm.Result)),
             CoalesceExpression coalesce => SelectionOwnsScrutinee(coalesce.Left) || SelectionOwnsScrutinee(coalesce.Right),
             _ => false,
         };

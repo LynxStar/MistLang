@@ -83,6 +83,12 @@ internal static class OwnedTypeArguments
         return RefusesWithin(type, clones, new HashSet<IHasTypeParameters>(ReferenceEqualityComparer.Instance));
     }
 
+    public static bool NeverOwned(TypeParameter parameter, CloneDerivation clones)
+    {
+        return parameter is not { DeclaringMethod: null, DeclaringType: AbstractType }
+            && DemandOf(parameter, parameter, ClosingSite.Written, subject: null, clones) is Demand.Shared or Demand.SharedHoldable;
+    }
+
     public static bool HoldsOnlyHoldable(TypeParameter parameter, CloneDerivation clones)
     {
         return parameter is { DeclaringMethod: null, DeclaringType: { } declaring }

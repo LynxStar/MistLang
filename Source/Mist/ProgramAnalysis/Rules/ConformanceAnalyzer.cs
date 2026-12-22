@@ -400,7 +400,6 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             var judged = filler is TypeAlias { AliasedType: { } aliased } alias
                 ? TypeSubstitution.ForParameters(alias.TypeParametersList, slot.TypeParametersList).Apply(aliased, context.Model.TypeInterner)
                 : filler;
-            var kind = judged is ConstructedType constructed ? constructed.Definition : judged;
 
             foreach(var constraint in slot.ConstraintsList)
             {
@@ -408,9 +407,8 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 {
                     TypeConstraint typed => ConversionClassifier.Classify(judged, substitution.Apply(typed.ConstraintType, context.Model.TypeInterner), context.Model.TypeInterner)
                         is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified,
-                    KeywordConstraint { Kind: TypeParameterConstraintKind.Class } => kind is not StructType,
-                    KeywordConstraint { Kind: TypeParameterConstraintKind.Struct } => kind is not ClassType,
-                    ConstructorConstraint => ConstraintAnalyzer.Admits(judged, constraint, substitution, context.Model.TypeInterner, context.Model.Clones),
+                    KeywordConstraint { Kind: TypeParameterConstraintKind.Class or TypeParameterConstraintKind.Struct } or ConstructorConstraint
+                        => ConstraintAnalyzer.Admits(judged, constraint, substitution, context.Model.TypeInterner, context.Model.Clones),
                     KeywordConstraint { Kind: TypeParameterConstraintKind.Stampable } => Stampability.IsStampable(judged),
                     _ => true,
                 };

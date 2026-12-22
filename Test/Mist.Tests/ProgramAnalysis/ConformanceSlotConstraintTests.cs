@@ -41,6 +41,35 @@ public sealed class ConformanceSlotConstraintTests
         Judge(new ConstructorConstraint([Integer]), filler, admitted, "new(int)");
     }
 
+    [Theory]
+    [InlineData("abstract", false)]
+    [InlineData("class", false)]
+    [InlineData("optional struct", false)]
+    [InlineData("unconstrained parameter", false)]
+    [InlineData("struct", true)]
+    [InlineData("tuple", true)]
+    [InlineData("parameter: struct", true)]
+    [InlineData("unresolved", true)]
+    public void AStructConstraintAdmitsOnlyAValueType(string filler, bool admitted)
+    {
+        Judge(new KeywordConstraint(TypeParameterConstraintKind.Struct), filler, admitted, "struct");
+    }
+
+    [Theory]
+    [InlineData("tuple", false)]
+    [InlineData("struct", false)]
+    [InlineData("optional struct", false)]
+    [InlineData("unconstrained parameter", false)]
+    [InlineData("class", true)]
+    [InlineData("abstract", true)]
+    [InlineData("optional class", true)]
+    [InlineData("parameter: class", true)]
+    [InlineData("unresolved", true)]
+    public void AClassConstraintAdmitsOnlyAReferenceType(string filler, bool admitted)
+    {
+        Judge(new KeywordConstraint(TypeParameterConstraintKind.Class), filler, admitted, "class");
+    }
+
     private void Judge(TypeParameterConstraint constraint, string filler, bool admitted, string spelled)
     {
         var slotted = fragment.Abstract("ISlotted");

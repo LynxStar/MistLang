@@ -14,10 +14,20 @@ internal static class EnumMemberOrder
 {
     public static IReadOnlyList<EnumMember> Of(EnumType type, IReadOnlySet<MemberAccessExpression> inlined)
     {
-        var ordered = new List<EnumMember>(type.MembersList.Count);
+        return Placed(Placed(type.MembersList, member => Reads(member).Select(Variant)), initializing);
+
+        IEnumerable<EnumMember> initializing(EnumMember member)
+        {
+            return Reads(member).SelectMany(read => inlined.Contains(read) ? initializing(Variant(read)) : [Variant(read)]);
+        }
+    }
+
+    private static List<EnumMember> Placed(List<EnumMember> members, Func<EnumMember, IEnumerable<EnumMember>> initializing)
+    {
+        var ordered = new List<EnumMember>(members.Count);
         var entered = new HashSet<EnumMember>();
 
-        return type.MembersList.TrueForAll(place) ? ordered : type.MembersList;
+        return members.TrueForAll(place) ? ordered : members;
 
         bool place(EnumMember member)
         {
@@ -26,18 +36,13 @@ internal static class EnumMemberOrder
                 return ordered.Contains(member);
             }
 
-            if(!initializing(member).Where(type.MembersList.Contains).All(place))
+            if(!initializing(member).Where(members.Contains).All(place))
             {
                 return false;
             }
 
             ordered.Add(member);
             return true;
-        }
-
-        IEnumerable<EnumMember> initializing(EnumMember member)
-        {
-            return Reads(member).SelectMany(read => inlined.Contains(read) ? initializing(Variant(read)) : [Variant(read)]);
         }
     }
 

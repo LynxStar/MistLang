@@ -72,6 +72,18 @@ public sealed class EnumMemberOrderTests
         Assert.Equal([a, b], EnumMemberOrder.Of(type, new HashSet<MemberAccessExpression>()));
     }
 
+    [Fact]
+    public void AWrittenOutReadMovesNothingThatAlreadyPrecedesItsMember()
+    {
+        var (c, a, b) = (Member("C"), Member("A"), Member("B"));
+        a.Value = Three();
+        b.Value = Three();
+        var written = Read(new EnumMember("Q", false, Read(b)), HandBuiltModel.Enum("Other", integer));
+        c.Value = Sum(written, Sum(Read(a), Read(b)));
+
+        Assert.Equal([a, b, c], EnumMemberOrder.Of(type, new HashSet<MemberAccessExpression> { written }));
+    }
+
     private EnumMember Member(string name)
     {
         var member = new EnumMember(name, false, null);

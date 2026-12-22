@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -75,6 +76,78 @@ public sealed class EnumMemberInliningTests
         _ = Member(x, "P", Read(y, Member(y, "Q", new CastExpression(HandBuiltModel.Node(), Read(x, r), integer, [], integer))));
 
         Assert.Empty(EnumMemberInlining.Of(x));
+    }
+
+    [Fact]
+    public void AReadPassedToAValueParameterIsWrittenOut()
+    {
+        var r = Member(x, "R", Five());
+        var read = Read(y, Member(y, "Q", Read(x, r)));
+        _ = Member(x, "P", Call(integer, read));
+
+        Assert.Equal([read], EnumMemberInlining.Of(x));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReadPassedToAParameterThatKeepsTheVariantStaysARead(bool asItsOwnEnum)
+    {
+        var r = Member(x, "R", Five());
+        var read = Read(y, Member(y, "Q", Read(x, r)));
+        _ = Member(x, "P", Call(asItsOwnEnum ? y : new ClassType("Object", "System", null, null, null), read));
+
+        Assert.Empty(EnumMemberInlining.Of(x));
+    }
+
+    [Fact]
+    public void AnEnumOutsideTheLoopThatComputesKeepsNoReadThatNeedsALaterMember()
+    {
+        var read = AReadBesideAnEnumThatComputes(out var p, out var r);
+        x.MembersList.AddRange([p, r]);
+
+        Assert.Equal([read], EnumMemberInlining.Of(x));
+    }
+
+    [Fact]
+    public void AnEnumOutsideTheLoopThatComputesKeepsAReadThatNeedsAnEarlierMember()
+    {
+        _ = AReadBesideAnEnumThatComputes(out var p, out var r);
+        x.MembersList.AddRange([r, p]);
+
+        Assert.Empty(EnumMemberInlining.Of(x));
+    }
+
+    [Fact]
+    public void AReadThatMayNotRunStaysAReadWhereWritingItOutWouldReorderACall()
+    {
+        var (p, r) = (Member(x, "P"), Member(x, "R", Call(integer, Five())));
+        var read = Read(y, Member(y, "Q", Read(x, r)));
+        p.Value = new CoalesceExpression(HandBuiltModel.Node(), Call(integer, Five()), read, integer);
+
+        Assert.Empty(EnumMemberInlining.Of(x));
+
+        r.Value = Five();
+        p.Value = new CoalesceExpression(HandBuiltModel.Node(), Five(), read, integer);
+
+        Assert.Equal([read], EnumMemberInlining.Of(x));
+    }
+
+    private MemberAccessExpression AReadBesideAnEnumThatComputes(out EnumMember p, out EnumMember r)
+    {
+        var w = HandBuiltModel.Enum("W", integer);
+        var computed = Member(w, "A", Call(integer, Five()));
+        r = new EnumMember("R", false, Five());
+        var read = Read(y, Member(y, "Q", Read(x, r)));
+        p = new EnumMember("P", false, read);
+        _ = Member(y, "T", Read(w, computed));
+        return read;
+    }
+
+    private InvocationExpression Call(IMistType parameter, Expression argument)
+    {
+        return new InvocationExpression(
+            HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), integer), [argument], integer, method: null, [parameter]);
     }
 
     private static EnumMember Member(EnumType type, string name, Expression? value = null)

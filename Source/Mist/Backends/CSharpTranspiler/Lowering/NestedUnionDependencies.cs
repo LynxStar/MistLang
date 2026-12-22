@@ -117,7 +117,7 @@ internal sealed class NestedUnionDependencies
 
     private CarrierVisibility.Site? EmittedSite(IMistType type)
     {
-        var specialized = type is ConstructedType closed && UnionSpecialization.Specializes(closed.Definition) ? closed : null;
+        var specialized = Specialized(type);
         if(specialized is not null && (Placement(specialized) ?? NestedUnionPlacement.ForPayload(specialized)) is { } placement)
         {
             return new(placement.Owner, placement.Construction, placement.Access);
@@ -155,8 +155,8 @@ internal sealed class NestedUnionDependencies
     {
         var definition = Definition(type);
         var source = (definition as Newtype)?.SourceType;
-        var member = (source is null ? definition : Definition(source)) as MemberType;
-        var signatures = member is null ? [] : NestedUnionPlacement.SignatureTypes(member, exposedOnly: true);
+        var signatures = (source is null ? definition : Definition(source)) is MemberType member
+            ? NestedUnionPlacement.SignatureTypes(member, exposedOnly: true) : [];
         var substitution = TypeSubstitution.ForReceiver((source ?? type) as ConstructedType);
         return signatures.Select(signature => substitution.Apply(signature, interner: null)).Concat(source is null ? [] : [source]);
     }
@@ -172,6 +172,11 @@ internal sealed class NestedUnionDependencies
         }
 
         return false;
+    }
+
+    private static ConstructedType? Specialized(IMistType type)
+    {
+        return type is ConstructedType constructed && UnionSpecialization.Specializes(constructed.Definition) ? constructed : null;
     }
 
     private static IMistType Definition(IMistType type)
@@ -242,8 +247,6 @@ internal sealed class NestedUnionDependencies
 
     private static (IMistType Definition, string Name) Key(IMistType type)
     {
-        return type is ConstructedType instance && UnionSpecialization.Specializes(instance.Definition)
-            ? (instance.Definition, UnionSpecialization.InstanceKey(instance))
-            : (Definition(type), "");
+        return (Definition(type), Specialized(type) is { } instance ? UnionSpecialization.InstanceKey(instance) : "");
     }
 }

@@ -53,7 +53,7 @@ public sealed class LentTemporaryTests
         var made = f.New(1);
         var call = CallOn(made, new Method("Close", f.Void, [], default) { DeclaringType = f.Token, DeclaredThisTier = ThisTier.Owned });
 
-        Assert.Null(LentValues.Receiver(call));
+        Assert.Empty(LentValues.HeldReceiver(call));
         Assert.DoesNotContain(made, LentValues.Once(Run(call)));
     }
 
@@ -67,8 +67,8 @@ public sealed class LentTemporaryTests
             new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>());
         var call = CallOn(made, finish);
 
-        Assert.Null(LentValues.Receiver(call, signatures));
-        Assert.Same(made, LentValues.Receiver(call, Signatures.Empty));
+        Assert.Empty(LentValues.HeldReceiver(call, signatures));
+        Assert.Same(made, Assert.Single(LentValues.HeldReceiver(call, Signatures.Empty)));
     }
 
     [Theory]
@@ -99,6 +99,19 @@ public sealed class LentTemporaryTests
 
         Assert.Contains(made, LentValues.Once(statement));
         Assert.Contains(made, LentValues.HeldReceivers(statement));
+    }
+
+    [Theory]
+    [InlineData("receiver")]
+    [InlineData("argument")]
+    public void AnExpressionInitializerHoldsItsTemporariesRatherThanTheLoop(string role)
+    {
+        var made = f.New(1);
+        var initializer = Run(role == "receiver" ? f.CallOn(made, conditional: false) : f.Call(f.Peek, made));
+        var loop = new ForStatement(initializer, HandBuiltModel.Literal(f.Boolean, false), null, HandBuiltModel.Block());
+
+        Assert.Same(made, Assert.Single(LentValues.Once(initializer)));
+        Assert.Empty(LentValues.Once(loop));
     }
 
     [Theory]

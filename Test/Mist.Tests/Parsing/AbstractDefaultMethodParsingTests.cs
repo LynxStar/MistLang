@@ -283,6 +283,39 @@ public class AbstractDefaultMethodParsingTests
 
     [Theory]
     [Trait("Tier", "3")]
+    [InlineData("abstract Shape { [Foo(1)] int P { get { return 1; } } }")]
+    [InlineData("abstract Shape { [Foo(1)] int P { get => 1; } }")]
+    [InlineData("abstract Shape { [Foo(1)] int P => 1; }")]
+    [InlineData("abstract Shape { [Foo<int>(1)] int P { get { return 1; } } }")]
+    [InlineData("abstract Shape { [Foo([1, 2])] int P { get { return 1; } } }")]
+    [InlineData("abstract Shape { [Foo] [Bar(1), Baz(Size = 2)] public (int, int) P { get { return (1, 2); } } }")]
+    [InlineData("abstract Shape { int Q { get; } [Foo(1)] int P { get { return 1; } } }")]
+    [InlineData("abstract Shape { int M(); [Foo(1)] int P { get { return 1; } } }")]
+    public void PropertyWithBodyAfterAttributeArguments_EmitsDiagnostic(string source)
+    {
+        var (_, diagnostics) = Parse(source);
+
+        _ = Assert.Single(diagnostics, d => d.Number.Value == "MIST0127");
+    }
+
+    [Theory]
+    [Trait("Tier", "3")]
+    [InlineData("abstract Shape { [Foo(1)] int P { get; } }")]
+    [InlineData("abstract Shape { [Foo(1)] int[] P { get; } }")]
+    [InlineData("abstract Shape { [Foo(1)] int M() { var f = (x) => x + 1; return f(2); } }")]
+    [InlineData("abstract Shape { [Foo(1)] (int, int) M() { return (1, 2); } }")]
+    [InlineData("abstract Shape { [Foo(1)] class Helper { int X { get { return 1; } } } }")]
+    [InlineData("abstract Shape { [Foo(1)] int this[int i] { get { return i; } } }")]
+    public void OtherMemberAfterAttributeArguments_DoesNotEmitDiagnostic(string source)
+    {
+        var (_, diagnostics) = Parse(source);
+
+        Assert.DoesNotContain(diagnostics, d => d.Number.Value == "MIST0127");
+        Assert.DoesNotContain(diagnostics, d => d.Severity == DiagnosticSeverity.Error);
+    }
+
+    [Theory]
+    [Trait("Tier", "3")]
     [InlineData("abstract Shape { Shape operator +(Shape a, Shape b) { return a; } }")]
     [InlineData("abstract Shape { implicit operator (int, int)(Shape s) { return (1, 2); } }")]
     public void OperatorWithBody_InsideAbstract_IsNotFlagged(string source)

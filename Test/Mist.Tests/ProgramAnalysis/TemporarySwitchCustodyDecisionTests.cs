@@ -52,6 +52,20 @@ public sealed class TemporarySwitchCustodyDecisionTests
         Assert.False(new PatternBindings(_ => false, type => ReferenceEquals(type, f.Token), _ => null).ResumesTemporary(choice));
     }
 
+    [Fact]
+    public void AGuardedPropertyPatternThatBindsATemporaryResumesAtALaterTestAsATypeTestDoes()
+    {
+        var first = new PropertyPattern(HandBuiltModel.Node(), f.Token, [], f.Local("first"));
+        var next = new TypeTestPattern(HandBuiltModel.Node(), f.Token, f.Local("next"));
+        var choice = new SwitchExpression(HandBuiltModel.Node(), f.Call(f.Make),
+        [
+            new SwitchArm(HandBuiltModel.Node(), first, f.Condition(), HandBuiltModel.Literal(f.Int32, 1)),
+            new SwitchArm(HandBuiltModel.Node(), next, null, HandBuiltModel.Literal(f.Int32, 2)),
+        ], f.Int32);
+
+        Assert.True(new PatternBindings(_ => true, type => ReferenceEquals(type, f.Token), _ => null).ResumesTemporary(choice));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

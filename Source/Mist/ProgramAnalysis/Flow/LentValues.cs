@@ -60,7 +60,7 @@ internal static class LentValues
                 continue;
             }
 
-            foreach(var leaf in Fresh(arguments[i], byLocation || readonlyTemporary))
+            foreach(var leaf in Fresh(arguments[i], byLocation || readonlyTemporary, yieldedOwners: true))
             {
                 yield return (leaf, parameter);
             }
@@ -98,7 +98,7 @@ internal static class LentValues
 
         var roots = scope switch
         {
-            ExpressionStatement or ReturnStatement => Roots((Statement)scope),
+            Statement statement when HoldsReceivers(statement) => Roots(statement),
             WhileStatement or ForStatement => RepeatedRoots((Statement)scope),
             Expression body => [body],
             _ => [],
@@ -114,7 +114,26 @@ internal static class LentValues
             return [.. Initializing(initializer), .. LoanedBy(declaration, tiers ?? LocalTiers.Current)];
         }
 
-        return In(Roots(statement), statement is ExpressionStatement or ReturnStatement ? node => Receiver(node) : null);
+        return In(Roots(statement), HoldsReceivers(statement) ? node => Receiver(node) : null);
+    }
+
+    /// <summary>
+    /// The receivers a root holds beyond what it lends: an if statement ends them once its condition has run.
+    /// </summary>
+    public static List<Expression> Receivers(Expression root)
+    {
+        var lent = In([root], null);
+        return [.. Within(root).Where(value => !lent.Contains(value))];
+    }
+
+    public static IEnumerable<Expression> Receivers(Statement statement)
+    {
+        return HoldsReceivers(statement) ? Roots(statement).SelectMany(Receivers) : [];
+    }
+
+    private static bool HoldsReceivers(Statement statement)
+    {
+        return statement is ExpressionStatement or ReturnStatement or IfStatement or WithBlockStatement or ForEachStatement or TupleDeconstructionStatement;
     }
 
     public static IEnumerable<Expression> ReadonlyArgumentTemporaries(Expression initializer)
@@ -126,19 +145,49 @@ internal static class LentValues
 
     public static List<Expression> Initializing(Expression initializer)
     {
-        return In([initializer], InitializerReceiver);
+        var kept = Kept(initializer);
+        return In([initializer], node => InitializerReceiver(node, kept));
     }
 
     public static IEnumerable<Expression> InitializerReceivers(Expression initializer)
     {
-        return Nodes([initializer]).Select(InitializerReceiver).OfType<Expression>();
+        var kept = Kept(initializer);
+        return Nodes([initializer]).Select(node => InitializerReceiver(node, kept)).OfType<Expression>();
     }
 
-    private static Expression? InitializerReceiver(object node)
+    private static Expression? InitializerReceiver(object node, HashSet<Expression> kept)
     {
-        return node is InvocationExpression { Method.Modifiers.IsRef: false } call && !TaskResult.Awaits(call.Type)
-            ? Receiver(call)
-            : null;
+        return node switch
+        {
+            InvocationExpression { Method.Modifiers.IsRef: false } call when !TaskResult.Awaits(call.Type) => Receiver(call),
+            MemberAccessExpression { Member: not PropertyResult { Property.Modifiers.IsRef: true } } read
+                when !TaskResult.Awaits(read.Type) && !kept.Contains(read) => Receiver(read),
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// The member reads through which a declared local keeps part of what it reads from: every read under a
+    /// yielded owned value or a by-reference property. A read that only passes through an owned field to
+    /// copy something out keeps nothing, so its fresh receiver ends with the statement.
+    /// </summary>
+    private static HashSet<Expression> Kept(Expression initializer)
+    {
+        var kept = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        foreach(var leaf in Operands.Selected(initializer))
+        {
+            var keeps = OwnedTypes.IsOwnedValue(leaf.Type, FlowGraphs.Shared.Clones);
+            for(var read = leaf as MemberAccessExpression; read is not null; read = Operands.Unwrapped(read.Receiver) as MemberAccessExpression)
+            {
+                keeps |= read.Member is PropertyResult { Property.Modifiers.IsRef: true };
+                if(keeps)
+                {
+                    _ = kept.Add(read);
+                }
+            }
+        }
+
+        return kept;
     }
 
     public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalTiers tiers)
@@ -152,7 +201,7 @@ internal static class LentValues
         return Fresh(value);
     }
 
-    private static IEnumerable<Expression> Fresh(Expression value, bool byLocation = false)
+    private static IEnumerable<Expression> Fresh(Expression value, bool byLocation = false, bool yieldedOwners = false)
     {
         return Operands.Selected(value).Where(leaf => LocalLifetimes.IsTracked(leaf.Type)
             && (leaf switch
@@ -162,6 +211,7 @@ internal static class LentValues
                 NewExpression or CloneExpression or InvocationExpression => true,
                 ReplaceExpression replace => !replace.DisplacesLoan,
                 CompoundAssignmentExpression compound => byLocation && StorageLocations.NotALocation(compound.Target) is not null,
+                LocalReferenceExpression { Local: var local } => yieldedOwners && PatternBindings.OwnedByArmWithin(value, local),
                 _ => IsConversionCall(leaf),
             }));
     }
@@ -171,6 +221,16 @@ internal static class LentValues
         return leaf is CastExpression { IsConditional: false } or ImplicitConversionExpression
             && CallArguments.Callee(leaf) is CastOperator { Modifiers.IsIntrinsic: false, Modifiers.IsRef: false, CopiesClone: false, ClonesThrough: null } conversion
             && !ForeignMembers.Is(conversion);
+    }
+
+    public static IEnumerable<Expression> HeldBy(Statement statement)
+    {
+        return HeldOperands.Of(statement).Concat(HeldWithin([.. Roots(statement), .. RepeatedRoots(statement)]));
+    }
+
+    public static IEnumerable<Expression> HeldWithin(IReadOnlyList<Expression> roots)
+    {
+        return Nodes(roots).SelectMany(HeldOperands.Of);
     }
 
     public static List<Expression> Within(Expression root)

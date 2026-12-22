@@ -153,7 +153,13 @@ internal static partial class OverloadResolution
             return (lambdas is not null || contextual is not null)
                 && closed.FindAll(candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas: null, contextual: null, constructTask: null)) is [var only]
                     ? Winner(only)
-                    : new OverloadChoice<T> { Selected = null, Unresolvable = Methods(closed) };
+                    : new OverloadChoice<T>
+                    {
+                        Selected = null,
+                        Unresolvable = Methods(closed),
+                        FailedEarlier = contextual is not null && closed.Exists(
+                            candidate => IsApplicable(candidate, arguments, argumentIsRef, interner, lambdas, contextual.AdmittingPriorFailures, constructTask)),
+                    };
         }
 
         if(applicable.Count == 1)

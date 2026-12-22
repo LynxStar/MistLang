@@ -438,34 +438,17 @@ public class DefaultPrettyPrinterPropertyTests
 
         if(printed2 is null)
         {
-            // Parser cannot handle this source — fall back to determinism
-            var reprinted = MistPrettyPrinter.Print(ast);
-            return (printed1 == reprinted).ToProperty()
-                .Label($"Determinism failed (parser unavailable).\nPrinted1:\n{printed1}\nReprinted:\n{reprinted}");
+            return false.ToProperty().Label($"Printed text does not parse.\nPrinted1:\n{printed1}");
         }
 
-        var printed3 = ParseAndPrint(printed2);
-
-        if(printed3 is null)
-        {
-            // printed2 does not reparse, so check that the first round-trip is at least deterministic.
-            var printed2Again = ParseAndPrint(printed1);
-            if(printed2Again is null)
-            {
-                return true.ToProperty(); // Parser is non-deterministic, skip
-            }
-
-            return (printed2 == printed2Again).ToProperty()
-                .Label($"First round-trip not deterministic.\nPrinted2:\n{printed2}\nPrinted2Again:\n{printed2Again}");
-        }
-
-        return (printed2 == printed3).ToProperty()
-            .Label($"Round-trip not idempotent.\nPrinted2:\n{printed2}\nPrinted3:\n{printed3}");
+        return (printed1 == printed2).ToProperty()
+            .Label($"Round-trip not identical.\nPrinted1:\n{printed1}\nPrinted2:\n{printed2}");
     }
 
     [Property(
-        MaxTest = 100,
+        MaxTest = 50,
         Arbitrary = new[] { typeof(DefaultPrettyPrinterPropertyTests) })]
+    [Trait("Tier", "3")]
     public Property RoundTrip_PrintParseReprintIsIdenticalForDefaultConstructs(CompilationUnitNode ast)
     {
         return CheckRoundTrip(ast);
@@ -474,6 +457,7 @@ public class DefaultPrettyPrinterPropertyTests
     [Property(
         MaxTest = 100,
         Arbitrary = new[] { typeof(DefaultPrettyPrinterPropertyTests) })]
+    [Trait("Tier", "2")]
     public Property RoundTrip_PrintedOutputContainsDefaultSyntax(CompilationUnitNode ast)
     {
         var printed = MistPrettyPrinter.Print(ast);

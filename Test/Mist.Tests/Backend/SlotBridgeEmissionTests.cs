@@ -72,12 +72,7 @@ public sealed class SlotBridgeEmissionTests
     [Fact]
     public void ASlotTypedParameter_IsRefusedAtTheAbstract_AndLeavesNothingToBridge()
     {
-        var declaration = new BodyTypeTypeDeclarationNode
-        {
-            Span = new Storm.Runtime.SourceSpan(7, 5),
-            Origin = new ParsedOrigin(new SourceText("converter.mist", new string(' ', 20))),
-        };
-        var (converter, slot) = Converter(declaration);
+        var (converter, slot) = Converter(Declaration());
         _ = Member(converter, "Apply", built.Type("String"),
             new Parameter("seed", converter.TypeParametersList[0]), new Parameter("converter", Converted(slot)));
         var (implementor, nested) = Implementor(converter);
@@ -96,6 +91,64 @@ public sealed class SlotBridgeEmissionTests
         Assert.Equal("Apply", Assert.IsType<NameValue>(refusal.Arguments[2]).Name);
         Assert.Contains("'IConverter.Apply'", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("slot 'Converted'", refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false, false, "Probe.ITransform<int, string> Probe.IConverter<int>.Current => this.Current;")]
+    [InlineData(false, true, "")]
+    [InlineData(true, true, "")]
+    public void APropertySlotRead_IsBridgedUnlessTheAnswerAlreadySpellsTheBound(bool settable, bool spellsBound, string expected)
+    {
+        var (converter, slot) = Converter(declaration: null);
+        Property(converter, Converted(slot), settable);
+        var (implementor, nested) = Implementor(converter);
+        var bound = Assert.IsType<ConstructedType>(Assert.IsType<TypeConstraint>(Assert.Single(slot.ConstraintsList)).ConstraintType);
+        var answer = spellsBound
+            ? new ConstructedType(bound.Definition, [built.Type("Int32"), built.Type("String")])
+            : new ConstructedType(nested, [built.Type("String")]);
+        Property(implementor, answer, settable);
+
+        var (bridge, diagnostics) = Bridge(implementor);
+
+        Assert.Equal(expected, bridge);
+        Assert.Empty(diagnostics.Admitted);
+    }
+
+    [Fact]
+    public void ASettablePropertySlot_IsRefusedAtTheAbstractForItsValue_AndLeavesNothingToBridge()
+    {
+        var (converter, slot) = Converter(Declaration());
+        Property(converter, Converted(slot), settable: true);
+        var (implementor, nested) = Implementor(converter);
+        Property(implementor, new ConstructedType(nested, [built.Type("String")]), settable: true);
+
+        var (bridge, diagnostics) = Bridge(implementor);
+
+        Assert.Empty(bridge);
+        var refusal = Assert.Single(diagnostics.Admitted);
+        Assert.Equal(BackendDiagnostics.ParameterizedTypeSlotInParameter.Number, refusal.Number);
+        Assert.Equal(7, Assert.IsType<SourceRange>(refusal.Location).Offset);
+        Assert.Equal("value", Assert.IsType<NameValue>(refusal.Arguments[0]).Name);
+        Assert.Equal("Current", Assert.IsType<NameValue>(refusal.Arguments[2]).Name);
+    }
+
+    private static BodyTypeTypeDeclarationNode Declaration()
+    {
+        return new BodyTypeTypeDeclarationNode
+        {
+            Span = new Storm.Runtime.SourceSpan(7, 5),
+            Origin = new ParsedOrigin(new SourceText("converter.mist", new string(' ', 20))),
+        };
+    }
+
+    private static void Property(MemberType owner, IMistType type, bool settable)
+    {
+        owner.PropertiesList.Add(new Property("Current", type, Public)
+        {
+            DeclaringType = owner,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = settable ? new PropertyAccessor { IsAuto = true } : null,
+        });
     }
 
     private static (AbstractType Converter, TypeSlot Slot) Converter(BodyTypeTypeDeclarationNode? declaration)

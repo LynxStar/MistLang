@@ -107,7 +107,8 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             JudgeFormatting(formatted, frame, context, inference, promises);
         }
 
-        if(ReadonlyLocalReceivers.MutableImplicitCall(node, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter) is { } implicitCall)
+        if(ReadonlyLocalReceivers.MutableImplicitCall(
+            node, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter, !frame.IsReadonly, context.Model.Clones) is { } implicitCall)
         {
             var expression = node is ForEachStatement loop ? loop.Collection : node as Expression;
             var at = node switch
@@ -123,10 +124,11 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         }
 
         var memberCall = node is Expression callSite && callSite is InvocationExpression or IndexExpression { Slice.Method: not null }
-            ? ReadonlyLocalReceivers.MutableCall(callSite, inference.IsReadonly, includeDirectParameters: !frame.IsReadonly)
+            ? ReadonlyLocalReceivers.MutableCall(callSite, inference.IsReadonly, !frame.IsReadonly, context.Model.Clones)
             : null;
         var getterCall = node is Expression getterSite && getterSite is MemberAccessExpression { Member: PropertyResult } or ExtensionPropertyAccessExpression or IndexExpression
-            ? ReadonlyLocalReceivers.MutableGetter(getterSite, context.DirectionOf(getterSite), inference.IsReadonlyGetter, inference.IsReadonlyGetter)
+            ? ReadonlyLocalReceivers.MutableGetter(
+                getterSite, context.DirectionOf(getterSite), inference.IsReadonlyGetter, inference.IsReadonlyGetter, !frame.IsReadonly, context.Model.Clones)
             : null;
         JudgeCounted(node, frame, context, inference, getterCall?.Member, memberCall is not null);
 
@@ -462,7 +464,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
         foreach(var (target, value) in stores)
         {
-            if(ReadonlyParameterReceivers.WriteThrough(target) is not { } write
+            if(ReadonlyParameterReceivers.WriteThrough(target, context.Model.Clones) is not { } write
                 || write.Diagnostic != ProgramAnalysisDiagnostics.FieldAssignedOnReadonlyParameter || refused.Add(write.Root.Local))
             {
                 JudgeAssignment(target, value, frame, context, inference);
@@ -483,7 +485,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             return;
         }
 
-        if(ReadonlyParameterReceivers.WriteThrough(target) is { } write)
+        if(ReadonlyParameterReceivers.WriteThrough(target, context.Model.Clones) is { } write)
         {
             write.Report(context, target);
             return;
@@ -504,6 +506,18 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 context.Report(
                     ProgramAnalysisDiagnostics.ReadonlyContextWritesThroughRef, target.Node, [target],
                     new NameValue(referencing.Name), new NameValue(frame.Describe()));
+            }
+
+            return;
+        }
+
+        if(StorageLocations.ReturnedReference(target) is { } returned)
+        {
+            if(frame.IsReadonly && frame.Origins.OfReferent(target) is not Origin.Own)
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.ReadonlyContextWritesThroughRef, target.Node, [target],
+                    new NameValue(returned), new NameValue(frame.Describe()));
             }
 
             return;
@@ -538,6 +552,12 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
                 context.Report(
                     ProgramAnalysisDiagnostics.ReadonlyContextSetsProperty, target.Node,
                     [target], new NameValue(set.Name), new NameValue(frame.Describe()));
+            }
+            else if(frame.SetsOutsideConstruction(set, target))
+            {
+                context.Report(
+                    ProgramAnalysisDiagnostics.ReadonlyPropertySet, target.Node,
+                    [target], new NameValue(set.Name), set.DeclaringType is { } declaring ? DiagnosticSnapshot.Type(declaring, declaring.Name) : new TypeValue("unavailable", "?"));
             }
 
             return;

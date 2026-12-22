@@ -160,7 +160,7 @@ internal sealed partial class SlotBases
             aggregates,
             [.. based.Where(binding => binding.Copied).Select(binding => binding.Local)],
             [.. based.Select(binding => binding.Local)],
-            [.. based.Where(binding => lent.TryGetValue(binding.Local, out var asObject) && (!binding.Copied || asObject)).Select(binding => binding.Local)],
+            [.. based.Where(binding => lent.GetValueOrDefault(binding.Local)).Select(binding => binding.Local)],
             forwarded,
             matched);
     }

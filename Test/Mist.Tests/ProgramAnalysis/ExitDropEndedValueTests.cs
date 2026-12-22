@@ -42,6 +42,45 @@ public sealed class ExitDropEndedValueTests
         Assert.Same(call.Node, exit.At);
     }
 
+    [Theory]
+    [InlineData("statement", "discarded task")]
+    [InlineData("loop-step", "discarded result")]
+    [InlineData("void-lambda", "discarded result")]
+    [InlineData("async-void-lambda", "discarded task")]
+    public void ADiscardedValueTasksPayloadDropIsAnExitDropEffect(string site, string end)
+    {
+        var pending = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(), f.ValueTaskOf(f.Token), isValueTask: true);
+        object root = site switch
+        {
+            "statement" => HandBuiltModel.Block(Run(pending)),
+            "loop-step" => HandBuiltModel.Block(new ForStatement(null, f.Condition(), pending, HandBuiltModel.Block())),
+            "void-lambda" => new LambdaExpression(HandBuiltModel.Node(), [], pending, null, false, f.Model.Interner.GetOrCreateFunctionType([], f.Void)),
+            _ => new LambdaExpression(HandBuiltModel.Node(), [], pending, null, false,
+                f.Model.Interner.GetOrCreateFunctionType([], f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Task<>"), [f.Void])))
+            {
+                IsAsync = true,
+            },
+        };
+
+        var exit = Assert.Single(PurityJudge.ExitDropEffects(root, member: null));
+
+        Assert.Equal(end, exit.Name);
+        Assert.Same(f.Token.MethodsList.Single(method => method.Name == "Drop"), exit.Drop);
+        Assert.Same(pending.Node, exit.At);
+    }
+
+    [Fact]
+    public void ADiscardedValueTaskWithNoPayloadDropOwesOnlyItsAwait()
+    {
+        var pending = new AsyncBlockExpression(HandBuiltModel.Node(), HandBuiltModel.Block(), f.ValueTaskOf(f.Int32), isValueTask: true);
+        var body = HandBuiltModel.Block(Run(pending));
+
+        var exit = Assert.Single(PurityJudge.ExitDrops(body, member: null));
+
+        Assert.True(exit.IsAwait);
+        Assert.Empty(PurityJudge.ExitDropEffects(body, member: null));
+    }
+
     [Fact]
     public void AMovingPatternsBindingReleaseIsAnExitDrop()
     {
@@ -69,7 +108,7 @@ public sealed class ExitDropEndedValueTests
 
     [Theory]
     [InlineData("declaration", 1)]
-    [InlineData("if", 0)]
+    [InlineData("if", 1)]
     public void AFreshReceiverIsAnExitDropWhereTheBackendHoldsIt(string root, int drops)
     {
         var call = f.CallOn(f.New(1), conditional: false);

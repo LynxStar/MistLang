@@ -142,6 +142,81 @@ public sealed class ReadonlyStorageTests
         Assert.Equal("MIST0262", ReadonlyStorage.Of(Access(Access(Access(This(holder), fixedSegment), inner), x), method, clones)?.Descriptor.Number.Value);
     }
 
+    [Theory]
+    [InlineData("method", "this", true)]
+    [InlineData("method", "bare", true)]
+    [InlineData("method", "another instance", true)]
+    [InlineData("constructor", "this", false)]
+    [InlineData("constructor", "bare", false)]
+    [InlineData("constructor", "another instance", true)]
+    [InlineData("static constructor", "bare", true)]
+    [InlineData("constructor of another type", "another instance", true)]
+    [InlineData("nested function", "this", true)]
+    public void AReadonlyPropertyIsSetOnlyOnThisInAConstructorOfItsType(string member, string receiver, bool refused)
+    {
+        var score = Settable("Score", DeclarationFragments.Public with { IsReadonly = true }, new PropertyAccessor { IsAuto = true });
+
+        Assert.Equal(refused, ReadonlyStorage.SetsOutsideConstruction(score, SetTarget(score, receiver), Within(member)));
+    }
+
+    [Theory]
+    [InlineData("static constructor", false)]
+    [InlineData("constructor", true)]
+    [InlineData("method", true)]
+    public void AStaticReadonlyPropertyIsSetOnlyInTheStaticConstructorOfItsType(string member, bool refused)
+    {
+        var total = Settable("Total", DeclarationFragments.Public with { IsReadonly = true, IsStatic = true }, new PropertyAccessor { IsAuto = true });
+
+        Assert.Equal(refused, ReadonlyStorage.SetsOutsideConstruction(total, SetTarget(total, "bare"), Within(member)));
+    }
+
+    [Theory]
+    [InlineData("writable")]
+    [InlineData("get-only")]
+    [InlineData("init")]
+    [InlineData("setter stating its own promise")]
+    public void APropertyWithoutAReadonlySetterIsNotHeldToConstruction(string declared)
+    {
+        var isReadonly = DeclarationFragments.Public with { IsReadonly = true };
+        var property = declared switch
+        {
+            "writable" => Settable("Level", DeclarationFragments.Public, new PropertyAccessor { IsAuto = true }),
+            "get-only" => Settable("Level", isReadonly, null),
+            "init" => Settable("Level", isReadonly, new PropertyAccessor { IsAuto = true, IsInit = true }),
+            _ => Settable("Level", isReadonly, new PropertyAccessor { IsAuto = true, OwnModifiers = DeclarationFragments.Public with { IsLocal = true } }),
+        };
+
+        Assert.False(ReadonlyStorage.SetsOutsideConstruction(property, SetTarget(property, "another instance"), Within("method")));
+    }
+
+    private Property Settable(string name, MemberModifiers modifiers, PropertyAccessor? setter)
+    {
+        return new Property(name, f.Int32, modifiers) { Getter = new PropertyAccessor { IsAuto = true }, Setter = setter, DeclaringType = holder };
+    }
+
+    private Expression SetTarget(Property property, string receiver)
+    {
+        if(receiver == "bare")
+        {
+            return new PropertyReferenceExpression(HandBuiltModel.Node(), property);
+        }
+
+        Expression instance = receiver == "this" ? This(holder) : Ref(new LocalVariable("other", holder));
+        return new MemberAccessExpression(HandBuiltModel.Node(), instance, property.Name, property.Type, member: new PropertyResult(property, holder, []));
+    }
+
+    private object? Within(string member)
+    {
+        return member switch
+        {
+            "method" => new Method("Reset", f.Void, [], DeclarationFragments.Public) { DeclaringType = holder },
+            "constructor" => new Constructor("Holder", holder, [], DeclarationFragments.Public) { DeclaringType = holder },
+            "static constructor" => new Constructor("Holder", holder, [], DeclarationFragments.Public with { IsStatic = true }) { DeclaringType = holder },
+            "constructor of another type" => new Constructor("Point", point, [], DeclarationFragments.Public) { DeclaringType = point },
+            _ => null,
+        };
+    }
+
     private static ThisExpression This(ConcreteType type)
     {
         return new ThisExpression(HandBuiltModel.Node(), type);

@@ -25,7 +25,7 @@ internal static class ConditionalLowering
 {
     public static string? Emit(
         Expression expression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics, bool location, bool readOnly,
-        out string? selectedRelease, out string? construction)
+        out string? selectedRelease, out string? construction, string? enclosing = null)
     {
         selectedRelease = valued && !location && LifetimeLowering.Active.ReleaseOfSelection(expression) == SelectedRelease.Conditional
             ? BodyEmitter.TemporaryName() : null;
@@ -34,6 +34,7 @@ internal static class ConditionalLowering
             writer.WriteLine($"bool {selectedRelease};");
         }
 
+        BodyEmitter.RefuseSuspendedWrite(expression, diagnostics);
         construction = null;
         if(!location && expression is CoalesceExpression choice && ConstructionLowering.Carries(TypeNameEmitter.Closed(choice.Type)))
         {
@@ -44,14 +45,14 @@ internal static class ConditionalLowering
         {
             BinaryExpression chain => EmitLogical(chain, valued, writer, diagnostics),
             CoalesceExpression coalesce => location
-                ? EmitCoalescedLocation(coalesce, writer, diagnostics, readOnly)
+                ? EmitCoalescedLocation(coalesce, writer, diagnostics, readOnly, enclosing)
                 : EmitCoalesce(coalesce, valued, writer, diagnostics, selectedRelease),
             AssignmentExpression { IsCoalescing: false, Target: MemberAccessExpression access } assignment =>
                 EmitConditionalReceiver(assignment, access.Receiver, valued, writer, diagnostics),
             AssignmentExpression assignment => EmitCoalescingAssignment(assignment, valued, writer, diagnostics),
             InvocationExpression { Receiver: MemberAccessExpression access } call =>
                 EmitConditionalReceiver(call, access.Receiver, valued, writer, diagnostics),
-            SwitchExpression switchExpression => EmitSwitch(switchExpression, valued, writer, diagnostics, location, readOnly, selectedRelease, out construction),
+            SwitchExpression switchExpression => EmitSwitch(switchExpression, valued, writer, diagnostics, location, readOnly, selectedRelease, out construction, enclosing),
             _ => throw new InvalidOperationException($"ICE: no lowering for a conditional {expression.GetType().Name}."),
         };
     }
@@ -181,9 +182,9 @@ internal static class ConditionalLowering
         };
     }
 
-    private static string EmitCoalescedLocation(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly)
+    private static string EmitCoalescedLocation(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly, string? enclosing)
     {
-        var result = DeclareLocation(coalesce, writer, readOnly);
+        var result = enclosing ?? DeclareLocation(coalesce, writer, readOnly);
         writer.Write("if (");
         var present = BodyEmitter.EmitPresentLocation(coalesce, writer, diagnostics, readOnly);
         writer.Append(")");
@@ -198,7 +199,7 @@ internal static class ConditionalLowering
 
         using(writer.Block())
         {
-            BodyEmitter.EmitSequencedLocation(coalesce.Right, $"{result} = ref ", writer, diagnostics, readOnly);
+            BodyEmitter.EmitSequencedLocation(coalesce.Right, $"{result} = ref ", writer, diagnostics, readOnly, result);
         }
 
         return result;
@@ -295,14 +296,14 @@ internal static class ConditionalLowering
 
     private static string? EmitSwitch(
         SwitchExpression switchExpression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics, bool location, bool readOnly,
-        string? selectedRelease, out string? construction)
+        string? selectedRelease, out string? construction, string? enclosing)
     {
         string? result = null;
         var paired = valued && !location && ConstructionLowering.Carries(TypeNameEmitter.Closed(switchExpression.Type));
 
         if(location)
         {
-            result = DeclareLocation(switchExpression, writer, readOnly);
+            result = enclosing ?? DeclareLocation(switchExpression, writer, readOnly);
         }
         else if(valued)
         {
@@ -325,7 +326,7 @@ internal static class ConditionalLowering
         {
             if(location)
             {
-                BodyEmitter.EmitSequencedLocation(arm.Result, $"{result} = ref ", writer, diagnostics, readOnly);
+                BodyEmitter.EmitSequencedLocation(arm.Result, $"{result} = ref ", writer, diagnostics, readOnly, result);
             }
             else
             {

@@ -17,6 +17,7 @@ internal static partial class PostfixBinder
         IReadOnlyList<SlotCapture> owed = [];
         var increment = Array.FindIndex([.. node.Suffix], suffix => suffix is IncrementSuffixPostfixSuffixNode);
         var bare = node.Suffix.Length == 0;
+        var primaryIsOperand = !bare || ctx.IsOperand;
         var primaryTarget = bare ? ctx.TargetType : ResultPropagationBinder.ProjectionTarget(node, ctx);
         using(increment >= 0
             ? ctx.PushWriteTarget(AssignmentTargets.AccessNodeBefore(node, increment), StorageAccess.ReadWrite)
@@ -24,6 +25,7 @@ internal static partial class PostfixBinder
         {
             using(ctx.PushTargetType(increment >= 0 ? null : primaryTarget,
                 bare && ctx.TargetTypeIsFailed, bare ? ctx.TupleTargetElements : null))
+            using(ctx.PushOperand(primaryIsOperand))
             {
                 result = node is { Target: GenericTypeMemberAccessExpressionPrimaryNode closed, Suffix: [InvocationSuffixPostfixSuffixNode, ..] }
                     ? GenericTypeMemberBinder.BindCallee(closed, ctx, context, out owed)
@@ -40,6 +42,7 @@ internal static partial class PostfixBinder
 
                 var last = i == node.Suffix.Length - 1;
                 using(ctx.PushTargetType(last ? ctx.TargetType : null, last && ctx.TargetTypeIsFailed, last ? ctx.TupleTargetElements : null))
+                using(ctx.PushOperand(true))
                 {
                     result = BindPostfixSuffix(node.Suffix[i], result, ctx, context, i == 0 ? owed : []);
                 }
@@ -231,12 +234,19 @@ internal static partial class PostfixBinder
         var (bound, writtenRef) = ArgumentBinder.Bind(
             arguments, group.Candidates, ctx, context, group.ReceiverConstructed, group.Paths, typeArguments, statedFor, sourceReceiver);
         var interner = context.ProgramModel.TypeInterner;
-        var slots = new SlotInference(interner, arguments?.GetAllExpressions() ?? []);
+        var inferred = new Dictionary<OverloadChoice<Method>, SlotInference>(ReferenceEqualityComparer.Instance);
 
-        var choice = OverloadResolution.Select(
-            group.Candidates, bound, group.ReceiverConstructed, typeArguments, interner,
-            writtenRef, group.Paths, new LambdaTrials(ctx, context, group.Candidates.Any(ClrCatch.Is)), new ContextualExpressionTrials(ctx, context),
-            context.Resolver.ConstructTask, statedFor, slots, sourceReceiver);
+        (bound, var choice) = FlagsBinder.Choose(bound, arguments, ctx, context, tried =>
+        {
+            var captured = new SlotInference(interner, arguments?.GetAllExpressions() ?? []);
+            var selection = OverloadResolution.Select(
+                group.Candidates, tried, group.ReceiverConstructed, typeArguments, interner,
+                writtenRef, group.Paths, new LambdaTrials(ctx, context, group.Candidates.Any(ClrCatch.Is)), new ContextualExpressionTrials(ctx, context),
+                context.Resolver.ConstructTask, statedFor, captured, sourceReceiver);
+            inferred.Add(selection, captured);
+            return selection;
+        });
+        var slots = inferred[choice];
 
         group.SettleStated(choice.Selected);
 

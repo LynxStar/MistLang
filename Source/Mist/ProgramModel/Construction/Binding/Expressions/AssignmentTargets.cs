@@ -49,15 +49,23 @@ internal static class AssignmentTargets
 
     internal static PostfixNode? BarePostfix(VoidCoalescingNode target)
     {
-        if(!OperatorBinder.IsBare(target.LogicalOrs)
-            || !OperatorBinder.IsBare(target.Left.LogicalAnds)
-            || !OperatorBinder.IsBare(target.Left.Left.Equalitys)
-            || target.Left.Left.Left is not { Group0.IsDefaultOrEmpty: true, Left: RelationalComparisonRelationalNode { Group0.IsDefaultOrEmpty: true, Left: { Group0.IsDefaultOrEmpty: true, Left: { Group0.IsDefaultOrEmpty: true, Left: NonRangeRangeNode { Operand: PostfixExpressionUnaryNode { Primary: var postfix } } } } } })
-        {
-            return null;
-        }
+        return OperatorBinder.IsBare(target.LogicalOrs) ? BarePostfix(target.Left) : null;
+    }
 
-        return postfix;
+    internal static PostfixNode? BarePostfix(LogicalOrNode target)
+    {
+        return OperatorBinder.IsBare(target.LogicalAnds)
+            && OperatorBinder.IsBare(target.Left.Equalitys)
+            && target.Left.Left is { Group0.IsDefaultOrEmpty: true, Left: var operand }
+            ? BarePostfix(operand)
+            : null;
+    }
+
+    internal static PostfixNode? BarePostfix(RelationalNode target)
+    {
+        return target is RelationalComparisonRelationalNode { Group0.IsDefaultOrEmpty: true, Left: { Group0.IsDefaultOrEmpty: true, Left: { Group0.IsDefaultOrEmpty: true, Left: NonRangeRangeNode { Operand: PostfixExpressionUnaryNode { Primary: var postfix } } } } }
+            ? postfix
+            : null;
     }
 
     public static SyntaxNode? AccessNodeOf(UnaryNode target)

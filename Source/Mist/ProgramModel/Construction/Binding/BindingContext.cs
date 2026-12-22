@@ -134,6 +134,7 @@ internal sealed class BindingContext
     {
         Scope = scope;
         ReturnType = returnType;
+        Flags = new FlagsReading();
         IntegerConstants = new Dictionary<LocalVariable, Int128>(ReferenceEqualityComparer.Instance);
         DecimalFacts = new Dictionary<BodyScope, Dictionary<LocalVariable, RealSet>>(ReferenceEqualityComparer.Instance);
         ArithmeticFacts = new Dictionary<BodyScope, Dictionary<LocalVariable, Admitted>>(ReferenceEqualityComparer.Instance);
@@ -146,6 +147,7 @@ internal sealed class BindingContext
     public BindingContext(BodyScope scope, IMistType? returnType, BindingContext enclosing)
         : this(scope, returnType ?? enclosing.ReturnType)
     {
+        Flags = enclosing.Flags;
         ArithmeticFacts = enclosing.ArithmeticFacts;
         DecimalFacts = enclosing.DecimalFacts;
         IntegerConstants = enclosing.IntegerConstants;
@@ -156,6 +158,20 @@ internal sealed class BindingContext
         EnclosingMethod = enclosing.EnclosingMethod;
         IsAsyncContext = enclosing.IsAsyncContext;
         InLambda = enclosing.InLambda;
+    }
+
+    public FlagsReading Flags { get; }
+
+    /// <summary>
+    /// Whether what is being bound is a part of the value the target type is for rather than that value. The
+    /// target stays in <see cref="TargetType"/> under an operator, a suffix or an index, so an array literal
+    /// standing there has to be told that it is not the thing expected.
+    /// </summary>
+    public bool IsOperand { get; private set; }
+
+    public OperandScope PushOperand(bool isOperand)
+    {
+        return new OperandScope(this, isOperand);
     }
 
     public TargetTypeScope PushTargetType(IMistType? type, bool isFailed = false, IReadOnlyList<TypeResolution>? tupleElements = null)
@@ -174,6 +190,7 @@ internal sealed class BindingContext
         private readonly IMistType? previous;
 
         private readonly bool previousFailure;
+        private readonly bool previousOperand;
         private readonly IReadOnlyList<TypeResolution>? previousTupleElements;
 
         public TargetTypeScope(BindingContext ctx, IMistType? type, bool isFailed, IReadOnlyList<TypeResolution>? tupleElements)
@@ -182,9 +199,11 @@ internal sealed class BindingContext
             previous = ctx.TargetType;
             previousFailure = ctx.TargetTypeIsFailed;
             previousTupleElements = ctx.TupleTargetElements;
+            previousOperand = ctx.IsOperand;
             ctx.TargetType = type;
             ctx.TargetTypeIsFailed = isFailed;
             ctx.TupleTargetElements = tupleElements;
+            ctx.IsOperand = false;
         }
 
         public void Dispose()
@@ -192,6 +211,25 @@ internal sealed class BindingContext
             ctx.TargetType = previous;
             ctx.TargetTypeIsFailed = previousFailure;
             ctx.TupleTargetElements = previousTupleElements;
+            ctx.IsOperand = previousOperand;
+        }
+    }
+
+    internal struct OperandScope : IDisposable
+    {
+        private readonly BindingContext ctx;
+        private readonly bool previous;
+
+        public OperandScope(BindingContext ctx, bool isOperand)
+        {
+            this.ctx = ctx;
+            previous = ctx.IsOperand;
+            ctx.IsOperand = previous || isOperand;
+        }
+
+        public void Dispose()
+        {
+            ctx.IsOperand = previous;
         }
     }
 

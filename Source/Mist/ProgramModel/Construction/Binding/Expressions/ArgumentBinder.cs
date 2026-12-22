@@ -95,7 +95,7 @@ internal static class ArgumentBinder
             var targetFailed = targetFailures is not null && i < targetFailures.Count
                 ? targetFailures[i]
                 : fallbackTarget?.IsFailed == true;
-            if(defersContextual && !targetFailed && NeedsTarget(expressions[i]))
+            if(defersContextual && !targetFailed && (NeedsTarget(expressions[i]) || FlagsBinder.AwaitsOverload(expressions[i], ctx, context)))
             {
                 bound.Add(new UnboundContextualExpression(expressions[i]));
                 boundRefs.Add(written[i]);
@@ -291,7 +291,7 @@ internal static class ArgumentBinder
         return expression;
     }
 
-    private static bool NeedsTarget(ExpressionNode expression)
+    internal static bool NeedsTarget(ExpressionNode expression)
     {
         return PrimaryOf(expression) switch
         {

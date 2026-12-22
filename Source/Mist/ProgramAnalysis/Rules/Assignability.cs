@@ -1,6 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -21,6 +22,15 @@ internal static class Assignability
         var diagnostic = Judge(value.Type, target, interner, ConstantConversion.IntegerConstant(value));
 
         return diagnostic is not null && FitsTuple(value, target, interner) ? null : diagnostic;
+    }
+
+    public static OptionalValue Remedy(IMistType from, IMistType to, TypeInterner interner)
+    {
+        var combines = LiteralBinder.ArrayElementType(ConversionRelation.Unrefined(from)) is { } element && from is ConstructedType array
+            && FlagsTarget.Enum(element, interner) is { } flags
+            && ReferenceEquals(flags, FlagsTarget.Of(to, item => interner.GetOrCreateConstructedType(array.Definition, [item, .. array.TypeArguments.Skip(1)]), interner));
+
+        return new OptionalValue(SlotKind.Text, combines ? new TextValue("Write the members as an array literal here") : null);
     }
 
     internal static bool FitsTuple(Expression value, IMistType target, TypeInterner interner)

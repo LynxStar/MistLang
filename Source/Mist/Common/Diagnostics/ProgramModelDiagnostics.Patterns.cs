@@ -133,12 +133,12 @@ public static partial class ProgramModelDiagnostics
     public static readonly MistDiagnostic ListPatternScrutineeNotIndexable = new(
         DiagnosticNumber.Mint("MIST0356"),
         Title: "List pattern on non-indexable",
-        Template: "'{type}' cannot be indexed, so a list pattern has no elements to match against it.",
+        Template: "'{type}' cannot be indexed, so a list pattern has no elements to match against it.{comparison? Write '{comparison}'.}",
         Description: "A list pattern is applied to a value that cannot be indexed, and Mist has no user-declared deconstruction, so the pattern has no elements to read and nothing for its arity to constrain. Match an array or an indexable type with a count.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("type", SlotKind.Type)]);
+        Slots: [new Slot("type", SlotKind.Type), new Slot("comparison", SlotKind.Optional, SlotKind.Text)]);
 
     public static readonly MistDiagnostic ListPatternMultipleSlices = new(
         DiagnosticNumber.Mint("MIST0357"),

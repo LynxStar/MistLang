@@ -195,6 +195,7 @@ internal static class RefinementFindings
             ArrayCreationExpression creation => $"new {TypeDisplay.Mist(creation.ElementType)}[{Display(creation.Size)}]",
             StackallocExpression allocation => $"stackalloc {TypeDisplay.Mist(allocation.ElementType)}[{Display(allocation.Size)}]",
             ArrayLiteralExpression literal => $"[{Listed(literal.Elements)}]",
+            FlagsLiteralExpression literal => $"[{Listed(literal.Elements)}]",
             CompoundAssignmentExpression { IncrementForm: IncrementForm.Postfix } step => $"{Display(step.Target)}{Arithmetic(step.OperatorKind)}{Arithmetic(step.OperatorKind)}",
             CompoundAssignmentExpression { IncrementForm: IncrementForm.Prefix } step => $"{Arithmetic(step.OperatorKind)}{Arithmetic(step.OperatorKind)}{Display(step.Target)}",
             CompoundAssignmentExpression compound => $"{Display(compound.Target)} {Arithmetic(compound.OperatorKind)}= {Display(compound.Value)}",

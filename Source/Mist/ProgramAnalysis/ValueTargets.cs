@@ -96,6 +96,14 @@ internal static class ValueTargets
 
                 break;
 
+            case FlagsLiteralExpression literal:
+                foreach(var element in literal.Elements)
+                {
+                    yield return ValueTarget.Of(element, literal.Type);
+                }
+
+                break;
+
             case LambdaExpression { Result: { } result } lambda when ResultTarget(lambda) is { } target:
                 yield return ValueTarget.Of(result, target);
                 break;

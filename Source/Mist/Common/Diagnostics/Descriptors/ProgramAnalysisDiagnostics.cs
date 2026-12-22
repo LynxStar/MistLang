@@ -137,12 +137,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic NoImplicitConversion = new(
         DiagnosticNumber.Mint("MIST0157"),
         Title: "No implicit conversion",
-        Template: "Cannot implicitly convert type '{source}' to '{target}'.",
+        Template: "Cannot implicitly convert type '{source}' to '{target}'.{remedy? {remedy}.}",
         Description: "This use requires a conversion that the compiler cannot apply implicitly. A 'ref' or 'out' argument must be a location of exactly the parameter's type. For a by-value conversion, give the expression a value of the target type or declare a cast operator between the two types.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type)]);
+        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("remedy", SlotKind.Optional, SlotKind.Text)]);
 
     public static readonly MistDiagnostic ReturnNeedsValue = new(
         DiagnosticNumber.Mint("MIST0689"),

@@ -53,6 +53,7 @@ internal static partial class UnitHoisting
             InterpolatedStringExpression interpolated => [.. interpolated.Parts.OfType<InterpolatedStringHole>().Select(hole => new Operand(hole.Expression))],
             TupleLiteralExpression tuple => [.. tuple.Elements.Select(element => new Operand(element))],
             ArrayLiteralExpression array => [.. array.Elements.Select(element => new Operand(element))],
+            FlagsLiteralExpression flags => [.. flags.Elements.Select(element => new Operand(element))],
             AnonymousObjectExpression anonymous => [.. anonymous.Values.Select(value => new Operand(value))],
             ArrayCreationExpression creation => [new Operand(creation.Size)],
             StackallocExpression allocation => [new Operand(allocation.Size)],

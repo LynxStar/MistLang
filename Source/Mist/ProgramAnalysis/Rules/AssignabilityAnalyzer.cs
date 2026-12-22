@@ -161,7 +161,10 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
         if(descriptor is not null && target.At is { } at
             && (target.RequiresIdentity || !UnheldCopies.Report(context, target.From, target.To, at, target.About)))
         {
-            context.Report(descriptor, at, target.About, DiagnosticSnapshot.Type(target.From), DiagnosticSnapshot.Type(target.To));
+            var types = new SlotValue[] { DiagnosticSnapshot.Type(target.From), DiagnosticSnapshot.Type(target.To) };
+            context.Report(descriptor, at, target.About, descriptor == ProgramAnalysisDiagnostics.NoImplicitConversion
+                ? [.. types, Assignability.Remedy(target.From, target.To, interner)]
+                : types);
         }
     }
 

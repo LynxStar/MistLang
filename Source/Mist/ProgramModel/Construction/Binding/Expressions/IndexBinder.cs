@@ -20,7 +20,8 @@ internal static class IndexBinder
     internal static Expression Bind(
         IndexSuffixPostfixSuffixNode node, Expression receiver, BindingContext ctx, BuilderContext context)
     {
-        var index = ArgumentBinder.BindIndex(node.Index, ctx, context);
+        var index = FlagsBinder.BindIndex(node.Index, tried => Choose(receiver, tried, ctx, context), ctx, context)
+            ?? ArgumentBinder.BindIndex(node.Index, ctx, context);
 
         var isRange = Indexability.IsRange(index.Type);
         var receiverType = AssignmentTargets.ContextualTypeOf(receiver);
@@ -168,6 +169,15 @@ internal static class IndexBinder
             FromEnd = fromEnd,
             Captures = ReceiverSlots.Used(slots, [type, .. parameterTypes]),
         };
+    }
+
+    private static OverloadChoice<Indexer>? Choose(Expression receiver, Expression index, BindingContext ctx, BuilderContext context)
+    {
+        var declared = Indexability.Indexers(receiver.Type, includeProjectedRange: false);
+        var reachable = ReceiverAccess.Reachable(declared, indexer => indexer.Modifiers, receiver.Type, ctx.Scope);
+        var indexers = reachable.Count == 0 ? declared : reachable;
+
+        return indexers.Count == 0 ? null : Indexability.Select(indexers, receiver.Type, index, context, ctx);
     }
 
     private static void ReportNotIndexable(IMistType receiverType, IndexSuffixPostfixSuffixNode node, BuilderContext context)

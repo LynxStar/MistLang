@@ -59,6 +59,7 @@ internal static class FailureDependency
             ExtensionPropertyAccessExpression access => [access.Receiver],
             ArrayCreationExpression creation => [creation.Size],
             ArrayLiteralExpression literal => literal.Elements,
+            FlagsLiteralExpression literal => literal.Elements,
             TupleLiteralExpression tuple => tuple.Elements,
             AnonymousObjectExpression anonymous => anonymous.Values,
             SpreadExpression spread => [spread.Operand],

@@ -1408,6 +1408,10 @@ internal static partial class BodyEmitter
 
                 break;
 
+            case FlagsLiteralExpression flags:
+                EmitFlagsLiteral(flags, writer, diagnostics);
+                break;
+
             case TupleLiteralExpression tupleLiteral:
                 EmitTupleLiteral(tupleLiteral, writer, diagnostics,
                     tupleLiteral.ContextualSlots ?? (enteringTuple is { } entering && ReferenceEquals(entering.Literal, tupleLiteral)
@@ -3230,6 +3234,7 @@ internal static partial class BodyEmitter
             AsExpression { Kind: AsConversionKind.Identity } identity => GetPrecedence(identity.Operand),
             SwitchExpression => SwitchPrecedence,
             CoalesceExpression => CoalescePrecedence,
+            FlagsLiteralExpression { Elements.Count: 0 } => PrefixPrecedence,
             AssignmentExpression or CompoundAssignmentExpression { IncrementForm: IncrementForm.None } => AssignmentPrecedence,
             CompoundAssignmentExpression { IncrementForm: IncrementForm.Prefix } => PrefixPrecedence,
             _ => int.MaxValue,

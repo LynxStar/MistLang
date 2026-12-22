@@ -90,7 +90,10 @@ internal static partial class PostfixBinder
             }
         }
 
-        return new SwitchArm(node, pattern, guard, ExpressionBinder.BindExpression(node.Result, ctx, context));
+        using(ctx.PushTargetType(ctx.TargetType, ctx.TargetTypeIsFailed, ctx.TupleTargetElements))
+        {
+            return new SwitchArm(node, pattern, guard, ExpressionBinder.BindExpression(node.Result, ctx, context));
+        }
     }
 
     private static IMistType? CommonArmType(

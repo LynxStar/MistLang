@@ -84,9 +84,15 @@ internal static class LentValues
         return Operands.Unwrapped(receiver) switch
         {
             SwitchExpression or CoalesceExpression => Operands.Selected(receiver).SelectMany<Expression, Expression>(leaf =>
-                leaf is not ResultPropagationExpression && PatternBindings.Temporary(leaf) ? [leaf] : PatternBindings.YieldedOwners(receiver, leaf)),
-            var whole => EndedValues.IsTemporary(whole) && LocalLifetimes.IsTracked(receiver.Type) ? [receiver] : [],
+                IsHeldTemporary(leaf) ? [leaf] : PatternBindings.YieldedOwners(receiver, leaf)),
+            _ => IsHeldTemporary(receiver) ? [receiver] : [],
         };
+    }
+
+    private static bool IsHeldTemporary(Expression value)
+    {
+        return PatternBindings.Temporary(value)
+            && (Operands.Unwrapped(value) is not ResultPropagationExpression propagated || ResultCarrierOf(propagated) is not null);
     }
 
     internal static bool TakesThis(Method method, Signatures? signatures = null)

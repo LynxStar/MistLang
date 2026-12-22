@@ -608,7 +608,10 @@ internal static partial class BodyEmitter
         }
         else
         {
+            var marks = LifetimeLowering.MarksAfter(value);
+            LifetimeLowering.Open(marks, writer);
             writer.Append(rendered);
+            LifetimeLowering.Close(marks, writer);
         }
     }
 

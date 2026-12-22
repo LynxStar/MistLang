@@ -72,6 +72,33 @@ public sealed class ReadonlyLocalReceiverTests
     }
 
     [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void WritesAndCallsThroughACoalescedOperandNameTheReadonlyLocal(bool isReadonly, bool onTheLeft)
+    {
+        var root = Ref(new LocalVariable("value", f.Counter) { IsReadonly = isReadonly });
+        var inner = Access(root, Hold(f.Counter, "Inner", f.Counter));
+        var fallback = Ref(new LocalVariable("fallback", f.Counter));
+        var selected = new CoalesceExpression(HandBuiltModel.Node(), onTheLeft ? inner : fallback, onTheLeft ? fallback : inner, f.Counter);
+        var target = Access(selected, Hold(f.Counter, "X", f.Int32));
+
+        var hit = ReadonlyLocalReceivers.WriteOf(Assign(target));
+        var refusal = ReadonlyLocalReceivers.MutableCall(Call(selected), _ => false);
+
+        if(!isReadonly)
+        {
+            Assert.Null(hit);
+            Assert.Null(refusal);
+            return;
+        }
+
+        AssertReadonlyWrite(hit, target);
+        Assert.Equal("MIST0253", Assert.NotNull(refusal).Diagnostic.Number.Value);
+        Assert.Equal("'value.Inner', reached through readonly local variable 'value'", refusal.Value.Receiver);
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]

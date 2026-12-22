@@ -120,7 +120,7 @@ internal sealed partial class RefinementAnalyzer
             }
         }
 
-        private static bool Owes(ElementRead read)
+        private static bool OwesElement(ElementRead read)
         {
             return (read.Conversion is null && SlotIdentity.Owes(read.Element, read.Variable.Type)) || OwesRefinement(read);
         }

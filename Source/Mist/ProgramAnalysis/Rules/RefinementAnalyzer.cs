@@ -28,7 +28,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
 
     public void Analyze(AnalysisContext context)
     {
-        var lifted = new LiftedReturns(context.GraphOf);
+        var lifted = new LiftedReturns(context.GraphOf, context.OwnerOf);
         var effects = new FieldEffects();
         var tupleSites = TupleRefinementSites.Of(context);
         var sites = ClosingSites.Of(context);
@@ -42,6 +42,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         written.JudgeUnplaced();
 
         JudgeSizes(context);
+        JudgeLent(context);
 
         foreach(var (root, graph) in bodies)
         {
@@ -82,8 +83,9 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
             {
                 if(constructor is { ChainedConstructor: { } chained, DeclarationNode: { } declared } && context.IsInSource(declared))
                 {
-                    new Proving(context, lifted, effects, BodyHolders.None, matchLimit, budget, alternativeCap, sites, written).NeedArguments(
-                        FactFlow.Nothing, constructor.ChainArgumentsList, constructor.ChainParameterTypes, chained.ParametersList, callee: chained);
+                    var chain = new Proving(context, lifted, effects, BodyHolders.None, matchLimit, budget, alternativeCap, sites, written);
+                    chain.NeedArguments(FactFlow.Nothing, constructor.ChainArgumentsList, constructor.ChainParameterTypes, chained.ParametersList, callee: chained);
+                    chain.NeedKept(FactFlow.Nothing, constructor);
                 }
             }
         }
@@ -213,11 +215,13 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                     NeedArguments(
                         state, call.Arguments, call.ParameterTypes, call.Parameters, (call.Receiver as MemberAccessExpression)?.Receiver, call.Signature,
                         [.. call.Captures, .. (call.Receiver as MemberAccessExpression)?.Captures ?? []], ClosingSites.Stated(call), OwnSlots.Path(call));
+                    NeedKept(state, call);
                     break;
 
                 case { Node: NewExpression construction }
                     when step.Kind == (construction.Initializer.Count > 0 ? FlowStepKind.Run : FlowStepKind.Evaluate):
                     NeedArguments(state, construction.Arguments, construction.ParameterTypes, construction.Constructor?.ParametersList, callee: construction.Constructor, exact: construction.Captures, stated: ClosingSites.Stated(construction));
+                    NeedKept(state, construction);
                     break;
 
                 case { Kind: FlowStepKind.Evaluate, Node: ObjectInitializerAssignment { IsTargetFailed: false, Add: { } add } element }:

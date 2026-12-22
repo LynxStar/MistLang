@@ -23,8 +23,8 @@ internal sealed partial class RefinementAnalyzer
                 { Kind: FlowStepKind.Evaluate, Node: Expression met }
                     when sites.TargetOf(met) is { OwesRefinement: true } owed && Refined(owed.Type) => true,
                 { Kind: FlowStepKind.Evaluate, Node: Expression element } when tupleSites.Contains(element) => true,
-                { Node: ForEachStatement loop } => Iterated(loop) is { } read && Owes(read),
-                { Node: TupleDeconstructionStatement deconstruction } => Deconstructed(deconstruction).Any(Owes),
+                { Node: ForEachStatement loop } => Iterated(loop) is { } read && OwesElement(read),
+                { Node: TupleDeconstructionStatement deconstruction } => Deconstructed(deconstruction).Any(OwesElement),
                 { Node: LocalDeclarationStatement { Local: SlotCapture } } => true,
                 { Node: LocalDeclarationStatement declaration } => Refined(declaration.Local.Type) || SlotIdentity.OwesThroughOperands(declaration.Initializer, declaration.Local.Type)
                     || (declaration.Local.IsRef && SlotReads.HasSlots(declaration.Local.Type)),
@@ -37,9 +37,10 @@ internal sealed partial class RefinementAnalyzer
                 { Node: BinaryExpression { Operator.Modifiers.IsIntrinsic: false } operation } => Operates(operation),
                 { Node: ReturnStatement returned } => Refined(returned.TargetType) || SlotIdentity.OwesThroughOperands(returned.Value, returned.TargetType),
                 { Node: IndexExpression } => true,
-                { Node: InvocationExpression call } => Targets(call.ParameterTypes) || Flattened(call.Arguments, call.ParameterTypes, call.Parameters) || Owed(call.Arguments, call.ParameterTypes) || Lent(call.Parameters)
+                { Node: InvocationExpression call } => Targets(call.ParameterTypes) || Flattened(call.Arguments, call.ParameterTypes, call.Parameters) || Owed(call.Arguments, call.ParameterTypes) || Lent(call.Parameters) || OwesKept(call)
                     || call.ParameterTypes?.Where((type, i) => SlotIdentity.OwesThrough((call.Receiver as MemberAccessExpression)?.Receiver, type, SlotIdentity.Declared(call.Signature, i), OwnSlots.Path(call))).Any() == true,
-                { Node: NewExpression creation } => Targets(creation.ParameterTypes) || Flattened(creation.Arguments, creation.ParameterTypes, creation.Constructor?.ParametersList) || Owed(creation.Arguments, creation.ParameterTypes) || Lent(creation.Constructor?.ParametersList),
+                { Node: NewExpression creation } => Targets(creation.ParameterTypes) || Flattened(creation.Arguments, creation.ParameterTypes, creation.Constructor?.ParametersList) || Owed(creation.Arguments, creation.ParameterTypes) || Lent(creation.Constructor?.ParametersList)
+                    || OwesKept(creation),
                 { Node: ObjectInitializerAssignment entry } => Refined(entry.TargetType) || Targets(entry.AddParameterTypes) || Flattened([entry.Value], entry.AddParameterTypes, entry.Add?.ParametersList)
                     || SlotIdentity.OwesThroughOperands(entry.Value, entry.TargetType) || Owed([entry.Value], entry.AddParameterTypes),
                 { Node: CastExpression cast } => Refined(cast.ParameterType ?? cast.TargetType) || SlotIdentity.OwesThroughOperands(cast.Operand, cast.ParameterType ?? cast.TargetType),

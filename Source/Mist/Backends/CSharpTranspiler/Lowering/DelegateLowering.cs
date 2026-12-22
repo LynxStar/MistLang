@@ -1,5 +1,7 @@
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -24,6 +26,16 @@ internal static class DelegateLowering
             && DelegateShape.Of(target) is { } to
             && DelegateShape.SameShape(from, to)
             ;
+    }
+
+    public static IMistType? ClrDelegate(Expression value, IMistType? target)
+    {
+        return value is not (LambdaExpression or FunctionReferenceExpression)
+            && value.Type is FunctionType { ClrDelegateType: null } held
+            && target is FunctionType { ClrDelegateType: { } nominal and not (ErrorType or NotProjectedType) } taken
+            && DelegateShape.SameShape(held, taken)
+                ? nominal
+                : null;
     }
 
     private static bool IsNominal(IMistType type)

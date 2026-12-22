@@ -138,12 +138,15 @@ public sealed class RefinedPositionProofTests
     [InlineData("switch arm", "unknown number", null)]
     [InlineData("array element", "unknown number", null)]
     [InlineData("lambda result", "unknown number", null)]
-    [InlineData("switch arm", "unknown number beside a wider member", "MIST0272")]
-    [InlineData("array element", "unknown number beside a wider member", "MIST0272")]
-    [InlineData("lambda result", "unknown number beside a wider member", "MIST0272")]
-    [InlineData("switch arm", "literal the refined member holds", "MIST0271")]
-    [InlineData("array element", "literal the refined member holds", "MIST0271")]
-    [InlineData("lambda result", "literal the refined member holds", "MIST0271")]
+    [InlineData("switch arm", "unknown number beside a wider member", null)]
+    [InlineData("array element", "unknown number beside a wider member", null)]
+    [InlineData("lambda result", "unknown number beside a wider member", null)]
+    [InlineData("switch arm", "literal the refined member holds", null)]
+    [InlineData("array element", "literal the refined member holds", null)]
+    [InlineData("lambda result", "literal the refined member holds", null)]
+    [InlineData("switch arm", "unknown number beside a narrower member", "MIST0272")]
+    [InlineData("array element", "unknown number beside a narrower member", "MIST0272")]
+    [InlineData("lambda result", "unknown number beside a narrower member", "MIST0272")]
     public void AValueOfAUnionMembersOwnTypeOwesTheRefinedMemberNoProof(string position, string held, string? expected)
     {
         var h = new HandBuiltRefinements();
@@ -154,6 +157,7 @@ public sealed class RefinedPositionProofTests
             "violating number" => [percent, h.String],
             "unknown number" => [percent, h.Int],
             "unknown number beside a wider member" => [percent, h.Built.Type("Int64")],
+            "unknown number beside a narrower member" => [percent, h.Built.Type("Byte")],
             _ => [h.Refine(h.Built.Type("Byte"), ComparisonKind.LessThan, 10L, "Digit"), h.Built.Type("Int64")],
         });
         Expression value = held switch
@@ -397,29 +401,36 @@ public sealed class RefinedPositionProofTests
     }
 
     [Theory]
+    [InlineData("switch arm", "violating literal", "Pos", "Int32", null)]
+    [InlineData("switch arm", "unproven local", "Pos", "Int64", null)]
+    [InlineData("switch arm", "violating literal", "Pos", "Byte", "MIST0271")]
     [InlineData("coalesce fallback", "violating literal", "Pos", "Int32", null)]
     [InlineData("coalesce fallback", "unproven local", "Pos", "Int32", null)]
-    [InlineData("coalesce fallback", "violating literal", "Pos", "Int64", "MIST0271")]
+    [InlineData("coalesce fallback", "violating literal", "Pos", "Int64", null)]
+    [InlineData("coalesce fallback", "violating literal", "Pos", "Byte", "MIST0271")]
     [InlineData("indexer getter", "violating literal", "Pos", "Int32", null)]
     [InlineData("indexer getter", "unproven local", "Pos", "Int32", null)]
-    [InlineData("indexer getter", "unproven local", "Pos", "Int64", "MIST0272")]
+    [InlineData("indexer getter", "unproven local", "Pos", "Int64", null)]
+    [InlineData("indexer getter", "unproven local", "Pos", "Byte", "MIST0272")]
     [InlineData("deconstructed literal", "violating literal", "Pos", "Int32", null)]
     [InlineData("deconstructed literal", "unproven local", "Pos", "Int32", null)]
-    [InlineData("deconstructed literal", "violating literal", "Pos", "Int64", "MIST0271")]
-    [InlineData("default entry", "violating literal", "Pos", "Int32", "MIST0271")]
-    [InlineData("deconstructed variable", "unproven local", "Pos", "Int32", "MIST0272")]
+    [InlineData("deconstructed literal", "violating literal", "Pos", "Int64", null)]
+    [InlineData("deconstructed literal", "violating literal", "Pos", "Byte", "MIST0271")]
+    [InlineData("default entry", "violating literal", "Pos", "Int32", null)]
+    [InlineData("deconstructed variable", "unproven local", "Pos", "Int32", null)]
     [InlineData("coalesce fallback", "violating literal", "Ratio", "Int64", null)]
-    [InlineData("coalesce fallback", "fitting literal", "Digit", "Int64", "MIST0271")]
+    [InlineData("coalesce fallback", "fitting literal", "Digit", "Int64", null)]
     [InlineData("indexer getter", "unproven local", "Ratio", "Int64", null)]
-    [InlineData("indexer getter", "fitting literal", "Digit", "Int64", "MIST0271")]
+    [InlineData("indexer getter", "fitting literal", "Digit", "Int64", null)]
     [InlineData("deconstructed literal", "violating literal", "Ratio", "Int64", null)]
-    [InlineData("deconstructed literal", "fitting literal", "Digit", "Int64", "MIST0271")]
+    [InlineData("deconstructed literal", "fitting literal", "Digit", "Int64", null)]
     [InlineData("default entry", "violating literal", "Ratio", "Int32", null)]
     [InlineData("default entry", "violating literal", "Ratio", "Int64", null)]
-    [InlineData("default entry", "fitting literal", "Digit", "Int64", "MIST0271")]
+    [InlineData("default entry", "fitting literal", "Digit", "Int64", null)]
     [InlineData("deconstructed variable", "unproven local", "Ratio", "Int32", null)]
     [InlineData("deconstructed variable", "unproven local", "Ratio", "Int64", null)]
-    [InlineData("deconstructed variable", "unproven local", "Pos", "Int64", "MIST0272")]
+    [InlineData("deconstructed variable", "unproven local", "Pos", "Int64", null)]
+    [InlineData("deconstructed variable", "unproven local", "Pos", "Byte", "MIST0272")]
     public void AValueOwesNoProofWhereItEntersAUnionAsItsPlainConstituent(string position, string written, string refined, string plain, string? expected)
     {
         var h = new HandBuiltRefinements();
@@ -437,6 +448,9 @@ public sealed class RefinedPositionProofTests
         {
             "coalesce fallback" => h.Built.Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(new CoalesceExpression(
                 HandBuiltModel.Node(3), HandBuiltRefinements.Local(h.Built.Interner.GetOrCreateUnionType([union, h.Built.Type("Void")]), "maybe", offset: 3), value, union))),
+            "switch arm" => h.Built.Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(new SwitchExpression(
+                HandBuiltModel.Node(3), HandBuiltRefinements.Local(h.Int, "n", offset: 3),
+                [new SwitchArm(HandBuiltModel.Node(3), new CatchAllPattern(HandBuiltModel.Node(3), h.Int, null), null, value)], union))),
             "indexer getter" => h.Built.Analyze(new RefinementAnalyzer(), value, member: new Indexer(union, [new Parameter("i", h.Int)], default)
             {
                 Getter = new PropertyAccessor { ExpressionBody = value },

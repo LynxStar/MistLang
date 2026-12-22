@@ -69,7 +69,9 @@ internal static class SlotLift
 
     public static IEnumerable<IMistType> Reached(MemberType type)
     {
-        return TypeSlots.Reached(type);
+        return type is ConcreteType concrete
+            ? AbsorbedAbstracts.Declared(concrete).Concat(AbsorbedAbstracts.Conformances(concrete).Select(conformance => conformance.AbstractType))
+            : type.BaseAbstractTypes;
     }
 
     public static IReadOnlyList<AssociatedType> Synthesized(IReadOnlyList<TypeParameter> typeParameters)

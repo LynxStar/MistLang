@@ -1,0 +1,146 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.DeclarationFragments;
+
+namespace Mist.Tests.Backend;
+
+/// <summary>
+/// <c>Root.Outer.Middle.Inner&lt;A, B&gt;</c> stores <c>A | string</c> privately and is closed by <c>Outer</c>'s private <c>Hidden</c> and
+/// protected <c>Shown</c>. <c>Outer.Other&lt;Q&gt;</c> is closed by <c>Root</c>'s private <c>Secret</c>, so its copy moves to <c>Root</c>, and
+/// whatever its body creates is widened to assembly access.
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class NestedUnionWideningTests
+{
+    private const string InPlace = "Refusal.Root.Outer.Middle.Inner__";
+    private const string Moved = "Refusal.Root.Outer.__MistUnion";
+
+    private readonly DeclarationFragments source = new();
+    private readonly ClassType root;
+    private readonly ClassType outer;
+    private readonly ClassType middle;
+    private readonly ClassType hidden;
+    private readonly ClassType shown;
+    private readonly ClassType inner;
+
+    public NestedUnionWideningTests()
+    {
+        root = Declare("Root");
+        outer = Declare("Outer", root);
+        middle = Declare("Middle", outer);
+        hidden = Declare("Hidden", outer, Accessibility.Private);
+        shown = Declare("Shown", outer, Accessibility.Protected);
+        inner = Declare("Inner<,>", middle);
+        var unit = new CompilationUnit { SourcePath = "root.mist" };
+        unit.Types.Add(root);
+        source.Built.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
+        Store(inner, Parameter(inner, "A"), Accessibility.Private);
+        _ = Parameter(inner, "B");
+    }
+
+    [Theory]
+    [InlineData(Accessibility.Public, Accessibility.Public, true, InPlace)]
+    [InlineData(Accessibility.Public, Accessibility.Public, false, Moved)]
+    [InlineData(Accessibility.Protected, Accessibility.Public, true, Moved)]
+    [InlineData(Accessibility.Protected, Accessibility.Internal, true, InPlace)]
+    public void AWidenedProtectedArgumentMovesOnlyACopyThatExposesItBeyondTheAssembly(
+        Accessibility copyAccess, Accessibility memberAccess, bool widened, string prefix)
+    {
+        inner.Modifiers = Public with { Accessibility = copyAccess };
+        AddMethod(inner, inner.TypeParametersList[1], memberAccess);
+        Widen(widened ? shown : hidden);
+        var copy = Close(inner, hidden, shown);
+
+        using var specialization = UnionSpecialization.Enter(source.Built.Model, new DiagnosticBag());
+
+        Assert.StartsWith(prefix, TypeNameEmitter.Emit(copy), StringComparison.Ordinal);
+        Assert.Equal(widened, UnionSpecialization.GrantsAssemblyAccess(shown));
+    }
+
+    [Fact]
+    public void AProtectedCopyInATypeOfTheAssemblysOwnStaysBesideAWidenedArgument()
+    {
+        root.Modifiers = Public with { Accessibility = Accessibility.Internal };
+        inner.Modifiers = Public with { Accessibility = Accessibility.Protected };
+        AddMethod(inner, inner.TypeParametersList[1], Accessibility.Public);
+        Widen(shown);
+        var copy = Close(inner, hidden, shown);
+
+        using var specialization = UnionSpecialization.Enter(source.Built.Model, new DiagnosticBag());
+
+        Assert.StartsWith(InPlace, TypeNameEmitter.Emit(copy), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, "Refusal.Root.Outer.Middle.Leaf__")]
+    [InlineData(false, Moved)]
+    public void AHelperMovesOnlyWithACopyThatMoves(bool widened, string prefix)
+    {
+        AddMethod(inner, inner.TypeParametersList[1], Accessibility.Public);
+        Widen(widened ? shown : hidden);
+        var leaf = Declare("Leaf<>", middle, Accessibility.Private);
+        Store(leaf, Parameter(leaf, "P"), Accessibility.Public);
+        var helper = Close(leaf, source.Built.Type("Int32"));
+        AddMethod(inner, source.Built.Type("Int32"), Accessibility.Public, creates: helper);
+        _ = Close(inner, hidden, shown);
+
+        using var specialization = UnionSpecialization.Enter(source.Built.Model, new DiagnosticBag());
+
+        Assert.StartsWith(prefix, TypeNameEmitter.Emit(helper), StringComparison.Ordinal);
+    }
+
+    private ClassType Declare(string name, ClassType? declaring = null, Accessibility access = Accessibility.Public)
+    {
+        var type = source.Class(name, declaring, access);
+        _ = source.Built.Model.RegisterType(type);
+        return type;
+    }
+
+    private void Widen(IMistType type)
+    {
+        var other = Declare("Other<>", outer);
+        Store(other, Parameter(other, "Q"), Accessibility.Public);
+        AddMethod(other, source.Built.Type("Int32"), Accessibility.Public, creates: type);
+        _ = Close(other, Declare("Secret", root, Accessibility.Private));
+    }
+
+    private ConstructedType Close(ClassType definition, params IMistType[] arguments)
+    {
+        return source.Built.Interner.GetOrCreateConstructedType(definition, arguments);
+    }
+
+    private void AddMethod(ClassType owner, IMistType parameter, Accessibility access, IMistType? creates = null)
+    {
+        var integer = source.Built.Type("Int32");
+        var result = new ReturnStatement(HandBuiltModel.Literal(integer, 1), integer);
+        owner.MethodsList.Add(new Method($"Pick{owner.MethodsList.Count}", integer, [new Parameter("value", parameter)], Public with { Accessibility = access })
+        {
+            DeclarationNode = HandBuiltModel.Node(),
+            DeclaringType = owner,
+            Body = creates is null ? HandBuiltModel.Block(result)
+                : HandBuiltModel.Block(new ExpressionStatement(new NewExpression(HandBuiltModel.Node(), creates, [], null, [], [])), result),
+        });
+    }
+
+    private void Store(ClassType owner, TypeParameter parameter, Accessibility access)
+    {
+        var union = source.Built.Interner.GetOrCreateUnionType([parameter, source.Built.Type("String")]);
+        owner.FieldsList.Add(new Field(parameter.Name, union, OwnershipKind.Unrestricted, Public with { Accessibility = access }) { DeclaringType = owner });
+    }
+
+    private static TypeParameter Parameter(MemberType owner, string name)
+    {
+        var parameter = new TypeParameter(name, owner.TypeParametersList.Count, owner.Scope, owner);
+        owner.TypeParametersList.Add(parameter);
+        return parameter;
+    }
+}

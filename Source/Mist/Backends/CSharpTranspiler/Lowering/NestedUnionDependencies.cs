@@ -16,12 +16,15 @@ internal sealed partial class NestedUnionDependencies
 {
     private readonly Dictionary<(IMistType Definition, string Name), NestedUnionPlacement> placements = [];
     private readonly HashSet<(IMistType Definition, string Name)> granted = [];
+    private readonly HashSet<(IMistType Definition, string Name)> moving;
 
-    public NestedUnionDependencies(ProgramModelClass model, IReadOnlyCollection<ConstructedType> instances, IReadOnlyCollection<Method> methods)
+    public NestedUnionDependencies(ProgramModelClass model, IReadOnlyCollection<ConstructedType> instances, IReadOnlyCollection<Method> methods,
+        IReadOnlyCollection<ConstructedType> moving)
     {
+        this.moving = [.. moving.Select(Key)];
         var bodies = new Lazy<ILookup<MistType?, SourceRoot>>(() => SourceBodies.Of(model).ToLookup(root => root.Owner));
         var relocated = Relocate(instances, bodies);
-        var widened = new Queue<IMistType>();
+        var widened = new Queue<IMistType>(moving.Count == 0 ? [] : instances.Where(instance => !MovesFurther(instance) && CanMoveFurther(instance)));
         foreach(var (instance, placement, written) in relocated)
         {
             foreach(var type in written.SelectMany(Named).Where(type => !IsNameable(type, instance, placement)))
@@ -51,7 +54,7 @@ internal sealed partial class NestedUnionDependencies
         var pending = new Queue<(ConstructedType Instance, NestedUnionPlacement Placement)>();
         foreach(var instance in nested)
         {
-            if(NestedUnionPlacement.ForPayload(instance) is { } placement)
+            if(ForPayload(instance) is { } placement)
             {
                 pending.Enqueue((instance, placement));
             }
@@ -113,7 +116,7 @@ internal sealed partial class NestedUnionDependencies
             return false;
         }
 
-        var placement = Placement(instance) ?? NestedUnionPlacement.ForPayload(instance);
+        var placement = Placement(instance) ?? ForPayload(instance);
         var container = placement is null ? instance.Enclosing : placement.Construction;
         while(container is not null && Specialized(container) is null)
         {
@@ -144,13 +147,13 @@ internal sealed partial class NestedUnionDependencies
     private CarrierVisibility.Site? EmittedSite(IMistType type)
     {
         var specialized = Specialized(type);
-        if(specialized is not null && (Placement(specialized) ?? NestedUnionPlacement.ForPayload(specialized)) is { } placement)
+        if(specialized is not null && (Placement(specialized) ?? ForPayload(specialized)) is { } placement)
         {
             return new(placement.Owner, placement.Construction, placement.Access);
         }
 
         return Definition(type) is DeclaredType { DeclaringType: MemberType owner } definition && Declarations.ModifiersOf(definition) is { } modifiers
-            ? new(owner, (type as ConstructedType)?.Enclosing, CarrierVisibility.Restrict(modifiers.Accessibility, specialized))
+            ? new(owner, (type as ConstructedType)?.Enclosing, CarrierVisibility.RestrictInPlace(modifiers.Accessibility, specialized))
             : null;
     }
 

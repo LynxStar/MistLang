@@ -50,6 +50,44 @@ public sealed class ConstructorWitnessTests
         Assert.Null(ConstructorWitnesses.For(parameter, 1));
     }
 
+    [Fact]
+    [Trait("Tier", "1")]
+    public void SizedArrayArgument_SelectsTheFactoryTakingItsElementsAtAnyLength()
+    {
+        var slots = new HandBuiltSlots();
+        var anyLength = new UnknownValueType(slots.Int);
+        var parameter = Parameter(shapes.Type("Factory"));
+        parameter.ConstraintsList.Add(new ConstructorConstraint([slots.Closed(slots.Array, shapes.String, anyLength)]));
+        parameter.ConstraintsList.Add(new ConstructorConstraint([slots.ArrayOf(anyLength)]));
+
+        Assert.Equal(1, ConstructorWitnesses.ForCreation(creation(slots.ArrayOf(slots.Literal(2))))?.Index);
+        Assert.Equal(0, ConstructorWitnesses.ForCreation(creation(slots.Closed(slots.Array, shapes.String, slots.Literal(2))))?.Index);
+        Assert.Null(ConstructorWitnesses.ForCreation(creation(slots.Closed(slots.Array, shapes.Inner(), slots.Literal(2)))));
+
+        NewExpression creation(IMistType argument)
+        {
+            return new NewExpression(HandBuiltModel.Node(), parameter, [HandBuiltModel.Literal(argument, 0L)], null, [], null);
+        }
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void InitializerWithoutASuppliedFactory_AssignsToTheResultOfTheConstraintsFactoryCall()
+    {
+        var node = HandBuiltModel.Node();
+        var parameter = Constrained([shapes.Integer]);
+        var creation = new NewExpression(node, parameter, [HandBuiltModel.Literal(shapes.Integer, 7L)], null,
+            [new(node, "Width", HandBuiltModel.Literal(shapes.Integer, 3L), shapes.Integer)], null);
+        var diagnostics = new DiagnosticBag();
+
+        using var native = ConstructorWitnesses.NativeScope();
+
+        Assert.Equal(
+            "((System.Func<T, int, T>)((__constructed0, __initialized0) => { __constructed0.Width = __initialized0; return __constructed0; }))(T.__New(7), 3)",
+            BodyEmitter.Render(creation, diagnostics));
+        Assert.Empty(diagnostics.ToImmutableArray());
+    }
+
     [Theory]
     [InlineData(16, false)]
     [InlineData(17, true)]

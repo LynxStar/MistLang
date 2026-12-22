@@ -2724,9 +2724,10 @@ internal static partial class BodyEmitter
 
         var reachedConstructor = splitConstructor ?? UnsafeReach.Construction(newExpression);
         var construction = splitConstructor is null && TrackedConstructor(newExpression) ? existingConstruction ?? TemporaryName() : null;
+        var constraintFactory = constructionFactory is null && product is TypeParameter && newExpression.Arguments.Count > 0;
         var target = constructionFactory is not null
             ? $"{ReadFactory(constructionFactory)}("
-            : product is TypeParameter && newExpression.Arguments.Count > 0
+            : constraintFactory
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
             : reachedConstructor is not null
                 ? $"{reachedConstructor}("
@@ -2735,7 +2736,7 @@ internal static partial class BodyEmitter
 
         var initialized = initialize ? UnsafeReach.Initializer(newExpression) : null;
 
-        if(initialize && constructionFactory is not null && newExpression.Initializer.Count > 0 && initialized is null)
+        if(initialize && (constructionFactory is not null || constraintFactory) && newExpression.Initializer.Count > 0 && initialized is null)
         {
             writer.Append(ConstructorInitializers.Apply(newExpression, expression => Render(expression, diagnostics), entry => RenderInitialized(entry, diagnostics)));
             return;

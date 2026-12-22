@@ -56,6 +56,38 @@ public sealed class ExhaustivenessConstituentTests
         Assert.Equal(["(Small, _)"], ExhaustivenessAnalyzer.Missing(Paired(caseName)));
     }
 
+    [Theory]
+    [InlineData(1, false, "(false, _)")]
+    [InlineData(7, false, "(false, _, _, _, _, _, _, _)")]
+    [InlineData(7, true, "(false, int, _, _, _, _, _, _), (false, void, _, _, _, _, _, _)")]
+    public void ATupleElementIsSplitIntoItsConstituentsOnlyWhereAnArmLooksIntoIt(int optionals, bool looksIntoTheFirst, string witnesses)
+    {
+        var nothing = built.Built.Type("Void");
+        var optional = built.Built.Interner.GetOrCreateUnionType([built.Int, nothing]);
+        var wide = built.Built.Interner.GetOrCreateTupleType([built.Bool, .. Enumerable.Repeat(optional, optionals)]);
+        Pattern[] rest = [.. Enumerable.Range(0, optionals).Select(_ => new CatchAllPattern(HandBuiltModel.Node(), optional, null))];
+        var patterns = new List<Pattern> { new TuplePattern(HandBuiltModel.Node(), [Compare(built.Bool, ComparisonKind.Equal, true), .. rest], wide, null, null) };
+
+        if(looksIntoTheFirst)
+        {
+            rest[0] = new TypeTestPattern(HandBuiltModel.Node(), built.Int, null, built.Int) { UnionInput = (UnionType)optional };
+            patterns.Add(new TuplePattern(HandBuiltModel.Node(), [Compare(built.Bool, ComparisonKind.Equal, true), .. rest], wide, null, null));
+        }
+
+        Assert.Equal(witnesses, string.Join(", ", ExhaustivenessAnalyzer.Missing(Switch(wide, patterns))!));
+    }
+
+    [Fact]
+    public void ATupleWithMoreConstituentCombinationsThanTheSearchTriesGetsNoVerdict()
+    {
+        var nothing = built.Built.Type("Void");
+        var optional = built.Built.Interner.GetOrCreateUnionType([built.Int, nothing]);
+        var wide = built.Built.Interner.GetOrCreateTupleType([.. Enumerable.Repeat(optional, 7)]);
+        Pattern[] held = [.. Enumerable.Range(0, 7).Select(_ => new TypeTestPattern(HandBuiltModel.Node(), built.Int, null, built.Int) { UnionInput = (UnionType)optional })];
+
+        Assert.Null(ExhaustivenessAnalyzer.Missing(Switch(wide, [new TuplePattern(HandBuiltModel.Node(), held, wide, null, null)])));
+    }
+
     private SwitchExpression Optional(string caseName)
     {
         var (held, arms) = Case(caseName);

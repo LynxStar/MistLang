@@ -13,8 +13,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// Each arm is a box of <see cref="Admitted"/> sets over scrutinee leaves, including nested tuple elements.
 /// A witness lies outside every box. An unreadable arm ends the search with no verdict because it may
 /// admit anything. A leaf with no domain accepts only a catch-all and renders as `_` in a witness.
-/// A union element is searched once per constituent, each as a leaf of that constituent's type that
-/// <see cref="ConstituentCoverage"/> reads its arms for, and renders as the constituent's name.
+/// A union element some arm looks into is searched once per constituent, each as a leaf of that constituent's
+/// type that <see cref="ConstituentCoverage"/> reads its arms for, and renders as the constituent's name.
 /// A constituent's leaf ranges over the values its refinement admits, and has no domain where that cannot be read.
 /// </summary>
 internal static class FiniteCoverage
@@ -33,7 +33,7 @@ internal static class FiniteCoverage
 
         do
         {
-            if(Shape.Of(scrutinee, selection, held) is not { } shape || selection.Count > SelectionLimit)
+            if(Shape.Of(scrutinee, patterns, selection, held) is not { } shape || selection.Count > SelectionLimit)
             {
                 return null;
             }
@@ -238,17 +238,34 @@ internal static class FiniteCoverage
 
     private abstract class Shape
     {
-        public static Shape? Of(IMistType type, Selection selection, bool held = false)
+        public static Shape? Of(IMistType type, IReadOnlyList<Pattern> arms, Selection selection, bool held = false)
         {
             return type switch
             {
                 ErrorType => null,
-                TypeAlias { AliasedType: { } aliased } => Of(aliased, selection, held),
-                INamedTupleType named => Of(named.Underlying, selection),
-                ITupleType tuple => new Product(tuple, [.. tuple.ElementTypes.Select(element => Of(element, selection) ?? new Leaf(element))]),
-                UnionType union => new Leaf(selection.Pick(union), selection),
+                TypeAlias { AliasedType: { } aliased } => Of(aliased, arms, selection, held),
+                INamedTupleType named => Of(named.Underlying, arms, selection),
+                ITupleType tuple => new Product(tuple, [.. tuple.ElementTypes.Select((element, index)
+                    => Of(element, [.. At(arms, index, tuple.ElementTypes.Count)], selection) ?? new Leaf(element))]),
+                UnionType union when arms.Any(arm => !IsWhole(arm, union)) => new Leaf(selection.Pick(union), selection),
                 _ => new Leaf(type, held ? selection : null),
             };
+        }
+
+        public static bool IsWhole(Pattern pattern, IMistType type)
+        {
+            return pattern is CatchAllPattern || (pattern is TypeTestPattern { Refinement: null } test && ConversionRelation.IsIdentity(test.NarrowedType, type));
+        }
+
+        private static IEnumerable<Pattern> At(IEnumerable<Pattern> arms, int index, int count)
+        {
+            return arms.SelectMany(arm => arm switch
+            {
+                TuplePattern tuple when tuple.Elements.Count == count => [tuple.Elements[index]],
+                DisjunctionPattern disjunction => At(disjunction.Operands, index, count),
+                ConjunctionPattern conjunction => At(conjunction.Operands, index, count),
+                _ => [],
+            });
         }
 
         public abstract IEnumerable<Leaf> Leaves();
@@ -349,7 +366,7 @@ internal static class FiniteCoverage
                 return MatchedValues.Admits(pattern, Type);
             }
 
-            if(pattern is CatchAllPattern || (pattern is TypeTestPattern { Refinement: null } test && ConversionRelation.IsIdentity(test.NarrowedType, Type)))
+            if(IsWhole(pattern, Type))
             {
                 return Admitted.Everything;
             }

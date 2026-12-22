@@ -24,7 +24,7 @@ internal static class EnumEmitter
 {
     public static void Emit(EnumType type, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var accessibility = CarrierVisibility.Spell(type.Modifiers.Accessibility, UnionSpecialization.GrantsAssemblyAccess(type));
+        var accessibility = CarrierVisibility.Spell(type.Modifiers.Accessibility, UnionSpecialization.GrantsAssemblyAccess(type), type.DeclaringType, type);
         var underlying = TypeNameEmitter.Emit(type.UnderlyingType!);
 
         // Sealed because the variants ARE the type's population: a C#-side subclass could mint

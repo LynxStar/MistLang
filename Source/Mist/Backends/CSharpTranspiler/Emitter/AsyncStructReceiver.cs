@@ -15,6 +15,22 @@ internal static class AsyncStructReceiver
         return AsyncLentLocations.AsyncBody(method) is { } declaration && RequiresLocation(declaration);
     }
 
+    /// <summary>
+    /// A member that writes its receiver only through a rebound ref local keeps its instance form, which runs on a copy, so
+    /// that a call with no original storage to lend still compiles. This second form takes that storage where a call has it.
+    /// </summary>
+    public static bool HasStorageForm(Method? method)
+    {
+        return AsyncLentLocations.AsyncBody(method) is { DeclaringType: StructType { IsRef: false } receiver, Modifiers.IsStatic: false } declaration
+            && !RequiresLocation(declaration) && AsyncReceiverSignatures.WritesThroughRebind(declaration, receiver)
+            && !ConstructionLowering.TracksCall(declaration);
+    }
+
+    public static bool AcceptsStorage(Method? method)
+    {
+        return NeedsCell(method) || HasStorageForm(method);
+    }
+
     public static bool RequiresLocation(Method method, MemberType? self = null)
     {
         var declaration = AsyncPromotion.Declaration(method);

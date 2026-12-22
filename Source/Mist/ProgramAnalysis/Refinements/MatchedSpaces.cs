@@ -36,6 +36,7 @@ internal static partial class MatchedSpaces
             UnionType union when OptionalUnion.IsOptional(union) => Optional(union),
             UnionType union => Carrier(union),
             ITupleType tuple => Product(tuple),
+            _ when structure.FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName => Text(structure, nullable),
             _ when Lengths.IsSized(structure) => Sequence(structure, nullable),
             _ => Members(structure, nullable),
         };

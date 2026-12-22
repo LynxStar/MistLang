@@ -60,7 +60,7 @@ internal static partial class BodyEmitter
                     && !Indexability.IsRange(index.Index.Type) => index,
             _ when StaticLocationField(location) is not null => location,
             MemberAccessExpression { IsConditional: false, Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var owner }
-                => TypeNameEmitter.IsReferenceKind(TypeNameEmitter.Closed(owner.Type)) ? location : ResumableLocationRoot(owner),
+                => TypeNameEmitter.IsHeldByReference(TypeNameEmitter.Closed(owner.Type)) ? location : ResumableLocationRoot(owner),
             _ => SameValueConversion(location) is { } inner ? ResumableLocationRoot(inner) : null,
         };
     }

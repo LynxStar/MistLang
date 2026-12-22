@@ -39,6 +39,54 @@ public sealed class EnumerableElementConformanceTests
     }
 
     [Fact]
+    public void ANestedCollectionClosesItsElementWithTheEnclosingInstantiation()
+    {
+        var first = new ClassType("First", "Probe", null, null, null);
+        var second = new ClassType("Second", "Probe", null, null, null);
+        var (outer, keys, values) = Map();
+        var instantiation = new ConstructedType(outer, [first, second]);
+
+        Assert.Same(first, EnumerableElement.Of(new ConstructedType(keys, [], instantiation)));
+        Assert.Same(second, EnumerableElement.Of(new ConstructedType(values, [], instantiation)));
+    }
+
+    [Fact]
+    public void ABaseNestedInAnotherInstantiationOfTheSameTypeClosesThroughBoth()
+    {
+        var first = new ClassType("First", "Probe", null, null, null);
+        var second = new ClassType("Second", "Probe", null, null, null);
+        var (outer, keys, _) = Map();
+        var swapped = new ConstructedType(outer, [outer.TypeParametersList[1], outer.TypeParametersList[0]]);
+        var derived = new ClassType("Derived", "Probe", null, outer, null)
+        {
+            BaseType = new ConstructedType(keys, [], swapped),
+        };
+
+        var element = EnumerableElement.Of(new ConstructedType(derived, [], new ConstructedType(outer, [first, second])));
+
+        Assert.Same(second, element);
+    }
+
+    [Fact]
+    public void ANestedGenericsOwnArgumentIsReadOutsideItsEnclosingInstantiation()
+    {
+        var first = new ClassType("First", "Probe", null, null, null);
+        var second = new ClassType("Second", "Probe", null, null, null);
+        var (outer, _, _) = Map();
+        var nested = new ClassType("Nested<>", "Probe", null, outer, null);
+        nested.BaseAbstractTypes.Add(new ConstructedType(Enumerable(), [Parameter(nested, "TOwn")]));
+        var swapped = new ConstructedType(outer, [outer.TypeParametersList[1], outer.TypeParametersList[0]]);
+        var derived = new ClassType("Derived", "Probe", null, outer, null)
+        {
+            BaseType = new ConstructedType(nested, [outer.TypeParametersList[0]], swapped),
+        };
+
+        var element = EnumerableElement.Of(new ConstructedType(derived, [], new ConstructedType(outer, [first, second])));
+
+        Assert.Same(first, element);
+    }
+
+    [Fact]
     public void AnInheritedNamesakeAndGetEnumeratorDoNotEstablishEnumerableConformance()
     {
         var element = new ClassType("Element", "Probe", null, null, null);
@@ -65,6 +113,27 @@ public sealed class EnumerableElementConformanceTests
         };
 
         Assert.Null(EnumerableElement.Of(derived));
+    }
+
+    private static (ClassType Outer, ClassType Keys, ClassType Values) Map()
+    {
+        var outer = new ClassType("Map<,>", "Probe", null, null, null);
+        var key = Parameter(outer, "TKey");
+        var value = Parameter(outer, "TValue");
+        var enumerable = Enumerable();
+        var keys = new ClassType("Keys", "Probe", null, outer, null);
+        keys.BaseAbstractTypes.Add(new ConstructedType(enumerable, [key]));
+        var values = new ClassType("Values", "Probe", null, outer, null);
+        values.BaseAbstractTypes.Add(new ConstructedType(enumerable, [value]));
+
+        return (outer, keys, values);
+    }
+
+    private static AbstractType Enumerable()
+    {
+        var enumerable = new AbstractType("IEnumerable<>", "Standard", null, null, null);
+        _ = Parameter(enumerable, "TElement");
+        return enumerable;
     }
 
     private static TypeParameter Parameter(MemberType owner, string name)

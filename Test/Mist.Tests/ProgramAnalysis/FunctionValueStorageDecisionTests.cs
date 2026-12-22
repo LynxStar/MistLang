@@ -111,6 +111,7 @@ public sealed class FunctionValueStorageDecisionTests
     [InlineData(OutsideStore.Replace)]
     [InlineData(OutsideStore.RefArgument)]
     [InlineData(OutsideStore.UnknownRefCaller)]
+    [InlineData(OutsideStore.UnknownRefCallerElement)]
     public void AStoreOutsideTrackedLocationsLetsTheCallableEscape(OutsideStore store)
     {
         var field = new Field("Action", callable, OwnershipKind.Unrestricted, Public) { DeclaringType = f.Probe };
@@ -119,15 +120,16 @@ public sealed class FunctionValueStorageDecisionTests
         var local = Local("local");
         var target = new LocalVariable("target", callable) { IsRef = true };
         var set = Function("Set", Write(Ref(target), Group("A")));
-        var outside = new Method("Outside", f.Int, [new Parameter("setter", callable)], Public);
-        var setter = new FunctionReferenceExpression(HandBuiltModel.Node(), null, set, callable);
+        var pair = new LocalVariable("pair", new TupleType([callable, callable])) { IsRef = true };
+        var setElement = Function("SetElement", Write(Item(Ref(pair), 0), Group("A")));
         Statement[] statements = store switch
         {
             OutsideStore.Assignment => [Write(place, Group("A"))],
             OutsideStore.Swap => [Declare(local, Group("A")), Run(new SwapExpression(HandBuiltModel.Node(), Ref(local), place, f.Int))],
             OutsideStore.Replace => [Run(new ReplaceExpression(HandBuiltModel.Node(), place, Group("A"), callable))],
             OutsideStore.RefArgument => [new LocalFunctionStatement(set, [target]), Run(Call(set, null, 0, place))],
-            _ => [new LocalFunctionStatement(set, [target]), Run(Call(outside, null, 0, setter))],
+            OutsideStore.UnknownRefCaller => [new LocalFunctionStatement(set, [target]), LetEscape(Reference(set))],
+            _ => [new LocalFunctionStatement(setElement, [pair]), LetEscape(Reference(setElement))],
         };
 
         Assert.Contains("A", Observe(statements).Escaped);
@@ -288,8 +290,7 @@ public sealed class FunctionValueStorageDecisionTests
     public void AnEscapedClosureObservesWritesAfterACallReturns(bool escapesInsideTheCall)
     {
         var action = Local("action");
-        var outside = new Method("Outside", f.Int, [new Parameter("callback", callable)], Public);
-        var escape = Run(Call(outside, null, 0, Lambda(InvocationOf(Ref(action)))));
+        var escape = LetEscape(Lambda(InvocationOf(Ref(action))));
         var helper = escapesInsideTheCall ? Function("Helper", escape) : Function("Helper");
         List<Statement> statements = [Declare(action, Group("Other")), new LocalFunctionStatement(helper, [])];
         if(!escapesInsideTheCall)
@@ -302,19 +303,55 @@ public sealed class FunctionValueStorageDecisionTests
         AssertSeen(["A", "Other"], Observe([.. statements]).Invoked);
     }
 
+    [Theory]
+    [InlineData(true, "A")]
+    [InlineData(false)]
+    public void AnEscapedClosureKeepsTheArgumentOfAFinishedCall(bool laterInvokes, params string[] expected)
+    {
+        var action = new LocalVariable("action", new FunctionType([callable], f.Int));
+        var input = Local("input");
+        var pass = new InvocationExpression(HandBuiltModel.Node(), Ref(action), [Ref(input)], f.Int, method: null, parameterTypes: [callable]);
+        var helper = Function("Helper", LetEscape(Lambda(pass)));
+        var seen = Observe(
+            Declare(action, Consumer(invokes: false)),
+            new LocalFunctionStatement(helper, [input]),
+            Run(Call(helper, null, 0, Group("A"))),
+            Write(Ref(action), Consumer(laterInvokes)));
+
+        AssertSeen(expected, seen.Invoked);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEscapedClosureObservesAnExchange(bool swaps)
+    {
+        var slot = Local("slot");
+        var other = Local("other");
+        Expression exchange = swaps
+            ? new SwapExpression(HandBuiltModel.Node(), Ref(slot), Ref(other), f.Int)
+            : new ReplaceExpression(HandBuiltModel.Node(), Ref(slot), Ref(other), callable);
+        var seen = Observe(
+            Declare(slot, Group("Before")),
+            Declare(other, Group("A")),
+            LetEscape(Lambda(InvocationOf(Ref(slot)))),
+            Run(exchange));
+
+        AssertSeen(["A", "Before"], seen.Invoked);
+    }
+
     [Fact]
     public void AReenteredRefParameterKeepsItsEarlierTarget()
     {
-        var sinkType = new FunctionType([callable], f.Int);
         var target = new LocalVariable("target", callable) { IsRef = true };
-        var sink = new LocalVariable("sink", sinkType);
+        var sink = new LocalVariable("sink", new FunctionType([callable], f.Int));
         var local = Local("local");
         var recurse = Function("Recurse");
         recurse.Body!.Statements =
         [
             Declare(local, Group("Other")),
             new IfStatement(Ref(Flag()), HandBuiltModel.Block(
-                Run(Call(recurse, null, 0, Ref(local), sinkFor(invokes: false))),
+                Run(Call(recurse, null, 0, Ref(local), Consumer(invokes: false))),
                 Run(new InvocationExpression(HandBuiltModel.Node(), Ref(sink), [Ref(local)], f.Int, method: null, parameterTypes: [callable])),
                 Write(Ref(target), Group("A"))), null),
         ];
@@ -322,16 +359,9 @@ public sealed class FunctionValueStorageDecisionTests
         var seen = Observe(
             Declare(initial, Group("Initial")),
             new LocalFunctionStatement(recurse, [target, sink]),
-            Run(Call(recurse, null, 0, Ref(initial), sinkFor(invokes: true))));
+            Run(Call(recurse, null, 0, Ref(initial), Consumer(invokes: true))));
 
         AssertSeen(["A", "Other"], seen.Invoked);
-
-        LambdaExpression sinkFor(bool invokes)
-        {
-            var received = Local("received");
-            Expression result = invokes ? InvocationOf(Ref(received)) : HandBuiltModel.Literal(f.Int, 0);
-            return new LambdaExpression(HandBuiltModel.Node(), [received], result, null, false, sinkType);
-        }
     }
 
     [Fact]
@@ -435,6 +465,23 @@ public sealed class FunctionValueStorageDecisionTests
         return new LambdaExpression(HandBuiltModel.Node(), [], result, null, false, callable);
     }
 
+    private LambdaExpression Consumer(bool invokes)
+    {
+        var received = Local("received");
+        Expression result = invokes ? InvocationOf(Ref(received)) : HandBuiltModel.Literal(f.Int, 0);
+        return new LambdaExpression(HandBuiltModel.Node(), [received], result, null, false, new FunctionType([callable], f.Int));
+    }
+
+    private FunctionReferenceExpression Reference(Method function)
+    {
+        return new FunctionReferenceExpression(HandBuiltModel.Node(), null, function, callable);
+    }
+
+    private ExpressionStatement LetEscape(Expression value)
+    {
+        return Run(Call(new Method("Outside", f.Int, [new Parameter("callback", callable)], Public), null, 0, value));
+    }
+
     private InvocationExpression InvocationOf(Expression target)
     {
         return new InvocationExpression(HandBuiltModel.Node(), target, [], callable, method: null, parameterTypes: []);
@@ -490,5 +537,6 @@ public sealed class FunctionValueStorageDecisionTests
         Replace,
         RefArgument,
         UnknownRefCaller,
+        UnknownRefCallerElement,
     }
 }

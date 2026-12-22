@@ -2337,7 +2337,9 @@ internal static partial class BodyEmitter
 
     private static void ReportUnstatedElements(IMistType type, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
     {
-        if(ErasedShape.UnstatedElements(type, SharesUnionEntry(patternSubject, type)) is { } sequence)
+        var shared = SharesUnionEntry(patternSubject, type);
+
+        if((ErasedShape.UnstatedElements(type, shared) ?? ErasedArguments.Unstated(type, shared ? null : matchedSubject ?? patternSubject)) is { } sequence)
         {
             diagnostics.ReportAtNodeTyped(
                 BackendDiagnostics.UnsupportedSizedElementTest, node, null, DiagnosticSnapshot.Type(sequence));

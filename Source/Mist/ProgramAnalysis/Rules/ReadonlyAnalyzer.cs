@@ -84,7 +84,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
 
     private static void JudgeExits(object root, object? member, Frame frame, AnalysisContext context, PurityInference inference)
     {
-        foreach(var exit in PurityJudge.ExitDropEffects(root, member))
+        foreach(var exit in PurityJudge.ExitDropEffects(root, member).DistinctBy(exit => (exit.At, exit.Drop)))
         {
             if(!inference.IsReadonly(exit.Drop) && !inference.Of(exit.Drop).Local)
             {

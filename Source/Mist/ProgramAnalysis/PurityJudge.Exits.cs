@@ -189,6 +189,15 @@ internal static partial class PurityJudge
                 }
             }
 
+            foreach(var choice in nodes.OfType<SwitchExpression>().Where(choice => planned().HoldsScrutinee(choice)
+                && !planned().Handoffs.Any(handoff => ReferenceEquals(handoff.Holder, choice.Scrutinee))))
+            {
+                foreach(var (drop, isAwait) in Ending(choice.Scrutinee.Type, awaitable: false))
+                {
+                    yield return new ExitDrop("matched temporary", drop, choice.Scrutinee.Node, isAwait);
+                }
+            }
+
             foreach(var handoff in planned().Handoffs.Where(handoff => scoped.Contains(handoff.Site.Test)))
             {
                 var released = new List<(string Name, IMistType Type)>();

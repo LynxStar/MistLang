@@ -33,7 +33,7 @@ internal static class TypeParameterConstruction
         var (arguments, writtenRef) = ArgumentBinder.Bind(argumentList, new List<Constructor>(), ctx, context);
         var choice = new OverloadChoice<Constructor> { Selected = null };
 
-        if(!ConstructorConstraintSelection.Admits(parameter, arguments, context.ProgramModel.TypeInterner))
+        if(!ConstructorConstraintSelection.Admits(parameter, arguments, context))
         {
             if(Retargeted(parameter, arguments, writtenRef, argumentList, ctx, context) is not { } retargeted)
             {
@@ -100,7 +100,10 @@ internal static class TypeParameterConstruction
 
         if(standing.Count > 0)
         {
-            return isRefusedForItsArray(standing, fitting.FindAll(standing.Contains)) ? null : arguments;
+            return isRefusedForItsArray(standing, fitting.FindAll(standing.Contains)) ? null : [.. arguments.Select((argument, i) =>
+                standing.TrueForAll(signature => ConstraintSignatureOrder.IsSame(signature[i], standing[0][i], interner))
+                    ? entering(i, standing[0][i])
+                    : argument)];
         }
 
         var signatures = candidates.ConvertAll(candidate => candidate.Signature);
@@ -128,23 +131,34 @@ internal static class TypeParameterConstruction
 
         bool standsFor(int i, IMistType target)
         {
-            return writtenRef[i]
-                ? ConstructorConstraintSelection.Fits(arguments[i], target, interner)
+            return writtenRef[i] || arguments[i] is MethodGroupExpression
+                ? ConstructorConstraintSelection.Fits(arguments[i], target, context)
                 : ReachOf(arguments[i], target, interner) != Reach.None;
         }
 
         Reach reachOf(int i, IMistType target)
         {
-            return ConstructorConstraintSelection.Fits(arguments[i], target, interner) ? Reach.Proven
-                : writtenRef[i] ? Reach.None
+            return ConstructorConstraintSelection.Fits(arguments[i], target, context) ? Reach.Proven
+                : writtenRef[i] || arguments[i] is MethodGroupExpression ? Reach.None
                 : ReachOf(written[i], target, ctx, context);
         }
 
         Expression boundAgainst(int i, IMistType target)
         {
-            return ConstructorConstraintSelection.Fits(arguments[i], target, interner)
-                ? arguments[i]
+            return ConstructorConstraintSelection.Fits(arguments[i], target, context)
+                ? entering(i, target)
                 : Trial(written[i], target, ctx, context, keep: true).Bound;
+        }
+
+        Expression entering(int i, IMistType target)
+        {
+            return arguments[i] switch
+            {
+                MethodGroupExpression group => MethodGroupConversion.SettleArgument(group, target, context, ctx.Scope),
+                var argument when !writtenRef[i] && ResultTypes.Of(target) is not null && ResultTypes.Of(argument.Type) is null =>
+                    ImplicitConversions.At(argument, target, interner, (ctx.Scope, context)),
+                var argument => argument,
+            };
         }
     }
 

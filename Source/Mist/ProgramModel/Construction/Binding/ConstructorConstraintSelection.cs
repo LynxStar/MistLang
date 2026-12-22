@@ -17,15 +17,19 @@ internal static class ConstructorConstraintSelection
     /// Admits what <see cref="Assignability"/> cannot refuse rather than what <see cref="ConversionRelation"/> can
     /// prove, because that relation declines conversions it does not know.
     /// </summary>
-    public static bool Admits(TypeParameter parameter, IReadOnlyList<Expression> arguments, TypeInterner interner)
+    public static bool Admits(TypeParameter parameter, IReadOnlyList<Expression> arguments, BuilderContext context)
     {
         return parameter.HasInvalidConstraints || Signatures(parameter).Exists(signature =>
-            signature.Count == arguments.Count && arguments.Zip(signature).All(pair => Fits(pair.First, pair.Second, interner)));
+            signature.Count == arguments.Count && arguments.Zip(signature).All(pair => Fits(pair.First, pair.Second, context)));
     }
 
-    public static bool Fits(Expression argument, IMistType target, TypeInterner interner)
+    public static bool Fits(Expression argument, IMistType target, BuilderContext context)
     {
-        return Assignability.Judge(argument, target, interner) is null;
+        var interner = context.ProgramModel.TypeInterner;
+
+        return argument is MethodGroupExpression group && !PriorFailure.Of(group)
+            ? MethodGroupConversion.Accepts(group, target, interner, context.Resolver.ConstructTask)
+            : Assignability.Judge(argument, target, interner) is null;
     }
 
     public static ErrorExpression Refuse(

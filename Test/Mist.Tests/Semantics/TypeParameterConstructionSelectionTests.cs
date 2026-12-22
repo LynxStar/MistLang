@@ -56,6 +56,90 @@ public sealed class TypeParameterConstructionSelectionTests
         Assert.Contains("(Left), (Right)", diagnostic.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AMethodGroupIsConvertedToTheFunctionTheSelectedSignatureTakes(int signatures)
+    {
+        var function = Function("Int32", "Int64");
+        Constrain([.. new IMistType[][] { [function], [Function("String", "Int32")] }.Take(signatures)]);
+
+        var creation = Assert.IsType<NewExpression>(Construct(Group("Int32", "Int64")));
+
+        AssertTaken(function, Assert.Single(creation.Arguments));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void AMethodGroupNoSignatureTakes_IsRefusedAtTheExpression(int signatures)
+    {
+        Constrain([.. new IMistType[][] { [Function("Int32", "Int32")], [Function("Int32", "Int64")] }.Take(signatures)]);
+
+        _ = Assert.IsType<ErrorExpression>(Construct(Group("String", "String")));
+
+        var diagnostic = Assert.Single(f.Diagnostics.ToImmutableArray());
+        Assert.Equal("MIST0699", diagnostic.Number.Value);
+        Assert.Contains("'(method group)'", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AValueEnteringAResultIsConvertedToTheSignaturesType()
+    {
+        var result = Result();
+        Constrain([result]);
+
+        var creation = Assert.IsType<NewExpression>(Construct(Number("5")));
+
+        Assert.Same(result, Assert.Single(creation.Arguments).Type);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void ArgumentsBesideOneOnlyCSharpCanPlace_AreStillConverted()
+    {
+        var (function, result) = (Function("Int32", "Int64"), Result());
+        Constrain([function, result, function]);
+        var lambda = new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Value("x"), "Int32") };
+
+        var creation = Assert.IsType<NewExpression>(Construct(Group("Int32", "Int64"), Number("5"), lambda));
+
+        Assert.True(creation.IsLeftToCSharp);
+        AssertTaken(function, creation.Arguments[0]);
+        Assert.Same(result, creation.Arguments[1].Type);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    private static void AssertTaken(IMistType function, Expression argument)
+    {
+        var reference = Assert.IsType<FunctionReferenceExpression>(argument);
+        Assert.Equal("Take", reference.Method.Name);
+        Assert.Same(function, reference.Type);
+    }
+
+    private IMistType Function(string taken, string returns)
+    {
+        return f.Built.Interner.GetOrCreateFunctionType([f.Built.Type(taken)], f.Built.Type(returns));
+    }
+
+    private IMistType Result()
+    {
+        var definition = new ClassType("Result<,>", "Standard", new Scope(null), null, null);
+        definition.TypeParametersList.AddRange([new TypeParameter("T", 0, definition.Scope, definition), new TypeParameter("E", 1, definition.Scope, definition)]);
+        return f.Built.Interner.GetOrCreateConstructedType(definition, [f.Built.Type("Int32"), f.Built.Type("String")]);
+    }
+
+    private ExpressionNode Group(string taken, string returns)
+    {
+        var owner = HandBuiltModel.Class("Owner");
+        _ = BindingFragments.Member(owner, "Take", f.Built.Type(returns), f.Built.Type(taken));
+        _ = f.Local("owner", owner);
+        var member = BindingFragments.At<MemberAccessSuffixPostfixSuffixNode>();
+        member.Name = BindingFragments.Token("Take");
+        return BindingFragments.Expression(BindingFragments.Identifier("owner"), member);
+    }
+
     private void Constrain(params IMistType[][] signatures)
     {
         parameter.ConstraintsList.AddRange(signatures.Select(signature => new ConstructorConstraint(signature)));

@@ -8,7 +8,7 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel.Construction;
 
 /// <summary>
-/// Whether a type has a default an instance can be built from. An optional defaults to absence, an
+/// Whether a type has a default an instance can be built from. A union with void defaults to void, an
 /// intrinsic to what C# says, an enum to its marked variant; a class or struct defaults to an
 /// instance the emitter synthesizes, which exists only when the type states a zero -- a default block,
 /// or no instance constructor of its own, a declared one being construction however few parameters it
@@ -203,7 +203,7 @@ internal static class Defaultability
             return assumed || IsDefaultConstrained(parameter);
         }
 
-        return OptionalUnion.IsOptional(type)
+        return OptionalUnion.ContainsVoid(type)
             || type is ConcreteType { IsIntrinsic: true }
             || (type is EnumType { MembersList: { } variants } && variants.Exists(variant => variant.IsDefault))
             || Synthesizes(type, assumed)

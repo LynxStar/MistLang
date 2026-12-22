@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -68,6 +69,18 @@ internal static class CastLowering
         }
 
         return Argument(cast.Operand, parameter, cast.Operator, operand);
+    }
+
+    /// <summary>
+    /// A CLR enum has no lookup function to call, and a C# cast to one reinterprets the number without asking
+    /// whether a member holds it, so the converted value is kept only where a member does.
+    /// </summary>
+    public static string ClrEnumLookup(CastExpression cast, string operand)
+    {
+        var target = TypeNameEmitter.Emit(cast.TargetType);
+        var held = BodyEmitter.TemporaryName();
+
+        return $"((({target})({Argument(cast, operand)})) switch {{ var {held} when {TypeNames.Of("System.Enum")}.IsDefined({held}) => {held}, _ => ({target}?)null }})";
     }
 
     public static string Implicit(ImplicitConversionExpression conversion, string operand, DiagnosticBag? diagnostics = null)

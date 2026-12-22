@@ -1,3 +1,4 @@
+using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Contracts.Types;
@@ -22,7 +23,7 @@ public sealed class FlagsLoopEmissionTests
 
         Assert.Equal(
             """
-            foreach (Probe.Access one in ((held) switch { var __e1 => System.Array.FindAll(new Probe.Access[] { Probe.Access.Read, Probe.Access.Write }, __e2 => (__e1 & __e2) != 0) }))
+            foreach (Probe.Access one in ((held) switch { var __e1 => System.Array.FindAll(new Probe.Access[] { (Probe.Access)(1), (Probe.Access)(2) }, __e2 => (__e1 & __e2) != 0) }))
             {
                 break;
             }
@@ -38,12 +39,25 @@ public sealed class FlagsLoopEmissionTests
         Assert.Contains("FindAll(new Probe.Access[] {  }, ", Emit(access, access), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("SByte", sbyte.MinValue, "(Probe.Access)(1), (Probe.Access)(-128)")]
+    [InlineData("Int32", int.MinValue, "(Probe.Access)(1), (Probe.Access)(-2147483648)")]
+    [InlineData("Int64", long.MinValue, "(Probe.Access)(1L), (Probe.Access)(-9223372036854775808L)")]
+    [InlineData("UInt64", 1UL << 63, "(Probe.Access)(1UL), (Probe.Access)(9223372036854775808UL)")]
+    public void TheTopFlagOfABase_IsAConstantOfThatBase(string underlying, object top, string members)
+    {
+        var one = Convert.ChangeType(1, top.GetType(), CultureInfo.InvariantCulture);
+        var access = Access(underlying, ("Top", top), ("One", one));
+
+        Assert.Contains($"FindAll(new Probe.Access[] {{ {members} }}, ", Emit(access, access), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ARefinementOfAFlagsEnum_IsLoopedOverAsTheEnum()
     {
         var access = Access(("Read", 1));
 
-        Assert.Contains("new Probe.Access[] { Probe.Access.Read }", Emit(HandBuiltModel.Refined(access, "Chosen"), access), StringComparison.Ordinal);
+        Assert.Contains("new Probe.Access[] { (Probe.Access)(1) }", Emit(HandBuiltModel.Refined(access, "Chosen"), access), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -57,7 +71,12 @@ public sealed class FlagsLoopEmissionTests
 
     private EnumType Access(params (string Name, int Value)[] members)
     {
-        var integer = model.Type("Int32");
+        return Access("Int32", [.. members.Select(member => (member.Name, (object)member.Value))]);
+    }
+
+    private EnumType Access(string underlying, params (string Name, object Value)[] members)
+    {
+        var integer = model.Type(underlying);
         var access = HandBuiltModel.Enum("Access", integer);
         access.Assembly = new MistAssembly("Probe", MistAssemblyKind.Ambient);
         access.IsFlags = true;

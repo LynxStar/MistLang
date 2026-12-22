@@ -66,6 +66,10 @@ internal static partial class BodyEmitter
         }
     }
 
+    /// <summary>
+    /// Writes each flag as a constant, not by its member's name: C# refuses a name marked
+    /// <see cref="ObsoleteAttribute"/> as an error, and the program never wrote that name.
+    /// </summary>
     private static void EmitLoopSource(Expression collection, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(EnumerableElement.FlagsOf(collection.Type) is not { } flags)
@@ -75,7 +79,7 @@ internal static partial class BodyEmitter
         }
 
         var type = TypeNameEmitter.Emit(flags);
-        var members = string.Join(", ", FlagSet.FlagMembers(flags).Select(member => $"{type}.{EnumMemberSpelling.Of(flags, member.Name)}"));
+        var members = string.Join(", ", FlagSet.FlagMembers(flags).Select(member => $"({type})({EmitLiteral((LiteralExpression)member.Value!)})"));
         var held = TemporaryName();
         var flag = TemporaryName();
 

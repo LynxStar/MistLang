@@ -450,7 +450,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                 yield return new(source, false, element);
                 break;
 
-            case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression { IsCoalescing: false } assignment }:
+            case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
                 if(owners.TargetOf(assignment.Target) is { } target && state.ContainsKey(target))
                 {
                     if(Source(assignment.Value, state) is { } moved && !ReferenceEquals(moved, target))
@@ -575,7 +575,7 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             LocalDeclarationStatement { Initializer: { } initializer } declaration when owners.Owns(declaration.Local) => [new(initializer)],
             ReturnStatement { Value: { } returned } => [new(returned)],
             ReplaceExpression { IsTake: false } replace when BorrowedElements.SelectLease(replace.Slot.Type, replace.Value) is null => [new(replace.Value)],
-            AssignmentExpression { IsCoalescing: false } assignment when owners.TargetOf(assignment.Target) is not null || Keeps(assignment.Target, assignment.Value) => [new(assignment.Value)],
+            AssignmentExpression assignment when owners.TargetOf(assignment.Target) is not null || Keeps(assignment.Target, assignment.Value) => [new(assignment.Value)],
             ArrayLiteralExpression literal => literal.Elements.Where(value => BorrowedElements.SelectLease(literal.ElementType, value) is null).Select(value => new TakenValue(value)),
             TupleDeconstructionStatement deconstruction => deconstruction.Targets.Select(owners.ElementOf).OfType<Expression>().Select(element => new TakenValue(element)),
             InvocationExpression { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var dropped } } => [new(dropped)],

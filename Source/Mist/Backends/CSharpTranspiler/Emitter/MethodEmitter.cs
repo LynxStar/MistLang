@@ -135,7 +135,8 @@ internal static class MethodEmitter
             }
         }
 
-        if(closing is not null && !SlotBridgeEmitter.Implements(method) && UnionSpecialization.Bridges(closing, method, copy))
+        if(closing is not null && AbstractClosingEmitter.Closing(closing) is null && !SlotBridgeEmitter.Implements(method)
+            && UnionSpecialization.Bridges(closing, method, copy))
         {
             var (slot, substitution) = Contract(method, closing);
             using var bridging = TypeEmitter.Copying(slot, method, copy);
@@ -353,7 +354,9 @@ internal static class MethodEmitter
         var ownerSlots = absorbing is not null
             ? SlotRoutes.Carried(absorbing).Select(slot => $"{SlotRoutes.Keyword(slot)} {StaticHolders.AbsorbingParameter(slot)}")
                 .Concat(StaticHolders.AbsorbingFactories(absorbing).Select(factory => ConstructorWitnesses.Parameter(factory, StaticHolders.AbsorbingFactory(factory))))
-            : SlotRoutes.HiddenParameters(method is { Modifiers.IsStatic: true, DeclaringType: MemberType declaring } ? SlotRoutes.Carried(declaring) : []);
+            : method is { Modifiers.IsStatic: true, DeclaringType: MemberType declaring }
+                ? SlotRoutes.Carried(declaring).Select(slot => $"{StaticHolders.SlotTypeIn(slot, declaring)} {SlotRoutes.Hidden(slot)}")
+                : [];
         var parts = SlotRoutes.HiddenParameters(AbstractDispatch.HiddenSlots(method))
             .Concat(ownerSlots)
             .Concat(SlotRoutes.HiddenParameters(SlotRoutes.Carried(declared)))

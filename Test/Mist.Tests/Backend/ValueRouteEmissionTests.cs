@@ -1505,7 +1505,7 @@ public sealed class ValueRouteEmissionTests
     public void AnAttributeArgumentReadingAValueRoutedSlotIsRefused()
     {
         using var routes = SlotRoutes.Enter([capacity]);
-        var attribute = new DeclaredAttribute(HandBuiltModel.Class("Marker"), [new TypeReferenceExpression(HandBuiltModel.Node(), capacity)], []);
+        var attribute = new DeclaredAttribute(HandBuiltModel.Node(), HandBuiltModel.Class("Marker"), [new TypeReferenceExpression(HandBuiltModel.Node(), capacity)], []);
         var diagnostics = new DiagnosticBag();
 
         AttributeEmitter.EmitLines([attribute], new CSharpWriter(), diagnostics);

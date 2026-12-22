@@ -152,8 +152,18 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
         }
 
         var (member, receiver, at, closing) = Site(context, node);
+        var path = (node as InvocationExpression)?.ReceiverPath ?? (node as FunctionReferenceExpression)?.ReceiverPath;
+        var arguments = (node as InvocationExpression)?.Arguments;
+        var typeArguments = node switch
+        {
+            InvocationExpression { Receiver: MemberAccessExpression access } => access.TypeArguments,
+            FunctionReferenceExpression reference => reference.TypeArguments,
+            _ => null,
+        };
 
-        return member is not null && receiver is not null && at is not null ? Ambiguity(member, receiver, at, closing) : null;
+        return member is not null && receiver is not null && at is not null
+            ? Ambiguity(member, receiver, at, closing, path, arguments, typeArguments, context.Model.TypeInterner)
+            : null;
     }
 
     private static (object? Member, IMistType? Receiver, Storm.Runtime.SyntaxNode? At, IMistType? Closing) Site(AnalysisContext context, object node)
@@ -169,12 +179,20 @@ internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
         };
     }
 
-    public static Finding? Ambiguity(object member, IMistType receiver, Storm.Runtime.SyntaxNode at, IMistType? selectedClosing = null)
+    public static Finding? Ambiguity(
+        object member, IMistType receiver, Storm.Runtime.SyntaxNode at, IMistType? selectedClosing = null,
+        IReadOnlyList<ConstructedType>? path = null, IReadOnlyList<Expression>? arguments = null,
+        IReadOnlyList<IMistType>? typeArguments = null, TypeInterner? interner = null)
     {
         var concrete = DefaultSlots.ConcreteReceiver(receiver);
         var closings = QualifiedAnswers.Call(concrete, member, selectedClosing) is { Count: > 1 } answers
             ? answers.Select(answer => answer.Closing).ToList()
             : DefaultSlots.CompetingClosings(concrete, member, selectedClosing);
+
+        if(closings.Count < 2)
+        {
+            closings = BoundSlots.CompetingBounds(receiver, member, path, arguments, typeArguments, interner);
+        }
 
         var name = member is Property property ? property.Name : ((Method)member).Name;
         return closings.Count < 2 ? null : Ambiguous(name, receiver, at, closings);

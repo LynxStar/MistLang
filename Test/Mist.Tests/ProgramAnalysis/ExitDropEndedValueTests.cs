@@ -108,7 +108,7 @@ public sealed class ExitDropEndedValueTests
 
     [Theory]
     [InlineData("declaration", 1)]
-    [InlineData("if", 0)]
+    [InlineData("if", 1)]
     public void AFreshReceiverIsAnExitDropWhereTheBackendHoldsIt(string root, int drops)
     {
         var call = f.CallOn(f.New(1), conditional: false);

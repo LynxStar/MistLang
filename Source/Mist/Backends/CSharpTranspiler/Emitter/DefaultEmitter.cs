@@ -240,8 +240,8 @@ internal static class DefaultEmitter
     private static void EmitValue(
         Expression value, string target, CSharpWriter writer, DiagnosticBag diagnostics, IMistType? slot = null, string? construction = null)
     {
-        using var lifetimes = LifetimeLowering.EnterSwitchFields([value]);
-        BodyEmitter.EmitSequenced(value, $"{target} = ", writer, diagnostics, slot: slot, construction: construction);
+        StatementHost.EmitInPlace(value, writer,
+            () => BodyEmitter.EmitSequenced(value, $"{target} = ", writer, diagnostics, slot: slot, construction: construction));
     }
 
     private static void SeparateMember(CSharpWriter writer, ref bool anyEmitted)

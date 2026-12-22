@@ -43,7 +43,7 @@ internal static class LifetimeLowering
     private static Dictionary<ArgumentSelection, string>? choices;
 
     [ThreadStatic]
-    private static Dictionary<Block, List<(string Temp, string Flag, IMistType Type)>>? renewed;
+    private static Dictionary<object, List<(string Temp, string Flag, IMistType Type)>>? renewed;
 
     public static LifetimePlan Active => active ?? LifetimePlan.Empty;
 
@@ -122,7 +122,7 @@ internal static class LifetimeLowering
         flags = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         lent = new Dictionary<Expression, (string, string)>(ReferenceEqualityComparer.Instance);
         lending = new HashSet<Statement>(ReferenceEqualityComparer.Instance);
-        renewed = new Dictionary<Block, List<(string, string, IMistType)>>(ReferenceEqualityComparer.Instance);
+        renewed = new Dictionary<object, List<(string, string, IMistType)>>(ReferenceEqualityComparer.Instance);
         receivers = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         choices = new Dictionary<ArgumentSelection, string>();
         return new Body();
@@ -145,7 +145,12 @@ internal static class LifetimeLowering
             ? [.. LentValues.Initializing(initializer), .. StructLeases.Held(declared, Active.Tiers, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows)]
             : LentValues.Once(statement, Active.Tiers);
         var initializerReceivers = declared is null ? [] : ScopedInitializerReceivers(declared);
-        var held = once.Where(value => !initializerReceivers.Contains(value)).Select(value => Hold(value, writer)).ToList();
+        var suspends = BodyEmitter.MaySuspendHolding(statement);
+        var unheld = statement is IfStatement or WithBlockStatement or ForEachStatement or TupleDeconstructionStatement && suspends
+            ? LentValues.Receivers(statement).Where(receiver => RefStructs.Is(receiver.Type)).ToList() : initializerReceivers;
+        var held = once.Where(value => !unheld.Contains(value))
+            .Concat(LentValues.HeldBy(statement).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
+            .Select(value => Hold(value, writer)).ToList();
         var repeated = LentValues.Repeated(statement).Select(value => Hold(value, writer)).ToList();
 
         if(repeated.Count > 0)
@@ -153,12 +158,31 @@ internal static class LifetimeLowering
             renewed[statement is WhileStatement loop ? loop.Body : ((ForStatement)statement).Body] = repeated;
         }
 
+        for(var branch = statement as IfStatement; branch is not null; branch = branch.ElseBranch as IfStatement)
+        {
+            var ended = branch.ConditionBinds ? [] : LentValues.Receivers(branch.Condition)
+                .Where(lent.ContainsKey).Select(value => (lent[value].Temp, lent[value].Flag, value.Type)).Reverse().ToList();
+            foreach(var exit in new object?[] { branch.ThenBranch, branch.ElseBranch }.OfType<object>().Where(_ => ended.Count > 0))
+            {
+                renewed[exit] = [.. Renewed(exit), .. ended];
+            }
+        }
+
         return [.. held, .. repeated];
     }
 
     public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer)
     {
-        return lent is null ? [] : [.. LentValues.Within(root).Select(value => Hold(value, writer))];
+        if(lent is null)
+        {
+            return [];
+        }
+
+        var suspends = BodyEmitter.MaySuspendHolding(root);
+        var switchOwners = BodyWalker.DescendantsAndSelf(root).OfType<SwitchExpression>().Select(Active.SwitchFieldOwner).ToList();
+        return [.. LentValues.Within(root).Where(value => !switchOwners.Contains(value))
+            .Concat(LentValues.HeldWithin([root]).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
+            .Select(value => Hold(value, writer))];
     }
 
     internal static List<Expression> ScopedInitializerReceivers(LocalDeclarationStatement declaration)
@@ -201,7 +225,7 @@ internal static class LifetimeLowering
         return lent is not null && lent.TryGetValue(value, out var held) ? held : null;
     }
 
-    public static IReadOnlyList<(string Temp, string Flag, IMistType Type)> Renewed(Block body)
+    public static IReadOnlyList<(string Temp, string Flag, IMistType Type)> Renewed(object body)
     {
         return renewed?.GetValueOrDefault(body) ?? [];
     }
@@ -620,7 +644,7 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("public static T Present<T>(T value, out T present)");
+            writer.WriteLine("public static T Present<T>(T value, out T present) where T : allows ref struct");
             using(writer.Block())
             {
                 writer.WriteLine("present = value;");

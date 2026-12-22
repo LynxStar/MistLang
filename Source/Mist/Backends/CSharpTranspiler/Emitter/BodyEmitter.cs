@@ -65,7 +65,14 @@ internal static partial class BodyEmitter
         using var receivers = LocalReceiverReach.Enter(block, EnclosingType);
         using var stamps = RegisterStamps(block, writer);
 
-        foreach(var (temp, flag, type) in LifetimeLowering.Renewed(block))
+        EmitRenewed(block, writer);
+        suspendedOptionals?.EnterBlock(block, writer);
+        EmitStatements(block.Statements, 0, writer, diagnostics);
+    }
+
+    private static void EmitRenewed(object scope, CSharpWriter writer)
+    {
+        foreach(var (temp, flag, type) in LifetimeLowering.Renewed(scope))
         {
             writer.WriteLine($"if ({flag})");
 
@@ -75,9 +82,6 @@ internal static partial class BodyEmitter
                 EmitRelease(temp, type, writer);
             }
         }
-
-        suspendedOptionals?.EnterBlock(block, writer);
-        EmitStatements(block.Statements, 0, writer, diagnostics);
     }
 
     /// <summary>
@@ -341,6 +345,10 @@ internal static partial class BodyEmitter
             if(statements[i] is TupleDeconstructionStatement tuple)
             {
                 EndReadonlyArguments(tuple.Initializer, writer);
+            }
+            else if(statements[i] is WithBlockStatement scope)
+            {
+                EndLentValues(LentValues.Receivers(scope.Value), writer);
             }
         }
     }
@@ -676,7 +684,8 @@ internal static partial class BodyEmitter
         }
 
         if(ifStmt.ElseBranch is IfStatement bindingElseIf
-            && (bindingElseIf.ConditionBinds || !UnitHoisting.Plan(bindingElseIf.Condition).IsEmpty || LocalNames.RefReplays(bindingElseIf, after: false).Any()))
+            && (bindingElseIf.ConditionBinds || !UnitHoisting.Plan(bindingElseIf.Condition).IsEmpty || LocalNames.RefReplays(bindingElseIf, after: false).Any()
+                || LifetimeLowering.Renewed(bindingElseIf).Count > 0))
         {
             writer.WriteLine("else");
             using(writer.Block())
@@ -1374,7 +1383,8 @@ internal static partial class BodyEmitter
                     ? "new[]"
                     : $"new {TypeNameEmitter.Emit(arrayLiteral.ElementType)}[]");
                 writer.Append(arrayLiteral.Elements.Count == 0 ? " { }" : " { ");
-                EmitList.Separated(arrayLiteral.Elements, ", ", writer, element => EmitEntering(element, arrayLiteral.ElementType, writer, diagnostics));
+                EmitList.Separated(arrayLiteral.Elements, ", ", writer, element => EmitArgumentHandoff(
+                    element, arrayLiteral.ElementType, "", () => EmitEntering(element, arrayLiteral.ElementType, writer, diagnostics), writer));
 
                 if(arrayLiteral.Elements.Count > 0)
                 {

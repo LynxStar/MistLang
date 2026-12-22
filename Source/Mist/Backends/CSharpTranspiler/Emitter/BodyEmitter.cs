@@ -865,6 +865,8 @@ internal static partial class BodyEmitter
             return;
         }
 
+        RefuseSuspendedWrite(expression, diagnostics);
+
         if(blockingAwaits && AsyncPromotion.RequiresSpecialAwait(expression))
         {
             AsyncMemberPosition.Refuse(expression.Node, "a synchronous delegate or contract", diagnostics);

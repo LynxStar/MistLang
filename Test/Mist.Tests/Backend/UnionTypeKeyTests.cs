@@ -62,6 +62,20 @@ public sealed class UnionTypeKeyTests
     }
 
     [Fact]
+    public void AnInnerUnionWhoseSpellingReordersItsMembers_HasOneKeyNameAndTagOrder()
+    {
+        var gauge = Declared("Gauge", "Store");
+        var intrinsic = Union(gauge, Declared("Regex", "Standard", "System.Text.RegularExpressions.Regex"));
+        var projected = Union(gauge, Declared("Regex", "System.Text.RegularExpressions", "System.Text.RegularExpressions.Regex"));
+
+        Assert.NotEqual(intrinsic.Constituents.ToList().IndexOf(gauge), projected.Constituents.ToList().IndexOf(gauge));
+        Assert.Equal(UnionTypeKey.Of(new TupleType([intrinsic, slots.Int])), UnionTypeKey.Of(new TupleType([projected, slots.Int])));
+        Assert.Equal("Union_Tuple_2_Choice_Regex_Gauge_Int32_Void", CarrierNameBesideVoid(intrinsic));
+        Assert.Equal("Union_Tuple_2_Choice_Regex_Gauge_Int32_Void", CarrierNameBesideVoid(projected));
+        Assert.Equal(TagOf(gauge, intrinsic), TagOf(gauge, projected));
+    }
+
+    [Fact]
     public void ADeclarationThatOnlySharesARuntimeTypesName_KeepsItsOwnKey()
     {
         var intrinsic = Declared("Type", "Standard", "System.Type");
@@ -81,6 +95,34 @@ public sealed class UnionTypeKeyTests
 
         Assert.Equal("Union_Probe_Type_Standard_Type", UnionCarrierNames.CarrierName(intrinsic));
         Assert.Equal("Union_Probe_Type_Standard_Type", UnionCarrierNames.CarrierName(projected));
+    }
+
+    [Fact]
+    public void AUnionNamingBothSpellings_TestsEachThroughItsOwnAccessor()
+    {
+        var intrinsic = Declared("Regex", "Standard", "System.Text.RegularExpressions.Regex");
+        var projected = Declared("Regex", "System.Text.RegularExpressions", "System.Text.RegularExpressions.Regex");
+        var both = Union(slots.Int, intrinsic, projected);
+
+        Assert.Equal("AsRegexOrNull", UnionCarrierNames.TestAccessor(intrinsic, both));
+        Assert.NotEqual("AsRegexOrNull", UnionCarrierNames.TestAccessor(projected, both));
+        Assert.Equal("AsRegexOrNull", UnionCarrierNames.TestAccessor(projected, Union(slots.Int, projected)));
+        Assert.Equal(UnionCarrierNames.TagTest(intrinsic, both), UnionCarrierNames.TagTest(projected, both));
+    }
+
+    private string CarrierNameBesideVoid(UnionType inner)
+    {
+        return UnionCarrierNames.CarrierName(Union(new TupleType([inner, slots.Int]), Declared("Void", "Standard")));
+    }
+
+    private static int TagOf(IMistType member, UnionType union)
+    {
+        return UnionStorage.Members(union).Single(entry => ReferenceEquals(entry.Member, member)).Tag;
+    }
+
+    private static UnionType Union(params IMistType[] constituents)
+    {
+        return new UnionType(UnionType.NormalizeConstituents(constituents));
     }
 
     private static IMistType Borrowed(IMistType type)

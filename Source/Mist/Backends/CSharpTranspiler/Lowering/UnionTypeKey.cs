@@ -11,6 +11,34 @@ internal static class UnionTypeKey
         return Of(type, keepsRoutedSlots, keepsPurity, keepsRefinements, erasesAnchors: true);
     }
 
+    /// <summary>
+    /// The order <see cref="UnionType.NormalizeConstituents"/> gives the union once every type with a Standard twin is
+    /// written by its Standard name. A refinement sorts by its declared name there, which its key does not start with.
+    /// </summary>
+    public static IEnumerable<IMistType> Ordered(UnionType union)
+    {
+        return union.Constituents.Any(NamesARuntimeTwin)
+            ? union.Constituents.OrderBy(member => member is RefinedType ? member.FullyQualifiedName : Of(member), StringComparer.Ordinal)
+            : union.Constituents;
+    }
+
+    private static bool NamesARuntimeTwin(IMistType type)
+    {
+        return type switch
+        {
+            TypeAlias { AliasedType: { } aliased } => NamesARuntimeTwin(aliased),
+            IQualifiedType qualified => NamesARuntimeTwin(qualified.ReferentType),
+            ConstructedType constructed => NamesARuntimeTwin(constructed.Definition) || constructed.TypeArguments.Any(NamesARuntimeTwin)
+                || (constructed.Enclosing is { } enclosing && NamesARuntimeTwin(enclosing)),
+            ITupleType tuple => tuple.ElementTypes.Any(NamesARuntimeTwin),
+            IFunctionType function => function.ParameterTypes.Append(function.ReturnType).Any(NamesARuntimeTwin),
+            UnionType union => union.Constituents.Any(NamesARuntimeTwin),
+            LiftedType { Value: TypePackValue pack } => pack.Elements.Any(NamesARuntimeTwin),
+            DeclaredType declared => ClrSpelling.DeclaredName(declared) != declared.FullyQualifiedName,
+            _ => false,
+        };
+    }
+
     private static string Of(IMistType type, bool keepsRoutedSlots, bool keepsPurity, bool keepsRefinements, bool erasesAnchors)
     {
         string part(IMistType nested)
@@ -32,7 +60,7 @@ internal static class UnionTypeKey
             ConstructedType constructed => Construction(constructed, keepsRoutedSlots, keepsPurity, keepsRefinements, erasesAnchors),
             ITupleType tuple => $"({string.Join(",", tuple.ElementTypes.Select(part))})",
             IFunctionType function => $"{(keepsPurity && function.IsPure ? "pure " : "")}func<{string.Join(",", function.ParameterTypes.Append(function.ReturnType).Select(signature))}>",
-            UnionType union => $"union({string.Join(",", union.Constituents.Select(member => Of(member, keepsRoutedSlots: true, keepsPurity, keepsRefinements)))})",
+            UnionType union => $"union({string.Join(",", union.Constituents.Select(member => Of(member, keepsRoutedSlots: true, keepsPurity, keepsRefinements)).Order(StringComparer.Ordinal))})",
             LiftedType { Value: TypePackValue pack } => $"pack({string.Join(",", pack.Elements.Select(part))})",
             LiftedType lifted => $"value({part(lifted.Type)},{DependentCarrierNames.Carrier(lifted.Value) ?? lifted.Name})",
             RefinementArgument refinement => $"slot({Of(refinement.Refinement, keepsRoutedSlots, keepsPurity, keepsRefinements: true, erasesAnchors)})",

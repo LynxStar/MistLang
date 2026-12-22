@@ -63,9 +63,12 @@ internal static class UnionCarrierNames
     public static string TestAccessor(IMistType constituent, UnionType union)
     {
         var accessor = NarrowingAccessor(constituent, union);
-        return UnionStorage.AdmittedPurityVariants(union, constituent).Count > 0 || UnionStorage.SiblingClosings(union, constituent).Count > 0
+        var tested = UnionStorage.AdmittedPurityVariants(union, constituent).Count > 0 || UnionStorage.SiblingClosings(union, constituent).Count > 0
             ? $"{accessor}ForTest"
             : accessor;
+        var respelled = UnionStorage.Members(union).SelectMany(UnionStorage.OtherSpellings)
+            .Any(other => other.FullyQualifiedName == constituent.FullyQualifiedName);
+        return respelled ? $"{tested}ǀ{OverloadNames.Encoded(constituent.FullyQualifiedName)}" : tested;
     }
 
     public static string CarrierName(UnionType union)
@@ -153,7 +156,7 @@ internal static class UnionCarrierNames
             LiftedType lifted => DependentCarrierNames.Carrier(lifted.Value) ?? spelled(lifted.Type),
             UnknownValueType unknownValue => spelled(unknownValue.Domain),
             CapturedValue captured => spelled(captured.Domain),
-            UnionType union => "Choice_" + string.Join("_", union.Constituents.Select(part => ConstituentName(part, union))),
+            UnionType union => "Choice_" + string.Join("_", UnionTypeKey.Ordered(union).Select(part => ConstituentName(part, union))),
             ITupleType tuple => $"Tuple_{tuple.ElementTypes.Count}_" + string.Join("_", tuple.ElementTypes.Select(spelled)),
             IFunctionType function
                 => $"{(keepsPurity && function.IsPure ? "PureFunc" : "Func")}_{function.ParameterTypes.Count + 1}_"

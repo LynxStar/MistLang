@@ -57,6 +57,13 @@ internal static class UnionCarrierEmitter
             foreach(var entry in entries)
             {
                 EmitAccessors(union, entry.Member, entry.Tag, inline, writer);
+
+                foreach(var spelling in UnionStorage.OtherSpellings(entry))
+                {
+                    var type = Optional(entry.Member, TypeNameEmitter.EmitErased(entry.Member));
+                    writer.WriteBlankLine();
+                    writer.WriteLine($"public {type} {UnionCarrierNames.TestAccessor(spelling, union)} => {UnionCarrierNames.TestAccessor(entry.Member, union)};");
+                }
             }
 
             foreach(var entry in entries)

@@ -14,8 +14,9 @@ namespace Mist.ProgramAnalysis.Rules;
 /// on unbounded inputs only guarded, constant or narrower-type arms prove a gap, since finitely many cannot cover it.
 /// For unions, a guarded arm covers no constituent (switch-expressions Requirement 6.5), and each constituent is
 /// judged as a scrutinee of its own over the arms <see cref="ConstituentCoverage"/> finds reaching it.
-/// A type test covers the constituent's type, or is read for the part its refinement admits; one that
-/// does neither covers nothing.
+/// A type test covers the constituent's type, or is read for the part its refinement admits. One that does
+/// neither covers nothing alone, and beside other arms leaves the constituent unjudged, since it may hold what they miss.
+/// Constant arms alone prove a gap only in a type with more values than any switch has arms.
 /// <para>
 /// A type test that differs from the type it meets only in a dependent slot compares the slot when the
 /// program runs, and is emitted as a `when` (runtime-dependent-values Requirement 9.2), so it is read as a
@@ -105,10 +106,19 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
             }
         }
 
-        var untested = reading.Where(pattern => pattern is not TypeTestPattern).ToList();
-        var missing = FiniteCoverage.Missing(constituent, reading, interner, held: true) ?? FiniteCoverage.Missing(constituent, untested, interner, held: true);
+        if(FiniteCoverage.Missing(constituent, reading, interner, held: true) is { } missing)
+        {
+            return missing.Count > 0;
+        }
 
-        return missing is null ? Requirement.Refined(constituent) is null && untested.TrueForAll(IsConstant) : missing.Count > 0;
+        var untested = reading.Where(pattern => pattern is not TypeTestPattern).ToList();
+
+        return untested.Count == 0 || (untested.Count == reading.Count && IsUnbounded(constituent) && untested.TrueForAll(IsConstant));
+    }
+
+    private static bool IsUnbounded(IMistType constituent)
+    {
+        return Requirement.Refined(constituent) is null && MatchedValues.Domain(constituent) is null && !Comparability.IsIndeterminate(constituent);
     }
 
     private static bool CoversAll(Pattern pattern, IMistType scrutinee)

@@ -31,7 +31,9 @@ internal static class ConstituentCoverage
                 return ConstituentReach.Whole;
 
             case TypeTestPattern test:
-                return Covers(constituent, test) ? ConstituentReach.Whole : IsPlain(test, constituent) ? ConstituentReach.None : ConstituentReach.Read;
+                return Covers(constituent, test) ? ConstituentReach.Whole
+                    : IsPlain(test, constituent) || IsApart(test, constituent) ? ConstituentReach.None
+                    : ConstituentReach.Read;
 
             case ComparisonPattern comparison:
                 return !OptionalUnion.IsVoid(constituent) && Comparability.Compares(comparison, constituent, interner) ? ConstituentReach.Read : ConstituentReach.None;
@@ -70,6 +72,15 @@ internal static class ConstituentCoverage
             && Requirement.Refined(test.NarrowedType) is null
             && !Comparability.IsIndeterminate(test.NarrowedType)
             && !SlotIdentity.Compares(constituent, test.NarrowedType);
+    }
+
+    private static bool IsApart(TypeTestPattern test, IMistType constituent)
+    {
+        return test is { IsFailed: false, NarrowedType: not ErrorType }
+            && MatchedValues.Scalar(constituent) is not null
+            && !Comparability.IsIndeterminate(constituent)
+            && !Comparability.IsIndeterminate(test.NarrowedType)
+            && !PatternAnalyzer.IsAlways(Requirement.Unrefined(constituent), Requirement.Unrefined(test.NarrowedType));
     }
 
     private static bool CoversType(IMistType constituent, IMistType tested)

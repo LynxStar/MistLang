@@ -3,6 +3,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -28,10 +29,22 @@ public sealed class ExhaustivenessConstituentTests
     [InlineData("refined-test-with-a-gap-before-the-relational-arm", "int")]
     [InlineData("refined-test-alone", "int")]
     [InlineData("refined-test-of-another-type-beside-constants", "long")]
-    [InlineData("unreadable-refined-test-beside-a-relational-arm", "int")]
+    [InlineData("unreadable-refined-test-alone", "string")]
     public void ARefinedTestThatLeavesPartOfAConstituentUncoveredIsReported(string caseName, string missing)
     {
         Assert.Equal([missing], ExhaustivenessAnalyzer.Missing(Optional(caseName)));
+    }
+
+    [Theory]
+    [InlineData("unreadable-refined-test-beside-the-constant-it-excludes")]
+    [InlineData("unreadable-refined-unsigned-test-beside-the-constant-it-excludes")]
+    [InlineData("unreadable-refined-real-test-beside-the-constant-it-excludes")]
+    [InlineData("unreadable-refined-test-beside-a-relational-arm")]
+    [InlineData("unreadable-constants-over-a-constituent-with-finitely-many-values")]
+    [InlineData("constants-over-a-type-parameter")]
+    public void AConstituentIsNotReportedWhereAnArmThatMayCoverItCannotBeRead(string caseName)
+    {
+        Assert.Null(ExhaustivenessAnalyzer.Finding(Optional(caseName)));
     }
 
     [Theory]
@@ -130,6 +143,13 @@ public sealed class ExhaustivenessConstituentTests
         var above = HandBuiltRefinements.RefinePattern(integer, built.Compare(integer, ComparisonKind.GreaterThan, floor), "Above");
         var bounded = HandBuiltRefinements.RefinePattern(integer, built.Compare(integer, ComparisonKind.GreaterThan, floor), "Small");
         var code = built.Regex("a|b", "Code");
+        var text = built.String;
+        var unsigned = built.Built.Type("UInt64");
+        var real = built.Double;
+        var nonEmpty = HandBuiltRefinements.RefinePattern(text, new NegatedPattern(HandBuiltModel.Node(), text, Compare(text, ComparisonKind.Equal, "")), "NonEmpty");
+        var positive = HandBuiltRefinements.RefinePattern(unsigned, Compare(unsigned, ComparisonKind.GreaterThan, 0UL), "Positive");
+        var nonZero = HandBuiltRefinements.RefinePattern(real, new NegatedPattern(HandBuiltModel.Node(), real, Compare(real, ComparisonKind.Equal, 0.0)), "NonZero");
+        var parameter = new TypeParameter("T", 0, new Scope(null), null);
 
         return caseName switch
         {
@@ -158,6 +178,16 @@ public sealed class ExhaustivenessConstituentTests
             "refined-constituent-with-a-gap-inside-its-bounds" => (small, [Compare(integer, ComparisonKind.LessThan, 5L), Compare(integer, ComparisonKind.GreaterThan, 5L)]),
             "refined-constituent-with-no-arm" => (small, []),
             "symbolically-bounded-constituent-with-no-arm" => (bounded, []),
+            "unreadable-refined-test-alone" => (text, [Refined(nonEmpty)]),
+            "unreadable-refined-test-beside-the-constant-it-excludes" => (text, [Refined(nonEmpty), Compare(text, ComparisonKind.Equal, "")]),
+            "unreadable-refined-unsigned-test-beside-the-constant-it-excludes" => (unsigned, [Refined(positive), Compare(unsigned, ComparisonKind.Equal, 0UL)]),
+            "unreadable-refined-real-test-beside-the-constant-it-excludes" => (real, [Refined(nonZero), Compare(real, ComparisonKind.Equal, 0.0)]),
+            "unreadable-constants-over-a-constituent-with-finitely-many-values" => (boolean,
+            [
+                built.Compare(boolean, ComparisonKind.Equal, HandBuiltRefinements.Local(boolean, "on")),
+                built.Compare(boolean, ComparisonKind.Equal, HandBuiltRefinements.Local(boolean, "off")),
+            ]),
+            "constants-over-a-type-parameter" => (parameter, [Compare(parameter, ComparisonKind.Equal, true), Compare(parameter, ComparisonKind.Equal, false)]),
             _ => throw new ArgumentOutOfRangeException(nameof(caseName)),
         };
     }

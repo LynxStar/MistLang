@@ -341,8 +341,8 @@ internal static partial class BodyEmitter
 
         var bindings = LocationBindings(test.Pattern, test.Scrutinee, test, held: false,
             heldField: ReplaysHeldPatternLocation(test.Scrutinee)).ToArray();
-        var located = BorrowsPatternReceiver(test.Pattern);
-        var storage = bindings.Length == 0 && !located ? null : LocatePatternSource(test.Scrutinee, diagnostics, bindings);
+        var located = BorrowsPatternReceiver(test.Pattern, test.Scrutinee.Type);
+        var storage = bindings.Length == 0 && !located ? null : LocateTestedSource([test.Pattern], test.Scrutinee, diagnostics, bindings);
         BindPatternLocations(test.Pattern, test.Scrutinee, test, storage);
         if(located && storage is not null)
         {

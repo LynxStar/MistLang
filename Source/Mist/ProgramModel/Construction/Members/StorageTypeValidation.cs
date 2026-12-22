@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
@@ -24,12 +25,13 @@ internal static class StorageTypeValidation
         return type switch
         {
             UnknownType => true,
+            ConstructedType span when RunTimeClosings.IsSpan(span.Definition) => ContainsUnknown(span.TypeArguments[0]),
             ConstructedType constructed => AnyContainsUnknown(constructed.TypeArguments),
             UnionType union => AnyContainsUnknown(union.Constituents),
             NamedTupleType named => AnyContainsUnknown(named.ElementTypes),
             TupleType tuple => AnyContainsUnknown(tuple.ElementTypes),
             // UnknownValueType is also named "unknown", but it is an array's length argument, so
-            // matching it would refuse every array field.
+            // matching it would refuse every array field. A span's is written `unknown` by its alias.
             _ => false,
         };
     }

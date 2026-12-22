@@ -20,7 +20,7 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
     public void Analyze(AnalysisContext context)
     {
         var interner = context.Model.TypeInterner;
-        var abstractArguments = new Lazy<AbstractArgumentValues>(() => new AbstractArgumentValues(context.Nodes));
+        var abstractArguments = new Lazy<AbstractArgumentValues>(() => new AbstractArgumentValues(context));
 
         foreach(var node in context.Nodes)
         {

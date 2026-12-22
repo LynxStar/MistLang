@@ -55,6 +55,17 @@ internal static partial class BodyEmitter
             }
         }
 
+        if(loop.Initializer is ExpressionStatement start && LifetimeLowering.Lends(start))
+        {
+            using(writer.Block())
+            {
+                EmitStatements([start], 0, writer, diagnostics);
+                EmitLoop(loop, initialized: true, writer, diagnostics);
+            }
+
+            return;
+        }
+
         EmitLoop(loop, initialized: false, writer, diagnostics);
     }
 

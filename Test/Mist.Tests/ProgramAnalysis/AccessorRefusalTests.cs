@@ -1,3 +1,4 @@
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -76,5 +77,20 @@ public sealed class AccessorRefusalTests
         Assert.Null(AccessorDecision.Write(init, false, true, other, MistAssembly.Synthetic, Accessibility.Public, owner));
         Assert.Null(AccessorDecision.Write(null, true, false, owner, MistAssembly.Synthetic, Accessibility.Public, owner));
         Assert.Null(AccessorDecision.Write(privateAccessor, false, false, other, MistAssembly.Synthetic, Accessibility.Private, owner));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AProtectedAccessorIsUsedThroughTheDerivedTypeAlone(bool throughDerived)
+    {
+        var declaring = HandBuiltModel.Class("Counter");
+        var derived = HandBuiltModel.Class("Derived", declaring);
+        var accessor = new PropertyAccessor { IsAuto = true, Accessibility = Accessibility.Protected };
+        var receiver = throughDerived ? derived : declaring;
+        var expected = throughDerived ? null : ProgramAnalysisDiagnostics.InaccessibleAccessor;
+
+        Assert.Same(expected, AccessorDecision.Read(accessor, derived, derived.Assembly, Accessibility.Public, declaring, receiver));
+        Assert.Same(expected, AccessorDecision.Write(accessor, false, false, derived, derived.Assembly, Accessibility.Public, declaring, receiver));
     }
 }

@@ -77,6 +77,15 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
                         DiagnosticSnapshot.Type(access.Receiver.Type));
                     break;
 
+                case CoalesceExpression coalesce when OperatorDecision.Coalescing(coalesce.Left.Type, assigns: false) is { } descriptor:
+                    context.Refuse(coalesce, descriptor, [coalesce.Left], DiagnosticSnapshot.Type(coalesce.Left.Type));
+                    break;
+
+                case AssignmentExpression { IsCoalescing: true } assignment
+                    when OperatorDecision.Coalescing(assignment.Target.Type, assigns: true) is { } descriptor:
+                    context.Refuse(assignment, descriptor, [assignment.Target], DiagnosticSnapshot.Type(assignment.Target.Type));
+                    break;
+
                 case MemberAccessExpression { Receiver.Type: UnknownType, Member: null or NotFoundResult, Type: ErrorType } access:
                     context.Refuse(access, OperatorDecision.Member(access.Receiver.Type)!, [access.Receiver], new NameValue(access.MemberName));
                     break;

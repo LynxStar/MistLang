@@ -89,6 +89,26 @@ public sealed class ValueRouteCaptureLocalEmissionTests
     }
 
     [Fact]
+    public void AMethodGroupThroughARuntimeClosingHoldsTheValueReadWhereTheTypeIsWritten()
+    {
+        using var routes = SlotRoutes.Enter([capacity]);
+        var closing = slots.Closed(ring, capture.Value);
+        var size = new Method("Size", slots.Int, [], new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = true }) { DeclaringType = ring };
+        ring.MethodsList.Add(size);
+        var function = new FunctionType([], slots.Int);
+        var group = new FunctionReferenceExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), closing), size, function)
+        {
+            Captures = [capture],
+        };
+
+        var lines = Statements(new LocalDeclarationStatement(new LocalVariable("f", function), group), Reassign());
+
+        Assert.Equal("int __c1;", lines[0]);
+        Assert.Matches(@"\(__c1 = n\) switch \{ var (__e\d+) => .*\(\) => Probe\.Ring\.Size\(\1\)", lines[1]);
+        Assert.Equal("n = 9;", lines[2]);
+    }
+
+    [Fact]
     public void TheLocalIsDeclaredInsideTheLoopBodyThatOwnsTheCapture()
     {
         var (len, n) = Len();

@@ -268,7 +268,7 @@ public sealed class StampableConstraintTests : ProgramModelProbe
         var arguments = pack ? $"{key}, Value, Value" : $"{key}, Value";
         var model = Build($$"""
             namespace Probe;
-            abstract IKeyed<K> { K Key(); }
+            public abstract IKeyed<K> { K Key(); }
             public struct Value : IKeyed<int> { public int Key() { return 1; } }
             public class Gate<{{parameters}}> where V : stampable, IKeyed<K> { }
             public class Use { public static void Accept(Gate<{{arguments}}> value) { } }

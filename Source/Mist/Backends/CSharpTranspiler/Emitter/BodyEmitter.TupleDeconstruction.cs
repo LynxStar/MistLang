@@ -17,6 +17,7 @@ internal static partial class BodyEmitter
         TupleDeconstructionStatement deconstruction, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         EvaluateAhead(deconstruction.Captures, writer, diagnostics);
+        using var apart = EvaluateApart(deconstruction.Initializer, writer, diagnostics);
         using var hoisted = PreparePatternValue(deconstruction, deconstruction.Initializer, writer, diagnostics, out var initial);
 
         var contextualSlots = (deconstruction.Initializer as TupleLiteralExpression)?.ContextualSlots;

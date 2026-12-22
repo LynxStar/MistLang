@@ -1,4 +1,3 @@
-using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -66,26 +65,6 @@ public sealed class AbstractArgumentValueTests
         {
             Assert.Equal(diagnostic, Assert.Single(findings).Number.Value);
         }
-    }
-
-    [Theory]
-    [InlineData(false, "MIST0649")]
-    [InlineData(true, null)]
-    public void ARebindExposesItsSourceUnlessTheAliasIsReadonly(bool isReadonly, string? diagnostic)
-    {
-        var call = new ExactBoxCall();
-        var alias = new LocalVariable("alias", call.View) { IsRef = true, IsReadonly = isReadonly };
-        var source = new LocalVariable("source", call.View);
-        var other = new LocalVariable("other", call.View);
-
-        var findings = call.Analyze(
-            new LocalDeclarationStatement(source, call.Exact()),
-            new LocalDeclarationStatement(other, call.Exact()),
-            new LocalDeclarationStatement(alias, ExactBoxCall.Read(other)),
-            new RefRebindStatement(HandBuiltModel.Node(), ExactBoxCall.Read(alias), ExactBoxCall.Read(source)),
-            call.Use(ExactBoxCall.Read(source)));
-
-        Assert.Equal(diagnostic, findings.SingleOrDefault()?.Number.Value);
     }
 
     [Theory]
@@ -166,53 +145,6 @@ public sealed class AbstractArgumentValueTests
                 "contravariant" => new FunctionType([element], integer),
                 _ => new FunctionType([integer], element),
             };
-        }
-    }
-
-    private sealed class ExactBoxCall
-    {
-        private readonly HandBuiltModel built = new();
-        private readonly ClassType box = HandBuiltModel.Class("Box<>");
-        private readonly Method use;
-        private readonly Method make;
-
-        public ExactBoxCall()
-        {
-            var contract = new AbstractType("IBox<>", "Probe", new Scope(null), null, null);
-            var parameter = new TypeParameter("A", 0, contract.Scope, contract);
-            contract.TypeParametersList.Add(parameter);
-            Contract = new ConstructedType(contract, [UnknownType.Instance]);
-            View = new ConstructedType(box, [UnknownType.Instance]);
-            use = new Method("Use", built.Type("Void"), [new Parameter("x", new ConstructedType(box, [parameter]))], default) { DeclaringType = contract };
-            var made = new TypeParameter("T", 0, new Scope(null), null);
-            make = new Method("Make", new ConstructedType(box, [made]), [], default);
-            make.TypeParametersList.Add(made);
-        }
-
-        public ConstructedType View { get; }
-
-        private ConstructedType Contract { get; }
-
-        public static LocalReferenceExpression Read(LocalVariable local)
-        {
-            return new LocalReferenceExpression(HandBuiltModel.Node(), local);
-        }
-
-        public InvocationExpression Exact()
-        {
-            return new InvocationExpression(
-                HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), make, [UnknownType.Instance]), [], View, make, []);
-        }
-
-        public Statement Use(Expression argument)
-        {
-            var callee = new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(Contract, "target"), use.Name, use.ReturnType);
-            return HandBuiltRefinements.Evaluate(new InvocationExpression(HandBuiltModel.Node(10), callee, [argument], use.ReturnType, use, [View]));
-        }
-
-        public IReadOnlyList<Diagnostic> Analyze(params Statement[] statements)
-        {
-            return built.Analyze(new AssignabilityAnalyzer(), root: HandBuiltModel.Block(statements));
         }
     }
 }

@@ -25,9 +25,6 @@ internal sealed class AbstractArgumentValues
                 case LocalDeclarationStatement { Local: { IsRef: true } or { Ownership: OwnershipKind.Borrowed }, Initializer: { } aliased }:
                     Expose(aliased);
                     break;
-                case RefRebindStatement { Local: not { IsReadonly: true }, Source: var rebound }:
-                    Expose(rebound);
-                    break;
                 case LocalDeclarationStatement { Local: var local, Initializer: { } initializer }:
                     Add(local, initializer);
                     break;

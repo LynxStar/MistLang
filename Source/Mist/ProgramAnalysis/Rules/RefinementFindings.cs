@@ -133,7 +133,7 @@ internal static class RefinementFindings
             : DiagnosticSnapshot.Type(type);
     }
 
-    internal static string Describe(IMistType constituent)
+    private static string Describe(IMistType constituent)
     {
         return Requirement.Refined(constituent) is RefinedType refined
             ? Requirement.Refined(refined.BaseType) is null ? Describe(refined.Predicate) : $"{Describe(refined.BaseType)} and {Describe(refined.Predicate)}"

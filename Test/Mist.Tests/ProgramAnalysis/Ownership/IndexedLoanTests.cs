@@ -3,8 +3,6 @@ using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
-using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -129,41 +127,10 @@ public sealed class IndexedLoanTests
         var block = Block(Declare(i, Literal(i.Type, 0)), Run(new ReplaceExpression(Node(), Slot(left), Ref(next), first.Type)),
             Run(StoreFragments.Assign(Ref(i), Literal(i.Type, 1))), Run(new ReplaceExpression(Node(), Slot(right), Ref(first), first.Type)));
         var graph = FlowGraphBuilder.Build(block);
-        var resolve = SlotIndices.Resolve([(block, graph)], [.. graph.Blocks.SelectMany(part => part.Steps)], enclosing: null);
+        var resolve = SlotIndices.Resolve([(block, graph)], [.. graph.Blocks.SelectMany(part => part.Steps)]);
 
         Assert.Equal((Int128)0, resolve(left));
         Assert.Equal((Int128)1, resolve(right));
-    }
-
-    // A slot index read from a call with no written receiver is the value of an inherited default body only where
-    // the body's own type cannot replace it (refinement-types Requirement 18).
-    [Theory]
-    [InlineData("class", 0)]
-    [InlineData("abstract", null)]
-    [InlineData("none", null)]
-    public void ALocalIndexSetFromAnInheritedDefaultIsKnownOnlyInsideAConcreteType(string enclosing, int? expected)
-    {
-        var int32 = body.U.F.Int32;
-        var sized = new AbstractType("ISized", "Probe", new Scope(null), null, null);
-        var size = new Method("Size", int32, [], new MemberModifiers())
-        {
-            Body = Block(new ReturnStatement(Literal(int32, 0), int32)),
-            DeclaringType = sized,
-        };
-        var i = body.U.Local("i", int32);
-        var read = Ref(i);
-        var call = new InvocationExpression(Node(), new MethodGroupExpression(Node(), null, size.Name, [size], null), [], int32, size, []);
-        var block = Block(Declare(i, call), Run(new ReplaceExpression(Node(), Slot(read), Ref(next), first.Type)));
-        var graph = FlowGraphBuilder.Build(block);
-        MistType? holding = enclosing switch
-        {
-            "class" => Class("Small"),
-            "abstract" => sized,
-            _ => null,
-        };
-        var resolve = SlotIndices.Resolve([(block, graph)], [.. graph.Blocks.SelectMany(part => part.Steps)], holding);
-
-        Assert.Equal((Int128?)expected, resolve(read));
     }
 
     private Walked Walk(Block block, LocalVariable? promised = null)

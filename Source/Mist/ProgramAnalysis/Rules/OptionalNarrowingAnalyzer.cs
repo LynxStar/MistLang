@@ -11,7 +11,7 @@ internal sealed class OptionalNarrowingAnalyzer : IProgramAnalyzer
 
     public void Analyze(AnalysisContext context)
     {
-        var lifted = new LiftedReturns(context.GraphOf, context.OwnerOf);
+        var lifted = new LiftedReturns(context.GraphOf);
         var effects = new FieldEffects();
         var reported = new HashSet<LocalReferenceExpression>(ReferenceEqualityComparer.Instance);
         var narrowedBodies = context.Nodes.OfType<LocalReferenceExpression>().Where(read => read.IsNarrowed)

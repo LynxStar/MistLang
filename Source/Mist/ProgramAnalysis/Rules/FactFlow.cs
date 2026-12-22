@@ -223,7 +223,7 @@ internal sealed partial class FactFlow(
             FactReading.CarryLength(ref state, term, expression.Type, value, local.Type);
         }
 
-        if(term is not null && shared is null && Exactness.Converts(expression!.Type, local.Type, term, state.Bag))
+        if(term is not null && shared is null)
         {
             state = state with { Bag = state.Bag.Add(new Fact(new Term(value).Subtract(term), Relation.Equal)) };
         }
@@ -261,8 +261,7 @@ internal sealed partial class FactFlow(
         FactReading.CarryLength(ref state, term, assignment.Value.Type, value, assignment.Target.Type);
         if(!assignment.IsCoalescing)
         {
-            var exact = Exactness.Converts(assignment.Value.Type, assignment.Target.Type, term, state.Bag);
-            state = exact ? state with { Bag = state.Bag.Add(new Fact(new Term(value).Subtract(term), Relation.Equal)) } : state;
+            state = state with { Bag = state.Bag.Add(new Fact(new Term(value).Subtract(term), Relation.Equal)) };
             state = CarrySlots(state, term, assignment.Value, value, assignment.Target.Type);
         }
 

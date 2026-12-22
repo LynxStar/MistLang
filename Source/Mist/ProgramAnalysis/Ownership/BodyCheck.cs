@@ -8,7 +8,6 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis.Ownership;
 
@@ -34,8 +33,6 @@ internal sealed record CheckedBody(object Member, ImmutableArray<object> Roots, 
     public object? Initializes { get; init; }
 
     public Nesting Nesting { get; init; }
-
-    public MistType? Enclosing { get; init; }
 }
 
 internal readonly record struct Found<TRefusal>(FlowStep Step, TRefusal Refusal);
@@ -80,7 +77,7 @@ internal static class BodyCheck
         var shape = BodyView.Over(body.Roots, tiers.Of, body.This, signatures, clones) with
         {
             Body = body.Body,
-            SlotIndex = SlotIndices.Resolve(flows, steps, body.Enclosing),
+            SlotIndex = SlotIndices.Resolve(flows, steps),
             Parameters = body.Parameters,
             InConstructor = body.Member is Constructor,
             ReturnsWholeLoan = body.Member is Method { ReturnsWholeLoan: true },

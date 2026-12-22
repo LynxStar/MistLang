@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -16,7 +17,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// judged as a scrutinee of its own over the arms <see cref="ConstituentCoverage"/> finds reaching it.
 /// A type test covers the constituent's type, or is read for the part its refinement admits. One that does
 /// neither covers nothing alone, and beside other arms leaves the constituent unjudged, since it may hold what they miss.
-/// Constant arms alone prove a gap only in a type with more values than any switch has arms.
+/// Constant arms alone prove a gap only in a string, an unsigned 64-bit or a real type, which has more values than any switch has arms.
 /// <para>
 /// A type test that differs from the type it meets only in a dependent slot compares the slot when the
 /// program runs, and is emitted as a `when` (runtime-dependent-values Requirement 9.2), so it is read as a
@@ -118,7 +119,8 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
 
     private static bool IsUnbounded(IMistType constituent)
     {
-        return Requirement.Refined(constituent) is null && MatchedValues.Domain(constituent) is null && !Comparability.IsIndeterminate(constituent);
+        return Requirement.Refined(constituent) is null && MatchedValues.Domain(constituent) is null && !Comparability.IsIndeterminate(constituent)
+            && (MatchedValues.Scalar(constituent) is not null || Requirement.Unrefined(constituent).FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName);
     }
 
     private static bool CoversAll(Pattern pattern, IMistType scrutinee)

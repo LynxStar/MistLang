@@ -43,6 +43,7 @@ public sealed class ExhaustivenessConstituentTests
     [InlineData("unreadable-refined-test-beside-a-relational-arm")]
     [InlineData("unreadable-constants-over-a-constituent-with-finitely-many-values")]
     [InlineData("constants-over-a-type-parameter")]
+    [InlineData("every-constant-of-a-newtype-over-a-finite-type")]
     public void AConstituentIsNotReportedWhereAnArmThatMayCoverItCannotBeRead(string caseName)
     {
         Assert.Null(ExhaustivenessAnalyzer.Finding(Optional(caseName)));
@@ -170,6 +171,7 @@ public sealed class ExhaustivenessConstituentTests
         var positive = HandBuiltRefinements.RefinePattern(unsigned, Compare(unsigned, ComparisonKind.GreaterThan, 0UL), "Positive");
         var nonZero = HandBuiltRefinements.RefinePattern(real, new NegatedPattern(HandBuiltModel.Node(), real, Compare(real, ComparisonKind.Equal, 0.0)), "NonZero");
         var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var flag = HandBuiltModel.Newtype("Flag", boolean);
         var color = new EnumType("Color", "Probe", new Scope(null), null, new EnumDeclarationNode()) { UnderlyingType = integer };
         var red = EnumRefinementModel.Member(color, "Red", HandBuiltModel.Literal(integer, 1L));
         var green = EnumRefinementModel.Member(color, "Green", HandBuiltModel.Literal(integer, 2L));
@@ -228,6 +230,7 @@ public sealed class ExhaustivenessConstituentTests
             ]),
             "tuple-constituent-with-a-gap-inside-its-element-bounds" => (pair, [Tuple(pair, below, Any(boolean))]),
             "tuple-constituent-missing-a-value-of-its-unrefined-element" => (pair, [Tuple(pair, Any(small), Compare(boolean, ComparisonKind.Equal, true))]),
+            "every-constant-of-a-newtype-over-a-finite-type" => (flag, [Compare(flag, ComparisonKind.Equal, true), Compare(flag, ComparisonKind.Equal, false)]),
             "constants-over-a-type-parameter" => (parameter, [Compare(parameter, ComparisonKind.Equal, true), Compare(parameter, ComparisonKind.Equal, false)]),
             _ => throw new ArgumentOutOfRangeException(nameof(caseName)),
         };

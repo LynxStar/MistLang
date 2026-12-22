@@ -1,4 +1,6 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -77,6 +79,11 @@ internal static partial class PurityJudge
                 return;
             }
 
+            if(CallsPureIntrinsic(index))
+            {
+                return;
+            }
+
             if(IsValueStorage(index.Receiver))
             {
                 if(Origins.IsView(index.Receiver.Type))
@@ -88,6 +95,17 @@ internal static partial class PurityJudge
             }
 
             JudgeElementRead(index);
+        }
+
+        /// <summary>
+        /// The binder records no <see cref="IndexExpression.Indexer"/> for an intrinsic one, so its declared promise is
+        /// read here. A range selects no indexer, so no declaration promises anything for a slice.
+        /// </summary>
+        private static bool CallsPureIntrinsic(IndexExpression index)
+        {
+            return !Indexability.IsRange(index.Index.Type)
+                && ForeignMembers.IndexerOf(index) is { Getter: { } getter } indexer
+                && Promise.Declared(getter.OwnModifiers ?? indexer.Modifiers).Pure;
         }
 
         private void JudgeDeferredViewReads()

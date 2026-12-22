@@ -1176,6 +1176,12 @@ internal static partial class BodyEmitter
                 EmitCallWithBindings(invocation, () => EmitCall(invocation, writer, diagnostics), writer, diagnostics);
                 break;
 
+            case MemberAccessExpression read when InlinedVariant(read) is { Value: { } inlined }:
+                writer.Append($"new {TypeNameEmitter.Emit(read.Type)}(");
+                EmitExpression(inlined, writer, diagnostics);
+                writer.Append(")");
+                break;
+
             case MemberAccessExpression memberAccess:
                 EmitMemberAccess(
                     memberAccess, (memberAccess.TypeArguments, null), writer, diagnostics,

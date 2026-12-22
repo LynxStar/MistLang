@@ -37,11 +37,13 @@ internal static class DistinctAnswerEmitter
             {
                 if(slot.Modifiers.IsStatic || mapped.Exists(target => ReferenceEquals(target, slot))
                     || QualifiedAnswers.Method(type, reached, slot, substitution, interner: null) is not null
-                    || SlotLift.Erased(slot.ReturnType) is not null || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
+                    || SlotBridgeEmitter.Owns(type, reached, slot, substitution) || PackSlotBridgeEmitter.Arguments(slot, substitution) is not null
                     || ConformanceAnswers.Method(slot, substitution, fillers, mappings: null, interner: null, type) is not { Member: { } source } answer
                     || ReferenceEquals(source.SourceDeclaration ?? source, slot)
                     || (OverloadNames.Of(slot) is null && OverloadNames.Of(source) is null)
-                    || AsyncPromotion.IsPromoted(source) || ConstraintSlotBridgeEmitter.Bridges(slot, source, substitution, answer.Source))
+                    || AsyncPromotion.IsPromoted(source) || ConstraintSlotBridgeEmitter.Bridges(slot, source, substitution, answer.Source)
+                    || (TupleNameBridgeEmitter.Differ(slot, source, TupleNameBridgeEmitter.Closing(type, definition, substitution), answer.Source)
+                        && ConformanceAnswers.Mapped(type, reached, slot, substitution, source, interner: null) is null))
                 {
                     continue;
                 }

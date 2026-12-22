@@ -91,7 +91,7 @@ internal static partial class BodyEmitter
                 writer.Append($"{ConstructionLowering.Runtime()}.Remember<{TypeNameEmitter.Emit(target)}>(");
             }
 
-            WithCleanupAwaits(lambda.IsAsync, () => EmitLambdaBody(lambda, call, writer, diagnostics, localFunction));
+            WithCleanupAwaits(lambda.IsAsync, lambda.Result ?? (object?)lambda.Body, () => EmitLambdaBody(lambda, call, writer, diagnostics, localFunction));
 
             if(track && localFunction is null)
             {
@@ -113,7 +113,7 @@ internal static partial class BodyEmitter
     /// What the lambda's delegate says it returns, which is what decides whether an await inside it can
     /// be a real one. Falls back to the body's own type where the position fixed no delegate.
     /// </summary>
-    private static IMistType ResultTypeOf(LambdaExpression lambda)
+    internal static IMistType ResultTypeOf(LambdaExpression lambda)
     {
         return lambda.Type is IFunctionType function
             ? function.ReturnType
@@ -170,20 +170,23 @@ internal static partial class BodyEmitter
 
             using(writer.Block())
             {
-                EmitLambdaBindings(lambda, call, localFunction is null, writer);
-                DeclareKeptLocals(result, writer);
-                List<(string?, string)> held = [.. LifetimeLowering.Lend(result, writer, awaited).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
-                EmitWrapped(held, 0, () =>
+                EmitOwing(lambda.IsAsync, writer, owing =>
                 {
-                    if(awaited)
+                    EmitLambdaBindings(lambda, call, localFunction is null, owing);
+                    DeclareKeptLocals(result, owing);
+                    List<(string?, string)> held = [.. LifetimeLowering.Lend(result, owing, awaited).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
+                    EmitWrapped(held, 0, () =>
                     {
-                        EmitDiscardedTask(result, result, () => { }, writer, diagnostics);
-                        return;
-                    }
+                        if(awaited)
+                        {
+                            EmitDiscardedTask(result, result, () => { }, owing, diagnostics);
+                            return;
+                        }
 
-                    EmitWithPatternOwners(owners, () => EmitSequenced(result, discarded ? discard : "return ", writer, diagnostics, slot: slot,
-                        constructionReturn: !discarded && slot is not null && ConstructionLowering.Carries(slot) ? call : null), writer);
-                }, writer);
+                        EmitWithPatternOwners(owners, () => EmitSequenced(result, discarded ? discard : "return ", owing, diagnostics, slot: slot,
+                            constructionReturn: !discarded && slot is not null && ConstructionLowering.Carries(slot) ? call : null), owing);
+                    }, owing);
+                });
                 if(discarded && unit)
                 {
                     writer.WriteLine(UnitReturn);
@@ -200,7 +203,7 @@ internal static partial class BodyEmitter
             EmitLambdaBindings(lambda, call, localFunction is null, writer);
             if(lambda.Body is { } body)
             {
-                EmitReturningUnit(YieldsUnit(lambda), body, writer, diagnostics);
+                EmitOwing(lambda.IsAsync, writer, owing => EmitReturningUnit(YieldsUnit(lambda), body, owing, diagnostics));
             }
         }
     }

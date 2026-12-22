@@ -23,6 +23,25 @@ public sealed class TaskReleaseEmissionTests
         Assert.Equal(expected, TaskReleases.Completion("t", f.Task, blocking));
     }
 
+    [Theory]
+    [InlineData(false, true, "if ((await t) is { } __e1) { __e1.Drop(); }")]
+    [InlineData(true, true, "if (t.GetAwaiter().GetResult() is { } __e1) { __e1.Drop(); }")]
+    [InlineData(false, false, "await t;")]
+    public void ADiscardedTaskDropsTheRelevantResultNobodyTakes(bool blocking, bool dropsResult, string expected)
+    {
+        BodyEmitter.ResetTemporaries();
+
+        Assert.Equal(expected, TaskReleases.Completion("t", f.TaskOf(f.Shared), blocking, dropsResult));
+    }
+
+    [Fact]
+    public void ADiscardedTaskOfATaskAwaitsTheInnerTask()
+    {
+        BodyEmitter.ResetTemporaries();
+
+        Assert.Equal("if ((await t) is { } __e1) { await __e1; }", TaskReleases.Completion("t", f.TaskOf(f.Task), blocking: false, dropsResult: true));
+    }
+
     [Fact]
     public void AnOptionalTaskIsCompletedOnlyWhenPresent()
     {

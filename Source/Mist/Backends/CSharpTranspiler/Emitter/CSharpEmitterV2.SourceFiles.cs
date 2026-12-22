@@ -42,7 +42,7 @@ internal sealed partial class CSharpEmitterV2
 
         if(unit.TopLevelMethod?.Body is not null)
         {
-            BodyEmitter.WithCleanupAwaits(true, () => BodyEmitter.EmitBlock(unit.TopLevelMethod.Body, writer, diagnostics));
+            BodyEmitter.EmitAwaitingBlock(unit.TopLevelMethod.Body, [], writer, diagnostics);
         }
     }
 

@@ -50,6 +50,14 @@ public sealed class UnionEntryTests
     }
 
     [Fact]
+    public void AUnionsDefault_EntersItsVoid()
+    {
+        Assert.Equal("((Union_Int32_String_Void)(Standard.Void.Instance))", DefaultSynthesis.Expression(new UnionType([IntegerType, StringType, VoidType])));
+        Assert.Equal("null", DefaultSynthesis.Expression(OptionalOf(IntegerType)));
+        Assert.Null(DefaultSynthesis.Expression(new UnionType([IntegerType, StringType])));
+    }
+
+    [Fact]
     public void OnlyConstituentsSharingACSharpSpelling_ShareIt()
     {
         var mixed = new UnionType([Three, Five, StringType]);

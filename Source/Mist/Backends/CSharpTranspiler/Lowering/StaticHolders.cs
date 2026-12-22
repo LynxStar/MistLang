@@ -93,7 +93,7 @@ internal static class StaticHolders
         return $"__holderǀ{SlotRoutes.Hidden(slot)}";
     }
 
-    public static string SlotTypeIn(TypeParameter slot, IMistType? closing)
+    public static string AbsorbingGroupSlotType(TypeParameter slot, ConstructedType? closing)
     {
         return !slot.IsDependent && SlotRoutes.Argument(closing, slot) is { } argument
             ? ClosingWitnesses.Of(TypeNameEmitter.Emit(argument))

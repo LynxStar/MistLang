@@ -89,163 +89,6 @@ public sealed class ClosingWitnessConstructionTests
     }
 
     [Fact]
-    public void ATypeWitnessedOnlyForLengthsKeepsAConstructorClrCodeCanCallAndOneWitnessedForAValueDoesNot()
-    {
-        const string unwitnessed = "public Tester() : this(MistClosing<T>.Plain)";
-        using var routes = SlotRoutes.Enter([]);
-
-        using(ClosingWitnesses.Enter([t], sizedParameters: [t], plainParameters: [t]))
-        {
-            var lines = TypeBody(tester);
-
-            Assert.Equal("[System.Runtime.CompilerServices.OverloadResolutionPriority(-1)]", lines[lines.IndexOf(unwitnessed) - 1]);
-            Assert.Contains("internal Tester(MistClosing<T> __closing_T)", lines);
-        }
-
-        using(ClosingWitnesses.Enter([t], sizedParameters: [t]))
-        {
-            var lines = TypeBody(tester);
-
-            Assert.DoesNotContain(unwitnessed, lines);
-            Assert.Contains("public Tester(MistClosing<T> __closing_T)", lines);
-        }
-    }
-
-    [Theory]
-    [InlineData(Accessibility.Public, "public", "internal")]
-    [InlineData(Accessibility.Protected, "protected", "private protected")]
-    [InlineData(Accessibility.Private, "private", "private")]
-    public void ADeclaredConstructorKeepsItsParametersAccessAndAttributesWithoutTheWitness(Accessibility accessibility, string declared, string hidden)
-    {
-        var constructor = new Constructor("Tester", tester, [new Parameter("size", slots.Int, new ParameterModifier())], new MemberModifiers { Accessibility = accessibility })
-        {
-            DeclaringType = tester,
-            Scope = tester.Scope,
-            Body = HandBuiltModel.Block(),
-        };
-        constructor.DeclaredAttributesList.Add(new DeclaredAttribute(HandBuiltModel.Node(), new ClassType("JsonConstructorAttribute", "Probe", null, null, null), [], []));
-        constructor.DeclaredAttributesList.Add(new DeclaredAttribute(HandBuiltModel.Node(), new ClassType("ObsoleteAttribute", "System", null, null, null), [], []));
-        tester.ConstructorsList.Add(constructor);
-        using var routes = SlotRoutes.Enter([]);
-        using var witnesses = ClosingWitnesses.Enter([t], sizedParameters: [t], plainParameters: [t]);
-
-        var lines = TypeBody(tester);
-        var twin = lines.IndexOf($"{declared} Tester(int size) : this(MistClosing<T>.Plain, size)");
-        var witnessed = lines.IndexOf($"{hidden} Tester(MistClosing<T> __closing_T, int size)");
-
-        Assert.True(twin >= 3 && witnessed > twin, string.Join("\n", lines));
-        Assert.Equal(["[JsonConstructorAttribute]", "[ObsoleteAttribute]"], lines[(twin - 3)..(twin - 1)]);
-        Assert.Equal("[ObsoleteAttribute]", lines[witnessed - 1]);
-        Assert.Single(lines, "[JsonConstructorAttribute]");
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AStructsClosureReadsACopyOfTheWitnessItTakesOnlyForLengths(bool methodGroup)
-    {
-        var structure = MakerStruct();
-        var parameter = structure.TypeParametersList[0];
-        var number = new Method("Number", slots.Int, [], new MemberModifiers { IsStatic = true })
-        {
-            DeclaringType = structure,
-            Scope = structure.Scope,
-            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 17L), slots.Int)),
-        };
-        structure.MethodsList.Add(number);
-        var node = HandBuiltModel.Node();
-        Expression read = methodGroup
-            ? new FunctionReferenceExpression(node, null, number, new FunctionType([], slots.Int))
-            : new LambdaExpression(node, [], Call(number, [], [], []), null, isStatic: false, new FunctionType([], slots.Int));
-        AddFactoryGetter(structure, read);
-        using var routes = SlotRoutes.Enter([]);
-        using var witnesses = ClosingWitnesses.Enter([parameter], sizedParameters: [parameter], plainParameters: [parameter]);
-
-        var lines = TypeBody(structure);
-        var copy = lines.IndexOf("var __closing_Tǀcaptured = this.__closing_T;");
-
-        Assert.True(copy >= 0, string.Join("\n", lines));
-        Assert.Contains(lines[copy..], line => line.Contains("Number(__closing_Tǀcaptured", StringComparison.Ordinal));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AStructAbsorbingAStaticOfAStructSplitByLengthDeclaresAndCallsItAtTheClosingItAbsorbs(bool closure)
-    {
-        var structure = MakerStruct();
-        var parameter = structure.TypeParametersList[0];
-        parameter.ConstraintsList.Clear();
-        var number = new Method("Number", slots.Int, [], new MemberModifiers { IsStatic = true })
-        {
-            DeclaringType = structure,
-            Scope = structure.Scope,
-            Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(slots.Int, 17L), slots.Int)),
-        };
-        structure.MethodsList.Add(number);
-        var call = Call(number, [], [], []);
-        AddFactoryGetter(structure, closure ? new LambdaExpression(HandBuiltModel.Node(), [], call, null, isStatic: false, new FunctionType([], slots.Int)) : call);
-        var absorbing = HandBuiltModel.Struct("Lone");
-        absorbing.BaseType = slots.Closed(structure, slots.Int);
-        using var routes = SlotRoutes.Enter([]);
-        using var witnesses = ClosingWitnesses.Enter([parameter], sizedParameters: [parameter], plainParameters: [parameter]);
-
-        var lines = TypeBody(absorbing);
-
-        Assert.Contains("internal readonly MistClosing<int> __closing_T => MistClosing<int>.Plain;", lines);
-        Assert.True(lines.Exists(line => line.EndsWith("static int Number(MistClosing<int> __closing_T)", StringComparison.Ordinal)), string.Join("\n", lines));
-        Assert.Contains(lines, line => line.Contains(closure ? "Number(__closing_Tǀcaptured)" : "Number(__closing_T)", StringComparison.Ordinal));
-        Assert.DoesNotContain(lines, line => line.Contains("MistClosing<T>", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void AConversionToAStructSplitByLengthBuildsItsWitnessFromTheConvertedValue()
-    {
-        var ancestor = Unconstrained(HandBuiltModel.Struct("Box<>"));
-        var derived = Unconstrained(HandBuiltModel.Struct("Wide<>"));
-        var parameters = new[] { ancestor.TypeParametersList[0], derived.TypeParametersList[0] };
-        derived.BaseType = slots.Closed(ancestor, slots.Closed(slots.Array, parameters[1], slots.Literal(2)));
-        using var routes = SlotRoutes.Enter([]);
-        using var witnesses = ClosingWitnesses.Enter(parameters, sizedParameters: parameters, plainParameters: parameters);
-
-        var conversion = Assert.Single(TypeBody(derived), line => line.StartsWith("return Probe.Box<T[]>.__FromParts(", StringComparison.Ordinal));
-
-        Assert.Contains("[..value.__closing_T.Lengths, (int)(2)]", conversion, StringComparison.Ordinal);
-        Assert.DoesNotContain("..__closing_T", conversion, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AnObjectMadeWithoutAConstructorReadsTheSharedWitnessAndNoSerializerFindsIt()
-    {
-        using var routes = SlotRoutes.Enter([]);
-
-        using(ClosingWitnesses.Enter([t], sizedParameters: [t], plainParameters: [t]))
-        {
-            var lines = TypeBody(tester);
-            var stored = lines.IndexOf("private readonly MistClosing<T> __closing_Tǀ;");
-
-            Assert.True(stored > 0, string.Join("\n", lines));
-            Assert.Equal("[System.NonSerialized]", lines[stored - 1]);
-            Assert.Contains("internal MistClosing<T> __closing_T => __closing_Tǀ ?? MistClosing<T>.Plain;", lines);
-            Assert.Contains("this.__closing_Tǀ = MistClosing<T>.Plain.Equals(__closing_T) ? null : __closing_T;", lines);
-        }
-
-        using(ClosingWitnesses.Enter([t], sizedParameters: [t]))
-        {
-            Assert.Contains("public readonly MistClosing<T> __closing_T;", TypeBody(tester));
-        }
-    }
-
-    [Fact]
-    public void AParameterFactoredOnlyForLengthsIsBuiltThroughItsOwnConstructorWhereNoFactoryIsPassed()
-    {
-        using var routes = SlotRoutes.Enter([]);
-        using var witnesses = ClosingWitnesses.Enter([t], [c], [t], [t], [c]);
-
-        Assert.Contains(TypeBody(creator), line => line.Contains("() => (T)System.Activator.CreateInstance(typeof(T), [])!", StringComparison.Ordinal));
-    }
-
-    [Fact]
     public void AnUnfactoredNewConstrainedParameterKeepsItsCSharpConstraint()
     {
         using var routes = SlotRoutes.Enter([capacity]);
@@ -721,12 +564,6 @@ public sealed class ClosingWitnessConstructionTests
         return new NewExpression(HandBuiltModel.Node(), type, [], null, [], null) { Captures = captures };
     }
 
-    private static StructType Unconstrained(StructType structure)
-    {
-        structure.TypeParametersList.Add(new TypeParameter("T", 0, structure.Scope, structure));
-        return structure;
-    }
-
     private static StructType MakerStruct(string name = "Maker<>")
     {
         var structure = HandBuiltModel.Struct(name);
@@ -742,7 +579,7 @@ public sealed class ClosingWitnessConstructionTests
             slots.Closed(slots.Array, element, slots.Literal(2)));
     }
 
-    private static void AddFactoryGetter(ConcreteType owner, Expression lambda)
+    private static void AddFactoryGetter(ConcreteType owner, LambdaExpression lambda)
     {
         owner.PropertiesList.Add(new Property("Factory", lambda.Type, new MemberModifiers { Accessibility = Accessibility.Public })
         {

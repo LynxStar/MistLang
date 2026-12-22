@@ -280,7 +280,7 @@ internal static partial class BodyEmitter
     {
         var layout = new WitnessLayout();
         layout.Walk(argument);
-        return layout.Parts.Concat(layout.Lengths).Select(part => part.Argument).OfType<CapturedValue>();
+        return layout.Parts.Select(part => part.Argument).OfType<CapturedValue>();
     }
 
     internal static bool CarriesSlots(FunctionReferenceExpression reference)
@@ -390,17 +390,6 @@ internal static partial class BodyEmitter
             return StaticHolders.AbsorbingHolder(method, copy);
         }
 
-        return StaticHolders.AbsorbingHolder(method, StaticThrough(receiver));
-    }
-
-    internal static bool AbsorbsPlainStatic(Method method, Expression? receiver)
-    {
-        return method is { Modifiers.IsStatic: true, DeclaringType: StructType declaring } && ClosingWitnesses.ConstructsPlain(declaring)
-            && StaticThrough(receiver) is StructType absorbing && !ReferenceEquals(absorbing, declaring) && UnsafeReach.DerivesFrom(absorbing, declaring);
-    }
-
-    private static MemberType? StaticThrough(Expression? receiver)
-    {
         var through = receiver switch
         {
             TypeReferenceExpression reference => Unaliased(TypeNameEmitter.Closed(reference.ReferencedType)),
@@ -408,7 +397,7 @@ internal static partial class BodyEmitter
             _ => null,
         };
 
-        return (through is ConstructedType constructed ? constructed.Definition : through) as MemberType;
+        return StaticHolders.AbsorbingHolder(method, (through is ConstructedType constructed ? constructed.Definition : through) as MemberType);
     }
 
     internal static IEnumerable<string> HiddenReads(MemberType owner)

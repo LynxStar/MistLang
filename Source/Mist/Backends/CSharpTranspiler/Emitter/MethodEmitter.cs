@@ -354,9 +354,7 @@ internal static class MethodEmitter
         var ownerSlots = absorbing is not null
             ? SlotRoutes.Carried(absorbing).Select(slot => $"{SlotRoutes.Keyword(slot)} {StaticHolders.AbsorbingParameter(slot)}")
                 .Concat(StaticHolders.AbsorbingFactories(absorbing).Select(factory => ConstructorWitnesses.Parameter(factory, StaticHolders.AbsorbingFactory(factory))))
-            : method is { Modifiers.IsStatic: true, DeclaringType: MemberType declaring }
-                ? SlotRoutes.Carried(declaring).Select(slot => $"{StaticHolders.SlotTypeIn(slot, declaring)} {SlotRoutes.Hidden(slot)}")
-                : [];
+            : SlotRoutes.HiddenParameters(method is { Modifiers.IsStatic: true, DeclaringType: MemberType declaring } ? SlotRoutes.Carried(declaring) : []);
         var parts = SlotRoutes.HiddenParameters(AbstractDispatch.HiddenSlots(method))
             .Concat(ownerSlots)
             .Concat(SlotRoutes.HiddenParameters(SlotRoutes.Carried(declared)))

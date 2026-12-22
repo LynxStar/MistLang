@@ -116,7 +116,7 @@ internal sealed class StampRepresentation : IDisposable
                 || ConstructorWitnesses.Stored(declaration).Any(factory => ClosingWitnesses.IsFactored(factory.Parameter))));
     }
 
-    internal static bool Holds(IMistType type, Func<IMistType, bool> keeps)
+    private static bool Holds(IMistType type, Func<IMistType, bool> keeps)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var pending = new Stack<IMistType>([type]);
@@ -150,7 +150,7 @@ internal sealed class StampRepresentation : IDisposable
         return type is ITupleType or StructType { IsIntrinsic: false } or ConstructedType { Definition: StructType { IsIntrinsic: false } };
     }
 
-    internal static bool Represented(TypeParameter parameter)
+    private static bool Represented(TypeParameter parameter)
     {
         return parameter.ClrDeclaresUnmanaged
             || parameter.ConstraintsList.Exists(constraint => constraint.Kind == TypeParameterConstraintKind.Stampable);

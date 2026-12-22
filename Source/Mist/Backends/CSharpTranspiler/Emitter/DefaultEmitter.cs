@@ -27,7 +27,6 @@ internal static class DefaultEmitter
         // one-parameter constructor and so leaves the call ambiguous on any type declaring one.
         var marker = $"default({DefaultSynthesis.MarkerType})";
         var routed = SlotRoutes.Carried(type);
-        var access = UnwitnessedConstructor.Hidden(type, "public ");
         var hidden = SlotRoutes.HiddenNames(routed).ToList();
         var hiddenParameters = SlotRoutes.HiddenParameters(routed).ToList();
         var baseValues = type is ClassType && type.BaseType is { } baseClosing ? BodyEmitter.SlotValues(baseClosing, diagnostics) : [];
@@ -38,24 +37,19 @@ internal static class DefaultEmitter
         if(sentinel && !DefaultSynthesis.NeedsSentinel(type))
         {
             SeparateMember(writer, ref anyEmitted);
-            UnwitnessedConstructor.Emit(type, "public ", name, [], [], writer, diagnostics);
-            writer.WriteLine($"{access}{name}({string.Join(", ", hiddenParameters)}) : this({string.Join(", ", hidden.Concat(DefaultWitnesses.CompatibilityArguments(type, factory: true).Prepend(marker)))})");
+            writer.WriteLine($"public {name}({string.Join(", ", hiddenParameters)}) : this({string.Join(", ", hidden.Concat(DefaultWitnesses.CompatibilityArguments(type, factory: true).Prepend(marker)))})");
             using(writer.Block())
             {
             }
 
             SeparateMember(writer, ref anyEmitted);
-            writer.WriteLine($"{access}{name}({string.Join(", ", hiddenParameters.Concat(DefaultWitnesses.FactoryParameters(type)))}) : this({string.Join(", ", hidden.Concat(witnesses.Prepend(marker)))})");
+            writer.WriteLine($"public {name}({string.Join(", ", hiddenParameters.Concat(DefaultWitnesses.FactoryParameters(type)))}) : this({string.Join(", ", hidden.Concat(witnesses.Prepend(marker)))})");
             using(writer.Block())
             {
             }
         }
 
         SeparateMember(writer, ref anyEmitted);
-        if(!sentinel)
-        {
-            UnwitnessedConstructor.Emit(type, "public ", name, [], [], writer, diagnostics);
-        }
 
         var tracks = ConstructionLowering.TracksStructFields(type);
         var runtime = tracks ? ConstructionLowering.Runtime() : null;
@@ -64,7 +58,7 @@ internal static class DefaultEmitter
             ? DefaultWitnesses.FactoryParameters(type).Prepend($"{DefaultSynthesis.MarkerType} marker") : []).ToArray();
         var factoryParameters = hiddenParameters.Concat(DefaultWitnesses.FactoryParameters(type)).ToArray();
         var arguments = hidden.Concat(sentinel ? witnesses.Prepend(marker) : []).ToArray();
-        var visibility = sentinel ? DefaultSynthesis.SentinelAccessibility(type) : access.TrimEnd();
+        var visibility = sentinel ? DefaultSynthesis.SentinelAccessibility(type) : "public";
         if(runtime is not null)
         {
             var forwarded = hidden.Concat(sentinel ? witnesses.Prepend("marker") : []).Prepend($"default({runtime}.Call)");
@@ -167,17 +161,15 @@ internal static class DefaultEmitter
     {
         var name = TypeEmitter.CleanName(type);
         var routed = SlotRoutes.Carried(type);
-        var access = UnwitnessedConstructor.Hidden(type, "public ");
         var parameters = SlotRoutes.HiddenParameters(routed).Concat(DefaultWitnesses.FactoryParameters(type)).ToList();
         SeparateMember(writer, ref anyEmitted);
-        UnwitnessedConstructor.Emit(type, "public ", name, [], [], writer, diagnostics);
-        writer.WriteLine($"{access}{name}({string.Join(", ", SlotRoutes.HiddenParameters(routed))}) : this({string.Join(", ", SlotRoutes.HiddenNames(routed).Concat(DefaultWitnesses.CompatibilityArguments(type, factory: true)))})");
+        writer.WriteLine($"public {name}({string.Join(", ", SlotRoutes.HiddenParameters(routed))}) : this({string.Join(", ", SlotRoutes.HiddenNames(routed).Concat(DefaultWitnesses.CompatibilityArguments(type, factory: true)))})");
         using(writer.Block())
         {
         }
 
         SeparateMember(writer, ref anyEmitted);
-        writer.WriteLine($"{access}{name}({string.Join(", ", parameters)})");
+        writer.WriteLine($"public {name}({string.Join(", ", parameters)})");
         using(writer.Block())
         {
             ValueRouteEmitter.EmitAssignments(type, writer);

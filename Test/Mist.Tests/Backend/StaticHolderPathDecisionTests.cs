@@ -112,8 +112,8 @@ public sealed class StaticHolderPathDecisionTests
         outer.TypeParametersList.Add(parameter);
         var closing = slots.Closed(outer, slots.Int);
 
-        Assert.Equal("MistClosing<int>", StaticHolders.SlotTypeIn(parameter, closing));
-        Assert.Equal("MistClosing<T>", StaticHolders.SlotTypeIn(parameter, closing: null));
+        Assert.Equal("MistClosing<int>", StaticHolders.AbsorbingGroupSlotType(parameter, closing));
+        Assert.Equal("MistClosing<T>", StaticHolders.AbsorbingGroupSlotType(parameter, closing: null));
     }
 
     [Theory]

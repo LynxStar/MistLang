@@ -11,8 +11,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 internal sealed record InheritedSlot(TypeParameter Slot, string Name, string Value, bool Written);
 
 /// <summary>
-/// The members a flattened struct answers its ancestors' value-routed slots and closing witnesses with. An absorbed
-/// member reads an ancestor's slot by its hidden name, so a struct carries one member per name: a slot whose name the struct already
+/// The members a flattened struct answers its ancestors' value-routed slots with. An absorbed member reads an
+/// ancestor's slot by its hidden name, so a struct carries one member per name: a slot whose name the struct already
 /// declares with the same value (a derived <c>Outer&lt;N&gt; : Base&lt;N&gt;</c>, or every link of a chain passing
 /// one slot down) is that member, and one whose name is taken by another value takes a fresh name the absorbed
 /// members read through <see cref="SlotReach.OfInherited"/>. Those members are the instance's, so a static has
@@ -40,11 +40,6 @@ internal static class InheritedSlots
                 var argument = closing is not null && slot.Ordinal < closing.TypeArguments.Count ? closing.TypeArguments[slot.Ordinal] : null;
                 var value = argument is null ? null : BodyEmitter.SlotValue(argument, diagnostics);
                 inherited.Add((slot, value ?? EmissionDiagnostics.Fallback("slot value", $"{TypeEmitter.DeclaredName(type)}.{slot.Name}", "default")));
-            }
-
-            foreach(var parameter in ClosingWitnesses.Stored(ancestor))
-            {
-                inherited.Add((parameter, BodyEmitter.Witness(SlotRoutes.Argument(closing, parameter) ?? parameter, diagnostics)));
             }
         }
 

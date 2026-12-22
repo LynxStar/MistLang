@@ -291,8 +291,7 @@ internal static partial class BodyEmitter
             {
                 List<(string?, string)> held = [.. lent.Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
 
-                if(statements[i] is ReturnStatement or IfStatement or WhileStatement or ForStatement or ForEachStatement
-                    || (statements[i] is ExpressionStatement evaluated && !DropInsertion.IsDiscardedTask(evaluated.Expression)))
+                if(statements[i] is IfStatement or WhileStatement or ForStatement or ForEachStatement || EndsWithItsExpression(statements[i]))
                 {
                     EmitWrapped(held, 0, () => EmitStatements([statements[i]], 0, writer, diagnostics), writer);
                     continue;
@@ -647,9 +646,8 @@ internal static partial class BodyEmitter
 
     private static void EmitWhile(WhileStatement whileStmt, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var guards = GuardChain.Split(whileStmt.Condition);
-
-        if(guards.Count == 1 && UnitHoisting.Plan(whileStmt.Condition).IsEmpty)
+        if(LifetimeLowering.OwedApart(whileStmt.Condition) is null && GuardChain.Split(whileStmt.Condition).Count == 1
+            && UnitHoisting.Plan(whileStmt.Condition).IsEmpty)
         {
             writer.Write("while (");
             EmitExpression(whileStmt.Condition, writer, diagnostics);
@@ -667,14 +665,15 @@ internal static partial class BodyEmitter
         writer.WriteLine("while (true)");
         using(writer.Block())
         {
-            GuardChain.EmitBreaks(guards, writer, diagnostics);
+            EmitLoopTest(whileStmt.Condition, writer, diagnostics);
             EmitBlock(whileStmt.Body, writer, diagnostics);
         }
     }
 
     private static void EmitIf(IfStatement ifStmt, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(GuardChain.Split(ifStmt.Condition) is { Count: > 1 } guards)
+        using var apart = EvaluateApart(ifStmt.Condition, writer, diagnostics, ifStmt.ThenBranch);
+        if(apart is null && GuardChain.Split(ifStmt.Condition) is { Count: > 1 } guards)
         {
             GuardChain.EmitIf(ifStmt, guards, writer, diagnostics);
             return;
@@ -692,7 +691,7 @@ internal static partial class BodyEmitter
 
         if(ifStmt.ElseBranch is IfStatement bindingElseIf
             && (bindingElseIf.ConditionBinds || !UnitHoisting.Plan(bindingElseIf.Condition).IsEmpty || LocalNames.RefReplays(bindingElseIf, after: false).Any()
-                || LifetimeLowering.Renewed(bindingElseIf).Count > 0))
+                || LifetimeLowering.Renewed(bindingElseIf).Count > 0 || LifetimeLowering.OwedApart(bindingElseIf.Condition) is not null))
         {
             writer.WriteLine("else");
             using(writer.Block())
@@ -2768,9 +2767,10 @@ internal static partial class BodyEmitter
 
         var reachedConstructor = splitConstructor ?? UnsafeReach.Construction(newExpression);
         var construction = splitConstructor is null && TrackedConstructor(newExpression) ? existingConstruction ?? TemporaryName() : null;
+        var constraintFactory = constructionFactory is null && product is TypeParameter && newExpression.Arguments.Count > 0;
         var target = constructionFactory is not null
             ? $"{ReadFactory(constructionFactory)}("
-            : product is TypeParameter && newExpression.Arguments.Count > 0
+            : constraintFactory
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
             : reachedConstructor is not null
                 ? $"{reachedConstructor}("
@@ -2779,7 +2779,7 @@ internal static partial class BodyEmitter
 
         var initialized = initialize ? UnsafeReach.Initializer(newExpression) : null;
 
-        var callsFactory = constructionFactory is not null || (newExpression.IsLeftToCSharp && product is TypeParameter);
+        var callsFactory = constructionFactory is not null || constraintFactory;
 
         if(initialize && callsFactory && newExpression.Initializer.Count > 0 && initialized is null)
         {

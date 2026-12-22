@@ -25,6 +25,24 @@ public sealed class ShortestTypeNameEmissionTests
     }
 
     [Theory]
+    [InlineData("My_App", "W field")]
+    [InlineData("My_App.Inner", "W field")]
+    [InlineData("Other", "My_App.W field")]
+    public void ATypeOfANamespaceThatIsNotAnIdentifierIsNamedAsItsNamespaceIsDeclared(string enclosing, string expected)
+    {
+        var type = new ClassType("W", "My-App", null, null, null) { Assembly = Source };
+
+        var resolved = NameResolution.Resolve(
+            [
+                new GeneratedSource("W.cs", "namespace My_App;\n\npublic class W { }\n", [type]),
+                new GeneratedSource("Holder.cs", $"namespace {enclosing};\n\npublic class Holder {{ {Deferred(type)} field; }}\n", []),
+            ],
+            new NamespaceIndex());
+
+        Assert.Contains($"{{ {expected};", resolved[1]);
+    }
+
+    [Theory]
     [InlineData("", "Func<int, int>")]
     [InlineData("int Func = 3;", "System.Func<int, int>")]
     [InlineData("int Func = 3;\nint System = 1;", "global::System.Func<int, int>")]

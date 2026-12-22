@@ -475,7 +475,7 @@ internal static class ExpressionBinder
         return (settled, writtenRef, choice);
     }
 
-    private static List<Constructor> ConstructorsOf(IMistType type)
+    internal static List<Constructor> ConstructorsOf(IMistType type)
     {
         return ConstructionTarget(type) is ConcreteType concrete
             ? concrete.ConstructorsList.FindAll(candidate => !candidate.Modifiers.IsStatic)

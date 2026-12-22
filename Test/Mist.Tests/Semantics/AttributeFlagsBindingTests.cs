@@ -1,0 +1,293 @@
+using Mist.Generated;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.BindingFragments;
+using static Mist.Tests.Helpers.FlagsFragments;
+
+namespace Mist.Tests.Semantics;
+
+[Trait("Tier", "2")]
+public sealed class AttributeFlagsBindingTests
+{
+    private static readonly ClassType AttributeBase = new("Attribute", "System", null, null, null);
+    private readonly FlagsFragments f = new();
+    private readonly ClassType marker = HandBuiltModel.Class("MarkerAttribute", AttributeBase);
+
+    public AttributeFlagsBindingTests()
+    {
+        f.Fragments.Register(marker);
+        f.Access.MembersList.AddRange([new EnumMember("Read", false, null), new EnumMember("Write", false, null)]);
+        f.Share.MembersList.Add(new EnumMember("Open", false, null));
+    }
+
+    [Theory]
+    [InlineData("empty", 0)]
+    [InlineData("two", 2)]
+    [InlineData("nested", 2)]
+    [InlineData("parenthesized", 1)]
+    public void ALiteralWhereEveryConstructorTakesTheEnumIsOneValueOfIt(string form, int count)
+    {
+        Declare(f.Access);
+        Declare(f.Text);
+        Declare(f.Access, f.Integer);
+
+        var bound = Assert.Single(Apply(form switch
+        {
+            "empty" => Literal(),
+            "two" => Literal(Read, Write),
+            "nested" => Literal(Literal(Read, Write), Write),
+            _ => Parenthesized(Literal(Read)),
+        }).PositionalArguments);
+
+        AssertFlags(bound, f.Access, count);
+        Assert.Empty(f.Errors);
+    }
+
+    [Fact]
+    public void OnlyTheConstructorsTheOtherArgumentsFitAreAsked()
+    {
+        Declare(f.Access, f.Text);
+        Declare(f.Array(f.Access), f.Integer);
+
+        var applied = Apply(Literal(Read, Write), Expression(StringLiteral("x")));
+
+        AssertFlags(applied.PositionalArguments[0], f.Access, 2);
+        Assert.Same(f.Text, applied.PositionalArguments[1].Type);
+        Assert.Empty(f.Errors);
+    }
+
+    [Theory]
+    [InlineData("array")]
+    [InlineData("unknown")]
+    [InlineData("params")]
+    public void ALiteralAConstructorTakesAsAnArrayStaysOne(string taken)
+    {
+        Declare(f.Access);
+        Declare(taken == "unknown" ? UnknownType.Instance : f.Array(f.Access));
+        marker.ConstructorsList[^1].ParametersList[0].IsFlattened = taken == "params";
+
+        var literal = Assert.IsType<ArrayLiteralExpression>(Assert.Single(Apply(Literal(Read, Write)).PositionalArguments));
+
+        Assert.Same(f.Access, literal.ElementType);
+        Assert.Empty(f.Errors);
+    }
+
+    [Fact]
+    public void SeveralLiteralsForAParamsParameterAreEachOneElement()
+    {
+        Declare(f.Array(f.Access));
+        marker.ConstructorsList[0].ParametersList[0].IsFlattened = true;
+
+        var applied = Apply(Literal(Read, Write), Literal(Read));
+
+        AssertFlags(applied.PositionalArguments[0], f.Access, 2);
+        AssertFlags(applied.PositionalArguments[1], f.Access, 1);
+        Assert.Empty(f.Errors);
+    }
+
+    [Fact]
+    public void ConstructorsOfTwoFlagsEnumsAreToldApartByTheElements()
+    {
+        Declare(f.Access);
+        Declare(f.Share);
+
+        AssertFlags(Assert.Single(Apply(Literal(Member("Share", "Open"))).PositionalArguments), f.Share, 1);
+        Assert.Empty(f.Errors);
+    }
+
+    [Theory]
+    [InlineData("two enums")]
+    [InlineData("an array")]
+    [InlineData("no constructor")]
+    public void AnEmptyLiteralTheConstructorsDisagreeOnKeepsItsError(string declared)
+    {
+        if(declared != "no constructor")
+        {
+            Declare(f.Access);
+            Declare(declared == "two enums" ? f.Share : f.Array(f.Text));
+        }
+
+        _ = Assert.IsType<ErrorExpression>(Assert.Single(Apply(Literal()).PositionalArguments));
+        Assert.Equal(["MIST0375"], f.Errors);
+    }
+
+    [Fact]
+    public void AConstructorTheAttributeCannotReachIsNotAsked()
+    {
+        Declare(f.Access);
+        Declare(f.Array(f.Access));
+        var hidden = marker.ConstructorsList[^1];
+        marker.ConstructorsList[^1] = new Constructor(hidden.Name, marker, hidden.ParametersList, new MemberModifiers { Accessibility = Accessibility.Private })
+        {
+            DeclaringType = marker,
+        };
+
+        AssertFlags(Assert.Single(Apply(Literal(Read)).PositionalArguments), f.Access, 1);
+        Assert.Empty(f.Errors);
+    }
+
+    [Fact]
+    public void AGenericAttributeIsAskedWithItsTypeArgument()
+    {
+        var parameter = new TypeParameter("T", 0, marker.Scope, marker);
+        var generic = HandBuiltModel.Class("TypedAttribute<>", AttributeBase);
+        generic.TypeParametersList.Add(parameter);
+        generic.ConstructorsList.Add(Constructor(generic, parameter));
+        f.Fragments.Register(generic);
+
+        var applied = Apply(new AttributeNode { Name = Name("Typed"), TypeArgs = TypeArguments("Access") }, [Positional(Literal(Read))]);
+
+        AssertFlags(Assert.Single(applied.PositionalArguments), f.Access, 1);
+        Assert.Empty(f.Errors);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ANamedArgumentIsReadByTheTypeOfItsPropertyOrField(bool isField, bool isInherited)
+    {
+        var declaring = isInherited ? HandBuiltModel.Class("BaseAttribute", AttributeBase) : marker;
+        marker.BaseType = isInherited ? declaring : marker.BaseType;
+        Store(declaring, "Rights", f.Access, isField);
+        Store(declaring, "Many", f.Array(f.Access), isField);
+
+        var applied = Apply(Marker, [Named("Rights", Literal(Read, Write)), Named("Many", Literal(Read, Write))]);
+
+        AssertFlags(applied.NamedArguments[0].Value, f.Access, 2);
+        _ = Assert.IsType<ArrayLiteralExpression>(applied.NamedArguments[1].Value);
+        Assert.Empty(f.Errors);
+    }
+
+    [Theory]
+    [InlineData("number", false)]
+    [InlineData("number", true)]
+    [InlineData("variable", false)]
+    [InlineData("cast", false)]
+    [InlineData("another enum", false)]
+    [InlineData("nested", false)]
+    [InlineData("nested", true)]
+    public void AnElementThatIsNotAMemberIsRefused(string form, bool isNamed)
+    {
+        Declare(f.Access);
+        Store(marker, "Rights", f.Access, isField: false);
+        Store(marker, "Held", f.Access, isField: true, isStatic: true);
+        var number = Expression(IntegerLiteral("1"));
+        var element = form switch
+        {
+            "number" => number,
+            "variable" => Member("MarkerAttribute", "Held"),
+            "cast" => Cast("Access", number),
+            "another enum" => Member("Share", "Open"),
+            _ => Literal(Read, number),
+        };
+
+        _ = Apply(Marker, [isNamed ? Named("Rights", Literal(Write, element)) : Positional(Literal(Write, element))]);
+
+        Assert.Equal(["MIST0700"], f.Errors);
+    }
+
+    [Fact]
+    public void AnElementThatDoesNotResolveIsReportedOnce()
+    {
+        Declare(f.Access);
+
+        _ = Apply(Literal(Read, Member("Access", "Missing")));
+
+        Assert.Equal(["MIST0301"], f.Errors);
+    }
+
+    private static ExpressionNode Read => Member("Access", "Read");
+
+    private static ExpressionNode Write => Member("Access", "Write");
+
+    private static AttributeNode Marker => new() { Name = Name("Marker") };
+
+    private static ExpressionNode Member(string type, string name)
+    {
+        var member = At<MemberAccessSuffixPostfixSuffixNode>();
+        member.Name = Token(name);
+        return Expression(Identifier(type), member);
+    }
+
+    private static PrimaryNode StringLiteral(string text)
+    {
+        var literal = At<StringLiteralExpressionPrimaryNode>();
+        literal.StringLiteral = Token($"\"{text}\"");
+        return literal;
+    }
+
+    private static PrimaryNode IntegerLiteral(string digits)
+    {
+        var literal = At<IntegerLiteralExpressionPrimaryNode>();
+        literal.IntegerLiteral = Token(digits);
+        return literal;
+    }
+
+    private static void AssertFlags(Expression bound, EnumType type, int count)
+    {
+        var literal = Assert.IsType<FlagsLiteralExpression>(bound);
+        Assert.Same(type, literal.Type);
+        Assert.Equal(count, literal.Elements.Count);
+    }
+
+    private void Declare(params IMistType[] parameters)
+    {
+        marker.ConstructorsList.Add(Constructor(marker, parameters));
+    }
+
+    private static Constructor Constructor(ClassType owner, params IMistType[] parameters)
+    {
+        return new Constructor(
+            MistType.StripArity(owner.Name), owner, [.. parameters.Select((type, i) => new Parameter($"p{i}", type))], new MemberModifiers { Accessibility = Accessibility.Public })
+        {
+            DeclaringType = owner,
+        };
+    }
+
+    private static void Store(ClassType owner, string name, IMistType type, bool isField, bool isStatic = false)
+    {
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsStatic = isStatic };
+        if(isField)
+        {
+            owner.FieldsList.Add(new Field(name, type, OwnershipKind.Unrestricted, modifiers) { DeclaringType = owner });
+        }
+        else
+        {
+            owner.PropertiesList.Add(new Property(name, type, modifiers) { DeclaringType = owner, Getter = new PropertyAccessor(), Setter = new PropertyAccessor() });
+        }
+    }
+
+    private static PositionalAttributeArgumentAttributeArgumentNode Positional(ExpressionNode value)
+    {
+        return new() { Value = new RegularExpressionAttributeExpressionNode { Expr = value } };
+    }
+
+    private static NamedAttributeArgumentAttributeArgumentNode Named(string name, ExpressionNode value)
+    {
+        return new() { Name = Token(name), Value = new RegularExpressionAttributeExpressionNode { Expr = value } };
+    }
+
+    private DeclaredAttribute Apply(params ExpressionNode[] arguments)
+    {
+        return Apply(Marker, [.. arguments.Select(Positional)]);
+    }
+
+    private DeclaredAttribute Apply(AttributeNode attribute, IReadOnlyList<AttributeArgumentNode> arguments)
+    {
+        attribute.Arguments = new AttributeArgumentsNode
+        {
+            ArgList = new AttributeArgumentListNode { AttributeArgument = arguments[0], AttributeArguments = [.. arguments.Skip(1)] },
+        };
+        var applied = new List<DeclaredAttribute>();
+        f.Fragments.Builder.Attributes.Build([new AttributeListNode { Attribute = attribute }], applied, f.Fragments.Types);
+
+        return Assert.Single(applied);
+    }
+}

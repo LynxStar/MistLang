@@ -69,7 +69,7 @@ internal static class FlagsBinder
         };
     }
 
-    private static ArrayLiteralExpressionPrimaryNode? Literal(ExpressionNode expression)
+    internal static ArrayLiteralExpressionPrimaryNode? Literal(ExpressionNode expression)
     {
         return expression.AsAssignmentOrNull() is { Group0: null } bare ? Literal(AssignmentTargets.BarePostfix(bare.Target)) : null;
     }
@@ -304,7 +304,7 @@ internal static class FlagsBinder
         };
     }
 
-    private static (Expression Bound, bool Failed) Trial(Func<Expression> bind, BindingContext ctx, BuilderContext context)
+    internal static (Expression Bound, bool Failed) Trial(Func<Expression> bind, BindingContext ctx, BuilderContext context)
     {
         Expression bound = null!;
         var enclosing = ctx.Scope;

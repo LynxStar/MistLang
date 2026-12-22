@@ -109,6 +109,7 @@ internal sealed class AttributeBuilder(BuilderContext context)
             attributeType = ErrorType.Instance;
         }
 
+        var flags = new AttributeFlags(attributeType, metadataScope, context);
         var positional = new List<Expression>();
         var named = new List<(string, Expression)>();
 
@@ -119,16 +120,28 @@ internal sealed class AttributeBuilder(BuilderContext context)
                 switch(argument)
                 {
                     case NamedAttributeArgumentAttributeArgumentNode namedArgument:
-                        named.Add((namedArgument.Name.Lexeme, BindValue(namedArgument.Value, metadataScope)));
+                        named.Add((namedArgument.Name.Lexeme, BindNamed(namedArgument, flags, metadataScope)));
                         break;
                     case PositionalAttributeArgumentAttributeArgumentNode positionalArgument:
-                        positional.Add(BindValue(positionalArgument.Value, metadataScope));
+                        positional.Add(Literal(positionalArgument.Value) is { } literal
+                            ? new UnboundContextualExpression(literal)
+                            : BindValue(positionalArgument.Value, metadataScope));
                         break;
                 }
             }
         }
 
-        return new DeclaredAttribute(attributeType, positional, named);
+        var expected = flags.Positional(positional);
+        var settled = positional.Select((argument, i) => argument is UnboundContextualExpression literal
+            ? BindOrdinary(literal.Syntax, metadataScope, expected[i])
+            : argument).ToList();
+
+        foreach(var argument in settled.Concat(named.Select(entry => entry.Item2)))
+        {
+            flags.RequireMembers(argument);
+        }
+
+        return new DeclaredAttribute(attributeType, settled, named);
     }
 
     private IMistType ResolveAttributeType(AttributeNode node, Scope scope, IMistType? definition)
@@ -210,6 +223,18 @@ internal sealed class AttributeBuilder(BuilderContext context)
         return scope.Lookup(new LookupRequest(name, MemberVisibility.None, LocationNode: null)) as TypeResult;
     }
 
+    private Expression BindNamed(NamedAttributeArgumentAttributeArgumentNode argument, AttributeFlags flags, Scope scope)
+    {
+        return Literal(argument.Value) is { } literal
+            ? BindOrdinary(literal, scope, flags.Named(argument.Name.Lexeme))
+            : BindValue(argument.Value, scope);
+    }
+
+    private static ExpressionNode? Literal(AttributeExpressionNode value)
+    {
+        return value is RegularExpressionAttributeExpressionNode { Expr: var written } && FlagsBinder.Literal(written) is not null ? written : null;
+    }
+
     private Expression BindValue(AttributeExpressionNode value, Scope scope)
     {
         return value switch
@@ -230,10 +255,13 @@ internal sealed class AttributeBuilder(BuilderContext context)
             : TypeNameValues.Literal(node, referenced, scope, context);
     }
 
-    private Expression BindOrdinary(ExpressionNode node, Scope scope)
+    private Expression BindOrdinary(ExpressionNode node, Scope scope, IMistType? expected = null)
     {
         var bindingContext = new BindingContext(new BodyScope(new InitializerScope(scope)), returnType: null);
 
-        return ExpressionBinder.BindExpression(node, bindingContext, context);
+        using(bindingContext.PushTargetType(expected))
+        {
+            return ExpressionBinder.BindExpression(node, bindingContext, context);
+        }
     }
 }

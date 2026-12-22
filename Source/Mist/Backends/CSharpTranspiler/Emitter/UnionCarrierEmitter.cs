@@ -88,6 +88,16 @@ internal static class UnionCarrierEmitter
         }
     }
 
+    /// <summary>
+    /// C# takes <c>dynamic</c> in neither a conversion operator nor a pattern, so no program can name the carrier of a
+    /// union whose constituent is spelled so and entered or tested by its type.
+    /// </summary>
+    public static bool IsDeclarable(UnionType union)
+    {
+        return !union.Constituents.Any(constituent => TypeNameEmitter.EmitErased(constituent) == "dynamic"
+            && (!UnionEntry.NeedsFactory(union, constituent) || TestsPayload(union, constituent)));
+    }
+
     private static void EmitStorage(string name, UnionType union, bool inline, CSharpWriter writer)
     {
         writer.WriteLine("private readonly byte _tag;");

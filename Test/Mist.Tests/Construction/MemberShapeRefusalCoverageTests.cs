@@ -3,6 +3,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Members;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -149,6 +150,26 @@ public sealed class MemberShapeRefusalCoverageTests
         }).ToList();
 
         return new ParameterListNode { Parameter = parameters[0], Parameters = [.. parameters.Skip(1)] };
+    }
+
+    [Fact]
+    public void AQualifiedPropertyAdmitsAPrivateSetterThatAnUnqualifiedPrivatePropertyRefuses()
+    {
+        f.Types.DeclareTopLevelType("Counter", new AbstractType("Counter", "Probe", new Scope(null), null, null));
+        var setter = BindingFragments.At<AutoSetAccessorAccessorDeclarationNode>(AccessorOffset);
+        setter.AccessorModifier = new PrivateModifierModifierNode();
+        var property = Property(AutoAccessor("get"), setter);
+        var holder = new ClassType("Holder", "Probe", f.Types, null, null);
+
+        property.Modifiers = [new PrivateModifierModifierNode()];
+        BuildProperty(property, holder);
+        Assert.Equal("MIST0310", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
+
+        property.Modifiers = [];
+        property.Closing = new ClosingQualifierNode { AbstractName = BindingFragments.Token("Counter") };
+        BuildProperty(property, holder);
+        _ = Assert.Single(f.Diagnostics.ToImmutableArray());
+        Assert.Equal(Accessibility.Private, holder.PropertiesList[1].Setter!.Accessibility);
     }
 
     private void BuildProperty(PropertyDeclarationNode declaration, IMethodHost host)

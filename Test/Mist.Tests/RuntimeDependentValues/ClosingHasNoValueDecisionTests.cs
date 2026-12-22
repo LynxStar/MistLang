@@ -105,6 +105,44 @@ public sealed class ClosingHasNoValueDecisionTests
     }
 
     [Fact]
+    public void StaticStorageHasNoValueThroughASlotWrittenUnknown()
+    {
+        var closing = slots.Closed(counter, UnknownType.Instance);
+        var store = Property("Store", slots.Int, new PropertyAccessor { IsAuto = true });
+        var four = Property("Four", slots.Int, new PropertyAccessor { Body = HandBuiltModel.Block() });
+        var diagnostics = new DiagnosticBag();
+
+        Assert.Same(counter.TypeParametersList[0], RefinementClosings.NoValue(closing, Hits()));
+        Assert.Same(counter.TypeParametersList[0], RefinementClosings.NoValue(closing, new PropertyResult(store, counter, [])));
+        Assert.Null(RefinementClosings.NoValue(closing, new PropertyResult(four, counter, [])));
+        Assert.True(RefinementClosings.Refuse(closing, Hits(), HandBuiltModel.Node(), diagnostics));
+        Assert.StartsWith("'Counter<unknown>' names no single value of 'N'", Assert.Single(diagnostics.ToImmutableArray()).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StaticStorageOfABaseIsJudgedByTheBasesOwnSlotWhereTheTypeIsWrittenUnknown()
+    {
+        var derived = HandBuiltSlots.Generic(HandBuiltModel.Class("Sub<>"), "M", slots.ZeroOrPositive);
+        var closing = slots.Closed(derived, UnknownType.Instance);
+        var root = HandBuiltModel.Class("Root");
+
+        Assert.Same(counter.TypeParametersList[0],
+            RefinementClosings.NoValue(closing, Hits() with { BaseConstructions = [slots.Closed(counter, derived.TypeParametersList[0])] }));
+        Assert.Null(RefinementClosings.NoValue(closing, Hits() with { BaseConstructions = [slots.Closed(counter, slots.Literal(4))] }));
+        Assert.Null(RefinementClosings.NoValue(closing, Hits() with { DeclaringType = root }));
+    }
+
+    [Fact]
+    public void StaticStorageBesideAnUnknownTypeArgumentKeepsItsValue()
+    {
+        var pair = HandBuiltModel.Class("Pair<>");
+        pair.TypeParametersList.Add(new TypeParameter("T", 0, pair.Scope, pair));
+        pair.TypeParametersList.Add(new TypeParameter("N", 1, pair.Scope, pair) { IsDependent = true, Domain = (MistType)slots.Int });
+
+        Assert.Null(RefinementClosings.NoValue(slots.Closed(pair, UnknownType.Instance, slots.Literal(5)), Hits() with { DeclaringType = pair }));
+    }
+
+    [Fact]
     public void ADependentParameterReadThroughTheTypeHasNoValueWhereItsOwnSlotNamesNone()
     {
         var read = Read(counter);

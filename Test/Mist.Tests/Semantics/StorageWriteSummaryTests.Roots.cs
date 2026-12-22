@@ -126,6 +126,62 @@ public sealed partial class StorageWriteSummaryTests
         Assert.Equal(Set(e), Writes(peek, StorageAccess.Read));
     }
 
+    [Theory]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(true, true, false, true)]
+    [InlineData(false, false, true, false)]
+    [InlineData(false, true, true, false)]
+    public void ADefaultBlockValueWritesOnlyForTheImplicitConstruction(bool finished, bool nested, bool declaresConstructor, bool expected)
+    {
+        var box = InSource(new Generic("Box", "T"));
+        _ = box.Field("Static", box.T, isStatic: true);
+        var bound = HandBuiltModel.Class("Bound");
+        bound.FieldsList.Add(new Field("Side", box.T, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = bound });
+        var stored = StaticField(box);
+        var entry = new DefaultValueEntry(nested ? "Side" : "Value", finished
+            ? Assign(stored, stored)
+            : new UnresolvedExpression(StaticTouch()));
+        var parked = entry.Value;
+        box.Type.DefaultBlock = new DefaultBlock(
+            nested ? [new DefaultBindingEntry("Value", bound, [entry], new DefaultTypeBindingDefaultFieldInitializerNode())] : [entry],
+            new DefaultBlockDeclarationNode());
+        var constructor = declaresConstructor ? box.Constructor([], Body()) : null;
+        var outer = InSource(new Generic("Outer", "U"));
+        var make = outer.Method("Make", [], Body(New(box, outer.T, constructor)));
+        fragments.Builder.StorageWrites.MarkComplete(make);
+
+        if(constructor is not null)
+        {
+            fragments.Builder.StorageWrites.MarkComplete(constructor);
+        }
+
+        if(finished)
+        {
+            fragments.Builder.StorageWrites.MarkComplete(entry);
+        }
+
+        Assert.Equal(expected ? Set(outer.T) : Set(), Writes(make, StorageAccess.Read));
+        Assert.Same(parked, entry.Value);
+    }
+
+    private static FieldReferenceExpression StaticField(Generic box)
+    {
+        return new FieldReferenceExpression(Node(), box.Type.FieldsList.Single(field => field.Modifiers.IsStatic));
+    }
+
+    private static ExpressionNode StaticTouch()
+    {
+        var assignment = (AssignmentFormExpressionNode)BindingFragments.Expression(BindingFragments.Identifier("Static"));
+        assignment.Assignment.Group0 = new AssignmentNodeGroup0
+        {
+            Operator = BindingFragments.Token("="),
+            Value = BindingFragments.Expression(BindingFragments.Identifier("Static")),
+        };
+        return assignment;
+    }
+
     private IReadOnlySet<TypeParameter> Writes(object member, StorageAccess side)
     {
         Assert.True(fragments.Builder.StorageWrites.TryWrites(member, side, fragments.Builder, out var writes));

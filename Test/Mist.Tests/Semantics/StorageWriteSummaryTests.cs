@@ -396,9 +396,9 @@ public sealed partial class StorageWriteSummaryTests
             return FieldOf(receiver, Count, Type);
         }
 
-        public Field Field(string name, IMistType type)
+        public Field Field(string name, IMistType type, bool isStatic = false)
         {
-            var field = new Field(name, type, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = Type };
+            var field = new Field(name, type, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsStatic = isStatic }) { DeclaringType = Type };
             Type.FieldsList.Add(field);
             return field;
         }

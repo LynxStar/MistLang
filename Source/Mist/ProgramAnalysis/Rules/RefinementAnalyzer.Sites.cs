@@ -1,7 +1,6 @@
 using Mist.ProgramAnalysis.Facts;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -24,9 +23,8 @@ internal sealed partial class RefinementAnalyzer
                 { Kind: FlowStepKind.Evaluate, Node: Expression met }
                     when sites.TargetOf(met) is { OwesRefinement: true } owed && Refined(owed.Type) => true,
                 { Kind: FlowStepKind.Evaluate, Node: Expression element } when tupleSites.Contains(element) => true,
-                { Node: ForEachStatement loop } => (loop.ElementConversion is null && SlotIdentity.Owes(EnumerableElement.Of(loop.Collection.Type), loop.Variable.Type))
-                    || OwesElementRefinement(loop, EnumerableElement.Of(loop.Collection.Type)),
-                { Node: TupleDeconstructionStatement deconstruction } => Deconstructed(deconstruction).Any(pair => SlotIdentity.Owes(pair.Element, pair.Target.Type)),
+                { Node: ForEachStatement loop } => Iterated(loop) is { } read && Owes(read),
+                { Node: TupleDeconstructionStatement deconstruction } => Deconstructed(deconstruction).Any(Owes),
                 { Node: LocalDeclarationStatement { Local: SlotCapture } } => true,
                 { Node: LocalDeclarationStatement declaration } => Refined(declaration.Local.Type) || SlotIdentity.OwesThroughOperands(declaration.Initializer, declaration.Local.Type)
                     || (declaration.Local.IsRef && SlotReads.HasSlots(declaration.Local.Type)),

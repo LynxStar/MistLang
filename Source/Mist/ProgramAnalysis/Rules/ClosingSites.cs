@@ -18,8 +18,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// Where a value meets a closing that no proof site of its own visits, judged at the step the flow
 /// evaluates the value: a switch arm's result, the right of <c>??</c>, an array literal's element, a tuple
 /// literal's element typed by the tuple it initializes (<see cref="TupleLiteralSlots"/>), an
-/// expression-bodied lambda's result, a with block's value, and a field or property initializer or a
-/// getter's expression body, each of which is a body root. Also which closing each capture fills, so a
+/// expression-bodied lambda's result, a with block's value, and a field or property initializer, a default
+/// block's entry or a getter's expression body, each of which is a body root. Also which closing each capture fills, so a
 /// contract naming a sibling slot reads the sibling from the closing's own argument for it, and which
 /// creation an initializer entry belongs to, whose captures the entry meets by equality. And which captures stand
 /// for one value wherever they are nested (<see cref="Values"/>): a call's, a method group's or a receiver's own,
@@ -64,7 +64,7 @@ internal sealed class ClosingSites
                     break;
 
                 case CoalesceExpression coalesce:
-                    sites.targets[coalesce.Right] = new Target(coalesce.Type, null);
+                    sites.targets[coalesce.Right] = new Target(coalesce.Type, null, OwesRefinement: true);
                     break;
 
                 case ArrayLiteralExpression literal:
@@ -178,7 +178,7 @@ internal sealed class ClosingSites
             if(root.Root is Expression expression && Declaration(root) is { Type: { } type, Site: var site })
             {
                 var meeting = SlotMeeting.Fit with { Declared = type, TargetSite = site };
-                sites.targets[expression] = new Target(type, meeting, OwesRefinement: root.Member is Field or Property);
+                sites.targets[expression] = new Target(type, meeting, OwesRefinement: true);
                 if(HasTuple(expression))
                 {
                     sites.MeetTuple(expression, type, meeting, context.Model.TypeInterner);
@@ -421,6 +421,7 @@ internal sealed class ClosingSites
             Property property when ReferenceEquals(root.Root, property.Initializer) || ReferenceEquals(root.Root, property.Getter?.ExpressionBody)
                 => (property.Type, property.DeclarationNode),
             Indexer indexer when ReferenceEquals(root.Root, indexer.Getter?.ExpressionBody) => (indexer.Type, indexer.DeclarationNode),
+            null when root.Initializes is { } field => (field.Type, field.DeclarationNode),
             _ => default,
         };
     }

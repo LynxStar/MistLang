@@ -47,6 +47,7 @@ internal static partial class UnitHoisting
             IsPatternExpression isPattern => [new Operand(isPattern.Scrutinee)],
             CloneExpression clone => [new Operand(clone.Source)],
             SpreadExpression spread => [new Operand(spread.Operand, Reading: Reading.Fixed)],
+            SpreadSourceExpression source => [new Operand(source.Operand)],
             AsyncExpression { IsLift: false } suppression => [new Operand(suppression.Operand)],
             InterpolatedStringExpression interpolated => [.. interpolated.Parts.OfType<InterpolatedStringHole>().Select(hole => new Operand(hole.Expression))],
             TupleLiteralExpression tuple => [.. tuple.Elements.Select(element => new Operand(element))],

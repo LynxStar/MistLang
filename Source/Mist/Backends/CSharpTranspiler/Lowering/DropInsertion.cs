@@ -502,7 +502,7 @@ internal static partial class DropInsertion
     /// never one of these; a linear one is released on exactly the paths that still hold it, as the plan
     /// says, and any other droppable one keeps the whole-body approximation.
     /// </summary>
-    public static List<(Parameter Parameter, LifetimeRelease Release)> ReleasedParameters(Method method, Block body, LifetimePlan lifetimes)
+    public static List<(Parameter Parameter, LifetimeRelease Release)> ReleasedParameters(Method method, Block? body, LifetimePlan lifetimes)
     {
         var released = new List<(Parameter, LifetimeRelease)>();
 
@@ -512,7 +512,7 @@ internal static partial class DropInsertion
                 ? lifetimes.ReleaseOf(parameter)
                 : parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
                     && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null
-                    && !body.Statements.Any(statement => Moves(statement, Passing(parameter)))
+                    && body?.Statements.Any(statement => Moves(statement, Passing(parameter))) != true
                     ? LifetimeRelease.AtExit
                     : LifetimeRelease.None;
 

@@ -197,7 +197,7 @@ internal static partial class TypeEmitter
                 {
                     foreach(var ancestor in flattened.Ancestors)
                     {
-                        StructInitEmitter.EmitFor(ancestor, initNames!, writer, diagnostics, ref anyEmitted);
+                        StructInitEmitter.EmitFor(ancestor, initNames!, writer, diagnostics, ref anyEmitted, (StructType)type);
                     }
 
                     absorbed.EmitAccessors(writer);

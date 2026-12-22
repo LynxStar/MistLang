@@ -213,7 +213,7 @@ internal static partial class BodyEmitter
 
         foreach(var (parameter, release) in DropInsertion.ReleasedParameters(method, body, LifetimeLowering.Active))
         {
-            var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(parameter, owned: true, writer) : null;
+            var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.EnterFlag(parameter, writer) : null;
             var name = LocalNames.ParameterCell(parameter) is { } cell
                 ? $"{cell}.Value"
                 : spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name);

@@ -190,6 +190,7 @@ internal sealed partial class CSharpEmitterV2
         using var unionNames = UnionCarrierNames.Disambiguating(unions);
         using var unionCarriers = UnionCarriers.Enter(unions);
         using var overloads = OverloadNames.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var chainGuards = ChainGuards.Enter(SourceTypes.Of(model).OfType<ConcreteType>());
         using var staticCopyReach = StaticCopyReach.Enter((ProgramModel.Model.ProgramModel)programModel);
         using var closingRelays = UnknownClosingRelays.Enter((ProgramModel.Model.ProgramModel)programModel);
 

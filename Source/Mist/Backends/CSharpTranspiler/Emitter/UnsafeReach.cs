@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -514,18 +515,28 @@ internal sealed class UnsafeReach : IDisposable
             return declaring;
         }
 
-        foreach(var start in starts)
+        return starts.Select(start => ClosingOf(declaring, OptionalUnion.InnerType(start) ?? start, []))
+            .FirstOrDefault(closing => closing is not null) ?? (IMistType)declaring;
+    }
+
+    private static ConstructedType? ClosingOf(MemberType declaring, IMistType start, HashSet<IMistType> seen)
+    {
+        for(var type = start; type is not null; type = BaseOf(type))
         {
-            for(var type = (IMistType?)(OptionalUnion.InnerType(start) ?? start); type is not null; type = BaseOf(type))
+            if(type is ConstructedType construction && ReferenceEquals(construction.Definition, declaring))
             {
-                if(type is ConstructedType construction && ReferenceEquals(construction.Definition, declaring))
-                {
-                    return construction;
-                }
+                return construction;
+            }
+
+            if(type is TypeParameter parameter)
+            {
+                return !seen.Add(parameter) ? null : parameter.ConstraintsList.OfType<TypeConstraint>()
+                    .Select(constraint => ClosingOf(declaring, constraint.ConstraintType, seen))
+                    .FirstOrDefault(closing => closing is not null);
             }
         }
 
-        return declaring;
+        return null;
     }
 
     private static IMistType? BaseOf(IMistType type)

@@ -148,6 +148,51 @@ public sealed class ReadonlySetterEmissionTests
         Assert.Contains(expected, ConstructorInitializers.Apply(allocation, _ => "created", _ => "5"), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("the generic class")]
+    [InlineData("a class deriving from it")]
+    [InlineData("a parameter bounded by it")]
+    public void AnInitializerEntryOnATypeParameterClosesTheOwnerThroughItsConstraint(string bound)
+    {
+        var owner = HandBuiltModel.Class("Owner");
+        owner.TypeParametersList.Add(new TypeParameter("T", 0, owner.Scope, owner));
+        var score = Declare(owner, Readonly);
+        var closed = new ConstructedType(owner, [integer]);
+        var derived = HandBuiltModel.Class("Derived");
+        derived.BaseType = closed;
+        var other = new TypeParameter("Y", 1, new Scope(null), null);
+        other.ConstraintsList.Add(new TypeConstraint(closed));
+        var created = new TypeParameter("X", 0, new Scope(null), null);
+        created.ConstraintsList.Add(new TypeConstraint(bound switch
+        {
+            "the generic class" => closed,
+            "a class deriving from it" => derived,
+            _ => other,
+        }));
+        var node = HandBuiltModel.Node();
+        var entry = new ObjectInitializerAssignment(node, "Score", HandBuiltModel.Literal(integer, 5L), integer, member: new PropertyResult(score, closed, []));
+        var allocation = new NewExpression(node, created, [], null, [entry], []);
+        using var setters = ReadonlySetters.Enter([owner, derived], model.Interner);
+        using var accessors = new InitializerAccessors(new DiagnosticBag());
+
+        Assert.Contains($"Access<{TypeNameEmitter.Emit(integer)}>.", ConstructorInitializers.Apply(allocation, _ => "created", _ => "5"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void TypeParametersThatBoundEachOtherCloseNoOwner()
+    {
+        var owner = HandBuiltModel.Class("Owner");
+        owner.TypeParametersList.Add(new TypeParameter("T", 0, owner.Scope, owner));
+        var first = new TypeParameter("X", 0, new Scope(null), null);
+        var second = new TypeParameter("Y", 1, new Scope(null), null);
+        first.ConstraintsList.Add(new TypeConstraint(second));
+        second.ConstraintsList.Add(new TypeConstraint(first));
+
+        Assert.Same(owner, UnsafeReach.ClosedOwner(owner, first));
+    }
+
     private Property Declare(ConcreteType owner, MemberModifiers modifiers, MemberModifiers? promise = null, IMistType? closing = null)
     {
         var property = new Property("Score", integer, modifiers)

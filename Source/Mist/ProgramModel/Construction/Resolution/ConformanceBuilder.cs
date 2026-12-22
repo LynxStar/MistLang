@@ -107,7 +107,10 @@ internal sealed class ConformanceBuilder
         }
 
         var conformance = new ConformanceDeclaration(
-            conformer, abstractType, pending.NamespaceName, mappings, unresolved, decl);
+            conformer, abstractType, pending.NamespaceName, mappings, unresolved, decl)
+        {
+            Assembly = AccessSite.Of(pending.Scope).Assembly,
+        };
 
         // Dropping the flat registration silently disables CSharpEmitterV2.ReportForeignConformances.
         conformer.ConformancesList.Add(conformance);
@@ -263,6 +266,7 @@ internal sealed class ConformanceBuilder
             IsFailed = parameter.IsFailed,
             HasNativeDefault = parameter.HasNativeDefault,
             ClrDeclaresNullable = parameter.ClrDeclaresNullable,
+            ClrLeavesNull = parameter.ClrLeavesNull,
         };
 
         closed.AttributesList.AddRange(parameter.AttributesList);

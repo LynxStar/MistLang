@@ -21,9 +21,6 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    [ThreadStatic]
-    private static bool awaitsCleanup;
-
     private static void EmitStoredLocal(LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows,
         IEnumerable<Statement>? following = null)
     {
@@ -68,21 +65,7 @@ internal static partial class BodyEmitter
         }
     }
 
-    internal static void WithCleanupAwaits(bool asynchronous, Action emit)
-    {
-        var outer = awaitsCleanup;
-        awaitsCleanup = asynchronous;
-        try
-        {
-            emit();
-        }
-        finally
-        {
-            awaitsCleanup = outer;
-        }
-    }
-
-    private static string ReleaseLocal(LocalVariable local)
+    private static string ReleaseLocal(LocalVariable local, bool dropsResult = false)
     {
         if(awaitsCleanup && !blockingAwaits && LocalNames.HasCell(local) && DropInsertion.StructDrop(local.Type) is { } drop && AsyncStructReceiver.NeedsCell(drop))
         {
@@ -96,7 +79,7 @@ internal static partial class BodyEmitter
             return $"await {call};";
         }
 
-        return ConstructionLowering.Guard(local, LocalSlot(local), local.Type, blockingAwaits);
+        return ConstructionLowering.Guard(local, LocalSlot(local), local.Type, blockingAwaits, dropsResult, AwaitsReleases);
     }
 
     private static void EmitLocalReceiver(Method? callee, bool more, CSharpWriter writer)
@@ -464,7 +447,7 @@ internal static partial class BodyEmitter
         return LendingConvention.LendsStorage(value.Type) && LifetimeLowering.LentAt(value) is not null;
     }
 
-    private static bool NeedsWritableTemporary(Expression argument)
+    internal static bool NeedsWritableTemporary(Expression argument)
     {
         return ReadonlyStorage.Of(argument, constructing, FlowGraphs.Shared.Clones) is not null
             || (ReceiverSpelling.IsReadonly && LenderStorage.Of(argument) is { RequiresSelection: false, Place.Root: var root }

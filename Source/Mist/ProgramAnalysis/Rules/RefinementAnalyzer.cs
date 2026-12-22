@@ -113,7 +113,7 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
         {
             // What an assignment or an increment yields is known only once its own step has run.
             if(step is { Kind: FlowStepKind.Evaluate, Node: Expression { Type: not ErrorType } met }
-                && sites.TargetOf(met) is { OwesRefinement: true } owed && !refused.Contains(met))
+                && sites.TargetOf(met) is { OwesRefinement: true } owed && !EntersPlain(met, owed) && !refused.Contains(met))
             {
                 NeedRefinement(state, met, owed.Type, met, onConstraint: null, measured: null, Reading.None);
             }
@@ -157,15 +157,14 @@ internal sealed partial class RefinementAnalyzer(TimeSpan matchLimit, Budget bud
                         meeting: SlotMeeting.Fit with { Alike = true, Declared = local.Type, TargetSite = local.DeclarationNode });
                     break;
 
-                case { Kind: FlowStepKind.Introduce, Node: ForEachStatement loop } when EnumerableElement.Of(loop.Collection.Type) is { } element:
-                    NeedElement(state, loop, element);
+                case { Kind: FlowStepKind.Introduce, Node: ForEachStatement loop } when Iterated(loop) is { } read:
+                    NeedElement(state, read);
                     break;
 
                 case { Kind: FlowStepKind.Introduce, Node: TupleDeconstructionStatement deconstruction, Variable: { } introduced }:
-                    foreach(var (element, declared) in Deconstructed(deconstruction).Where(pair => ReferenceEquals(pair.Target, introduced)))
+                    foreach(var read in Deconstructed(deconstruction).Where(read => ReferenceEquals(read.Variable, introduced)))
                     {
-                        NeedClosing(state, element, declared.Type, deconstruction.Initializer.Node, [deconstruction.Initializer],
-                            SlotMeeting.Fit with { TargetSite = declared.DeclarationNode });
+                        NeedElement(state, read);
                     }
 
                     break;

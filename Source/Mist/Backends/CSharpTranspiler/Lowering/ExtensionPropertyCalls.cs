@@ -1,3 +1,5 @@
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 
@@ -12,16 +14,17 @@ internal static class ExtensionPropertyCalls
 {
     public static InvocationExpression? Getter(ExtensionPropertyAccessExpression access)
     {
-        if(access is not { Block: { DeclarationNode: not null } block, BlockClosing: { } closing })
+        if(access is not { Block: { DeclarationNode: not null } block }
+            || (access.BlockClosing is null && !StructReceivers.ByLocation(access.Property)))
         {
             return null;
         }
 
         var property = access.Property;
-        var getter = new Method($"get_{property.Name}", access.Type, [], property.Modifiers)
+        var getter = new ExtensionGetter(property, access.Type)
         {
-            BlockClosing = closing,
-            ClosedBlock = block,
+            BlockClosing = access.BlockClosing ?? TypeSubstitution.Empty,
+            ClosedBlock = access.BlockClosing is null ? null : block,
             DeclaringBlock = block,
             DeclaringType = property.DeclaringType,
             DeclarationNode = property.DeclarationNode,
@@ -30,4 +33,9 @@ internal static class ExtensionPropertyCalls
 
         return new InvocationExpression(access.Node, callee, [], access.Type, getter, []);
     }
+}
+
+internal sealed class ExtensionGetter(Property property, IMistType type) : Method($"get_{property.Name}", type, [], property.Modifiers)
+{
+    public Property Property { get; } = property;
 }

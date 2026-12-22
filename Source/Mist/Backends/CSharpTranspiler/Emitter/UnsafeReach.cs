@@ -556,14 +556,15 @@ internal sealed class UnsafeReach : IDisposable
 
     private static Accessibility Narrowest(PropertyAccessor? getter, PropertyAccessor? setter, Accessibility declared)
     {
-        return new[] { getter, setter }.Any(accessor => accessor is { Accessibility: Accessibility.Private })
-            ? Accessibility.Private
-            : declared;
+        return new[] { getter, setter }.OfType<PropertyAccessor>().Select(accessor => accessor.Accessibility).Aggregate(declared,
+            (narrowest, access) => ProgramAnalysis.Declarations.IsAtLeast(narrowest, access) ? access
+                : ProgramAnalysis.Declarations.IsAtLeast(access, narrowest) ? narrowest : Accessibility.Private);
     }
 
     private static bool IsAuto(Property property)
     {
-        return AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter);
+        return AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter)
+            && BackingStorage.DeclaredField(property) is null;
     }
 
     private static string Leading(bool isStatic, Func<string>? renderReceiver)

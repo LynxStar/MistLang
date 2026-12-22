@@ -213,6 +213,96 @@ public sealed class YieldedSelectionLeafTests
         Assert.Contains("await pending", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("struct")]
+    [InlineData("class")]
+    public void ALocalReadBeforeAYieldedSelectionThatWritesItIsStoredFirst(string shape)
+    {
+        var type = f.DisciplinedValue(shape, SubstructuralDiscipline.Linear);
+        var n = f.Local("n", f.Int32);
+        var (value, source) = Writing(type, n);
+        var sum = new Method("Sum", f.Int32, [new Parameter("x", f.Int32), .. Touch(type).ParametersList], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(source, f.Call(Make(type))), Declare(n, f.Call(Count())), Run(f.Call(sum, Ref(n), value))));
+
+        var read = Regex.Match(emitted, @"\b(?<old>__e\d+) = n;");
+        Assert.True(read.Success, emitted);
+        Assert.True(read.Index < emitted.IndexOf("n = ", emitted.IndexOf("Sink.Count()", StringComparison.Ordinal), StringComparison.Ordinal), emitted);
+        Assert.Contains($"Sink.Sum({read.Groups["old"].Value}, ", emitted, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("struct", "local")]
+    [InlineData("class", "local")]
+    [InlineData("struct", "field")]
+    [InlineData("class", "field")]
+    [InlineData("struct", "reference")]
+    [InlineData("class", "reference")]
+    public void ACompoundTargetIsReadBeforeAYieldedSelectionInItsValue(string shape, string target)
+    {
+        var type = f.DisciplinedValue(shape, SubstructuralDiscipline.Linear);
+        var n = f.Local("n", f.Int32);
+        var (value, source) = Writing(type, n);
+        var (written, location) = Target(target, n);
+        var update = new CompoundAssignmentExpression(HandBuiltModel.Node(), written, BinaryOperatorKind.Add,
+            f.Call(Touch(type, returns: f.Int32), value), f.Int32, null, IncrementForm.None);
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(source, f.Call(Make(type))), Declare(n, f.Call(Count())), Run(update)));
+
+        var read = Regex.Match(emitted, $@"var (?<old>__e\d+) = (?<place>{location});");
+        Assert.True(read.Success, emitted);
+        Assert.True(read.Index < emitted.LastIndexOf("Sink.Make(", StringComparison.Ordinal), emitted);
+        Assert.Contains($"{read.Groups["place"].Value} = ({read.Groups["old"].Value} += Sink.Touch(", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ATargetReturnedByReferenceIsLocatedBeforeAYieldedSelectionStoredInIt()
+    {
+        var type = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
+        var n = f.Local("n", f.Int32);
+        var (value, source) = Writing(type, n);
+        var store = new AssignmentExpression(HandBuiltModel.Node(), f.Call(Slot()), f.Call(Touch(type, returns: f.Int32), value), f.Int32);
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(source, f.Call(Make(type))), Declare(n, f.Call(Count())), Run(store)));
+
+        var located = Regex.Match(emitted, @"ref \S+ (?<slot>__e\d+) = ref Sink\.Slot\(\);");
+        Assert.True(located.Success, emitted);
+        Assert.True(located.Index < emitted.LastIndexOf("Sink.Make(", StringComparison.Ordinal), emitted);
+        Assert.Contains($"{located.Groups["slot"].Value} = Sink.Touch(", emitted, StringComparison.Ordinal);
+        _ = Assert.Single(Regex.Matches(emitted, @"Sink\.Slot\(\)"));
+    }
+
+    private (Expression Written, string Location) Target(string target, LocalVariable n)
+    {
+        var field = new Field("Total", f.Int32, OwnershipKind.Unrestricted, new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        return target switch
+        {
+            "field" => (Ref(field), @"\S*Total"),
+            "reference" => (f.Call(Slot()), @"__e\d+"),
+            _ => (Ref(n), "n"),
+        };
+    }
+
+    private (SwitchExpression Value, LocalVariable Source) Writing(IMistType type, LocalVariable written)
+    {
+        var source = f.Local("source", type, OwnershipKind.Owned);
+        var make = new Method("Make", type, [new Parameter("v", f.Int32)], new MemberModifiers { IsStatic = true, IsOwned = true }) { DeclaringType = f.Sink };
+        return (Onward(f.Selected("switch", f.Call(make, Assign(written, f.Call(Count()))), Ref(source))), source);
+    }
+
+    private Method Count()
+    {
+        return new Method("Count", f.Int32, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+    }
+
+    private Method Slot()
+    {
+        return new Method("Slot", f.Int32, [], new MemberModifiers { IsStatic = true, IsRef = true }) { DeclaringType = f.Sink };
+    }
+
     private SwitchExpression Onward(Expression scrutinee)
     {
         var bound = f.Local("onward", scrutinee.Type, OwnershipKind.Borrowed);

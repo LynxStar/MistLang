@@ -322,7 +322,7 @@ internal static partial class BodyEmitter
             if(step.Kind == UnitHoisting.StepKind.ReadCompoundTarget)
             {
                 writer.WriteLine($"var {temporary} = {Render(step.Expression, diagnostics)};");
-                hoisting.Bind(step.Expression, temporary, isCompoundRead: true);
+                hoisting.BindCompoundRead(step.Expression, temporary);
                 continue;
             }
 

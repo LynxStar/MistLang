@@ -34,7 +34,7 @@ internal static partial class UnitHoisting
     private static Block? body;
 
     internal readonly record struct Replacement(string? StoredText, bool IsLocation, bool Entered, bool IsLoan, string? SelectedRelease,
-        bool IsCompoundRead = false, string? Construction = null, Func<string>? Render = null)
+        string? CompoundRead = null, string? Construction = null, Func<string>? Render = null)
     {
         public string Text => Render?.Invoke() ?? StoredText!;
 
@@ -45,7 +45,8 @@ internal static partial class UnitHoisting
 
     public static Replacement? ReplacementOf(Expression expression)
     {
-        return substitutions is not null && substitutions.TryGetValue(expression, out var replacement) && !replacement.IsCompoundRead ? replacement : null;
+        return substitutions is not null && substitutions.TryGetValue(expression, out var replacement)
+            && replacement is not { StoredText: null, Render: null } ? replacement : null;
     }
 
     public static string? Substitution(Expression expression)
@@ -60,7 +61,7 @@ internal static partial class UnitHoisting
 
     internal static string? CompoundRead(Expression target)
     {
-        return substitutions?.GetValueOrDefault(target) is { IsCompoundRead: true } read ? read.Text : null;
+        return substitutions?.GetValueOrDefault(target).CompoundRead;
     }
 
     public static Body? Enter(Block block)
@@ -409,11 +410,6 @@ internal static partial class UnitHoisting
             for(var i = 0; i < operands.Count; i++)
             {
                 starts[i] = Steps.Count;
-                if(i == operands.Count - 1 && ReadsTargetAhead(owner, operands))
-                {
-                    Steps.Add(new Step(((CompoundAssignmentExpression)owner!).Target, StepKind.ReadCompoundTarget));
-                }
-
                 var operand = operands[i];
                 var initializer = operand.Initializer;
                 if(!operand.Conditional && VisitOperand(operands, i, suspension, i <= cloneBoundary,
@@ -428,12 +424,12 @@ internal static partial class UnitHoisting
                 return false;
             }
 
-            starts[operands.Count] = Steps.Count;
-            if(deferral >= 0 && CompoundTargetReadFirst(owner) is { } target
-                && !Steps.Exists(step => step.Kind == StepKind.ReadCompoundTarget && ReferenceEquals(step.Expression, target)))
+            if(deferral >= 0 || last == operands.Count - 1)
             {
-                Steps.Insert(starts[deferral], new Step(target, StepKind.ReadCompoundTarget));
+                Steps.InsertRange(starts[operands.Count - 1], TargetReadFirst(owner, findsPlaceAgain: deferral >= 0));
             }
+
+            starts[operands.Count] = Steps.Count;
 
             var bindThrough = slotCall is null ? -1 : operands.FindLastIndex(operand => !operand.FillsNoSlot && operand.Argument <= slotCall.Prefix);
             var preservesValues = owner is TupleLiteralExpression
@@ -837,9 +833,14 @@ internal static partial class UnitHoisting
         }
 
         public void Bind(Expression expression, string text, bool isLocation = false, bool entered = false, bool isLoan = false,
-            string? selectedRelease = null, bool isCompoundRead = false, string? construction = null)
+            string? selectedRelease = null, string? construction = null)
         {
-            Bind(expression, new Replacement(text, isLocation || isLoan, entered, isLoan, selectedRelease, isCompoundRead, construction));
+            Bind(expression, new Replacement(text, isLocation || isLoan, entered, isLoan, selectedRelease, Construction: construction));
+        }
+
+        public void BindCompoundRead(Expression target, string text)
+        {
+            Bind(target, (substitutions?.GetValueOrDefault(target) ?? default) with { CompoundRead = text });
         }
 
         public void Bind(Expression expression, Func<string> render)

@@ -1,0 +1,182 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+using static Mist.Tests.Helpers.LifetimeFragments;
+
+namespace Mist.Tests.ProgramAnalysis;
+
+[Trait("Tier", "2")]
+public sealed class HeldOperandLifetimeTests
+{
+    private readonly LifetimeFragments f = new();
+
+    [Theory]
+    [InlineData("call")]
+    [InlineData("construction")]
+    [InlineData("array")]
+    [InlineData("deconstruction")]
+    public void AFreshOperandIsHeldUntilTheLastLaterOperandThatMayThrowHasRun(string taker)
+    {
+        var fresh = f.New(1);
+        var (statement, later) = Taking(taker, fresh, mayThrow: true);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(statement));
+
+        Assert.True(plan.HoldsOperand(fresh));
+        Assert.Equal([new LifetimeMark(fresh, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
+        Assert.Empty(plan.MarksAfter(fresh));
+    }
+
+    [Theory]
+    [InlineData("call")]
+    [InlineData("construction")]
+    [InlineData("array")]
+    [InlineData("deconstruction")]
+    public void AFreshOperandNoLaterOperandCanAbandonIsNotHeld(string taker)
+    {
+        var fresh = f.New(1);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Taking(taker, fresh, mayThrow: false).Statement));
+
+        Assert.False(plan.HoldsOperand(fresh));
+    }
+
+    [Fact]
+    public void AFreshOperandLentToAFrozenParameterIsNotHeldAsAHandedOne()
+    {
+        var fresh = f.New(1);
+        var glance = new Method("Glance", f.Void,
+            [new Parameter("t", f.Token, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Frozen)), new Parameter("n", f.Int32)],
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var call = f.Call(glance, fresh, f.Call(f.Risky));
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(call)));
+
+        Assert.False(plan.HoldsOperand(fresh));
+        Assert.Empty(HeldOperands.Of(call));
+    }
+
+    [Fact]
+    public void AFreshLeafOfASelectionIsNotHeld()
+    {
+        var fresh = f.New(1);
+        var optional = new UnionType([f.Token, f.Void]);
+        var selection = new CoalesceExpression(HandBuiltModel.Node(), Ref(f.Local("spare", optional)), fresh, f.Token);
+        var call = f.Call(f.Pair, selection, f.Call(f.Risky));
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(call)));
+
+        Assert.False(plan.HoldsOperand(fresh));
+        Assert.Empty(HeldOperands.Of(call));
+    }
+
+    [Theory]
+    [InlineData("call")]
+    [InlineData("construction")]
+    [InlineData("array")]
+    [InlineData("deconstruction")]
+    public void TheHeldOperandIsReleasedByItsStatementUnlessTheLaterOperandHandsItOn(string taker)
+    {
+        var body = HandBuiltModel.Block(Taking(taker, f.New(1), mayThrow: true).Statement);
+        using var active = LifetimeLowering.Enter(LocalLifetimes.Plan(body));
+
+        var emitted = Emitted(body);
+
+        var made = emitted.IndexOf("MistOwnership.Taken(__e1 = new Token(1), ref __e2)", StringComparison.Ordinal);
+        var handed = emitted.IndexOf("(), ref __e2)", StringComparison.Ordinal);
+        var release = emitted.IndexOf("finally\n{\n    if (__e2)\n    {\n        __e1.Drop();", StringComparison.Ordinal);
+        Assert.True(made >= 0 && made < handed && handed < release, emitted);
+        Assert.Contains("MistOwnership.Handed", emitted[made..handed], StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStackOnlyOperandIsHeldOnlyWhereNothingSuspendsWhileItIsHeld(bool suspends)
+    {
+        var make = new Method("MakeLease", f.Lease, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var keep = new Method("Keep", f.Void, [new Parameter("lease", f.Lease), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var fresh = f.Call(make);
+        Expression later = suspends ? Drop(f.Local("pending", f.Task)) : f.Call(f.Risky);
+        var body = HandBuiltModel.Block(Run(f.Call(keep, fresh, later)));
+        var plan = LocalLifetimes.Plan(body);
+        using var active = LifetimeLowering.Enter(plan);
+
+        var emitted = Emitted(body);
+
+        Assert.True(plan.HoldsOperand(fresh));
+        Assert.Equal(!suspends, emitted.Contains(".Drop();", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ANamedLocalStoredInAnArrayIsHandedOnAtTheLastElementThatMayThrow()
+    {
+        var t = f.Local("t");
+        var later = f.Call(f.Make);
+        var body = HandBuiltModel.Block(Declare(t, f.New(1)), Run(f.Call(f.Risky)), Declare(f.Local("all", Array()), Literal(Ref(t), later)));
+        var plan = LocalLifetimes.Plan(body);
+        using var active = LifetimeLowering.Enter(plan);
+
+        var emitted = Emitted(body);
+
+        Assert.Equal([new LifetimeMark(t, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
+        Assert.Contains("{ t, MistOwnership.Handed<Token>(Sink.Make(), ref __e1) }", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ANamedLocalDeconstructedFromATupleIsHandedOnAtTheLastElementThatMayThrow()
+    {
+        var t = f.Local("t");
+        var element = Ref(t);
+        var later = f.Call(f.Risky);
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Declare(t, f.New(1)),
+            new TupleDeconstructionStatement([f.Local("kept"), f.Local("n", f.Int32)], f.Tuple(element, later))));
+
+        Assert.Equal(LifetimeRelease.Guarded, plan.ReleaseOf(t));
+        Assert.Empty(plan.MarksAfter(element));
+        Assert.Equal([new LifetimeMark(t, Owned: false, AtArgument: true)], plan.MarksAfter(later, atArgument: true));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheCallerOwesAHeldOperandsDropAtItsExitOnlyWhereItHoldsOne(bool mayThrow)
+    {
+        var fresh = f.New(1);
+        var body = HandBuiltModel.Block(Taking("call", fresh, mayThrow).Statement);
+
+        var exits = PurityJudge.ExitDrops(body, member: null).ToList();
+
+        Assert.Equal(mayThrow ? ["held operand"] : [], exits.Select(exit => exit.Name));
+        Assert.All(exits, exit => Assert.Same(fresh.Node, exit.At));
+    }
+
+    private (Statement Statement, Expression Later) Taking(string taker, Expression fresh, bool mayThrow)
+    {
+        var box = HandBuiltModel.Class("Crate");
+        var constructor = new Constructor("Crate", box, [new Parameter("t", f.Token), new Parameter("n", f.Int32)], default) { DeclaringType = box };
+        var number = mayThrow ? f.Call(f.Risky) : (Expression)HandBuiltModel.Literal(f.Int32, 2);
+        var token = mayThrow ? f.Call(f.Make) : (Expression)Ref(f.Local("spare"));
+        return taker switch
+        {
+            "call" => (Run(f.Call(f.Pair, fresh, number)), number),
+            "construction" => (Run(new NewExpression(HandBuiltModel.Node(), box, [fresh, number], constructor, [], [f.Token, f.Int32])), number),
+            "array" => (Declare(f.Local("all", Array()), Literal(fresh, token)), token),
+            _ => (new TupleDeconstructionStatement([f.Local("kept"), f.Local("n", f.Int32)], f.Tuple(fresh, number)), number),
+        };
+    }
+
+    private ConstructedType Array()
+    {
+        return new ConstructedType(f.Model.Type("Array<,>"), [f.Token]);
+    }
+
+    private ArrayLiteralExpression Literal(params Expression[] elements)
+    {
+        return new ArrayLiteralExpression(HandBuiltModel.Node(), f.Token, elements, Array());
+    }
+}

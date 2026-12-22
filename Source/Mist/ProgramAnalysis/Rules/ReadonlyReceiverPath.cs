@@ -7,19 +7,31 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal static class ReadonlyReceiverPath
 {
+    /// <summary>
+    /// A coalesce or a switch expression yields one of its operands unchanged, so a path runs through each
+    /// operand it may select (<see cref="Operands.Selected"/>).
+    /// </summary>
     public static (LocalReferenceExpression Root, bool CrossesViewOrCall)? PathOf(Expression? receiver, Func<LocalVariable, bool> isRoot)
     {
-        var crossesViewOrCall = false;
-        while(receiver is not null)
+        return receiver is null ? null : PathOf(receiver, isRoot, crossesViewOrCall: false);
+    }
+
+    private static (LocalReferenceExpression Root, bool CrossesViewOrCall)? PathOf(Expression receiver, Func<LocalVariable, bool> isRoot, bool crossesViewOrCall)
+    {
+        foreach(var current in Operands.Selected(receiver))
         {
-            var current = Operands.Unwrapped(receiver);
             if(current is LocalReferenceExpression local)
             {
-                return isRoot(local.Local) ? (local, crossesViewOrCall) : null;
+                if(isRoot(local.Local))
+                {
+                    return (local, crossesViewOrCall);
+                }
             }
-
-            crossesViewOrCall |= current is InvocationExpression || IsView(current);
-            receiver = ReceiverOf(current);
+            else if(ReceiverOf(current) is { } next
+                && PathOf(next, isRoot, crossesViewOrCall || current is InvocationExpression || IsView(current)) is { } found)
+            {
+                return found;
+            }
         }
 
         return null;
@@ -61,20 +73,30 @@ internal static class ReadonlyReceiverPath
     public static string Describe(Expression receiver, LocalReferenceExpression root, string kind)
     {
         var name = $"readonly {kind} '{root.Local.Name}'";
-        return ReferenceEquals(Operands.Unwrapped(receiver), root) ? name : $"'{Path(receiver)}', reached through {name}";
+        return ReferenceEquals(Toward(receiver, root), root) ? name : $"'{Path(receiver, root)}', reached through {name}";
     }
 
-    private static string Path(Expression receiver)
+    private static Expression Toward(Expression receiver, LocalReferenceExpression root)
     {
-        return Operands.Unwrapped(receiver) switch
+        return Operands.Selected(receiver).FirstOrDefault(selected => Reaches(selected, root)) ?? Operands.Unwrapped(receiver);
+    }
+
+    private static bool Reaches(Expression selected, LocalReferenceExpression root)
+    {
+        return ReferenceEquals(selected, root) || (ReceiverOf(selected) is { } next && Operands.Selected(next).Any(inner => Reaches(inner, root)));
+    }
+
+    private static string Path(Expression receiver, LocalReferenceExpression root)
+    {
+        return Toward(receiver, root) switch
         {
             IndexExpression { Indexer: null, Slice: null } slice
-                when Indexability.IsRange(slice.Index.Type) && StorageLocations.HoldsElements(slice.Receiver.Type) => $"{Path(slice.Receiver)}[..]",
-            MemberAccessExpression access => $"{Path(access.Receiver)}.{access.MemberName}",
-            ExtensionPropertyAccessExpression extension => $"{Path(extension.Receiver)}.{extension.Property.Name}",
-            IndexExpression index => $"{Path(index.Receiver)}[]",
-            InvocationExpression { Method: { } method } call when InstanceOf(call) is { } instance => $"{Path(instance)}.{method.Name}()",
-            InvocationExpression call => $"{Path(call.Receiver)}()",
+                when Indexability.IsRange(slice.Index.Type) && StorageLocations.HoldsElements(slice.Receiver.Type) => $"{Path(slice.Receiver, root)}[..]",
+            MemberAccessExpression access => $"{Path(access.Receiver, root)}.{access.MemberName}",
+            ExtensionPropertyAccessExpression extension => $"{Path(extension.Receiver, root)}.{extension.Property.Name}",
+            IndexExpression index => $"{Path(index.Receiver, root)}[]",
+            InvocationExpression { Method: { } method } call when InstanceOf(call) is { } instance => $"{Path(instance, root)}.{method.Name}()",
+            InvocationExpression call => $"{Path(call.Receiver, root)}()",
             LocalReferenceExpression local => local.Local.Name,
             _ => throw new InvalidOperationException(),
         };

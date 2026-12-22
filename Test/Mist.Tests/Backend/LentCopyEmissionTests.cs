@@ -502,7 +502,7 @@ public sealed class LentCopyEmissionTests
 
         Assert.Empty(diagnostics.ToImmutableArray());
         Assert.Equal($"scoped {carrier} p", ParameterEmitter.Emit([parameter], diagnostics, method: callee));
-        Assert.Equal($"Use(new {carrier}(ref p));\n", writer.ToString());
+        Assert.Equal($"Use(new {carrier}(ref p));\n", writer.ToString().ReplaceLineEndings("\n"));
     }
 
     [Fact]

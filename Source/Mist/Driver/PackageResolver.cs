@@ -44,10 +44,12 @@ public static class PackageResolver
         string targetFramework,
         DiagnosticBag diagnostics,
         Action? beforeRestore = null,
-        string? runtimeIdentifier = null)
+        string? runtimeIdentifier = null,
+        bool alwaysRestore = false)
     {
         return ResolvePackages(
-            packages, frameworkReferences, targetFramework, diagnostics, beforeRestore, DotnetRestoreProcess.RunWithOutcome, runtimeIdentifier);
+            packages, frameworkReferences, targetFramework, diagnostics, beforeRestore, DotnetRestoreProcess.RunWithOutcome, runtimeIdentifier,
+            PackageRestoreCache.Default, alwaysRestore);
     }
 
     internal static PackageResolutionResult ResolvePackages(
@@ -57,10 +59,12 @@ public static class PackageResolver
         DiagnosticBag diagnostics,
         Action? beforeRestore,
         Func<string, string, DotnetOutcome> restore,
-        string? runtimeIdentifier = null)
+        string? runtimeIdentifier = null,
+        PackageRestoreCache? cache = null,
+        bool alwaysRestore = false)
     {
         return ResolveValidated(packages, diagnostics, beforeRestore,
-            valid => RestorePackages(valid, frameworkReferences, targetFramework, diagnostics, restore, runtimeIdentifier));
+            valid => RestorePackages(valid, frameworkReferences, targetFramework, diagnostics, restore, runtimeIdentifier, cache, alwaysRestore));
     }
 
     internal static PackageResolutionResult ResolveValidated(
@@ -98,15 +102,25 @@ public static class PackageResolver
         string targetFramework,
         DiagnosticBag diagnostics,
         Func<string, string, DotnetOutcome> restore,
-        string? runtimeIdentifier)
+        string? runtimeIdentifier,
+        PackageRestoreCache? cache,
+        bool alwaysRestore)
     {
+        var project = GenerateProject(packages, frameworkReferences, targetFramework);
+        var around = cache?.Surroundings();
+        if(!alwaysRestore && around is not null && cache!.Find(project, around) is { } kept)
+        {
+            return ParseAssets(kept, "", packages, targetFramework, 0, diagnostics, runtimeIdentifier);
+        }
+
         var tempDir = Path.Combine(Path.GetTempPath(), $"mist-restore-{Guid.NewGuid():N}");
 
         try
         {
             _ = Directory.CreateDirectory(tempDir);
 
-            var csprojPath = GenerateCsproj(tempDir, packages, frameworkReferences, targetFramework);
+            var csprojPath = Path.Combine(tempDir, "_MistRestore.csproj");
+            File.WriteAllText(csprojPath, project);
             if(NuGetRestoreFailure.Invoke(() => restore(csprojPath, tempDir), csprojPath, diagnostics) is not { } outcome)
             {
                 return new PackageResolutionResult([], [], packages.Length);
@@ -127,8 +141,23 @@ public static class PackageResolver
                     FailureCount: packages.Length);
             }
 
-            return ParseAssetsFile(assetsPath, packages,
-                targetFramework, 0, diagnostics, runtimeIdentifier);
+            string assets;
+            try
+            {
+                assets = File.ReadAllText(assetsPath);
+            }
+            catch(IOException ex)
+            {
+                return UnreadableAssets(assetsPath, ex, packages.Length, diagnostics);
+            }
+
+            var result = ParseAssets(assets, assetsPath, packages, targetFramework, 0, diagnostics, runtimeIdentifier);
+            if(around is not null && result.FailureCount == 0)
+            {
+                cache!.Store(project, around, assets, packages);
+            }
+
+            return result;
         }
         catch(Exception ex) when(ex is IOException or UnauthorizedAccessException)
         {
@@ -154,8 +183,7 @@ public static class PackageResolver
         }
     }
 
-    private static string GenerateCsproj(
-        string directory,
+    private static string GenerateProject(
         ImmutableArray<NuGetPackageReference> packages,
         ImmutableArray<FrameworkReference> frameworkReferences,
         string targetFramework)
@@ -188,12 +216,18 @@ public static class PackageResolver
 
         _ = sb.AppendLine("</Project>");
 
-        var csprojPath = Path.Combine(directory, "_MistRestore.csproj");
-        File.WriteAllText(csprojPath, sb.ToString());
-        return csprojPath;
+        return sb.ToString();
     }
 
-    private static PackageResolutionResult ParseAssetsFile(
+    private static PackageResolutionResult UnreadableAssets(
+        string assetsPath, Exception exception, int failureCount, DiagnosticBag diagnostics)
+    {
+        PackageDiagnosticFacts.Network(diagnostics, exception.Message, assetsRead: assetsPath);
+        return new PackageResolutionResult([], [], failureCount);
+    }
+
+    private static PackageResolutionResult ParseAssets(
+        string json,
         string assetsPath,
         ImmutableArray<NuGetPackageReference> declaredPackages,
         string targetFramework,
@@ -204,16 +238,11 @@ public static class PackageResolver
         JsonDocument doc;
         try
         {
-            var json = File.ReadAllText(assetsPath);
             doc = JsonDocument.Parse(json);
         }
-        catch(Exception ex) when(ex is JsonException or IOException)
+        catch(JsonException ex)
         {
-            PackageDiagnosticFacts.Network(diagnostics, ex.Message, assetsRead: assetsPath);
-            return new PackageResolutionResult(
-                ImmutableArray<string>.Empty,
-                ImmutableArray<ResolvedPackageInfo>.Empty,
-                FailureCount: priorFailureCount + declaredPackages.Length);
+            return UnreadableAssets(assetsPath, ex, priorFailureCount + declaredPackages.Length, diagnostics);
         }
 
         using(doc)

@@ -29,6 +29,11 @@ internal static class TypeParameterReach
         return Collect(type, Reach.Carried);
     }
 
+    public static IReadOnlyList<TypeParameter> Spelled(IMistType type)
+    {
+        return Collect(type, Reach.GlobalUnion);
+    }
+
     private static IReadOnlyList<TypeParameter> Collect(IMistType type, Reach reach)
     {
         var found = new List<TypeParameter>();

@@ -95,8 +95,12 @@ internal static class StorageStamping
         var mentioned = StampVisibility.Mentioned(body);
 
         var registrations = hidden
-            .Where(type => StampVisibility.Hidden(type) is var parts && parts.Any(mentioned.Contains) && parts.All(part => StampVisibility.Reaches(enclosing, part)))
-            .Select(type => $"{TypeNames.Of("MistDefault")}<{TypeNameEmitter.Emit(type)}>.Ensure(() => {Value(type)});")
+            .Where(type => StampVisibility.Hidden(type) is var parts && parts.Any(mentioned.Contains) && parts.All(part => StampVisibility.Reaches(enclosing, part))
+                && StampVisibility.Spells(enclosing ?? FieldReceiver.Emitting, body, type))
+            .Select(type => (Type: TypeNameEmitter.Emit(type), Value: Value(type)))
+            .Where(stamp => stamp.Value is not null)
+            .Select(stamp => $"{TypeNames.Of("MistDefault")}<{stamp.Type}>.Ensure(() => {stamp.Value});")
+            .Distinct(StringComparer.Ordinal)
             .ToList();
 
         used |= registrations.Count > 0;

@@ -135,6 +135,86 @@ public sealed class StampVisibilityDecisionTests
 
     [Fact]
     [Trait("Tier", "1")]
+    public void NestedType_IsHiddenByAHiddenArgumentOfItsEnclosingClosing()
+    {
+        var hidden = Nested("Hidden", Top("Program"), Accessibility.Private);
+        var generic = Top("Generic");
+        _ = Parameter(generic);
+        var open = Nested("Open", generic, Accessibility.Public);
+
+        Assert.Equal<ConcreteType>([hidden], StampVisibility.Hidden(new ConstructedType(open, [], Construct(generic, hidden))));
+        Assert.True(StampVisibility.Nameable(new ConstructedType(open, [], Construct(generic, shapes.Integer))));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void ABody_SpellsANestedTypeOnlyThroughTypeParametersItsOwnTypeDeclares()
+    {
+        var body = Body(HandBuiltModel.Literal(shapes.Integer, 0L));
+        var generic = HandBuiltModel.Class("Generic<>");
+        _ = Parameter(generic);
+        var cell = Nested("Cell", generic, Accessibility.Protected);
+        var derived = HandBuiltModel.Class("Derived<>");
+        var carried = Parameter(derived, "U");
+        var own = new ConstructedType(cell, [], Construct(generic, carried));
+
+        Assert.True(StampVisibility.Spells(generic, body, cell));
+        Assert.True(StampVisibility.Spells(Nested("Inner", generic, Accessibility.Public), body, cell));
+        Assert.False(StampVisibility.Spells(derived, body, cell));
+        Assert.True(StampVisibility.Spells(derived, body, own));
+        Assert.False(StampVisibility.Spells(generic, body, own));
+        Assert.True(StampVisibility.Spells(HandBuiltModel.Class("Closed"), body, new ConstructedType(cell, [], Construct(generic, shapes.Integer))));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AMethodsOwnTypeParameter_IsSpelledOnlyByThatMethodsBody()
+    {
+        var body = Body(HandBuiltModel.Literal(shapes.Integer, 0L));
+        var method = new Method("Go", shapes.Integer, [], new MemberModifiers { IsStatic = true }) { Body = body };
+        var parameter = new TypeParameter("V", 0, new Scope(null), null) { DeclaringMethod = method };
+        var owner = Top("Program");
+        var cell = Nested("Cell", owner, Accessibility.Private);
+        _ = Parameter(cell);
+
+        Assert.True(StampVisibility.Spells(owner, body, Construct(cell, parameter)));
+        Assert.False(StampVisibility.Spells(owner, Body(HandBuiltModel.Literal(shapes.Integer, 1L)), Construct(cell, parameter)));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ADerivedBody_RegistersAProtectedNestedTypeInItsOwnTerms()
+    {
+        var model = new ProgramModelClass();
+        var generic = HandBuiltModel.Class("Generic<>");
+        _ = Parameter(generic);
+        var cell = Nested("Cell", generic, Accessibility.Protected);
+        _ = Slot(cell, "Y", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 9L));
+        var derived = HandBuiltModel.Class("Derived<>");
+        var basis = Construct(generic, Parameter(derived, "U"));
+        derived.BaseType = basis;
+        var closed = HandBuiltModel.Class("Closed");
+        closed.BaseType = Construct(generic, shapes.Integer);
+        var own = new ConstructedType(cell, [], basis);
+        var blank = Generic("Blank");
+        model.GenericCalls.Record(blank, [cell]);
+        model.GenericCalls.Record(blank, [own]);
+
+        using(StorageStamping.Enter(model))
+        {
+            Assert.Equal(["MistDefault<Cell>.Ensure(() => Cell.__CreateDefault());"], registered(cell, generic));
+            Assert.Equal(["MistDefault<Probe.Generic<U>.Cell>.Ensure(() => Probe.Generic<U>.Cell.__CreateDefault());"], registered(own, derived));
+            Assert.Empty(registered(new ConstructedType(cell, [], Construct(generic, shapes.Integer)), closed));
+        }
+
+        IEnumerable<string> registered(IMistType mentioned, ClassType owner)
+        {
+            return StorageStamping.Registrations(Body(Reference(blank, [mentioned])), owner);
+        }
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
     public void EveryHiddenLink_MustEncloseTheBody()
     {
         var outer = Top("Outer");

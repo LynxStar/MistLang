@@ -43,7 +43,8 @@ internal static class BooleanPatternConditions
                 || property.Subpatterns.Any(subpattern => ClosingProperties.IsKeyed((subpattern.Member as PropertyResult)?.Property)
                     || ContainsCondition(subpattern.Pattern, subpattern.MemberType, subpattern.MemberType))
                 || (property.TypeTest?.Refinement is { } refinement && ContainsCondition(refinement, subject, comparisonSubject))
-                || (property.TypeTest is { } compared && BodyEmitter.Compared(compared.NarrowedType, comparisonSubject)),
+                || (property.TypeTest is { } compared && BodyEmitter.Compared(compared.NarrowedType, comparisonSubject))
+                || UnknownClosings.ReadsMembers(property),
             TuplePattern tuple => tuple.Elements.Any(element => ContainsCondition(element, element.NarrowedType, null)),
             ListPattern list => list.Elements.Any(element => element.Subpattern is { } nested && ContainsCondition(nested, element.ScrutineeType, null)),
             _ => false,

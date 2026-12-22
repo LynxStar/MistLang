@@ -541,6 +541,7 @@ internal static partial class BodyEmitter
 
             case ExpressionStatement exprStmt:
                 {
+                    using var settled = SettleAwaitedStore(exprStmt.Expression, writer, diagnostics);
                     using var hoisted = EmitHoisted(exprStmt.Expression, writer, diagnostics, discarded: true);
 
                     if(hoisted.Consumes(exprStmt.Expression))
@@ -1141,7 +1142,7 @@ internal static partial class BodyEmitter
                 ReportMissingIntrinsic(DiagnosticSnapshot.Symbol(unsupplied, IntrinsicSupply.Describe(unsupplied)), missing.Node, writer, diagnostics);
                 break;
 
-            case InvocationExpression located when AsyncStructReceiver.NeedsCell(located.Method):
+            case InvocationExpression located when AsyncStructReceiver.NeedsCell(located.Method) || SuppliesStorageForm(located):
                 EmitAsyncStructCall(located, writer, diagnostics);
                 break;
 
@@ -2336,6 +2337,9 @@ internal static partial class BodyEmitter
             case ConjunctionPattern conjunction when EmitViewedConjunction(conjunction, hoisted, writer, diagnostics):
                 break;
 
+            case ConjunctionPattern conjunction when EmitUnknownClosingConjunction(conjunction, hoisted, writer, diagnostics):
+                break;
+
             case ConjunctionPattern conjunction when EmitStructBesideSlot(conjunction, hoisted, writer, diagnostics):
                 break;
 
@@ -2403,7 +2407,7 @@ internal static partial class BodyEmitter
 
         if(EmitTupleSlotTest(typeTest, property: null, hoisted, writer, diagnostics)
             || EmitViewedTest(typeTest, hoisted, writer, diagnostics) || EmitErasedTest(typeTest, hoisted, writer, diagnostics)
-            || EmitWitnessMembership(typeTest, hoisted, writer))
+            || EmitWitnessMembership(typeTest, hoisted, writer) || EmitUnknownClosingTest(typeTest, property: null, hoisted, writer, diagnostics))
         {
             return;
         }
@@ -2637,13 +2641,14 @@ internal static partial class BodyEmitter
         CSharpWriter writer,
         DiagnosticBag diagnostics)
     {
-        if(property.NarrowedType is UnknownType && property.Subpatterns.Count > 0)
+        if(property.Subpatterns.Count > 0 && (property.NarrowedType is UnknownType || (property.TypeTest is null && UnknownClosings.ReadsMembers(property))))
         {
             EmitUnknownPropertyPattern(property, hoisted, writer, diagnostics);
             return;
         }
 
-        if((property.TypeTest is { } tupleTest && EmitTupleSlotTest(tupleTest, property, hoisted, writer, diagnostics))
+        if((property.TypeTest is { } tupleTest
+                && (EmitTupleSlotTest(tupleTest, property, hoisted, writer, diagnostics) || EmitUnknownClosingTest(tupleTest, property, hoisted, writer, diagnostics)))
             || EmitViewedProperty(property, hoisted, writer, diagnostics))
         {
             return;
@@ -2743,13 +2748,7 @@ internal static partial class BodyEmitter
         var bound = property.Binding is { } whole ? LocalNames.Of(whole) : TemporaryName();
         writer.Append($"not null and var {bound}");
 
-        foreach(var subpattern in property.Subpatterns)
-        {
-            var (text, nested) = RenderPattern(subpattern.Pattern, diagnostics);
-
-            hoisted.Add(new HoistedTest($"((dynamic){bound}).{IdentifierSpelling.Of(subpattern.MemberName)} is {text}"));
-            hoisted.AddRange(nested);
-        }
+        AddDynamicMemberTests(property.Subpatterns, bound, hoisted, diagnostics);
     }
 
     private static int PatternPrecedence(Pattern pattern)

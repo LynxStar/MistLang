@@ -1,5 +1,6 @@
 // Tier 1 decisions and Tier 2 walks distinguish impossible tests from indeterminate inputs.
 
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -442,6 +443,37 @@ public sealed class PatternRefusalTests
     {
         var fixture = Types();
         Assert.Null(PatternAnalyzer.TypeFinding(new TypeTestPattern(HandBuiltModel.Node(), fixture.Types[tested], null), fixture.Types[input], fixture.Model.Interner));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("an abstract type declared in Mist", "MIST0193")]
+    [InlineData("an abstract type .NET supplies", null)]
+    [InlineData("an abstract type the array's declaration lists", null)]
+    [InlineData("an abstract type closed with a type parameter", null)]
+    [InlineData("an array of a type parameter", null)]
+    public void AnArrayIsNeverAnAbstractTypeDeclaredInMistThatItsDeclarationDoesNotList(string shape, string? expected)
+    {
+        var model = new HandBuiltModel();
+        var open = new TypeParameter("T", 0, new Scope(null), null);
+        var declared = new AbstractType("IShape", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        var generic = new AbstractType("IBox<>", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        _ = DeclarationFragments.Parameter(generic, generic.Scope, "TItem");
+        var definition = new ClassType("Array<,>", "Standard", new Scope(null), null, null);
+        var element = DeclarationFragments.Parameter(definition, definition.Scope, "TValue");
+        definition.BaseAbstractTypes.Add(new ConstructedType(generic, [element]));
+        var length = model.Interner.GetOrCreateUnknownValue(model.Type("Int32"));
+
+        var (input, tested) = shape switch
+        {
+            "an abstract type declared in Mist" => (new ConstructedType(definition, [model.Type("Int32"), length]), (IMistType)declared),
+            "an abstract type .NET supplies" => (new ConstructedType(definition, [model.Type("Int32"), length]), new AbstractType("IList", "System.Collections", new Scope(null), null, null)),
+            "an abstract type the array's declaration lists" => (new ConstructedType(definition, [model.Type("Int32"), length]), new ConstructedType(generic, [model.Type("String")])),
+            "an abstract type closed with a type parameter" => (new ConstructedType(definition, [model.Type("Int32"), length]), new ConstructedType(new AbstractType("IPair<>", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>()), [open])),
+            _ => (new ConstructedType(definition, [open, length]), declared),
+        };
+
+        Assert.Equal(expected, PatternAnalyzer.TypeFinding(new TypeTestPattern(HandBuiltModel.Node(), tested, null), input, model.Interner)?.Number.Value);
     }
 
     private static (IMistType Input, Pattern[] Earlier, Pattern Later, TypeInterner Interner) RelationalArms(string shape)

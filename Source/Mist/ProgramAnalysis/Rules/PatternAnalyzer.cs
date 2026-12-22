@@ -423,8 +423,31 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     private static bool CanShareAnAbstract(IMistType left, IMistType right)
     {
-        return (Definition(left) is AbstractType && IsOpenClass(right))
-            || (Definition(right) is AbstractType && IsOpenClass(left));
+        return MayGain(left, right) || MayGain(right, left);
+    }
+
+    private static bool MayGain(IMistType open, IMistType gained)
+    {
+        return Definition(gained) is AbstractType contract && IsOpenClass(open)
+            && (Indexability.ArrayElement(open) is null || Underived(open, contract)
+                || CastAnalyzer.TypeParameters(open).Concat(CastAnalyzer.TypeParameters(gained)).Any());
+    }
+
+    /// <summary>
+    /// Whether a tuple or an array can be of <paramref name="contract"/>. Nothing derives from either, so it has the
+    /// abstract types its own declaration lists, under any closing, and the interfaces .NET gives it, none of which
+    /// is declared in Mist. <see cref="MayGain"/> still admits an array test that names a type parameter, which the
+    /// emitted program decides when it runs.
+    /// </summary>
+    internal static bool Underived(IMistType held, AbstractType contract)
+    {
+        return contract.DeclarationNode is null || Lists(held, contract, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+    }
+
+    private static bool Lists(IMistType type, AbstractType contract, HashSet<IMistType> seen)
+    {
+        return ConversionRelation.Bases(type).Any(listed => ReferenceEquals(Definition(listed), contract)
+            || (seen.Add(Definition(listed)) && Lists(listed, contract, seen)));
     }
 
     private static bool IsOpenClass(IMistType type)

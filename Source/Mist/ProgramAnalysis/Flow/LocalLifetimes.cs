@@ -479,11 +479,13 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                 break;
 
             case { Kind: FlowStepKind.Introduce, Variable: { } introduced }
-                when owners.ElementOf(introduced) is { } element && Source(element, state) is { } source:
+                when owners.ElementOf(introduced) is { } element:
                 var siblings = step.Node is TupleDeconstructionStatement { Initializer: TupleLiteralExpression tuple } ? tuple.Elements : [element];
-                var position = siblings.TakeWhile(sibling => !ReferenceEquals(sibling, element)).Count();
-                var last = position < siblings.Count ? Settled(siblings, position) : position;
-                yield return last == position ? new(source, false, element) : new(source, false, siblings[last], AtArgument: true);
+                foreach(var handed in HandedOn(siblings, siblings.TakeWhile(sibling => !ReferenceEquals(sibling, element)).Count(), state))
+                {
+                    yield return handed;
+                }
+
                 break;
 
             case { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment }:
@@ -518,10 +520,10 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
                     yield return passed;
                 }
 
-                foreach(var held in HeldOperands.OfReceiver(invocation).Where(state.ContainsKey))
+                foreach(var held in OwnedReceivers.OperandsOf(invocation) is var called && called.Count > invocation.Arguments.Count
+                    ? HeldOperands.At(called, 0).Where(state.ContainsKey) : [])
                 {
-                    var operands = OwnedReceivers.OperandsOf(invocation);
-                    yield return new(held, false, operands[Settled(operands, 0)], AtArgument: true);
+                    yield return new(held, false, called[Settled(called, 0)], AtArgument: true);
                 }
 
                 if(invocation is { Method.Name: "Drop", Receiver: MemberAccessExpression { Receiver: var receiver } }
@@ -548,10 +550,9 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             case { Kind: FlowStepKind.Evaluate, Node: ArrayLiteralExpression literal }:
                 for(var i = 0; i < literal.Elements.Count; i++)
                 {
-                    if(BorrowedElements.SelectLease(literal.ElementType, literal.Elements[i]) is null && Source(literal.Elements[i], state) is { } stored)
+                    foreach(var stored in BorrowedElements.SelectLease(literal.ElementType, literal.Elements[i]) is null ? HandedOn(literal.Elements, i, state) : [])
                     {
-                        var settled = Settled(literal.Elements, i);
-                        yield return new(stored, false, literal.Elements[settled], AtArgument: settled != i);
+                        yield return stored;
                     }
                 }
 
@@ -603,12 +604,19 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
     {
         for(var i = 0; i < arguments.Count; i++)
         {
-            if(Source(arguments[i], state) is { } source && Hands(arguments, parameters, i))
+            foreach(var passed in Hands(arguments, parameters, i) ? HandedOn(arguments, i, state) : [])
             {
-                var settled = Settled(arguments, i);
-                yield return new(source, false, arguments[settled], AtArgument: settled != i);
+                yield return passed;
             }
         }
+    }
+
+    private IEnumerable<Change> HandedOn(IReadOnlyList<Expression> operands, int index, Holdings state)
+    {
+        var settled = Settled(operands, index);
+        var held = HeldOperands.At(operands, index).Where(state.ContainsKey);
+        return (Source(operands[index], state) is { } source ? held.Append(source) : held).Distinct(ReferenceEqualityComparer.Instance)
+            .Select(owner => new Change(owner!, false, operands[settled], AtArgument: settled != index));
     }
 
     internal static bool Hands(IReadOnlyList<Expression> arguments, IReadOnlyList<Parameter>? parameters, int i)

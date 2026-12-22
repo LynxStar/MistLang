@@ -150,7 +150,10 @@ public sealed class LocalLifetimeTests
 
         Assert.Equal(LifetimeRelease.Guarded, plan.Release(token));
         Assert.Empty(plan.MarksAfter(chosen));
-        var handoff = Assert.Single(plan.MarksAfter(location, atArgument: true));
+        var handoffs = plan.MarksAfter(location, atArgument: true);
+        Assert.Equal(2, handoffs.Count);
+        Assert.Contains(new LifetimeMark(fresh, Owned: false, AtArgument: true), handoffs);
+        var handoff = Assert.Single(handoffs, mark => mark.Choice is not null);
         var choice = Assert.IsType<ArgumentChoice>(handoff.Choice);
         Assert.Same(token, handoff.Owner);
         Assert.False(handoff.Owned);

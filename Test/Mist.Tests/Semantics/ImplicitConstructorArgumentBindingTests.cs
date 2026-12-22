@@ -116,6 +116,29 @@ public sealed class ImplicitConstructorArgumentBindingTests
         Assert.Equal("MIST0385", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
+    [Theory]
+    [InlineData("String", true, "MIST0385")]
+    [InlineData("String", false, "MIST0385")]
+    [InlineData("ValueTask<>", true, null)]
+    public void AnIntrinsicClassDeclaringNoConstructor_HasNoParameterlessOneExceptAValueTask(string name, bool targetTyped, string? expected)
+    {
+        var f = new BindingFragments();
+        var type = f.Built.Type(name);
+        type.Modifiers = DeclarationFragments.Public with { IsIntrinsic = true };
+        PrimaryNode creation = targetTyped
+            ? BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(40)
+            : new ObjectCreationExpressionPrimaryNode { Type = BindingFragments.Name(name) };
+
+        Expression bound;
+        using(f.Binding.PushTargetType(type))
+        {
+            bound = f.Bind(creation);
+        }
+
+        Assert.Equal(expected is null, bound is NewExpression);
+        Assert.Equal(expected, f.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
+    }
+
     [Fact]
     public void AConstructorNamedThroughAConstructedBaseUsesItsEnclosingArgument()
     {

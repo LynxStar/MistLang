@@ -124,7 +124,8 @@ internal static class MethodGroupConversion
             closed = closedBy(proof: true);
         }
 
-        var matches = OverloadResolution.WithoutHidden([.. closed.Keys], substitutionOf, interner)
+        var matches = ExtensionRanking.MostSpecific(
+                OverloadResolution.WithoutHidden([.. closed.Keys], substitutionOf, interner), candidate => candidate, interner)
             .ConvertAll(candidate => closed[candidate]);
 
         return matches.FindAll(candidate => !matches.Exists(other => !ReferenceEquals(other, candidate)

@@ -79,6 +79,21 @@ internal sealed class CloneDemand
             {
                 pending.Enqueue(type);
             }
+
+            if(clonable is not null && DerivedConformances.Inherits(type, clonable))
+            {
+                pending.Enqueue(type);
+            }
+        }
+
+        foreach(var type in SourceTypes.Of(model))
+        {
+            NeedAll(DerivedConformances.ConvertedBy(type, model.TypeInterner));
+        }
+
+        foreach(var block in SourceTypes.ExtensionsOf(model))
+        {
+            NeedAll(DerivedConformances.ConvertedBy(block));
         }
 
         foreach(var closing in model.ConstructorConstraintClosures.Closings)
@@ -100,6 +115,8 @@ internal sealed class CloneDemand
 
             foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
+                NeedAll(DerivedConformances.ConvertedBy(node, model.TypeInterner));
+
                 var arguments = CallArguments.Of(node, clones);
                 if(arguments is not null)
                 {
@@ -397,6 +414,14 @@ internal sealed class CloneDemand
         foreach(var slot in SlotsNeedingCopy(type, clones))
         {
             Need(slot.Type);
+        }
+    }
+
+    private void NeedAll(IEnumerable<ConcreteType> types)
+    {
+        foreach(var type in types)
+        {
+            Need(type);
         }
     }
 

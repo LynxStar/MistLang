@@ -14,7 +14,7 @@ namespace Mist.ProgramModel;
 /// numeric widening is left out: a char filling an integral slot would need <c>'A'</c> and <c>65</c> to
 /// intern as one type argument, and they are two. The floating-point types are readonly and stampable
 /// and stay out, at any depth of a struct's storage, because their equality is not identity, and so does
-/// a newtype, whose clone of its source is readonly and stampable as the source is.
+/// a newtype, which is not stampable whatever its source is.
 /// </summary>
 internal static class DependentDomains
 {

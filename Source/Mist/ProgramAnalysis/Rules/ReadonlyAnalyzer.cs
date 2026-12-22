@@ -123,9 +123,9 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
             return;
         }
 
-        if(!frame.IsReadonly && node is Pattern matched)
+        if(!frame.IsReadonly)
         {
-            foreach(var (site, call) in ReadonlyLocalReceivers.MutableConstrainedReads(matched, scrutinee, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter))
+            foreach(var (site, call) in ReadonlyLocalReceivers.MutableConstrainedReads(node, inference.IsReadonly, inference.IsReadonlyGetter, inference.IsReadonlyGetter))
             {
                 context.Report(call.Diagnostic, site, [], new NameValue(call.Member), new NameValue(call.Receiver));
             }

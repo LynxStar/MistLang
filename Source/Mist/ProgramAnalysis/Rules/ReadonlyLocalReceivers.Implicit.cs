@@ -58,39 +58,37 @@ internal static partial class ReadonlyLocalReceivers
         };
     }
 
-    /// <summary>
-    /// A nested pattern keeps the outermost scrutinee, whose type says nothing about the value the nested members
-    /// are read from, so the type parameter is taken from the pattern.
-    /// </summary>
     public static IEnumerable<(SyntaxNode At, ReadonlyCall Call)> MutableConstrainedReads(
-        Pattern pattern, Expression? scrutinee, Func<Method, bool> methodIsReadonly, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly)
+        object site, Func<Method, bool> methodIsReadonly, Func<Property, bool> propertyIsReadonly, Func<Indexer, bool> indexerIsReadonly)
     {
-        if(ReadonlyConstrainedReceivers.Constrained(pattern.NarrowedType) is not { } parameter
-            || DescribeReceiver(scrutinee, includeDirectParameters: true, includeConstrained: false) is not null)
+        var scrutinee = site switch
+        {
+            IsPatternExpression test => test.Scrutinee,
+            SwitchExpression match => match.Scrutinee,
+            _ => null,
+        };
+
+        if(scrutinee is null || DescribeReceiver(scrutinee, includeDirectParameters: true, includeConstrained: false) is not null)
         {
             yield break;
         }
 
-        IEnumerable<(SyntaxNode At, object? Member)> reads = pattern switch
-        {
-            PropertyPattern properties => properties.Subpatterns.Select(read => (read.Node, (object?)PatternCalls.GetterOf(read))),
-            ListPattern list => PatternCalls.Of(list).Select(member => (list.Node, (object?)member)),
-            _ => [],
-        };
+        var patterns = site is SwitchExpression { Arms: var arms } ? arms.Select(arm => arm.Pattern) : [((IsPatternExpression)site).Pattern];
 
-        foreach(var (at, member) in reads)
+        foreach(var read in patterns.SelectMany(pattern => ReadonlyConstrainedReceivers.ReadsOf(pattern, scrutinee)))
         {
-            var name = member switch
+            var name = read.Members.Select(member => member switch
             {
                 Property { Getter: not null } property when !propertyIsReadonly(property) => property.Name,
                 Indexer { Getter: not null } indexer when !indexerIsReadonly(indexer) => "this[]",
                 Method { Modifiers.IsStatic: false } method when !methodIsReadonly(method) => method.Name,
                 _ => null,
-            };
+            }).FirstOrDefault(mutable => mutable is not null);
 
             if(name is not null)
             {
-                yield return (at, new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, name, ReadonlyConstrainedReceivers.Describe(parameter)));
+                yield return (read.At, new ReadonlyCall(
+                    ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, name, ReadonlyConstrainedReceivers.Describe(read.Parameter)));
             }
         }
     }

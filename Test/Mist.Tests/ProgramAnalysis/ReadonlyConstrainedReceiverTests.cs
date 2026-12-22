@@ -28,6 +28,9 @@ public sealed class ReadonlyConstrainedReceiverTests
     private readonly Field x;
     private readonly Property level;
     private readonly Property loud;
+    private readonly Property size;
+    private readonly Property total;
+    private readonly Indexer item;
     private readonly Method bump;
     private readonly Method peek;
 
@@ -41,12 +44,21 @@ public sealed class ReadonlyConstrainedReceiverTests
         var writes = HandBuiltModel.Block(new ExpressionStatement(Assign(new FieldReferenceExpression(HandBuiltModel.Node(), count))));
         level = new Property("Level", integer, default) { Getter = new PropertyAccessor { IsAuto = true }, Setter = new PropertyAccessor { IsAuto = true }, DeclaringType = bound };
         loud = new Property("Loud", integer, default) { Getter = new PropertyAccessor { Body = writes }, DeclaringType = bound };
+        size = new Property("Size", integer, default) { Getter = new PropertyAccessor { Body = writes }, DeclaringType = bound };
+        total = new Property("Total", integer, default)
+        {
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block(new ExpressionStatement(Assign(new FieldReferenceExpression(HandBuiltModel.Node(), x)))) },
+            DeclaringType = point,
+        };
+        item = new Indexer(integer, [new Parameter("i", integer, default)], default) { Getter = new PropertyAccessor { Body = writes }, DeclaringType = bound };
         bump = new Method("Bump", integer, [], default) { Body = writes, DeclaringType = bound };
         peek = new Method("Peek", integer, [], new MemberModifiers { IsReadonly = true }) { DeclaringType = bound };
         bound.FieldsList.AddRange([count, inner, spot]);
-        bound.PropertiesList.AddRange([level, loud]);
+        bound.PropertiesList.AddRange([level, loud, size]);
         bound.MethodsList.AddRange([bump, peek]);
+        bound.IndexersList.Add(item);
         point.FieldsList.Add(x);
+        point.PropertiesList.Add(total);
     }
 
     [Theory]
@@ -56,6 +68,17 @@ public sealed class ReadonlyConstrainedReceiverTests
     [InlineData("method group", "MIST0253", "Cannot call 'Bump' on " + Value + ": it is not readonly.")]
     [InlineData("getter", "MIST0253", "Cannot call 'Loud' on " + Value + ": it is not readonly.")]
     [InlineData("property pattern", "MIST0253", "Cannot call 'Loud' on " + Value + ": it is not readonly.")]
+    [InlineData("property pattern naming the bound", "MIST0253", "Cannot call 'Loud' on " + Value + ": it is not readonly.")]
+    [InlineData("property pattern on a cast", "MIST0253", "Cannot call 'Loud' on " + Value + ": it is not readonly.")]
+    [InlineData("property pattern naming the bound in a switch", "MIST0253", "Cannot call 'Loud' on " + Value + ": it is not readonly.")]
+    [InlineData("property pattern naming the bound on an optional", "MIST0253", "Cannot call 'Loud' on " + Value + ": it is not readonly.")]
+    [InlineData("property pattern naming the bound in a tuple pattern", "MIST0253", "Cannot call 'Loud' on " + Value + ": it is not readonly.")]
+    [InlineData("property pattern on a cast in a tuple literal", "MIST0253", "Cannot call 'Loud' on " + Value + ": it is not readonly.")]
+    [InlineData("property pattern after a type test", "MIST0253", "Cannot call 'Loud' on " + Value + ": it is not readonly.")]
+    [InlineData("property pattern on a stored struct", "MIST0253", "Cannot call 'Total' on " + Value + ": it is not readonly.")]
+    [InlineData("nested pattern on a stored struct", "MIST0253", "Cannot call 'Total' on " + Value + ": it is not readonly.")]
+    [InlineData("list pattern", "MIST0253", "Cannot call 'Size' on " + Value + ": it is not readonly.")]
+    [InlineData("list pattern naming the bound element", "MIST0253", "Cannot call 'Loud' on " + Value + ": it is not readonly.")]
     [InlineData("setter", "MIST0254", "Cannot set 'Level' on " + Value + ": a readonly parameter admits no setter.")]
     [InlineData("field", "MIST0252", "Cannot assign to field 'Count' of " + Value + ".")]
     [InlineData("field of a stored struct", "MIST0252", "Cannot assign to field 'X' of " + Value + ".")]
@@ -75,6 +98,8 @@ public sealed class ReadonlyConstrainedReceiverTests
     [InlineData("auto getter")]
     [InlineData("call on what a field refers to")]
     [InlineData("nested pattern on what a field refers to")]
+    [InlineData("pattern on a field of a stored struct")]
+    [InlineData("tuple pattern on a value beside the constrained one")]
     [Trait("Tier", "2")]
     public void AReadOfAReadonlyConstrainedValueAndAUseOfWhatItRefersToAreAdmitted(string form)
     {
@@ -85,6 +110,10 @@ public sealed class ReadonlyConstrainedReceiverTests
     [InlineData("call", TypeParameterConstraintKind.Mutable)]
     [InlineData("getter", TypeParameterConstraintKind.Mutable)]
     [InlineData("property pattern", TypeParameterConstraintKind.Mutable)]
+    [InlineData("property pattern naming the bound", TypeParameterConstraintKind.Mutable)]
+    [InlineData("property pattern on a cast", TypeParameterConstraintKind.Mutable)]
+    [InlineData("property pattern naming the bound in a tuple pattern", TypeParameterConstraintKind.Mutable)]
+    [InlineData("list pattern", TypeParameterConstraintKind.Mutable)]
     [InlineData("setter", TypeParameterConstraintKind.Mutable)]
     [InlineData("field", TypeParameterConstraintKind.Mutable)]
     [InlineData("call", TypeParameterConstraintKind.Class)]
@@ -100,7 +129,7 @@ public sealed class ReadonlyConstrainedReceiverTests
     [Trait("Tier", "2")]
     public void AReadonlyParameterOfAReadonlyConstrainedTypeIsOneComplaintNamingTheParameter()
     {
-        foreach(var form in new[] { "call", "property pattern", "field" })
+        foreach(var form in new[] { "call", "property pattern", "property pattern naming the bound", "property pattern on a stored struct", "list pattern", "field" })
         {
             var finding = Assert.Single(Analyze(form, TypeParameterConstraintKind.Readonly, readonlyParameter: true));
 
@@ -131,6 +160,25 @@ public sealed class ReadonlyConstrainedReceiverTests
             "method group" => new FunctionReferenceExpression(node, t, bump, new FunctionType([], integer)),
             "getter" => Get(t, loud),
             "property pattern" => Test(t, new PropertyPattern(node, t.Type, [Subpattern(loud)])),
+            "property pattern naming the bound" => Test(t, Bound()),
+            "property pattern on a cast" => Test(new CastExpression(node, t, bound, [], bound), new PropertyPattern(node, bound, [Subpattern(loud)])),
+            "property pattern naming the bound in a switch" => new SwitchExpression(node, t, [new SwitchArm(node, Bound(), null, HandBuiltModel.Literal(integer, 1L))], integer),
+            "property pattern naming the bound on an optional" => Test(new LocalReferenceExpression(node, new LocalVariable("o", new UnionType([t.Type, model.Type("Void")]))), Bound()),
+            "property pattern naming the bound in a tuple pattern" => TestPair(t, Bound(), Any(integer)),
+            "property pattern on a cast in a tuple literal" => TestPair(new CastExpression(node, t, bound, [], bound), new PropertyPattern(node, bound, [Subpattern(loud)]), Any(integer)),
+            "property pattern after a type test" => Test(new LocalReferenceExpression(node, new LocalVariable("b", bound)),
+                new ConjunctionPattern(node, t.Type, [new TypeTestPattern(node, t.Type, null), Bound()])),
+            "property pattern on a stored struct" => Test(Read(t, spot), new PropertyPattern(node, point, [Subpattern(total)])),
+            "nested pattern on a stored struct" => Test(t, new PropertyPattern(node, t.Type, [Stored(new PropertyPattern(node, point, [Subpattern(total)]))])),
+            "list pattern" => Test(t, new ListPattern(node, [new ListPatternElement(Any(integer), false, integer)], t.Type)
+            { CountMember = new PropertyResult(size, bound, []), Indexer = item }),
+            "list pattern naming the bound element" => Test(new LocalReferenceExpression(node, new LocalVariable("many", bound)),
+                new ListPattern(node, [new ListPatternElement(Bound(), false, t.Type)], bound)),
+            "pattern on a field of a stored struct" => Test(t, new PropertyPattern(node, bound,
+                [Stored(new PropertyPattern(node, point, [new PropertySubpattern(node, x.Name, Any(integer), integer, new FieldResult(x, point, []))]))])),
+            "tuple pattern on a value beside the constrained one" => Test(
+                new TupleLiteralExpression(node, [t, new LocalReferenceExpression(node, new LocalVariable("b", bound))], [null, null], new TupleType([t.Type, bound])),
+                new TuplePattern(node, [Any(t.Type), Bound()], new TupleType([t.Type, bound]), null, null)),
             "setter" => Assign(Get(t, level)),
             "field" => Assign(Read(t, count)),
             "field of a stored struct" => Assign(Read(Read(t, spot), x)),
@@ -160,10 +208,32 @@ public sealed class ReadonlyConstrainedReceiverTests
         return new IsPatternExpression(HandBuiltModel.Node(), scrutinee, pattern, model.Type("Boolean"));
     }
 
+    private IsPatternExpression TestPair(Expression first, Pattern firstPattern, Pattern secondPattern)
+    {
+        var type = new TupleType([first.Type, integer]);
+        var literal = new TupleLiteralExpression(HandBuiltModel.Node(), [first, HandBuiltModel.Literal(integer, 1L)], [null, null], type);
+        return Test(literal, new TuplePattern(HandBuiltModel.Node(), [firstPattern, secondPattern], type, null, null));
+    }
+
+    private PropertyPattern Bound()
+    {
+        var test = new TypeTestPattern(HandBuiltModel.Node(), bound, null);
+        return new PropertyPattern(HandBuiltModel.Node(), bound, [Subpattern(loud)], typeTest: test);
+    }
+
+    private PropertySubpattern Stored(Pattern pattern)
+    {
+        return new PropertySubpattern(HandBuiltModel.Node(), spot.Name, pattern, point, new FieldResult(spot, bound, []));
+    }
+
+    private static CatchAllPattern Any(IMistType type)
+    {
+        return new CatchAllPattern(HandBuiltModel.Node(), type, new LocalVariable("read", type));
+    }
+
     private PropertySubpattern Subpattern(Property property)
     {
-        var binding = new CatchAllPattern(HandBuiltModel.Node(), integer, new LocalVariable("read", integer));
-        return new PropertySubpattern(HandBuiltModel.Node(), property.Name, binding, integer, new PropertyResult(property, bound, []));
+        return new PropertySubpattern(HandBuiltModel.Node(), property.Name, Any(integer), integer, new PropertyResult(property, property.DeclaringType!, []));
     }
 
     private AssignmentExpression Assign(Expression target)

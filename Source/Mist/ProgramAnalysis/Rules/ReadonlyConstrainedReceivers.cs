@@ -15,7 +15,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// and stops at the value itself: what a field of it refers to has a type of its own, as it does on any closed
 /// readonly type. A struct or tuple stored in a field is part of the value.
 /// </summary>
-internal static class ReadonlyConstrainedReceivers
+internal static partial class ReadonlyConstrainedReceivers
 {
     public static TypeParameter? ParameterOf(Expression? receiver)
     {

@@ -15,7 +15,7 @@ internal static class ConstructorInitializers
     {
         var constructed = new NewExpression(allocation.Node, allocation.Type, allocation.Arguments,
             allocation.Constructor, [], allocation.ParameterTypes)
-        { ContextTypes = allocation.ContextTypes, IsLeftToCSharp = allocation.IsLeftToCSharp };
+        { ContextTypes = allocation.ContextTypes, EmptySpreads = allocation.EmptySpreads, IsLeftToCSharp = allocation.IsLeftToCSharp };
         var result = render(constructed);
         var product = TypeNameEmitter.Emit(allocation.Type);
 

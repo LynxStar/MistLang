@@ -1,0 +1,151 @@
+using Mist.Common.Diagnostics;
+using Mist.Generated;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction.Resolution;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Scopes;
+using Storm.Runtime;
+
+namespace Mist.ProgramModel.Construction.Binding.Expressions;
+
+/// <summary>
+/// An index is written as the position its element access sits in has it written, wherever that reading binds,
+/// is taken as it stands by an indexer, and holds no switch arm, literal element or lambda result to a type the
+/// part does not already have. So a call left as the task it returns, a text read as a pattern and a literal
+/// typed by its elements' target each reach the indexer that takes them as that. A switch has the type of its
+/// target whatever its arms are, a literal the element type of its target and a lambda the result type of its
+/// target, so those parts are asked instead: one its type does not take as it is would owe a proof, or a
+/// conversion, that no indexer asked of it.
+/// Otherwise the index is written against the one parameter type the receiver's indexers give it, as an argument
+/// is against its parameter, and still as the position has it where an indexer takes that reading and the index
+/// cannot be written against the parameter at all. An element access also takes an Index or a Range where its
+/// indexer takes a position, so a switch that is an Index or a Range of itself stays one. Where the indexers give
+/// no one type, the position's target stands in where the index cannot be written without one and where no
+/// indexer takes what it is without one; any other index is written without a target, and a switch then against
+/// the parameter of the indexer that takes it. Each trial declares into a scope of its own, so a pattern's
+/// binding is not met a second time by the binding that follows it.
+/// </summary>
+internal static class IndexTarget
+{
+    internal static Expression Bind(ExpressionNode expression, IMistType receiverType, BindingContext ctx, BuilderContext context)
+    {
+        var written = ArgumentBinder.Unparenthesized(expression);
+        if(ArgumentBinder.PrimaryOf(written) is TupleLiteralExpressionPrimaryNode tuple)
+        {
+            using(ctx.PushTargetType(null))
+            {
+                return ArgumentBinder.BindUnsettledTuple(tuple, ctx, context);
+            }
+        }
+
+        var interner = context.ProgramModel.TypeInterner;
+        var parameterType = Indexability.SoleParameterType(receiverType, interner);
+        if(ctx.TargetType is { } enclosing && !ReferenceEquals(enclosing, parameterType))
+        {
+            var known = ctx.IndexReadings.Known(expression, enclosing);
+            var stands = known ?? StandsAsThePositionHasIt(expression, receiverType, parameterType, ctx, context);
+            ctx.IndexReadings.Made(expression, enclosing, stands);
+            if(stands)
+            {
+                return known is null
+                    ? ctx.IndexReadings.AsTried(() => ExpressionBinder.BindExpression(expression, ctx, context))
+                    : ExpressionBinder.BindExpression(expression, ctx, context);
+            }
+        }
+
+        var unchosen = parameterType is null && (ctx.TargetType is not null || ctx.TargetTypeIsFailed);
+        var alone = unchosen || (parameterType is not null && HoldsSwitch(expression)) ? Trial(expression, ctx, context, targeted: false) : null;
+        var positional = alone is { Type: var own } && (Indexability.IsIndex(own) || Indexability.IsRange(own));
+
+        if(unchosen)
+        {
+            var indexers = Indexability.Indexers(receiverType);
+            var choice = alone is null || positional || indexers.Count == 0 ? null : Indexability.Select(indexers, receiverType, alone, context);
+            if(alone is null || choice is { Selected: null, Ambiguous.Count: 0 })
+            {
+                return ExpressionBinder.BindExpression(expression, ctx, context);
+            }
+
+            parameterType = HoldsSwitch(expression) ? Indexability.WrittenAgainst(choice, interner) : null;
+        }
+
+        using(ctx.PushTargetType(positional ? null : parameterType))
+        {
+            return ExpressionBinder.BindExpression(expression, ctx, context);
+        }
+    }
+
+    private static bool StandsAsThePositionHasIt(
+        ExpressionNode expression, IMistType receiverType, IMistType? parameterType, BindingContext ctx, BuilderContext context)
+    {
+        var interner = context.ProgramModel.TypeInterner;
+        var indexers = Indexability.Indexers(receiverType);
+
+        if(indexers.Count == 0
+            || Trial(expression, ctx, context, targeted: true, followed: true) is not { } targeted
+            || Indexability.WrittenAgainst(Indexability.Select(indexers, receiverType, targeted, context), interner) is not { } parameter
+            || !ConversionClassifier.IsImplicit(targeted.Type, parameter, interner))
+        {
+            return false;
+        }
+
+        if(!HoldsAPartToMore(targeted, interner))
+        {
+            return true;
+        }
+
+        if(parameterType is null)
+        {
+            return false;
+        }
+
+        using(ctx.PushTargetType(parameterType))
+        {
+            return Trial(expression, ctx, context, targeted: true) is null;
+        }
+    }
+
+    private static bool HoldsAPartToMore(Expression index, TypeInterner interner)
+    {
+        return BodyWalker.DescendantsAndSelf(index).Any(part => part switch
+        {
+            SwitchExpression selection => selection.Arms.Any(arm => !ConversionClassifier.IsImplicit(arm.Result.Type, selection.Type, interner)),
+            ArrayLiteralExpression { IsTargetTyped: true } literal =>
+                literal.Elements.Any(element => !ConversionClassifier.IsImplicit(element.Type, literal.ElementType, interner)),
+            LambdaExpression { Result: { } result } lambda =>
+                ClosingSites.ResultTarget(lambda) is { } returned && !ConversionClassifier.IsImplicit(result.Type, returned, interner),
+            _ => false,
+        });
+    }
+
+    private static Expression? Trial(ExpressionNode expression, BindingContext ctx, BuilderContext context, bool targeted, bool followed = false)
+    {
+        Expression bound = null!;
+        var enclosing = ctx.Scope;
+        ctx.Scope = new BodyScope(enclosing);
+
+        try
+        {
+            using(ctx.PushTargetType(targeted ? ctx.TargetType : null, targeted && ctx.TargetTypeIsFailed, targeted ? ctx.TupleTargetElements : null))
+            {
+                var trial = context.Diagnostics.Withhold(() => bound = context.ProgramModel.Discarding(
+                    () => ctx.IndexReadings.Trying(() => ExpressionBinder.BindExpression(expression, ctx, context), followed)));
+                var failed = trial.Occurrences.Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error) || PriorFailure.Of(bound);
+                trial.Discard();
+
+                return failed ? null : bound;
+            }
+        }
+        finally
+        {
+            ctx.Scope = enclosing;
+        }
+    }
+
+    private static bool HoldsSwitch(SyntaxNode node)
+    {
+        return node is SwitchExpressionSuffixPostfixSuffixNode || node.Children().Any(child => child is not null && HoldsSwitch(child));
+    }
+}

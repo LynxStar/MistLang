@@ -114,7 +114,7 @@ public sealed class LentTemporaryTests
         var holder = f.New(1);
         var count = new Field("Count", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = f.Token };
         var twin = new Field("Twin", f.Token, OwnershipKind.Owned, default) { DeclaringType = f.Token };
-        MemberAccessExpression Twin(Expression of)
+        MemberAccessExpression twinOf(Expression of)
         {
             return new MemberAccessExpression(HandBuiltModel.Node(), of, "Twin", f.Token, member: new FieldResult(twin, f.Token, []));
         }
@@ -122,12 +122,12 @@ public sealed class LentTemporaryTests
         Expression initializer = read switch
         {
             "copied field" => new MemberAccessExpression(HandBuiltModel.Node(), holder, "Count", f.Int32, member: new FieldResult(count, f.Token, [])),
-            "owned field" => Twin(holder),
+            "owned field" => twinOf(holder),
             "copied field of an owned field"
-                => new MemberAccessExpression(HandBuiltModel.Node(), Twin(holder), "Count", f.Int32, member: new FieldResult(count, f.Token, [])),
-            "owned field of an owned field" => Twin(Twin(holder)),
-            "call on an owned field" => f.CallOn(Twin(holder), conditional: false),
-            "owned field lent to a call" => f.Call(f.Peek, Twin(holder)),
+                => new MemberAccessExpression(HandBuiltModel.Node(), twinOf(holder), "Count", f.Int32, member: new FieldResult(count, f.Token, [])),
+            "owned field of an owned field" => twinOf(twinOf(holder)),
+            "call on an owned field" => f.CallOn(twinOf(holder), conditional: false),
+            "owned field lent to a call" => f.Call(f.Peek, twinOf(holder)),
             _ => f.CallOn(holder, conditional: false),
         };
 

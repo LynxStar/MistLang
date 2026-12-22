@@ -78,6 +78,19 @@ public sealed class ReadonlyParameterReceiverTests
     }
 
     [Theory]
+    [InlineData("(c.Inner ?? d).Count = 1", FieldAssigned, "Cannot assign to field 'Count' of 'c.Inner', reached through readonly parameter 'c'.")]
+    [InlineData("(c.Inner ?? d).Level = 1", SetsProperty, "Cannot set 'Level' on 'c.Inner', reached through readonly parameter 'c': a readonly parameter admits no setter.")]
+    [InlineData("(c.Inner ?? d).Bump()", CallsMutable, "Cannot call 'Bump' on 'c.Inner', reached through readonly parameter 'c': it is not readonly.")]
+    public void AMutationThroughACoalescedReceiverIsRefusedNamingTheOperandFromTheReadonlyParameter(string shape, string expected, string message)
+    {
+        var finding = Assert.Single(Analyze(shape, ParameterKind.Readonly));
+
+        Assert.Equal(expected, finding.Number.Value);
+        Assert.Equal(message, finding.Message);
+        Assert.Empty(Analyze(shape, ParameterKind.Plain));
+    }
+
+    [Theory]
     [InlineData("c.Bump()", "Cannot call 'Bump' on readonly parameter 'c': it is not readonly.")]
     [InlineData("c.Count = 1", "Cannot assign to field 'Count' of readonly parameter 'c'.")]
     [InlineData("c.Level = 1", "Cannot set 'Level' on readonly parameter 'c': a readonly parameter admits no setter.")]
@@ -417,10 +430,19 @@ public sealed class ReadonlyParameterReceiverTests
             "c.Inner.Fixed = 1" => new ExpressionStatement(Write(PropertyOf(FieldOf(c, inner), fixedLevel, 37))),
             "c.Inner[0] = 1" => new ExpressionStatement(Write(
                 new IndexExpression(HandBuiltModel.Node(37), FieldOf(c, inner), HandBuiltModel.Literal(integer, 0L), integer) { Indexer = slots })),
+            "(c.Inner ?? d).Count = 1" => new ExpressionStatement(Write(FieldOf(Coalesced(c), count, 37))),
+            "(c.Inner ?? d).Level = 1" => new ExpressionStatement(Write(PropertyOf(Coalesced(c), level, 37))),
+            "(c.Inner ?? d).Bump()" => new ExpressionStatement(Call(Coalesced(c), bump)),
             "var read = c.Inner.Count" => new LocalDeclarationStatement(new LocalVariable("read", integer), FieldOf(FieldOf(c, inner), count)),
             "var read = c.Self" => new LocalDeclarationStatement(new LocalVariable("read", counter), PropertyOf(c, self)),
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
         };
+    }
+
+    private CoalesceExpression Coalesced(LocalReferenceExpression c)
+    {
+        var d = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("d", counter) { Parameter = new Parameter("d", counter) });
+        return new CoalesceExpression(HandBuiltModel.Node(), FieldOf(c, inner), d, counter);
     }
 
     private Field Member(Field field)

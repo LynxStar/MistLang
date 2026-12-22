@@ -415,6 +415,28 @@ internal static partial class BodyEmitter
         }
     }
 
+    private static bool EmitNumberComparison(BinaryExpression binary, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(!ClrEnumNumber.ComparesNumber(binary))
+        {
+            return false;
+        }
+
+        var precedence = GetPrecedence(binary.OperatorKind);
+        emit(binary.Left, precedence);
+        writer.Append($" {MapBinaryOperator(binary.OperatorKind)} ");
+        emit(binary.Right, precedence + 1);
+        return true;
+
+        void emit(Expression operand, int bare)
+        {
+            var number = operand is LiteralExpression ? null : ClrEnumNumber.Compared(operand.Type);
+            writer.Append(number is null ? "" : $"(({number})");
+            EmitSubExpression(operand, number is null ? bare : PrefixPrecedence, writer, diagnostics);
+            writer.Append(number is null ? "" : ")");
+        }
+    }
+
     private static bool EmitAbsentEntry(Expression value, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         if(target is null || !OptionalUnion.IsVoid(TypeNameEmitter.Closed(value.Type))

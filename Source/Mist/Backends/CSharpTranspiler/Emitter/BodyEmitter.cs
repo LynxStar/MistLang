@@ -363,8 +363,8 @@ internal static partial class BodyEmitter
     /// <summary>
     /// A task nobody kept still has to complete, so it is bound to a temporary and awaited at scope
     /// exit rather than left running -- the same obligation a named binding carries, and the reason it
-    /// takes the same shape. Only reachable in an ASYNC context: a sync one awaits the call where it
-    /// stands, so the statement is an await by the time it arrives here and never a bare task.
+    /// takes the same shape. A sync context awaits a call where it stands, so it gets here only with a
+    /// task it asked for, by the functor or a block, and <see cref="AsyncPromotion"/> lets it await.
     /// </summary>
     private static void EmitDiscardedTask(object scope, Expression task, Action rest, CSharpWriter writer, DiagnosticBag diagnostics)
     {
@@ -1012,14 +1012,14 @@ internal static partial class BodyEmitter
             // other way to spell one. A value task is CONSTRUCTED FROM that task rather than run
             // separately: ValueTask has no Run of its own, and wrapping is what its constructor is for.
             case AsyncBlockExpression asyncBlock:
-                writer.Append(asyncBlock.IsValueTask
-                    ? $"new {TypeNameEmitter.Emit(asyncBlock.Type)}({TypeNames.Of("System.Threading.Tasks.Task")}.Run(() =>"
-                    : $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run(() =>");
+                var awaits = !blockingAwaits && AsyncPromotion.EmitsAsync(asyncBlock);
+                writer.Append(asyncBlock.IsValueTask ? $"new {TypeNameEmitter.Emit(asyncBlock.Type)}(" : "");
+                writer.Append($"{TypeNames.Of("System.Threading.Tasks.Task")}.Run({(awaits ? "async " : "")}() =>");
                 writer.AppendLine();
 
                 using(writer.Block())
                 {
-                    WithCleanupAwaits(false, () => EmitReturningUnit(false, asyncBlock.Body, writer, diagnostics));
+                    WithCleanupAwaits(awaits, () => EmitReturningUnit(false, asyncBlock.Body, writer, diagnostics));
                 }
 
                 writer.Append(asyncBlock.IsValueTask ? "))" : ")");
@@ -1326,15 +1326,7 @@ internal static partial class BodyEmitter
                 break;
 
             case IndexExpression elementAccess when Based(elementAccess) is { } indexed:
-                EmitReachReceiver(elementAccess.Receiver, indexed, writer, diagnostics);
-                writer.Append("[");
-                if(BaseMembers.MarkerArgument(indexed) is { } marker)
-                {
-                    writer.Append($"{marker}, ");
-                }
-
-                EmitEntering(elementAccess.Index, elementAccess.ParameterType, writer, diagnostics);
-                writer.Append("]");
+                EmitReachedIndex(elementAccess, indexed, writer, diagnostics);
                 break;
 
             case IndexExpression elementAccess:
@@ -1352,11 +1344,9 @@ internal static partial class BodyEmitter
                     writer.Append($"{OverloadNames.MarkerArgument(indexMarker)}, ");
                 }
 
-                if(elementAccess.Indexer is { ParametersList: [var slot] } indexer
-                    && OverloadPinning.CastForArgument(elementAccess.Index, slot.Type,
-                        elementAccess.ParameterType ?? slot.Type, OverloadPinning.Overloaded(indexer)) is { } pinnedIndex)
+                if(OverloadPinning.CastForIndex(elementAccess) is { } pinnedIndex)
                 {
-                    EmitPinnedArgument(elementAccess.Index, elementAccess.ParameterType ?? slot.Type, pinnedIndex, writer, diagnostics);
+                    EmitPinnedArgument(elementAccess.Index, elementAccess.ParameterType ?? elementAccess.Indexer!.ParametersList[0].Type, pinnedIndex, writer, diagnostics);
                 }
                 else
                 {
@@ -1597,6 +1587,7 @@ internal static partial class BodyEmitter
                 writer.Append(
                     UnsafeReach.Implicit(fieldRef.Field)
                     ?? HeldStorage(fieldRef.Field, null, diagnostics)
+                    ?? AbsorbedStorage.Place(fieldRef.Field)
                     ?? FieldReceiver.Of(fieldRef.Field) + IdentifierSpelling.Of(fieldRef.Field.Name));
                 break;
             case PropertyReferenceExpression projected when ProjectedValueAccess.Declaring(projected) is { } declaring:
@@ -1608,6 +1599,7 @@ internal static partial class BodyEmitter
                 writer.Append(
                     UnsafeReach.Implicit(propertyRef.Property)
                     ?? HeldStorage(propertyRef.Property, null, diagnostics)
+                    ?? AbsorbedStorage.Place(propertyRef.Property)
                     ?? ReceiverSpelling.Qualifier(propertyRef.Property.DeclaringType, propertyRef.Property.Modifiers.IsStatic)
                         + (QualifiedCall.Name(EnclosingType, propertyRef.Property) ?? IdentifierSpelling.Of(propertyRef.Property.Name)));
                 break;
@@ -1799,6 +1791,12 @@ internal static partial class BodyEmitter
             EmitMemberAccess(
                 callee, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, callee.TypeArguments), writer, diagnostics,
                 CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver), lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
+        }
+        else if(invocation.Receiver is LambdaExpression invoked)
+        {
+            writer.Append($"(({TypeNameEmitter.Emit(invoked.Type)})(");
+            EmitLambda(invoked, writer, diagnostics);
+            writer.Append("))");
         }
         else
         {
@@ -2966,6 +2964,17 @@ internal static partial class BodyEmitter
         if(UnsafeReach.Access(memberAccess, () => RenderAt(memberAccess.Receiver, PostfixPrecedence, diagnostics)) is { } reached)
         {
             writer.Append(reached);
+            return;
+        }
+
+        if(receiverAs is null && memberAccess is { Receiver: ThisExpression, IsConditional: false } && AbsorbedStorage.Place(memberAccess.Member switch
+        {
+            FieldResult own => own.Field,
+            PropertyResult own => own.Property,
+            _ => null,
+        }) is { } absorbed)
+        {
+            writer.Append(absorbed);
             return;
         }
 

@@ -1,8 +1,10 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
@@ -61,6 +63,76 @@ internal static partial class BodyEmitter
         }
 
         writer.Append(SlotBases.Forwarder((MemberType)reach.Closing.Definition, reach.Member));
+    }
+
+    private static void EmitReachedIndex(IndexExpression index, Reach reach, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var receiver = index.Receiver;
+        var replayed = index.FromEnd is null || IsBoundCallOperand(receiver)
+            || (IsPlainRead(receiver) && (CountedIndexDistance(index) is LiteralExpression || BaseMembers.UsesConstraint(receiver.Type, reach)));
+        IDisposable? location = null;
+
+        if(replayed)
+        {
+            EmitReachReceiver(receiver, reach, writer, diagnostics);
+        }
+        else
+        {
+            var captured = TemporaryName();
+            var held = new LocalReferenceExpression(receiver.Node, new LocalVariable(captured, receiver.Type));
+
+            // A value type's setter has to reach the receiver's own storage, which a captured copy is not.
+            if(BaseMembers.UsesConstraint(receiver.Type, reach) && IsReceiverLocation(receiver)
+                && ReadonlyStorage.Of(receiver, member: null, FlowGraphs.Shared.Clones) is null)
+            {
+                var carrier = IndexerLocations.Carrier(TypeNameEmitter.EmitInferable(receiver.Type));
+                writer.Append($"{carrier}.Reference(new {carrier}(ref {RenderLocation(receiver, diagnostics)}) is var {captured} ? {captured} : default)");
+                location = new BoundCallScope(new() { [held] = $"{carrier}.Reference({captured})" });
+            }
+            else
+            {
+                writer.Append("(");
+                EmitReachReceiver(receiver, reach, writer, diagnostics);
+                writer.Append($" is var {captured} ? {captured} : default)");
+            }
+
+            receiver = held;
+        }
+
+        using var bound = location;
+        writer.Append("[");
+        if(BaseMembers.MarkerArgument(reach) is { } marker)
+        {
+            writer.Append($"{marker}, ");
+        }
+
+        if(BaseMembers.CountRead(index, receiver) is { } counted)
+        {
+            writer.Append(CountedOffset(index, RenderAt(counted, PostfixPrecedence, diagnostics), diagnostics));
+        }
+        else
+        {
+            EmitEntering(index.Index, index.ParameterType, writer, diagnostics);
+        }
+
+        writer.Append("]");
+    }
+
+    private static string CountedOffset(IndexExpression index, string count, DiagnosticBag diagnostics)
+    {
+        if(CountedIndexDistance(index) is not { } distance || IsBoundCallOperand(index.Index))
+        {
+            return $"(({TypeNameEmitter.Emit(index.Index.Type)})({RenderAt(index.Index, AssignmentPrecedence, diagnostics)})).GetOffset({count})";
+        }
+
+        var subtracted = RenderAt(distance, PostfixPrecedence, diagnostics);
+        if(distance is LiteralExpression)
+        {
+            return $"{count} - {subtracted}";
+        }
+
+        var held = TemporaryName();
+        return $"({subtracted} is var {held} ? {count} - {held} : default)";
     }
 
     private static void EmitReachReceiver(Expression receiver, Reach reach, CSharpWriter writer, DiagnosticBag diagnostics, bool methodGroup = false)

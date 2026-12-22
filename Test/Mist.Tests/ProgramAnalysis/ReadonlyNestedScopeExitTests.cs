@@ -68,19 +68,32 @@ public sealed class ReadonlyNestedScopeExitTests
     [InlineData("lambda-result", true)]
     [InlineData("lambda-body", true)]
     [InlineData("local-function", true)]
+    [InlineData("async-in-lambda", true)]
+    [InlineData("async-in-local-function", true)]
+    [InlineData("async-in-async", false)]
     public void InferenceCountsTheExitsOfANestedScopeThatRunsAndNotOfAFunctionNothingCalls(string scope, bool expectedReadonly)
     {
         Assert.Equal(expectedReadonly, new ReadonlyInference().IsReadonly(Peek(Nested(scope), isReadonly: false)));
     }
 
-    [Fact]
-    public void AMemberThatCallsALambdaDiscardingALinearResultIsNotInferredReadonly()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AMemberThatCallsALambdaDiscardingALinearResultIsNotInferredReadonly(bool inAsyncBlock)
     {
-        var lambda = Discarding();
+        var lambda = inAsyncBlock ? f.Lambda(HandBuiltModel.Block(Nested("async-block"))) : Discarding();
         var held = new LocalVariable("held", lambda.Type);
         var call = new InvocationExpression(HandBuiltModel.Node(), Ref(held), [], f.Void, method: null, []);
 
         Assert.False(new ReadonlyInference().IsReadonly(Peek(HandBuiltModel.Block(Declare(held, lambda), Run(call)), isReadonly: false)));
+    }
+
+    [Fact]
+    public void AMemberThatCallsALocalFunctionWhoseAsyncBlockDiscardsALinearResultIsNotInferredReadonly()
+    {
+        var inner = f.Function("inner", HandBuiltModel.Block(Nested("async-block")));
+
+        Assert.False(new ReadonlyInference().IsReadonly(Peek(HandBuiltModel.Block(new LocalFunctionStatement(inner, []), Run(f.Call(inner))), isReadonly: false)));
     }
 
     [Fact]
@@ -98,8 +111,16 @@ public sealed class ReadonlyNestedScopeExitTests
             "lambda-body" => Run(f.Lambda(body)),
             "lambda-in-lambda" => Run(f.Lambda(HandBuiltModel.Block(Run(Discarding())))),
             "local-function" => new LocalFunctionStatement(f.Function("inner", body), []),
-            _ => Declare(f.Local("pending", f.ValueTaskOf(f.Int32)), new AsyncBlockExpression(HandBuiltModel.Node(), body, f.ValueTaskOf(f.Int32), isValueTask: true)),
+            "async-in-lambda" => Run(f.Lambda(HandBuiltModel.Block(Nested("async-block")))),
+            "async-in-local-function" => new LocalFunctionStatement(f.Function("inner", HandBuiltModel.Block(Nested("async-block"))), []),
+            "async-in-async" => Async(HandBuiltModel.Block(Nested("async-block"))),
+            _ => Async(body),
         };
+    }
+
+    private LocalDeclarationStatement Async(Block body)
+    {
+        return Declare(f.Local("pending", f.ValueTaskOf(f.Int32)), new AsyncBlockExpression(HandBuiltModel.Node(), body, f.ValueTaskOf(f.Int32), isValueTask: true));
     }
 
     private LambdaExpression Discarding()

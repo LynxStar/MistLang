@@ -169,15 +169,15 @@ internal sealed partial class ReadonlyInference(
         {
             var origins = new Origins(root, member, ScopeKind.Readonly, keepsReceiver: KeepsReceiver);
 
-            var visited = BodyWalker.DescendantsAndSelf(root, (Parent: (object?)null, Current: (object?)null),
-                static (node, previous) => (previous.Current, node));
+            var visited = BodyWalker.DescendantsAndSelf(root, (Parent: (object?)null, Current: (object?)null, Deferred: false),
+                static (node, previous) => (previous.Current, node, previous.Deferred || node is LambdaExpression or LocalFunctionStatement));
             foreach(var (node, position) in visited)
             {
                 var readsTarget = position.Parent is not AssignmentExpression assignment
                     || !ReferenceEquals(node, assignment.Target)
                     || AnalysisContext.AssignmentDirection(assignment).HasFlag(AccessDirection.Read);
                 if(Writes(node, readsTarget, origins, member, callees)
-                    || (node is AsyncBlockExpression block && ExitWrites(block.Body, member, callees)))
+                    || (!position.Deferred && node is AsyncBlockExpression block && ExitWrites(block.Body, member, callees)))
                 {
                     return true;
                 }

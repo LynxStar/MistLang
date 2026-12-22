@@ -22,12 +22,15 @@ internal static class UnionStorage
     }
 
     /// <summary>
-    /// The constituents after the first that spell an entry's own type again, as a Standard type beside its CLR twin.
+    /// Which of the union's spellings of one type the constituent is, as a Standard type beside its CLR twin: zero for the first.
     /// Each is tested through an accessor of its own, because C# refuses a switch arm an earlier one on the same accessor covers.
     /// </summary>
-    public static IReadOnlyList<IMistType> OtherSpellings(Entry entry)
+    public static int SpellingIndex(UnionType union, IMistType constituent)
     {
-        return [.. entry.Constituents.Skip(1).Where(member => ConversionRelation.IsIdentity(member, entry.Member))];
+        var key = UnionTypeKey.Of(constituent, keepsRoutedSlots: true);
+        var spellings = union.Constituents.Where(member => UnionTypeKey.Of(member, keepsRoutedSlots: true) == key)
+            .Select(UnionTypeKey.Spelling).Distinct(StringComparer.Ordinal).ToList();
+        return Math.Max(0, spellings.IndexOf(UnionTypeKey.Spelling(constituent)));
     }
 
     public static bool DistinguishesPurity(UnionType union)

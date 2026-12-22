@@ -23,20 +23,30 @@ internal static class UnionTypeKey
             : union.Constituents;
     }
 
+    public static string Spelling(IMistType type)
+    {
+        return string.Join(",", Declarations(type).Select(declared => declared.FullyQualifiedName));
+    }
+
     private static bool NamesARuntimeTwin(IMistType type)
+    {
+        return Declarations(type).Any(declared => ClrSpelling.DeclaredName(declared) != declared.FullyQualifiedName);
+    }
+
+    private static IEnumerable<DeclaredType> Declarations(IMistType type)
     {
         return type switch
         {
-            TypeAlias { AliasedType: { } aliased } => NamesARuntimeTwin(aliased),
-            IQualifiedType qualified => NamesARuntimeTwin(qualified.ReferentType),
-            ConstructedType constructed => NamesARuntimeTwin(constructed.Definition) || constructed.TypeArguments.Any(NamesARuntimeTwin)
-                || (constructed.Enclosing is { } enclosing && NamesARuntimeTwin(enclosing)),
-            ITupleType tuple => tuple.ElementTypes.Any(NamesARuntimeTwin),
-            IFunctionType function => function.ParameterTypes.Append(function.ReturnType).Any(NamesARuntimeTwin),
-            UnionType union => union.Constituents.Any(NamesARuntimeTwin),
-            LiftedType { Value: TypePackValue pack } => pack.Elements.Any(NamesARuntimeTwin),
-            DeclaredType declared => ClrSpelling.DeclaredName(declared) != declared.FullyQualifiedName,
-            _ => false,
+            TypeAlias { AliasedType: { } aliased } => Declarations(aliased),
+            IQualifiedType qualified => Declarations(qualified.ReferentType),
+            ConstructedType constructed => (constructed.Enclosing is { } enclosing ? Declarations(enclosing) : [])
+                .Concat(Declarations(constructed.Definition)).Concat(constructed.TypeArguments.SelectMany(Declarations)),
+            ITupleType tuple => tuple.ElementTypes.SelectMany(Declarations),
+            IFunctionType function => function.ParameterTypes.Append(function.ReturnType).SelectMany(Declarations),
+            UnionType union => union.Constituents.SelectMany(Declarations),
+            LiftedType { Value: TypePackValue pack } => pack.Elements.SelectMany(Declarations),
+            DeclaredType declared => [declared],
+            _ => [],
         };
     }
 

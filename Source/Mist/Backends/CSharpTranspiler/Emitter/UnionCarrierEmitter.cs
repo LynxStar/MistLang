@@ -58,11 +58,13 @@ internal static class UnionCarrierEmitter
             {
                 EmitAccessors(union, entry.Member, entry.Tag, inline, writer);
 
-                foreach(var spelling in UnionStorage.OtherSpellings(entry))
+                var respelled = entry.Constituents.Where(member => UnionStorage.SpellingIndex(union, member) > 0)
+                    .Select(member => UnionCarrierNames.TestAccessor(member, union)).Distinct(StringComparer.Ordinal);
+                foreach(var accessor in respelled)
                 {
                     var type = Optional(entry.Member, TypeNameEmitter.EmitErased(entry.Member));
                     writer.WriteBlankLine();
-                    writer.WriteLine($"public {type} {UnionCarrierNames.TestAccessor(spelling, union)} => {UnionCarrierNames.TestAccessor(entry.Member, union)};");
+                    writer.WriteLine($"public {type} {accessor} => {UnionCarrierNames.TestAccessor(entry.Member, union)};");
                 }
             }
 

@@ -66,9 +66,7 @@ internal static class UnionCarrierNames
         var tested = UnionStorage.AdmittedPurityVariants(union, constituent).Count > 0 || UnionStorage.SiblingClosings(union, constituent).Count > 0
             ? $"{accessor}ForTest"
             : accessor;
-        var respelled = UnionStorage.Members(union).SelectMany(UnionStorage.OtherSpellings)
-            .Any(other => other.FullyQualifiedName == constituent.FullyQualifiedName);
-        return respelled ? $"{tested}ǀ{OverloadNames.Encoded(constituent.FullyQualifiedName)}" : tested;
+        return UnionStorage.SpellingIndex(union, constituent) is > 0 and var spelling ? $"{tested}ǀ{spelling}" : tested;
     }
 
     public static string CarrierName(UnionType union)

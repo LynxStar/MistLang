@@ -110,6 +110,33 @@ public sealed class UnionTypeKeyTests
         Assert.Equal(UnionCarrierNames.TagTest(intrinsic, both), UnionCarrierNames.TagTest(projected, both));
     }
 
+    [Theory]
+    [InlineData("closing")]
+    [InlineData("tuple")]
+    public void ATypeHoldingBothSpellings_HasOneAccessorForEachAndNoneThatForwardsToItself(string shape)
+    {
+        var box = HandBuiltModel.Class("Box");
+        IMistType holding(string @namespace, string? runtimeType)
+        {
+            var held = Declared("Regex", @namespace, runtimeType);
+            return shape == "closing" ? slots.Closed(box, held) : new TupleType([held, slots.Int]);
+        }
+
+        var intrinsic = holding("Standard", "System.Text.RegularExpressions.Regex");
+        var projected = holding("System.Text.RegularExpressions", "System.Text.RegularExpressions.Regex");
+        var own = holding("Probe", null);
+        var both = Union(slots.Int, intrinsic, projected, own);
+        var reversed = Union(slots.Int, projected, own, intrinsic);
+
+        string[] accessors = [.. both.Constituents.Select(member => UnionCarrierNames.TestAccessor(member, both))];
+        Assert.Equal(4, accessors.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(accessors.Order(StringComparer.Ordinal), reversed.Constituents.Select(member => UnionCarrierNames.TestAccessor(member, reversed)).Order(StringComparer.Ordinal));
+        Assert.Equal(UnionCarrierNames.NarrowingAccessor(own, both), UnionCarrierNames.TestAccessor(own, both));
+        Assert.All(UnionStorage.Members(both), entry => Assert.Equal(0, UnionStorage.SpellingIndex(both, entry.Member)));
+        Assert.Equal([0, 1], new[] { intrinsic, projected }.Select(member => UnionStorage.SpellingIndex(both, member)).Order());
+        Assert.Equal(UnionCarrierNames.TagTest(intrinsic, both), UnionCarrierNames.TagTest(projected, both));
+    }
+
     private string CarrierNameBesideVoid(UnionType inner)
     {
         return UnionCarrierNames.CarrierName(Union(new TupleType([inner, slots.Int]), Declared("Void", "Standard")));

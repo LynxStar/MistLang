@@ -87,11 +87,11 @@ internal static partial class MatchedSpaces
         });
     }
 
-    // Every refinement in one union alias carries the alias's name, so for a refinement a shared name proves nothing.
+    // Two refinements of one declaration may close it over different values, which TypeIdentity does not compare.
     internal static bool SameConstituent(IMistType? left, IMistType? right)
     {
         return ReferenceEquals(left, right) || (left is not null && right is not null
-            && Requirement.Refined(left) is null && Requirement.Refined(right) is null && ConversionRelation.IsIdentity(left, right));
+            && !ContractImplication.HasRefinement(left) && !ContractImplication.HasRefinement(right) && TypeIdentity.Same(left, right));
     }
 
     private static ValueAlgebra<object> Sum(IReadOnlyList<ValueAlgebra<object>> slots, Func<Pattern, object[]?> primary)

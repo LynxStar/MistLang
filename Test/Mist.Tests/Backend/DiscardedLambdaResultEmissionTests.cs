@@ -79,6 +79,21 @@ public sealed class DiscardedLambdaResultEmissionTests
     }
 
     [Fact]
+    public void AnAsyncLambdaAwaitsASelectionOfTasksItDiscards()
+    {
+        var f = new LifetimeFragments();
+        var later = new Method("Later", f.Task, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var target = f.Model.Interner.GetOrCreateFunctionType([], f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Task<>"), [f.Void]));
+        var chosen = new CoalesceExpression(HandBuiltModel.Node(), f.Call(later), f.Call(later), f.Task);
+
+        var emitted = Stored(f, new LambdaExpression(HandBuiltModel.Node(), [], chosen, null, false, target) { IsAsync = true });
+
+        Assert.Contains("    var __e1 = Sink.Later() ?? Sink.Later();\n    try\n    {\n    }\n    finally\n    {\n        await __e1;\n    }", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("GetResult", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("MistTasks.Complete", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AnAsyncLambdaDropsARelevantValueItDiscards()
     {
         var f = new LifetimeFragments();

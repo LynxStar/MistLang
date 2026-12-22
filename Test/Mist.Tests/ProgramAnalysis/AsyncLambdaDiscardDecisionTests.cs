@@ -54,11 +54,14 @@ public sealed class AsyncLambdaDiscardDecisionTests
     }
 
     [Theory]
-    [InlineData(false, "void", true)]
-    [InlineData(true, "task-of-void", false)]
-    public void OnlyASynchronousLambdaEndsADiscardedTaskWhereItStands(bool isAsync, string returned, bool endsInPlace)
+    [InlineData(false, "void", "call", true)]
+    [InlineData(true, "task-of-void", "call", false)]
+    [InlineData(false, "void", "coalesce", true)]
+    [InlineData(true, "task-of-void", "coalesce", false)]
+    public void OnlyASynchronousLambdaEndsADiscardedTaskWhereItStands(bool isAsync, string returned, string shape, bool endsInPlace)
     {
-        var pending = f.Call(new Method("Later", f.Task, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink });
+        var later = new Method("Later", f.Task, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        Expression pending = shape == "call" ? f.Call(later) : new CoalesceExpression(HandBuiltModel.Node(), f.Call(later), f.Call(later), f.Task);
         var lambda = new LambdaExpression(HandBuiltModel.Node(), [], pending, null, false, f.Model.Interner.GetOrCreateFunctionType([], Returned(returned)))
         {
             IsAsync = isAsync,
@@ -68,8 +71,28 @@ public sealed class AsyncLambdaDiscardDecisionTests
         plan.DiscardAt(lambda);
 
         Assert.Same(pending, EndedValues.DiscardedBy(lambda));
-        Assert.Equal(endsInPlace, EndedValues.Scopeless(lambda));
+        Assert.Same(endsInPlace ? null : pending, EndedValues.AwaitedBy(lambda));
         Assert.Equal(endsInPlace, plan.EndsAtStatement(pending));
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void AnAsyncLambdaCompletesNoTaskInsideTheValueItDiscards(bool isAsync, int completed)
+    {
+        var later = new Method("Later", f.Task, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var chosen = new CoalesceExpression(HandBuiltModel.Node(), f.Call(later), LifetimeFragments.Ref(f.Local("kept", f.Task)), f.Task);
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], chosen, null, false,
+            f.Model.Interner.GetOrCreateFunctionType([], Returned(isAsync ? "task-of-void" : "void")))
+        {
+            IsAsync = isAsync,
+        };
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+
+        plan.DiscardAt(lambda);
+
+        Assert.Null(EndedValues.AwaitedBy(lambda));
+        Assert.Equal(completed, plan.Discarded.Count());
     }
 
     private IMistType Returned(string returned)

@@ -1,5 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Driver.Contracts;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Scaffolding;
@@ -128,6 +130,12 @@ public sealed class ProgramModelBuilder
         foreach(var clone in clones)
         {
             NewtypeConversions.SynthesizeDerived(clone, context.ProgramModel.TypeInterner);
+        }
+
+        // Binding a body walks base chains and needs them to end. ProgramAnalysisRunner reports the cycle and reads no body.
+        if(InheritanceCycleAnalyzer.Decide(SourceTypes.Of(programModel)).Count > 0)
+        {
+            return programModel;
         }
 
         // Phase 3.

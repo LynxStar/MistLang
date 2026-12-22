@@ -395,6 +395,7 @@ internal static partial class TypeEmitter
                 SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                TupleNameBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 IteratorBoilerplateEmitter.Emit(
                     concrete, [.. methods, .. restated.Where(entry => !entry.Explicit && !entry.RoutedClosing && entry.GeneratedName is null).Select(entry => entry.Method)],
                     writer, ref anyEmitted);

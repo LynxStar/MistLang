@@ -47,6 +47,13 @@ internal sealed class DeclarationFragments
         return type;
     }
 
+    public StructType Struct(string name)
+    {
+        var type = new StructType(name, "Refusal", new Scope(null), null, At<BodyTypeTypeDeclarationNode>()) { Modifiers = Public };
+        Types.Add(type);
+        return type;
+    }
+
     public AbstractType Abstract(string name)
     {
         var type = new AbstractType(name, "Refusal", new Scope(null), null, At<BodyTypeTypeDeclarationNode>()) { Modifiers = Public };

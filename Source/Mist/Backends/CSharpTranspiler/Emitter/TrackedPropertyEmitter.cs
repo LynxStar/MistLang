@@ -48,16 +48,16 @@ internal static class TrackedPropertyEmitter
         }
     }
 
-    public static void EmitStore(Property property, string propertyName, bool isStatic, CSharpWriter writer)
+    public static void EmitStore(Property property, string propertyName, bool isStatic, bool init, CSharpWriter writer)
     {
-        if(property.Setter is not { IsAuto: true } setter)
+        if(property.Setter is not { IsAuto: true })
         {
             return;
         }
 
         var runtime = ConstructionLowering.Runtime();
         var modifiers = isStatic ? "internal static" : "internal";
-        var keyword = setter.IsInit ? "init" : "set";
+        var keyword = init ? "init" : "set";
         var target = isStatic ? propertyName : $"this.{propertyName}";
         writer.WriteLine($"{modifiers} ({TypeNameEmitter.Emit(property.Type)} Value, {runtime}.State Constructed) {ConstructionLowering.PropertyStore(property)}");
         using(writer.Block())

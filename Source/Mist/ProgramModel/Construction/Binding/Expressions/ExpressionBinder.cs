@@ -374,7 +374,8 @@ internal static class ExpressionBinder
         BuilderContext context,
         IReadOnlyList<SlotCapture>? captures = null)
     {
-        var (settled, writtenRef, choice) = BindConstructorCall(type, argumentList, node, ctx, context);
+        var (settled, writtenRef, choice) = BindConstructorCall(
+            type, argumentList, node, ctx, context, ReceiverAccess.Creatable(ConstructorsOf(type), ctx.Scope));
 
         if(initializer is null && settled is [var only] && LiteralBinder.AsRegexLiteral(only, type) is { } pattern)
         {
@@ -433,18 +434,21 @@ internal static class ExpressionBinder
         ArgumentListNode? argumentList,
         Storm.Runtime.SyntaxNode node,
         BindingContext ctx,
-        BuilderContext context)
+        BuilderContext context,
+        IReadOnlyList<Constructor>? candidates = null)
     {
         if(type is TypeParameter parameter)
         {
             return TypeParameterConstruction.Bind(parameter, argumentList, node, ctx, context);
         }
 
+        candidates ??= ConstructorsOf(type);
+
         var (arguments, writtenRef) = ArgumentBinder.Bind(
-            argumentList, ConstructorsOf(type), ctx, context, type as ConstructedType);
+            argumentList, candidates, ctx, context, type as ConstructedType);
 
         var choice = SelectConstructor(
-            type, arguments, writtenRef, node, new LambdaTrials(ctx, context), new ContextualExpressionTrials(ctx, context), context);
+            type, candidates, arguments, writtenRef, node, new LambdaTrials(ctx, context), new ContextualExpressionTrials(ctx, context), context);
 
         var settled = choice.FailureExpression is not null
             ? arguments
@@ -466,6 +470,7 @@ internal static class ExpressionBinder
     /// </summary>
     private static OverloadChoice<Constructor> SelectConstructor(
         IMistType type,
+        IReadOnlyList<Constructor> declared,
         IReadOnlyList<Expression> arguments,
         IReadOnlyList<bool> argumentIsRef,
         Storm.Runtime.SyntaxNode node,
@@ -479,8 +484,6 @@ internal static class ExpressionBinder
         {
             return new OverloadChoice<Constructor> { Selected = null };
         }
-
-        var declared = ConstructorsOf(type);
 
         if(declared.Count == 0)
         {

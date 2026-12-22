@@ -13,26 +13,50 @@ internal sealed class Signatures(
     IReadOnlyDictionary<object, MemberSignature> members, IReadOnlyDictionary<object, MemberSignature> getters, IReadOnlyDictionary<object, MemberSignature> setters,
     IReadOnlyDictionary<object, MemberSignature>? roots = null)
 {
+    private List<Asked>? asking;
+
     public static Signatures Empty { get; } = new(new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>());
 
     public MemberSignature Of(object member)
     {
-        return members.GetValueOrDefault(member is Method { SourceDeclaration: { } declared } ? declared : member, MemberSignature.Nothing);
+        return Ask(members, member is Method { SourceDeclaration: { } declared } ? declared : member);
     }
 
     public MemberSignature OfGetter(object property)
     {
-        return getters.GetValueOrDefault(Declared(property), MemberSignature.Nothing);
+        return Ask(getters, Declared(property));
     }
 
     public MemberSignature OfSetter(object property)
     {
-        return setters.GetValueOrDefault(Declared(property), MemberSignature.Nothing);
+        return Ask(setters, Declared(property));
     }
 
     public MemberSignature OfRoot(object root)
     {
-        return roots?.GetValueOrDefault(root) ?? MemberSignature.Nothing;
+        return roots is null ? MemberSignature.Nothing : Ask(roots, root);
+    }
+
+    public (T Result, IReadOnlyList<Asked> Asked) Recording<T>(Func<T> check)
+    {
+        var asked = asking = [];
+
+        try
+        {
+            return (check(), asked);
+        }
+        finally
+        {
+            asking = null;
+        }
+    }
+
+    private MemberSignature Ask(IReadOnlyDictionary<object, MemberSignature> table, object key)
+    {
+        var answer = table.GetValueOrDefault(key, MemberSignature.Nothing);
+        asking?.Add(new Asked(table, key, answer));
+
+        return answer;
     }
 
     private static object Declared(object accessed)
@@ -41,4 +65,9 @@ internal sealed class Signatures(
             ? declaring.PropertiesList.Find(declared => ReferenceEquals(declared.Getter, property.Getter) && ReferenceEquals(declared.Setter, property.Setter)) ?? accessed
             : accessed;
     }
+}
+
+internal readonly record struct Asked(IReadOnlyDictionary<object, MemberSignature> Table, object Key, MemberSignature Answer)
+{
+    public bool Holds => Table.GetValueOrDefault(Key, MemberSignature.Nothing).ChecksAs(Answer);
 }

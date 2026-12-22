@@ -53,6 +53,10 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
                         new SequenceValue(SlotKind.Symbol, [.. conversion.AmbiguousOperators.Select(candidate => DiagnosticSnapshot.Symbol(candidate, CastAnalyzer.Signature(candidate)))]));
                     break;
 
+                case ReturnStatement { Value: null, Node: { } at, TargetType: { } result } when Assignability.JudgeBareReturn(result) is { } missing:
+                    context.Report(missing, at, [], DiagnosticSnapshot.Type(result));
+                    break;
+
                 case InvocationExpression call when context.HasFailure(call.Receiver):
                     continue;
             }
@@ -65,6 +69,11 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
             foreach(var site in SlotBorrowArguments.Of(node))
             {
                 CheckBorrow(context, site);
+            }
+
+            foreach(var unwritten in RefArguments.Unwritten(node))
+            {
+                ReportUnwritten(context, unwritten);
             }
         }
 
@@ -90,7 +99,19 @@ internal sealed class AssignabilityAnalyzer : IProgramAnalyzer
             {
                 CheckBorrow(context, site);
             }
+
+            if(RefArguments.UnwrittenInChain(root) is { } unwritten)
+            {
+                ReportUnwritten(context, unwritten);
+            }
         }
+    }
+
+    private static void ReportUnwritten(AnalysisContext context, UnwrittenRef unwritten)
+    {
+        context.Report(
+            unwritten.Descriptor, unwritten.Argument.Node, [unwritten.Argument],
+            new NameValue(unwritten.Parameter.Name), new NameValue(Spelled(SlotBorrowArguments.Location(unwritten.Argument)) ?? "argument"));
     }
 
     private static void CheckBorrow(AnalysisContext context, SlotBorrowSite site)

@@ -51,17 +51,17 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
 
     internal Method? Judge(MethodInfo method, MemberType declaringType, out Withholding? withheld)
     {
-        return MethodProjector.Judge(method, declaringType, ProjectingResolver(), out withheld);
+        return MethodProjector.Judge(method, declaringType, ClrReadonlyMembers.Of(method.DeclaringType), ProjectingResolver(), out withheld);
     }
 
     internal Property? Judge(PropertyInfo property, MemberType declaringType, out Withholding? withheld)
     {
-        return PropertyProjector.Judge(property, declaringType, ProjectingResolver(), out withheld);
+        return PropertyProjector.Judge(property, declaringType, ClrReadonlyMembers.Of(property.DeclaringType), ProjectingResolver(), out withheld);
     }
 
     internal Indexer? JudgeIndexer(PropertyInfo property, MemberType declaringType, out Withholding? withheld)
     {
-        return IndexerProjector.Judge(property, declaringType, ProjectingResolver(), out withheld);
+        return IndexerProjector.Judge(property, declaringType, ClrReadonlyMembers.Of(property.DeclaringType), ProjectingResolver(), out withheld);
     }
 
     /// <inheritdoc />
@@ -302,7 +302,6 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
                     {
                         FieldProjector.Project(concreteType, clrType, resolver);
                         ConstructorProjector.Project(concreteType, clrType, resolver);
-                        DisposableDetector.Apply(concreteType);
                     }
 
                     break;
@@ -311,9 +310,15 @@ internal sealed class AmbientTypeProviderV2 : IAmbientTypeSource
 
         foreach(var (fqn, clrType) in clrTypes)
         {
-            if(shells[fqn] is AbstractType derived)
+            switch(shells[fqn])
             {
-                NativeSlotOverrides.Project(derived, clrType, resolver);
+                case AbstractType derived:
+                    NativeSlotOverrides.Project(derived, clrType, resolver);
+                    break;
+
+                case ConcreteType concreteType:
+                    DisposableDetector.Apply(concreteType);
+                    break;
             }
         }
     }

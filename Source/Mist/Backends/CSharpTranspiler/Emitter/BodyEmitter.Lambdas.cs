@@ -149,16 +149,17 @@ internal static partial class BodyEmitter
         {
             var ending = LifetimeLowering.Active.EndsAtStatement(result);
             var unit = YieldsUnit(lambda);
-            var discarded = EndedValues.ReturnsNothing(lambda) && (!unit || ending);
+            var discarded = EndedValues.ReturnsNothing(lambda) && (!unit || ending || lambda.IsAsync);
             var discard = discarded && !ending ? DiscardedResult.Lead(result) : null;
             var owners = LifetimeLowering.Active.Bound(result);
 
             var slot = lambda.IsAsync ? TaskResult.Of(ResultTypeOf(lambda)) : ResultTypeOf(lambda);
 
             var keeps = KeepsWithin(result);
+            var awaited = discarded && EndedValues.AwaitedBy(lambda) is not null;
 
             if(call is null && localFunction is null && !lambda.Parameters.Any(parameter => CapturedReceivers.Box(parameter) is not null)
-                && !keeps && !NeedsStatements(result, discarded) && !RestoresAfterStatement(result) && LentValues.Within(result).Count == 0 && discard is null && owners.Count == 0 && !(ending && unit))
+                && !keeps && !NeedsStatements(result, discarded) && !RestoresAfterStatement(result) && LentValues.Within(result).Count == 0 && discard is null && owners.Count == 0 && !(discarded && unit) && !awaited)
             {
                 writer.Append(" ");
                 EmitEntering(result, slot, writer, diagnostics);
@@ -172,9 +173,18 @@ internal static partial class BodyEmitter
                 EmitLambdaBindings(lambda, call, localFunction is null, writer);
                 DeclareKeptLocals(result, writer);
                 List<(string?, string)> held = [.. LifetimeLowering.Lend(result, writer).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
-                EmitWrapped(held, 0, () => EmitWithPatternOwners(owners, () => EmitSequenced(result, discarded ? discard : "return ", writer, diagnostics, slot: slot,
-                    constructionReturn: !discarded && slot is not null && ConstructionLowering.Carries(slot) ? call : null), writer), writer);
-                if(ending && unit)
+                EmitWrapped(held, 0, () =>
+                {
+                    if(awaited)
+                    {
+                        EmitDiscardedTask(result, result, () => { }, writer, diagnostics);
+                        return;
+                    }
+
+                    EmitWithPatternOwners(owners, () => EmitSequenced(result, discarded ? discard : "return ", writer, diagnostics, slot: slot,
+                        constructionReturn: !discarded && slot is not null && ConstructionLowering.Carries(slot) ? call : null), writer);
+                }, writer);
+                if(discarded && unit)
                 {
                     writer.WriteLine(UnitReturn);
                 }

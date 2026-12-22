@@ -69,15 +69,17 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     internal void DiscardAt(object site)
     {
-        if(EndedValues.DiscardedBy(site) is { } expression)
-        {
-            DiscardValue(expression, scopeless: site is ForStatement or LambdaExpression);
-        }
+        End(EndedValues.EndingAt(site));
     }
 
     internal void DiscardValue(Expression expression, bool scopeless)
     {
-        foreach(var ending in EndedValues.Ending(expression, scopeless))
+        End(EndedValues.Ending(expression, scopeless));
+    }
+
+    private void End(IEnumerable<DiscardedEnd> endings)
+    {
+        foreach(var ending in endings)
         {
             if(ending.WhenSelected)
             {
@@ -168,6 +170,14 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         return marks.TryGetValue(node, out var found)
             ? found.Where(mark => mark.AtArgument == atArgument && NeedsFlag(mark.Owner)).ToList()
             : [];
+    }
+
+    internal void Restate(Expression written, Expression restated)
+    {
+        if(marks.TryGetValue(written, out var found))
+        {
+            marks[restated] = found;
+        }
     }
 
     public bool Gates(InvocationExpression call)

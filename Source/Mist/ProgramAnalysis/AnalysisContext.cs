@@ -116,7 +116,7 @@ internal sealed class AnalysisContext(
     /// </summary>
     public AccessDirection DirectionOf(object node)
     {
-        if(!assignedBy.TryGetValue(node, out var assignment))
+        if(!assignedBy.TryGetValue(node, out var assignment) || StorageLocations.ReturnedReference(node) is not null)
         {
             return AccessDirection.Read;
         }

@@ -156,7 +156,7 @@ internal static class ExtensionBlockEmitter
         writer.WriteLine(
             $"public static {TypeNameEmitter.Emit(property.Type)} get_{property.Name}"
             + $"{TypeParameters(typeParameters)}"
-            + $"({Parameters([.. SlotRoutes.HiddenParameters(SlotRoutes.Carried(typeParameters))], property.Modifiers.IsStatic, block, receiver)})");
+            + $"({Parameters([.. SlotRoutes.HiddenParameters(SlotRoutes.Carried(typeParameters))], property.Modifiers.IsStatic, block, receiver, StructReceivers.ByLocation(property))})");
         ConstraintEmitter.Emit(typeParameters, writer);
 
         using(writer.Block())
@@ -169,6 +169,7 @@ internal static class ExtensionBlockEmitter
             else if(getter.ExpressionBody is { } expression)
             {
                 using var lifetimes = LifetimeLowering.Enter(expression, property);
+                using var stamps = BodyEmitter.RegisterStamps(expression, writer);
                 BodyEmitter.EmitOwnedSequenced(expression, "return ", property.Type, writer, diagnostics);
             }
         }

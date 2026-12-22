@@ -11,16 +11,24 @@ internal static class PropertyProjector
     public static void Project(MemberType memberType, Type clrType, AmbientTypeResolver resolver)
     {
         var properties = clrType.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+        var trusted = ClrReadonlyMembers.Of(clrType);
 
         foreach(var prop in properties)
         {
             // Skip indexers — they're projected by IndexerProjector.
-            if(prop.GetIndexParameters().Length > 0)
+            var isIndexer = IndexerProjector.IsIndexer(prop);
+            if(isIndexer is null)
+            {
+                var reason = HasVisibleAccessor(prop) ? WithholdingReason.UnresolvableType : WithholdingReason.NonPublic;
+                memberType.WithheldMembers.Add(new Withholding(reason).Snapshot(prop));
+            }
+
+            if(isIndexer is not false)
             {
                 continue;
             }
 
-            if(Judge(prop, memberType, resolver, out var withheld) is { } projected)
+            if(Judge(prop, memberType, trusted, resolver, out var withheld) is { } projected)
             {
                 memberType.PropertiesList.Add(projected);
             }
@@ -32,7 +40,7 @@ internal static class PropertyProjector
     }
 
     internal static Property? Judge(
-        PropertyInfo prop, MemberType memberType, AmbientTypeResolver resolver, out Withholding? withheld)
+        PropertyInfo prop, MemberType memberType, ClrReadonlyMembers? trusted, AmbientTypeResolver resolver, out Withholding? withheld)
     {
         if(!HasVisibleAccessor(prop))
         {
@@ -51,9 +59,6 @@ internal static class PropertyProjector
             return null;
         }
 
-        var getter = CreateGetter(prop);
-        var setter = CreateSetter(prop);
-
         var accessibility = ClrAccessibilityMap.FromProperty(prop);
         var modifiers = new MemberModifiers
         {
@@ -68,9 +73,9 @@ internal static class PropertyProjector
         var projected = new Property(prop.Name, resolvedType, modifiers)
         {
             DeclaringType = memberType,
-            Getter = getter,
-            Setter = setter,
-            SlotKind = MethodProjector.SlotKindOf(prop.GetMethod ?? prop.SetMethod),
+            Getter = CreateGetter(prop, modifiers, trusted),
+            Setter = CreateSetter(prop),
+            SlotKind = MethodProjector.SlotKindOf(prop, resolver.MetadataRows),
         };
 
         AttributeProjector.Project(prop, projected.AttributesList, memberType.Scope, resolver);
@@ -93,7 +98,7 @@ internal static class PropertyProjector
         return method.IsPublic || method.IsFamily || method.IsFamilyOrAssembly;
     }
 
-    private static PropertyAccessor? CreateGetter(PropertyInfo prop)
+    private static PropertyAccessor? CreateGetter(PropertyInfo prop, MemberModifiers modifiers, ClrReadonlyMembers? trusted)
     {
         if(prop.GetMethod is { } getMethod && IsVisibleMethod(getMethod))
         {
@@ -101,6 +106,7 @@ internal static class PropertyProjector
             {
                 Accessibility = ClrAccessibilityMap.FromMethod(getMethod),
                 IsClrStaticInterfaceSlot = MethodProjector.IsStaticInterfaceSlot(getMethod),
+                OwnModifiers = trusted?.Contains(getMethod) == true ? modifiers with { IsReadonly = true } : null,
             };
         }
 

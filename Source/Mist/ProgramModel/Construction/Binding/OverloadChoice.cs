@@ -16,6 +16,8 @@ internal sealed class OverloadChoice<T>
 
     public bool NoArityMatch { get; init; }
 
+    public bool IsLeftToCSharp { get; init; }
+
     /// <summary>
     /// The receiver's type arguments and the method's own, together. <see cref="Selected"/> is the
     /// declaration, so its signature has to be read through this.
@@ -31,6 +33,12 @@ internal sealed class OverloadChoice<T>
     /// The arity matches, empty unless every one of them failed applicability.
     /// </summary>
     public IReadOnlyList<T> Unresolvable { get; init; } = [];
+
+    /// <summary>
+    /// Some <see cref="Unresolvable"/> candidate is refused by nothing but a target-dependent argument
+    /// built on a value that already failed, which the argument, still unbound, cannot itself say.
+    /// </summary>
+    public bool FailedEarlier { get; init; }
 
     /// <summary>
     /// The arity matches, empty unless every one of them is generic and left a type parameter

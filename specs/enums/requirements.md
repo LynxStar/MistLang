@@ -187,3 +187,4 @@ A cast in Mist is sugar for calling a conversion function, and a cast to an enum
 6. WHEN no member's value equals it, THE result SHALL be void.
 7. WHEN the result of `(E)value` is used where E is expected without first being narrowed -- by an `is E` pattern or a `??` fallback -- THE Semantic_Model SHALL report a type error, as for any other value of type `E?`.
 8. THE Compiler SHALL produce no runtime failure path for a cast to an enum: a value no member holds yields void, never an exception and never an absent value typed as E.
+9. WHERE E is a .NET enum marked `[Flags]`, criteria 5 and 6 SHALL NOT apply, nor the void of criterion 8: the result SHALL be the operand's value as a present E, whether or not a single member holds it, so `(FileAttributes)3` is `ReadOnly` and `Hidden` together. Such a value stands for several members at once, and how Mist represents that is not decided here.

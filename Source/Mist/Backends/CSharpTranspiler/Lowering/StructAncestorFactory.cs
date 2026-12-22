@@ -4,6 +4,7 @@ using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -71,7 +72,7 @@ internal static class StructAncestorFactory
     /// <summary>
     /// One order used by both the declaration and every call site, which is what keeps them matched.
     /// </summary>
-    public static ImmutableArray<FactoryMember> Members(FlattenedStruct flattened)
+    public static ImmutableArray<FactoryMember> Members(FlattenedStruct flattened, StructType? absorbing = null)
     {
         var members = ImmutableArray.CreateBuilder<FactoryMember>();
 
@@ -85,7 +86,10 @@ internal static class StructAncestorFactory
             if(HoldsState(property))
             {
                 using var inherited = TypeEmitter.Substituting(flattened.PropertyPaths.GetValueOrDefault(property));
-                members.Add(new FactoryMember(property.Name, TypeNameEmitter.Emit(property.Type)));
+                members.Add(new FactoryMember(BackingStorage.Slot(property), TypeNameEmitter.Emit(property.Type))
+                {
+                    Carried = BackingStorage.Slot(StructFlattener.Inheritable(property, absorbing)),
+                });
             }
         }
 
@@ -113,14 +117,15 @@ internal static class StructAncestorFactory
     }
 
     /// <summary>
-    /// Whether a property has storage of its own for the factory to write. Only an instance auto-property
-    /// does: a computed one derives its value from members already carried, so transporting it would
-    /// mean assigning a property with no setter -- which C# refuses even inside a constructor, and
-    /// which would also be duplicating state the factory already moves.
+    /// Whether a property has storage of its own for the factory to write: an instance auto-property, or
+    /// one whose accessors read or write <c>field</c>. A computed one derives its value from members
+    /// already carried, and <see cref="Property.HasBackingStorage"/> does not tell it apart here, because
+    /// <see cref="StructFlattener"/> gives an inherited computed property an automatic setter.
     /// </summary>
-    private static bool HoldsState(Property property)
+    public static bool HoldsState(Property property)
     {
-        return !property.Modifiers.IsStatic && AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter);
+        return !property.Modifiers.IsStatic && (property.UsesBackingField || property.Getter is { IsAuto: true }
+            || (AccessorEmitter.IsBodiless(property.Getter) && AccessorEmitter.IsBodiless(property.Setter)));
     }
 
     public static string Parameters(ImmutableArray<FactoryMember> members)
@@ -143,7 +148,11 @@ internal static class StructAncestorFactory
 }
 
 /// <summary>
-/// One member the factory transports, named as the struct declares it and typed as the struct
-/// carries it after any generic substitution.
+/// One member the factory transports, named by the slot that holds it on the struct, and by the slot a
+/// struct deriving from it carries the same value in, and typed as the struct carries it after any
+/// generic substitution.
 /// </summary>
-internal sealed record FactoryMember(string Name, string TypeName);
+internal sealed record FactoryMember(string Name, string TypeName)
+{
+    public string Carried { get; init; } = Name;
+}

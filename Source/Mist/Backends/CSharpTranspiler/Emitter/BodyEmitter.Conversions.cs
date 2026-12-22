@@ -119,6 +119,8 @@ internal static partial class BodyEmitter
         }
 
         using var subjectType = Subject(asExpression.Operand.Type);
+        using var entrySubject = asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType union
+            ? EntrySubject(TypeNameEmitter.Closed(constituent), union) : null;
         string tested;
         using(reencodes ? TypeNameEmitter.Erasing() : null)
         {
@@ -210,6 +212,17 @@ internal static partial class BodyEmitter
                 BackendDiagnostics.UnboundRefinementPredicate, node, null,
                 DiagnosticSnapshot.Type(refined, refined.Name), DiagnosticSnapshot.Type(refined.BaseType, refined.BaseType.Name));
         }
+    }
+
+    private static bool EmitClrDelegate(Expression value, IMistType? target, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(DelegateLowering.ClrDelegate(value, target) is not { } nominal)
+        {
+            return false;
+        }
+
+        writer.Append($"new {TypeNameEmitter.Emit(nominal)}({RenderAt(value, PostfixPrecedence, diagnostics)}.Invoke)");
+        return true;
     }
 
     internal static void EmitCoerced(

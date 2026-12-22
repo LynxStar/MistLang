@@ -32,7 +32,7 @@ internal static class StatementBinder
             WhileStatementStatementNode whileStatement => BindWhile(whileStatement.WhileStatement, ctx, context),
             ForStatementStatementNode forStatement => BindFor(forStatement.ForStatement, ctx, context),
             ForeachStatementStatementNode foreachStatement => BindForEach(foreachStatement.ForeachStatement, ctx, context),
-            BreakStatementStatementNode => new BreakStatement(),
+            BreakStatementStatementNode => new BreakStatement { Node = statement },
             RefRebindStatementStatementNode rebind => RefRebindBinder.Bind(rebind.RefRebind, ctx, context),
             ExpressionStatementStatementNode exprStatement => BindExpressionStatement(exprStatement, ctx, context),
             BlockStatementStatementNode nestedBlock => BindNestedBlock(nestedBlock.BlockStatement, ctx, context),
@@ -466,7 +466,7 @@ internal static class StatementBinder
     {
         if(returnStatement.Value is null)
         {
-            return new ReturnStatement(value: null, targetType: ctx.ReturnType);
+            return new ReturnStatement(value: null, targetType: ctx.ReturnType) { Node = returnStatement };
         }
 
         var target = ctx.ExitCodeType ?? ctx.ReturnType;
@@ -484,7 +484,7 @@ internal static class StatementBinder
 
         value = ImplicitConversions.At(value, target, context.ProgramModel.TypeInterner, (ctx.Scope, context));
 
-        return new ReturnStatement(value, target, returnStatement.RefKeyword is not null) { IsExitCode = ctx.ExitCodeType is not null };
+        return new ReturnStatement(value, target, returnStatement.RefKeyword is not null) { IsExitCode = ctx.ExitCodeType is not null, Node = returnStatement };
     }
 
     private static IfStatement BindIf(IfStatementNode node, BindingContext ctx, BuilderContext context)

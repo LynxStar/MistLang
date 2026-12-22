@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -23,7 +24,7 @@ internal static class EnumEmitter
 {
     public static void Emit(EnumType type, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var accessibility = MemberModifierEmitter.Spell(type.Modifiers.Accessibility);
+        var accessibility = CarrierVisibility.Spell(type.Modifiers.Accessibility, UnionSpecialization.GrantsAssemblyAccess(type));
         var underlying = TypeNameEmitter.Emit(type.UnderlyingType!);
 
         // Sealed because the variants ARE the type's population: a C#-side subclass could mint
@@ -36,9 +37,9 @@ internal static class EnumEmitter
             // already failing and Roslyn is never reached. Skipped rather than written as a
             // sentinel, which would add a C# error on generated code to a Mist error that names
             // the variant. Declared(type) keeps every other walk consistent with this one.
-            foreach(var member in Declared(type))
+            foreach(var member in EnumMemberOrder.Of(type).Where(member => member.Value is not null))
             {
-                writer.Write($"public static readonly {IdentifierSpelling.Of(type.Name)} {IdentifierSpelling.Of(member.Name)} = new {IdentifierSpelling.Of(type.Name)}(");
+                writer.Write($"public static readonly {IdentifierSpelling.Of(type.Name)} {EnumMemberSpelling.Of(type, member.Name)} = new {IdentifierSpelling.Of(type.Name)}(");
                 BodyEmitter.EmitExpression(member.Value!, writer, diagnostics);
                 writer.Append(");");
                 writer.AppendLine();
@@ -97,7 +98,7 @@ internal static class EnumEmitter
 
     private static string Q(EnumType type, EnumMember member)
     {
-        return $"{TypeNameEmitter.Emit(type)}.{IdentifierSpelling.Of(member.Name)}";
+        return $"{TypeNameEmitter.Emit(type)}.{EnumMemberSpelling.Of(type, member.Name)}";
     }
 
     private static IEnumerable<EnumMember> Declared(EnumType type)

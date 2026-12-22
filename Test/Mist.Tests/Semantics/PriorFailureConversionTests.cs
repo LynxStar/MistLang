@@ -49,6 +49,22 @@ public sealed class PriorFailureConversionTests
         Assert.False(local.IsFailed);
     }
 
+    [Theory]
+    [InlineData(true, false, true, true)]
+    [InlineData(false, false, true, false)]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, true, false, false)]
+    public void AReplaceFailsWithTheSlotWhoseOldValueItYieldsAndNotWithTheValueItStores(
+        bool slotFailed, bool valueFailed, bool isTake, bool expected)
+    {
+        var node = HandBuiltModel.Node();
+        var int32 = new HandBuiltModel().Type("Int32");
+        var slot = new LocalReferenceExpression(node, new LocalVariable("slot", int32) { IsFailed = slotFailed });
+        var value = new LocalReferenceExpression(node, new LocalVariable("value", int32) { IsFailed = valueFailed });
+
+        Assert.Equal(expected, PriorFailure.Of(new ReplaceExpression(node, slot, value, int32, isTake)));
+    }
+
     private static Diagnostic Deferred()
     {
         return DiagnosticFixtures.Occurrence("MIST0390", DiagnosticSeverity.Error,

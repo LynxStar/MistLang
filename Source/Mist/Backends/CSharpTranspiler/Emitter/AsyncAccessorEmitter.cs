@@ -59,7 +59,7 @@ internal static class AsyncAccessorEmitter
         }
 
         var nameOf = AsyncAccessors.Name(name, setter, offset);
-        var visibility = accessor.Accessibility == Accessibility.Private ? Accessibility.Private : modifiers.Accessibility;
+        var visibility = AccessorAccess.Level(accessor, modifiers.Accessibility, owner is Property property ? property.DeclaringType : (owner as Indexer)?.DeclaringType);
         var receiver = AsyncAccessorReceiver.ForPromoted(owner, accessor, self);
         var prefix = MemberModifierEmitter.Emit(modifiers with { Accessibility = visibility, IsStatic = modifiers.IsStatic || receiver is not null }, false);
         var type = TypeNameEmitter.Emit(result);
@@ -127,6 +127,7 @@ internal static class AsyncAccessorEmitter
             else if(accessor.ExpressionBody is { } expression)
             {
                 using var lifetimes = LifetimeLowering.Enter(expression, owner);
+                using var stamps = BodyEmitter.RegisterStamps(expression, writer);
                 BodyEmitter.EmitOwnedSequenced(expression, setter ? null : "return ", setter ? null : result, writer, diagnostics,
                     constructionReturn: setter ? null : construction);
             }

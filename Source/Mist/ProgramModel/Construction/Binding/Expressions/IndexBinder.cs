@@ -41,7 +41,9 @@ internal static class IndexBinder
             return new IndexExpression(node, receiver, index, sliced);
         }
 
-        var indexers = Indexability.Indexers(receiver.Type, includeProjectedRange: isRange);
+        var declared = Indexability.Indexers(receiver.Type, includeProjectedRange: isRange);
+        var reachable = ReceiverAccess.Reachable(declared, indexer => indexer.Modifiers, receiver.Type, ctx.Scope);
+        var indexers = reachable.Count == 0 ? declared : reachable;
         var paths = indexers.Count == 0 ? null : Indexability.Paths(receiver.Type, includeProjectedRange: isRange);
         var choice = indexers.Count == 0 ? null : Indexability.Select(indexers, receiver.Type, index, context, ctx, paths);
         var indexerTakesRange = choice is { Ambiguous.Count: > 0 } || Indexability.Takes(choice, index.Type, context);
@@ -132,7 +134,7 @@ internal static class IndexBinder
             if(Indexability.Count(receiver.Type, ctx.Scope) is { Property: var count } found)
             {
                 Indexability.RecordCount(found, receiver.Type, node, ctx.Scope, context);
-                fromEnd = new CountedIndexer(selected, position, count);
+                fromEnd = new CountedIndexer(selected, position, count) { CountPath = found.BaseConstructions };
             }
             else
             {

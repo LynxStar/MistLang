@@ -27,6 +27,27 @@ public sealed class AssignabilityDecisionTests
         Assert.Same(ProgramAnalysisDiagnostics.NoImplicitConversion, diagnostic);
     }
 
+    [Theory]
+    [InlineData("integer", true)]
+    [InlineData("optional", true)]
+    [InlineData("type-parameter", true)]
+    [InlineData("void", false)]
+    [InlineData("error", false)]
+    public void ABareReturnIsRefusedUnlessTheResultIsVoid(string result, bool refused)
+    {
+        var input = new HandBuiltModel();
+        var type = result switch
+        {
+            "integer" => input.Type("Int32"),
+            "optional" => input.Interner.GetOrCreateUnionType([input.Type("Int32"), input.Type("Void")]),
+            "type-parameter" => new TypeParameter("T", 0, new Scope(null), null),
+            "void" => input.Type("Void"),
+            _ => ErrorType.Instance,
+        };
+
+        Assert.Same(refused ? ProgramAnalysisDiagnostics.ReturnNeedsValue : null, Assignability.JudgeBareReturn(type));
+    }
+
     [Fact]
     public void AnAnonymousTypeAcceptsACopyOfItsShapeCreatedWithoutAnInterner()
     {

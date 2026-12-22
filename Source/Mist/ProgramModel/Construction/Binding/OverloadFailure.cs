@@ -21,6 +21,15 @@ internal static class OverloadFailure
         where T : class, IOverload
     {
         var retained = children ?? arguments;
+
+        return choice.FailedEarlier
+            ? new ErrorExpression(node, retained)
+            : Retain(retained, node, diagnostics, () => Report(choice, candidates, arguments, description, node, diagnostics, frames));
+    }
+
+    public static ErrorExpression Retain(
+        IReadOnlyList<Expression> retained, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics, Action report)
+    {
         if(retained.Any(PriorFailure.Of))
         {
             return new ErrorExpression(node, retained);
@@ -28,13 +37,13 @@ internal static class OverloadFailure
 
         if(retained.Any(FailureDependency.NeedsAnalysis))
         {
-            var pending = diagnostics.Withhold(() => Report(choice, candidates, arguments, description, node, diagnostics, frames));
+            var pending = diagnostics.Withhold(report);
             var diagnostic = pending.Occurrences.Single();
             pending.Discard();
             return new ErrorExpression(node, retained, diagnostic);
         }
 
-        Report(choice, candidates, arguments, description, node, diagnostics, frames);
+        report();
         return new ErrorExpression(node, retained);
     }
 

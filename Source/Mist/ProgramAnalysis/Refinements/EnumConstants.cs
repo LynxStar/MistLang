@@ -1,6 +1,7 @@
 using Mist.ProgramModel;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -13,6 +14,17 @@ internal static class EnumConstants
         return Read(access, new HashSet<Expression>(ReferenceEqualityComparer.Instance));
     }
 
+    public static long? Of(EnumType declaring, EnumMember member)
+    {
+        return Stored(declaring, member, new HashSet<Expression>(ReferenceEqualityComparer.Instance));
+    }
+
+    private static long? Stored(IMistType declaring, EnumMember member, HashSet<Expression> visited)
+    {
+        return declaring is EnumType { DeclarationNode: not null, UnderlyingType: { } underlying }
+            && Read(member.Value, visited) is { } stored && Fits(underlying, stored) ? stored : null;
+    }
+
     private static long? Read(Expression? expression, HashSet<Expression> visited)
     {
         if(expression is null || !visited.Add(expression))
@@ -22,16 +34,8 @@ internal static class EnumConstants
 
         return expression switch
         {
-            MemberAccessExpression
-            {
-                IsConditional: false,
-                IsFailed: false,
-                Member: EnumMemberResult
-                {
-                    Member.Value: var stored,
-                    DeclaringType: EnumType { DeclarationNode: not null, UnderlyingType: { } underlying },
-                },
-            } => Read(stored, visited) is { } storedValue && Fits(underlying, storedValue) ? storedValue : null,
+            MemberAccessExpression { IsConditional: false, IsFailed: false, Member: EnumMemberResult { Member: var member, DeclaringType: var declaring } }
+                => Stored(declaring, member, visited),
 
             LiteralExpression literal when Requirement.IsIntegral(Requirement.Unrefined(literal.Type)) => literal.Value switch
             {

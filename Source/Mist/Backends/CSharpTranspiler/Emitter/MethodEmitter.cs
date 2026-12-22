@@ -45,7 +45,8 @@ internal static class MethodEmitter
         }
 
         var closing = method.ImplementedClosing;
-        var hidden = closing is null ? null : QualifiedCall.HiddenName(method);
+        var copy = UnionSpecialization.CopyOf(method);
+        var hidden = closing is null ? null : UnionSpecialization.Copied(QualifiedCall.HiddenName(method), copy);
         var declared = StaticCopyReach.Modifiers(method, owner);
         if(closing is not null)
         {
@@ -120,10 +121,11 @@ internal static class MethodEmitter
             }
         }
 
-        if(closing is not null)
+        if(closing is not null && UnionSpecialization.Bridges(closing, method, copy))
         {
             var (slot, substitution) = Contract(method, closing);
-            var name = ExplicitName(closing, method.Name)!;
+            using var bridging = TypeEmitter.Copying(slot, method, copy);
+            var name = $"{TypeNameEmitter.Emit(closing)}.{UnionSpecialization.Copied(method.Name, copy)}";
             var (bridge, arguments) = Forwarder(slot, method, name, diagnostics, substitution);
             writer.WriteBlankLine();
             using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
@@ -269,9 +271,9 @@ internal static class MethodEmitter
         {
             name = MonomorphSet.SpecializedName(method.Name, monomorph.Widths);
         }
-        else if(UnionSpecialization.CurrentMethod() is { } instance && ReferenceEquals(instance.Method, method))
+        else if(UnionSpecialization.CopyOf(method) is { } copied)
         {
-            name = UnionSpecialization.Name(method, instance.Arguments);
+            name = UnionSpecialization.Name(method, copied);
         }
         else if(UnionSpecialization.Current() is { } enclosing && UnionSpecialization.CollidingName(method, enclosing) is { } renamed)
         {
@@ -365,7 +367,7 @@ internal static class MethodEmitter
     private static bool IsCopy(Method method)
     {
         return !(Monomorph.InScope() is { } monomorph && monomorph.Owns(method.TypeParametersList))
-            && UnionSpecialization.CurrentMethod() is { } instance && ReferenceEquals(instance.Method, method);
+            && UnionSpecialization.CopyOf(method) is not null;
     }
 
     // The copy is closed over every carried parameter; a value-routed one stays its hidden parameter.
@@ -401,17 +403,17 @@ internal static class MethodEmitter
     }
 
     internal static (string Signature, string Arguments) Forwarder(
-        Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null)
+        Method slot, Method? answer, string name, DiagnosticBag diagnostics, TypeSubstitution? substitution = null, string? unpacked = null)
     {
         var closing = substitution is null || answer is null ? null : SlotSignatures.Closing(slot, answer, substitution);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution, abstractSignature: slot.DeclaringType is AbstractType);
-        return (EmitSignature(slot, diagnostics, name), ForwardingArguments(slot, answer, closing));
+        return (EmitSignature(slot, diagnostics, name), ForwardingArguments(slot, answer, closing, unpacked: unpacked));
     }
 
     internal static string ForwardingTypeArguments(Method slot, Method? answer = null)
     {
-        var declared = Declared(slot);
-        var associated = answer is null ? SlotLift.Synthesized(declared) : SlotLift.Forwarded(declared, Declared(answer));
+        var declared = Kept(slot);
+        var associated = answer is null ? SlotLift.Synthesized(declared) : SlotLift.Forwarded(declared, Kept(answer));
         var parameters = declared.Where(parameter => !SlotRoutes.IsValueRouted(parameter)).Select(DependentCarrierNames.Parameter)
             .Concat(associated.Select(TypeNameEmitter.Emit)).ToList();
 
@@ -426,7 +428,8 @@ internal static class MethodEmitter
     /// answer without one (a struct promise entails <c>new()</c>); then the declared arguments. An answer
     /// requiring less than its slot leaves the surplus unforwarded, which is the whole point of bridging.
     /// </summary>
-    internal static string ForwardingArguments(Method slot, Method? answer = null, TypeSubstitution? closing = null, Func<Parameter, string?>? spell = null)
+    internal static string ForwardingArguments(
+        Method slot, Method? answer = null, TypeSubstitution? closing = null, Func<Parameter, string?>? spell = null, string? unpacked = null)
     {
         var declared = Declared(slot);
         var answering = answer is null ? declared : Declared(answer);
@@ -463,6 +466,11 @@ internal static class MethodEmitter
                 var index = keys.FindIndex(promisedKey => ContextKeys.Same(promisedKey, key));
                 arguments.Add(index >= 0 ? ContextKeyWitnesses.Name(ordinals[index]) : ContextKeyWitnesses.Spell(key));
             }
+        }
+
+        if(unpacked is not null)
+        {
+            return string.Join(", ", unpacked.Length > 0 ? arguments.Append(unpacked) : arguments);
         }
 
         for(var i = 0; i < slot.ParametersList.Count; i++)

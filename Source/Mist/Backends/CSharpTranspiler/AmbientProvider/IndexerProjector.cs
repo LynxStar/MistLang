@@ -14,15 +14,16 @@ internal static class IndexerProjector
     public static void Project(MemberType memberType, Type clrType, AmbientTypeResolver resolver)
     {
         var properties = clrType.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+        var trusted = ClrReadonlyMembers.Of(clrType);
 
         foreach(var prop in properties)
         {
-            if(prop.GetIndexParameters().Length == 0)
+            if(IsIndexer(prop) is not true)
             {
                 continue;
             }
 
-            if(Judge(prop, memberType, resolver, out var withheld) is { } projected)
+            if(Judge(prop, memberType, trusted, resolver, out var withheld) is { } projected)
             {
                 memberType.IndexersList.Add(projected);
             }
@@ -33,8 +34,23 @@ internal static class IndexerProjector
         }
     }
 
+    /// <summary>
+    /// Null when the signature names a type the loaded assemblies do not hold, which skips the member.
+    /// </summary>
+    internal static bool? IsIndexer(PropertyInfo property)
+    {
+        try
+        {
+            return property.GetIndexParameters().Length > 0;
+        }
+        catch(Exception exception) when(GenericConstraintProjector.IsMetadataFailure(exception))
+        {
+            return null;
+        }
+    }
+
     internal static Indexer? Judge(
-        PropertyInfo prop, MemberType memberType, AmbientTypeResolver resolver, out Withholding? withheld)
+        PropertyInfo prop, MemberType memberType, ClrReadonlyMembers? trusted, AmbientTypeResolver resolver, out Withholding? withheld)
     {
         if(!HasVisibleAccessor(prop))
         {
@@ -60,9 +76,6 @@ internal static class IndexerProjector
             return null;
         }
 
-        var getter = IsVisibleMethod(prop.GetMethod) ? new PropertyAccessor { Accessibility = ClrAccessibilityMap.FromMethod(prop.GetMethod!) } : null;
-        var setter = IsVisibleMethod(prop.SetMethod) ? new PropertyAccessor { Accessibility = ClrAccessibilityMap.FromMethod(prop.SetMethod!) } : null;
-
         var accessibility = ClrAccessibilityMap.FromProperty(prop);
         var modifiers = new MemberModifiers
         {
@@ -73,13 +86,18 @@ internal static class IndexerProjector
             IsClrProjected = true,
             ClrResultIsNonNull = ClrNullability.ResultIsNonNull(prop, prop),
         };
+        var getterModifiers = trusted?.Contains(prop.GetMethod) == true ? modifiers with { IsReadonly = true } : (MemberModifiers?)null;
+        var getter = IsVisibleMethod(prop.GetMethod)
+            ? new PropertyAccessor { Accessibility = ClrAccessibilityMap.FromMethod(prop.GetMethod!), OwnModifiers = getterModifiers }
+            : null;
+        var setter = IsVisibleMethod(prop.SetMethod) ? new PropertyAccessor { Accessibility = ClrAccessibilityMap.FromMethod(prop.SetMethod!) } : null;
 
         var projected = new Indexer(resolvedType, parameters, modifiers)
         {
             DeclaringType = memberType,
             Getter = getter,
             Setter = setter,
-            SlotKind = MethodProjector.SlotKindOf(prop.GetMethod ?? prop.SetMethod),
+            SlotKind = MethodProjector.SlotKindOf(prop, resolver.MetadataRows),
         };
 
         AttributeProjector.Project(prop, projected.AttributesList, memberType.Scope, resolver);

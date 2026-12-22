@@ -2,7 +2,6 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -21,9 +20,9 @@ internal static class AccessorEmitter
         bool isReadonly,
         CSharpWriter writer,
         DiagnosticBag diagnostics,
-        IMistType? result = null, bool sole = false, StructType? self = null, bool memberReadonly = false, string? narrowed = null)
+        IMistType? result = null, string access = "", StructType? self = null, bool memberReadonly = false)
     {
-        var header = Header(accessor, isSetter, isReadonly, sole, narrowed);
+        var header = Header(accessor, isSetter, isReadonly, access);
 
         var structure = owner switch
         {
@@ -73,6 +72,7 @@ internal static class AccessorEmitter
             var factories = BodyEmitter.StructFactoryCaptures(expression, receiving);
             var defaultsToCapture = BodyEmitter.StructDefaultCaptures(expression, receiving);
             if(returnsRef || constructedGetter is not null || constructedSetter is not null || factories.Count > 0 || captured.Count > 0 || defaultsToCapture.Count > 0
+                || BodyEmitter.StampRegistrations(expression).Count > 0
                 || BodyEmitter.NeedsStatements(expression, discarded: isSetter) || BodyEmitter.OwnsPatterns(expression) || LentValues.Within(expression).Count > 0)
             {
                 writer.WriteLine(header);
@@ -84,6 +84,7 @@ internal static class AccessorEmitter
                     using var slots = SlotReach.OfStructClosures(captured, writer);
                     using var factoryScope = BodyEmitter.EnterFactoryCaptures(factories, writer);
                     using var defaultCaptures = BodyEmitter.CaptureDefaults(defaultsToCapture, writer);
+                    using var stamps = BodyEmitter.RegisterStamps(expression, writer);
                     var lead = isSetter ? null : returnsRef ? "return ref " : "return ";
                     BodyEmitter.EmitOwnedSequenced(expression, lead, result, writer, diagnostics,
                         constructionReturn: constructedGetter is not null && !returnsRef ? ConstructionLowering.CallParameter : null,
@@ -142,14 +143,14 @@ internal static class AccessorEmitter
         return BodyEmitter.EnterAccessorConstruction(call, receiver);
     }
 
-    public static string EmitBodiless(PropertyAccessor accessor, bool isSetter, string? narrowed = null)
+    public static string EmitBodiless(PropertyAccessor accessor, bool isSetter, string access)
     {
-        return $"{Header(accessor, isSetter, isReadonly: false, narrowed: narrowed)};";
+        return $"{Header(accessor, isSetter, isReadonly: false, access)};";
     }
 
-    public static void EmitOverStorage(PropertyAccessor accessor, bool isSetter, bool isReadonly, string storage, CSharpWriter writer, bool sole = false, string? narrowed = null)
+    public static void EmitOverStorage(PropertyAccessor accessor, bool isSetter, bool isReadonly, string storage, CSharpWriter writer, string access)
     {
-        writer.WriteLine($"{Header(accessor, isSetter, isReadonly, sole, narrowed)} => {(isSetter ? $"{storage} = value" : storage)};");
+        writer.WriteLine($"{Header(accessor, isSetter, isReadonly, access)} => {(isSetter ? $"{storage} = value" : storage)};");
     }
 
     public static bool IsBodiless(PropertyAccessor? accessor)
@@ -157,15 +158,12 @@ internal static class AccessorEmitter
         return accessor is null or { Body: null, ExpressionBody: null };
     }
 
-    internal static string Header(PropertyAccessor accessor, bool isSetter, bool isReadonly, bool sole = false, string? narrowed = null)
+    internal static string Header(PropertyAccessor accessor, bool isSetter, bool isReadonly, string access)
     {
         var keyword = isSetter
             ? accessor.IsInit ? "init" : "set"
             : "get";
 
-        // Public on an accessor means "whatever the member said", so only a narrowing is spelled.
-        var accessibility = !sole && accessor.Accessibility == Accessibility.Private ? narrowed ?? "private " : "";
-
-        return $"{accessibility}{(isReadonly ? "readonly " : "")}{keyword}";
+        return $"{access}{(isReadonly ? "readonly " : "")}{keyword}";
     }
 }

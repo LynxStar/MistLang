@@ -38,8 +38,7 @@ internal static class ConstraintSlotBridgeEmitter
                     continue;
                 }
 
-                var filler = fillers.FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
-                    && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner: null));
+                var filler = ConformanceAnswers.Forwarded(slot, substitution, fillers);
 
                 if(filler?.Method is not { } source || AsyncPromotion.IsPromoted(source))
                 {
@@ -53,7 +52,11 @@ internal static class ConstraintSlotBridgeEmitter
                     continue;
                 }
 
-                SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+                foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
+                {
+                    using var copy = TypeEmitter.Copying(slot, source, arguments);
+                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, substitution, bridged, writer, diagnostics, ref anyEmitted);
+                }
             }
         }
     }

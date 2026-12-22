@@ -34,6 +34,9 @@ internal static partial class BodyEmitter
     private static IMistType? matchedSubject;
 
     [ThreadStatic]
+    private static IMistType? heldSubject;
+
+    [ThreadStatic]
     private static bool copiedOptionalSubject;
 
     internal static IDisposable Subject(IMistType? type, bool copiedOptional = false)
@@ -46,19 +49,28 @@ internal static partial class BodyEmitter
         return new PatternSubject(type, matched, copiedOptional: false);
     }
 
+    private static IDisposable EntrySubject(IMistType constituent, UnionType union)
+    {
+        return new PatternSubject(patternSubject, constituent, copiedOptional: false,
+            UnionCarrierEmitter.AnswersForEveryEntry(union, constituent) ? union : null);
+    }
+
     private sealed class PatternSubject : IDisposable
     {
         private readonly IMistType? previous;
         private readonly IMistType? previousMatched;
+        private readonly IMistType? previousHeld;
         private readonly bool previousCopiedOptional;
 
-        public PatternSubject(IMistType? type, IMistType? matched, bool copiedOptional)
+        public PatternSubject(IMistType? type, IMistType? matched, bool copiedOptional, IMistType? held = null)
         {
             previous = patternSubject;
             previousMatched = matchedSubject;
+            previousHeld = heldSubject;
             previousCopiedOptional = copiedOptionalSubject;
             patternSubject = type;
             matchedSubject = matched;
+            heldSubject = held ?? matched ?? type;
             copiedOptionalSubject = copiedOptional;
         }
 
@@ -66,6 +78,7 @@ internal static partial class BodyEmitter
         {
             patternSubject = previous;
             matchedSubject = previousMatched;
+            heldSubject = previousHeld;
             copiedOptionalSubject = previousCopiedOptional;
         }
     }

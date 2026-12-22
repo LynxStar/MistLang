@@ -12,6 +12,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -106,9 +107,9 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static bool EmitLentReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics, bool lendSelection)
+    private static bool EmitLentReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics, bool lendSelection, bool awaitFollows)
     {
-        if(!OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)))
+        if(!OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) || LifetimeLowering.Active.HoldsOperand(Operands.Unwrapped(receiver)))
         {
             return false;
         }
@@ -119,7 +120,9 @@ internal static partial class BodyEmitter
         }
 
         var source = LocationOperand(receiver);
-        if(!lendSelection || !HasLenderSelection(source) || ContainsAwait(source) || PlanLocation(source) is not { MayHoldSource: true } plan)
+        var plan = PlanLocation(source);
+        if((awaitFollows || !LendsHeldSelection(receiver))
+            && !(lendSelection && plan.MayHoldSource && HasLenderSelection(source) && !ContainsAwait(source)))
         {
             return false;
         }
@@ -128,6 +131,14 @@ internal static partial class BodyEmitter
         EmitLocation(source, plan, writer, diagnostics, readOnly: false);
         writer.Append(")");
         return true;
+    }
+
+    internal static bool LendsHeldSelection(Expression receiver)
+    {
+        var source = LocationOperand(receiver);
+        return OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && HasLenderSelection(source) && !ContainsAwait(source)
+            && Operands.Selected(source).SelectMany(leaf => PatternBindings.YieldedOwners(source, leaf).Prepend(leaf))
+                .Any(held => LifetimeLowering.LentAt(held) is not null && !LifetimeLowering.Active.HoldsOperand(held));
     }
 
     internal static void EmitLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)
@@ -192,7 +203,25 @@ internal static partial class BodyEmitter
     {
         var source = LocationOperand(argument);
         return !blockingAwaits && source is CoalesceExpression or SwitchExpression
-            && !LendingConvention.AllowsPrivateCopy(source.Type) && !SelectionOwnsScrutinee(source);
+            && !LendingConvention.AllowsPrivateCopy(source.Type) && (!SelectionOwnsScrutinee(source) || YieldsHeldBinding(source));
+    }
+
+    /// <summary>
+    /// An arm's owning binding that the statement holds outlives the switch, so the selection can be
+    /// resumed by tag as long as no other leaf reaches into storage the switch itself releases.
+    /// </summary>
+    private static bool YieldsHeldBinding(Expression source)
+    {
+        var leaves = Operands.Selected(source).ToList();
+        if(!leaves.Exists(leaf => leaf is LocalReferenceExpression && NeedsHeldLocation(leaf)))
+        {
+            return false;
+        }
+
+        var bindings = BodyWalker.DescendantsAndSelf(source).OfType<Pattern>().Select(pattern => pattern.Binding).OfType<LocalVariable>()
+            .ToHashSet(ReferenceEqualityComparer.Instance);
+        return leaves.TrueForAll(leaf => NeedsHeldLocation(leaf)
+            || !BodyWalker.DescendantsAndSelf(leaf).OfType<LocalReferenceExpression>().Any(read => bindings.Contains(read.Local)));
     }
 
     private static bool SelectionOwnsScrutinee(Expression source)
@@ -259,6 +288,7 @@ internal static partial class BodyEmitter
             CompoundAssignmentExpression compound
                 when IsDirectLocation(compound.Target) && SameLocationType(compound.Target.Type, compound.Type)
                 => (LocationKind.CompoundAssignment, true),
+            LocalReferenceExpression when NeedsHeldLocation(source) => (LocationKind.Temporary, false),
             _ when IsDirectLocation(source) => (LocationKind.Direct, true),
             _ => (LocationKind.Temporary, false),
         };

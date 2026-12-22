@@ -12,10 +12,11 @@ internal static class MethodProjector
     public static void Project(MemberType memberType, Type clrType, AmbientTypeResolver resolver)
     {
         var methods = clrType.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly);
+        var trusted = ClrReadonlyMembers.Of(clrType);
 
         foreach(var method in methods)
         {
-            if(Judge(method, memberType, resolver, out var withheld) is { } projected)
+            if(Judge(method, memberType, trusted, resolver, out var withheld) is { } projected)
             {
                 memberType.MethodsList.Add(projected);
             }
@@ -27,7 +28,7 @@ internal static class MethodProjector
     }
 
     internal static Method? Judge(
-        MethodInfo method, MemberType memberType, AmbientTypeResolver resolver, out Withholding? withheld)
+        MethodInfo method, MemberType memberType, ClrReadonlyMembers? trusted, AmbientTypeResolver resolver, out Withholding? withheld)
     {
         if(SkipReason(method) is { } reason)
         {
@@ -35,11 +36,11 @@ internal static class MethodProjector
             return null;
         }
 
-        return ProjectMethod(method, memberType, resolver, out withheld);
+        return ProjectMethod(method, memberType, trusted, resolver, out withheld);
     }
 
     private static Method? ProjectMethod(
-        MethodInfo method, MemberType memberType, AmbientTypeResolver resolver, out Withholding? withheld)
+        MethodInfo method, MemberType memberType, ClrReadonlyMembers? trusted, AmbientTypeResolver resolver, out Withholding? withheld)
     {
         withheld = null;
 
@@ -86,6 +87,11 @@ internal static class MethodProjector
             IsClrProjected = true,
             ClrResultIsNonNull = ClrNullability.ResultIsNonNull(method.ReturnParameter, method),
         };
+
+        if(trusted?.Contains(method) == true)
+        {
+            modifiers = modifiers with { IsReadonly = true };
+        }
 
         var newSlot = method.IsVirtual && (method.Attributes & MethodAttributes.NewSlot) != 0;
         var nativeOverride = newSlot ? ResolveClassOverride(method, memberType, resolver) : null;
@@ -135,6 +141,12 @@ internal static class MethodProjector
             && method.GetParameters() is [var start, var length]
             && start.ParameterType.FullName == typeof(int).FullName
             && length.ParameterType.FullName == typeof(int).FullName;
+    }
+
+    internal static NativeSlotKind SlotKindOf(PropertyInfo property, ClrMetadataRows metadata)
+    {
+        var accessor = property.GetMethod ?? property.SetMethod;
+        return SlotKindOf(accessor, accessor is { IsFinal: true } && NativeMethodImplementations.ClassOverride(accessor, metadata) is not null);
     }
 
     internal static NativeSlotKind SlotKindOf(MethodInfo? method, bool hasClassOverride = false)

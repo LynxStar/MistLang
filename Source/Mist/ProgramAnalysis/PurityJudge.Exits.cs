@@ -112,14 +112,27 @@ internal static partial class PurityJudge
         }
 
         var chain = owning is Constructor chaining ? ChainCalls.Of(chaining) : null;
+        var lent = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
         foreach(var node in chain is null ? nodes : nodes.Append(chain))
         {
             foreach(var (value, parameter) in LentValues.Of(node))
             {
+                _ = lent.Add(value);
                 foreach(var (drop, isAwait) in Ending(value.Type, awaitable: false))
                 {
                     yield return new ExitDrop($"lent {parameter.Name}", drop, value.Node, isAwait);
                 }
+            }
+        }
+
+        var lambdaResult = root is LambdaExpression lambda ? EndedValues.DiscardedBy(lambda) : null;
+        foreach(var pending in nodes.OfType<ExpressionStatement>().Select(statement => statement.Expression)
+            .Where(discarded => EndedValues.Discard(discarded) is DiscardedLifetime.Scope)
+            .Concat(EndedValues.AwaitedBy(root) is { } awaited ? [awaited] : []))
+        {
+            foreach(var (drop, isAwait) in Ending(pending.Type, awaitable: true))
+            {
+                yield return new ExitDrop("discarded task", drop, pending.Node, isAwait);
             }
         }
 
@@ -138,7 +151,7 @@ internal static partial class PurityJudge
         var ownership = FlowGraphs.Shared.Check();
         var switchOwners = nodes.OfType<SwitchExpression>().Select(choice => ownership?.SwitchFieldOwner(choice)).OfType<Expression>();
         var receivers = nodes.Where(node => node is Statement || (heldBody && ReferenceEquals(node, start))).SelectMany(LentValues.HeldReceivers);
-        foreach(var receiver in receivers.Concat(switchOwners).Distinct<Expression>(ReferenceEqualityComparer.Instance))
+        foreach(var receiver in receivers.Concat(switchOwners).Distinct<Expression>(ReferenceEqualityComparer.Instance).Where(receiver => !lent.Contains(receiver)))
         {
             foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: false))
             {
@@ -146,18 +159,25 @@ internal static partial class PurityJudge
             }
         }
 
-        var lambdaResult = root is LambdaExpression lambda ? EndedValues.DiscardedBy(lambda) : null;
         if(lambdaResult is not null || (expressed is not null && EndedValues.DiscardedRoot(member, expressed) is not null)
             || nodes.Any(node => EndedValues.DiscardedBy(node) is not null || node is IsPatternExpression or SwitchArm))
         {
             var scoped = nodes.ToHashSet(ReferenceEqualityComparer.Instance);
             var ended = planned().Discarded.Where(scoped.Contains)
-                .Concat(lambdaResult is null ? [] : EndedValues.Ending(lambdaResult, scopeless: true).Select(end => end.Value));
+                .Concat(lambdaResult is null ? [] : EndedValues.EndingAt(root).Select(end => end.Value));
             foreach(var value in ended)
             {
-                foreach(var (drop, isAwait) in Ending(value.Type, awaitable: false))
+                foreach(var (drop, isAwait) in Ending(value.Type, awaitable: true))
                 {
                     yield return new ExitDrop("discarded result", drop, value.Node, isAwait);
+                }
+            }
+
+            foreach(var leaf in nodes.OfType<SwitchExpression>().SelectMany(planned().HeldLeaves))
+            {
+                foreach(var (drop, isAwait) in Ending(leaf.Type, awaitable: false))
+                {
+                    yield return new ExitDrop("matched temporary", drop, leaf.Node, isAwait);
                 }
             }
 
@@ -261,7 +281,8 @@ internal static partial class PurityJudge
         {
             (LambdaExpression lambda, _) => (lambda.Parameters.Select(parameter => (parameter.Name, parameter.Type, parameter.IsRef, (object)parameter)), lambda.Node),
             (LocalFunctionStatement function, _) => (Declared(function.Function), function.Function.DeclarationNode),
-            (_, Method method) when ReferenceEquals(method.Body, root) => (Declared(method), method.DeclarationNode),
+            (_, Method method) when ReferenceEquals(method.Body, root) => (
+                OwnedReceivers.Of(method) is var (self, type) ? Declared(method).Prepend(("this", type, false, self)) : Declared(method), method.DeclarationNode),
             _ => ([], null),
         };
     }

@@ -333,6 +333,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0637 | Slot filled twice at one closing | Two qualified members, or a qualified member and a 'with' block mapping, fill the same slot of the same closing, so the closing would have two answers for one call. Keep one of them. | Error | Fixed | slot: Name, closing: Type, type: Type, member: Name, other: Text | None |
 | MIST0644 | Read-only extension property | Extension properties expose only a getter. Remove the setter, init accessor, or assignment. Use an extension method for operations that change the receiver. | Error | Fixed | member: Name | None |
 | MIST0647 | Extension receiver name shadowed | An extension member and its receiver parameter share a name. Rename either declaration so the member and receiver have distinct names. | Warning | Promotable | name: Name | None |
+| MIST0692 | Enum value cycle | Following the enum members this member's value names leads back to the member, so none of them has a value to start from. Give one of them a value that names no member of the cycle. | Error | Fixed | member: Name, type: Type | None |
 
 ## FLW
 

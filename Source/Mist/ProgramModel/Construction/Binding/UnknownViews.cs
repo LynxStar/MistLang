@@ -1,4 +1,5 @@
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding.StorageWrites;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -56,8 +57,9 @@ internal static class UnknownViews
         foreach(var method in group.Methods)
         {
             var path = group.Paths is { } paths && paths.TryGetValue(method, out var reached) ? reached : null;
+            var substitution = TypeSubstitution.ForPath(receiver, path, interner);
 
-            if(HiddenMethod(method, TypeSubstitution.ForPath(receiver, path, interner), context) is { } found)
+            if((HiddenMethod(method, substitution, context) ?? HiddenDefault(method, receiver, substitution, context)) is { } found)
             {
                 hidden ??= found;
                 continue;
@@ -110,6 +112,27 @@ internal static class UnknownViews
         }
 
         return HiddenBy(writes, substitution, context.ProgramModel.TypeInterner) is { } parameter
+            ? new HiddenMember(method.Name, "called", parameter)
+            : null;
+    }
+
+    private static HiddenMember? HiddenDefault(Method method, ConstructedType receiver, TypeSubstitution substitution, BuilderContext context)
+    {
+        if(DefaultAnswers.SlotOwner(method) is not { } slotOwner || !context.StorageWrites.TryWrites(method, StorageAccess.Read, context, out _))
+        {
+            return null;
+        }
+
+        var interner = context.ProgramModel.TypeInterner;
+
+        if(DefaultAnswers.ClassAnswering(receiver, slotOwner, interner) is { } answering)
+        {
+            return DefaultAnswers.Qualified(answering, method, method.DefaultClosing, interner)
+                .Select(answer => HiddenMethod(answer.Filler, answer.Closing, context))
+                .FirstOrDefault(hidden => hidden is not null);
+        }
+
+        return HiddenBy(StorageWriteSummaries.FromSignature(method, StorageAccess.Read), substitution, interner) is { } parameter
             ? new HiddenMember(method.Name, "called", parameter)
             : null;
     }

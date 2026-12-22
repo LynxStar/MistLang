@@ -24,7 +24,7 @@ internal static partial class ConstructorWitnesses
             return [new ConstructorInput(factory.Parameter, factory)];
         }
 
-        if(product is TypeParameter parameter && IsNativeAbstractParameter(parameter)
+        if(!creation.IsLeftToCSharp && product is TypeParameter parameter && IsNativeAbstractParameter(parameter)
             && Select(parameter, creation.ParameterTypes ?? creation.Arguments.Select(argument => argument.Type).ToList()) is { } nativeFactory)
         {
             return [new ConstructorInput(parameter, nativeFactory)];

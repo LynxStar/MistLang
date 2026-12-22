@@ -298,6 +298,11 @@ internal static partial class BodyEmitter
 
         if(callee?.Modifiers.IsIntrinsic == true || callee?.Modifiers.IsClrProjected == true)
         {
+            if(EmitClrDelegate(argument, closedTarget ?? parameter?.Type, writer, diagnostics))
+            {
+                return;
+            }
+
             var arrayStorage = parameter is not null && LendingConvention.PassesLocation(parameter)
                 ? null : CapturedReceivers.ArrayViewStorage(argument.Type, callee.ReturnType);
             if(arrayStorage is not null)

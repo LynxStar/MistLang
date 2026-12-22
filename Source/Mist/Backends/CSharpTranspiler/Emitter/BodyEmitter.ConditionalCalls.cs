@@ -20,8 +20,8 @@ internal static partial class BodyEmitter
 {
     internal static bool NeedsConditionalBranch(InvocationExpression call)
     {
-        return call.Receiver is MemberAccessExpression { IsConditional: true }
-            && (CompletesPromoted(call) || BindsCallOperands(call)
+        return call.Receiver is MemberAccessExpression { IsConditional: true, Receiver: var receiver }
+            && (TaggedOptional.VoidArm(receiver.Type) is not null || CompletesPromoted(call) || BindsCallOperands(call)
                 || LendsConditionalReceiver(call)
                 || GenericReadonlyLoan.ReturnsLoan(call.Method) || RoutesExtensionReceiver(call)
                 || Unconsumed(call).Any(Evaluates));
@@ -188,7 +188,22 @@ internal static partial class BodyEmitter
         using var location = BindPresentCall(call, LendsConditionalReceiver(call), diagnostics, out var present, out var test, resume: null, out _);
         writer.Append($"({test} ? ");
         EmitExpression(present, writer, diagnostics);
-        writer.Append($" : default({TypeNameEmitter.Emit(call.Type)}))");
+        writer.Append(" : ");
+        EmitAbsentCall(call, writer, diagnostics);
+        writer.Append(")");
+    }
+
+    private static void EmitAbsentCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(TaggedOptional.VoidArm(((MemberAccessExpression)call.Receiver).Receiver.Type) is not null
+            && UnknownUnions.Carrier(call.Type)?.Constituents.FirstOrDefault(OptionalUnion.IsVoid) is { } absent)
+        {
+            writer.Append($"({TypeNameEmitter.Emit(call.Type)})");
+            EmitEntering(new VoidLiteralExpression(call.Node, VoidReading.Singleton, absent), call.Type, writer, diagnostics);
+            return;
+        }
+
+        writer.Append($"default({TypeNameEmitter.Emit(call.Type)})");
     }
 
     private static BoundCallScope? BindPresentCall(
@@ -197,7 +212,9 @@ internal static partial class BodyEmitter
     {
         var access = (MemberAccessExpression)call.Receiver;
         var name = TemporaryName();
-        var payload = lends ? ConditionalPayload(access.Receiver) : OptionalUnion.InnerType(access.Receiver.Type);
+        var tag = TaggedOptional.VoidArm(access.Receiver.Type);
+        var payload = lends ? ConditionalPayload(access.Receiver)
+            : tag is not null ? access.BoundReceiverType : OptionalUnion.InnerType(access.Receiver.Type);
         var local = new LocalVariable(name, payload ?? access.Receiver.Type);
         var receiver = new LocalReferenceExpression(access.Receiver.Node, local);
         var target = new MemberAccessExpression(access.Node, receiver, access.MemberName, access.Type,
@@ -223,8 +240,9 @@ internal static partial class BodyEmitter
         resumed = null;
         if(!lends)
         {
-            test = $"{RenderAt(access.Receiver, RelationalPrecedence, diagnostics)} is {{ }} {name}";
-            return null;
+            var subject = RenderAt(access.Receiver, RelationalPrecedence, diagnostics);
+            test = tag is null ? $"{subject} is {{ }} {name}" : $"{subject} is {{ Is{tag}: false }} {name}";
+            return tag is null ? null : new BoundCallScope(new() { [receiver] = $"{name}.WithoutVoid()" });
         }
 
         LifetimeLowering.RequireRuntime();

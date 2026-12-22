@@ -146,7 +146,7 @@ The real power of associated types emerges in generic code. When a type paramete
 
 Inside this method, `T.Output` resolves to whatever concrete output type the caller's `T` provides. The compiler knows that `T.Output` satisfies `IStringable`, so it permits calling `Stringify()` without any casts.
 
-In the emitted C#, notice how `T.Output` becomes a synthesized type parameter `TOutput` on the method, with the constraint propagated. At call sites the compiler substitutes the concrete type.
+In the emitted C#, notice how `T.Output` becomes a synthesized type parameter `__associated_0_0` on the method, with the constraint propagated. At call sites the compiler substitutes the concrete type.
 
 ### What You Can Do with Associated Type References
 

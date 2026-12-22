@@ -27,6 +27,7 @@ internal static class BooleanPatternConditions
     {
         return pattern switch
         {
+            _ when HeldUnions.Tests(pattern, subject) => true,
             TypeTestPattern or PropertyPattern when AncestorPatterns.Tested(pattern, subject) is not null => true,
             RegexPattern => true,
             TypeTestPattern tested when UnknownUnions.Carrier(tested.NarrowedType) is not null => true,
@@ -115,6 +116,7 @@ internal static class BooleanPatternConditions
     {
         return pattern switch
         {
+            ConjunctionPattern or TypeTestPattern when HeldUnions.Tests(pattern, subject) => match(pattern, value),
             TypeTestPattern carrierTest when UnknownUnions.Carrier(carrierTest.NarrowedType) is not null => UnknownUnions.Test(carrierTest, value, structural),
             RegexPattern regex => RegexLowering.IsFullMatch(value, RegexLowering.Quote(regex.Pattern)),
             ComparisonPattern comparison when PromotesSingle(comparison) => $"({value} {Symbol(comparison.Kind)} {expression(comparison.Bound)})",

@@ -124,8 +124,8 @@ internal static partial class PurityJudge
         }
 
         var lambdaResult = root is LambdaExpression lambda ? EndedValues.DiscardedBy(lambda) : null;
-        foreach(var pending in nodes.OfType<ExpressionStatement>().Select(statement => statement.Expression)
-            .Where(discarded => EndedValues.Discard(discarded) is DiscardedLifetime.Scope)
+        foreach(var pending in nodes.OfType<ExpressionStatement>().SelectMany(statement => EndedValues.AwaitedAtExit(statement.Expression))
+            .Where(started => !planned().Discarded.Contains(started))
             .Concat(EndedValues.AwaitedBy(root) is { } awaited ? [awaited] : []))
         {
             foreach(var (drop, isAwait) in Ending(pending.Type, awaitable: true))

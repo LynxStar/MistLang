@@ -404,7 +404,7 @@ internal static partial class DropInsertion
     /// </summary>
     public static bool IsDiscardedTask(Expression expression)
     {
-        return !CompletesConditionalTaskImmediately(expression) && EndedValues.Discard(expression) is DiscardedLifetime.Scope;
+        return !CompletesConditionalTaskImmediately(expression) && EndedValues.AwaitedAtExit(expression).Any();
     }
 
     public static bool CompletesConditionalTaskImmediately(Expression expression)

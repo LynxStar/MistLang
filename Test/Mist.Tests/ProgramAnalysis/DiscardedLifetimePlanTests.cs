@@ -149,6 +149,36 @@ public sealed class DiscardedLifetimePlanTests
         Assert.Same(choice, Assert.Single(EndedValues.Ending(choice, scopeless: true)).Value);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADiscardedCoalesceOfTasksIsAwaitedWholeWhereTheContextIsAsync(bool inAsyncContext)
+    {
+        var coalesce = Coalesce(Started(f.Optional(f.Task), inAsyncContext), Started(f.Task, inAsyncContext));
+        var plan = new LifetimePlan(new Dictionary<LocalVariable, LocalDeclarationStatement>());
+
+        plan.DiscardAt(Run(coalesce));
+
+        Assert.Equal(inAsyncContext ? DiscardedLifetime.Scope : DiscardedLifetime.Statement, EndedValues.Discard(coalesce));
+        Assert.Equal(!inAsyncContext, plan.EndsAtStatement(coalesce));
+        Assert.Equal(inAsyncContext ? [coalesce] : [], EndedValues.AwaitedAtExit(coalesce));
+        Assert.Same(coalesce, Assert.Single(EndedValues.Ending(coalesce, scopeless: true)).Value);
+    }
+
+    [Fact]
+    public void ADiscardedCoalesceWithAHeldTaskAwaitsOnlyTheTasksItStarted()
+    {
+        var kept = Ref(f.Local("kept", f.Task));
+        var maybe = Ref(f.Local("maybe", f.Optional(f.Task)));
+        var picked = Started(f.Optional(f.Task), inAsyncContext: true);
+        var waited = Started(f.Task, inAsyncContext: true);
+
+        Assert.Equal([picked], EndedValues.AwaitedAtExit(Coalesce(picked, kept)));
+        Assert.Equal([waited], EndedValues.AwaitedAtExit(Coalesce(maybe, waited)));
+        Assert.Empty(EndedValues.AwaitedAtExit(Coalesce(maybe, kept)));
+        Assert.Empty(EndedValues.AwaitedAtExit(Coalesce(maybe, Started(f.Task, inAsyncContext: false))));
+    }
+
     [Fact]
     public void AVoidLambdasDiscardedTaskReplaceEndsWhereItStands()
     {
@@ -242,6 +272,20 @@ public sealed class DiscardedLifetimePlanTests
                 var type = f.Model.Interner.GetOrCreateFunctionType([], shape == "void-lambda" ? f.Void : f.Token);
                 return (new LambdaExpression(HandBuiltModel.Node(), [], result, null, false, type), result);
         }
+    }
+
+    private static CoalesceExpression Coalesce(Expression left, Expression right)
+    {
+        return new CoalesceExpression(HandBuiltModel.Node(), left, right, right.Type);
+    }
+
+    private InvocationExpression Started(IMistType type, bool inAsyncContext)
+    {
+        var method = new Method("Start", type, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), method), [], type, method, [])
+        {
+            InAsyncContext = inAsyncContext,
+        };
     }
 
     private static (object Site, Expression Ended) Replaced(IMistType type)

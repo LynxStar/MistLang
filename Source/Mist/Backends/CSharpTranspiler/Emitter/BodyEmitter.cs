@@ -2,6 +2,7 @@ using System.Globalization;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -362,8 +363,19 @@ internal static partial class BodyEmitter
     private static void EmitDiscardedTask(object scope, Expression task, Action rest, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var name = TemporaryName();
+        var (held, type) = (name, task.Type);
 
-        EmitPatternSequenced(scope, task, $"var {name} = ", writer, diagnostics);
+        if(scope is ExpressionStatement statement && EndedValues.Discard(task) is not DiscardedLifetime.Scope)
+        {
+            held = TemporaryName();
+            type = ConditionalLowering.DeclareStarted((CoalesceExpression)Operands.Unwrapped(task), name, writer);
+            EmitStatement(statement, writer, diagnostics);
+        }
+        else
+        {
+            EmitPatternSequenced(scope, task, $"var {name} = ", writer, diagnostics);
+        }
+
         writer.WriteLine("try");
 
         using(writer.Block())
@@ -375,7 +387,8 @@ internal static partial class BodyEmitter
 
         using(writer.Block())
         {
-            EmitRelease(name, task.Type, writer);
+            var release = Released(held, type);
+            writer.WriteLine(held == name ? release : $"if ({name} is {{ }} {held}) {{ {release} }}");
         }
     }
 

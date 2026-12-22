@@ -96,7 +96,7 @@ internal static class EndedValues
     {
         var unwrapped = Operands.Unwrapped(expression);
         if((expression is AsyncExpression or AsyncBlockExpression || unwrapped is InvocationExpression or ReplaceExpression { IsTake: false, DisplacesLoan: false }
-                || (unwrapped is SwitchExpression && Operands.Selected(unwrapped).All(leaf => leaf is AsyncExpression or AsyncBlockExpression || IsTemporary(leaf))))
+                || ((unwrapped is SwitchExpression || AwaitsSelection(unwrapped)) && Operands.Selected(unwrapped).All(StartsTask)))
             && TaskResult.Awaits(expression.Type))
         {
             return DiscardedLifetime.Scope;
@@ -106,6 +106,33 @@ internal static class EndedValues
         return leaves.All(IsTemporary) && (TaskResult.Awaits(expression.Type) || EndsAtScopeExit(expression.Type))
             ? DiscardedLifetime.Statement
             : DiscardedLifetime.None;
+    }
+
+    /// <summary>
+    /// The tasks a statement in an async context starts, keeps in no holder and so awaits as its block exits. A
+    /// <c>??</c> that may select a task held elsewhere owes only the ones it started, whichever it selects.
+    /// </summary>
+    public static IEnumerable<Expression> AwaitedAtExit(Expression discarded)
+    {
+        if(Discard(discarded) is DiscardedLifetime.Scope)
+        {
+            return [discarded];
+        }
+
+        return Operands.Unwrapped(discarded) is CoalesceExpression coalesce && AwaitsSelection(coalesce)
+            && TaskResult.IsTask(OptionalUnion.InnerType(coalesce.Type) ?? coalesce.Type)
+            ? SelectedEnds(coalesce.Left).Select(end => end.Value).Where(leaf => TaskResult.Awaits(leaf.Type)).Concat(AwaitedAtExit(coalesce.Right))
+            : [];
+    }
+
+    private static bool AwaitsSelection(Expression expression)
+    {
+        return expression is CoalesceExpression && Operands.Selected(expression).Any(leaf => leaf is InvocationExpression { InAsyncContext: true });
+    }
+
+    private static bool StartsTask(Expression leaf)
+    {
+        return leaf is AsyncExpression or AsyncBlockExpression || IsTemporary(leaf);
     }
 
     public static bool IsTemporary(Expression value)

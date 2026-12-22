@@ -57,6 +57,49 @@ public sealed class UsesTablePatternRouteTests
     }
 
     [Theory]
+    [InlineData("the wide member, then the narrow one", "the narrow member", true)]
+    [InlineData("the wide member, then the narrow one", "the wide member", false)]
+    [InlineData("the narrow member, then the wide one", "the narrow member", true)]
+    [InlineData("the narrow member, then the wide one", "the wide member", false)]
+    [InlineData("two members neither of which converts to the other", "the narrow member", true)]
+    [InlineData("two members neither of which converts to the other", "the unrelated member", true)]
+    public void ATupleConvertedToAUnionIsRefusedOnlyUnderTheMemberTheConversionSelects(string members, string named, bool refused)
+    {
+        var loud = new AbstractType("ILoud", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        var side = new AbstractType("ISide", "Probe", new Scope(null), null, DeclarationFragments.At<BodyTypeTypeDeclarationNode>());
+        var siren = OwnedSlotFragments.Class("Siren", new MemberModifiers { IsOwned = true });
+        loud.BaseAbstractTypes.Add(poke);
+        siren.BaseAbstractTypes.AddRange([loud, side]);
+        var wide = OwnedSlotFragments.Tuple(poke, u.F.Int32);
+        var narrow = OwnedSlotFragments.Tuple(loud, u.F.Int32);
+        var unrelated = OwnedSlotFragments.Tuple(side, u.F.Int32);
+        var union = new UnionType(members switch
+        {
+            "the wide member, then the narrow one" => [wide, narrow, u.Text],
+            "the narrow member, then the wide one" => [narrow, wide, u.Text],
+            _ => [narrow, unrelated, u.Text],
+        });
+        var name = named switch { "the narrow member" => narrow, "the wide member" => wide, _ => unrelated };
+        var pattern = Test(name, u.Local("w", name));
+
+        Assert.Equal(refused ? [RowReason.Shared] : [], Refused(pattern, p.Mixed(union, UsesFragments.Ref(u.Local("t", OwnedSlotFragments.Tuple(siren, u.F.Int32))))));
+    }
+
+    [Theory]
+    [InlineData("System.Object", true)]
+    [InlineData("an abstract type the union's owned member lists", false)]
+    public void AUnionElementATupleConversionBoxedIsRefusedAtItsPositionOnlyUnderANameThatHoldsTheWholeUnion(string named, bool refused)
+    {
+        IMistType name = named == "System.Object" ? top : poke;
+        var converted = OwnedSlotFragments.Tuple(top, u.F.Int32);
+        var element = Test(name, u.Local("w", name));
+        var value = UsesFragments.Ref(u.Local("t", OwnedSlotFragments.Tuple(new UnionType([motor, u.Text]), u.F.Int32)));
+        var test = p.Is(p.Mixed(converted, value), Tuple(converted, null, false, element, Any(u.F.Int32)));
+
+        Assert.Equal(refused ? [RowReason.Shared] : [], UsesFragments.Refused(u.At(element, test, FlowStepKind.Bind)));
+    }
+
+    [Theory]
     [InlineData("an ordinary position the union cannot be", "a switch of Object", false)]
     [InlineData("System.Object at the union's position", "a switch of that tuple", true)]
     public void AUnionElementOfATupleIsRefusedUnderATupleNameOnlyWhereTheTupleWasConvertedToIt(string named, string through, bool refused)

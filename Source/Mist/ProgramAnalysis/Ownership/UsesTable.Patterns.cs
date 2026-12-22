@@ -141,8 +141,10 @@ internal static partial class UsesTable
     // so there the name's own type says whether an Owned_Value is bound; an optional binds what it holds. A pattern written
     // 'owned' is the Tier rule's to refuse. <see cref="CanBe"/> answers by what the emitted test can pass, which is asked
     // of the value as the conversions on its way left it: a tuple is rebuilt as each tuple it is converted to, and a union
-    // converted to anything else stays the union, which no member's test reaches. A tuple's test and a value-held array
-    // element's are exact; an array's is covariant in an element held by reference, by that element's own declaration.
+    // converted to anything else stays the union, which no member's test reaches. Into a union a tuple becomes the member
+    // the C# conversion selects, the identical one or else the one that converts to every other it reaches, and where
+    // none is singled out it is taken to be any of them. A tuple's test and a value-held array element's are exact; an
+    // array's is covariant in an element held by reference, by that element's own declaration.
     // Where the test's own input is a closed tuple the C# compiler decides it, so there a tuple name is answered element
     // by element. MIST0553 lets an Owned_Type name no ordinary base, so the classes above an Owned_Value are the ones .NET
     // supplies unnamed, and MIST0536 keeps every type parameter <see cref="OwnedTypeArguments.NeverOwned"/> admits off an
@@ -191,32 +193,41 @@ internal static partial class UsesTable
 
         return sources.Count == 0
             ? [new Leaf(expression.Type, expression.Type)]
-            : sources.SelectMany(source => Yielded(source).Select(leaf => Carried(leaf, source.Type, expression.Type)));
+            : sources.SelectMany(source => Yielded(source).SelectMany(leaf => Carried(leaf, source.Type, expression.Type)));
     }
 
-    private static Leaf Carried(Leaf leaf, IMistType from, IMistType to)
+    private static IEnumerable<Leaf> Carried(Leaf leaf, IMistType from, IMistType to)
     {
-        return leaf.Boxed ? leaf
-            : Inner(from) is UnionType && Inner(to) is not UnionType ? leaf with { As = from, Boxed = true }
-            : leaf with { As = Entered(leaf.As, to) };
+        return leaf.Boxed ? [leaf]
+            : Inner(from) is UnionType && Inner(to) is not UnionType ? [leaf with { As = from, Boxed = true }]
+            : Entered(leaf.As, to).Select(met => leaf with { As = met });
     }
 
-    private static IMistType Entered(IMistType met, IMistType target)
+    private static IReadOnlyList<IMistType> Entered(IMistType met, IMistType target)
     {
         if(Inner(met) is not ITupleType held)
         {
-            return met;
+            return [met];
         }
 
         var tuples = Inner(target) switch
         {
             ITupleType tuple => [tuple],
-            UnionType union => union.Constituents.Select(Inner).OfType<ITupleType>()
-                .Where(member => ConversionClassifier.Classify(held, member) is ConversionKind.Identity or ConversionKind.Implicit),
+            UnionType union => union.Constituents.Select(Inner).OfType<ITupleType>().Where(member => Converts(held, member)),
             _ => [],
         };
+        var reached = tuples.Where(tuple => tuple.ElementTypes.Count == held.ElementTypes.Count).ToList();
 
-        return tuples.FirstOrDefault(tuple => tuple.ElementTypes.Count == held.ElementTypes.Count) ?? met;
+        var chosen = reached.FindAll(member => ConversionClassifier.Classify(held, member) is ConversionKind.Identity) is [var same] ? [same]
+            : reached.FindAll(member => reached.TrueForAll(other => Converts(member, other))) is [var narrowest] ? [narrowest]
+            : reached;
+
+        return chosen.Count == 0 ? [met] : chosen;
+    }
+
+    private static bool Converts(IMistType from, IMistType to)
+    {
+        return ConversionClassifier.Classify(from, to) is ConversionKind.Identity or ConversionKind.Implicit;
     }
 
     private static IEnumerable<Leaf> At(Leaf leaf, int index)
@@ -228,7 +239,7 @@ internal static partial class UsesTable
 
         var element = held.ElementTypes[index];
 
-        return [new Leaf(element, !leaf.Boxed && ElementAt(leaf.As, held, index) is { } met ? Entered(element, met) : element)];
+        return !leaf.Boxed && ElementAt(leaf.As, held, index) is { } met ? Carried(new Leaf(element, element), element, met) : [new Leaf(element, element)];
     }
 
     private static IMistType? ElementAt(IMistType type, ITupleType like, int index)
@@ -289,7 +300,7 @@ internal static partial class UsesTable
     {
         return Inner(handed.Type) is ITupleType held && held.ElementTypes.Count == name.ElementTypes.Count
             && Enumerable.Range(0, held.ElementTypes.Count).All(index => view.IsOwnedValue(held.ElementTypes[index])
-                ? CanBe(At(handed, index).Single(), name.ElementTypes[index], ElementAt(tested, held, index) ?? name.ElementTypes[index], view)
+                ? At(handed, index).Any(leaf => CanBe(leaf, name.ElementTypes[index], ElementAt(tested, held, index) ?? name.ElementTypes[index], view))
                 : PatternAnalyzer.CanMatch(held.ElementTypes[index], name.ElementTypes[index], interner: null));
     }
 

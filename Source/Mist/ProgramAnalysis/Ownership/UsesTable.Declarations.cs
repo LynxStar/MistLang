@@ -231,13 +231,17 @@ internal static partial class UsesTable
             calls.AddRange(tuple.First);
             calls.AddRange(node.ElementConversions.OfType<ImplicitConversionExpression>().SelectMany(converted => Of(new FlowStep(FlowStepKind.Evaluate, converted), view)));
 
-            if(moves)
+            if(moves && !(tuple.As == StandsAs.Places && Enumerable.Range(0, node.Targets.Count).Any(position => SharedTarget(node, position, view) is not null)))
             {
                 calls.Add(new Call { Uses = MoveTo(tuple, node.Initializer, view, "store", "in the deconstructed bindings") });
             }
         }
 
-        if(moves && !value.Places.IsEmpty && value.Places.All(place => tuple.Places.Any(held => held.IsAncestorOf(place))))
+        if(SharedTarget(node, index, view) is { } shared)
+        {
+            calls.Add(RefusedAt(shared, Named(node, new Place(node.Targets[index]), view)));
+        }
+        else if(moves && !value.Places.IsEmpty && value.Places.All(place => tuple.Places.Any(held => held.IsAncestorOf(place))))
         {
             calls.Add(new Call { Starts = [Named(node, new Place(node.Targets[index]), view)] });
         }
@@ -252,6 +256,26 @@ internal static partial class UsesTable
         }
 
         return index == node.Targets.Count - 1 ? [.. calls, .. Finished(node, view)] : [.. calls];
+    }
+
+    // A target is typed by its own declaration, so what it is handed is asked of the tuple's type at its position; a
+    // conversion the binder wrote there is judged by its own row. A refused target leaves a named tuple unmoved, because
+    // the refusal changes no state of its source (ownership-v3 Requirement 2.4).
+    private static RowRefusal? SharedTarget(TupleDeconstructionStatement node, int index, BodyView view)
+    {
+        var target = node.Targets[index];
+
+        if(node.ElementConversions[index] is not null || node.Initializer.Type is not ITupleType source || index >= source.ElementTypes.Count
+            || !view.IsOwnedValue(source.ElementTypes[index]) || target.Type is ErrorType || OwnedTypes.IsOwnedType(target.Type, view.Clones))
+        {
+            return null;
+        }
+
+        var element = node.Initializer is TupleLiteralExpression literal && index < literal.Elements.Count ? literal.Elements[index] : null;
+
+        return new RowRefusal(
+            RowReason.Shared, element ?? node.Initializer, target, source.ElementTypes[index], target.Type,
+            ValueName: element is null ? null : ReportOperand.Name(element), ValueRole: element is null ? "an element of the deconstructed tuple" : null);
     }
 
     private static ImmutableArray<Call> Returning(ReturnStatement node, BodyView view)

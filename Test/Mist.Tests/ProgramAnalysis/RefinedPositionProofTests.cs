@@ -252,6 +252,7 @@ public sealed class RefinedPositionProofTests
     [InlineData("element matched after a guard wrote it", "MIST0272")]
     [InlineData("element of a tuple local matched after a guard", null)]
     [InlineData("rejected through either element, then one matched", null)]
+    [InlineData("rejected through either element under both answers of the other", null)]
     [InlineData("an element tested for its own type and another rejected", null)]
     [InlineData("element of a tuple local matched after a guard wrote it", "MIST0272")]
     [InlineData("element of a tuple local matched after the scrutinee wrote it", "MIST0272")]
@@ -291,6 +292,7 @@ public sealed class RefinedPositionProofTests
             "rejected through either element" => (literal, [arm(tuple(negative, h.Compare(h.Int, ComparisonKind.Equal, 1L)), one), arm(anything(), read(n))]),
             "element matched after a guard wrote it" => (literal, [writes, arm(tuple(atLeastZero, anything()), read(n)), arm(anything(), one)]),
             "rejected through either element, then one matched" => (literal, [arm(tuple(negative, negative), one), arm(tuple(anything(), negative), read(n)), arm(anything(), one)]),
+            "rejected through either element under both answers of the other" => (literal, [arm(tuple(negative, negative), one), arm(tuple(negative, atLeastZero), one), arm(anything(), read(n))]),
             "an element tested for its own type and another rejected" => (literal,
                 [arm(tuple(new TypeTestPattern(HandBuiltModel.Node(3), h.Int, null), negative), one), arm(anything(), read(m))]),
             "element of a tuple local matched after a guard wrote it" => (HandBuiltRefinements.Read(pair, offset: 3), [stores, arm(tuple(atLeastZero, anything()), first), arm(anything(), one)]),

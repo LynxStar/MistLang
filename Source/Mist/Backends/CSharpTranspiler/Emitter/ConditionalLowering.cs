@@ -25,7 +25,7 @@ internal static class ConditionalLowering
 {
     public static string? Emit(
         Expression expression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics, bool location, bool readOnly,
-        out string? selectedRelease, out string? construction, string? enclosing = null)
+        out string? selectedRelease, out string? construction, SelectionTarget? enclosing = null, UnitHoisting.ArgumentBinding? loan = null)
     {
         selectedRelease = valued && !location && LifetimeLowering.Active.ReleaseOfSelection(expression) == SelectedRelease.Conditional
             ? BodyEmitter.TemporaryName() : null;
@@ -44,14 +44,15 @@ internal static class ConditionalLowering
         {
             BinaryExpression chain => EmitLogical(chain, valued, writer, diagnostics),
             CoalesceExpression coalesce => location
-                ? EmitCoalescedLocation(coalesce, writer, diagnostics, readOnly, enclosing)
+                ? EmitCoalescedLocation(coalesce, writer, diagnostics, readOnly, enclosing ?? DeclareLocation(coalesce, writer, readOnly, loan))
                 : EmitCoalesce(coalesce, valued, writer, diagnostics, selectedRelease),
             AssignmentExpression { IsCoalescing: false, Target: MemberAccessExpression access } assignment =>
                 EmitConditionalReceiver(assignment, access.Receiver, valued, writer, diagnostics),
             AssignmentExpression assignment => EmitCoalescingAssignment(assignment, valued, writer, diagnostics),
             InvocationExpression { Receiver: MemberAccessExpression access } call =>
                 EmitConditionalReceiver(call, access.Receiver, valued, writer, diagnostics),
-            SwitchExpression switchExpression => EmitSwitch(switchExpression, valued, writer, diagnostics, location, readOnly, selectedRelease, out construction, enclosing),
+            SwitchExpression switchExpression => EmitSwitch(switchExpression, valued, writer, diagnostics, readOnly, selectedRelease, out construction,
+                location ? enclosing ?? DeclareLocation(switchExpression, writer, readOnly, loan) : null),
             _ => throw new InvalidOperationException($"ICE: no lowering for a conditional {expression.GetType().Name}."),
         };
     }
@@ -181,9 +182,8 @@ internal static class ConditionalLowering
         };
     }
 
-    private static string EmitCoalescedLocation(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly, string? enclosing)
+    private static string EmitCoalescedLocation(CoalesceExpression coalesce, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly, SelectionTarget target)
     {
-        var result = enclosing ?? DeclareLocation(coalesce, writer, readOnly);
         writer.Write("if (");
         var present = BodyEmitter.EmitPresentLocation(coalesce, writer, diagnostics, readOnly);
         writer.Append(")");
@@ -191,17 +191,17 @@ internal static class ConditionalLowering
 
         using(writer.Block())
         {
-            writer.WriteLine($"{result} = ref {present};");
+            writer.WriteLine($"{target.Store(present, readOnly)};");
         }
 
         writer.WriteLine("else");
 
         using(writer.Block())
         {
-            BodyEmitter.EmitSequencedLocation(coalesce.Right, $"{result} = ref ", writer, diagnostics, readOnly, result);
+            BodyEmitter.EmitSequencedLocation(coalesce.Right, target.Lead, writer, diagnostics, readOnly, target);
         }
 
-        return result;
+        return target.Name;
     }
 
     private static string? EmitCoalescingAssignment(
@@ -294,17 +294,13 @@ internal static class ConditionalLowering
     }
 
     private static string? EmitSwitch(
-        SwitchExpression switchExpression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics, bool location, bool readOnly,
-        string? selectedRelease, out string? construction, string? enclosing)
+        SwitchExpression switchExpression, bool valued, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly,
+        string? selectedRelease, out string? construction, SelectionTarget? location)
     {
-        string? result = null;
-        var paired = valued && !location && ConstructionLowering.Carries(TypeNameEmitter.Closed(switchExpression.Type));
+        var result = location?.Name;
+        var paired = valued && location is null && ConstructionLowering.Carries(TypeNameEmitter.Closed(switchExpression.Type));
 
-        if(location)
-        {
-            result = enclosing ?? DeclareLocation(switchExpression, writer, readOnly);
-        }
-        else if(valued)
+        if(valued && location is null)
         {
             result = BodyEmitter.TemporaryName();
             if(paired)
@@ -323,9 +319,9 @@ internal static class ConditionalLowering
 
         void emitResult(SwitchArm arm)
         {
-            if(location)
+            if(location is { } target)
             {
-                BodyEmitter.EmitSequencedLocation(arm.Result, $"{result} = ref ", writer, diagnostics, readOnly, result);
+                BodyEmitter.EmitSequencedLocation(arm.Result, target.Lead, writer, diagnostics, readOnly, target);
             }
             else
             {
@@ -375,12 +371,18 @@ internal static class ConditionalLowering
         }
     }
 
-    private static string DeclareLocation(Expression expression, CSharpWriter writer, bool readOnly)
+    private static SelectionTarget DeclareLocation(Expression expression, CSharpWriter writer, bool readOnly, UnitHoisting.ArgumentBinding? loan)
     {
         var result = BodyEmitter.TemporaryName();
+        if(loan is not null)
+        {
+            writer.WriteLine($"scoped {BorrowedCarrier.Type(loan.Type, readOnly)} {result} = default;");
+            return new SelectionTarget(result, loan.Type, loan);
+        }
+
         var type = TypeNameEmitter.EmitInferable(expression.Type);
         writer.WriteLine($"scoped {RefKeywords.For(true, readOnly)}{type} {result} = ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.NullRef<{type}>();");
-        return result;
+        return new SelectionTarget(result, expression.Type, null);
     }
 
     private static string? Assigning(string? target)

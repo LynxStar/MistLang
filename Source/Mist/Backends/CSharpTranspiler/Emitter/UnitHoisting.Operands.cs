@@ -252,16 +252,17 @@ internal static partial class UnitHoisting
             var reading = ArgumentReading(parameters, slot, method, argument);
             var parameter = parameters is not null && slot < parameters.Count ? parameters[slot] : null;
             var target = targets is not null && slot < targets.Count ? targets[slot] : parameter?.Type;
-            var wrapsLoan = parameter is not null && BorrowedCarrier.PassesLoan(parameter, method, target);
-            var carrierSelection = wrapsLoan && parameter is not null && ArgumentKeywords.BorrowsByRef(parameter, method)
-                && target is not null && BodyEmitter.IsSuspendingCarrierSelection(argument, target)
+            var loan = parameter is not null && target is not null && BorrowedCarrier.PassesLoan(parameter, method, target)
                 ? new ArgumentBinding(target, parameter, method) : null;
-            var copiesOnEntry = reading == Reading.Value && !wrapsLoan && parameter is not null
+            var carrierSelection = loan is not null && parameter is not null && ArgumentKeywords.BorrowsByRef(parameter, method)
+                && BodyEmitter.IsSuspendingCarrierSelection(argument, loan.Type)
+                ? loan : null;
+            var copiesOnEntry = reading == Reading.Value && loan is null && parameter is not null
                 && !AsyncLentLocations.TakesCell(method, parameter)
                 && BodyEmitter.ClonesLentArgument(argument, parameter);
             return reading == Reading.Location && !LendingConvention.LendsStorage(argument.Type)
-                ? new Operand(argument, conditional, CaptureValue: true, WrapsLoan: wrapsLoan, CarrierSelection: carrierSelection)
-                : new Operand(argument, conditional, reading, WrapsLoan: wrapsLoan, CopiesOnEntry: copiesOnEntry, CarrierSelection: carrierSelection);
+                ? new Operand(argument, conditional, CaptureValue: true, Loan: loan, CarrierSelection: carrierSelection)
+                : new Operand(argument, conditional, reading, Loan: loan, CopiesOnEntry: copiesOnEntry, CarrierSelection: carrierSelection);
         });
     }
 

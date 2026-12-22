@@ -147,8 +147,18 @@ internal static partial class BodyEmitter
     /// the enclosing reference, and refuses to assign the one to the other.
     /// </summary>
     internal static void EmitSequencedLocation(
-        Expression value, string lead, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false, string? selection = null)
+        Expression value, string lead, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false, SelectionTarget? selection = null)
     {
+        if(selection is { Loan: null, Type: var stored } && SelectsOtherTypes(value, stored))
+        {
+            using var converted = EmitHoisted(value, writer, diagnostics);
+            writer.Write(lead);
+            EmitTemporaryLocation(value, writer, diagnostics, target: stored);
+            writer.Append(";");
+            writer.AppendLine();
+            return;
+        }
+
         var plan = UnitHoisting.Plan(value, location: true, readOnly: readOnly);
         var nested = selection is not null && plan.Steps is [.., { Kind: UnitHoisting.StepKind.LowerLocation } last]
             && ReferenceEquals(last.Expression, LocationOperand(value));
@@ -159,7 +169,15 @@ internal static partial class BodyEmitter
         }
 
         writer.Write(lead);
-        EmitLocation(value, writer, diagnostics, readOnly);
+        if(selection?.Loan is { } loan)
+        {
+            EmitBorrowedCarrier(value, loan.Type, readOnly, [value], 0, writer, diagnostics);
+        }
+        else
+        {
+            EmitLocation(value, writer, diagnostics, readOnly);
+        }
+
         writer.Append(";");
         writer.AppendLine();
     }
@@ -178,7 +196,7 @@ internal static partial class BodyEmitter
     }
 
     internal static UnitHoisting.Hoisting EmitHoisted(
-        UnitHoisting.Hoisting hoisting, CSharpWriter writer, DiagnosticBag diagnostics, string? selection = null)
+        UnitHoisting.Hoisting hoisting, CSharpWriter writer, DiagnosticBag diagnostics, SelectionTarget? selection = null)
     {
         foreach(var unplaced in hoisting.Unplaced)
         {
@@ -273,9 +291,10 @@ internal static partial class BodyEmitter
             {
                 var location = step.Kind == UnitHoisting.StepKind.LowerLocation;
                 var enclosing = location && ReferenceEquals(step, hoisting.Steps[^1]) ? selection : null;
-                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics, location, step.ReadOnly, out var selectedRelease, out var construction, enclosing) is { } result)
+                var loan = location ? step.Argument : null;
+                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics, location, step.ReadOnly, out var selectedRelease, out var construction, enclosing, loan) is { } result)
                 {
-                    hoisting.Bind(step.Expression, result, isLocation: location, selectedRelease: selectedRelease, construction: construction);
+                    hoisting.Bind(step.Expression, result, isLocation: location, entered: loan is not null, selectedRelease: selectedRelease, construction: construction);
                 }
 
                 continue;

@@ -505,6 +505,13 @@ internal static partial class UnitHoisting
             }
 
             var hoisted = Visit(expression, isValue: true, operand.Reading, inlineClones, spillAwait);
+            if(hoisted && operand.Loan is { } loan && Steps[^1] is { Kind: StepKind.LowerLocation } lowered
+                && ReferenceEquals(lowered.Expression, BodyEmitter.LocationOperand(expression)) && BodyEmitter.SelectsOtherTypes(expression, lowered.Expression.Type))
+            {
+                _ = spilled.Add(expression);
+                Steps[^1] = lowered with { Argument = loan };
+            }
+
             if(index != suspension || (sequencingClones && ArgumentCloneSource(operand) is not null)
                 || (hoisted && ReferenceEquals(Steps[^1].Expression, expression)))
             {
@@ -750,8 +757,11 @@ internal static partial class UnitHoisting
     private sealed record SlotCall(InvocationExpression Invocation, int Prefix);
 
     private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value,
-        Expression? ResumableLocation = null, bool CaptureValue = false, bool WrapsLoan = false, bool CopiesOnEntry = false,
-        bool Initializer = false, ArgumentBinding? CarrierSelection = null);
+        Expression? ResumableLocation = null, bool CaptureValue = false, ArgumentBinding? Loan = null, bool CopiesOnEntry = false,
+        bool Initializer = false, ArgumentBinding? CarrierSelection = null)
+    {
+        public bool WrapsLoan => Loan is not null;
+    }
 
     internal sealed class Body : IDisposable
     {

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Contracts.Types;
@@ -6,6 +7,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -107,7 +109,48 @@ public sealed class YieldedSelectionLeafTests
         Assert.DoesNotContain("int __e", emitted[emitted.IndexOf("switch (", StringComparison.Ordinal)..].Split("int picked")[0], StringComparison.Ordinal);
     }
 
-    private (SwitchExpression Choice, Expression Fresh, LocalVariable Source) Yielding(IMistType type, bool mixed = true)
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("optional", true)]
+    [InlineData("optional", false)]
+    [InlineData("union", true)]
+    [InlineData("union", false)]
+    public void AYieldedStructLentToAWiderParameterFillsTheParametersLoanInEveryArm(string wider, bool mixed)
+    {
+        var type = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
+        var parameter = wider == "optional" ? f.Optional(type) : new UnionType([type, f.Token]);
+        var (choice, _, source) = Yielding(type, result: parameter);
+        if(!mixed)
+        {
+            choice = new SwitchExpression(HandBuiltModel.Node(), f.Selected("switch", f.Call(Make(type)), f.Call(Make(type))), choice.Arms, parameter);
+        }
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(source, f.Call(Make(type))), Run(f.Call(Touch(parameter), choice))));
+
+        var declared = Regex.Match(emitted, @"scoped (?<loan>\S+) (?<name>__e\d+) = default;");
+        Assert.True(declared.Success, emitted);
+        var name = declared.Groups["name"].Value;
+        Assert.Equal(2, Regex.Count(emitted, $@"\b{name} = new {Regex.Escape(declared.Groups["loan"].Value)}\(ref "));
+        Assert.Contains($"Sink.Touch({name})", emitted, StringComparison.Ordinal);
+        Assert.DoesNotContain("NullRef", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AYieldedStructCoalescedFromAWiderSwitchIsStoredAsTheSwitchsType()
+    {
+        var type = f.DisciplinedValue("struct", SubstructuralDiscipline.Linear);
+        var (choice, _, source) = Yielding(type, result: f.Optional(type));
+        var coalesced = new CoalesceExpression(HandBuiltModel.Node(), choice, Ref(source), type);
+
+        var emitted = Emitted(HandBuiltModel.Block(Declare(source, f.Call(Make(type))), Run(f.Call(Touch(type), coalesced))));
+
+        var declared = Regex.Match(emitted, @"scoped ref (?<type>\S+\?) (?<name>__e\d+) = ref ");
+        Assert.True(declared.Success, emitted);
+        Assert.Equal(2, Regex.Count(emitted, $@"\b{declared.Groups["name"].Value} = ref \(new {Regex.Escape(declared.Groups["type"].Value)}\[\]"));
+    }
+
+    private (SwitchExpression Choice, Expression Fresh, LocalVariable Source) Yielding(IMistType type, bool mixed = true, IMistType? result = null)
     {
         var source = f.Local("source", type, OwnershipKind.Owned);
         var bound = f.Local("bound", type, OwnershipKind.Borrowed);
@@ -116,7 +159,7 @@ public sealed class YieldedSelectionLeafTests
         [
             new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), type, bound), f.Condition(), Ref(bound)),
             new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), type, null), null, Ref(source)),
-        ], type);
+        ], result ?? type);
         return (choice, fresh, source);
     }
 

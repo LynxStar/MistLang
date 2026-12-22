@@ -114,7 +114,12 @@ internal static partial class BodyEmitter
         };
         var name = QualifiedCall.Name(type, method) ?? CollidingName(method, type, receiver) ?? method.Name;
         writer.Append($"{TypeNameEmitter.Emit(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
-        receiver ??= new ThisExpression(call.Node, type);
+        if(receiver is null)
+        {
+            receiver = new ThisExpression(call.Node, type);
+            LifetimeLowering.Active.Restate(call.Receiver, receiver);
+        }
+
         if(EmitAsyncReceiverCell(receiver, type, writer, diagnostics) is { } reason)
         {
             if(!RefStructs.Is(type))
@@ -135,7 +140,16 @@ internal static partial class BodyEmitter
     {
         if(AsyncReceiverStorage.Location(receiver) is { } location)
         {
-            var unavailable = AsyncLentLocations.EmitCell(location, type, writer);
+            var marks = LifetimeLowering.MarksAfter(receiver);
+            var cell = new CSharpWriter();
+            LifetimeLowering.Open(marks, cell);
+            var unavailable = AsyncLentLocations.EmitCell(location, type, cell);
+            LifetimeLowering.Close(marks, cell);
+            if(unavailable is null)
+            {
+                writer.Append(cell.ToString());
+            }
+
             if(unavailable is not null && UsesAsyncReceiverLoan(type)
                 && EmitProjectedAsyncLoan(location, new AsyncLoanProjection(TypeNameEmitter.Closed(type), IsOptional: false), writer, diagnostics))
             {
@@ -175,6 +189,7 @@ internal static partial class BodyEmitter
         var method = call.Method!;
         var block = method.DeclaringBlock!;
         Expression receiver = method.Modifiers.IsStatic ? reference : new LocalReferenceExpression(call.Node, block.Receiver!);
+        LifetimeLowering.Active.Restate(reference, receiver);
         var callee = new MemberAccessExpression(call.Node, receiver, method.Name, reference.Type, reference.TypeArguments);
         var arguments = reference.TypeArguments.Count == 0 && !method.Modifiers.IsStatic && method.ClosedBlock is not null
             ? ExtensionBlockEmitter.CallTypeArguments(method, [])

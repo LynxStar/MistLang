@@ -1,3 +1,4 @@
+using Mist.Generated;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -53,6 +54,7 @@ public sealed class ExhaustivenessConstituentTests
     [InlineData("symbolically-bounded-constituent-with-a-relational-arm")]
     [InlineData("symbolically-bounded-constituent-with-a-constant")]
     [InlineData("regex-constituent-with-a-constant")]
+    [InlineData("refined-enum-constituent-with-every-variant-it-admits")]
     public void ARefinedConstituentIsNotReportedForValuesItMayNotHold(string caseName)
     {
         Assert.Null(ExhaustivenessAnalyzer.Finding(Optional(caseName)));
@@ -60,13 +62,14 @@ public sealed class ExhaustivenessConstituentTests
     }
 
     [Theory]
-    [InlineData("refined-constituent-with-a-gap-inside-its-bounds")]
-    [InlineData("refined-constituent-with-no-arm")]
-    [InlineData("symbolically-bounded-constituent-with-no-arm")]
-    public void ARefinedConstituentIsReportedForAValueItHolds(string caseName)
+    [InlineData("refined-constituent-with-a-gap-inside-its-bounds", "Small")]
+    [InlineData("refined-constituent-with-no-arm", "Small")]
+    [InlineData("symbolically-bounded-constituent-with-no-arm", "Small")]
+    [InlineData("refined-enum-constituent-missing-a-variant-it-admits", "Cool")]
+    public void ARefinedConstituentIsReportedForAValueItHolds(string caseName, string missing)
     {
-        Assert.Equal(["Small"], ExhaustivenessAnalyzer.Missing(Optional(caseName)));
-        Assert.Equal(["(Small, _)"], ExhaustivenessAnalyzer.Missing(Paired(caseName)));
+        Assert.Equal([missing], ExhaustivenessAnalyzer.Missing(Optional(caseName)));
+        Assert.Equal([$"({missing}, _)"], ExhaustivenessAnalyzer.Missing(Paired(caseName)));
     }
 
     [Theory]
@@ -150,6 +153,11 @@ public sealed class ExhaustivenessConstituentTests
         var positive = HandBuiltRefinements.RefinePattern(unsigned, Compare(unsigned, ComparisonKind.GreaterThan, 0UL), "Positive");
         var nonZero = HandBuiltRefinements.RefinePattern(real, new NegatedPattern(HandBuiltModel.Node(), real, Compare(real, ComparisonKind.Equal, 0.0)), "NonZero");
         var parameter = new TypeParameter("T", 0, new Scope(null), null);
+        var color = new EnumType("Color", "Probe", new Scope(null), null, new EnumDeclarationNode()) { UnderlyingType = integer };
+        var red = EnumRefinementModel.Member(color, "Red", HandBuiltModel.Literal(integer, 1L));
+        var green = EnumRefinementModel.Member(color, "Green", HandBuiltModel.Literal(integer, 2L));
+        var blue = EnumRefinementModel.Member(color, "Blue", HandBuiltModel.Literal(integer, 3L));
+        var cool = HandBuiltRefinements.RefinePattern(color, new NegatedPattern(HandBuiltModel.Node(), color, built.Compare(color, ComparisonKind.Equal, red)), "Cool");
 
         return caseName switch
         {
@@ -187,6 +195,8 @@ public sealed class ExhaustivenessConstituentTests
                 built.Compare(boolean, ComparisonKind.Equal, HandBuiltRefinements.Local(boolean, "on")),
                 built.Compare(boolean, ComparisonKind.Equal, HandBuiltRefinements.Local(boolean, "off")),
             ]),
+            "refined-enum-constituent-with-every-variant-it-admits" => (cool, [built.Compare(color, ComparisonKind.Equal, green), built.Compare(color, ComparisonKind.Equal, blue)]),
+            "refined-enum-constituent-missing-a-variant-it-admits" => (cool, [built.Compare(color, ComparisonKind.Equal, red), built.Compare(color, ComparisonKind.Equal, blue)]),
             "constants-over-a-type-parameter" => (parameter, [Compare(parameter, ComparisonKind.Equal, true), Compare(parameter, ComparisonKind.Equal, false)]),
             _ => throw new ArgumentOutOfRangeException(nameof(caseName)),
         };

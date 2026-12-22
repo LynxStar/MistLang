@@ -322,9 +322,7 @@ internal static class FiniteCoverage
     {
         public IMistType Type { get; } = type;
 
-        public Admitted? Domain { get; } = selected is null || Requirement.Refined(type) is null ? MatchedValues.Domain(type)
-            : Requirement.OfType(type) is { Bounds.Length: 0 } stated ? MatchedValues.Domain(type)?.And(stated.Values)
-            : null;
+        public Admitted? Domain { get; } = selected is null || Requirement.Refined(type) is null ? MatchedValues.Domain(type) : MatchedValues.Held(type);
 
         public Admitted Everything => Domain ?? Admitted.Everything;
 

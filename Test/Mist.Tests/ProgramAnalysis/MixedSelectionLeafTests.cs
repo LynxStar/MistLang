@@ -29,6 +29,8 @@ public sealed class MixedSelectionLeafTests
     [InlineData("all-local", "plain", 0)]
     [InlineData("fresh-and-local", "moving", 0)]
     [InlineData("fresh-and-local", "yielding", 0)]
+    [InlineData("fresh-and-local", "viewing", 0)]
+    [InlineData("fresh-and-local", "computing", 1)]
     public void ASwitchHoldsOnlyTheTemporaryLeavesOfAMixedSelection(string selection, string arm, int held)
     {
         var (choice, fresh, _, _) = Selecting(selection, arm);
@@ -44,6 +46,7 @@ public sealed class MixedSelectionLeafTests
     [Trait("Tier", "2")]
     [InlineData("fresh-and-local", "plain")]
     [InlineData("coalesced", "discard")]
+    [InlineData("fresh-and-local", "computing")]
     public void ThePlanHoldsTheTemporaryLeafAndLeavesTheLocalWithItsOwner(string selection, string arm)
     {
         var (choice, fresh, local, body) = Selecting(selection, arm);
@@ -122,14 +125,26 @@ public sealed class MixedSelectionLeafTests
         Pattern first = arm == "discard"
             ? new CatchAllPattern(HandBuiltModel.Node(), f.Token, null)
             : new TypeTestPattern(HandBuiltModel.Node(), f.Token, binding) { MovesScrutinee = arm == "moving" };
-        Expression result = arm == "yielding" ? Ref(binding) : HandBuiltModel.Literal(f.Int32, 1);
-        Expression fallback = arm == "yielding" ? Ref(local) : HandBuiltModel.Literal(f.Int32, 2);
+        var read = new Parameter("t", f.Token, new ParameterModifier(IsReadonly: false, IsRef: false, OwnershipKind.Borrowed));
+        var remake = new Method("Remake", f.Token, [read], new MemberModifiers { IsStatic = true, IsOwned = arm == "computing" })
+        {
+            DeclaringType = f.Sink,
+            ReturnOwnership = arm == "computing" ? OwnershipKind.Owned : OwnershipKind.Borrowed,
+            ReturnedLoanParameter = arm == "computing" ? null : 0,
+        };
+        Expression result = arm switch
+        {
+            "yielding" => Ref(binding),
+            "viewing" or "computing" => f.Call(remake, Ref(binding)),
+            _ => HandBuiltModel.Literal(f.Int32, 1),
+        };
+        Expression fallback = ReferenceEquals(result.Type, f.Token) ? Ref(local) : HandBuiltModel.Literal(f.Int32, 2);
         var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee,
         [
             new SwitchArm(HandBuiltModel.Node(), first, f.Condition(), result),
             new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, null), null, fallback),
         ], result.Type);
-        Statement use = arm == "yielding" ? Run(f.Call(f.Lend, choice)) : Declare(f.Local("picked", f.Int32), choice);
+        Statement use = ReferenceEquals(result.Type, f.Token) ? Run(f.Call(f.Lend, choice)) : Declare(f.Local("picked", f.Int32), choice);
         return (choice, fresh, local, HandBuiltModel.Block(Declare(local, f.New(3)), use));
     }
 }

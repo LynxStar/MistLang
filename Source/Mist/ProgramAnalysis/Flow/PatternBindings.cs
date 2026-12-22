@@ -236,14 +236,16 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
     private bool YieldsBinding(SwitchArm arm)
     {
         var type = arm.Result.Type;
-        if(!ownedValue(type) && !RefStructs.Is(type) && !TaskResult.Awaits(type))
+        var views = RefStructs.Is(type) || TaskResult.Awaits(type);
+        if(!views && !ownedValue(type))
         {
             return false;
         }
 
         var bound = BodyWalker.DescendantsAndSelf(arm.Pattern).OfType<Pattern>().Select(pattern => pattern.Binding).OfType<LocalVariable>()
             .ToHashSet(ReferenceEqualityComparer.Instance);
-        return BodyWalker.DescendantsAndSelf(arm.Result).OfType<LocalReferenceExpression>().Any(read => bound.Contains(read.Local));
+        return Operands.Selected(arm.Result).Any(leaf => (views || !EndedValues.IsTemporary(leaf))
+            && BodyWalker.DescendantsAndSelf(leaf).OfType<LocalReferenceExpression>().Any(read => bound.Contains(read.Local)));
     }
 
     internal static bool BindsScrutinee(SwitchArm arm)

@@ -121,7 +121,8 @@ internal static partial class PurityJudge
             }
         }
 
-        var chain = owning is Constructor chaining ? ChainCalls.Of(chaining) : null;
+        var chaining = owning as Constructor;
+        var chain = chaining is null ? null : ChainCalls.Of(chaining);
         var lent = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
         foreach(var node in chain is null ? nodes : nodes.Append(chain))
         {
@@ -146,7 +147,7 @@ internal static partial class PurityJudge
             }
         }
 
-        var chained = chain is null ? null : LocalLifetimes.Plan(chain, tiers: tiers);
+        var chained = chain is null ? null : LocalLifetimes.Plan(chain, chaining, tiers: tiers);
         foreach(var held in nodes.SelectMany(HeldOperands.Of).Where(held => planned().HoldsOperand(held))
             .Concat(chain is null ? [] : HeldOperands.Of(chain).Where(chained!.HoldsOperand)))
         {
@@ -257,7 +258,7 @@ internal static partial class PurityJudge
         foreach(var (name, type, byRef, identity) in parameters)
         {
             var released = LocalLifetimes.IsTracked(type)
-                ? planned().ReleaseOf(identity) != LifetimeRelease.None
+                ? planned().ReleaseOf(identity) != LifetimeRelease.None || (chained is not null && chained.ReleaseOf(identity) != LifetimeRelease.None)
                 : !byRef && DropsAtScopeExit(type) && !Moved(nodes, moved => moved is LocalReferenceExpression { Local: var reached }
                     && (ReferenceEquals(reached, identity) || ReferenceEquals(reached.Parameter, identity)));
 

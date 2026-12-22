@@ -25,10 +25,16 @@ internal static class LifetimeLowering
     private static Dictionary<object, string>? flags;
 
     [ThreadStatic]
+    private static Dictionary<Parameter, string>? carried;
+
+    [ThreadStatic]
     private static bool used;
 
     [ThreadStatic]
     private static bool releasesConstruction;
+
+    [ThreadStatic]
+    private static bool endsLent;
 
     [ThreadStatic]
     private static Dictionary<Expression, (string Temp, string Flag)>? lent;
@@ -91,7 +97,9 @@ internal static class LifetimeLowering
     public static void Reset()
     {
         used = false;
+        carried = null;
         releasesConstruction = false;
+        endsLent = false;
     }
 
     public static bool Used()
@@ -99,9 +107,10 @@ internal static class LifetimeLowering
         return used;
     }
 
-    public static void RequireRuntime()
+    public static void RequireRuntime(bool lentEnds = false)
     {
         used = true;
+        endsLent |= lentEnds;
     }
 
     public static Body? Enter(Block body, Method? method = null, ConcreteType? holder = null, LocalTiers? tiers = null)
@@ -241,6 +250,13 @@ internal static class LifetimeLowering
         return (temp, flag, value.Type);
     }
 
+    public static void AdoptLent(Expression value, string temp, string flag)
+    {
+        used = true;
+        lent![value] = (temp, flag);
+        flags![value] = flag;
+    }
+
     public static (string Temp, string Flag)? LentAt(Expression value)
     {
         return lent is not null && lent.TryGetValue(value, out var held) ? held : null;
@@ -283,26 +299,61 @@ internal static class LifetimeLowering
 
     public static string? Flag(object owner, bool owned, CSharpWriter writer)
     {
+        return Flag(owner, owned ? "true" : "false", writer);
+    }
+
+    public static string? EnterFlag(Parameter parameter, CSharpWriter writer)
+    {
+        string? clause = null;
+        _ = carried?.Remove(parameter, out clause);
+        return Flag(parameter, Active.EntryOf(parameter) switch
+        {
+            Holding.Owned => "true",
+            Holding.Unowned => "false",
+            _ => clause ?? "true",
+        }, writer);
+    }
+
+    /// <summary>
+    /// The variable a chain clause leaves saying whether it still holds the parameter, which the body's own flag starts from.
+    /// </summary>
+    public static void Carry(Parameter parameter, string flag)
+    {
+        carried ??= new Dictionary<Parameter, string>(ReferenceEqualityComparer.Instance);
+        carried[parameter] = flag;
+    }
+
+    private static string? Flag(object owner, string initial, CSharpWriter writer)
+    {
         if(flags is null || !Active.NeedsFlag(owner))
         {
             return null;
         }
 
-        used = true;
         var flag = BodyEmitter.TemporaryName();
-        flags[owner] = flag;
-        writer.WriteLine($"var {flag} = {(owned ? "true" : "false")};");
+        writer.WriteLine($"var {flag} = {initial};");
+        Adopt(owner, flag, writer);
+        return flag;
+    }
+
+    public static void Adopt(object owner, string flag, CSharpWriter writer)
+    {
+        Adopt(owner, flag, choice => writer.WriteLine($"var {choice} = 0;"));
+    }
+
+    public static void Adopt(object owner, string flag, Action<string> declare)
+    {
+        used = true;
+        flags![owner] = flag;
         foreach(var selection in Active.ArgumentSelectionsOf(owner))
         {
             if(!choices!.ContainsKey(selection))
             {
                 var choice = BodyEmitter.TemporaryName();
                 choices.Add(selection, choice);
-                writer.WriteLine($"var {choice} = 0;");
+                declare(choice);
             }
         }
-
-        return flag;
     }
 
     public static string? FlagOf(object owner)
@@ -694,6 +745,16 @@ internal static class LifetimeLowering
             {
                 writer.WriteLine("present = value;");
                 writer.WriteLine("return value;");
+            }
+
+            if(endsLent)
+            {
+                writer.WriteBlankLine();
+                writer.WriteLine($"internal readonly struct LentEnds({TypeNames.Of("System.Action")} ends)");
+                using(writer.Block())
+                {
+                    writer.WriteLine("public void End() => ends?.Invoke();");
+                }
             }
 
             writer.WriteBlankLine();

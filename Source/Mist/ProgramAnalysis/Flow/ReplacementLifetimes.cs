@@ -17,9 +17,14 @@ internal static class ReplacementLifetimes
         return LocalLifetimes.IsTracked(type) || LocalLifetimes.IsRelevant(type);
     }
 
+    public static bool EndsInherited(AssignmentExpression assignment)
+    {
+        return !assignment.IsCoalescing && assignment.Target is LocalReferenceExpression && LocalLifetimes.InheritsTracked(assignment.Target.Type);
+    }
+
     public static bool Applies(AssignmentExpression assignment)
     {
-        return !assignment.IsCoalescing && (Ends(assignment.Target.Type) || UsesLocationConstruction(assignment.Target))
+        return !assignment.IsCoalescing && (Ends(assignment.Target.Type) || UsesLocationConstruction(assignment.Target) || EndsInherited(assignment))
             && (assignment.Target is LocalReferenceExpression or FieldReferenceExpression
                 or MemberAccessExpression { Member: FieldResult }
                 || (assignment.Target is InvocationExpression { Signature.Modifiers: { IsRef: true, ReturnsReadonlyRef: false } }

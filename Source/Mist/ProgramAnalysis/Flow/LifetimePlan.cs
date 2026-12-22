@@ -34,6 +34,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     private readonly HashSet<object> covered = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> automatic = new(declarations.Keys.Where(local => LocalLifetimes.IsTracked(local.Type)), ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> followed = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> owed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Holding> entries = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> changing = new(ReferenceEqualityComparer.Instance);
@@ -124,12 +125,26 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
 
     public LifetimeRelease ReleaseOf(object owner)
     {
-        if(!Covers(owner) || !automatic.Contains(owner) || !owed.Contains(owner))
-        {
-            return LifetimeRelease.None;
-        }
+        return Covers(owner) && automatic.Contains(owner) ? Owing(owner) : LifetimeRelease.None;
+    }
 
-        return changing.Contains(owner) ? LifetimeRelease.Guarded : LifetimeRelease.AtExit;
+    /// <summary>
+    /// What is left of a release a whole-body approximation decided: a value a followed owner handed on, which the
+    /// replacement of another may since have ended, is not released again.
+    /// </summary>
+    public LifetimeRelease Narrowed(object owner, LifetimeRelease approximated)
+    {
+        return approximated is LifetimeRelease.AtExit && followed.Contains(owner) ? Owing(owner) : approximated;
+    }
+
+    public bool FlagsOnlyReplacement(object owner)
+    {
+        return followed.Contains(owner) && replacementFlags.Contains(owner);
+    }
+
+    private LifetimeRelease Owing(object owner)
+    {
+        return !owed.Contains(owner) ? LifetimeRelease.None : changing.Contains(owner) ? LifetimeRelease.Guarded : LifetimeRelease.AtExit;
     }
 
     public bool HoldsOperand(Expression operand)
@@ -145,6 +160,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     public bool NeedsFlag(object owner)
     {
         return replacementFlags.Contains(owner) || ReleaseOf(owner) is LifetimeRelease.Guarded
+            || Narrowed(owner, LifetimeRelease.AtExit) is LifetimeRelease.Guarded
             || scoped.Values.Any(scope => ReferenceEquals(scope.Owner, owner)
                 && (scope.Holding == (Holding.Owned | Holding.Unowned) || (changing.Contains(owner) && owed.Contains(owner))));
     }
@@ -199,6 +215,11 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         {
             _ = automatic.Add(owner);
         }
+    }
+
+    internal void Follow(object owner)
+    {
+        _ = followed.Add(owner);
     }
 
     public Holding EntryOf(object owner)

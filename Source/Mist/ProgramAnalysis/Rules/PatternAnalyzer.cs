@@ -259,12 +259,13 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             return ProgramAnalysisDiagnostics.PatternNeverMatches;
         }
 
-        if(OptionalUnion.IsVoid(tested) || input is UnionType || tested is UnionType || Comparability.IsIndeterminate(input) || Comparability.IsIndeterminate(tested))
-        {
-            return null;
-        }
+        return OptionalUnion.IsVoid(tested) || CanMatch(input, tested, interner) ? null : ProgramAnalysisDiagnostics.PatternNeverMatches;
+    }
 
-        return Possible(input, tested, interner) ? null : ProgramAnalysisDiagnostics.PatternNeverMatches;
+    internal static bool CanMatch(IMistType input, IMistType tested, TypeInterner? interner)
+    {
+        return input is UnionType || tested is UnionType || Comparability.IsIndeterminate(input) || Comparability.IsIndeterminate(tested)
+            || Possible(input, tested, interner);
     }
 
     private static void JudgeComparison(AnalysisContext context, ComparisonPattern comparison, IMistType input, Expression about)
@@ -414,7 +415,7 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
             : Equals(first, second);
     }
 
-    private static bool Possible(IMistType input, IMistType tested, TypeInterner interner)
+    private static bool Possible(IMistType input, IMistType tested, TypeInterner? interner)
     {
         if(ConversionClassifier.Classify(input, tested, interner) is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified
             || ConversionClassifier.Classify(tested, input, interner) is ConversionKind.Identity or ConversionKind.Implicit or ConversionKind.Unclassified)
@@ -453,8 +454,31 @@ internal sealed class PatternAnalyzer : IProgramAnalyzer
 
     private static bool CanShareAnAbstract(IMistType left, IMistType right)
     {
-        return (Definition(left) is AbstractType && IsOpenClass(right))
-            || (Definition(right) is AbstractType && IsOpenClass(left));
+        return MayGain(left, right) || MayGain(right, left);
+    }
+
+    private static bool MayGain(IMistType open, IMistType gained)
+    {
+        return Definition(gained) is AbstractType contract && IsOpenClass(open)
+            && (Indexability.ArrayElement(open) is null || Underived(open, contract)
+                || CastAnalyzer.TypeParameters(open).Concat(CastAnalyzer.TypeParameters(gained)).Any());
+    }
+
+    /// <summary>
+    /// Whether a tuple or an array can be of <paramref name="contract"/>. Nothing derives from either, so it has the
+    /// abstract types its own declaration lists, under any closing, and the interfaces .NET gives it, none of which
+    /// is declared in Mist. <see cref="MayGain"/> still admits an array test that names a type parameter, which the
+    /// emitted program decides when it runs.
+    /// </summary>
+    internal static bool Underived(IMistType held, AbstractType contract)
+    {
+        return contract.DeclarationNode is null || Lists(held, contract, new HashSet<IMistType>(ReferenceEqualityComparer.Instance));
+    }
+
+    private static bool Lists(IMistType type, AbstractType contract, HashSet<IMistType> seen)
+    {
+        return ConversionRelation.Bases(type).Any(listed => ReferenceEquals(Definition(listed), contract)
+            || (seen.Add(Definition(listed)) && Lists(listed, contract, seen)));
     }
 
     private static bool IsOpenClass(IMistType type)

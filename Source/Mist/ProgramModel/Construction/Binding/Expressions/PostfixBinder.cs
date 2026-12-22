@@ -294,7 +294,8 @@ internal static partial class PostfixBinder
         }
 
         var parameterTypes = selected.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));
-        parameterTypes = ClrInboundLifting.Parameters(selected.ParametersList, parameterTypes, bound, interner);
+        parameterTypes = ClrInboundLifting.Parameters(
+            selected.ParametersList, parameterTypes, bound, context.Resolver.LookupWellKnown(WellKnownTypes.Void), interner);
         var placed = OwnedProvenance.AtParameters(
             context.ProgramModel.Clones, ImplicitConversions.AtParameters(bound, selected, parameterTypes, interner, (ctx.Scope, context)), selected.ParametersList);
         (returnType, var lengths) = ReturnLengths.Close(returnType, placed, selected, arguments?.GetAllExpressions() ?? [], context);

@@ -68,7 +68,8 @@ internal static class OverloadSignature
     /// <paramref name="slot"/> asks it to match a CLR slot does a parameter Mist spells <c>object</c>,
     /// <c>unknown</c> or its optional, repeat a projected <c>System.Object</c> one, because <c>object</c>
     /// resolves to <c>unknown</c> and a fill of <c>Object.Equals</c> must not hide instead; a redeclaration
-    /// asks without it (clr-slot-filling Requirement 6.4).
+    /// asks without it (clr-slot-filling Requirement 6.4). An optional reference repeats the reference in both
+    /// questions: the CLR has one type for the two, so the member would hide the projected one.
     /// </summary>
     public static bool RepeatsProjected(
         IOverload later, IOverload earlier, TypeSubstitution inherited, TypeInterner? interner, bool slot)
@@ -85,7 +86,7 @@ internal static class OverloadSignature
             && mine.Zip(theirs).All(pair => pair.First.Modifier.IsRef == pair.Second.Modifier.IsRef
                 && (!slot || !pair.First.Modifier.IsRef || pair.First.Modifier.Direction == pair.Second.Modifier.Direction)
                 && ((slot && StandsForObject(pair.First.Type, pair.Second.Type))
-                    || (Render(pair.First.Type, later.TypeParametersList) is { } type
+                    || (Render(Projected(pair.First.Type, pair.Second.Type), later.TypeParametersList) is { } type
                         && type == Render(pair.Second.Type, earlier.TypeParametersList))));
     }
 
@@ -111,6 +112,12 @@ internal static class OverloadSignature
     public static string? TypeOf(IMistType type, List<TypeParameter>? own = null)
     {
         return Render(type, own ?? []);
+    }
+
+    private static IMistType Projected(IMistType mine, IMistType projected)
+    {
+        return !OptionalUnion.ContainsVoid(ConversionRelation.Unrefined(projected))
+            && OptionalUnion.InnerType(ConversionRelation.Unrefined(mine)) is { } inner && ClrInboundLifting.HoldsNull(inner) ? inner : mine;
     }
 
     private static bool StandsForObject(IMistType mine, IMistType projected)

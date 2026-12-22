@@ -138,7 +138,7 @@ internal sealed class RefLocalScopes
             ImplicitConversionExpression { Operand: var operand } when IsArray(operand) => 0,
             ImplicitConversionExpression conversion when RefStructs.Is(conversion.Operand.Type)
                 => ValueDepth(conversion.Operand, fallback),
-            IndexExpression { Slice: not null, Receiver: var receiver } when FrameScopes.IsSpan(receiver.Type)
+            IndexExpression { Receiver: var receiver } when RefStructs.Is(expression.Type) && FrameScopes.IsSpan(receiver.Type)
                 => ValueDepth(receiver, fallback),
             InvocationExpression { Signature: not null } call => CallDepth(call),
             SwitchExpression switched => switched.Arms.Select(arm => ValueDepth(arm.Result, fallback)).DefaultIfEmpty(fallback).Max(),

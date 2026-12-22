@@ -145,23 +145,49 @@ internal static class LentValues
 
     public static List<Expression> Initializing(Expression initializer)
     {
-        return In([initializer], InitializerReceiver);
+        var kept = Kept(initializer);
+        return In([initializer], node => InitializerReceiver(node, kept));
     }
 
     public static IEnumerable<Expression> InitializerReceivers(Expression initializer)
     {
-        return Nodes([initializer]).Select(InitializerReceiver).OfType<Expression>();
+        var kept = Kept(initializer);
+        return Nodes([initializer]).Select(node => InitializerReceiver(node, kept)).OfType<Expression>();
     }
 
-    private static Expression? InitializerReceiver(object node)
+    private static Expression? InitializerReceiver(object node, HashSet<Expression> kept)
     {
         return node switch
         {
             InvocationExpression { Method.Modifiers.IsRef: false } call when !TaskResult.Awaits(call.Type) => Receiver(call),
             MemberAccessExpression { Member: not PropertyResult { Property.Modifiers.IsRef: true } } read
-                when !TaskResult.Awaits(read.Type) && !OwnedTypes.IsOwnedValue(read.Type, FlowGraphs.Shared.Clones) => Receiver(read),
+                when !TaskResult.Awaits(read.Type) && !kept.Contains(read) => Receiver(read),
             _ => null,
         };
+    }
+
+    /// <summary>
+    /// The member reads through which a declared local keeps part of what it reads from: every read under a
+    /// yielded owned value or a by-reference property. A read that only passes through an owned field to
+    /// copy something out keeps nothing, so its fresh receiver ends with the statement.
+    /// </summary>
+    private static HashSet<Expression> Kept(Expression initializer)
+    {
+        var kept = new HashSet<Expression>(ReferenceEqualityComparer.Instance);
+        foreach(var leaf in Operands.Selected(initializer))
+        {
+            var keeps = OwnedTypes.IsOwnedValue(leaf.Type, FlowGraphs.Shared.Clones);
+            for(var read = leaf as MemberAccessExpression; read is not null; read = Operands.Unwrapped(read.Receiver) as MemberAccessExpression)
+            {
+                keeps |= read.Member is PropertyResult { Property.Modifiers.IsRef: true };
+                if(keeps)
+                {
+                    _ = kept.Add(read);
+                }
+            }
+        }
+
+        return kept;
     }
 
     public static IEnumerable<Expression> LoanedBy(LocalDeclarationStatement declaration, LocalTiers tiers)

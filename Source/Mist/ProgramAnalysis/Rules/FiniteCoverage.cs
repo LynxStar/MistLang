@@ -15,8 +15,8 @@ namespace Mist.ProgramAnalysis.Rules;
 /// admit anything. A leaf with no domain accepts only a catch-all and renders as `_` in a witness.
 /// A union element some arm looks into is searched once per constituent, each as a leaf of that constituent's
 /// type that <see cref="ConstituentCoverage"/> reads its arms for, and renders as the constituent's name.
-/// A constituent's leaf, and each element's leaf of a tuple constituent, ranges over the values its refinement admits,
-/// and has no domain where that cannot be read.
+/// A leaf ranges over the values its refinement admits. Where that cannot be read, a constituent's leaf, and each
+/// element's leaf of a tuple constituent, has no domain, and any other ranges over its unrefined type.
 /// </summary>
 internal static class FiniteCoverage
 {
@@ -323,7 +323,8 @@ internal static class FiniteCoverage
     {
         public IMistType Type { get; } = type;
 
-        public Admitted? Domain { get; } = (held || selected is not null) && Requirement.Refined(type) is not null ? MatchedValues.Held(type) : MatchedValues.Domain(type);
+        public Admitted? Domain { get; } = MatchedValues.Held(type)
+            ?? ((held || selected is not null) && Requirement.Refined(type) is not null ? null : MatchedValues.Domain(type));
 
         public Admitted Everything => Domain ?? Admitted.Everything;
 

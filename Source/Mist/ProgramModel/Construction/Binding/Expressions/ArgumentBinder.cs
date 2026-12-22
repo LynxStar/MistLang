@@ -207,9 +207,20 @@ internal static class ArgumentBinder
         return value;
     }
 
+    /// <summary>
+    /// A lambda cannot be written without a target, and where the receiver's indexers give no one parameter
+    /// type none is chosen until the index is bound, so it keeps the target of the position the element access
+    /// sits in.
+    /// </summary>
     internal static Expression BindIndex(ExpressionNode expression, IMistType? parameterType, BindingContext ctx, BuilderContext context)
     {
-        var tuple = PrimaryOf(Unparenthesized(expression)) as TupleLiteralExpressionPrimaryNode;
+        var written = Unparenthesized(expression);
+        if(parameterType is null && written is LambdaFormExpressionNode)
+        {
+            return ExpressionBinder.BindExpression(expression, ctx, context);
+        }
+
+        var tuple = PrimaryOf(written) as TupleLiteralExpressionPrimaryNode;
 
         using(ctx.PushTargetType(tuple is null ? parameterType : null))
         {

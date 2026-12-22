@@ -2,6 +2,7 @@ using Mist.Common.Source;
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -122,18 +123,26 @@ public sealed class ContextualExpressionIndexContractTests
     [Theory]
     [InlineData("declared", "Int32")]
     [InlineData("declared twice over", null)]
-    [InlineData("intrinsic", null)]
+    [InlineData("declared beside a two-parameter indexer", "Int32")]
+    [InlineData("intrinsic", "Int32")]
+    [InlineData("intrinsic over a refinement", "Int32")]
     public void AnIndexIsWrittenAgainstItsParameterAndNeverTheEnclosingTarget(string shape, string? written)
     {
         var f = new BindingFragments();
         var integer = f.Built.Type("Int32");
         var text = f.Built.Type("String");
         var widget = HandBuiltModel.Class("Widget");
-        widget.IndexersList.Add(new Indexer(text, [new Parameter("position", integer)], DeclarationFragments.Public with { IsIntrinsic = shape == "intrinsic" })
+        IMistType position = shape == "intrinsic over a refinement" ? HandBuiltModel.Refined(integer, "Bounds") : integer;
+        widget.IndexersList.Add(new Indexer(text, [new Parameter("position", position)], DeclarationFragments.Public with { IsIntrinsic = shape.StartsWith("intrinsic", StringComparison.Ordinal) })
         { DeclaringType = widget });
         if(shape == "declared twice over")
         {
             widget.IndexersList.Add(new Indexer(text, [new Parameter("key", text)], DeclarationFragments.Public) { DeclaringType = widget });
+        }
+
+        if(shape == "declared beside a two-parameter indexer")
+        {
+            widget.IndexersList.Add(new Indexer(text, [new Parameter("row", text), new Parameter("column", text)], DeclarationFragments.Public) { DeclaringType = widget });
         }
 
         Expression bound;
@@ -153,6 +162,37 @@ public sealed class ContextualExpressionIndexContractTests
 
         Assert.Empty(f.Diagnostics.ToImmutableArray());
         Assert.Same(f.Built.Type(written), Assert.IsType<IndexExpression>(bound).Index.Type);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALambdaIndexIsWrittenAgainstTheEnclosingTargetOnlyWhereItsIndexersShareNoParameter(bool shared)
+    {
+        var f = new BindingFragments();
+        var integer = f.Built.Type("Int32");
+        var text = f.Built.Type("String");
+        var function = f.Built.Interner.GetOrCreateFunctionType([integer], integer);
+        var widget = HandBuiltModel.Class("Widget");
+        var taking = new Indexer(shared ? text : function, [new Parameter("step", function)], DeclarationFragments.Public) { DeclaringType = widget };
+        widget.IndexersList.Add(taking);
+        if(!shared)
+        {
+            widget.IndexersList.Add(new Indexer(function, [new Parameter("key", text)], DeclarationFragments.Public) { DeclaringType = widget });
+        }
+
+        Expression bound;
+        using(f.Binding.PushTargetType(shared ? text : function))
+        {
+            bound = IndexBinder.Bind(
+                Index(new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(BindingFragments.Expression(BindingFragments.Identifier("x"))) }),
+                HandBuiltModel.Literal(widget), f.Binding, f.Builder);
+        }
+
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+        var index = Assert.IsType<IndexExpression>(bound);
+        Assert.Same(taking, index.Indexer);
+        Assert.Same(function, index.Index.Type);
     }
 
     private static IndexSuffixPostfixSuffixNode Index(ExpressionNode? value = null)

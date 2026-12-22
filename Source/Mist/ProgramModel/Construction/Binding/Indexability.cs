@@ -85,9 +85,9 @@ internal static class Indexability
 
     /// <summary>
     /// The type an index is written against, as an argument is written against its parameter: the one every
-    /// indexer the receiver reaches takes. An intrinsic indexer gives none, its parameter being refined over the
-    /// receiver's own length: the range proof judges that where the index meets the receiver, and a switch typed
-    /// as the refinement would have each arm owe it instead.
+    /// indexer that takes a single index gives it. An intrinsic indexer gives its parameter without the
+    /// refinement, which is over the receiver's own length: the range proof judges that where the index meets
+    /// the receiver, and a switch typed as the refinement would have each arm owe it instead.
     /// </summary>
     public static IMistType? SoleParameterType(IMistType receiverType, TypeInterner interner)
     {
@@ -96,12 +96,13 @@ internal static class Indexability
 
         foreach(var (indexer, path) in Reachable(receiver, includeProjectedRange: false))
         {
-            if(indexer.Modifiers.IsIntrinsic || indexer.ParametersList is not [var parameter])
+            if(indexer.ParametersList is not [var parameter])
             {
-                return null;
+                continue;
             }
 
-            var type = TypeSubstitution.ForPath(receiver as ConstructedType, path, interner).Apply(parameter.Type, interner);
+            var closed = TypeSubstitution.ForPath(receiver as ConstructedType, path, interner).Apply(parameter.Type, interner);
+            var type = indexer.Modifiers.IsIntrinsic ? ConversionRelation.Unrefined(closed) : closed;
             if(sole is not null && !ReferenceEquals(sole, type))
             {
                 return null;

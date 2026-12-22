@@ -251,7 +251,7 @@ internal static partial class BodyEmitter
             using var receiver = Subject(leaf.Input?.Type ?? leaf.Pattern.NarrowedType);
             var value = Value(leaf.Input, subject);
             return EnumVariantTested(leaf.Pattern) is { } variant
-                ? $"({value} == {BodyEmitter.Render(variant, diagnostics)})"
+                ? $"({VariantTest(value, variant, diagnostics)})"
                 : RenderPatternCondition(leaf.Pattern, value, diagnostics);
         }
 

@@ -41,7 +41,7 @@ internal static partial class BodyEmitter
 
         using var subject = Subject(type);
         return EnumVariantTested(pattern) is { } variant
-            ? $"({location} == {Render(variant, diagnostics)})"
+            ? $"({VariantTest(location, variant, diagnostics)})"
             : RenderPatternCondition(pattern, location, diagnostics);
     }
 

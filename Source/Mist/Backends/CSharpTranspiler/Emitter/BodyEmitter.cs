@@ -556,7 +556,8 @@ internal static partial class BodyEmitter
     {
         if(declared is { Modifiers.IsIntrinsic: false } && position < declared.ParametersList.Count
             && (OverloadPinning.CastFor(operand, declared.ParametersList[position], closed?[position] ?? declared.ParametersList[position].Type, declared)
-                ?? InheritedStructOperands.Conversion(operand.Type, closed?[position] ?? declared.ParametersList[position].Type)) is { } pinned)
+                ?? InheritedStructOperands.Conversion(operand.Type, closed?[position] ?? declared.ParametersList[position].Type)
+                ?? ClrEnumNumber.Cast(operand.Type, closed?[position] ?? declared.ParametersList[position].Type)) is { } pinned)
         {
             writer.Append($"(({pinned})");
             EmitSubExpression(operand, PrefixPrecedence, writer, diagnostics);
@@ -1139,6 +1140,10 @@ internal static partial class BodyEmitter
                 writer.Append(
                     $"{Concatenated(concatenation.Left, GetPrecedence(concatenation.OperatorKind), diagnostics)} + "
                     + Concatenated(concatenation.Right, GetPrecedence(concatenation.OperatorKind) + 1, diagnostics));
+                break;
+
+            case BinaryExpression { Operator: null or { Modifiers.IsIntrinsic: true } } comparison
+                when EmitNumberComparison(comparison, writer, diagnostics):
                 break;
 
             case BinaryExpression division when ConstantArithmetic.DividesByZero(division):
@@ -1965,10 +1970,14 @@ internal static partial class BodyEmitter
         Expression scrutinee, Expression variant, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         writer.Append("(");
-        EmitSubExpression(scrutinee, GetPrecedence(BinaryOperatorKind.Equal), writer, diagnostics);
-        writer.Append(" == ");
-        EmitExpression(variant, writer, diagnostics);
+        writer.Append(VariantTest(RenderAt(scrutinee, variant is CastExpression ? PrefixPrecedence : GetPrecedence(BinaryOperatorKind.Equal), diagnostics), variant, diagnostics));
         writer.Append(")");
+    }
+
+    private static string VariantTest(string value, Expression variant, DiagnosticBag diagnostics)
+    {
+        var number = variant is CastExpression cast ? $"({TypeNameEmitter.Emit(cast.Type)}?)" : "";
+        return $"{number}{value} == {Render(variant, diagnostics)}";
     }
 
     /// <summary>
@@ -2151,7 +2160,7 @@ internal static partial class BodyEmitter
     private static Expression? EnumVariantTested(Pattern pattern)
     {
         return pattern is ComparisonPattern { Kind: ComparisonKind.Equal, Bound.Type: EnumType } comparison
-            ? comparison.Bound
+            ? ClrEnumNumber.ComparedVariant(comparison)
             : null
             ;
     }
@@ -2482,7 +2491,7 @@ internal static partial class BodyEmitter
             {
                 var bound = TemporaryName();
                 writer.Append($"var {bound}");
-                hoisted.Add(new HoistedTest($"{bound} == {Render(variant, diagnostics)}"));
+                hoisted.Add(new HoistedTest(VariantTest(bound, variant, diagnostics)));
                 continue;
             }
 
@@ -2516,6 +2525,12 @@ internal static partial class BodyEmitter
         if(comparison.Kind != ComparisonKind.Equal)
         {
             writer.Append($"{MapComparison(comparison.Kind)} ");
+        }
+
+        if(ClrEnumNumber.ComparedConstant(comparison) is { } compared)
+        {
+            writer.Append($"({compared})({Render(comparison.Bound, diagnostics)})");
+            return;
         }
 
         EmitExpression(comparison.Bound, writer, diagnostics);

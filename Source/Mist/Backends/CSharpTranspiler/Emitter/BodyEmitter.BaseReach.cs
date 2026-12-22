@@ -401,6 +401,11 @@ internal static partial class BodyEmitter
             return SlotBases.Entering(converted);
         }
 
+        if(ClrEnumNumber.Cast(from, slot) is { } number)
+        {
+            return ($"(({number})", ")");
+        }
+
         if(from is not null && slot is not null && OptionalUnion.InnerType(from) is null && OptionalUnion.InnerType(slot) is { } present)
         {
             return EnteringBase(from, present) is var (opening, closing)

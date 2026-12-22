@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
@@ -30,7 +31,17 @@ internal static class ProjectedValueAccess
     {
         return access.Member is PropertyResult { Property: { ProjectedParameter: { } projected, DeclaringType: null } } found
             ? TypeSubstitution.ForPath(receiver: null, found.BaseConstructions, interner: null).Apply(projected, interner: null)
-            : null;
+            : ErasedLength(access);
+    }
+
+    public static IMistType? ErasedLength(MemberAccessExpression access)
+    {
+        return access is { Receiver: TypeReferenceExpression { ReferencedType: var read }, Member: TypeResult { Type: TypeParameter slot } }
+            && LengthErasure.IsLengthSlot(slot)
+            && BodyEmitter.Unaliased(TypeNameEmitter.Closed(read)) is ConstructedType closing
+            && LengthErasure.IsLengthIndexed(closing)
+                ? closing.TypeArguments[slot.Ordinal]
+                : null;
     }
 
     public static IMistType? Declaring(PropertyReferenceExpression reference)

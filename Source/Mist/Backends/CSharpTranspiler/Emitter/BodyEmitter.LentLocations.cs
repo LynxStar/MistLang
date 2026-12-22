@@ -107,7 +107,7 @@ internal static partial class BodyEmitter
         }
     }
 
-    private static bool EmitLentReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics, bool lendSelection)
+    private static bool EmitLentReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics, bool lendSelection, bool awaitFollows)
     {
         if(!OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)))
         {
@@ -120,7 +120,14 @@ internal static partial class BodyEmitter
         }
 
         var source = LocationOperand(receiver);
-        if(!lendSelection || !HasLenderSelection(source) || ContainsAwait(source) || PlanLocation(source) is not { MayHoldSource: true } plan)
+        if(!HasLenderSelection(source) || ContainsAwait(source))
+        {
+            return false;
+        }
+
+        var holds = !awaitFollows && Operands.Selected(source).Any(leaf => LifetimeLowering.LentAt(leaf) is not null);
+        var plan = PlanLocation(source);
+        if(!holds && !(lendSelection && plan.MayHoldSource))
         {
             return false;
         }

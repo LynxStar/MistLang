@@ -53,7 +53,7 @@ public sealed class LentTemporaryTests
         var made = f.New(1);
         var call = CallOn(made, new Method("Close", f.Void, [], default) { DeclaringType = f.Token, DeclaredThisTier = ThisTier.Owned });
 
-        Assert.Null(LentValues.Receiver(call));
+        Assert.Empty(LentValues.HeldReceiver(call));
         Assert.DoesNotContain(made, LentValues.Once(Run(call)));
     }
 
@@ -67,8 +67,8 @@ public sealed class LentTemporaryTests
             new Dictionary<object, MemberSignature>(), new Dictionary<object, MemberSignature>());
         var call = CallOn(made, finish);
 
-        Assert.Null(LentValues.Receiver(call, signatures));
-        Assert.Same(made, LentValues.Receiver(call, Signatures.Empty));
+        Assert.Empty(LentValues.HeldReceiver(call, signatures));
+        Assert.Same(made, Assert.Single(LentValues.HeldReceiver(call, Signatures.Empty)));
     }
 
     [Theory]

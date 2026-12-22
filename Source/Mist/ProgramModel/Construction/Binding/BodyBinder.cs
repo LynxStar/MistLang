@@ -91,7 +91,7 @@ internal static class BodyBinder
             return;
         }
 
-        var (arguments, writtenRef, choice) = ExpressionBinder.BindConstructorCall(target, argumentList, chain, bindingCtx, context);
+        var ((arguments, writtenRef, _), choice) = ExpressionBinder.BindConstructorCall(target, argumentList, chain, bindingCtx, context);
 
         var interner = context.ProgramModel.TypeInterner;
         var parameterTypes = choice.Selected?.ParametersList.ConvertAll(parameter => choice.Substitution.Apply(parameter.Type, interner));

@@ -51,7 +51,7 @@ internal static class PriorFailure
             LocalReferenceExpression reference => reference.Local.IsFailed,
             LambdaExpression lambda => lambda.Parameters.Any(parameter => parameter.TypeIsFailed),
             InvocationExpression call => InTypeSlot(call.Type, (call.Signature?.SourceDeclaration ?? call.Signature)?.ReturnTypeIsFailed == true)
-                || Of(call.Receiver) || call.Arguments.Any(Of),
+                || Of(call.Receiver) || EmptySpread.InOrder(call.Arguments, call.EmptySpreads).Any(Of),
             MethodGroupExpression group => (group.Candidates.Count > 0 && group.Candidates.All(LocalFunctionBinder.IsRejected))
                 || (group.Receiver is { } receiver && Of(receiver)),
             MethodReferenceExpression reference => LocalFunctionBinder.IsRejected(reference.Method),
@@ -61,7 +61,7 @@ internal static class PriorFailure
             AssignmentExpression assignment => Of(assignment.Target) || Of(assignment.Value),
             CompoundAssignmentExpression compound => Of(compound.Target) || Of(compound.Value),
             ReplaceExpression replace => Of(replace.Slot),
-            NewExpression creation => creation.Arguments.Any(Of) || creation.Initializer.Any(entry => entry.IsTargetFailed || Of(entry.Value)),
+            NewExpression creation => EmptySpread.InOrder(creation.Arguments, creation.EmptySpreads).Any(Of) || creation.Initializer.Any(entry => entry.IsTargetFailed || Of(entry.Value)),
             ImplicitConversionExpression conversion => Of(conversion.Operand),
             SpreadSourceExpression source => Of(source.Operand),
             SpreadSourceReadExpression read => Of(read.Source),

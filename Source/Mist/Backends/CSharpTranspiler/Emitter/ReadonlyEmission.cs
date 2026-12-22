@@ -50,7 +50,7 @@ internal sealed class ReadonlyEmission
     {
         return membersTakeReadonly
             && !property.Modifiers.IsStatic
-            && (property.Modifiers.IsReadonly
+            && ((property.Modifiers.IsReadonly && (property.Setter is null || ReadonlySetters.EmitsInit(property, owner)))
                 || (property.Setter is null && Inferrable(property.Getter) && InferredReadonly(property)));
     }
 
@@ -58,9 +58,9 @@ internal sealed class ReadonlyEmission
     {
         return membersTakeReadonly
             && !property.Modifiers.IsStatic
-            && !property.Modifiers.IsReadonly
             && property.Setter is not null
             && Inferrable(property.Getter)
+            && !OnProperty(property)
             && InferredReadonly(property);
     }
 

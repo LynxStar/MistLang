@@ -30,4 +30,26 @@ public sealed class CarrierVisibilityTests
         Assert.True(CarrierVisibility.IsPublic(shapes.Result(shapes.Integer, shapes.Text)));
         Assert.Equal(Accessibility.Public, CarrierVisibility.Restrict(Accessibility.Public, shapes.Result(shapes.Integer, shapes.Text)));
     }
+
+    [Theory]
+    [InlineData("parameter", Accessibility.Internal, false)]
+    [InlineData("parameter", Accessibility.Public, true)]
+    [InlineData("result", Accessibility.Internal, false)]
+    [InlineData("result", Accessibility.Public, true)]
+    [InlineData("newtype", Accessibility.Internal, false)]
+    [InlineData("newtype", Accessibility.Public, true)]
+    public void AFunctionOrANewtypeIsPublicOnlyWhereWhatItSpellsIs(string kind, Accessibility access, bool expected)
+    {
+        var built = new HandBuiltModel();
+        var integer = built.Type("Int32");
+        var named = HandBuiltModel.Newtype("Named", integer);
+        named.Modifiers = new() { Accessibility = access };
+
+        Assert.Equal(expected, CarrierVisibility.IsPublic(kind switch
+        {
+            "parameter" => built.Interner.GetOrCreateFunctionType([named], integer),
+            "result" => built.Interner.GetOrCreateFunctionType([integer], named),
+            _ => named,
+        }));
+    }
 }

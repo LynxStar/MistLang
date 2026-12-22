@@ -1,0 +1,106 @@
+using Mist.ProgramAnalysis.Refinements;
+using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramAnalysis.Rules;
+
+internal enum PlainEntry
+{
+    None,
+    Factory,
+    Conversion,
+}
+
+/// <summary>
+/// Whether a value enters a union as a constituent that states no refinement, so that it owes no proof.
+/// Accepting the value is not enough: emission enters an <c>int</c> into <c>Small | long</c> as the
+/// <c>int</c>-based Small, unproven. So this follows the choice emission makes. A constituent C# cannot declare a
+/// conversion for, being abstract or spelled as another is, has a factory, which a <see cref="PlainEntry.Factory"/>
+/// position calls for the one plain constituent the value reaches. Otherwise C# converts to the most specific of the
+/// rest. An object stays an instance of its plain class or abstract whichever constituent it entered as. The result of
+/// a declared operator is widened by its own conversion, so it enters the other way from its position.
+/// </summary>
+internal static class PlainConstituent
+{
+    public static bool Takes(IMistType target, Expression value, PlainEntry entry)
+    {
+        if(entry == PlainEntry.None || target is not UnionType union || value.Type is ErrorType)
+        {
+            return false;
+        }
+
+        var callsFactory = entry == PlainEntry.Factory != value is ImplicitConversionExpression { Operator: not null };
+        if(Entering(value.Type, union, callsFactory) is not { } from)
+        {
+            return false;
+        }
+
+        var reached = union.Constituents.Where(constituent => Reaches(from, constituent) || ConstantConversion.Fits(value, constituent)).ToList();
+        var plain = reached.Where(IsPlain).ToList();
+        if(callsFactory && Claimed(from, plain) is { } claimed && NeedsFactory(union, claimed))
+        {
+            return true;
+        }
+
+        var convertible = reached.Where(constituent => !NeedsFactory(union, constituent)).ToList();
+        var entered = convertible.Find(constituent => Same(from, constituent))
+            ?? convertible.Find(constituent => convertible.TrueForAll(other => ReferenceEquals(constituent, other) || Reaches(constituent, other)));
+
+        return entered is not null && (IsPlain(entered) || (!Requirement.IsIntegral(Bare(from)) && plain.Exists(constituent => Definition(constituent) is ClassType or AbstractType)));
+    }
+
+    private static IMistType? Entering(IMistType type, UnionType union, bool callsFactory)
+    {
+        return Bare(type) is not EnumType { UnderlyingType: { } underlying } || union.Constituents.Any(constituent => Same(type, constituent)) ? type
+            : callsFactory ? underlying
+            : null;
+    }
+
+    private static IMistType? Claimed(IMistType from, List<IMistType> plain)
+    {
+        return plain.Find(constituent => Same(from, constituent))
+            ?? (plain.Where(constituent => Reaches(from, constituent)).ToList() is [var only] ? only : null);
+    }
+
+    private static bool NeedsFactory(UnionType union, IMistType constituent)
+    {
+        return Definition(constituent) is AbstractType
+            || union.Constituents.Any(other => !ReferenceEquals(other, constituent) && (SharesSpelling(other, constituent) || SharesSpelling(constituent, other)));
+    }
+
+    private static bool SharesSpelling(IMistType left, IMistType right)
+    {
+        return Same(left, right) || ConversionClassifier.AgreesUpToUnknownValues(Bare(left), Bare(right));
+    }
+
+    private static bool Reaches(IMistType from, IMistType to)
+    {
+        var (source, target) = (Bare(from), Bare(to));
+
+        return ConversionClassifier.IsFree(source, target, interner: null) && !ConversionRelation.CopiesAClone(source, target)
+            && !(Definition(source) is ConcreteType { IsIntrinsic: true } && Definition(target).FullyQualifiedName == WellKnownTypes.IClonable.FullyQualifiedName);
+    }
+
+    private static bool IsPlain(IMistType constituent)
+    {
+        return Requirement.Refined(constituent) is null;
+    }
+
+    private static bool Same(IMistType left, IMistType right)
+    {
+        return ConversionRelation.IsIdentity(Bare(left), Bare(right));
+    }
+
+    private static IMistType Bare(IMistType type)
+    {
+        return ConversionClassifier.Normalized(Requirement.Unrefined(type), interner: null);
+    }
+
+    private static IMistType Definition(IMistType type)
+    {
+        return Bare(type) is ConstructedType constructed ? constructed.Definition : Bare(type);
+    }
+}

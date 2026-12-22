@@ -122,17 +122,25 @@ internal static partial class OperatorBinder
 
         if(source is UnionType union
             && !OptionalUnion.IsOptional(union)
-            && PatternBinder.MatchConstituent(union, target) is { } constituent)
+            && HoldingConstituent(union, target) is { } constituent)
         {
             return (AsConversionKind.UnionExtraction, constituent);
         }
 
-        if(!TypeIdentity.RequiresErasedQualification(source, target) && (source is UnknownType || ConversionRelation.IsWithinAsItself(target, source) || TestsRefinementClosing(source, target)))
+        if(!TypeIdentity.RequiresErasedQualification(source, target) && (source is UnknownType || ConversionRelation.IsHeldAsItself(target, source) || TestsRefinementClosing(source, target)))
         {
             return (AsConversionKind.Narrowing, null);
         }
 
         return (null, null);
+    }
+
+    private static IMistType? HoldingConstituent(UnionType union, IMistType target)
+    {
+        var reached = PatternBinder.MatchConstituent(union, target);
+        var widened = reached is not null && ConversionRelation.IsWithinAsItself(target, reached) && !ConversionRelation.IsHeldAsItself(target, reached);
+
+        return widened ? union.Constituents.FirstOrDefault(constituent => ConversionRelation.IsHeldAsItself(target, constituent)) : reached;
     }
 
     private static Expression BindAdditive(AdditiveNode node, BindingContext ctx, BuilderContext context)

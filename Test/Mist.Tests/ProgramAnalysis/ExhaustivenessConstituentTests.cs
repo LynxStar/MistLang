@@ -111,6 +111,33 @@ public sealed class ExhaustivenessConstituentTests
         Assert.Equal(witnesses, string.Join(", ", ExhaustivenessAnalyzer.Missing(Switch(wide, patterns))!));
     }
 
+    [Theory]
+    [InlineData(false, false, "void")]
+    [InlineData(false, true, "(void, _)")]
+    [InlineData(true, false, "")]
+    [InlineData(true, true, "")]
+    public void ATuplePatternLeavesTheAbsenceOfAnOptionalTupleToTheOtherArms(bool withAbsence, bool paired, string witnesses)
+    {
+        var pair = built.Built.Interner.GetOrCreateTupleType([built.Int, built.Bool]);
+        var optional = built.Built.Interner.GetOrCreateUnionType([pair, built.Built.Type("Void")]);
+        var outer = built.Built.Interner.GetOrCreateTupleType([optional, built.Bool]);
+        Pattern held = Tuple(pair, Any(built.Int), Any(built.Bool));
+        Pattern[] arms = withAbsence ? [held, Absent()] : [held];
+        var input = paired ? Switch(outer, [.. arms.Select(arm => Tuple(outer, arm, Any(built.Bool)))]) : Switch(optional, arms);
+
+        Assert.Equal(witnesses, string.Join(", ", ExhaustivenessAnalyzer.Missing(input) ?? []));
+    }
+
+    [Fact]
+    public void ATuplePatternThatFailedToBindLeavesAbsenceUnjudged()
+    {
+        var pair = built.Built.Interner.GetOrCreateTupleType([built.Int, built.Bool]);
+        var optional = built.Built.Interner.GetOrCreateUnionType([pair, built.Built.Type("Void")]);
+        var failed = new TuplePattern(HandBuiltModel.Node(), [Any(built.Int), Any(built.Bool)], pair, null, null) { IsFailed = true };
+
+        Assert.Null(ExhaustivenessAnalyzer.Finding(Switch(optional, [failed])));
+    }
+
     [Fact]
     public void ATupleWithMoreConstituentCombinationsThanTheSearchTriesGetsNoVerdict()
     {

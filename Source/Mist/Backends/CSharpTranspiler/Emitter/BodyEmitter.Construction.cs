@@ -653,7 +653,7 @@ internal static partial class BodyEmitter
         var old = TemporaryName();
         var state = ConstructionLowering.CarriesFieldState(type) ? TemporaryName() : "_";
         var release = DropInsertion.EndChain(old, type, blocking: true, state);
-        return $"static ({old}, {state}) => {{ {release} }}";
+        return $"{StaticUnlessOwing(release)}({old}, {state}) => {{ {release} }}";
     }
 
     private static (string? Capture, string Location, string Storage) ReplayConstructionLocation(

@@ -60,7 +60,8 @@ internal static class LentValues
                 continue;
             }
 
-            foreach(var leaf in Fresh(arguments[i], byLocation || readonlyTemporary, yieldedOwners: true).Concat(PatternBindings.LentTemporaries(arguments[i])))
+            var fresh = Fresh(arguments[i], byLocation || readonlyTemporary, yieldedOwners: true);
+            foreach(var leaf in PatternBindings.YieldedBy(arguments[i]).Concat(fresh).Concat(PatternBindings.LentTemporaries(arguments[i])).Distinct())
             {
                 yield return (leaf, parameter);
             }

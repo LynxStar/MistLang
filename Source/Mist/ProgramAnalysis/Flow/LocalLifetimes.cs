@@ -183,6 +183,8 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
             }
         }
 
+        LendYieldedLeaves(root, plan);
+
         if(root is Expression body && EndedValues.DiscardedRoot(member, body) is { } discarded)
         {
             plan.DiscardValue(discarded, scopeless: true);

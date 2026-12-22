@@ -290,7 +290,7 @@ internal static partial class BodyEmitter
             return argument;
         }
 
-        var count = Based(index) is not null && BaseMembers.CountRead(index, index.Receiver) is { } read
+        var count = (Based(index) is not null || CountsByClosing(index)) && BaseMembers.CountRead(index, index.Receiver) is { } read
             ? RenderAt(read, PostfixPrecedence, diagnostics)
             : $"{RenderAt(index.Receiver, PostfixPrecedence, diagnostics)}.{IdentifierSpelling.Of(counted.Count.Name)}";
         if(CountedIndexDistance(index) is not null)

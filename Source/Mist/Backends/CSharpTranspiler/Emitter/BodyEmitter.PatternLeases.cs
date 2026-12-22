@@ -35,7 +35,7 @@ internal static partial class BodyEmitter
         }
     }
 
-    internal sealed record PatternStorage(string Location, string? Selection = null, IMistType? Carrier = null, string? Loan = null,
+    internal record PatternStorage(string Location, string? Selection = null, IMistType? Carrier = null, string? Loan = null,
         bool HeldField = false, bool Stable = false, string? AsyncOptionalLoan = null);
 
     private static PatternStorage? LocatePatternSource(Expression scrutinee, DiagnosticBag diagnostics, PatternLocationBinding[] bindings)
@@ -304,7 +304,7 @@ internal static partial class BodyEmitter
 
     internal static PatternStorage? EmitSwitchSubject(SwitchExpression choice, int precedence, CSharpWriter writer, DiagnosticBag diagnostics, out bool live)
     {
-        var storage = SwitchPatternStorage(choice, diagnostics);
+        var storage = SwitchPatternStorage(choice, diagnostics) ?? ObserveClosingArms(choice, diagnostics);
         live = storage?.Selection is not null || RetestsLocation(choice, storage)
             || (storage is not null && choice.Arms.Any(arm => BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type)));
         if(live)
@@ -323,6 +323,26 @@ internal static partial class BodyEmitter
     internal static void EmitArmTest(SwitchArm arm, SwitchExpression choice, PatternStorage? storage, CSharpWriter writer, DiagnosticBag diagnostics,
         bool live = false, string guardLead = " when ", bool includeGuard = true, Action<string>? emitGuard = null, bool forceGuard = false)
     {
+        if(storage is ObservedStorage observed && observed.Arms.TryGetValue(arm, out var decision)
+            && SwitchObservations.Render(decision, observed.Location, diagnostics) is var test && test != "true")
+        {
+            BindPatternLocations(arm.Pattern, choice.Scrutinee, arm, null, LifetimeLowering.Active.HoldsScrutinee(choice));
+            writer.Append($"var _{guardLead}{test}");
+            if(includeGuard && (arm.Guard is not null || forceGuard))
+            {
+                if(emitGuard is null)
+                {
+                    EmitSwitchGuard(arm.Guard!, " && ", writer, diagnostics);
+                }
+                else
+                {
+                    emitGuard(" && ");
+                }
+            }
+
+            return;
+        }
+
         BindPatternLocations(arm.Pattern, choice.Scrutinee, arm, storage, LifetimeLowering.Active.HoldsScrutinee(choice));
         if(storage is not null && BorrowsPatternReceiver(arm.Pattern, choice.Scrutinee.Type))
         {

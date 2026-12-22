@@ -124,7 +124,7 @@ internal static partial class BodyEmitter
         var fixedSize = list.Elements.Count - (slice < 0 ? 0 : 1);
         var tests = new List<string>
         {
-            $"{location}.{IdentifierSpelling.Of(count.Name)} is var {size}",
+            $"{ClosingProperties.Through(list.CountMember, list.NarrowedType, location, diagnostics) ?? $"{location}.{IdentifierSpelling.Of(count.Name)}"} is var {size}",
             $"{size} {(slice < 0 ? "==" : ">=")} {fixedSize}",
         };
         for(var i = 0; i < list.Elements.Count; i++)

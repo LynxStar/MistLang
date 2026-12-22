@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -14,13 +15,23 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// (<see cref="InstanceSlotReads"/>), so no C# property pattern can name it: the matched value is bound and the
 /// slot, read as <c>value.N</c> is, is tested beside the pattern. What is written after the slot is tested after it, against
 /// the bound value, so a slot guards the members it precedes. A property <see cref="ClosingProperties"/> declares as a C#
-/// indexer has no name a C# pattern could give either, and is tested the same way.
+/// indexer has no name a C# pattern could give either, and is tested the same way, as is a list pattern that counts by one.
 /// </summary>
 internal static partial class BodyEmitter
 {
     internal static bool ReadsSlot(Pattern pattern)
     {
-        return SlotBases.WithRefinements(pattern).Any(node => InstanceSlotReads.Of(node).Any());
+        return SlotBases.WithRefinements(pattern).Any(node => InstanceSlotReads.Of(node).Any() || ReadsClosingProperty(node));
+    }
+
+    internal static bool ReadsClosingProperty(object node)
+    {
+        return node switch
+        {
+            PropertyPattern property => property.Subpatterns.Any(subpattern => ClosingProperties.IsKeyed(subpattern.Member as PropertyResult, property.NarrowedType)),
+            ListPattern list => ClosingProperties.IsKeyed(list.CountMember, list.NarrowedType),
+            _ => false,
+        };
     }
 
     private static bool RunsStructGetterBesideSlot(Pattern pattern, IMistType scrutinee)
@@ -173,6 +184,25 @@ internal static partial class BodyEmitter
         {
             bindingCopies!.Place(held);
         }
+    }
+
+    private static void EmitListByClosing(ListPattern list, List<HoistedTest>? hoisted, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(PatternCalls.CountOf(list) is not { } count)
+        {
+            writer.Append("{ }");
+            return;
+        }
+
+        if(hoisted is null)
+        {
+            EmissionDiagnostics.Report(diagnostics, "list pattern on a closing", TypeDisplay.Mist(list.NarrowedType), list.Node);
+            return;
+        }
+
+        var held = TemporaryName();
+        writer.Append($"{{ }} {held}");
+        hoisted.Add(new HoistedTest(RenderLocatedList(list, count, held, diagnostics), ReadsSlot: true));
     }
 
     private static void EmitListAfterSlot(ListPattern list, List<HoistedTest> hoisted, CSharpWriter writer, DiagnosticBag diagnostics)

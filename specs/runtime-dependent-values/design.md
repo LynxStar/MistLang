@@ -1467,6 +1467,16 @@ does not differ by value, as `Describe` above, has one implementation and
 needs no dispatcher. Two members cannot differ in their return type alone
 (MIST0176), so a difference is always in the parameters.
 
+A property takes no parameters, so it cannot be dispatched this way. Where a type
+answers one property differently at two closings, with qualified members or with
+`with` mappings, the interface declares a C# indexer in the property's place,
+whose key holds the closing the access goes through (`ClosingProperties`). Every
+read, write and property pattern through a closing goes to that indexer, and so
+does the count that a list pattern or an index from the end reads. Patterns test
+such a member in the order it is written, and read it once however many arms or
+alternatives name it, as C# reads a property. A property that no type answers in
+two ways stays a plain interface property.
+
 The delivery hands in two lists, each entry marked as above: every way a value
 enters, leaves and is tested in a union whose constituents coincide; and every
 way an abstract's member is declared, restated, implemented and called,

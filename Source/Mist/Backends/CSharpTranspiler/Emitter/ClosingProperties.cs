@@ -16,12 +16,14 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
 /// A property of a value-routed abstract that some type reaching two of its closings answers with a qualified member
-/// (explicit-closing-implementations Requirement 7.1). One C# interface serves every closing and a C# property takes no
+/// (explicit-closing-implementations Requirement 7.1), or maps in a `with` block to different members at different closings
+/// (runtime-dependent-values Requirement 11.2). One C# interface serves every closing and a C# property takes no
 /// hidden parameter, so <see cref="AbstractDispatch"/>'s form is closed to it. The interface declares a C# indexer in the
 /// property's place, whose one parameter, a key type of the property's own, holds the predicate of the closing the access
 /// goes through, as <see cref="AbstractClosingEmitter"/>'s hidden reads take it. An indexer rather than a pair of methods,
 /// because it stays a C# location: an assignment, a compound assignment and a reference are written on it as on the
-/// property. Each type that implements the abstract answers it for all of its closings.
+/// property. Each type that implements the abstract answers it for all of its closings. No C# construct that looks for a
+/// count by name finds one declared so: a list pattern and an index from the end read it through the key.
 /// </summary>
 internal sealed class ClosingProperties : IDisposable
 {
@@ -57,7 +59,7 @@ internal sealed class ClosingProperties : IDisposable
 
     public static bool IsKeyed(Property? property)
     {
-        return property is not null && current?.keyed.Contains(property) == true;
+        return property is not null && current?.keyed.Contains((Property)BaseMembers.Canonical(property)) == true;
     }
 
     public static bool IsKeyed(PropertyResult? member, IMistType? held)
@@ -84,6 +86,21 @@ internal sealed class ClosingProperties : IDisposable
             foreach(var property in definition.PropertiesList)
             {
                 if(QualifiedAnswers.Property(type, closing, property, substitution, interner: null) is not null)
+                {
+                    yield return property;
+                }
+            }
+        }
+
+        var fillers = ConformanceAnalyzer.Fillers(type).ToList();
+
+        foreach(var (_, definition, closings) in AbstractClosingEmitter.Answered(type).Where(each => each.Closings.Count > 1))
+        {
+            foreach(var property in definition.PropertiesList.Where(property => !property.Modifiers.IsStatic))
+            {
+                var answers = closings.ConvertAll(closing => Answer(type, property, closing, fillers));
+
+                if(answers.Exists(answer => answer.Mapped) && answers.Exists(answer => !ReferenceEquals(answer.Member, answers[0].Member)))
                 {
                     yield return property;
                 }
@@ -149,7 +166,7 @@ internal sealed class ClosingProperties : IDisposable
 
     public static bool EmitAnswers(
         ConcreteType type, string spelled, AbstractType definition, List<ConstructedType> closings, IReadOnlyList<ConformanceAnalyzer.Filler> fillers,
-        Func<ConstructedType, ConformanceDeclaration?> mapped, CSharpWriter writer, DiagnosticBag diagnostics)
+        CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var slots = AbstractClosingEmitter.Slots(definition);
         var written = false;
@@ -158,7 +175,7 @@ internal sealed class ClosingProperties : IDisposable
         {
             var answers = closings.ConvertAll(closing => (
                 Admitted: $"{At}.Admits({string.Join(", ", slots.Select(slot => AbstractClosingEmitter.Value(closing, slot, diagnostics)))})",
-                Name: Answer(type, property, closing, fillers, mapped(closing))));
+                Answer(type, property, closing, fillers).Member));
             var key = $"{spelled}.{property.Name}{Key} {At}";
             string declared;
 
@@ -181,8 +198,10 @@ internal sealed class ClosingProperties : IDisposable
 
             using(writer.Block())
             {
-                EmitEach(property.Getter is null ? null : "get", Chosen(answers, name => $"return {reference}this.{name};"), writer);
-                EmitEach(property.Setter is null ? null : Setter(property), Chosen(answers, name => $"this.{name} = value; return;"), writer);
+                EmitEach(property.Getter is null ? null : "get", Chosen(property, answers, (source, access) =>
+                    ConstructionLowering.ForwardedRead(property, source, access) ?? $"return {reference}{access};"), writer);
+                EmitEach(property.Setter is null ? null : Setter(property), Chosen(property, answers, (source, access) =>
+                    $"{ConstructionLowering.ForwardedWrite(property, source, access)}; return;"), writer);
             }
 
             written = true;
@@ -191,21 +210,48 @@ internal sealed class ClosingProperties : IDisposable
         return written;
     }
 
-    private static string Answer(
-        ConcreteType type, Property property, ConstructedType closing, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, ConformanceDeclaration? mapped)
+    private static (Property? Member, bool Mapped) Answer(
+        ConcreteType type, Property property, ConstructedType closing, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
     {
-        return ConformanceAnswers.Property(property, TypeSubstitution.ForReceiver(closing), fillers, mapped, interner: null, type, closing)?.Member switch
-        {
-            { ImplementedClosing: not null } qualified => QualifiedCall.HiddenName(qualified),
-            { } plain => IdentifierSpelling.Of(plain.Name),
-            null => EmissionDiagnostics.Fallback("answer to a property", property.Name, IdentifierSpelling.Of(property.Name)),
-        };
+        var substitution = TypeSubstitution.ForReceiver(closing);
+
+        return QualifiedAnswers.Property(type, closing, property, substitution, interner: null) is null && Mapping(type, property, closing) is { } mapping
+            ? (mapping.Source, true)
+            : (ConformanceAnswers.Property(property, substitution, fillers, mappings: null, interner: null, type, closing)?.Member, false);
     }
 
-    private static string Chosen(List<(string Admitted, string Name)> answers, Func<string, string> use)
+    private static PropertyMapping? Mapping(ConcreteType type, Property property, ConstructedType closing)
     {
-        var tests = answers.SkipLast(1).Select(answer => $"if({answer.Admitted}) {{ {use(answer.Name)} }} ");
-        return $"{{ {string.Concat(tests)}{use(answers[^1].Name)} }}";
+        foreach(var (owner, _, chain) in ConformanceAnalyzer.ReceiverChain(type))
+        {
+            var mapping = owner.ConformancesList.SelectMany(conformance => conformance.Mappings).OfType<PropertyMapping>()
+                .FirstOrDefault(mapping => mapping.TargetName == property.Name && ContextKeys.Same(chain.Apply(mapping.Declarer, interner: null), closing));
+            var named = owner.BaseAbstractTypes.Concat(owner.ConformancesList.Select(conformance => conformance.AbstractType));
+
+            if(mapping is not null || ConformanceAnalyzer.ReachedTypes(named.Select(root => chain.Apply(root, interner: null)), interner: null, owner, chain)
+                .Any(each => ContextKeys.Same(each.Type, closing)))
+            {
+                return mapping;
+            }
+        }
+
+        return null;
+    }
+
+    private static string Chosen(Property property, List<(string Admitted, Property? Member)> answers, Func<Property, string, string> use)
+    {
+        var tests = answers.SkipLast(1).Select(answer => $"if({answer.Admitted}) {{ {used(answer.Member)} }} ");
+        return $"{{ {string.Concat(tests)}{used(answers[^1].Member)} }}";
+
+        string used(Property? member)
+        {
+            return use(member ?? property, "this." + member switch
+            {
+                { ImplementedClosing: not null } => QualifiedCall.HiddenName(member),
+                not null => IdentifierSpelling.Of(member.Name),
+                null => EmissionDiagnostics.Fallback("answer to a property", property.Name, IdentifierSpelling.Of(property.Name)),
+            });
+        }
     }
 
     private static void EmitEach(string? accessor, string body, CSharpWriter writer)

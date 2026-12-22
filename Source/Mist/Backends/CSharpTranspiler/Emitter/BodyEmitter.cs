@@ -1414,7 +1414,7 @@ internal static partial class BodyEmitter
                 writer.Append(reachedIndex);
                 break;
 
-            case IndexExpression elementAccess when Based(elementAccess) is { } indexed:
+            case IndexExpression elementAccess when Based(elementAccess) is var indexed && (indexed is not null || CountsByClosing(elementAccess)):
                 EmitReachedIndex(elementAccess, indexed, writer, diagnostics);
                 break;
 
@@ -2282,6 +2282,11 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(EmitObservedAlternatives(pattern, hoisted, writer, diagnostics))
+        {
+            return;
+        }
+
         if(hoisted is not null && BooleanPatternConditions.Requires(pattern, matchedSubject, patternSubject))
         {
             var bound = TemporaryName();
@@ -2359,6 +2364,10 @@ internal static partial class BodyEmitter
 
             case TuplePattern tuple:
                 EmitTuplePattern(tuple, hoisted, writer, diagnostics);
+                break;
+
+            case ListPattern list when ReadsClosingProperty(list):
+                EmitListByClosing(list, hoisted, writer, diagnostics);
                 break;
 
             case ListPattern list when hoisted is not null && SlotTested(hoisted):

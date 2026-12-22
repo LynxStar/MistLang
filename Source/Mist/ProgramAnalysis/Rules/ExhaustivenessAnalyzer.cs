@@ -1,6 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -72,7 +70,7 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
         {
             UnionType union
                 => MissingUnion(union, unguarded, interner),
-            _ => FiniteCoverage.Missing(scrutinee, unguarded) ?? (OnlyBounded(arms, scrutinee) ? ["_"] : null),
+            _ => FiniteCoverage.Missing(scrutinee, unguarded, interner) ?? (OnlyBounded(arms, scrutinee) ? ["_"] : null),
         };
     }
 
@@ -106,7 +104,7 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
             }
         }
 
-        return FiniteCoverage.Missing(constituent, reading) is { } missing ? missing.Count > 0 : reading.TrueForAll(IsConstant);
+        return FiniteCoverage.Missing(constituent, reading, interner) is { } missing ? missing.Count > 0 : reading.TrueForAll(IsConstant);
     }
 
     private static bool CoversAll(Pattern pattern, IMistType scrutinee)

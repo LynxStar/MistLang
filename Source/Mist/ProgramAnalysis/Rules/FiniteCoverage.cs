@@ -2,6 +2,7 @@ using System.Globalization;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
@@ -12,20 +13,46 @@ namespace Mist.ProgramAnalysis.Rules;
 /// Each arm is a box of <see cref="Admitted"/> sets over scrutinee leaves, including nested tuple elements.
 /// A witness lies outside every box. An unreadable arm ends the search with no verdict because it may
 /// admit anything. A leaf with no domain accepts only a catch-all and renders as `_` in a witness.
+/// A union element is searched once per constituent, each as a leaf of that constituent's type that
+/// <see cref="ConstituentCoverage"/> reads its arms for, and renders as the constituent's name.
 /// </summary>
 internal static class FiniteCoverage
 {
     private const int WitnessLimit = 8;
     private const int BoxLimit = 512;
     private const int CellBudget = 20_000;
+    private const int SelectionLimit = 64;
 
-    public static IReadOnlyList<string>? Missing(IMistType scrutinee, IEnumerable<Pattern> arms)
+    public static IReadOnlyList<string>? Missing(IMistType scrutinee, IEnumerable<Pattern> arms, TypeInterner? interner = null)
     {
-        if(Shape.Of(scrutinee) is not { } shape)
-        {
-            return null;
-        }
+        var patterns = arms.ToList();
+        var selection = new Selection(interner);
+        var witnesses = new List<string>();
+        var open = false;
 
+        do
+        {
+            if(Shape.Of(scrutinee, selection) is not { } shape || selection.Count > SelectionLimit)
+            {
+                return null;
+            }
+
+            if(Missing(shape, patterns) is { } found)
+            {
+                witnesses.AddRange(found.Where(witness => !witnesses.Contains(witness)));
+            }
+            else
+            {
+                open = true;
+            }
+        }
+        while(witnesses.Count < WitnessLimit && selection.Advance());
+
+        return witnesses.Count > 0 || !open ? witnesses : null;
+    }
+
+    private static List<string>? Missing(Shape shape, IReadOnlyList<Pattern> arms)
+    {
         var boxes = new List<Admitted[]>();
 
         foreach(var arm in arms)
@@ -183,7 +210,7 @@ internal static class FiniteCoverage
     {
         for(var i = depth; i < leaves.Count; i++)
         {
-            chosen[i] = "_";
+            chosen[i] = leaves[i].Unsearched;
         }
 
         if(depth == 0 && leaves.Count > 0 && leaves[0].Points() is { } points)
@@ -202,14 +229,15 @@ internal static class FiniteCoverage
 
     private abstract class Shape
     {
-        public static Shape? Of(IMistType type)
+        public static Shape? Of(IMistType type, Selection selection)
         {
             return type switch
             {
                 ErrorType => null,
-                TypeAlias { AliasedType: { } aliased } => Of(aliased),
-                INamedTupleType named => Of(named.Underlying),
-                ITupleType tuple => new Product(tuple, [.. tuple.ElementTypes.Select(element => Of(element) ?? new Leaf(element))]),
+                TypeAlias { AliasedType: { } aliased } => Of(aliased, selection),
+                INamedTupleType named => Of(named.Underlying, selection),
+                ITupleType tuple => new Product(tuple, [.. tuple.ElementTypes.Select(element => Of(element, selection) ?? new Leaf(element))]),
+                UnionType union => new Leaf(selection.Pick(union), selection),
                 _ => new Leaf(type),
             };
         }
@@ -225,7 +253,46 @@ internal static class FiniteCoverage
         }
     }
 
-    private sealed class Leaf(IMistType type) : Shape
+    private sealed class Selection(TypeInterner? interner)
+    {
+        private readonly List<int> picks = [];
+        private readonly List<int> sizes = [];
+        private int next;
+
+        public TypeInterner? Interner { get; } = interner;
+
+        public long Count => sizes.Aggregate(1L, (product, size) => Math.Min(product * size, int.MaxValue));
+
+        public IMistType Pick(UnionType union)
+        {
+            if(next == picks.Count)
+            {
+                picks.Add(0);
+                sizes.Add(union.Constituents.Count);
+            }
+
+            return union.Constituents[picks[next++]];
+        }
+
+        public bool Advance()
+        {
+            next = 0;
+
+            for(var i = picks.Count - 1; i >= 0; i--)
+            {
+                if(++picks[i] < sizes[i])
+                {
+                    return true;
+                }
+
+                picks[i] = 0;
+            }
+
+            return false;
+        }
+    }
+
+    private sealed class Leaf(IMistType type, Selection? selected = null) : Shape
     {
         public IMistType Type { get; } = type;
 
@@ -233,8 +300,39 @@ internal static class FiniteCoverage
 
         public Admitted Everything => Domain ?? Admitted.Everything;
 
+        public string Unsearched => selected is null ? "_" : TypeDisplay.Mist(Type);
+
         public Admitted? Admits(Pattern pattern)
         {
+            if(selected is not null)
+            {
+                if(pattern is DisjunctionPattern disjunction)
+                {
+                    var joined = Admitted.Nothing;
+
+                    foreach(var operand in disjunction.Operands)
+                    {
+                        if(Admits(operand) is not { } read)
+                        {
+                            return null;
+                        }
+
+                        joined = joined.Or(read);
+                    }
+
+                    return joined;
+                }
+
+                switch(ConstituentCoverage.Of(pattern, Type, selected.Interner))
+                {
+                    case ConstituentReach.Whole:
+                        return Everything;
+
+                    case ConstituentReach.None:
+                        return Admitted.Nothing;
+                }
+            }
+
             if(Domain is not null)
             {
                 return MatchedValues.Admits(pattern, Type);
@@ -252,7 +350,7 @@ internal static class FiniteCoverage
         {
             var unrefined = Requirement.Unrefined(Type);
 
-            if(Domain is null || (unrefined is not EnumType && unrefined.FullyQualifiedName != WellKnownTypes.Boolean.FullyQualifiedName))
+            if(Domain is null || selected is not null || (unrefined is not EnumType && unrefined.FullyQualifiedName != WellKnownTypes.Boolean.FullyQualifiedName))
             {
                 return null;
             }
@@ -293,7 +391,7 @@ internal static class FiniteCoverage
 
         public string Describe(Interval cell)
         {
-            return Domain is null ? "_" : Describe(cell.Low > 0 ? cell.Low : cell.High < 0 ? cell.High : 0);
+            return selected is not null || Domain is null ? Unsearched : Describe(cell.Low > 0 ? cell.Low : cell.High < 0 ? cell.High : 0);
         }
 
         public string Describe(long value)

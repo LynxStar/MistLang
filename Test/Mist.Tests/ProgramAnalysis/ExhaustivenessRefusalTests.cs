@@ -29,6 +29,10 @@ public sealed class ExhaustivenessRefusalTests
     [InlineData("optional-bool-covered-only-by-values", "void")]
     [InlineData("optional-string-covered-only-by-constants", "string, void")]
     [InlineData("tuple-cell-reached-only-through-a-guard", "(false, false)")]
+    [InlineData("tuple-of-a-union-missing-a-combination", "(string, false)")]
+    [InlineData("tuple-of-a-union-with-a-bounded-constituent", "(int, _)")]
+    [InlineData("tuple-of-a-union-with-one-constituent-arm", "(string, _)")]
+    [InlineData("tuple-of-an-optional-missing-its-absence", "(void, _)")]
     [InlineData("tuple-of-bools-missing-a-cell", "(false, false)")]
     [InlineData("tuple-of-enums-missing-a-cell", "(Blue, Blue)")]
     [InlineData("tuple-of-ints-with-a-gap", "(0, _)")]
@@ -62,6 +66,7 @@ public sealed class ExhaustivenessRefusalTests
     [InlineData("only-a-guarded-catch-all")]
     [InlineData("only-constants-over-an-unbounded-type")]
     [InlineData("optional-bool-covered-only-by-values")]
+    [InlineData("tuple-of-a-union-with-one-constituent-arm")]
     [InlineData("tuple-of-bools-missing-a-cell")]
     [InlineData("tuple-of-ints-with-a-gap")]
     [InlineData("union-missing-a-constituent")]
@@ -88,8 +93,12 @@ public sealed class ExhaustivenessRefusalTests
     [InlineData("optional-bool-with-void-in-a-disjunction")]
     [InlineData("relational-partition-of-an-int")]
     [InlineData("tuple-cell-covered-by-a-later-unguarded-arm")]
+    [InlineData("tuple-of-a-union-with-a-constant-element")]
+    [InlineData("tuple-of-a-union-with-every-combination")]
+    [InlineData("tuple-of-a-union-with-every-constituent")]
     [InlineData("tuple-of-all-catch-alls")]
     [InlineData("tuple-of-an-enum-and-a-bool")]
+    [InlineData("tuple-of-an-optional-partitioned-by-its-values")]
     [InlineData("tuple-of-bindings")]
     [InlineData("tuple-of-bools-fully-enumerated")]
     [InlineData("tuple-partition-of-relational-arms")]
@@ -317,6 +326,8 @@ public sealed class ExhaustivenessRefusalTests
         var dog = HandBuiltModel.Class("Dog", animal);
         var tame = HandBuiltModel.Refined(animal, "Tame");
         var pets = model.Interner.GetOrCreateTupleType([animal, boolean]);
+        var sides = model.Interner.GetOrCreateTupleType([union, boolean]);
+        var flags = model.Interner.GetOrCreateTupleType([optionalBool, boolean]);
         var guard = HandBuiltModel.Literal(boolean, true);
         IMistType input;
         IReadOnlyList<SwitchArm> arms;
@@ -359,6 +370,11 @@ public sealed class ExhaustivenessRefusalTests
         TuplePattern tuple(IMistType type, params Pattern[] elements)
         {
             return new TuplePattern(HandBuiltModel.Node(), elements, type, null, null);
+        }
+
+        TypeTestPattern held(IMistType constituent)
+        {
+            return new TypeTestPattern(HandBuiltModel.Node(), constituent, null, constituent) { UnionInput = (UnionType)union };
         }
 
         ConjunctionPattern bounded()
@@ -530,6 +546,47 @@ public sealed class ExhaustivenessRefusalTests
             case "optional-string-covered-only-by-constants":
                 input = optionalText;
                 arms = [arm(constant(optionalText, "a")), arm(constant(optionalText, "b"))];
+                break;
+            case "tuple-of-a-union-with-one-constituent-arm":
+                input = sides;
+                arms = [arm(tuple(sides, held(integer), any(boolean)))];
+                break;
+            case "tuple-of-a-union-missing-a-combination":
+                input = sides;
+                arms = [arm(tuple(sides, held(integer), any(boolean))), arm(tuple(sides, held(text), constant(boolean, true)))];
+                break;
+            case "tuple-of-a-union-with-a-bounded-constituent":
+                input = sides;
+                arms = [arm(tuple(sides, bounded(), any(boolean))), arm(tuple(sides, held(text), any(boolean)))];
+                break;
+            case "tuple-of-a-union-with-every-constituent":
+                input = sides;
+                arms = [arm(tuple(sides, held(integer), any(boolean))), arm(tuple(sides, held(text), any(boolean)))];
+                break;
+            case "tuple-of-a-union-with-every-combination":
+                input = sides;
+                arms =
+                [
+                    arm(tuple(sides, held(integer), any(boolean))),
+                    arm(tuple(sides, held(text), constant(boolean, true))),
+                    arm(tuple(sides, held(text), constant(boolean, false))),
+                ];
+                break;
+            case "tuple-of-a-union-with-a-constant-element":
+                input = sides;
+                arms = [arm(tuple(sides, held(integer), any(boolean))), arm(tuple(sides, constant(union, "a"), any(boolean)))];
+                break;
+            case "tuple-of-an-optional-missing-its-absence":
+                input = flags;
+                arms = [arm(tuple(flags, constant(optionalBool, true), any(boolean))), arm(tuple(flags, constant(optionalBool, false), any(boolean)))];
+                break;
+            case "tuple-of-an-optional-partitioned-by-its-values":
+                input = flags;
+                arms =
+                [
+                    arm(tuple(flags, constant(optionalBool, true), any(boolean))),
+                    arm(tuple(flags, new DisjunctionPattern(HandBuiltModel.Node(), optionalBool, [constant(optionalBool, false), absent()]), any(boolean))),
+                ];
                 break;
             case "tuple-of-bools-missing-a-cell":
                 input = bools;

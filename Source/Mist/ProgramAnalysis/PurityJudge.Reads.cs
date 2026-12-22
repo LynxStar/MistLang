@@ -285,6 +285,8 @@ internal static partial class PurityJudge
                 ImplicitConversionExpression { Operator: null } conversion => conversion.Operand,
                 CastExpression { Operator: null } cast => cast.Operand,
                 AsExpression converted => converted.Operand,
+                SpreadSourceExpression source => source.Operand,
+                SpreadSourceReadExpression read => read.Source,
                 _ => null,
             };
         }

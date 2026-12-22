@@ -208,6 +208,7 @@ Generated from `DiagnosticRegistry.Index`. Regenerate with `tools/diagnostics/ca
 | MIST0675 | Value type as base constraint | A base class constraint must name a class. Use the struct keyword for a value type requirement. | Error | Fixed | type: Type | None |
 | MIST0682 | Unsupported lease-qualified type argument | Borrowed, frozen and readonly ref element storage require a holder that tracks the lease. | Error | Fixed | None | None |
 | MIST0689 | Return needs a value | Only a body whose result is void may return without a value. Return a value of the body's result type; a lambda with no declared result takes its type from its other returns. | Error | Fixed | type: Type | None |
+| MIST0691 | Ref argument written without ref | A 'ref' parameter aliases the caller's storage location, so an assignment to it inside the callee changes the caller's variable. The call site writes 'ref' before such an argument so that a reader sees which variables a call can change. A .NET 'ref' or 'out' parameter is a 'ref' parameter and takes the same keyword. | Error | Fixed | parameter: Name, argument: Name | MIST0578 |
 
 ## DEC
 

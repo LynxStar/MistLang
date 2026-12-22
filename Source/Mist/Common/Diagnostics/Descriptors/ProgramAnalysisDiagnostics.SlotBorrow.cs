@@ -34,6 +34,17 @@ public static partial class ProgramAnalysisDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("parameter", SlotKind.Name), new Slot("argument", SlotKind.Name)]);
 
+    public static readonly MistDiagnostic RefArgumentWithoutRef = new(
+        DiagnosticNumber.Mint("MIST0691"),
+        Title: "Ref argument written without ref",
+        Template: "Write 'ref' before the argument for 'ref' parameter '{parameter}': the callee may write the caller's storage location, and the call site must say so, as in 'ref {argument}'.",
+        Description: "A 'ref' parameter aliases the caller's storage location, so an assignment to it inside the callee changes the caller's variable. The call site writes 'ref' before such an argument so that a reader sees which variables a call can change. A .NET 'ref' or 'out' parameter is a 'ref' parameter and takes the same keyword.",
+        Category: DiagnosticCategory.Typ,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("parameter", SlotKind.Name), new Slot("argument", SlotKind.Name)],
+        Related: [DiagnosticNumber.Mint("MIST0578")]);
+
     public static readonly MistDiagnostic ReceiverReplaced = new(
         DiagnosticNumber.Mint("MIST0580"),
         Title: "Owned struct receiver replaced",

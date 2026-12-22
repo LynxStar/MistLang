@@ -97,7 +97,7 @@ internal static partial class BodyEmitter
             else if(DropInsertion.ReleasesInstalled(withBlock.Value.Type)
                 && (owning is not null ? plan.ReleaseOf(owning) is not LifetimeRelease.None : !plan.Tiers.IsView(withBlock)))
             {
-                EmitGuarded(flag, $"{DropInsertion.DropChain(releaseSource ?? bound, withBlock.Value.Type)};", writer);
+                EmitGuarded(flag, DropInsertion.Release(releaseSource ?? bound, withBlock.Value.Type, AwaitsReleases), writer);
             }
         }
     }
@@ -158,12 +158,12 @@ internal static partial class BodyEmitter
             using(writer.Block())
             {
                 writer.WriteLine($"{flag} = false;");
-                writer.WriteLine($"{DropInsertion.DropChain(name, type)};");
+                writer.WriteLine(DropInsertion.Release(name, type, AwaitsReleases));
             }
         }
         else if(release is not LifetimeRelease.None)
         {
-            writer.WriteLine($"{DropInsertion.DropChain(name, type)};");
+            writer.WriteLine(DropInsertion.Release(name, type, AwaitsReleases));
         }
     }
 }

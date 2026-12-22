@@ -65,6 +65,32 @@ public sealed class GrammarAlternativePrettyPrinterTests
     }
 
     [Theory]
+    [InlineData(true, "var items = new (Left, Right)[n];")]
+    [InlineData(false, "var items = new (Left | Right)[n];")]
+    public void ParenthesizedElementTypeKeepsItsParentheses(bool isTuple, string expected)
+    {
+        var left = BindingFragments.TypeName("Left");
+        var right = BindingFragments.TypeName("Right");
+        ElementTypeRefNode element = isTuple
+            ? new TupleElementTypeRefElementTypeRefNode
+            {
+                Tuple = new TupleSingleTypeRefSingleTypeRefNode
+                {
+                    First = new TupleTypeElementNode { Type = left },
+                    Rest = new TupleTypeElementNode { Type = right },
+                },
+            }
+            : new UnionElementTypeRefElementTypeRefNode { Union = new TypeReferenceNode { First = left.First, SingleTypeRefs = [right.First] } };
+        var declaration = new InferredVariableDeclarationVariableDeclarationStatementNode
+        {
+            Name = BindingFragments.Token("items"),
+            Initializer = BindingFragments.Expression(new ArrayCreationExpressionPrimaryNode { Type = element, Size = MistAstGenerator.MakeIdentifierExpr("n") }),
+        };
+
+        AssertPrinted(expected, StatementProgram(new VariableDeclarationStatementStatementNode { VariableDeclaration = declaration }));
+    }
+
+    [Theory]
     [InlineData("get")]
     [InlineData("set")]
     [InlineData("init")]

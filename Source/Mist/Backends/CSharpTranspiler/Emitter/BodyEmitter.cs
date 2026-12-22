@@ -1657,8 +1657,8 @@ internal static partial class BodyEmitter
     /// reported against Mist source instead of emitted as C# that would not compile.
     /// <para>
     /// An optional defaults to ABSENCE rather than to a defaulted inner value, since absence is the
-    /// reading that exists for every inner type and needs nothing constructed. Wider unions keep their
-    /// carrier and are left to the sentinel: which constituent a carrier defaults to is unanswered.
+    /// reading that exists for every inner type and needs nothing constructed. A wider union with void
+    /// enters its carrier, which is no literal: <see cref="DefaultSynthesis.Expression"/> builds it.
     /// </para>
     /// </summary>
     internal static string? EmitTypeDefault(IMistType type)

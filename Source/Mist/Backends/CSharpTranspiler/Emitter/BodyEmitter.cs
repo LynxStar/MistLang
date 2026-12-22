@@ -2467,6 +2467,14 @@ internal static partial class BodyEmitter
             return;
         }
 
+        if(BooleanPatternConditions.MistEnum(comparison.NarrowedType) is { UnderlyingType: { } underlying })
+        {
+            diagnostics.ReportAtNodeTyped(
+                BackendDiagnostics.UnsupportedUnionPattern, comparison.Node, null, DiagnosticSnapshot.Type(underlying, underlying.Name));
+            writer.Append("var _");
+            return;
+        }
+
         if(comparison.Kind != ComparisonKind.Equal)
         {
             writer.Append($"{MapComparison(comparison.Kind)} ");

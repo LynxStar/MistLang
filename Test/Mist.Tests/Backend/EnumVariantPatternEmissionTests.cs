@@ -102,6 +102,70 @@ public sealed class EnumVariantPatternEmissionTests
         Assert.Contains("[0]", writer.ToString());
     }
 
+    [Fact]
+    public void ConstantArms_CompareTheEnumsValueInGuards()
+    {
+        var switched = new SwitchExpression(HandBuiltModel.Node(), Reference("d", direction),
+        [
+            new SwitchArm(HandBuiltModel.Node(), Constant(ComparisonKind.GreaterThan, 5), null, Number(2)),
+            new SwitchArm(HandBuiltModel.Node(), Constant(ComparisonKind.Equal, 5), null, Number(1)),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), direction, null), null, Number(0)),
+        ], built.Type("Int32"));
+
+        Assert.Equal(
+            "d switch { var __e1 when (__e1?.Value > 5) => 2, var __e2 when (__e2?.Value == 5) => 1, var _ => 0 }",
+            Emit(switched));
+    }
+
+    [Theory]
+    [InlineData("and", "(d is var __e1 and var __e2 && (__e1?.Value > 1) && (__e2?.Value < 9))")]
+    [InlineData("or", "(d is var __e1 && ((__e1?.Value > 1) || (__e1?.Value < 9)))")]
+    [InlineData("not", "(d is var __e1 && !((__e1?.Value > 1)))")]
+    public void AConstantUnderACombinator_KeepsItsComparisonInItsOwnBranch(string combinator, string expected)
+    {
+        Pattern[] operands = [Constant(ComparisonKind.GreaterThan, 1), Constant(ComparisonKind.LessThan, 9)];
+        Pattern pattern = combinator switch
+        {
+            "and" => new ConjunctionPattern(HandBuiltModel.Node(), direction, operands),
+            "or" => new DisjunctionPattern(HandBuiltModel.Node(), direction, operands),
+            _ => new NegatedPattern(HandBuiltModel.Node(), direction, operands[0]),
+        };
+
+        Assert.Equal(expected, Emit(Is(Reference("d", direction), pattern)));
+    }
+
+    [Fact]
+    public void AVariantBoundsARelationByItsValue()
+    {
+        var above = new ComparisonPattern(HandBuiltModel.Node(), direction, ComparisonKind.GreaterThan, Variant("North").Bound);
+
+        Assert.Equal("(d is var __e1 && (__e1?.Value > Probe.Direction.North.Value))", Emit(Is(Reference("d", direction), above)));
+    }
+
+    [Fact]
+    public void AnEnumOverAnEnum_IsComparedByTheInnermostValue()
+    {
+        var outer = new EnumType("Outer", "Probe", null, null, null) { UnderlyingType = direction, Assembly = direction.Assembly };
+        var above = new ComparisonPattern(HandBuiltModel.Node(), outer, ComparisonKind.GreaterThan, Number(5));
+
+        Assert.Equal("(o is var __e1 && (__e1?.Value?.Value > 5))", Emit(Is(Reference("o", outer), above)));
+    }
+
+    [Fact]
+    public void AConstantOverAnEnumOfAUnion_IsRefusedNamingTheUnion()
+    {
+        var union = built.Interner.GetOrCreateUnionType([built.Type("Int32"), built.Type("String")]);
+        var mixed = new EnumType("Mixed", "Probe", null, null, null) { UnderlyingType = union, Assembly = direction.Assembly };
+        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
+        var pattern = new ComparisonPattern(HandBuiltModel.Node(), mixed, ComparisonKind.Equal, Number(0));
+
+        BodyEmitter.EmitExpression(Is(Reference("m", mixed), pattern), new CSharpWriter(), diagnostics);
+
+        var refusal = Assert.Single(diagnostics.ToImmutableArray());
+        Assert.Equal(BackendDiagnostics.UnsupportedUnionPattern.Number, refusal.Number);
+        Assert.Equal(DiagnosticSnapshot.Type(union, union.Name), Assert.Single(refusal.Arguments));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -123,6 +187,11 @@ public sealed class EnumVariantPatternEmissionTests
             disjunction ? ["Direction.North", "Direction.South"] : ["Direction.North"],
             refusals.Select(refusal => Assert.IsType<SymbolValue>(Assert.Single(refusal.Arguments)).Spelling));
         Assert.DoesNotContain("Probe.Direction.North", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    private ComparisonPattern Constant(ComparisonKind kind, int value)
+    {
+        return new ComparisonPattern(HandBuiltModel.Node(), direction, kind, Number(value));
     }
 
     private ComparisonPattern Variant(string name)

@@ -24,6 +24,8 @@ public sealed class YieldedArmOwnerTests
     [InlineData("owned-arm", "borrowed", true)]
     [InlineData("owned-arm", "frozen", true)]
     [InlineData("temporary-scrutinee", "borrowed", true)]
+    [InlineData("held-selection", "borrowed", true)]
+    [InlineData("mixed-selection", "borrowed", false)]
     [InlineData("plain-arm", "borrowed", false)]
     [InlineData("owned-arm", "owned", false)]
     public void ACallHoldsAnArmsOwningBindingItIsLent(string arm, string tier, bool held)
@@ -38,6 +40,8 @@ public sealed class YieldedArmOwnerTests
     [InlineData("class", "owned-arm", true)]
     [InlineData("struct", "owned-arm", true)]
     [InlineData("class", "temporary-scrutinee", true)]
+    [InlineData("class", "held-selection", true)]
+    [InlineData("struct", "held-selection", true)]
     [InlineData("class", "owned-arm-keeping", false)]
     public void AYieldedBindingHandsItsReleaseToTheCall(string shape, string arm, bool handed)
     {
@@ -64,6 +68,24 @@ public sealed class YieldedArmOwnerTests
         Assert.Equal(released, emitted.LastIndexOf("__e2.Drop();", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("class", "MistOwnership.Taken(__e1 = selected, ref __e2)")]
+    [InlineData("struct", "ref MistOwnership.Lent(ref __e1, selected, ref __e2)")]
+    public void TheLoweringReleasesABindingOfAHeldSelectionOnceAfterTheCall(string shape, string hold)
+    {
+        var (_, _, _, body) = Lending(f.DisciplinedValue(shape, SubstructuralDiscipline.Linear), "held-selection", "borrowed");
+
+        var emitted = Emitted(body);
+
+        Assert.DoesNotContain("selected.Drop()", emitted, StringComparison.Ordinal);
+        var held = emitted.IndexOf(hold, StringComparison.Ordinal);
+        var called = emitted.IndexOf("Sink.Touch(", StringComparison.Ordinal);
+        var released = emitted.IndexOf("__e1.Drop();", StringComparison.Ordinal);
+        Assert.True(held >= 0 && held < called && called < released, emitted);
+        Assert.Equal(released, emitted.LastIndexOf("__e1.Drop();", StringComparison.Ordinal));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AnAwaitInALaterArgumentReselectsTheHeldStructByTag()
@@ -88,7 +110,13 @@ public sealed class YieldedArmOwnerTests
         var fallback = f.Local("fallback", type, OwnershipKind.Owned);
         var binding = f.Local("selected", type, arm == "plain-arm" ? OwnershipKind.Unrestricted : OwnershipKind.Owned);
         var make = new Method("Maybe", f.Optional(type), [], new MemberModifiers { IsStatic = true, IsOwned = true }) { DeclaringType = f.Sink };
-        Expression scrutinee = arm == "temporary-scrutinee" ? f.Call(make) : Ref(maybe);
+        var scrutinee = arm switch
+        {
+            "temporary-scrutinee" => f.Call(make),
+            "held-selection" => f.Selected("switch", Fresh(type), Fresh(type)),
+            "mixed-selection" => f.Selected("switch", Fresh(type), Ref(fallback)),
+            _ => Ref(maybe),
+        };
         var pattern = new TypeTestPattern(HandBuiltModel.Node(), type, binding) { MovesScrutinee = arm.StartsWith("owned-arm", StringComparison.Ordinal) };
         Expression yielded = arm == "owned-arm-keeping" ? Ref(fallback) : Ref(binding);
         var choice = new SwitchExpression(HandBuiltModel.Node(), scrutinee,

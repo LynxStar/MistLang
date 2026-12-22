@@ -211,9 +211,12 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
     internal bool HoldsSelectedScrutinee(SwitchExpression choice)
     {
-        return Operands.Unwrapped(choice.Scrutinee) is SwitchExpression or CoalesceExpression
-            && LocalLifetimes.IsTracked(choice.Scrutinee.Type)
-            && SelectsTemporary(choice.Scrutinee);
+        return IsTrackedSelection(choice.Scrutinee) && SelectsTemporary(choice.Scrutinee);
+    }
+
+    private static bool IsTrackedSelection(Expression scrutinee)
+    {
+        return Operands.Unwrapped(scrutinee) is SwitchExpression or CoalesceExpression && LocalLifetimes.IsTracked(scrutinee.Type);
     }
 
     /// <summary>
@@ -222,8 +225,7 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
     /// </summary>
     internal IReadOnlyList<Expression> HeldLeaves(SwitchExpression choice)
     {
-        if(Operands.Unwrapped(choice.Scrutinee) is not (SwitchExpression or CoalesceExpression) || !LocalLifetimes.IsTracked(choice.Scrutinee.Type)
-            || SelectsTemporary(choice.Scrutinee) || choice.Arms.Any(arm => Moving(arm.Pattern) is not null || YieldsBinding(arm)))
+        if(!IsTrackedSelection(choice.Scrutinee) || SelectsTemporary(choice.Scrutinee) || choice.Arms.Any(arm => Moving(arm.Pattern) is not null || YieldsBinding(arm)))
         {
             return [];
         }
@@ -285,8 +287,13 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
 
     private bool SelectsTemporary(Expression scrutinee)
     {
-        return Operands.Selected(scrutinee).All(leaf => EndedValues.IsTemporary(leaf) || !ownedValue(leaf.Type)
-            || (bindingHome(leaf) is { } home && BodyWalker.DescendantsAndSelf(scrutinee).Any(node => ReferenceEquals(node, home))));
+        return SelectsTemporary(scrutinee, ownedValue,
+            leaf => bindingHome(leaf) is { } home && BodyWalker.DescendantsAndSelf(scrutinee).Any(node => ReferenceEquals(node, home)));
+    }
+
+    private static bool SelectsTemporary(Expression scrutinee, Func<IMistType, bool> ownedValue, Func<Expression, bool> ownedWithin)
+    {
+        return Operands.Selected(scrutinee).All(leaf => EndedValues.IsTemporary(leaf) || !ownedValue(leaf.Type) || ownedWithin(leaf));
     }
 
     internal static bool HasOwner(Pattern pattern, Expression scrutinee)
@@ -297,7 +304,18 @@ internal sealed class PatternBindings(Func<SwitchArm, bool> guardCanFail, Func<I
     internal static bool OwnedByArmWithin(Expression selection, LocalVariable binding)
     {
         return BodyWalker.DescendantsAndSelf(selection).OfType<SwitchExpression>().Any(choice => choice.Arms.Any(arm =>
-            ReferenceEquals((Moving(arm.Pattern) ?? (Temporary(choice.Scrutinee) ? Binding(arm.Pattern, includeCatchAll: true) : null))?.Binding, binding)));
+            ReferenceEquals((Moving(arm.Pattern) ?? (Temporary(choice.Scrutinee) || HoldsOwnedSelection(choice.Scrutinee)
+                ? Binding(arm.Pattern, includeCatchAll: true) : null))?.Binding, binding)));
+    }
+
+    /// <summary>
+    /// <see cref="HoldsSelectedScrutinee"/> as a reader with no lifetime owners can ask it: a leaf that is an
+    /// inner arm's binding counts only when that arm owns it by this same rule.
+    /// </summary>
+    private static bool HoldsOwnedSelection(Expression scrutinee)
+    {
+        return IsTrackedSelection(scrutinee) && SelectsTemporary(scrutinee, type => OwnedTypes.IsOwnedValue(type, FlowGraphs.Shared.Clones),
+            leaf => leaf is LocalReferenceExpression { Local: var local } && OwnedByArmWithin(scrutinee, local));
     }
 
     private static Pattern? Owning(Pattern pattern, Expression scrutinee)

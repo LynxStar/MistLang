@@ -44,9 +44,16 @@ internal static class TypeParameterConstruction
             arguments = retargeted;
             choice = new OverloadChoice<Constructor> { Selected = null, IsLeftToCSharp = true };
         }
-        else if(Selection(parameter, arguments, writtenRef, context) is { Selected: not null } selection)
+        else if(Selection(parameter, arguments, writtenRef, context) is { } selection)
         {
-            choice = selection;
+            if(selection.Ambiguous.Count > 0)
+            {
+                selection.FailureExpression = OverloadFailure.Retain(
+                    selection, selection.Ambiguous, arguments, $"constructor '{parameter.Name}'", node, context.Diagnostics);
+                return (arguments, writtenRef, selection);
+            }
+
+            choice = selection.Selected is null ? choice : selection;
         }
 
         return (ArgumentBinder.Settle(arguments, choice.Selected?.ParametersList, choice.Substitution, ctx, context), writtenRef, choice);

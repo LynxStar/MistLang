@@ -31,6 +31,24 @@ public sealed class ConstructorConstraintSelectionTests
         Assert.Same(built.Type(selected), Assert.Single(Assert.IsType<Constructor>(choice.Selected).ParametersList).Type);
     }
 
+    [Fact]
+    public void ATieIsToldApartFromNoMatch()
+    {
+        var left = new AbstractType("Left", "Probe", new Scope(null), null, null);
+        var right = new AbstractType("Right", "Probe", new Scope(null), null, null);
+        var both = HandBuiltModel.Class("Both");
+        both.BaseAbstractTypes.AddRange([left, right]);
+
+        var tie = Select(HandBuiltModel.Literal(both), left, right);
+        var none = Select(HandBuiltModel.Literal(HandBuiltModel.Class("Neither")), left, right);
+
+        Assert.Null(tie.Selected);
+        Assert.Equal(2, tie.Ambiguous.Count);
+        Assert.Null(none.Selected);
+        Assert.Empty(none.Ambiguous);
+        Assert.Equal(2, none.Unresolvable.Count);
+    }
+
     private OverloadChoice<Constructor> Select(Expression argument, params IMistType[] signatures)
     {
         var parameter = new TypeParameter("T", 0, new Scope(null), null);

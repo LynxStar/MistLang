@@ -83,6 +83,7 @@ public sealed class ExhaustivenessRefusalTests
     [Trait("Tier", "1")]
     [InlineData("class-with-a-base-type-arm")]
     [InlineData("class-with-a-derived-type-arm-and-a-property-arm")]
+    [InlineData("class-with-an-arm-for-a-type-not-beneath-it")]
     [InlineData("class-with-refined-type-arms")]
     [InlineData("int-negated-symbolic-bound")]
     [InlineData("int-symbolic-bound-in-a-conjunction")]
@@ -408,6 +409,10 @@ public sealed class ExhaustivenessRefusalTests
             case "class-with-a-derived-type-arm-and-a-property-arm":
                 input = animal;
                 arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), dog, null)), arm(new PropertyPattern(HandBuiltModel.Node(), animal, []))];
+                break;
+            case "class-with-an-arm-for-a-type-not-beneath-it":
+                input = animal;
+                arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), text, null))];
                 break;
             case "class-with-refined-type-arms":
                 input = animal;

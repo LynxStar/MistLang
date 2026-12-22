@@ -74,20 +74,28 @@ internal static class FiniteCoverage
 
     /// <summary>
     /// A class, an abstract type and `unknown` each hold values of types the program never names, so no finite
-    /// set of plain tests for other types covers one (switch-expressions Requirement 6.4).
+    /// set of plain tests for types beneath one covers it (switch-expressions Requirement 6.4). A test whose
+    /// type is not known to lie beneath stays unreadable, since it may be a base this model does not record.
     /// </summary>
     internal static bool TestsNarrower(IMistType type, Pattern pattern)
     {
-        return pattern is TypeTestPattern test && IsOpen(type) && ConstituentCoverage.Of(test, type, null) == ConstituentReach.None;
+        return pattern is TypeTestPattern test
+            && IsOpen(type)
+            && ConstituentCoverage.Of(test, type, null) == ConstituentReach.None
+            && (Unaliased(type) is UnknownType || PatternAnalyzer.IsAlways(test.NarrowedType, type));
+    }
+
+    private static IMistType Unaliased(IMistType type)
+    {
+        return type is TypeAlias { AliasedType: { } aliased } ? Unaliased(aliased) : type;
     }
 
     private static bool IsOpen(IMistType type)
     {
-        return type switch
+        return Unaliased(type) switch
         {
-            TypeAlias { AliasedType: { } aliased } => IsOpen(aliased),
             ConstructedType constructed => IsOpen(constructed.Definition),
-            _ => type is UnknownType or ClassType or AbstractType,
+            var held => held is UnknownType or ClassType or AbstractType,
         };
     }
 

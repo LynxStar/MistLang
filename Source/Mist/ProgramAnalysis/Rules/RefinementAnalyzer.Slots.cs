@@ -1,5 +1,6 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -102,26 +103,32 @@ internal sealed partial class RefinementAnalyzer
             }
         }
 
-        private void NeedElement(FactState state, ForEachStatement loop, IMistType element)
+        private void NeedElement(FactState state, ElementRead read)
         {
-            if(loop.ElementConversion is null && element is not ErrorType
-                && SlotIdentity.Judge(state, element, loop.Variable.Type, through: null, factReading, budget, Met(SlotMeeting.Fit with { TargetSite = loop.Variable.DeclarationNode })) is { } unproven)
+            if(read.Conversion is null && read.Element is not ErrorType
+                && SlotIdentity.Judge(state, read.Element, read.Variable.Type, through: null, factReading, budget, Met(SlotMeeting.Fit with { TargetSite = read.Variable.DeclarationNode })) is { } unproven)
             {
-                ReportClosing(unproven, loop.Collection.Node, [loop.Collection]);
+                ReportClosing(unproven, read.Source.Node, [read.Source]);
                 return;
             }
 
-            if(OwesElementRefinement(loop, element))
+            if(OwesRefinement(read))
             {
                 NeedRefinement(
-                    state, (Expression?)loop.ElementConversion ?? new ElementReadExpression(loop.Collection.Node, element), loop.Variable.Type, loop.Collection,
+                    state, read.Value, read.Variable.Type, read.Source,
                     onConstraint: null, measured: null, Reading.None);
             }
         }
 
-        private static bool OwesElementRefinement(ForEachStatement loop, IMistType? element)
+        private static bool OwesElement(ElementRead read)
         {
-            return element is not null and not ErrorType && Refined(loop.Variable.Type) && !ReferenceEquals(element, loop.Variable.Type);
+            return (read.Conversion is null && SlotIdentity.Owes(read.Element, read.Variable.Type)) || OwesRefinement(read);
+        }
+
+        private static bool OwesRefinement(ElementRead read)
+        {
+            return read is { Source: not TupleLiteralExpression, Element: not ErrorType } && Refined(read.Variable.Type) && !ReferenceEquals(read.Element, read.Variable.Type)
+                && !PlainConstituent.Takes(read.Variable.Type, read.Value, read.Plain);
         }
 
         private void NeedSignature(FactState state, FunctionReferenceExpression reference, IFunctionType target)
@@ -202,7 +209,12 @@ internal sealed partial class RefinementAnalyzer
             return holding.Explain(call, written.Spelling, site, taker);
         }
 
-        private static IEnumerable<(IMistType Element, LocalVariable Target)> Deconstructed(TupleDeconstructionStatement deconstruction)
+        private static ElementRead? Iterated(ForEachStatement loop)
+        {
+            return EnumerableElement.Of(loop.Collection.Type) is { } element ? new ElementRead(loop.Collection, element, loop.ElementConversion, loop.Variable) : null;
+        }
+
+        private static IEnumerable<ElementRead> Deconstructed(TupleDeconstructionStatement deconstruction)
         {
             var elements = deconstruction.Initializer.Type switch
             {
@@ -211,18 +223,16 @@ internal sealed partial class RefinementAnalyzer
                 _ => null,
             };
 
-            if(elements is null || elements.Count != deconstruction.Targets.Count)
-            {
-                yield break;
-            }
+            return elements is null || elements.Count != deconstruction.Targets.Count
+                ? []
+                : elements.Select((element, i) => new ElementRead(deconstruction.Initializer, element, deconstruction.ElementConversions[i], deconstruction.Targets[i], PlainEntry.Conversion));
+        }
 
-            for(var i = 0; i < elements.Count; i++)
-            {
-                if(deconstruction.ElementConversions[i] is null)
-                {
-                    yield return (elements[i], deconstruction.Targets[i]);
-                }
-            }
+        // A tuple literal's elements are values of their own, proven where each is evaluated (TupleRefinementSites).
+        private sealed record ElementRead(
+            Expression Source, IMistType Element, ImplicitConversionExpression? Conversion, LocalVariable Variable, PlainEntry Plain = PlainEntry.None)
+        {
+            public Expression Value => (Expression?)Conversion ?? new ElementReadExpression(Source.Node, Element);
         }
     }
 }

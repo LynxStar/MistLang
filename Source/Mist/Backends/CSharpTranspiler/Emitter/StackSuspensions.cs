@@ -21,7 +21,19 @@ internal static class StackSuspensions
         var refused = false;
         foreach(var source in SourceBodies.Of(model))
         {
-            var bodies = Suspending(source).Where(HoldsStackValue).ToList();
+            var bodies = new List<object>();
+            foreach(var (root, callable, suspends) in Asynchronous(source))
+            {
+                if(SignatureRefused(callable, diagnostics))
+                {
+                    refused = true;
+                }
+                else if(suspends && HoldsStackValue(root))
+                {
+                    bodies.Add(root);
+                }
+            }
+
             if(bodies.Count == 0)
             {
                 continue;
@@ -30,14 +42,14 @@ internal static class StackSuspensions
             using var lifetimes = LifetimeLowering.Enter(LocalLifetimes.Plan(source.Root, member: source.Member));
             foreach(var body in bodies)
             {
-                refused |= Refused(body, diagnostics);
+                refused |= BodyRefused(body, diagnostics);
             }
         }
 
         return refused;
     }
 
-    private static IEnumerable<object> Suspending(SourceRoot source)
+    private static IEnumerable<(object Root, object? Callable, bool Suspends)> Asynchronous(SourceRoot source)
     {
         var emitted = source.Member switch
         {
@@ -48,7 +60,7 @@ internal static class StackSuspensions
         };
         if(emitted)
         {
-            yield return source.Root;
+            yield return (source.Root, source.Member, true);
         }
 
         foreach(var node in BodyWalker.DescendantsAndSelf(source.Root))
@@ -56,14 +68,58 @@ internal static class StackSuspensions
             switch(node)
             {
                 case LocalFunctionStatement function when AsyncPromotion.EmitsAsync(function.Function):
-                    yield return function.Body;
+                    yield return (function.Body, function.Function, true);
                     break;
-                case LambdaExpression { IsAsync: true } lambda when TaskResult.Of(BodyEmitter.ResultTypeOf(lambda)) is not null
-                    && ((object?)lambda.Body ?? lambda.Result) is { } body:
-                    yield return body;
+                case LambdaExpression { IsAsync: true } lambda when ((object?)lambda.Body ?? lambda.Result) is { } body:
+                    yield return (body, lambda, TaskResult.Of(BodyEmitter.ResultTypeOf(lambda)) is not null);
                     break;
             }
         }
+    }
+
+    private static bool SignatureRefused(object? callable, DiagnosticBag diagnostics)
+    {
+        List<(SyntaxNode At, string Value, string Reason)> found = [];
+        switch(callable)
+        {
+            // These report the position that cannot suspend when they are emitted.
+            case Constructor or Operator or CastOperator:
+                break;
+
+            case Method method:
+                var declared = method.DeclarationNode ?? method.Body!.Node;
+                if(method.DeclaringBlock is { ResolvedReceiverType: { } receiver } block && !method.Modifiers.IsStatic && RefStructs.Is(receiver))
+                {
+                    found.Add((declared, $"'{block.ReceiverParameterName}'", $"it is the receiver of '{method.Name}', which awaits"));
+                }
+
+                found.AddRange(method.ParametersList.Where(parameter => !parameter.Modifier.IsRef && RefStructs.Is(parameter.Type))
+                    .Select(parameter => (parameter.DeclarationNode ?? declared, $"'{parameter.Name}'",
+                        $"it is a parameter of '{method.Name}', which awaits")));
+                if(RefStructs.Is(TaskResult.Of(method.ReturnType) ?? method.ReturnType))
+                {
+                    found.Add((declared, $"the result of '{method.Name}'", $"'{method.Name}' awaits, so it returns the result in a task"));
+                }
+
+                break;
+
+            case LambdaExpression lambda:
+                found.AddRange(lambda.Parameters.Where(parameter => !parameter.IsRef && RefStructs.Is(parameter.Type))
+                    .Select(parameter => (parameter.DeclarationNode ?? lambda.Node, $"'{parameter.Name}'", "it is a parameter of an async lambda")));
+                if(TaskResult.Of(BodyEmitter.ResultTypeOf(lambda)) is { } result && RefStructs.Is(result))
+                {
+                    found.Add((lambda.Node, "the result of this lambda", "an async lambda returns its result in a task"));
+                }
+
+                break;
+        }
+
+        foreach(var (at, value, reason) in found)
+        {
+            diagnostics.ReportAtNodeTyped(BackendDiagnostics.StackValueAcrossAwait, at, null, new NameValue(value), new EnumValue(reason));
+        }
+
+        return found.Count > 0;
     }
 
     private static bool HoldsStackValue(object root)
@@ -84,7 +140,7 @@ internal static class StackSuspensions
         }).Where(local => !local.IsRef && RefStructs.Is(local.Type)).Distinct<LocalVariable>(ReferenceEqualityComparer.Instance);
     }
 
-    private static bool Refused(object root, DiagnosticBag diagnostics)
+    private static bool BodyRefused(object root, DiagnosticBag diagnostics)
     {
         var graph = FlowGraphs.Shared.GraphOf(root);
         var exits = PatternSuspensions.AwaitingExits(graph, LifetimeLowering.Active);

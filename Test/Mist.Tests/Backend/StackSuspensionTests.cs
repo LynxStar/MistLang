@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -98,15 +99,92 @@ public sealed class StackSuspensionTests
         Assert.Equal(assigned ? 0 : 1, Judge([Declare(marker, fresh), Run(Slow()), .. rewrite, Run(Ref(marker, 37))]).Count);
     }
 
+    [Theory]
+    [InlineData(true, false, 1)]
+    [InlineData(false, false, 0)]
+    [InlineData(true, true, 0)]
+    public void ASpanParameterIsRefusedOnlyWhereTheMethodAwaits(bool awaits, bool byRef, int expected)
+    {
+        var parameter = new Parameter("s", f.Span, new ParameterModifier(IsReadonly: false, IsRef: byRef, OwnershipKind.Unrestricted));
+        var found = Judge(Use([parameter], f.Integer, Return(awaits ? Slow() : HandBuiltModel.Literal(f.Integer, 1))));
+
+        Assert.Equal(expected, found.Count);
+        Assert.All(found, diagnostic => Assert.Contains("keep 's' across an await: it is a parameter of 'Use'", diagnostic.Message, StringComparison.Ordinal));
+        Assert.All(found, diagnostic => Assert.Equal(21, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARefStructResultIsRefusedOnlyWhereTheMethodAwaits(bool awaits)
+    {
+        Statement[] body = [.. awaits ? [Run(Slow())] : (Statement[])[], Return(f.Stackalloc())];
+        var found = Judge(Use([], f.Span, body));
+
+        Assert.Equal(awaits ? 1 : 0, found.Count);
+        Assert.All(found, diagnostic => Assert.Contains("the result of 'Use'", diagnostic.Message, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAsyncLambdaCannotTakeOrReturnASpan(bool takes)
+    {
+        var task = f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Task<>"), [takes ? f.Integer : f.Span]);
+        var parameters = takes ? new[] { Local("z", f.Span) } : [];
+        var lambda = new LambdaExpression(HandBuiltModel.Node(37), parameters, HandBuiltModel.Literal(f.Integer, 1), null, false,
+            f.Model.Interner.GetOrCreateFunctionType([.. parameters.Select(parameter => parameter.Type)], task))
+        { IsAsync = true };
+
+        var diagnostic = Assert.Single(Judge(Run(lambda)));
+
+        Assert.Contains(takes ? "'z' across an await" : "the result of this lambda", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset);
+    }
+
+    [Fact]
+    public void ASpanReceiverOfAnExtensionMethodThatAwaitsIsRefused()
+    {
+        var block = new ExtensionBlock("self", "Probe", new Mist.ProgramModel.Model.Scopes.Scope(null), null) { ResolvedReceiverType = f.Span };
+        var method = new Method("Use", f.Integer, [], default) { DeclaringBlock = block, Body = HandBuiltModel.Block(Return(Slow())), DeclarationNode = HandBuiltModel.Node(21) };
+        block.MethodsList.Add(method);
+
+        Assert.Contains("keep 'self' across an await: it is the receiver of 'Use'", Assert.Single(Judge(method, block)).Message, StringComparison.Ordinal);
+    }
+
     private InvocationExpression Slow()
     {
         return Call(slow, null, 0);
     }
 
+    private Method Use(List<Parameter> parameters, IMistType returns, params Statement[] body)
+    {
+        return new Method("Use", returns, parameters, new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = f.Box,
+            Body = HandBuiltModel.Block(body),
+            DeclarationNode = HandBuiltModel.Node(21),
+        };
+    }
+
     private IReadOnlyList<Diagnostic> Judge(params Statement[] body)
     {
+        return Judge(Use([], f.Integer, body));
+    }
+
+    private IReadOnlyList<Diagnostic> Judge(Method use, ExtensionBlock? block = null)
+    {
         var unit = new CompilationUnit { SourcePath = "hand-built.mist" };
-        f.Box.MethodsList.AddRange([slow, both, new Method("Use", f.Integer, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Box, Body = HandBuiltModel.Block(body) }]);
+        f.Box.MethodsList.AddRange([slow, both]);
+        if(block is null)
+        {
+            f.Box.MethodsList.Add(use);
+        }
+        else
+        {
+            unit.Extensions.Add(block);
+        }
+
         unit.Types.Add(f.Box);
         f.Model.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
         f.Model.Model.TaskDrops.RecordDrop(slow);

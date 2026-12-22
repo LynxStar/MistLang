@@ -36,7 +36,7 @@ internal static partial class ReadonlyLocalReceivers
             return member switch
             {
                 Method { Modifiers.IsStatic: false } method
-                    => MutableMember(receiver, method, methodIsReadonly, method.Name, includeDirectParameters: includeDirectParameters, clones: clones, includeConstrained: site is not (Pattern or PropertySubpattern)),
+                    => MutableMember(receiver, method, method => KeepsReceiver(receiver, method, methodIsReadonly), method.Name, includeDirectParameters: includeDirectParameters, clones: clones, includeConstrained: site is not (Pattern or PropertySubpattern)),
                 Property { Getter: not null } property
                     => MutableMember(receiver, property, propertyIsReadonly, property.Name, includeDirectParameters: includeDirectParameters, clones: clones, includeConstrained: site is not (Pattern or PropertySubpattern)),
                 Indexer { Getter: not null } indexer
@@ -96,7 +96,7 @@ internal static partial class ReadonlyLocalReceivers
     public static ReadonlyCall? MutableFormatter(Expression receiver, FormattingCallbacks callbacks, Func<Method, bool> isReadonly)
     {
         return DescribeReceiver(receiver) is { } description
-            && callbacks.DirectFormatters(receiver.Type).FirstOrDefault(formatter => !isReadonly(formatter)) is { } mutable
+            && callbacks.DirectFormatters(receiver.Type).FirstOrDefault(formatter => !KeepsReceiver(receiver, formatter, isReadonly)) is { } mutable
             ? new ReadonlyCall(ProgramAnalysisDiagnostics.ReadonlyParameterCallsMutable, mutable.Name, description)
             : null;
     }

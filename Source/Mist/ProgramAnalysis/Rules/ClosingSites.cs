@@ -178,8 +178,7 @@ internal sealed class ClosingSites
             if(root.Root is Expression expression && Declaration(root) is { Type: { } type, Site: var site })
             {
                 var meeting = SlotMeeting.Fit with { Declared = type, TargetSite = site };
-                var getter = root.Member is Property property && ReferenceEquals(expression, property.Getter?.ExpressionBody);
-                sites.targets[expression] = new Target(type, meeting, OwesRefinement: getter);
+                sites.targets[expression] = new Target(type, meeting, OwesRefinement: root.Member is Field or Property);
                 if(HasTuple(expression))
                 {
                     sites.MeetTuple(expression, type, meeting, context.Model.TypeInterner);

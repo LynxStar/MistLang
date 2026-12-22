@@ -2,6 +2,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Statements;
 using Mist.Tests.Helpers;
@@ -64,6 +65,29 @@ public sealed class RefinedPositionProofTests
         var literal = new ArrayLiteralExpression(HandBuiltModel.Node(3), elementType, [value], h.Sequence(length: 1)) { IsTargetTyped = true };
 
         var findings = h.Built.Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(literal));
+
+        AssertReportedAtTheValue(findings, expected);
+    }
+
+    [Theory]
+    [InlineData("field", -1L, "MIST0271")]
+    [InlineData("property", -2L, "MIST0271")]
+    [InlineData("field", null, "MIST0272")]
+    [InlineData("property", null, "MIST0272")]
+    [InlineData("field", 3L, null)]
+    [InlineData("property", 3L, null)]
+    [InlineData("unrefined field", -1L, null)]
+    [InlineData("unrefined property", -2L, null)]
+    public void AMemberInitializerMeetsItsRefinedType(string member, long? initial, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var type = member.StartsWith("unrefined", StringComparison.Ordinal) ? h.Int : h.Refine(h.Int, ComparisonKind.GreaterThan, 0L, "Pos");
+        Expression value = initial is { } literal ? h.Literal(literal, offset: 24) : HandBuiltRefinements.Local(h.Int, offset: 24);
+        object declared = member.EndsWith("field", StringComparison.Ordinal)
+            ? new Field("R", type, default, new MemberModifiers()) { Initializer = value }
+            : new Property("S", type, new MemberModifiers()) { Getter = new PropertyAccessor { IsAuto = true }, Initializer = value };
+
+        var findings = h.Built.Analyze(new RefinementAnalyzer(), value, member: declared);
 
         AssertReportedAtTheValue(findings, expected);
     }

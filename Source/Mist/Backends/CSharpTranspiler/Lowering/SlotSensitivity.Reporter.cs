@@ -46,19 +46,14 @@ internal sealed partial class SlotSensitivity
 
     internal (string Reason, ConstructedType Closing)? Judge(TypeParameter parameter, IMistType argument)
     {
-        return Judge(parameter, argument, []);
+        return Judge(parameter, argument, new HashSet<(TypeParameter, IMistType)>());
     }
 
-    private (string Reason, ConstructedType Closing)? Judge(TypeParameter parameter, IMistType argument, HashSet<(TypeParameter Parameter, bool Routed, bool Zeroed, bool Contained)> visited)
+    private (string Reason, ConstructedType Closing)? Judge(TypeParameter parameter, IMistType argument, HashSet<(TypeParameter, IMistType)> visited)
     {
         var routed = RoutedClosings(argument);
-        var handedBack = StructStamp.ZeroedOutsideRefinement(argument) is not null;
-        var contained = ContainedClosing(argument, container: null);
 
-        // Keyed by what the reasons ask of the argument, because generics that call each other can grow it without end.
-        if((routed.Count == 0 && !handedBack)
-            || !visited.Add((parameter, routed.Count > 0, handedBack, contained is not null))
-            || !reasons.TryGetValue(parameter, out var found))
+        if(routed.Count == 0 || !visited.Add((parameter, argument)) || !reasons.TryGetValue(parameter, out var found))
         {
             return null;
         }
@@ -67,17 +62,17 @@ internal sealed partial class SlotSensitivity
         {
             switch(reason.Kind)
             {
-                case Kind.TypeValue when routed.Count > 0:
+                case Kind.TypeValue:
                     return ($"reads a type that mentions '{parameter.Name}' as a type value, and a CLR type cannot carry the slot's value", routed[0]);
 
-                case Kind.Contained when routed.Count > 0:
+                case Kind.Contained:
                     return ($"tests a value against a type that nests '{parameter.Name}' in {Holding(reason.Through)}, which has nowhere to keep the slot's value", routed[0]);
 
-                case Kind.Test when contained is var (nested, holding):
+                case Kind.Test when ContainedClosing(argument, container: null) is var (nested, holding):
                     return ($"tests a value against '{parameter.Name}', and the argument nests '{TypeDisplay.Mist(nested)}' in {Holding(holding)}, which has nowhere to keep the slot's value", nested);
 
-                case Kind.Clr when StructStamp.ZeroedOutsideRefinement(Substituted(reason.Through!, parameter, argument)) is { } zeroed:
-                    return ($"passes a type that mentions '{parameter.Name}' to a CLR generic, whose body no description of the closing reaches and which may hand back a zeroed value", zeroed);
+                case Kind.Clr when Substituted(reason.Through!, parameter, argument) is var reached && StructStamp.ZeroesOutsideRefinement(reached):
+                    return ($"passes a type that mentions '{parameter.Name}' to a CLR generic, whose body no description of the closing reaches and which may hand back a zeroed value", StructStamp.ZeroedOutsideRefinement(reached) ?? routed[0]);
 
                 case Kind.Forwarded:
                     if(Judge(reason.Target!, Substituted(reason.Through ?? parameter, parameter, argument), visited) is var (inner, closing))
@@ -389,7 +384,8 @@ internal sealed partial class SlotSensitivity
 
         private void RefuseClr(TypeParameter filled, IMistType argument, string declaration, SyntaxNode node)
         {
-            if(!reported.Contains((node, filled)) && StructStamp.ZeroedOutsideRefinement(argument, checkedOnReturn: true) is { } zeroed)
+            if(!reported.Contains((node, filled)) && StructStamp.ZeroesOutsideRefinement(argument, checkedOnReturn: true)
+                && (StructStamp.ZeroedOutsideRefinement(argument, checkedOnReturn: true) ?? RoutedClosings(argument).FirstOrDefault()) is { } zeroed)
             {
                 Report(filled, declaration, argument, zeroed, ClrReason(filled), node);
             }

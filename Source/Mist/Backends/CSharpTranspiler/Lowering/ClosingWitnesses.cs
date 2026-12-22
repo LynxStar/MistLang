@@ -48,15 +48,13 @@ internal sealed class ClosingWitnesses : IDisposable
     public static IDisposable Enter(ProgramModelClass model, DiagnosticBag diagnostics)
     {
         var sensitivity = SlotSensitivity.Discover(model);
+        sensitivity.Report(SourceBodies.Of(model), SlotSensitivity.SourceDeclared(model), SourceTypes.ExtensionsOf(model), diagnostics);
         var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
         var closings = SlotSensitivity.Closings(model, roots).ToList();
         var answers = SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0).ToList();
         var witnessed = Decide(sensitivity, closings, answers);
 
-        // Entered first, because whether a CLR generic may hand back a struct with no witness depends on which parameters take one.
-        var entered = Enter(witnessed, Factored(closings, answers, witnessed));
-        sensitivity.Report(SourceBodies.Of(model), SlotSensitivity.SourceDeclared(model), SourceTypes.ExtensionsOf(model), diagnostics);
-        return entered;
+        return Enter(witnessed, Factored(closings, answers, witnessed));
     }
 
     public static IDisposable Enter(IEnumerable<TypeParameter> parameters, IEnumerable<TypeParameter>? factoredParameters = null)

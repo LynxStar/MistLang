@@ -88,6 +88,11 @@ internal static partial class TypeEmitter
                 $"[{TypeNames.Attribute("System.Runtime.InteropServices.StructLayout")}({TypeNames.Of("System.Runtime.InteropServices.LayoutKind")}.Sequential)]");
         }
 
+        if(ClosingWitnesses.Mark(type, current) is { } mark)
+        {
+            writer.WriteLine(mark);
+        }
+
         AttributeEmitter.EmitLines(type.DeclaredAttributesList, writer, diagnostics);
 
         SlotLift.ReportUnboundedParameterized(type, diagnostics);

@@ -122,6 +122,15 @@ internal static partial class PurityJudge
             }
         }
 
+        foreach(var pending in nodes.OfType<ExpressionStatement>().Select(statement => statement.Expression)
+            .Where(discarded => EndedValues.Discard(discarded) is DiscardedLifetime.Scope))
+        {
+            foreach(var (drop, isAwait) in Ending(pending.Type, awaitable: true))
+            {
+                yield return new ExitDrop("discarded task", drop, pending.Node, isAwait);
+            }
+        }
+
         var expressed = start as Expression;
         var heldBody = expressed is not null && (root is LambdaExpression || AccessorBody(member, expressed));
         var ownership = FlowGraphs.Shared.Check();
@@ -144,7 +153,7 @@ internal static partial class PurityJudge
                 .Concat(lambdaResult is null ? [] : EndedValues.Ending(lambdaResult, scopeless: true).Select(end => end.Value));
             foreach(var value in ended)
             {
-                foreach(var (drop, isAwait) in Ending(value.Type, awaitable: false))
+                foreach(var (drop, isAwait) in Ending(value.Type, awaitable: true))
                 {
                     yield return new ExitDrop("discarded result", drop, value.Node, isAwait);
                 }

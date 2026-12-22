@@ -39,7 +39,7 @@ internal static class SpreadProjectionEmitter
             using var inherited = TypeEmitter.Substituting(flattened?.PropertyPaths.GetValueOrDefault(property));
             var access = AccessorAccess.Of(property, inHolder, type as StructType);
             EmitFamily(
-                property.Name, property.Type, property.Type, Placed(property.Modifiers, inHolder), WriteBack(property, access.Setter), writer, ref anyEmitted, access);
+                property.Name, property.Type, property.Type, Placed(property.Modifiers, inHolder), WriteBack(property, type, access.Setter), writer, ref anyEmitted, access);
         }
     }
 
@@ -54,14 +54,15 @@ internal static class SpreadProjectionEmitter
     /// setter's own accessibility -- private for the setter a flattened struct gives an inherited
     /// get-only property.
     /// </summary>
-    private static Func<string, string>? WriteBack(Property property, string access)
+    private static Func<string, string>? WriteBack(Property property, MemberType type, string access)
     {
         if(property.Setter is null)
         {
             return null;
         }
 
-        return item => $"{access}set {{ var aggregate = {IdentifierSpelling.Of(property.Name)}; aggregate.{item} = value; {IdentifierSpelling.Of(property.Name)} = aggregate; }}";
+        var keyword = ReadonlySetters.EmitsInit(property, type) ? "init" : "set";
+        return item => $"{access}{keyword} {{ var aggregate = {IdentifierSpelling.Of(property.Name)}; aggregate.{item} = value; {IdentifierSpelling.Of(property.Name)} = aggregate; }}";
     }
 
     private static void EmitFamily(

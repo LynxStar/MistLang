@@ -29,7 +29,7 @@ internal sealed partial class NestedUnionDependencies
     private IEnumerable<IMistType> BeyondReach(
         IReadOnlyCollection<ConstructedType> instances, IReadOnlyCollection<Method> methods, Lazy<ILookup<MistType?, SourceRoot>> bodies)
     {
-        foreach(var instance in instances.Where(instance => instance.TypeArguments.Any(IsRestricted)))
+        foreach(var instance in instances.Where(instance => instance.TypeArguments.Any(NamesRestricted)))
         {
             var places = Places(instance).ToList();
             foreach(var type in Written(instance, bodies.Value).SelectMany(Named).Where(type => !Reaches(places, type)))
@@ -40,7 +40,7 @@ internal sealed partial class NestedUnionDependencies
 
         foreach(var method in methods)
         {
-            foreach(var arguments in UnionSpecialization.InstancesOf(method).Where(arguments => arguments.Any(IsRestricted)))
+            foreach(var arguments in UnionSpecialization.InstancesOf(method).Where(arguments => arguments.Any(NamesRestricted)))
             {
                 foreach(var owner in Owners(method))
                 {
@@ -84,7 +84,7 @@ internal sealed partial class NestedUnionDependencies
         }
     }
 
-    private bool IsRestricted(IMistType type)
+    private bool NamesRestricted(IMistType type)
     {
         return Named(type).Any(named => EmittedSite(named) is { Access: Accessibility.Private or Accessibility.Protected });
     }

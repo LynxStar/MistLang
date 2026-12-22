@@ -30,7 +30,7 @@ internal sealed partial class NestedUnionDependencies
             }
         }
 
-        foreach(var type in BeyondReach(instances, methods, bodies).ToList())
+        foreach(var type in BeyondReach(instances, methods, bodies).Concat(RespelledExposures(model)).ToList())
         {
             Grant(type, widened);
         }
@@ -233,8 +233,12 @@ internal sealed partial class NestedUnionDependencies
 
     private static IEnumerable<IMistType> BodyTypes(SourceRoot root, TypeSubstitution receiver)
     {
-        var types = BodyWalker.DescendantsAndSelf(root.Root).SelectMany(NamedTypes).ToList();
-        if(root.Member is Method method && UnionSpecialization.Specializes(method))
+        return Closed(BodyWalker.DescendantsAndSelf(root.Root).SelectMany(NamedTypes).ToList(), root.Member as Method, receiver);
+    }
+
+    private static IEnumerable<IMistType> Closed(IReadOnlyCollection<IMistType> types, Method? method, TypeSubstitution receiver)
+    {
+        if(method is not null && UnionSpecialization.Specializes(method))
         {
             return UnionSpecialization.InstancesOf(method).SelectMany(arguments =>
             {

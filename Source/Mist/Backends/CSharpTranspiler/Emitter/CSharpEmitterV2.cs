@@ -144,6 +144,7 @@ internal sealed partial class CSharpEmitterV2
         CapturedReceivers.Reset();
         BodyEmitter.ResetTemporaries();
         using var promotion = AsyncPromotion.Enter((ProgramModel.Model.ProgramModel)programModel);
+        using var readonlySetters = ReadonlySetters.Enter((ProgramModel.Model.ProgramModel)programModel);
         var closures = ConstraintClosureMap.Build((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         using var supply = IntrinsicSupply.Enter((ProgramModel.Model.ProgramModel)programModel, clrType);
         using var routes = SlotRoutes.Enter((ProgramModel.Model.ProgramModel)programModel);

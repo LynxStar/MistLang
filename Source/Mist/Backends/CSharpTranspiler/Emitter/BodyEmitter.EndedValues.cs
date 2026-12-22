@@ -22,7 +22,8 @@ internal static partial class BodyEmitter
             writer.Append($"{ConstructionLowering.Runtime()}.Release(");
             EmitConstructionValue(expression, expression.Type, writer, diagnostics);
             var state = ConstructionLowering.CarriesFieldState(expression.Type) ? TemporaryName() : "_";
-            writer.Append($", static ({ended}, {state}) => {{ {DropInsertion.EndChain(ended, expression.Type, blocking: true, state)} }})");
+            var tracked = DropInsertion.EndChain(ended, expression.Type, blocking: true, state);
+            writer.Append($", {StaticUnlessOwing(tracked)}({ended}, {state}) => {{ {tracked} }})");
             return true;
         }
 
@@ -37,7 +38,8 @@ internal static partial class BodyEmitter
 
         writer.Append($"{TypeNames.Of("MistOwnership")}.Ended(");
         EmitUnmarked(expression, writer, diagnostics);
-        writer.Append($", static {ended} => {{ {DropInsertion.EndChain(ended, expression.Type, blocking: true, dropsResult: EndedValues.OwesResult(expression))} }})");
+        var release = DropInsertion.EndChain(ended, expression.Type, blocking: true, dropsResult: EndedValues.OwesResult(expression));
+        writer.Append($", {StaticUnlessOwing(release)}{ended} => {{ {release} }})");
         return true;
     }
 }

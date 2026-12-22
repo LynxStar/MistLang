@@ -170,20 +170,23 @@ internal static partial class BodyEmitter
 
             using(writer.Block())
             {
-                EmitLambdaBindings(lambda, call, localFunction is null, writer);
-                DeclareKeptLocals(result, writer);
-                List<(string?, string)> held = [.. LifetimeLowering.Lend(result, writer).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
-                EmitWrapped(held, 0, () =>
+                EmitOwing(lambda.IsAsync, writer, owing =>
                 {
-                    if(awaited)
+                    EmitLambdaBindings(lambda, call, localFunction is null, owing);
+                    DeclareKeptLocals(result, owing);
+                    List<(string?, string)> held = [.. LifetimeLowering.Lend(result, owing).Select(value => ((string?)value.Flag, Released(value.Temp, value.Type)))];
+                    EmitWrapped(held, 0, () =>
                     {
-                        EmitDiscardedTask(result, result, () => { }, writer, diagnostics);
-                        return;
-                    }
+                        if(awaited)
+                        {
+                            EmitDiscardedTask(result, result, () => { }, owing, diagnostics);
+                            return;
+                        }
 
-                    EmitWithPatternOwners(owners, () => EmitSequenced(result, discarded ? discard : "return ", writer, diagnostics, slot: slot,
-                        constructionReturn: !discarded && slot is not null && ConstructionLowering.Carries(slot) ? call : null), writer);
-                }, writer);
+                        EmitWithPatternOwners(owners, () => EmitSequenced(result, discarded ? discard : "return ", owing, diagnostics, slot: slot,
+                            constructionReturn: !discarded && slot is not null && ConstructionLowering.Carries(slot) ? call : null), owing);
+                    }, owing);
+                });
                 if(ending && unit)
                 {
                     writer.WriteLine(UnitReturn);
@@ -200,7 +203,7 @@ internal static partial class BodyEmitter
             EmitLambdaBindings(lambda, call, localFunction is null, writer);
             if(lambda.Body is { } body)
             {
-                EmitReturningUnit(YieldsUnit(lambda), body, writer, diagnostics);
+                EmitOwing(lambda.IsAsync, writer, owing => EmitReturningUnit(YieldsUnit(lambda), body, owing, diagnostics));
             }
         }
     }

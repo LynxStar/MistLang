@@ -144,11 +144,13 @@ internal static partial class BodyEmitter
             LocalNames.EmitOwnedParameterCells(method, spell, writer);
             var writeBacks = CapturedReceivers.EmitParameters(method, spell, writer);
 
-            WithCleanupAwaits(AsyncPromotion.EmitsAsync(method), body, () =>
+            var asynchronous = AsyncPromotion.EmitsAsync(method);
+
+            WithCleanupAwaits(asynchronous, body, () => EmitOwing(asynchronous, writer, owing =>
             {
-                writeBacks.AddRange(Held(method, body, spell, holder, writer));
-                EmitWrapped(writeBacks, 0, () => EmitBlock(body, writer, diagnostics), writer);
-            });
+                writeBacks.AddRange(Held(method, body, spell, holder, owing));
+                EmitWrapped(writeBacks, 0, () => EmitBlock(body, owing, diagnostics), owing);
+            }));
         }
         finally
         {
@@ -1017,7 +1019,7 @@ internal static partial class BodyEmitter
 
                 using(writer.Block())
                 {
-                    WithCleanupAwaits(false, null, () => EmitReturningUnit(false, asyncBlock.Body, writer, diagnostics));
+                    WithCleanupAwaits(false, null, () => EmitOwing(false, writer, owing => EmitReturningUnit(false, asyncBlock.Body, owing, diagnostics)));
                 }
 
                 writer.Append(asyncBlock.IsValueTask ? "))" : ")");

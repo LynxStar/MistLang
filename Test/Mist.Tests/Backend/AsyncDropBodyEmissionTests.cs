@@ -9,8 +9,8 @@ using static Mist.Tests.Helpers.LifetimeFragments;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// Which releases of a value whose <c>Drop</c> is async suspend the body: those a scope of an async body owes, unless a
-/// ref local lives there, which C# cannot keep across an await.
+/// How a body completes the drop of a value whose <c>Drop</c> is async: an async one awaits it where its scope releases the
+/// value, or as the body ends where it cannot suspend there, and a synchronous one completes it in place.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class AsyncDropBodyEmissionTests
@@ -57,12 +57,31 @@ public sealed class AsyncDropBodyEmissionTests
     }
 
     [Fact]
-    public void ABodyHoldingARefLocalCompletesTheDropInPlace()
+    public void ABodyHoldingARefLocalAwaitsTheDropAsItEnds()
     {
         var alias = new LocalVariable("alias", f.Boolean) { IsRef = true };
         var emitted = Emitted(true, Declare(alias, f.Condition()), Run(Fresh(slow)), Run(Assign(alias, f.Condition())));
 
-        Assert.Contains("__e1" + Completed, emitted, StringComparison.Ordinal);
+        Assert.Contains("static async __e3 => { await __e3.Drop(); });", emitted, StringComparison.Ordinal);
+        AssertOwed(emitted);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APatternBindingsDropIsAwaitedAsAnAsyncBodyEndsAndCompletedInPlaceElsewhere(bool asynchronous)
+    {
+        var make = new Method("Maybe", f.Optional(slow), [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var test = f.Is(f.Call(make), f.Local("held", slow));
+        var emitted = Emitted(asynchronous, new IfStatement(test, HandBuiltModel.Block(Run(f.Call(f.Risky))), null));
+
+        if(asynchronous)
+        {
+            AssertOwed(emitted);
+            return;
+        }
+
+        Assert.Contains(Completed, emitted, StringComparison.Ordinal);
         Assert.DoesNotContain("await", emitted, StringComparison.Ordinal);
     }
 
@@ -74,5 +93,11 @@ public sealed class AsyncDropBodyEmissionTests
             Body = HandBuiltModel.Block(statements),
         };
         return EmittedMethod(method);
+    }
+
+    private static void AssertOwed(string emitted)
+    {
+        Assert.Matches(@"MistOwnership\.Owe\((__e\d+), [\s\S]*finally\s*\{\s*await System\.Threading\.Tasks\.Task\.WhenAll\(\1\);", emitted);
+        Assert.DoesNotContain("GetResult()", emitted, StringComparison.Ordinal);
     }
 }

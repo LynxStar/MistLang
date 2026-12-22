@@ -106,9 +106,9 @@ internal static partial class DropInsertion
             return TaskReleases.Completion(value, closed, blocking, dropsResult);
         }
 
-        return awaitsDrop && AwaitsDrop(closed) && (construction is null || UnionDropEmitter.Carrier(closed) is null)
+        return awaitsDrop && CanAwait(closed, construction)
             ? AwaitedDrop(value, closed, construction)
-            : $"{ScopeExitChain(value, type, construction)};";
+            : OwedDrop(value, closed, construction) ?? $"{ScopeExitChain(value, type, construction)};";
     }
 
     /// <summary>

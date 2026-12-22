@@ -108,7 +108,8 @@ internal static partial class BodyEmitter
                 var awaits = !blockingAwaits && TaskResult.Awaits(slot.Binding.Type);
                 var returns = awaits ? $"async {TaskOf(resultType)}" : resultType;
                 var release = awaits ? $"int _, {type} value" : $"ref int active, ref {type} value";
-                writer.WriteLine($"static {returns} {method}<{resultType}>({resultType} result, {release})");
+                var ending = Released("value", slot.Binding.Type);
+                writer.WriteLine($"{StaticUnlessOwing(ending)}{returns} {method}<{resultType}>({resultType} result, {release})");
                 using(writer.Block())
                 {
                     if(!awaits)
@@ -116,7 +117,7 @@ internal static partial class BodyEmitter
                         writer.WriteLine("active = 0;");
                     }
 
-                    writer.WriteLine(Released("value", slot.Binding.Type));
+                    writer.WriteLine(ending);
                     writer.WriteLine("return result;");
                 }
             }

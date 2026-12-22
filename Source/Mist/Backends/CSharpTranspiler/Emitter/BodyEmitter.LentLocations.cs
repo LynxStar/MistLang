@@ -27,6 +27,9 @@ internal static partial class BodyEmitter
     [ThreadStatic]
     private static bool holdsLocations;
 
+    [ThreadStatic]
+    private static OwedReleases? owed;
+
     internal static bool AwaitsReleases => awaitsCleanup && !blockingAwaits && !holdsLocations;
 
     private static void EmitStoredLocal(LocalDeclarationStatement declaration, CSharpWriter writer, DiagnosticBag diagnostics, bool awaitFollows,
@@ -73,7 +76,7 @@ internal static partial class BodyEmitter
         }
     }
 
-    internal static void WithCleanupAwaits(bool asynchronous, object? body, Action emit)
+    private static void WithCleanupAwaits(bool asynchronous, object? body, Action emit)
     {
         var outer = (awaitsCleanup, holdsLocations);
         (awaitsCleanup, holdsLocations) = (asynchronous, asynchronous && body is not null && HoldsLocations(body));
@@ -87,7 +90,62 @@ internal static partial class BodyEmitter
         }
     }
 
-    // C# keeps neither a ref local nor a stack-only value across an await, so an inserted drop completes in place beside one.
+    internal static void EmitAwaitingBlock(Block body, IEnumerable<string> parameterNames, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        WithCleanupAwaits(true, body, () => EmitOwing(true, writer, owing => EmitBlock(body, parameterNames, owing, diagnostics)));
+    }
+
+    internal static string? Owed()
+    {
+        return owed is null || blockingAwaits ? null : owed.Name ??= TemporaryName();
+    }
+
+    internal static string StaticUnlessOwing(string release)
+    {
+        return owed?.Name is { } name && release.Contains($"Owe({name},", StringComparison.Ordinal) ? "" : "static ";
+    }
+
+    private static void EmitOwing(bool asynchronous, CSharpWriter writer, Action<CSharpWriter> emit)
+    {
+        var outer = owed;
+        var body = new OwedReleases();
+        owed = asynchronous ? body : null;
+        var emitted = writer.Fork();
+        try
+        {
+            emit(emitted);
+        }
+        finally
+        {
+            owed = outer;
+        }
+
+        if(body.Name is not { } name)
+        {
+            writer.Append(emitted.ToString());
+            return;
+        }
+
+        LifetimeLowering.RequireRuntime();
+        var task = TypeNames.Of("System.Threading.Tasks.Task");
+        writer.WriteLine($"var {name} = new {TypeNames.Of("System.Collections.Generic.List")}<{task}>();");
+        writer.WriteLine("try");
+        writer.WriteLine("{");
+        writer.Append(emitted.ToString());
+        writer.WriteLine("}");
+        writer.WriteLine("finally");
+        using(writer.Block())
+        {
+            writer.WriteLine($"await {task}.WhenAll({name});");
+        }
+    }
+
+    private sealed class OwedReleases
+    {
+        public string? Name { get; set; }
+    }
+
+    // C# keeps neither a ref local nor a stack-only value across an await, so a body holding one awaits its inserted drops as it ends.
     private static bool HoldsLocations(object body)
     {
         var tiers = LocalTiers.Current;

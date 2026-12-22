@@ -84,6 +84,18 @@ public sealed class AsyncDropReleaseTests
     }
 
     [Fact]
+    public void AHolderWhoseDropCompletesAFieldsTaskIsAwaitedAwayFromTheBody()
+    {
+        var holder = HandBuiltModel.Class("Keeper");
+        holder.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant };
+        holder.FieldsList.Add(new Field("Held", slow, OwnershipKind.Unrestricted, default) { DeclaringType = holder });
+
+        Assert.Equal("h.Drop();", DropInsertion.EndChain("h", holder, blocking: false));
+        Assert.Equal("await MistOwnership.EndedAsync(h, __e1 => System.Threading.Tasks.Task.Run(() => { __e1.Drop(); }));",
+            DropInsertion.EndChain("h", holder, blocking: false, awaitsDrop: true));
+    }
+
+    [Fact]
     public void AUnionCarrierAwaitsTheDropOfTheMemberItHolds()
     {
         var union = new UnionType([f.Text, slow]);

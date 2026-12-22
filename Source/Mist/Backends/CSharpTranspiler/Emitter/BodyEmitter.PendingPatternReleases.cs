@@ -64,7 +64,8 @@ internal static partial class BodyEmitter
             var awaits = !blockingAwaits && TaskResult.Awaits(binding.Type);
             var signature = awaits ? $"async {TypeNames.Of("System.Threading.Tasks.Task")}<bool> {name}({type} value)"
                 : $"bool {name}(ref int active, ref {type} value)";
-            writer.WriteLine($"static {signature}");
+            var release = Released("value", binding.Type);
+            writer.WriteLine($"{StaticUnlessOwing(release)}{signature}");
             using(writer.Block())
             {
                 if(!awaits)
@@ -72,7 +73,7 @@ internal static partial class BodyEmitter
                     writer.WriteLine("active = 0;");
                 }
 
-                writer.WriteLine(Released("value", binding.Type));
+                writer.WriteLine(release);
                 writer.WriteLine("return false;");
             }
 

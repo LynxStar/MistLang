@@ -442,6 +442,15 @@ internal static class LifetimeLowering
             }
 
             writer.WriteBlankLine();
+            var tasks = $"{TypeNames.Of("System.Collections.Generic.List")}<{TypeNames.Of("System.Threading.Tasks.Task")}>";
+            writer.WriteLine($"public static void Owe<T>({tasks} owed, T value, {TypeNames.Of("System.Func")}<T, {TypeNames.Of("System.Threading.Tasks.Task")}> end)");
+            using(writer.Block())
+            {
+                writer.WriteLine("_ = owed.RemoveAll(static task => task.IsCompletedSuccessfully);");
+                writer.WriteLine("owed.Add(end(value));");
+            }
+
+            writer.WriteBlankLine();
             writer.WriteLine("public static T Handed<T>(T value, scoped ref bool owned, bool enters = true) where T : allows ref struct");
             using(writer.Block())
             {
@@ -663,41 +672,37 @@ internal static class LifetimeLowering
             writer.WriteLine($"public static void Released<T>(T value{construction})");
             using(writer.Block())
             {
-                writer.WriteLine($"var flags = {TypeNames.Of("System.Reflection.BindingFlags")}.Instance | {TypeNames.Of("System.Reflection.BindingFlags")}.Public | {TypeNames.Of("System.Reflection.BindingFlags")}.NonPublic;");
                 if(releasesConstruction)
                 {
                     var state = ConstructionLowering.Runtime() + ".State";
                     var name = ConstructionLowering.DropName("Drop");
+                    writer.WriteLine($"var flags = {TypeNames.Of("System.Reflection.BindingFlags")}.Instance | {TypeNames.Of("System.Reflection.BindingFlags")}.Public | {TypeNames.Of("System.Reflection.BindingFlags")}.NonPublic;");
                     writer.WriteLine($"if (construction is {{ }} state && value is not null && value.GetType().GetMethod(\"{name}\", flags, [typeof({state})]) is {{ }} tracked)");
                     using(writer.Block())
                     {
-                        writer.WriteLine($"Completed(tracked.Invoke(value, {TypeNames.Of("System.Reflection.BindingFlags")}.DoNotWrapExceptions, null, [state], null));");
+                        writer.WriteLine($"Pending(tracked.Invoke(value, {TypeNames.Of("System.Reflection.BindingFlags")}.DoNotWrapExceptions, null, [state], null)).GetAwaiter().GetResult();");
                         writer.WriteLine("return;");
                     }
                 }
 
-                writer.WriteLine($"if (value is not null && value.GetType().GetMethod(\"Drop\", flags, {TypeNames.Of("System.Type")}.EmptyTypes) is {{ }} drop)");
-                using(writer.Block())
-                {
-                    writer.WriteLine($"Completed(drop.Invoke(value, {TypeNames.Of("System.Reflection.BindingFlags")}.DoNotWrapExceptions, null, null, null));");
-                }
+                writer.WriteLine("ReleasedAsync(value).GetAwaiter().GetResult();");
+            }
+
+            var task = TypeNames.Of("System.Threading.Tasks.Task");
+            writer.WriteBlankLine();
+            writer.WriteLine($"public static {task} ReleasedAsync<T>(T value)");
+            using(writer.Block())
+            {
+                writer.WriteLine($"var flags = {TypeNames.Of("System.Reflection.BindingFlags")}.Instance | {TypeNames.Of("System.Reflection.BindingFlags")}.Public | {TypeNames.Of("System.Reflection.BindingFlags")}.NonPublic;");
+                writer.WriteLine($"return value?.GetType().GetMethod(\"Drop\", flags, {TypeNames.Of("System.Type")}.EmptyTypes) is {{ }} drop");
+                writer.WriteLine($"    ? Pending(drop.Invoke(value, {TypeNames.Of("System.Reflection.BindingFlags")}.DoNotWrapExceptions, null, null, null)) : {task}.CompletedTask;");
             }
 
             writer.WriteBlankLine();
-            writer.WriteLine("private static void Completed(object? returned)");
+            writer.WriteLine($"private static {task} Pending(object? returned)");
             using(writer.Block())
             {
-                writer.WriteLine($"if (returned is {TypeNames.Of("System.Threading.Tasks.Task")} task)");
-                using(writer.Block())
-                {
-                    writer.WriteLine("task.GetAwaiter().GetResult();");
-                }
-
-                writer.WriteLine($"else if (returned is {TypeNames.Of("System.Threading.Tasks.ValueTask")} pending)");
-                using(writer.Block())
-                {
-                    writer.WriteLine("pending.AsTask().GetAwaiter().GetResult();");
-                }
+                writer.WriteLine($"return returned is {TypeNames.Of("System.Threading.Tasks.ValueTask")} pending ? pending.AsTask() : returned as {task} ?? {task}.CompletedTask;");
             }
         }
     }

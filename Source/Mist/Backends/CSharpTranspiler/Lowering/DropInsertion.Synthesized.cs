@@ -174,8 +174,13 @@ internal static partial class DropInsertion
         }
 
         var closed = TypeNameEmitter.Closed(type);
-        return awaits && AwaitsDrop(closed) && UnionDropEmitter.Carrier(closed) is null
+        if(UnionDropEmitter.Carrier(closed) is not null)
+        {
+            return $"{HeldChain(held, type, state)};";
+        }
+
+        return awaits && CanAwait(closed, state)
             ? AwaitedDrop(held, closed, state)
-            : $"{HeldChain(held, type, state)};";
+            : OwedDrop(held, closed, state) ?? $"{HeldChain(held, type, state)};";
     }
 }

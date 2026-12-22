@@ -198,6 +198,13 @@ internal static partial class BodyEmitter
     {
         var held = new List<(string?, string)>();
 
+        if(OwnedReceivers.Of(method) is var (self, type) && LifetimeLowering.Active.ReleaseOf(self) is not LifetimeRelease.None and var ending)
+        {
+            var flag = ending is LifetimeRelease.Guarded ? LifetimeLowering.Flag(self, owned: true, writer) : null;
+            var name = self is LocalVariable extended ? LocalNames.Of(extended) : ReceiverSpelling.This;
+            held.Add((flag, DropInsertion.EndChain(name, type, blockingAwaits, constructionReceiver)));
+        }
+
         foreach(var (parameter, release) in DropInsertion.ReleasedParameters(method, body, LifetimeLowering.Active))
         {
             var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.Flag(parameter, owned: true, writer) : null;
@@ -831,7 +838,8 @@ internal static partial class BodyEmitter
             writer.Append($"{TypeNames.Of("MistOwnership")}.Selected{type}(");
         }
 
-        var marks = LifetimeLowering.MarksAfter(expression);
+        // An implied receiver is handed on where the callee writes it, a method's name being no value to wrap.
+        var marks = expression is MethodReferenceExpression ? [] : LifetimeLowering.MarksAfter(expression);
         LifetimeLowering.Open(marks, writer);
         EmitUnmarked(expression, writer, diagnostics);
         LifetimeLowering.Close(marks, writer);
@@ -839,6 +847,16 @@ internal static partial class BodyEmitter
         {
             writer.Append($", ref {selected.Slot}, {selected.Index})");
         }
+    }
+
+    private static string HandedReceiver(Expression callee, string receiver)
+    {
+        var marks = LifetimeLowering.MarksAfter(callee);
+        var handed = new CSharpWriter();
+        LifetimeLowering.Open(marks, handed);
+        handed.Append(receiver);
+        LifetimeLowering.Close(marks, handed);
+        return handed.ToString();
     }
 
     private static void EmitUnmarked(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
@@ -1437,7 +1455,11 @@ internal static partial class BodyEmitter
                 {
                     writer.Append(methodRef.Method.Modifiers.IsStatic
                         ? TypeNameEmitter.Emit(baseOwner) + "."
-                        : "((" + TypeNameEmitter.Emit(baseOwner) + ")" + ReceiverSpelling.This + ").");
+                        : "((" + TypeNameEmitter.Emit(baseOwner) + ")" + HandedReceiver(methodRef, ReceiverSpelling.This) + ").");
+                }
+                else if(LifetimeLowering.MarksAfter(methodRef).Count > 0)
+                {
+                    writer.Append(HandedReceiver(methodRef, ReceiverSpelling.This) + ".");
                 }
                 else
                 {
@@ -1703,7 +1725,8 @@ internal static partial class BodyEmitter
         }
 
         string? marker = null;
-        var lendSelectedReceiver = invocation.Method is { } receiverMethod && !AsyncPromotion.EmitsAsync(receiverMethod);
+        var lendSelectedReceiver = invocation.Method is { } receiverMethod && !AsyncPromotion.EmitsAsync(receiverMethod)
+            && !OwnedReceivers.Takes(invocation);
         var awaitFollows = invocation.Arguments.Any(ContainsAwait);
 
         // The member access is emitted from HERE when it carries type arguments, because

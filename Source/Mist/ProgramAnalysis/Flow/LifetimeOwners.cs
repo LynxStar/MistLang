@@ -45,6 +45,8 @@ internal sealed class LifetimeOwners
 
     public List<object> Entered { get; } = [];
 
+    public object? Receiver { get; private set; }
+
     public List<Field> ConstructionFields { get; } = [];
 
     public bool IsConstructionField(object owner)
@@ -70,6 +72,12 @@ internal sealed class LifetimeOwners
 
         if(method is not null && ReferenceEquals(method.Body, root))
         {
+            if(OwnedReceivers.Of(method) is { Owner: var self })
+            {
+                owners.Receiver = self;
+                owners.Enter(self, root);
+            }
+
             foreach(var parameter in method.ParametersList.Where(parameter => Owns(parameter.Type, parameter.Modifier.IsRef, parameter.Modifier.Ownership)))
             {
                 owners.Enter(parameter, root);
@@ -238,6 +246,7 @@ internal sealed class LifetimeOwners
             LocalReferenceExpression { Local: var local } when homes.ContainsKey(local) => local,
             LocalReferenceExpression { Local: var local } when aliases.TryGetValue(local, out var viewed) => viewed,
             LocalReferenceExpression { Local.Parameter: { } parameter } when homes.ContainsKey(parameter) => parameter,
+            ThisExpression => Receiver,
             _ => FieldOf(expression),
         };
     }
@@ -274,7 +283,7 @@ internal sealed class LifetimeOwners
             Parameter parameter => LocalLifetimes.IsTracked(parameter.Type),
             Field field => LocalLifetimes.IsTracked(field.Type),
             Expression expression => LocalLifetimes.IsTracked(expression.Type),
-            _ => false,
+            _ => ReferenceEquals(owner, BodyView.ThisRoot),
         };
     }
 

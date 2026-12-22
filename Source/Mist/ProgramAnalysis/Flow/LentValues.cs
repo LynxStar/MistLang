@@ -89,7 +89,7 @@ internal static class LentValues
         };
     }
 
-    private static bool TakesThis(Method method, Signatures? signatures)
+    internal static bool TakesThis(Method method, Signatures? signatures = null)
     {
         return method.Name == "Drop" || method.DeclaredThisTier is ThisTier.Owned
             || (signatures ?? FlowGraphs.Shared.Check()?.Signatures)?.Of(method).Level is ThisTier.Owned;

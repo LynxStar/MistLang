@@ -109,7 +109,7 @@ internal static partial class BodyEmitter
 
     private static bool EmitLentReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics, bool lendSelection, bool awaitFollows)
     {
-        if(!OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)))
+        if(!OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) || LifetimeLowering.Active.HoldsOperand(Operands.Unwrapped(receiver)))
         {
             return false;
         }
@@ -138,7 +138,7 @@ internal static partial class BodyEmitter
         var source = LocationOperand(receiver);
         return OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && HasLenderSelection(source) && !ContainsAwait(source)
             && Operands.Selected(source).SelectMany(leaf => PatternBindings.YieldedOwners(source, leaf).Prepend(leaf))
-                .Any(held => LifetimeLowering.LentAt(held) is not null);
+                .Any(held => LifetimeLowering.LentAt(held) is not null && !LifetimeLowering.Active.HoldsOperand(held));
     }
 
     internal static void EmitLocation(Expression argument, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)

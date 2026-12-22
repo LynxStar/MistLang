@@ -281,7 +281,8 @@ internal static partial class PurityJudge
         {
             (LambdaExpression lambda, _) => (lambda.Parameters.Select(parameter => (parameter.Name, parameter.Type, parameter.IsRef, (object)parameter)), lambda.Node),
             (LocalFunctionStatement function, _) => (Declared(function.Function), function.Function.DeclarationNode),
-            (_, Method method) when ReferenceEquals(method.Body, root) => (Declared(method), method.DeclarationNode),
+            (_, Method method) when ReferenceEquals(method.Body, root) => (
+                OwnedReceivers.Of(method) is var (self, type) ? Declared(method).Prepend(("this", type, false, self)) : Declared(method), method.DeclarationNode),
             _ => ([], null),
         };
     }

@@ -10,16 +10,16 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramModel.Construction.Binding.Expressions;
 
 /// <summary>
-/// Whether C# may convert where Mist knows no conversion: a folded constant, a variant or covariant reference
-/// conversion, an interface a CLR type implements that its Mist declaration leaves out, or a declared implicit
-/// operator reached or left through one of those. A true answer proves nothing, so it may only stop Mist from
-/// deciding what C# has still to judge.
+/// Whether C# may convert where Mist knows no conversion: a folded constant, two spellings of one emitted type, a
+/// variant or covariant reference conversion, a boxing, an interface a CLR type implements that its Mist
+/// declaration leaves out, or a declared implicit operator reached or left through one of those. A true answer
+/// proves nothing, so it may only stop Mist from deciding what C# has still to judge.
 /// </summary>
 internal static class UnprovenConversion
 {
     public static bool MayExist(Expression value, IMistType target, TypeInterner interner)
     {
-        return MayExist(value.Type, target, interner) || MayFoldInto(value, target, interner)
+        return EmittedType.IsDynamic(value) || MayExist(value.Type, target, interner) || MayFoldInto(value, target, interner)
             || Operators(value.Type, target, interner).Any(function =>
                 ConstantConversion.Fits(value, function.Parameter) || MayFoldInto(value, function.Parameter, interner));
     }
@@ -34,7 +34,14 @@ internal static class UnprovenConversion
         from = ConversionRelation.Unrefined(ConversionClassifier.Normalized(from, interner));
         to = ConversionRelation.Unrefined(ConversionClassifier.Normalized(to, interner));
 
-        if(throughOperator && Operators(from, to, interner).Any(function => Converts(from, function.Parameter, interner)))
+        if(EmittedType.IsSame(from, to, interner) || EmittedType.IsDynamic(from) || EmittedType.IsDynamic(to)
+            || (to.FullyQualifiedName == "System.ValueType" && EmittedType.IsValue(from)))
+        {
+            return true;
+        }
+
+        if(throughOperator && (Operators(from, to, interner).Any(function => Converts(from, function.Parameter, interner))
+            || (from is EnumType { UnderlyingType: { } underlying } && !EmittedType.IsForeign(from) && Converts(underlying, to, interner))))
         {
             return true;
         }
@@ -67,16 +74,34 @@ internal static class UnprovenConversion
             return LiteralBinder.ArrayElementType(from) is { } fromElement && ConvertsReference(fromElement, toElement, interner);
         }
 
-        return !IsPrimitive(to) && IsForeign(to) && to.FullyQualifiedName != WellKnownTypes.Regex.FullyQualifiedName && from.FullyQualifiedName != "System.Object" && !(RefStructs.Is(from) && !RefStructs.Is(to)) && MayReachForeign(from, to, interner);
-    }
-
-    private static bool MayReachForeign(IMistType from, IMistType to, TypeInterner interner)
-    {
-        if(from is TypeParameter parameter)
+        if(EmittedType.IsPrimitive(to))
         {
-            return parameter.ConstraintsList.OfType<TypeConstraint>().Any(constraint => MayExist(constraint.ConstraintType, to, interner, throughOperator: false));
+            return from.FullyQualifiedName is "System.IntPtr" or "System.UIntPtr";
         }
 
+        if(to.FullyQualifiedName == WellKnownTypes.Regex.FullyQualifiedName || from.FullyQualifiedName == "System.Object" || (RefStructs.Is(from) && !RefStructs.Is(to)))
+        {
+            return false;
+        }
+
+        if(EmittedType.IsForeign(to) && EmittedType.IsForeign(from) && from is not TypeParameter)
+        {
+            return MayReachBetweenForeign(from, to, interner);
+        }
+
+        return (EmittedType.IsForeign(to) && (from is IFunctionType || (from is ITupleType or EnumType && EmittedType.Definition(to) is AbstractType)))
+            || Wider(from).Any(wider => MayExist(wider, to, interner, throughOperator: false));
+    }
+
+    private static IEnumerable<IMistType> Wider(IMistType type)
+    {
+        return type is TypeParameter parameter
+            ? parameter.ConstraintsList.OfType<TypeConstraint>().Select(constraint => constraint.ConstraintType)
+            : ConversionRelation.Bases(type);
+    }
+
+    private static bool MayReachBetweenForeign(IMistType from, IMistType to, TypeInterner interner)
+    {
         if(LiteralBinder.ArrayElementType(from) is { } element && to is ConstructedType { TypeArguments: [var argument] })
         {
             return ConvertsReference(element, argument, interner);
@@ -84,11 +109,12 @@ internal static class UnprovenConversion
 
         if(from is ConstructedType source && to is ConstructedType target && ConversionRelation.IsIdentity(source.Definition, target.Definition))
         {
-            return target.Definition is AbstractType && source.TypeArguments.Zip(target.TypeArguments).All(pair =>
-                Converts(pair.First, pair.Second, interner) || Converts(pair.Second, pair.First, interner));
+            return (TaskResult.Of(target) is { } result && OptionalUnion.IsVoid(result))
+                || (target.Definition is AbstractType && source.TypeArguments.Zip(target.TypeArguments).All(pair =>
+                    Converts(pair.First, pair.Second, interner) || Converts(pair.Second, pair.First, interner)));
         }
 
-        return from is IFunctionType || IsForeign(from) || ConversionRelation.Bases(from).Any(@base => MayExist(@base, to, interner, throughOperator: false));
+        return true;
     }
 
     private static bool Converts(IMistType from, IMistType to, TypeInterner interner, bool throughOperator = false)
@@ -111,7 +137,8 @@ internal static class UnprovenConversion
 
     private static bool ConvertsReference(IMistType from, IMistType to, TypeInterner interner)
     {
-        return ConversionRelation.IsIdentity(from, to) || (!IsValueType(from) && !IsValueType(to) && ResultTypes.Of(to) is null && Converts(from, to, interner));
+        return EmittedType.IsSame(from, to, interner)
+            || (!EmittedType.IsValue(from) && !EmittedType.IsValue(to) && ResultTypes.Of(to) is null && Converts(from, to, interner));
     }
 
     /// <summary>
@@ -144,34 +171,11 @@ internal static class UnprovenConversion
             ResultIdentityExpression identity => IsConstant(identity.Operand),
             UnaryExpression { OperatorKind: UnaryOperatorKind.Negate } negated => IsConstant(negated.Operand),
             BinaryExpression binary => IsConstant(binary.Left) && IsConstant(binary.Right),
-            CastExpression { IsConditional: false } cast => (cast.TargetType is EnumType || IntegralConstant.IsIntegral(cast.TargetType)) && IsConstant(cast.Operand),
-            MemberAccessExpression { IsConditional: false, Member: EnumMemberResult } => true,
-            FieldReferenceExpression { Field: var field } => IsForeign(field.DeclaringType) && field.Initializer is LiteralExpression,
-            MemberAccessExpression { Member: FieldResult { Field: var field } } => IsForeign(field.DeclaringType) && field.Initializer is LiteralExpression,
+            CastExpression { IsConditional: false } cast => (cast.TargetType is EnumType ? EmittedType.IsForeign(cast.TargetType) : IntegralConstant.IsIntegral(cast.TargetType)) && IsConstant(cast.Operand),
+            MemberAccessExpression { IsConditional: false, Member: EnumMemberResult } => EmittedType.IsForeign(value.Type),
+            FieldReferenceExpression { Field: var field } => EmittedType.IsForeign(field.DeclaringType) && field.Initializer is LiteralExpression,
+            MemberAccessExpression { Member: FieldResult { Field: var field } } => EmittedType.IsForeign(field.DeclaringType) && field.Initializer is LiteralExpression,
             _ => false,
         };
-    }
-
-    private static bool IsForeign(IMistType? type)
-    {
-        return Definition(type) is MistType { Assembly.Kind: MistAssemblyKind.Ambient or MistAssemblyKind.Standard };
-    }
-
-    private static bool IsPrimitive(IMistType type)
-    {
-        return IntegralConstant.IsIntegral(type) || ConversionRelation.WidensNumerically(type.FullyQualifiedName, WellKnownTypes.Double.FullyQualifiedName)
-            || new[] { WellKnownTypes.Double, WellKnownTypes.Decimal, WellKnownTypes.Boolean, WellKnownTypes.String, WellKnownTypes.Void }
-                .Any(primitive => primitive.FullyQualifiedName == type.FullyQualifiedName);
-    }
-
-    private static bool IsValueType(IMistType type)
-    {
-        return Definition(type) is StructType or EnumType or ITupleType
-            || (type is UnionType union && (!OptionalUnion.IsOptional(union) || union.Constituents.Any(IsValueType)));
-    }
-
-    private static IMistType? Definition(IMistType? type)
-    {
-        return type is ConstructedType constructed ? constructed.Definition : type;
     }
 }

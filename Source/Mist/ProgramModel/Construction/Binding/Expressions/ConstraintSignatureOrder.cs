@@ -44,7 +44,7 @@ internal static class ConstraintSignatureOrder
 
     public static bool IsSame(IMistType left, IMistType right, TypeInterner interner)
     {
-        return Reaches(left, right, interner) && Reaches(right, left, interner);
+        return EmittedType.IsSame(left, right, interner) || (Reaches(left, right, interner) && Reaches(right, left, interner));
     }
 
     private static bool Repeats(IReadOnlyList<IMistType> left, IReadOnlyList<IMistType> right, TypeInterner interner)
@@ -99,6 +99,11 @@ internal static class ConstraintSignatureOrder
         if(OptionalUnion.IsVoid(left) || OptionalUnion.IsVoid(right))
         {
             return Prefer(!OptionalUnion.IsVoid(left), !OptionalUnion.IsVoid(right));
+        }
+
+        if(IsSame(left, right, interner))
+        {
+            return TargetPreference.Neither;
         }
 
         var (leftReaches, rightReaches) = (Reaches(left, right, interner), Reaches(right, left, interner));

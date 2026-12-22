@@ -164,6 +164,54 @@ public sealed class TypeParameterConstructionBindingTests
     }
 
     [Theory]
+    [InlineData("cat function", "optional cat function", "cat function")]
+    [InlineData("optional cat taker", "cat taker", "optional cat taker")]
+    [InlineData("optional cat lambda", "cat taker", "optional cat taker")]
+    [InlineData("color function", "object function", "color function")]
+    [InlineData("box", "optional box", "box")]
+    [InlineData("crate", "optional box", "crate")]
+    [InlineData("box array", "optional box array", "box array")]
+    [InlineData("box pair", "optional box pair", "box pair")]
+    [InlineData("box parameter", "optional box", "object")]
+    [InlineData("task", "void task", "task")]
+    [InlineData("unknown box", "box", "unknown box")]
+    [InlineData("pointer", "long", "object")]
+    [InlineData("box pair", "read list", "box pair")]
+    [InlineData("box pair", "value type", "box pair")]
+    [InlineData("struct parameter", "value type", "object")]
+    [InlineData("optional struct parameter", "value type", "object")]
+    [InlineData("color", "value type", "color")]
+    [InlineData("color", "read list", "color")]
+    public void AConversionOnlyTheEmittedTypeShows_LeavesTheLiteralBesideItAsWritten(string argument, string unproven, string proven)
+    {
+        var creation = Create($"{argument},text literal", $"{unproven},string|{proven},regex");
+
+        Assert.True(creation.IsLeftToCSharp);
+        Assert.Equal("string", TypeDisplay.Mist(creation.Arguments[1].Type));
+    }
+
+    [Theory]
+    [InlineData("box", "read list", "box")]
+    [InlineData("box", "crate", "box")]
+    [InlineData("box", "value type", "box")]
+    [InlineData("optional int box", "int box", "optional int box")]
+    [InlineData("class parameter", "value type", "object")]
+    [InlineData("own enum cast", "byte", "long")]
+    [InlineData("array variable", "box", "cat array")]
+    public void AConversionTheEmittedTypesRuleOut_BindsTheLiteralAgain(string argument, string impossible, string proven)
+    {
+        var creation = Create($"{argument},text literal", $"{impossible},string|{proven},regex");
+
+        Assert.Equal("regex", TypeDisplay.Mist(creation.Arguments[1].Type));
+    }
+
+    [Fact]
+    public void AnOptionalReferenceBesideItsRequiredForm_DoesNotOutrankIt()
+    {
+        AssertArguments("cat,array", "optional cat,animal array|cat,root array", "Cat;Cat[1]");
+    }
+
+    [Theory]
     [InlineData("enum cast,array", "byte,cat array|long,animal array", "int;Cat[1]")]
     [InlineData("enum cast,array", "long,animal array|byte,cat array", "int;Cat[1]")]
     [InlineData("sum tuple,array", "byte pair,cat array|long pair,animal array", "(int, int);Cat[1]")]
@@ -257,6 +305,7 @@ public sealed class TypeParameterConstructionBindingTests
     [InlineData("array lambda", "animal array function|pet array function")]
     [InlineData("tuple", "tuple|signed tuple")]
     [InlineData("pair array", "long pair array|ulong pair array")]
+    [InlineData("array,switch", "cat items,byte|animal array,byte")]
     public void AnArrayNoSignatureTakesBetterThanAnother_IsRefusedAtTheExpression(string arguments, string signatures)
     {
         var f = new BindingFragments();
@@ -320,6 +369,7 @@ public sealed class TypeParameterConstructionBindingTests
         var cat = HandBuiltModel.Class("Cat", animal);
         var fur = new AbstractType("Fur", "Probe", new Scope(null), null, null);
         cat.BaseAbstractTypes.AddRange([pet, fur]);
+        f.Types.DeclareTopLevelType("Cat", cat);
         _ = f.Local("cat", cat);
         _ = f.Local("text", f.Built.Type("String"));
         f.Built.Type("Int32").OperatorsList.Add(new Operator(OperatorKind.Plus, int32, [new Parameter("left", int32), new Parameter("right", int32)],
@@ -343,10 +393,15 @@ public sealed class TypeParameterConstructionBindingTests
         };
         array.TypeParametersList.Add(new TypeParameter("TValue", 0, array.Scope, array));
         array.TypeParametersList.Add(new TypeParameter("Length", 1, array.Scope, array) { IsDependent = true });
+        var items = new AbstractType("Items", "Clr", new Scope(null), null, null) { Assembly = MistAssembly.Ambient };
+        items.TypeParametersList.Add(new TypeParameter("TItem", 0, items.Scope, items));
+        array.BaseAbstractTypes.Add(interner.GetOrCreateConstructedType(items, [array.TypeParametersList[0]]));
         _ = f.Built.Model.RegisterType(array);
         _ = f.Local("array variable", f.Builder.Resolver.ConstructArray(cat, null));
 
-        Parameter(f, "none").ConstraintsList.AddRange(signatures.Split('|').Select(signature => new ConstructorConstraint([.. signature.Split(',').Select(type => type switch
+        var emitted = EmittedTypes(f, cat, topmost);
+
+        Parameter(f, "none").ConstraintsList.AddRange(signatures.Split('|').Select(signature => new ConstructorConstraint([.. signature.Split(',').Select(type => emitted.TryGetValue(type, out var named) ? named : type switch
         {
             "animal array function" => interner.GetOrCreateFunctionType([int32], f.Builder.Resolver.ConstructArray(animal, null)),
             "pet array function" => interner.GetOrCreateFunctionType([int32], f.Builder.Resolver.ConstructArray(pet, null)),
@@ -382,6 +437,7 @@ public sealed class TypeParameterConstructionBindingTests
             "optional byte" => optional(f.Built.Type("Byte")),
             "optional sbyte" => optional(f.Built.Type("SByte")),
             "optional long" => optional(f.Built.Type("Int64")),
+            "cat items" => interner.GetOrCreateConstructedType(items, [cat]),
             "optional array bag" => optional(bag(f.Builder.Resolver.ConstructArray(animal, null))),
             "array bag" => bag(f.Builder.Resolver.ConstructArray(animal, null)),
             "byte bag" => bag(f.Built.Type("Byte")),
@@ -423,9 +479,87 @@ public sealed class TypeParameterConstructionBindingTests
         }
     }
 
+    private static Dictionary<string, IMistType> EmittedTypes(BindingFragments f, ClassType cat, ClassType topmost)
+    {
+        var interner = f.Built.Interner;
+        var int32 = f.Built.Type("Int32");
+        var absent = new StructType(WellKnownTypes.Void.Name, WellKnownTypes.Void.Namespace, new Scope(null), null, null);
+        var optionalCat = interner.GetOrCreateUnionType([cat, absent]);
+        var color = new EnumType("Color", "Probe", f.Types, null, null) { UnderlyingType = int32 };
+        color.MembersList.Add(new EnumMember("Red", isDefault: false, value: null));
+        f.Types.DeclareTopLevelType("Color", color);
+
+        var box = generic(HandBuiltModel.Class("Box"));
+        var crate = generic(HandBuiltModel.Class("Crate"));
+        crate.BaseType = (MistType)closed(box, crate.TypeParametersList[0]);
+        var task = generic(new ClassType(WellKnownTypes.TaskGeneric.Name, WellKnownTypes.TaskGeneric.Namespace, new Scope(null), null, null) { Assembly = MistAssembly.Ambient });
+        var optionalBox = closed(box, optionalCat);
+
+        var types = new Dictionary<string, IMistType>(StringComparer.Ordinal)
+        {
+            ["cat function"] = interner.GetOrCreateFunctionType([int32], cat),
+            ["optional cat function"] = interner.GetOrCreateFunctionType([int32], optionalCat),
+            ["cat taker"] = interner.GetOrCreateFunctionType([cat], int32),
+            ["optional cat taker"] = interner.GetOrCreateFunctionType([optionalCat], int32),
+            ["color function"] = interner.GetOrCreateFunctionType([int32], color),
+            ["object function"] = interner.GetOrCreateFunctionType([int32], topmost),
+            ["color"] = color,
+            ["box"] = closed(box, cat),
+            ["optional box"] = optionalBox,
+            ["unknown box"] = closed(box, UnknownType.Instance),
+            ["int box"] = closed(box, int32),
+            ["optional int box"] = closed(box, interner.GetOrCreateUnionType([int32, f.Built.Type("Void")])),
+            ["crate"] = closed(crate, cat),
+            ["box array"] = f.Builder.Resolver.ConstructArray(closed(box, cat), null),
+            ["optional box array"] = f.Builder.Resolver.ConstructArray(optionalBox, null),
+            ["box pair"] = interner.GetOrCreateTupleType([closed(box, cat), int32]),
+            ["optional box pair"] = interner.GetOrCreateTupleType([optionalBox, int32]),
+            ["task"] = closed(task, cat),
+            ["void task"] = closed(task, f.Built.Type("Void")),
+            ["pointer"] = new StructType("IntPtr", "System", new Scope(null), null, null) { Assembly = MistAssembly.Ambient },
+            ["value type"] = new ClassType("ValueType", "System", new Scope(null), null, null) { Assembly = MistAssembly.Ambient },
+            ["box parameter"] = parameter(new TypeConstraint(closed(box, cat))),
+            ["class parameter"] = parameter(new KeywordConstraint(TypeParameterConstraintKind.Class)),
+            ["struct parameter"] = parameter(new KeywordConstraint(TypeParameterConstraintKind.Struct)),
+        };
+        types["optional struct parameter"] = interner.GetOrCreateUnionType([types["struct parameter"], f.Built.Type("Void")]);
+
+        foreach(var (name, type) in types)
+        {
+            _ = f.Local(name, type);
+        }
+
+        return types;
+
+        IMistType closed(ClassType definition, IMistType argument)
+        {
+            return interner.GetOrCreateConstructedType(definition, [argument]);
+        }
+
+        static ClassType generic(ClassType definition)
+        {
+            definition.TypeParametersList.Add(new TypeParameter("TItem", 0, definition.Scope, definition));
+            return definition;
+        }
+
+        TypeParameter parameter(TypeParameterConstraint constraint)
+        {
+            var declared = new TypeParameter("TOther", 1, f.Types, null);
+            declared.ConstraintsList.Add(constraint);
+            return declared;
+        }
+    }
+
+    private static readonly string[] Written =
+    [
+        "lambda", "number lambda", "optional cat lambda", "array lambda", "array", "lambda array", "text literal", "pair array", "pair array lambda",
+        "pair array tuple", "sum", "number", "long number", "negative", "default", "number tuple", "sum tuple", "default tuple", "tuple", "void",
+        "enum cast", "own enum cast", "switch",
+    ];
+
     private static ExpressionNode[] Targets(string forms)
     {
-        return [.. forms.Split(',').Select(form => form is "cat" or "list" or "array variable" ? Value(form) : Targeted(form, "cat"))];
+        return [.. forms.Split(',').Select(form => Written.Contains(form) ? Targeted(form, "cat") : Value(form))];
     }
 
     private static ExpressionNode Targeted(string form, string element)
@@ -436,6 +570,7 @@ public sealed class TypeParameterConstructionBindingTests
         {
             "lambda" => new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Value("x"), "Int32") },
             "number lambda" => new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Number("5"), "Int32") },
+            "optional cat lambda" => new LambdaFormExpressionNode { Lambda = OptionalCatLambda() },
             "array lambda" => new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(array, "Int32") },
             "array" => array,
             "lambda array" => list(new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(Value(element), "Int32") }),
@@ -456,14 +591,20 @@ public sealed class TypeParameterConstructionBindingTests
             {
                 TypeRef = new TypeReferenceNode { First = new VoidSingleTypeRefSingleTypeRefNode() },
             }),
-            "enum cast" => BindingFragments.Expression(new CastExpressionUnaryNode
+            "enum cast" => enumCast("Day", "Monday"),
+            "own enum cast" => enumCast("Color", "Red"),
+            _ => Selection("1", "2"),
+        };
+
+        static ExpressionNode enumCast(string type, string member)
+        {
+            return BindingFragments.Expression(new CastExpressionUnaryNode
             {
                 TargetType = BindingFragments.TypeName("Int32"),
                 Operand = MistAstGenerator.ExtractUnary(BindingFragments.Expression(
-                    BindingFragments.Identifier("Day"), new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token("Monday") })),
-            }),
-            _ => Selection("1", "2"),
-        };
+                    BindingFragments.Identifier(type), new MemberAccessSuffixPostfixSuffixNode { Name = BindingFragments.Token(member) })),
+            });
+        }
 
         static ExpressionNode list(ExpressionNode first)
         {
@@ -478,6 +619,18 @@ public sealed class TypeParameterConstructionBindingTests
                 Rest = new UnnamedTupleLiteralElementTupleLiteralElementNode { Value = second },
             });
         }
+    }
+
+    private static ExpressionLambdaLambdaExpressionNode OptionalCatLambda()
+    {
+        var lambda = BindingFragments.Lambda(Number("5"), "Cat");
+        var parameter = (TypedLambdaParamLambdaParamNode)((ParenthesizedLambdaParamsLambdaParameterListNode)lambda.Params).Params!.LambdaParam;
+        parameter.Type = new TypeReferenceNode
+        {
+            First = BindingFragments.TypeName("Cat").First,
+            SingleTypeRefs = [new VoidSingleTypeRefSingleTypeRefNode()],
+        };
+        return lambda;
     }
 
     private static ExpressionNode Selection(params string[] results)

@@ -187,21 +187,55 @@ public sealed class StackSuspensionTests
             DeclaringType = shape,
             Body = HandBuiltModel.Block(Return(HandBuiltModel.Literal(f.Integer, 1))),
         });
-        var at = HandBuiltModel.Node(37);
-        var conformer = new StructType("Runner", "Probe", new ProgramModel.Model.Scopes.Scope(null), null, new BodyTypeTypeDeclarationNode { Span = at.Span, Origin = at.Origin })
-        {
-            Modifiers = new MemberModifiers { IsRef = isRef },
-        };
+        var conformer = Runner(isRef);
         conformer.BaseAbstractTypes.Add(shape);
-        var unit = new CompilationUnit { SourcePath = "conformer.mist" };
-        unit.Types.Add(conformer);
-        f.Model.Model.AddSelfAssembly("conformers").CompilationUnits.Add(unit);
 
-        var found = Judge(Return(HandBuiltModel.Literal(f.Integer, 1)));
+        var found = JudgeTypes(conformer);
 
         Assert.Equal(expected, found.Count);
         Assert.All(found, diagnostic => Assert.Contains("keep 'Runner' across an await: it is the receiver of the default 'Go'", diagnostic.Message, StringComparison.Ordinal));
         Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Theory]
+    [InlineData("method", true, 1)]
+    [InlineData("method marked async", true, 1)]
+    [InlineData("getter", true, 1)]
+    [InlineData("setter", true, 1)]
+    [InlineData("method", false, 0)]
+    [InlineData("getter", false, 0)]
+    [InlineData("static method", true, 0)]
+    [InlineData("static getter", true, 0)]
+    [InlineData("method that does not await", true, 0)]
+    [InlineData("getter that does not await", true, 0)]
+    [InlineData("method that reaches this", true, 0)]
+    public void AMemberThatAwaitsIsRefusedAtTheRefStructThatAbsorbsIt(string member, bool isRef, int expected)
+    {
+        var runner = Runner(isRef);
+        var ancestor = Ancestor(member);
+        runner.BaseType = ancestor;
+        var found = JudgeTypes(ancestor, runner);
+
+        Assert.Equal(expected, found.Count);
+        Assert.All(found, diagnostic => Assert.Equal(BackendDiagnostics.StackValueAcrossAwait.Number, diagnostic.Number));
+        Assert.All(found, diagnostic => Assert.Contains(
+            $"keep 'Runner' across an await: it is the receiver of the inherited {(member.StartsWith("method", StringComparison.Ordinal) ? "method" : "property")} 'Go'",
+            diagnostic.Message, StringComparison.Ordinal));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Theory]
+    [InlineData(false, "Runner")]
+    [InlineData(true, "Middle")]
+    public void AMemberAbsorbedThroughAChainIsRefusedAtTheFirstRefStruct(bool middleIsRef, string refused)
+    {
+        var middle = Runner(middleIsRef, "Middle");
+        var ancestor = Ancestor("method");
+        middle.BaseType = ancestor;
+        var runner = Runner(isRef: true);
+        runner.BaseType = middle;
+
+        Assert.Contains($"keep '{refused}' across an await", Assert.Single(JudgeTypes(ancestor, middle, runner)).Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -238,6 +272,52 @@ public sealed class StackSuspensionTests
             Body = HandBuiltModel.Block(body),
             DeclarationNode = HandBuiltModel.Node(21),
         };
+    }
+
+    private static StructType Runner(bool isRef, string name = "Runner")
+    {
+        var at = HandBuiltModel.Node(37);
+        return new StructType(name, "Probe", new ProgramModel.Model.Scopes.Scope(null), null, new BodyTypeTypeDeclarationNode { Span = at.Span, Origin = at.Origin })
+        {
+            Modifiers = new MemberModifiers { IsRef = isRef },
+        };
+    }
+
+    private StructType Ancestor(string member)
+    {
+        var ancestor = HandBuiltModel.Struct("Ancestor");
+        var state = new Field("state", f.Integer, OwnershipKind.Unrestricted, default) { DeclaringType = ancestor };
+        ancestor.FieldsList.Add(state);
+        AddGo(ancestor, member, member.EndsWith("not await", StringComparison.Ordinal) ? HandBuiltModel.Literal(f.Integer, 1) : Slow(),
+            member.EndsWith("reaches this", StringComparison.Ordinal) ? [Run(new FieldReferenceExpression(HandBuiltModel.Node(), state))] : []);
+        return ancestor;
+    }
+
+    private void AddGo(StructType owner, string member, Expression result, params Statement[] before)
+    {
+        var modifiers = new MemberModifiers { IsStatic = member.StartsWith("static", StringComparison.Ordinal), IsAsync = member.EndsWith("async", StringComparison.Ordinal) };
+        var body = HandBuiltModel.Block([.. before, Return(result)]);
+        if(member.Contains("method", StringComparison.Ordinal))
+        {
+            owner.MethodsList.Add(new Method("Go", f.Integer, [], modifiers) { DeclaringType = owner, Body = body });
+            return;
+        }
+
+        var constant = new PropertyAccessor { Body = HandBuiltModel.Block(Return(HandBuiltModel.Literal(f.Integer, 1))) };
+        owner.PropertiesList.Add(new Property("Go", f.Integer, modifiers)
+        {
+            DeclaringType = owner,
+            Getter = member == "setter" ? constant : new PropertyAccessor { Body = body },
+            Setter = member == "setter" ? new PropertyAccessor { Body = HandBuiltModel.Block(Run(result)) } : null,
+        });
+    }
+
+    private IReadOnlyList<Diagnostic> JudgeTypes(params StructType[] types)
+    {
+        var unit = new CompilationUnit { SourcePath = "structs.mist" };
+        unit.Types.AddRange(types);
+        f.Model.Model.AddSelfAssembly("structs").CompilationUnits.Add(unit);
+        return Judge(Return(HandBuiltModel.Literal(f.Integer, 1)));
     }
 
     private IReadOnlyList<Diagnostic> Judge(params Statement[] body)

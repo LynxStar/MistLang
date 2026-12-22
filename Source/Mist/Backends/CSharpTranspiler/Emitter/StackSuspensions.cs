@@ -49,7 +49,7 @@ internal static class StackSuspensions
 
         foreach(var type in SourceTypes.Of(model).OfType<StructType>().Where(type => type.IsRef))
         {
-            refused |= DefaultRefused(type, diagnostics);
+            refused |= DefaultRefused(type, diagnostics) | InheritedRefused(type, diagnostics);
         }
 
         return refused;
@@ -66,6 +66,29 @@ internal static class StackSuspensions
         }
 
         return defaults.Count > 0;
+    }
+
+    private static bool InheritedRefused(StructType type, DiagnosticBag diagnostics)
+    {
+        // A base that is a ref struct itself answers for every member it declares or absorbs.
+        if(type.BaseType is null || RefStructs.Is(type.BaseType))
+        {
+            return false;
+        }
+
+        var flattened = new StructFlattener(new DiagnosticBag()).Flatten(type);
+        var methods = flattened.Methods.Where(method => !ReferenceEquals(method.DeclaringType, type) && !method.Modifiers.IsStatic
+            && AsyncPromotion.EmitsAsync(method) && AsyncStructReceiver.DeclarationRefusal(method, type) is null);
+        var properties = flattened.Properties.Where(property => !type.PropertiesList.Contains(property) && !property.Modifiers.IsStatic
+            && (AsyncPromotion.IsPromoted(property.Getter) || AsyncPromotion.IsPromoted(property.Setter)));
+        var inherited = methods.Select(method => $"method '{method.Name}'").Concat(properties.Select(property => $"property '{property.Name}'")).ToList();
+        foreach(var member in inherited)
+        {
+            diagnostics.ReportAtNodeTyped(BackendDiagnostics.StackValueAcrossAwait, type.DeclarationNode!, null,
+                new NameValue($"'{type.Name}'"), new EnumValue($"it is the receiver of the inherited {member}, which awaits"));
+        }
+
+        return inherited.Count > 0;
     }
 
     private static IEnumerable<(object Root, object? Callable, bool Suspends)> Asynchronous(SourceRoot source)

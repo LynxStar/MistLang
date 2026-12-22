@@ -5,7 +5,9 @@
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
@@ -60,6 +62,17 @@ public sealed class StandardResultArithmeticTests(StandardResultArithmeticFixtur
         }
     }
 
+    [Theory]
+    [InlineData("True", true)]
+    [InlineData("False", false)]
+    public void StandardNamesEachBooleanLiteralRefinement(string name, bool literal)
+    {
+        var refined = Assert.IsType<RefinedType>(fixture.Aliased(name));
+
+        Assert.Same(fixture.Numeric("Boolean"), refined.BaseType);
+        Assert.Equal(literal, Assert.IsType<LiteralExpression>(Assert.IsType<ComparisonPattern>(refined.Predicate).Bound).Value);
+    }
+
     [Fact]
     public void AConcreteCompositionNeverChangesAnOperandError()
     {
@@ -95,6 +108,11 @@ public sealed class StandardResultArithmeticFixture
     internal ConcreteType Numeric(string name)
     {
         return Assert.IsAssignableFrom<ConcreteType>(model.TypesByFQN["Standard." + name]);
+    }
+
+    internal IMistType? Aliased(string name)
+    {
+        return Assert.IsType<TypeAlias>(model.TypesByFQN["Standard." + name]).AliasedType;
     }
 
     internal ClosedOperator? Select(string numeric, OperatorKind operation, string left, string right)

@@ -1,5 +1,6 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Scopes;
@@ -95,7 +96,9 @@ internal sealed class ClassType(
             && slot.Ordinal < arguments.Count)
         {
             var argument = arguments[slot.Ordinal];
-            if(argument is not IQualifiedType && IsOrdinary(argument) && source.UndisciplinedProjections.TryGetValue(OwnershipKind.Unrestricted, out var ordinary))
+            // Only Result reads a bare owned declaration such as int as copyable (specs/exceptions Requirement 1.17).
+            if(argument is not IQualifiedType && IsOrdinary(argument) && (!HasUndisciplinedOwner(argument) || ResultTypes.IsResult(source))
+                && source.UndisciplinedProjections.TryGetValue(OwnershipKind.Unrestricted, out var ordinary))
             {
                 return (ordinary, arguments);
             }

@@ -57,22 +57,22 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic CastHasNoConversion = new(
         DiagnosticNumber.Mint("MIST0149"),
         Title: "Cast without conversion",
-        Template: "No conversion is defined from '{source}' to '{target}'. A cast reaches only a type the value already is, or one a declared cast operator reaches; to narrow a value, test it with an 'is' pattern instead.",
+        Template: "No conversion is defined from '{source}' to '{target}'. A cast reaches only a type the value already is, or one a declared cast operator reaches; to narrow a value, test it with an 'is' pattern instead.{remedy? {remedy}.}",
         Description: "The cast names a target type that the value neither already is nor can reach through a declared cast operator, so there is nothing for the cast to do. Declare a cast operator between the two types, or narrow the value with an 'is' pattern when the target is a subtype.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type)]);
+        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("remedy", SlotKind.Optional, SlotKind.Text)]);
 
     public static readonly MistDiagnostic EnumCastArgumentMismatch = new(
         DiagnosticNumber.Mint("MIST0150"),
         Title: "Enum cast argument mismatch",
-        Template: "Cannot cast '{source}' to enum '{target}'. A cast to an enum looks up the variant holding a value of its underlying type '{parameter}', and '{source}' does not convert to '{parameter}' implicitly.",
+        Template: "Cannot cast '{source}' to enum '{target}'. A cast to an enum looks up the variant holding a value of its underlying type '{parameter}', and '{source}' does not convert to '{parameter}' implicitly.{remedy? {remedy}.}",
         Description: "Casting to an enum selects the variant whose underlying value matches the operand, so the operand must convert implicitly to the enum's underlying type, and this one does not. Convert the operand to the underlying type first, or cast from a value that already has it.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("parameter", SlotKind.Type)]);
+        Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type), new Slot("parameter", SlotKind.Type), new Slot("remedy", SlotKind.Optional, SlotKind.Text)]);
 
     public static readonly MistDiagnostic CastArgumentMismatch = new(
         DiagnosticNumber.Mint("MIST0151"),

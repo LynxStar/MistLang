@@ -72,12 +72,12 @@ public static partial class ProgramAnalysisDiagnostics
     public static readonly MistDiagnostic OperatorNotApplicable = new(
         DiagnosticNumber.Mint("MIST0200"),
         Title: "Operator not applicable",
-        Template: "Operator '{operator}' cannot be applied to operands of type '{left}' and '{right}'.",
+        Template: "Operator '{operator}' cannot be applied to operands of type '{left}' and '{right}'.{remedy? {remedy}.}",
         Description: "No operator with this symbol is defined for the operand types, either built in or declared on them. Convert an operand to a type that supports it, or declare the operator on one of the operand types.",
         Category: DiagnosticCategory.Typ,
         Policy: PolicyClass.Fixed,
         DefaultSeverity: DiagnosticSeverity.Error,
-        Slots: [new Slot("operator", SlotKind.Name), new Slot("left", SlotKind.Type), new Slot("right", SlotKind.Type)]);
+        Slots: [new Slot("operator", SlotKind.Name), new Slot("left", SlotKind.Type), new Slot("right", SlotKind.Type), new Slot("remedy", SlotKind.Optional, SlotKind.Text)]);
 
     public static readonly MistDiagnostic UnknownHasNoOperators = new(
         DiagnosticNumber.Mint("MIST0201"),

@@ -33,6 +33,15 @@ internal static class Assignability
         return new OptionalValue(SlotKind.Text, combines ? new TextValue("Write the members as an array literal here") : null);
     }
 
+    /// <summary>
+    /// An operand of <c>==</c>, <c>!=</c> or a cast builds a combination only beside the enum itself or a refinement of it,
+    /// so an optional one, which <see cref="Remedy"/> admits, gets no advice here.
+    /// </summary>
+    public static OptionalValue OperandRemedy(IMistType operand, IMistType expected, TypeInterner interner)
+    {
+        return FlagsTarget.Enum(expected, interner) is { } flags ? Remedy(operand, flags, interner) : new OptionalValue(SlotKind.Text, null);
+    }
+
     internal static bool FitsTuple(Expression value, IMistType target, TypeInterner interner)
     {
         return TupleLiteralConversion.Fits(value, target, interner,

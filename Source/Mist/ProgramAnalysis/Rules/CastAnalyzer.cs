@@ -217,7 +217,8 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
                     [cast, cast.Operand],
                     DiagnosticSnapshot.Type(cast.Operand.Type),
                     DiagnosticSnapshot.Type(cast.TargetType),
-                    DiagnosticSnapshot.Type(parameter));
+                    DiagnosticSnapshot.Type(parameter),
+                    Assignability.OperandRemedy(cast.Operand.Type, cast.TargetType, context.Model.TypeInterner));
             }
         }
         else if(!UnheldCopies.Report(context, cast.Operand.Type, cast.TargetType, cast.Node, [cast, cast.Operand]))
@@ -245,7 +246,8 @@ internal sealed class CastAnalyzer : IProgramAnalyzer
                 cast.Node,
                 [cast, cast.Operand],
                 DiagnosticSnapshot.Type(cast.Operand.Type),
-                DiagnosticSnapshot.Type(cast.TargetType));
+                DiagnosticSnapshot.Type(cast.TargetType),
+                Assignability.OperandRemedy(cast.Operand.Type, cast.TargetType, context.Model.TypeInterner));
         }
     }
 

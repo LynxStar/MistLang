@@ -3,6 +3,7 @@ using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
@@ -23,6 +24,18 @@ internal static class OperatorDecision
 
         return left is UnknownType || right is UnknownType
             ? ProgramAnalysisDiagnostics.UnknownHasNoOperators : ProgramAnalysisDiagnostics.OperatorNotApplicable;
+    }
+
+    public static OptionalValue Remedy(BinaryOperatorKind kind, IMistType left, IMistType right, TypeInterner interner)
+    {
+        if(kind is not (BinaryOperatorKind.Equal or BinaryOperatorKind.NotEqual))
+        {
+            return new OptionalValue(SlotKind.Text, null);
+        }
+
+        var ofLeft = Assignability.OperandRemedy(left, right, interner);
+
+        return ofLeft.Value is null ? Assignability.OperandRemedy(right, left, interner) : ofLeft;
     }
 
     public static MistDiagnostic? Increment(IMistType target, BinaryOperatorKind kind, Func<WellKnownType, IMistType> wellKnown)

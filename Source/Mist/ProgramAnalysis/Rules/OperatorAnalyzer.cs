@@ -67,7 +67,7 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
                     && OperatorDecision.Unary(unary.OperatorKind, unary.Operand.Type) is { } refused:
                     context.Refuse(
                         unary, refused, [],
-                        new NameValue(Spelling(unary.OperatorKind)), DiagnosticSnapshot.Type(unary.Operand.Type), DiagnosticSnapshot.Type(unary.Operand.Type));
+                        Operands(refused, Spelling(unary.OperatorKind), unary.Operand.Type, unary.Operand.Type));
                     break;
 
                 case MemberAccessExpression { IsConditional: true } access
@@ -155,7 +155,8 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
 
         context.Refuse(
             binary, descriptor, [binary.Left, binary.Right],
-            new NameValue(Spelling(binary.OperatorKind)), DiagnosticSnapshot.Type(binary.Left.Type), DiagnosticSnapshot.Type(binary.Right.Type));
+            Operands(descriptor, Spelling(binary.OperatorKind), binary.Left.Type, binary.Right.Type,
+                OperatorDecision.Remedy(binary.OperatorKind, binary.Left.Type, binary.Right.Type, context.Model.TypeInterner)));
     }
 
     private static void JudgeCompound(AnalysisContext context, CompoundAssignmentExpression compound)
@@ -186,7 +187,16 @@ internal sealed class OperatorAnalyzer : IProgramAnalyzer
 
         context.Refuse(
             compound, descriptor, [],
-            new NameValue(spelling), DiagnosticSnapshot.Type(compound.Target.Type), DiagnosticSnapshot.Type(compound.Value.Type));
+            Operands(descriptor, spelling, compound.Target.Type, compound.Value.Type));
+    }
+
+    private static SlotValue[] Operands(MistDiagnostic descriptor, string spelling, IMistType left, IMistType right, OptionalValue? remedy = null)
+    {
+        SlotValue[] operands = [new NameValue(spelling), DiagnosticSnapshot.Type(left), DiagnosticSnapshot.Type(right)];
+
+        return descriptor == ProgramAnalysisDiagnostics.OperatorNotApplicable
+            ? [.. operands, remedy ?? new OptionalValue(SlotKind.Text, null)]
+            : operands;
     }
 
     private static string Spelling(BinaryOperatorKind kind, IncrementForm form)

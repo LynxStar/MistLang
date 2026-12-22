@@ -236,6 +236,9 @@ internal static class BaseMembers
         {
             UnknownType or UnknownValueType => true,
             ConstructedType constructed => constructed.TypeArguments.Any(HoldsUnknown),
+            ITupleType tuple => tuple.ElementTypes.Any(HoldsUnknown),
+            FunctionType function => function.ParameterTypes.Any(HoldsUnknown) || HoldsUnknown(function.ReturnType),
+            UnionType union => union.Constituents.Any(HoldsUnknown),
             _ => false,
         };
     }

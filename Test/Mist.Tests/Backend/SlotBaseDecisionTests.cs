@@ -476,6 +476,34 @@ public sealed class SlotBaseDecisionTests
         Assert.Null(BaseMembers.Owner(new Reach(throughSlot, unknown, null)));
     }
 
+    [Theory]
+    [InlineData("tuple")]
+    [InlineData("parameter")]
+    [InlineData("result")]
+    [InlineData("union")]
+    public void AMemberInheritedFromAnAncestorWhoseArgumentHoldsUnknownAtAnyDepthIsForwarded(string shape)
+    {
+        var holder = HandBuiltModel.Class("Holder<>");
+        holder.TypeParametersList.Add(new TypeParameter("T", 0, holder.Scope, holder));
+        var inherited = Field("Count", slots.Int, holder);
+        var unknown = slots.Closed(pair, UnknownType.Instance, UnknownType.Instance);
+
+        Assert.Null(BaseMembers.Owner(new Reach(inherited, unknown, [slots.Closed(holder, argument(pair.TypeParametersList[0]))])));
+        Assert.NotNull(BaseMembers.Owner(new Reach(inherited, unknown, [slots.Closed(holder, argument(slots.Literal(5)))])));
+
+        IMistType argument(IMistType slot)
+        {
+            var closing = slots.Closed(ring, slots.Int, slot);
+            return shape switch
+            {
+                "tuple" => new TupleType([slots.Int, closing]),
+                "parameter" => new FunctionType([closing], slots.Int),
+                "result" => new FunctionType([slots.Int], closing),
+                _ => slots.Refinements.Built.Interner.GetOrCreateUnionType([slots.Int, closing]),
+            };
+        }
+    }
+
     [Fact]
     public void AStructForwardsEveryMemberItInheritsSinceItsBoxIsNoAncestorStruct()
     {

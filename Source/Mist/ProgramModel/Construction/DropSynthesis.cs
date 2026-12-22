@@ -108,7 +108,14 @@ internal static class DropSynthesis
         }
 
         return Definition(type) is ConcreteType concrete
-            && (concrete.IsDisposableDrop || Declares(concrete) || Synthesizes(concrete) || Inherits(concrete));
+            && ((concrete.IsDisposableDrop && !InheritsDisposal(concrete)) || Declares(concrete) || Synthesizes(concrete) || Inherits(concrete));
+    }
+
+    // disposable-drop-interop Requirement 5: a `with` releases such a value, and a type that holds one in a field does not.
+    public static bool InheritsDisposal(IMistType type)
+    {
+        return Definition(type) is ConcreteType { IsDisposableDrop: true } concrete
+            && Definition(concrete.BaseType) is ConcreteType { IsDisposableDrop: true };
     }
 
     private static bool ReleasesFields(ConcreteType type)

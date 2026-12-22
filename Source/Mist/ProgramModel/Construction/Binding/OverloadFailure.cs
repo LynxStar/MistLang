@@ -21,7 +21,7 @@ internal static class OverloadFailure
         where T : class, IOverload
     {
         var retained = children ?? arguments;
-        if(retained.Any(PriorFailure.Of))
+        if(choice.FailedEarlier || retained.Any(PriorFailure.Of))
         {
             return new ErrorExpression(node, retained);
         }

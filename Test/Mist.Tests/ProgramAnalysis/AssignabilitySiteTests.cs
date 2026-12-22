@@ -223,7 +223,7 @@ public sealed class AssignabilitySiteTests
 
         var findings = input.Analyze(new AssignabilityAnalyzer(), root);
 
-        Assert.Equal(refused ? [("MIST0687", 38)] : [], findings.Select(finding => (finding.Number.Value, finding.Position().Start.Column)));
+        Assert.Equal(refused ? [("MIST0689", 38)] : [], findings.Select(finding => (finding.Number.Value, finding.Position().Start.Column)));
     }
 
     [Theory]

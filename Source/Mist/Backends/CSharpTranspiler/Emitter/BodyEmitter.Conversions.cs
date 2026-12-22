@@ -119,6 +119,8 @@ internal static partial class BodyEmitter
         }
 
         using var subjectType = Subject(asExpression.Operand.Type);
+        using var entrySubject = asExpression.Constituent is { } constituent && TypeNameEmitter.Closed(asExpression.Operand.Type) is UnionType union
+            ? EntrySubject(TypeNameEmitter.Closed(constituent), union) : null;
         string tested;
         using(reencodes ? TypeNameEmitter.Erasing() : null)
         {
@@ -477,7 +479,8 @@ internal static partial class BodyEmitter
                 writer.Append($"{IdentifierSpelling.Of(name)}: ");
             }
 
-            EmitCoerced(tupleLiteral.Elements[i], slots?[i] ?? Retyped(tupleLiteral, i), writer, diagnostics);
+            var (element, slot) = (tupleLiteral.Elements[i], slots?[i] ?? Retyped(tupleLiteral, i));
+            EmitArgumentHandoff(element, slot, "", () => EmitCoerced(element, slot, writer, diagnostics), writer);
         }
 
         writer.Append(")");

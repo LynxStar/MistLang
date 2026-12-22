@@ -145,7 +145,7 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("source", SlotKind.Type), new Slot("target", SlotKind.Type)]);
 
     public static readonly MistDiagnostic ReturnNeedsValue = new(
-        DiagnosticNumber.Mint("MIST0687"),
+        DiagnosticNumber.Mint("MIST0689"),
         Title: "Return needs a value",
         Template: "This 'return' gives no value, but the body it leaves must return a value of type '{type}'.",
         Description: "Only a body whose result is void may return without a value. Return a value of the body's result type; a lambda with no declared result takes its type from its other returns.",

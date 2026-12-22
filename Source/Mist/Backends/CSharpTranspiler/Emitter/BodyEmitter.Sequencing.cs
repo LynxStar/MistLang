@@ -141,9 +141,23 @@ internal static partial class BodyEmitter
         }
     }
 
-    internal static void EmitSequencedLocation(Expression value, string lead, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)
+    /// <summary>
+    /// A selection lowered inside an arm of another one assigns <paramref name="selection"/>, the enclosing one's
+    /// reference, itself: C# gives a scoped reference declared in the arm's block a narrower escape scope than
+    /// the enclosing reference, and refuses to assign the one to the other.
+    /// </summary>
+    internal static void EmitSequencedLocation(
+        Expression value, string lead, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false, string? selection = null)
     {
-        using var hoisted = EmitHoisted(UnitHoisting.Plan(value, location: true, readOnly: readOnly), writer, diagnostics);
+        var plan = UnitHoisting.Plan(value, location: true, readOnly: readOnly);
+        var nested = selection is not null && plan.Steps is [.., { Kind: UnitHoisting.StepKind.LowerLocation } last]
+            && ReferenceEquals(last.Expression, LocationOperand(value));
+        using var hoisted = EmitHoisted(plan, writer, diagnostics, nested ? selection : null);
+        if(nested)
+        {
+            return;
+        }
+
         writer.Write(lead);
         EmitLocation(value, writer, diagnostics, readOnly);
         writer.Append(";");
@@ -164,7 +178,7 @@ internal static partial class BodyEmitter
     }
 
     internal static UnitHoisting.Hoisting EmitHoisted(
-        UnitHoisting.Hoisting hoisting, CSharpWriter writer, DiagnosticBag diagnostics)
+        UnitHoisting.Hoisting hoisting, CSharpWriter writer, DiagnosticBag diagnostics, string? selection = null)
     {
         foreach(var unplaced in hoisting.Unplaced)
         {
@@ -258,7 +272,8 @@ internal static partial class BodyEmitter
             if(step.Kind is UnitHoisting.StepKind.Lower or UnitHoisting.StepKind.LowerLocation)
             {
                 var location = step.Kind == UnitHoisting.StepKind.LowerLocation;
-                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics, location, step.ReadOnly, out var selectedRelease, out var construction) is { } result)
+                var enclosing = location && ReferenceEquals(step, hoisting.Steps[^1]) ? selection : null;
+                if(ConditionalLowering.Emit(step.Expression, step.Valued, writer, diagnostics, location, step.ReadOnly, out var selectedRelease, out var construction, enclosing) is { } result)
                 {
                     hoisting.Bind(step.Expression, result, isLocation: location, selectedRelease: selectedRelease, construction: construction);
                 }

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
@@ -139,7 +140,7 @@ internal static partial class DropInsertion
         if(ArrayPayload(type) is { } element && Droppable(element))
         {
             var item = BodyEmitter.TemporaryName();
-            var release = TaskResult.Awaits(element) ? TaskReleases.Completion(item, element, blocking: true) : $"{DropChain(item, element)};";
+            var release = TaskResult.Awaits(element) ? TaskReleases.Completion(item, element, blocking: true) : $"{HeldChain(item, element, null)};";
             var source = absentable ? $"({receiver} ?? System.Array.Empty<{TypeNameEmitter.Emit(element)}>())" : receiver;
             return $"System.Array.ForEach({source}, {item} => {{ {release} }})";
         }
@@ -161,6 +162,11 @@ internal static partial class DropInsertion
             action = ConstructionLowering.DropName(action);
         }
 
+        if(HidesDispose(type))
+        {
+            receiver = $"(({TypeNames.Of("System.IDisposable")}{(absentable ? "?" : "")}){receiver})";
+        }
+
         var access = absentable ? "?." : ".";
         var call = $"{receiver}{access}{action}({arguments})";
         var returned = DropReturns(type);
@@ -171,16 +177,32 @@ internal static partial class DropInsertion
             ;
     }
 
+    private static bool HidesDispose(IMistType type)
+    {
+        return Definition(type) is ClassType { IsDisposableDrop: true } declared
+            && !OwnedTypes.Declarations(declared).Any(level => level.MethodsList.Exists(method =>
+                method is { Name: "Dispose", ParametersList.Count: 0, Modifiers: { IsStatic: false, Accessibility: Accessibility.Public } }));
+    }
+
     public static string ScopeExitChain(string receiver, IMistType type, string? construction = null)
     {
-        if(UnionDropEmitter.Carrier(type) is not { } union || !UnionDropEmitter.NarrowsAtScopeExit(union))
-        {
-            return DropChain(receiver, type, construction: construction);
-        }
+        return UnionDropEmitter.Carrier(type) is { } union && UnionDropEmitter.NarrowsAtScopeExit(union)
+            ? NarrowedChain(receiver, union, UnionDropEmitter.ScopeExit, construction)
+            : DropChain(receiver, type, construction: construction);
+    }
 
+    private static string HeldChain(string receiver, IMistType type, string? construction)
+    {
+        return UnionDropEmitter.Carrier(type) is { } union && UnionDropEmitter.NarrowsWhenHeld(union)
+            ? NarrowedChain(receiver, union, UnionDropEmitter.Held, construction)
+            : DropChain(receiver, type, construction: construction);
+    }
+
+    private static string NarrowedChain(string receiver, UnionType union, string release, string? construction)
+    {
         return construction is not null && PassesConstructionToDrop(union)
-            ? $"{receiver}.{ConstructionLowering.DropName(UnionDropEmitter.ScopeExit)}({construction})"
-            : $"{receiver}.{UnionDropEmitter.ScopeExit}()";
+            ? $"{receiver}.{ConstructionLowering.DropName(release)}({construction})"
+            : $"{receiver}.{release}()";
     }
 
     private static bool PassesConstructionToDrop(IMistType type)

@@ -49,7 +49,7 @@ internal static partial class TypeEmitter
         var instance = ReferenceEquals(current?.Definition, type) ? current : null;
         var placement = instance is null ? null : NestedUnionPlacement.For(instance);
         var access = CarrierVisibility.Restrict(type.Modifiers.Accessibility, instance);
-        var accessibility = CarrierVisibility.Spell(access, instance is not null && UnionSpecialization.GrantsAssemblyAccess(instance));
+        var accessibility = CarrierVisibility.Spell(access, UnionSpecialization.GrantsAssemblyAccess((IMistType?)instance ?? type));
         var sealedModifier = type is ClassType && type.Modifiers.IsSealed ? "sealed " : "";
         var readonlyModifier = type.IsReadonly && type is StructType ? "readonly " : "";
 
@@ -246,7 +246,7 @@ internal static partial class TypeEmitter
 
                 if(UnionSpecialization.Specializes(method))
                 {
-                    foreach(var arguments in UnionSpecialization.InstancesOf(method))
+                    foreach(var arguments in UnionSpecialization.CopiesIn(type, method))
                     {
                         using var specializing = Specializing(method, arguments);
                         SeparateMember(writer, ref anyEmitted);
@@ -354,15 +354,19 @@ internal static partial class TypeEmitter
                 using var qualified = inherited.Explicit ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 using var answering = SlotReach.OfRestated(inherited.Method, inherited.Path, diagnostics);
                 using var restating = DefaultMemberDuplication.Writing(inherited);
-                SeparateMember(writer, ref anyEmitted);
-                if(inherited.RoutedClosing)
+                foreach(var arguments in UnionSpecialization.RestatedCopies(inherited.Method, inherited.Explicit ? inherited.Method.DeclaringType! : type))
                 {
-                    EmitClosingRestatedDefault(inherited.Method, inherited.Closing, concrete!, explicitDispatchers, writer, diagnostics);
-                }
-                else
-                {
-                    EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type,
-                        explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName);
+                    using var copy = Copying(inherited.Method, answer: null, arguments);
+                    SeparateMember(writer, ref anyEmitted);
+                    if(inherited.RoutedClosing)
+                    {
+                        EmitClosingRestatedDefault(inherited.Method, inherited.Closing, concrete!, explicitDispatchers, writer, diagnostics);
+                    }
+                    else
+                    {
+                        EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type,
+                            explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName);
+                    }
                 }
             }
 

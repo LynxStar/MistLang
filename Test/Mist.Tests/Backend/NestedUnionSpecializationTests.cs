@@ -202,7 +202,7 @@ public sealed class NestedUnionSpecializationTests
         Assert.Contains($"\n    {modifier} class {leftName.Split('.')[^1]}", emitted, StringComparison.Ordinal);
         Assert.Contains($"\n    {modifier} class {rightName.Split('.')[^1]}", emitted, StringComparison.Ordinal);
         Assert.Contains($"\n    {modifier} readonly struct Union_String_Token", emitted, StringComparison.Ordinal);
-        Assert.Equal(2, emitted.Split('\n').Count(line => line == "        public Outer.Union_String_Token Value;"));
+        Assert.Equal(2, emitted.ReplaceLineEndings("\n").Split('\n').Count(line => line == "        public Outer.Union_String_Token Value;"));
         Assert.Equal("Probe.Outer.Left.Inner__Standard_Int32", TypeNameEmitter.Emit(publicCopy));
         Assert.Contains("\n        public class Inner__Standard_Int32", emitted, StringComparison.Ordinal);
     }

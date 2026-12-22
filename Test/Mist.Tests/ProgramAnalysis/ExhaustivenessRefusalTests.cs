@@ -16,6 +16,7 @@ public sealed class ExhaustivenessRefusalTests
     [Theory]
     [Trait("Tier", "1")]
     [InlineData("bool-missing-a-value", "false")]
+    [InlineData("class-with-only-a-derived-type-arm", "_")]
     [InlineData("enum-missing-a-variant", "Blue")]
     [InlineData("int-constants-only", "0, 3")]
     [InlineData("int-empty-conjunction", "0")]
@@ -26,15 +27,26 @@ public sealed class ExhaustivenessRefusalTests
     [InlineData("only-a-guarded-catch-all", "_")]
     [InlineData("only-constants-over-an-unbounded-type", "_")]
     [InlineData("optional-bool-covered-only-by-values", "void")]
-    [InlineData("optional-string-covered-only-by-constants", "void")]
+    [InlineData("optional-string-covered-only-by-constants", "string, void")]
     [InlineData("tuple-cell-reached-only-through-a-guard", "(false, false)")]
+    [InlineData("tuple-of-a-union-missing-a-combination", "(string, false)")]
+    [InlineData("tuple-of-a-union-with-a-bounded-constituent", "(int, _)")]
+    [InlineData("tuple-of-a-union-with-one-constituent-arm", "(string, _)")]
+    [InlineData("tuple-of-an-optional-missing-its-absence", "(void, _)")]
     [InlineData("tuple-of-bools-missing-a-cell", "(false, false)")]
     [InlineData("tuple-of-enums-missing-a-cell", "(Blue, Blue)")]
     [InlineData("tuple-of-ints-with-a-gap", "(0, _)")]
     [InlineData("tuple-with-an-enum-type-test", "(Red, false), (Green, false), (Blue, false)")]
     [InlineData("tuple-with-only-guarded-arms", "(false, _), (true, _)")]
+    [InlineData("tuple-with-only-a-derived-type-element", "(_, _)")]
+    [InlineData("union-constituent-partially-covered-by-a-constant", "int")]
+    [InlineData("union-constituent-reached-only-through-a-guard", "int")]
+    [InlineData("union-constituent-tested-and-bounded", "int")]
+    [InlineData("union-covered-only-by-a-bounded-test", "int, string")]
     [InlineData("union-missing-a-constituent", "string")]
     [InlineData("union-missing-a-refined-constituent", "Big")]
+    [InlineData("unknown-with-a-type-arm-and-a-constant", "_")]
+    [InlineData("unknown-with-only-type-arms", "_")]
     public void MissingCaseKeepsItsDiagnosticAndNamesAWitness(string caseName, string witnesses)
     {
         var expression = Switch(caseName);
@@ -47,15 +59,18 @@ public sealed class ExhaustivenessRefusalTests
     [Theory]
     [Trait("Tier", "1")]
     [InlineData("bool-missing-a-value")]
+    [InlineData("class-with-only-a-derived-type-arm")]
     [InlineData("enum-missing-a-variant")]
     [InlineData("int-constants-only")]
     [InlineData("nested-tuple-missing-a-cell")]
     [InlineData("only-a-guarded-catch-all")]
     [InlineData("only-constants-over-an-unbounded-type")]
     [InlineData("optional-bool-covered-only-by-values")]
+    [InlineData("tuple-of-a-union-with-one-constituent-arm")]
     [InlineData("tuple-of-bools-missing-a-cell")]
     [InlineData("tuple-of-ints-with-a-gap")]
     [InlineData("union-missing-a-constituent")]
+    [InlineData("unknown-with-only-type-arms")]
     public void UnguardedCatchAllCompletesEachSwitch(string caseName)
     {
         var input = Switch(caseName);
@@ -66,6 +81,10 @@ public sealed class ExhaustivenessRefusalTests
 
     [Theory]
     [Trait("Tier", "1")]
+    [InlineData("class-with-a-base-type-arm")]
+    [InlineData("class-with-a-derived-type-arm-and-a-property-arm")]
+    [InlineData("class-with-an-arm-for-a-type-not-beneath-it")]
+    [InlineData("class-with-refined-type-arms")]
     [InlineData("int-negated-symbolic-bound")]
     [InlineData("int-symbolic-bound-in-a-conjunction")]
     [InlineData("int-symbolic-bound-in-a-disjunction")]
@@ -75,14 +94,20 @@ public sealed class ExhaustivenessRefusalTests
     [InlineData("optional-bool-with-void-in-a-disjunction")]
     [InlineData("relational-partition-of-an-int")]
     [InlineData("tuple-cell-covered-by-a-later-unguarded-arm")]
+    [InlineData("tuple-of-a-union-with-a-constant-element")]
+    [InlineData("tuple-of-a-union-with-every-combination")]
+    [InlineData("tuple-of-a-union-with-every-constituent")]
     [InlineData("tuple-of-all-catch-alls")]
     [InlineData("tuple-of-an-enum-and-a-bool")]
+    [InlineData("tuple-of-an-optional-partitioned-by-its-values")]
     [InlineData("tuple-of-bindings")]
     [InlineData("tuple-of-bools-fully-enumerated")]
     [InlineData("tuple-partition-of-relational-arms")]
     [InlineData("tuple-with-a-relational-enum-element")]
     [InlineData("tuple-with-an-unreadable-element")]
-    [InlineData("union-constituent-partially-covered-by-a-constant")]
+    [InlineData("union-constituent-covered-after-its-guarded-arm")]
+    [InlineData("union-constituent-partitioned-by-relational-arms")]
+    [InlineData("union-constituent-tested-and-bound")]
     [InlineData("union-of-refined-constituents-each-tested")]
     [InlineData("optional-refinement-and-its-absence")]
     public void ACoveringOrUnreadableArmSetIsNotReported(string caseName)
@@ -298,6 +323,12 @@ public sealed class ExhaustivenessRefusalTests
         var ints = model.Interner.GetOrCreateTupleType([integer, integer]);
         var mixed = model.Interner.GetOrCreateTupleType([color, boolean]);
         var nested = model.Interner.GetOrCreateTupleType([bools, boolean]);
+        var animal = HandBuiltModel.Class("Animal");
+        var dog = HandBuiltModel.Class("Dog", animal);
+        var tame = HandBuiltModel.Refined(animal, "Tame");
+        var pets = model.Interner.GetOrCreateTupleType([animal, boolean]);
+        var sides = model.Interner.GetOrCreateTupleType([union, boolean]);
+        var flags = model.Interner.GetOrCreateTupleType([optionalBool, boolean]);
         var guard = HandBuiltModel.Literal(boolean, true);
         IMistType input;
         IReadOnlyList<SwitchArm> arms;
@@ -342,6 +373,16 @@ public sealed class ExhaustivenessRefusalTests
             return new TuplePattern(HandBuiltModel.Node(), elements, type, null, null);
         }
 
+        TypeTestPattern held(IMistType constituent)
+        {
+            return new TypeTestPattern(HandBuiltModel.Node(), constituent, null, constituent) { UnionInput = (UnionType)union };
+        }
+
+        ConjunctionPattern bounded()
+        {
+            return new ConjunctionPattern(HandBuiltModel.Node(), integer, [new TypeTestPattern(HandBuiltModel.Node(), integer, null, integer), compare(ComparisonKind.GreaterThan, 100)]) { UnionInput = (UnionType)union };
+        }
+
         TypeTestPattern absent()
         {
             return new TypeTestPattern(HandBuiltModel.Node(), nothing, null) { TestsAbsence = true };
@@ -356,6 +397,38 @@ public sealed class ExhaustivenessRefusalTests
             case "negated-bool-leaves-its-value":
                 input = boolean;
                 arms = [arm(new NegatedPattern(HandBuiltModel.Node(), boolean, constant(boolean, true)))];
+                break;
+            case "class-with-only-a-derived-type-arm":
+                input = animal;
+                arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), dog, new LocalVariable("d", dog)))];
+                break;
+            case "class-with-a-base-type-arm":
+                input = dog;
+                arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), animal, new LocalVariable("a", animal)))];
+                break;
+            case "class-with-a-derived-type-arm-and-a-property-arm":
+                input = animal;
+                arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), dog, null)), arm(new PropertyPattern(HandBuiltModel.Node(), animal, []))];
+                break;
+            case "class-with-an-arm-for-a-type-not-beneath-it":
+                input = animal;
+                arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), text, null))];
+                break;
+            case "class-with-refined-type-arms":
+                input = animal;
+                arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), tame, null, refinement: tame.Predicate))];
+                break;
+            case "tuple-with-only-a-derived-type-element":
+                input = pets;
+                arms = [arm(tuple(pets, new TypeTestPattern(HandBuiltModel.Node(), dog, null), any(boolean)))];
+                break;
+            case "unknown-with-only-type-arms":
+                input = UnknownType.Instance;
+                arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), integer, null)), arm(new TypeTestPattern(HandBuiltModel.Node(), text, null))];
+                break;
+            case "unknown-with-a-type-arm-and-a-constant":
+                input = UnknownType.Instance;
+                arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), integer, null)), arm(constant(UnknownType.Instance, "a"))];
                 break;
             case "enum-missing-a-variant":
                 input = color;
@@ -409,6 +482,44 @@ public sealed class ExhaustivenessRefusalTests
                 input = union;
                 arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), integer, null, integer))];
                 break;
+            case "union-constituent-reached-only-through-a-guard":
+                input = union;
+                arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), integer, null, integer), guard), arm(new TypeTestPattern(HandBuiltModel.Node(), text, null, text))];
+                break;
+            case "union-constituent-covered-after-its-guarded-arm":
+                input = union;
+                arms =
+                [
+                    arm(new TypeTestPattern(HandBuiltModel.Node(), integer, null, integer), guard),
+                    arm(new TypeTestPattern(HandBuiltModel.Node(), integer, null, integer)),
+                    arm(new TypeTestPattern(HandBuiltModel.Node(), text, null, text)),
+                ];
+                break;
+            case "union-covered-only-by-a-bounded-test":
+                input = union;
+                arms = [arm(bounded())];
+                break;
+            case "union-constituent-tested-and-bounded":
+                input = union;
+                arms = [arm(bounded()), arm(new TypeTestPattern(HandBuiltModel.Node(), text, null, text))];
+                break;
+            case "union-constituent-tested-and-bound":
+                input = union;
+                arms =
+                [
+                    arm(new ConjunctionPattern(HandBuiltModel.Node(), integer, [new TypeTestPattern(HandBuiltModel.Node(), integer, null, integer), any(integer, "n")]) { UnionInput = (UnionType)union }),
+                    arm(new TypeTestPattern(HandBuiltModel.Node(), text, null, text)),
+                ];
+                break;
+            case "union-constituent-partitioned-by-relational-arms":
+                input = union;
+                arms =
+                [
+                    arm(new ComparisonPattern(HandBuiltModel.Node(), union, ComparisonKind.LessThan, HandBuiltModel.Literal(integer, 0L))),
+                    arm(new ComparisonPattern(HandBuiltModel.Node(), union, ComparisonKind.GreaterThanOrEqual, HandBuiltModel.Literal(integer, 0L))),
+                    arm(new TypeTestPattern(HandBuiltModel.Node(), text, null, text)),
+                ];
+                break;
             case "union-missing-a-refined-constituent":
                 input = refinedUnion;
                 arms = [arm(new TypeTestPattern(HandBuiltModel.Node(), small, null, small, small.Predicate))];
@@ -440,6 +551,47 @@ public sealed class ExhaustivenessRefusalTests
             case "optional-string-covered-only-by-constants":
                 input = optionalText;
                 arms = [arm(constant(optionalText, "a")), arm(constant(optionalText, "b"))];
+                break;
+            case "tuple-of-a-union-with-one-constituent-arm":
+                input = sides;
+                arms = [arm(tuple(sides, held(integer), any(boolean)))];
+                break;
+            case "tuple-of-a-union-missing-a-combination":
+                input = sides;
+                arms = [arm(tuple(sides, held(integer), any(boolean))), arm(tuple(sides, held(text), constant(boolean, true)))];
+                break;
+            case "tuple-of-a-union-with-a-bounded-constituent":
+                input = sides;
+                arms = [arm(tuple(sides, bounded(), any(boolean))), arm(tuple(sides, held(text), any(boolean)))];
+                break;
+            case "tuple-of-a-union-with-every-constituent":
+                input = sides;
+                arms = [arm(tuple(sides, held(integer), any(boolean))), arm(tuple(sides, held(text), any(boolean)))];
+                break;
+            case "tuple-of-a-union-with-every-combination":
+                input = sides;
+                arms =
+                [
+                    arm(tuple(sides, held(integer), any(boolean))),
+                    arm(tuple(sides, held(text), constant(boolean, true))),
+                    arm(tuple(sides, held(text), constant(boolean, false))),
+                ];
+                break;
+            case "tuple-of-a-union-with-a-constant-element":
+                input = sides;
+                arms = [arm(tuple(sides, held(integer), any(boolean))), arm(tuple(sides, constant(union, "a"), any(boolean)))];
+                break;
+            case "tuple-of-an-optional-missing-its-absence":
+                input = flags;
+                arms = [arm(tuple(flags, constant(optionalBool, true), any(boolean))), arm(tuple(flags, constant(optionalBool, false), any(boolean)))];
+                break;
+            case "tuple-of-an-optional-partitioned-by-its-values":
+                input = flags;
+                arms =
+                [
+                    arm(tuple(flags, constant(optionalBool, true), any(boolean))),
+                    arm(tuple(flags, new DisjunctionPattern(HandBuiltModel.Node(), optionalBool, [constant(optionalBool, false), absent()]), any(boolean))),
+                ];
                 break;
             case "tuple-of-bools-missing-a-cell":
                 input = bools;

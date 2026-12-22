@@ -312,7 +312,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
         else if(writable)
         {
-            if(ReadonlyParameterReceivers.WriteThrough(source, writableReference: true) is { } parameterWrite)
+            if(ReadonlyParameterReceivers.WriteThrough(source, context.Model.Clones, writableReference: true) is { } parameterWrite)
             {
                 parameterWrite.Report(context, source);
                 return;

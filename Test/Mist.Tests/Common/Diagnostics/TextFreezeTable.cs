@@ -426,6 +426,7 @@ internal static class TextFreezeTable
         ["ProgramAnalysisDiagnostics.ReadonlyContextAllocatesMutable"] = "Cannot allocate 'arg0' from readonly arg1: its constructor is not readonly.",
         ["ProgramAnalysisDiagnostics.ReadonlyContextWritesThroughRef"] = "Cannot write through 'arg0' from readonly arg1: it aliases storage outside what the context owns, and a readonly context writes nothing external.",
         ["ProgramAnalysisDiagnostics.ReadonlyFieldAssigned"] = "Cannot assign to readonly field 'arg0' outside a constructor of 'arg1'.",
+        ["ProgramAnalysisDiagnostics.ReadonlyPropertySet"] = "Cannot set readonly property 'arg0' outside a constructor of 'arg1'.",
         ["ProgramAnalysisDiagnostics.OwnedReturnNotOwned"] = "'arg0' returns owned but this value is not: arg1. An owned return is a construction, a clone, a call returning owned, a move from an owned binding, or a value of a type that cannot change.",
         ["ProgramAnalysisDiagnostics.OwnedSourceNotOwned"] = "Cannot move this value into arg0: arg1. An owned destination takes only what nothing else holds: a construction, a clone, a call returning owned, a move from an owned binding, or a value of a type that cannot change.",
         ["ProgramAnalysisDiagnostics.NotClonable"] = "Cannot clone this 'arg0': arg1.",

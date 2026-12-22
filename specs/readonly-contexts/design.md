@@ -354,9 +354,17 @@ This is NOT the same as the method body being in a readonly context. The method 
 
 #### Call-Site Checking
 
-The `TypeCheckerAnalyzer` validates at call sites:
-- If the argument's type is a readonly type (`IsReadonly == true`), the corresponding parameter MUST be marked `readonly`.
-- If the argument's type is mutable, either parameter kind is acceptable.
+An argument is judged by where its value came from and not by its type (Requirements 14.5 and 22):
+- A value that a readonly parameter or local holds, or that is reached from it, is accepted where the parameter is written `readonly`, or where the callee's recorded signature says its body leaves that parameter unchanged.
+- Any other value is accepted by either parameter kind.
+
+#### Following the Value
+
+`ProgramAnalysis/Handling` answers one question the receiver rules cannot: which readonly variables a value may have come from. `HeldValues` runs over the flow graph, so a local holds what the paths to its use may have put there. `HandlingCheck` then asks the existing receiver rules (`ReadonlyLocalReceivers`, over `PurityInference`) whether a use changes the value, passing them the followed receiver in place of the written one. `Changeability` leaves out values that nothing can change.
+
+What a body does with its parameters is recorded as a `HandlingSignature`: each parameter it changes, stores or passes on, each parameter its result may come from, and each parameter it may leave in its own instance. The last is harmless where the caller follows that instance, which is a new object or a struct of the caller's own, and counts as a store everywhere else. Within a member, what it leaves in its instance is kept per field and without regard to order, because an object under construction can already be reached from elsewhere. A signature is proved from the member's own body and the signatures of what it calls. Every signature starts empty and only grows, so recursive members settle on a least fixed point. An entry can be conditional on a type parameter, and is then judged where a call closes it.
+
+A .NET member has no signature. Its list entry (`ClrReadonlyMembers`) marks a parameter it only reads as `ArgumentReading.Elements` or `ArgumentReading.Text`, and `ForeignReads` then asks the argument's own type whether reading it runs code the program could supply, and which elements the member may keep.
 
 ### 7. Generic Constraints Integration
 
@@ -462,6 +470,18 @@ The `readonly` keyword in block position (`readonly { ... }`) will be highlighte
 ## Data Models
 
 ### Diagnostic IDs
+
+Requirement 22 reports these:
+
+| ID | Reported at | When |
+|---|---|---|
+| `MIST0710` | the call or write | A readonly variable's value is changed through another name |
+| `MIST0711` | the argument | It is passed to code that may change or store it |
+| `MIST0712` | the stored value | It is stored in a field, a static or an element |
+| `MIST0713` | the call | A generic member's readonly variable is closed with a type that can change |
+| `MIST0714` | the answering parameter | An answer to an abstract member does not keep its `readonly` parameter |
+
+The original identifiers were:
 
 | ID | Severity | Message Template |
 |---|---|---|

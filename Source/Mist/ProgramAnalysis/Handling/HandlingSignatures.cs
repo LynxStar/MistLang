@@ -1,0 +1,155 @@
+using System.Collections.Immutable;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+
+namespace Mist.ProgramAnalysis.Handling;
+
+/// <summary>
+/// A member's signature is proved the first time it is asked for, together with those of what it calls. Every proof starts
+/// from nothing and only grows, so members that call one another settle.
+/// </summary>
+internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation clones)
+{
+    private readonly Dictionary<object, HandlingSignature> known = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, HashSet<object>> askedBy = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<object, Body> bodies = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> queued = new(ReferenceEqualityComparer.Instance);
+    private readonly Queue<Body> pending = new();
+
+    public Changeability Changeability { get; } = new(clones);
+
+    public HandlingSignature Of(object member, MistType? enclosing)
+    {
+        Ask(member, () => [.. ReadonlyInference.Roots(member)], enclosing);
+        Settle();
+        return known[member];
+    }
+
+    public IReadOnlyList<HandlingUse> UsesIn(SourceRoot root)
+    {
+        var member = MemberOf(root);
+        Ask(member, () => ReferenceEquals(member, root.Root) ? [root.Root] : [.. ReadonlyInference.Roots(member)], root.Owner);
+        Settle();
+        return bodies[member].Uses.GetValueOrDefault(root.Root, []);
+    }
+
+    public IEnumerable<TypeParameter?> FormattedBy(IMistType argument)
+    {
+        return PurityJudge.DefinitionOf(argument) is TypeParameter open ? [open]
+            : purity.Formatting.DirectFormatters(argument).Any(formatter => !purity.IsReadonly(formatter)) ? [null] : [];
+    }
+
+    public static object MemberOf(SourceRoot root)
+    {
+        return root.Member switch
+        {
+            Method method => method,
+            Property property => PurityInference.AccessorOf(property.Getter, property.Setter, root.Root) ?? root.Root,
+            Indexer indexer => PurityInference.AccessorOf(indexer.Getter, indexer.Setter, root.Root) ?? root.Root,
+            _ => root.Root,
+        };
+    }
+
+    private void Settle()
+    {
+        while(pending.TryDequeue(out var body))
+        {
+            _ = queued.Remove(body.Member);
+            Prove(body);
+        }
+    }
+
+    private void Prove(Body body)
+    {
+        foreach(var function in body.Functions)
+        {
+            _ = known.TryAdd(function.Function, HandlingSignature.Nothing);
+        }
+
+        HandlingSignature? signatureOf(CalledMember called)
+        {
+            if(called.IsForeign || called.IsAbstract || called.Member is not (Method { Body: not null } or PropertyAccessor { Body: not null } or PropertyAccessor { ExpressionBody: not null }))
+            {
+                return null;
+            }
+
+            if(!askedBy.TryGetValue(called.Member, out var asking))
+            {
+                askedBy[called.Member] = asking = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            }
+
+            _ = asking.Add(body.Member);
+            Ask(called.Member, () => [.. ReadonlyInference.Roots(called.Member)], called.DeclaringType);
+            return known[called.Member];
+        }
+
+        var values = new HeldValues(body.Roots, body.Member, body.Enclosing, Changeability, signatureOf);
+        var check = new HandlingCheck(body.Member, values, purity, Changeability, signatureOf, FormattedBy);
+        body.Uses = body.Roots.ToDictionary(root => root, IReadOnlyList<HandlingUse> (root) => [.. check.Of(root).Where(use => !use.Held.IsEmpty)], ReferenceEqualityComparer.Instance);
+        ImmutableHashSet<Misuse> misuses = [.. body.Uses.Values.SelectMany(uses => uses).Where(use => !use.IsInOwnInstance).SelectMany(use => use.Held.Select(held => new Misuse(held.Source, use.Kind, held.OnlyIf)))];
+
+        foreach(var function in body.Functions)
+        {
+            var own = Captures.OwnNames(function.Parameters, Captures.Inside(function));
+            Publish(function.Function, new HandlingSignature(misuses, [.. values.ReturnedBy(function.Body).Where(held => held.Source is not LocalVariable local || !own.Contains(local))], values.Stored));
+        }
+
+        var handed = (body.Member as PropertyAccessor)?.ValueParameter;
+        var results = body.Member is Constructor ? [] : body.Roots.SelectMany(values.ReturnedBy);
+        Publish(body.Member, new HandlingSignature(misuses, outside(results), outside(values.Stored)));
+
+        ImmutableHashSet<Held> outside(IEnumerable<Held> held)
+        {
+            return [.. values.Passed(held).Where(value => value.Source is not LocalVariable local || ReferenceEquals(local, handed))];
+        }
+    }
+
+    private void Publish(object member, HandlingSignature proved)
+    {
+        if(known[member].Same(proved))
+        {
+            return;
+        }
+
+        known[member] = proved;
+
+        foreach(var caller in askedBy.GetValueOrDefault(member) ?? [])
+        {
+            Enqueue(bodies[caller]);
+        }
+    }
+
+    private void Ask(object member, Func<IReadOnlyList<object>> roots, MistType? enclosing)
+    {
+        if(known.TryAdd(member, HandlingSignature.Nothing))
+        {
+            bodies[member] = new Body(member, roots(), enclosing);
+            Enqueue(bodies[member]);
+        }
+    }
+
+    private void Enqueue(Body body)
+    {
+        if(queued.Add(body.Member))
+        {
+            pending.Enqueue(body);
+        }
+    }
+
+    private sealed class Body(object member, IReadOnlyList<object> roots, MistType? enclosing)
+    {
+        public object Member { get; } = member;
+
+        public IReadOnlyList<object> Roots { get; } = roots;
+
+        public MistType? Enclosing { get; } = enclosing;
+
+        public IReadOnlyList<LocalFunctionStatement> Functions { get; } = [.. roots.SelectMany(BodyWalker.DescendantsAndSelf).OfType<LocalFunctionStatement>()];
+
+        public IReadOnlyDictionary<object, IReadOnlyList<HandlingUse>> Uses { get; set; } = new Dictionary<object, IReadOnlyList<HandlingUse>>();
+    }
+}

@@ -21,7 +21,7 @@ intrinsic public class List<T> : IEnumerable<T>
     intrinsic public local void Reverse();
 
     // Reading reference arguments or invoking callbacks prevents a local promise (purity spec Req 5.2).
-    intrinsic public void AddRange(IEnumerable<T> items);
+    intrinsic public void AddRange(readonly IEnumerable<T> items);
     intrinsic public void ForEach(Action<T> action);
     intrinsic public List<T> FindAll(System.Predicate<T> match);
 

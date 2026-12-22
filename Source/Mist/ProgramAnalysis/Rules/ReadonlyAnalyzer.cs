@@ -41,6 +41,7 @@ internal sealed partial class ReadonlyAnalyzer : IProgramAnalyzer
         }
 
         JudgeClosings(context, inference, promises);
+        JudgeHandling(context, inference);
     }
 
     private static void Walk(

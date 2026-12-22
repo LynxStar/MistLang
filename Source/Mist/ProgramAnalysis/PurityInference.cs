@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Handling;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
@@ -94,6 +95,10 @@ internal sealed partial class PurityInference(
     }
 
     public FormattingCallbacks Formatting { get; } = new(interner);
+
+    public HandlingSignatures Handling => field ??= new HandlingSignatures(this, Clones);
+
+    public HandlingPromises Promises => field ??= new HandlingPromises(seeded, this);
 
     private CloneDerivation Clones { get; } = clones ?? new CloneDerivation(seeded.Types);
 

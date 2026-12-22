@@ -242,6 +242,11 @@ internal sealed class StorageEffects(ProgramModelClass model)
             var receiverType = ReceiverTypeOf(invocation.Receiver) ?? owner;
             var substitution = receiverType is null ? null : Ancestry.SubstitutionTo(receiverType, declaring, interner);
             into.Edges.Add(new StorageEdge(method, StorageAccess.Read, (substitution ?? TypeSubstitution.Empty).Extend(TypeSubstitution.ForMethod(method, typeArguments))));
+
+            if(declaration is { DeclaringType: AbstractType slotOwner, Modifiers.IsStatic: false })
+            {
+                Default(invocation, declaration, slotOwner, receiverType, typeArguments, into);
+            }
         }
 
         for(var i = 0; i < method.ParametersList.Count && i < invocation.Arguments.Count; i++)
@@ -251,6 +256,47 @@ internal sealed class StorageEffects(ProgramModelClass model)
                 Direct(invocation.Arguments[i].Type, into);
             }
         }
+    }
+
+    /// <summary>
+    /// A default runs only where nothing fills its slot, so its body answers for a call only on a receiver
+    /// whose class is known. A member that class qualifies by the closing is selected as the default and
+    /// runs in its place, so the call is an edge to that member too.
+    /// </summary>
+    private void Default(
+        InvocationExpression invocation, Method slot, AbstractType slotOwner, IMistType? receiverType, IReadOnlyList<IMistType> typeArguments, StorageEffect into)
+    {
+        if(receiverType is null || ClassAnswering(receiverType, slotOwner, new HashSet<MistType>(ReferenceEqualityComparer.Instance)) is not { } answering)
+        {
+            Foreign(invocation.Arguments.Select(argument => argument.Type).ToList(), into);
+            return;
+        }
+
+        foreach(var answer in QualifiedAnswers.Call(answering, slot) ?? [])
+        {
+            if(answer is { Qualified: true, Member: Method { DeclaringType: { } declaring } filler }
+                && Ancestry.SubstitutionTo(answering, declaring, interner) is { } substitution)
+            {
+                into.Edges.Add(new StorageEdge(filler, StorageAccess.Read, substitution.Extend(TypeSubstitution.ForMethod(filler, typeArguments))));
+            }
+        }
+    }
+
+    private IMistType? ClassAnswering(IMistType receiverType, AbstractType slotOwner, HashSet<MistType> seen)
+    {
+        var receiver = Ancestry.Unwrap(receiverType);
+        var constructed = receiver as ConstructedType;
+
+        return (constructed?.Definition ?? receiver) switch
+        {
+            ConcreteType concrete => Ancestry.PathTo(concrete, slotOwner) is null ? null : receiver,
+            Newtype { SourceType: { } source } clone when seen.Add(clone) =>
+                ClassAnswering(TypeSubstitution.ForReceiver(constructed).Apply(source, interner), slotOwner, seen),
+            TypeParameter parameter when seen.Add(parameter) => parameter.ConstraintsList.OfType<TypeConstraint>()
+                .Select(constraint => ClassAnswering(constraint.ConstraintType, slotOwner, seen))
+                .FirstOrDefault(answering => answering is not null),
+            _ => null,
+        };
     }
 
     private void Construction(NewExpression creation, StorageEffect into)

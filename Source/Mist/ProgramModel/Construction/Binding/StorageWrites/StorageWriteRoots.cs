@@ -136,12 +136,12 @@ internal static class StorageWriteRoots
             roots.Add(new StorageWriteRoot(concrete, StorageAccess.Read, Root: null, concrete, typeScope, PurityJudge.ChainedOf(concrete)));
         }
 
-        foreach(var field in concrete.FieldsList)
+        foreach(var field in concrete.FieldsList.Where(field => !field.Modifiers.IsStatic))
         {
             GatherInitializer(field, field.Initializer, new(field.Type, field.TypeIsFailed), concrete, typeScope, context, complete, roots);
         }
 
-        foreach(var property in type.PropertiesList)
+        foreach(var property in type.PropertiesList.Where(property => !property.Modifiers.IsStatic))
         {
             GatherInitializer(property, property.Initializer, new(property.Type, property.TypeIsFailed), concrete, typeScope, context, complete, roots);
         }
@@ -238,7 +238,7 @@ internal static class StorageWriteRoots
     }
 
     /// <summary>
-    /// An initializer runs in every instance constructor, so its tree is a root of each. It also runs in
+    /// An instance initializer runs in every instance constructor, so its tree is a root of each. It also runs in
     /// the implicit constructor of a type declaring none and in the default a derived one starts from,
     /// which have no member to key, so the root is keyed by the type itself -- the callee
     /// <see cref="StorageEffects"/> gives a construction that selected no constructor.

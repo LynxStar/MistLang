@@ -325,6 +325,29 @@ public sealed partial class StorageWriteSummaryTests
         Assert.Equal(writesInInitializer ? Set(derived.T) : Set(), writes[(derived.Type, StorageAccess.Read)]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstructionRunsNoStaticInitializer(bool isStatic)
+    {
+        var fieldBase = new Generic("FieldBase", "X");
+        var fieldConstructor = fieldBase.Constructor([], Body());
+        fieldBase.Field("Tag", Int32, isStatic).Initializer = Assign(new FieldReferenceExpression(Node(), fieldBase.Value), new FieldReferenceExpression(Node(), fieldBase.Value));
+        var propertyBase = new Generic("PropertyBase", "X");
+        propertyBase.AutoProperty("Tag", Int32, isStatic).Initializer = Assign(new FieldReferenceExpression(Node(), propertyBase.Value), new FieldReferenceExpression(Node(), propertyBase.Value));
+        var fieldDerived = Derived("FieldDerived", fieldBase);
+        var propertyDerived = Derived("PropertyDerived", propertyBase);
+        var outer = new Generic("Outer", "U");
+        var makeField = outer.Method("MakeField", [], Body(New(fieldDerived, outer.T, constructor: null)));
+        var makeProperty = outer.Method("MakeProperty", [], Body(New(propertyDerived, outer.T, constructor: null)));
+
+        var writes = Gather(fieldBase, propertyBase, fieldDerived, propertyDerived, outer);
+
+        Assert.Equal(isStatic ? Set() : Set(fieldBase.T), writes[(fieldConstructor, StorageAccess.Read)]);
+        Assert.Equal(isStatic ? Set() : Set(outer.T), writes[(makeField, StorageAccess.Read)]);
+        Assert.Equal(isStatic ? Set() : Set(outer.T), writes[(makeProperty, StorageAccess.Read)]);
+    }
+
     private Generic Derived(string name, Generic baseType)
     {
         var derived = new Generic(name, "D");
@@ -349,6 +372,7 @@ public sealed partial class StorageWriteSummaryTests
             complete.UnionWith(generic.Type.MethodsList);
             complete.UnionWith(generic.Type.ConstructorsList);
             complete.UnionWith(generic.Type.FieldsList);
+            complete.UnionWith(generic.Type.PropertiesList);
         }
 
         return Solve(StorageWriteRoots.Gather(fragments.Builder, complete));
@@ -451,9 +475,9 @@ public sealed partial class StorageWriteSummaryTests
             return FieldOf(receiver, Count, Type);
         }
 
-        public Field Field(string name, IMistType type)
+        public Field Field(string name, IMistType type, bool isStatic = false)
         {
-            var field = new Field(name, type, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = Type };
+            var field = new Field(name, type, OwnershipKind.Unrestricted, DeclarationFragments.Public with { IsStatic = isStatic }) { DeclaringType = Type };
             Type.FieldsList.Add(field);
             return field;
         }
@@ -513,6 +537,17 @@ public sealed partial class StorageWriteSummaryTests
                 DeclaringType = Type,
                 Getter = new PropertyAccessor { Body = getter },
                 Setter = new PropertyAccessor { Body = setter },
+            };
+            Type.PropertiesList.Add(property);
+            return property;
+        }
+
+        public Property AutoProperty(string name, IMistType type, bool isStatic)
+        {
+            var property = new Property(name, type, DeclarationFragments.Public with { IsStatic = isStatic })
+            {
+                DeclaringType = Type,
+                Getter = new PropertyAccessor { IsAuto = true },
             };
             Type.PropertiesList.Add(property);
             return property;

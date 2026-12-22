@@ -245,6 +245,7 @@ internal static partial class UnitHoisting
             or LambdaExpression
             or DefaultExpression { Captures.Count: 0 }
             or RegexLiteralExpression
+            or SpreadSourceReadExpression
             or FunctionReferenceExpression { Receiver: null, Captures.Count: 0 }
             || ConstantConversion.IntegerConstant(expression) is not null;
     }

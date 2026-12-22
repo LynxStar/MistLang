@@ -144,10 +144,10 @@ internal sealed class StorageWriteSummaries
                 }
             }
 
-            if(root.ChainedConstructor is { DeclaringType: { } chained } chainedConstructor && root.Owner is { } owner)
+            if(((root.Chained as Constructor)?.DeclaringType ?? root.Chained) is MemberType chained && root.Owner is { } owner)
             {
                 effect.Edges.Add(new StorageEdge(
-                    chainedConstructor, StorageAccess.Read, Ancestry.SubstitutionTo(owner, chained, interner) ?? TypeSubstitution.Empty));
+                    root.Chained!, StorageAccess.Read, Ancestry.SubstitutionTo(owner, chained, interner) ?? TypeSubstitution.Empty));
             }
 
             if(root.Root is { } body)

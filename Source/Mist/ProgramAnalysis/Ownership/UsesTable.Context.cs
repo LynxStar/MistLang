@@ -117,7 +117,7 @@ internal static partial class UsesTable
         return HoldsOwned(scope, view) && value.As switch
         {
             StandsAs.Temporary => true,
-            StandsAs.Places => value.Places.All(place => IsOwned(place, view)),
+            StandsAs.Places => value.Leases.IsEmpty && value.Places.All(place => IsOwned(place, view)),
             _ => false,
         };
     }

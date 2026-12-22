@@ -85,7 +85,9 @@ internal static partial class UsesTable
             ? Reached(holder, view).Stands with { First = [] }
             : matched.Stands;
 
-        return BindsMember(pattern, matched, view) ? [] : Made(Takes.By(stands, UseAction.Move, at, view));
+        return BindsMember(pattern, matched, view) ? []
+            : Made(stands.Leases.IsEmpty ? Takes.By(stands, UseAction.Move, at, view)
+                : MoveTo(stands, at, view, "store", pattern.Binding is { } name ? $"in '{name.Name}'" : "in this pattern"));
     }
 
     private static SwitchArm? ArmOf(Pattern pattern, BodyView view)

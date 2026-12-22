@@ -80,6 +80,33 @@ public sealed class StackallocElementTypeBindingTests
         Assert.Equal("MIST0322", Assert.Single(f.Diagnostics.ToImmutableArray()).Number.Value);
     }
 
+    [Fact]
+    public void ATupleElementIsTheTupleOfItsParts()
+    {
+        var tuple = new TupleSingleTypeRefSingleTypeRefNode
+        {
+            First = new TupleTypeElementNode { Type = BindingFragments.TypeName("Int32") },
+            Rest = new TupleTypeElementNode { Type = BindingFragments.TypeName("Boolean") },
+        };
+
+        var element = Allocate(new TupleElementTypeRefElementTypeRefNode { Tuple = tuple }).ElementType;
+
+        Assert.Equal([f.Built.Type("Int32"), f.Built.Type("Boolean")], Assert.IsType<TupleType>(element).ElementTypes);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Fact]
+    public void AParenthesizedUnionElementIsTheUnionOfItsParts()
+    {
+        var union = BindingFragments.TypeName("Int32");
+        union.SingleTypeRefs = [BindingFragments.TypeName("String").First];
+
+        var element = Allocate(new UnionElementTypeRefElementTypeRefNode { Union = union }).ElementType;
+
+        Assert.Equivalent(new[] { f.Built.Type("Int32"), f.Built.Type("String") }, Assert.IsType<UnionType>(element).Constituents);
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
     private StackallocExpression Allocate(ElementTypeRefNode element)
     {
         var size = BindingFragments.At<IntegerLiteralExpressionPrimaryNode>();

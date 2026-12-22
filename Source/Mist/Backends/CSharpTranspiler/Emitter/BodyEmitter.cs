@@ -1220,6 +1220,11 @@ internal static partial class BodyEmitter
                     () => $"{opening}{RenderAt(cast.Operand, PrefixPrecedence, diagnostics)}{closing}", diagnostics));
                 break;
 
+            case CastExpression { LookupParameterType: not null, TargetType: EnumType { Assembly.Kind: MistAssemblyKind.Ambient } } lookup:
+                writer.Append(Evaluating([.. lookup.Captures.Where(Evaluates)], lookup, lookup.Operand,
+                    () => CastLowering.ClrEnumLookup(lookup, LentOperand(lookup.Operator, lookup.Operand, diagnostics)), diagnostics));
+                break;
+
             case CastExpression cast:
                 // The operand is parenthesized whatever it is. Parentheses written in source bind the
                 // expression inside them and reach the model as nothing, so `(double)(a / b)` arrives as

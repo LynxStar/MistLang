@@ -1,5 +1,7 @@
 using Mist.Common.Diagnostics;
 using Mist.Driver.Contracts;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Construction.Scaffolding;
@@ -105,7 +107,15 @@ public sealed class ProgramModelBuilder
         context.Resolver.DomainCompleter = null;
 
         var clones = sourceTypes.OfType<ConcreteType>().Where(concrete => concrete.CloneSource is not null).ToList();
-        BuildMemberSignatures(sourceTypes, clones, context);
+        var bindAttributes = BuildMemberSignatures(sourceTypes, clones, context);
+
+        // Binding a body or an attribute argument walks base chains and needs them to end. ProgramAnalysisRunner reports the cycle and reads no body.
+        if(InheritanceCycleAnalyzer.Decide(SourceTypes.Of(programModel)).Count > 0)
+        {
+            return programModel;
+        }
+
+        bindAttributes();
         context.Domains.Settle();
 
         foreach(var clone in clones)
@@ -147,7 +157,7 @@ public sealed class ProgramModelBuilder
         return programModel;
     }
 
-    internal static void BuildMemberSignatures(
+    internal static Action BuildMemberSignatures(
         IReadOnlyList<IMistType> sourceTypes, IReadOnlyList<ConcreteType> clones, BuilderContext context)
     {
         var concreteTypeBuilder = new ConcreteTypeBuilder(context, context.Resolver);
@@ -198,8 +208,12 @@ public sealed class ProgramModelBuilder
             context.Diagnostics);
 
         context.Resolver.ResolveBase = null;
-        bindAttributes();
-        CloneDiagnostics.Run(clones, clone => cloneAttributes[clone](), context.Diagnostics);
+
+        return () =>
+        {
+            bindAttributes();
+            CloneDiagnostics.Run(clones, clone => cloneAttributes[clone](), context.Diagnostics);
+        };
     }
 
     internal static void RegisterAssemblies(

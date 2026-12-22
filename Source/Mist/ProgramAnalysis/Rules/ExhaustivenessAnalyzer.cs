@@ -1,6 +1,4 @@
 using Mist.Common.Diagnostics;
-using Mist.ProgramAnalysis.Refinements;
-using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -114,13 +112,7 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
 
         var untested = reading.Where(pattern => pattern is not TypeTestPattern).ToList();
 
-        return untested.Count == 0 || (untested.Count == reading.Count && IsUnbounded(constituent) && untested.TrueForAll(IsConstant));
-    }
-
-    private static bool IsUnbounded(IMistType constituent)
-    {
-        return Requirement.Refined(constituent) is null && MatchedValues.Domain(constituent) is null && !Comparability.IsIndeterminate(constituent)
-            && (MatchedValues.Scalar(constituent) is not null || Requirement.Unrefined(constituent).FullyQualifiedName == WellKnownTypes.String.FullyQualifiedName);
+        return untested.Count == 0 || (untested.Count == reading.Count && FiniteCoverage.IsUnbounded(constituent) && untested.TrueForAll(FiniteCoverage.IsConstant));
     }
 
     private static bool CoversAll(Pattern pattern, IMistType scrutinee)
@@ -134,14 +126,9 @@ internal sealed class ExhaustivenessAnalyzer : IProgramAnalyzer
     private static bool OnlyBounded(IReadOnlyList<SwitchArm> arms, IMistType scrutinee)
     {
         return arms.All(arm => arm.Guard is not null
-            || Flatten([arm.Pattern]).All(pattern => IsConstant(pattern)
+            || Flatten([arm.Pattern]).All(pattern => FiniteCoverage.IsConstant(pattern)
                 || (pattern is TypeTestPattern test && SlotIdentity.Compares(scrutinee, test.NarrowedType))
                 || FiniteCoverage.TestsNarrower(scrutinee, pattern)));
-    }
-
-    private static bool IsConstant(Pattern pattern)
-    {
-        return pattern is ComparisonPattern { Kind: ComparisonKind.Equal };
     }
 
     private static IEnumerable<Pattern> Flatten(IEnumerable<Pattern> patterns)

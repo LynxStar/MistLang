@@ -1,0 +1,164 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+/// <summary>
+/// One C# generic serves every closing of T, so a value tested through T may arrive as a union's carrier and its
+/// test has to ask the object the union holds (type-unions 8.5). Only a parameter some closing fills that way pays.
+/// </summary>
+public sealed class HeldUnionTests
+{
+    private readonly HandBuiltModel model = new();
+    private readonly TypeParameter open = new("T", 0, new Scope(null), null);
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AUnionReachesTheParameterItIsForwardedTo()
+    {
+        var outer = Generic("Outer");
+        var inner = Generic("Inner");
+        var other = Generic("Other");
+
+        var filled = HeldUnions.Filled(
+            [(inner, [outer.TypeParametersList[0]]), (outer, [Union()]), (other, [model.Type("Int32")])], []);
+
+        Assert.Equal([inner.TypeParametersList[0], outer.TypeParametersList[0]], filled.OrderBy(parameter => parameter.DeclaringType!.Name));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AUnionClosingASlot_ReachesTheMethodThatAnswersIt()
+    {
+        var slot = Generic("Slot");
+        var answer = Generic("Answer");
+
+        Assert.Contains(answer.TypeParametersList[0], HeldUnions.Filled([(slot, [Union()])], [(slot, answer)]));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnOptionalHasNoCarrierUnlessItsPresentTypeIsAUnion(bool several)
+    {
+        var generic = Generic("Test");
+        IMistType[] members = several ? [model.Type("Int32"), model.Type("String"), model.Type("Void")] : [model.Type("Int32"), model.Type("Void")];
+
+        Assert.Equal(several, HeldUnions.Filled([(generic, [new UnionType(members)])], []).Count == 1);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnIsTestOfAFilledParameter_AsksTheHeldObject()
+    {
+        Assert.Equal("value is string s", Is(TypeTest("String", "s")));
+
+        using var held = HeldUnions.Enter([open]);
+
+        Assert.Equal("(value is var __e1 && (MistUnion.Held(__e1) is string s))", Is(TypeTest("String", "s")));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ANegatedTestOfAFilledParameter_AsksTheHeldObject()
+    {
+        using var held = HeldUnions.Enter([open]);
+
+        Assert.Contains("MistUnion.Held(", Is(new NegatedPattern(HandBuiltModel.Node(), open, TypeTest("String", null))));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ASwitchArmOverAFilledParameter_AsksTheHeldObject()
+    {
+        var node = HandBuiltModel.Node();
+        var integer = model.Type("Int32");
+        var choice = new SwitchExpression(node, Value(),
+        [
+            new SwitchArm(node, TypeTest("String", "s"), null, HandBuiltModel.Literal(integer, 1)),
+            new SwitchArm(node, new CatchAllPattern(node, open, null), null, HandBuiltModel.Literal(integer, 0)),
+        ], integer);
+
+        using var held = HeldUnions.Enter([open]);
+
+        Assert.Equal("value switch { var __e1 when (MistUnion.Held(__e1) is string s) => 1, var _ => 0 }", Emit(choice));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ATestOfTheParameterItself_StandsAsWritten()
+    {
+        var before = Is(new TypeTestPattern(HandBuiltModel.Node(), open, null));
+
+        using var held = HeldUnions.Enter([open]);
+
+        Assert.Equal(before, Is(new TypeTestPattern(HandBuiltModel.Node(), open, null)));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ACarrierAnswersForItsPayloadOnlyWhereSomeParameterIsFilled()
+    {
+        Assert.DoesNotContain("ICarrier", Carrier());
+
+        using var held = HeldUnions.Enter([open]);
+
+        Assert.Contains("struct Union_Int32_String : MistUnion.ICarrier", Carrier());
+    }
+
+    private UnionType Union()
+    {
+        return new UnionType([model.Type("Int32"), model.Type("String")]);
+    }
+
+    private static Method Generic(string name)
+    {
+        var method = new Method(name, HandBuiltModel.Class("Result"), [], new MemberModifiers()) { DeclaringType = HandBuiltModel.Class(name) };
+        method.TypeParametersList.Add(new TypeParameter("T", 0, new Scope(null), method.DeclaringType));
+        return method;
+    }
+
+    private TypeTestPattern TypeTest(string name, string? binding)
+    {
+        return new TypeTestPattern(HandBuiltModel.Node(), model.Type(name), binding is null ? null : new LocalVariable(binding, model.Type(name)));
+    }
+
+    private LocalReferenceExpression Value()
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("value", open));
+    }
+
+    private string Is(Pattern pattern)
+    {
+        return Emit(new IsPatternExpression(HandBuiltModel.Node(), Value(), pattern, model.Type("Boolean")));
+    }
+
+    private static string Emit(Expression expression)
+    {
+        BodyEmitter.ResetTemporaries();
+        var diagnostics = new DiagnosticBag();
+        var emitted = BodyEmitter.Render(expression, diagnostics);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return emitted;
+    }
+
+    private string Carrier()
+    {
+        var union = Union();
+        var name = UnionCarrierNames.CarrierName(union);
+        var writer = new CSharpWriter();
+        using var oblivious = TypeNameEmitter.Oblivious();
+        UnionCarrierEmitter.Emit(name, union, new Dictionary<string, UnionType> { [name] = union }, writer);
+        return writer.ToString();
+    }
+}

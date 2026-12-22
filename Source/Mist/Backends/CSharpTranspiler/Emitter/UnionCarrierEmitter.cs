@@ -26,7 +26,7 @@ internal static class UnionCarrierEmitter
         var entries = UnionStorage.Members(union);
         writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         var access = CarrierVisibility.Spell(carrier.Access(), site?.AssemblyAccess == true, site?.Owner);
-        writer.WriteLine($"{access}{modifier}struct {name}");
+        writer.WriteLine($"{access}{modifier}struct {name}{(HeldUnions.Used ? $" : {HeldUnions.Contract}" : "")}");
 
         using(writer.Block())
         {

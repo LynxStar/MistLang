@@ -11,15 +11,17 @@ internal sealed partial class FactFlow
 {
     // An arm is tested against the value the switch read at its head, and an earlier arm's guard may have
     // written the scrutinee since, so the arm learns only while the scrutinee still reads as that value.
-    private FactState Tested(FactState state, Expression scrutinee, SwitchArm arm, bool holds)
+    private FactState Tested(FactState state, SwitchExpression choice, SwitchArm arm, bool holds)
     {
+        var scrutinee = choice.Scrutinee;
         var current = state;
         if(!state.Results.TryGetValue(scrutinee, out var evaluated) || !evaluated.Equals(reading.Read(ref current, scrutinee)))
         {
             return state;
         }
 
-        current = LearnSidePattern(LearnPattern(current, scrutinee, arm.Pattern, arm.Node, holds), scrutinee, arm.Pattern, holds);
+        var settled = !choice.Arms.TakeWhile(earlier => !ReferenceEquals(earlier, arm)).Any(earlier => earlier.Guard is not null);
+        current = LearnSidePattern(LearnPattern(current, new Subject(scrutinee, evaluated, settled), arm.Pattern, arm.Node, holds), scrutinee, arm.Pattern, holds);
         foreach(var binding in holds ? Whole(arm.Pattern) : [])
         {
             if(current.Bindings.Get(binding) is { } bound)
@@ -38,20 +40,24 @@ internal sealed partial class FactFlow
             yield return binding;
         }
 
-        if(pattern is TypeTestPattern { Refinement: { } refinement })
+        var same = pattern is TypeTestPattern { Refinement: { } refinement } ? [refinement] : (pattern as ConjunctionPattern)?.Operands ?? [];
+        foreach(var bound in same.SelectMany(Whole))
         {
-            foreach(var refined in Whole(refinement))
-            {
-                yield return refined;
-            }
+            yield return bound;
         }
     }
 
-    private FactState LearnPattern(FactState state, Expression scrutinee, Pattern pattern, SyntaxNode node, bool holds)
+    private FactState LearnPattern(FactState state, Subject subject, Pattern pattern, SyntaxNode node, bool holds)
     {
-        if(IntegralTypes.Range(scrutinee.Type) is not null && Requirement.Of(pattern) is { } required)
+        var scrutinee = subject.Read;
+        if((IntegralTypes.Range(scrutinee.Type) ?? (holds ? IntegralTypes.Range(pattern.NarrowedType) : null)) is { } range && Requirement.Of(pattern) is { } required)
         {
-            var term = reading.Read(ref state, scrutinee);
+            if(range.High > long.MaxValue && Requirement.ComparesWith(pattern, long.MaxValue))
+            {
+                return state;
+            }
+
+            var term = Term(ref state, subject);
             var current = state;
             var denial = ContractReader.Denial(required, term, bound => reading.Symbol(ref current, bound));
             state = current;
@@ -76,13 +82,13 @@ internal sealed partial class FactFlow
         }
         else if(RealRequirement.KindOf(scrutinee.Type) is { } realKind && RealRequirement.Of(pattern, realKind) is { } matched)
         {
-            if(RealFacts.Within(holds ? matched : matched.Not(), reading.Read(ref state, scrutinee)) is { } within)
+            if(RealFacts.Within(holds ? matched : matched.Not(), Term(ref state, subject)) is { } within)
             {
                 state = state with { Bag = within is [var only] ? only.Facts.Aggregate(state.Bag, (bag, fact) => bag.Add(fact)) : state.Bag.AddAlternatives(within) };
             }
         }
         else if(holds && IsString(scrutinee.Type) && Matching.Stated(pattern) is { Length: > 0 } patterns
-            && reading.Read(ref state, scrutinee) is { Constant.IsZero: true, Variables: [var text] } read && read.Multipliers[0].IsOne)
+            && Term(ref state, subject) is { Constant.IsZero: true, Variables: [var text] } read && read.Multipliers[0].IsOne)
         {
             var witness = FactReading.Fresh(ref state, scrutinee.Type, RefinementFindings.Display(scrutinee), node);
             state = state with
@@ -94,6 +100,7 @@ internal sealed partial class FactFlow
         else
         {
             state = SlotReads.LearnPattern(state, reading, scrutinee, pattern, holds);
+            state = LearnParts(state, subject, pattern, node, holds);
         }
 
         return state;

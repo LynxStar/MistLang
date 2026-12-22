@@ -239,6 +239,139 @@ public sealed class RefinedPositionProofTests
     }
 
     [Theory]
+    [InlineData("element matched", null)]
+    [InlineData("element rejected", null)]
+    [InlineData("element matched and bound", null)]
+    [InlineData("element of a tuple local matched", null)]
+    [InlineData("element of a tuple local rejected, then bound", null)]
+    [InlineData("list element matched and bound", null)]
+    [InlineData("another element matched", "MIST0272")]
+    [InlineData("rejected through either element", "MIST0272")]
+    [InlineData("element matched after a guard wrote it", "MIST0272")]
+    [InlineData("element of a tuple local matched after a guard", "MIST0272")]
+    public void AnArmKnowsWhatAPatternTestedOfAPart(string arms, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var natural = h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 0L, "Natural");
+        var pairType = h.Built.Interner.GetOrCreateTupleType([h.Int, h.Int]);
+        var n = new LocalVariable("n", h.Int);
+        var m = new LocalVariable("m", h.Int);
+        var x = new LocalVariable("x", h.Int);
+        var pair = new LocalVariable("pair", pairType);
+        var first = FactReading.Through(HandBuiltRefinements.Read(pair, offset: 24), pairType.PositionalFields[0]);
+        var one = h.Literal(1L, offset: 3);
+        var atLeastZero = h.Compare(h.Int, ComparisonKind.GreaterThanOrEqual, 0L);
+        var negative = h.Compare(h.Int, ComparisonKind.LessThan, 0L);
+        var bound = new ConjunctionPattern(HandBuiltModel.Node(3), h.Int, [atLeastZero, anything(x)]);
+        var writes = arm(tuple(anything(), anything()), one, h.Binary(
+            HandBuiltRefinements.Assign(HandBuiltRefinements.Read(n, offset: 3), HandBuiltRefinements.Read(m, offset: 3)), BinaryOperatorKind.GreaterThan, h.Literal(100L, offset: 3)));
+        var flagged = arm(tuple(anything(), anything()), one, HandBuiltRefinements.Local(h.Bool, "flag", offset: 3));
+        var listed = new ListPattern(HandBuiltModel.Node(3), [new ListPatternElement(bound, false, h.Int), new ListPatternElement(null, true, null)], h.Sequence());
+        Expression literal = new TupleLiteralExpression(HandBuiltModel.Node(3), [HandBuiltRefinements.Read(n, offset: 3), HandBuiltRefinements.Read(m, offset: 3)], [null, null], pairType);
+        (Expression Scrutinee, IReadOnlyList<SwitchArm> Arms) written = arms switch
+        {
+            "element matched" => (literal, [arm(tuple(atLeastZero, anything()), read(n)), arm(anything(), one)]),
+            "element rejected" => (literal, [arm(tuple(negative, anything()), one), arm(anything(), read(n))]),
+            "element matched and bound" => (literal, [arm(tuple(bound, anything()), read(x)), arm(anything(), one)]),
+            "element of a tuple local matched" => (HandBuiltRefinements.Read(pair, offset: 3), [arm(tuple(atLeastZero, anything()), first), arm(anything(), one)]),
+            "element of a tuple local rejected, then bound" => (HandBuiltRefinements.Read(pair, offset: 3), [arm(tuple(negative, anything()), one), arm(tuple(anything(x), anything()), read(x))]),
+            "list element matched and bound" => (HandBuiltRefinements.Local(h.Sequence(), "items", offset: 3), [arm(listed, read(x)), arm(anything(), one)]),
+            "another element matched" => (literal, [arm(tuple(atLeastZero, anything()), read(m)), arm(anything(), one)]),
+            "rejected through either element" => (literal, [arm(tuple(negative, h.Compare(h.Int, ComparisonKind.Equal, 1L)), one), arm(anything(), read(n))]),
+            "element matched after a guard wrote it" => (literal, [writes, arm(tuple(atLeastZero, anything()), read(n)), arm(anything(), one)]),
+            _ => (HandBuiltRefinements.Read(pair, offset: 3), [flagged, arm(tuple(atLeastZero, anything()), first), arm(anything(), one)]),
+        };
+
+        var findings = h.Built.Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(new SwitchExpression(HandBuiltModel.Node(3), written.Scrutinee, written.Arms, natural)));
+
+        AssertReportedAtTheValue(findings, expected);
+
+        CatchAllPattern anything(LocalVariable? binding = null)
+        {
+            return new CatchAllPattern(HandBuiltModel.Node(3), h.Int, binding);
+        }
+
+        TuplePattern tuple(Pattern left, Pattern right)
+        {
+            return new TuplePattern(HandBuiltModel.Node(3), [left, right], pairType, null, null);
+        }
+
+        static Expression read(LocalVariable local)
+        {
+            return HandBuiltRefinements.Read(local, offset: 24);
+        }
+
+        static SwitchArm arm(Pattern pattern, Expression result, Expression? guard = null)
+        {
+            return new SwitchArm(HandBuiltModel.Node(3), pattern, guard, result);
+        }
+    }
+
+    [Theory]
+    [InlineData("type and comparison matched and bound", null)]
+    [InlineData("type matched, its guard rejected, type matched again", null)]
+    [InlineData("another type rejected, type matched", "MIST0272")]
+    [InlineData("comparison held", null)]
+    [InlineData("comparison rejected", null)]
+    [InlineData("comparison of another value held", "MIST0272")]
+    [InlineData("unsigned bound rejected", null)]
+    [InlineData("unsigned bound at the end of long rejected", "MIST0272")]
+    [InlineData("unsigned bound past the end of long matched", "MIST0272")]
+    public void AnArmKnowsWhatATestOfTheWholeValueSettles(string arms, string? expected)
+    {
+        var h = new HandBuiltRefinements();
+        var natural = h.Refine(h.Int, ComparisonKind.GreaterThanOrEqual, 0L, "Natural");
+        var wide = h.Built.Type("UInt64");
+        var small = h.Refine(wide, ComparisonKind.LessThanOrEqual, 100L, "Small");
+        var o = HandBuiltRefinements.Local(h.Built.Type("Object"), "o", offset: 3);
+        var n = new LocalVariable("n", h.Int);
+        var m = new LocalVariable("m", h.Int);
+        var v = new LocalVariable("v", h.Int);
+        var w = new LocalVariable("w", h.Int);
+        var big = new LocalVariable("big", wide);
+        var one = h.Literal(1L, offset: 3);
+        var atLeastZero = h.Compare(h.Int, ComparisonKind.GreaterThanOrEqual, 0L);
+        var typed = new ConjunctionPattern(HandBuiltModel.Node(3), h.Int, [new TypeTestPattern(HandBuiltModel.Node(3), h.Int, null), atLeastZero, new CatchAllPattern(HandBuiltModel.Node(3), h.Int, w)]);
+        var guarded = arm(new TypeTestPattern(HandBuiltModel.Node(3), h.Int, v), one, h.Binary(HandBuiltRefinements.Read(v, offset: 3), BinaryOperatorKind.LessThan, h.Literal(0L, offset: 3)));
+        var again = arm(new TypeTestPattern(HandBuiltModel.Node(3), h.Int, w), read(w));
+        var otherwise = arm(new CatchAllPattern(HandBuiltModel.Node(3), h.Int, null), one);
+        var isTrue = h.Compare(h.Bool, ComparisonKind.Equal, true);
+        var last = long.MaxValue;
+        (Expression Scrutinee, IMistType Target, IReadOnlyList<SwitchArm> Arms) written = arms switch
+        {
+            "type and comparison matched and bound" => (o, natural, [arm(typed, read(w)), otherwise]),
+            "type matched, its guard rejected, type matched again" => (o, natural, [guarded, again, otherwise]),
+            "another type rejected, type matched" => (o, natural, [arm(new TypeTestPattern(HandBuiltModel.Node(3), h.String, null), one), again, otherwise]),
+            "comparison held" => (compare(n, BinaryOperatorKind.GreaterThanOrEqual), natural, [arm(isTrue, read(n)), otherwise]),
+            "comparison rejected" => (compare(n, BinaryOperatorKind.LessThan), natural, [arm(isTrue, one), arm(new CatchAllPattern(HandBuiltModel.Node(3), h.Bool, null), read(n))]),
+            "comparison of another value held" => (compare(m, BinaryOperatorKind.GreaterThanOrEqual), natural, [arm(isTrue, read(n)), otherwise]),
+            "unsigned bound rejected" => (HandBuiltRefinements.Read(big, offset: 3), small, [arm(h.Compare(wide, ComparisonKind.GreaterThan, 100L), one), arm(new CatchAllPattern(HandBuiltModel.Node(3), wide, null), read(big))]),
+            "unsigned bound at the end of long rejected" => (HandBuiltRefinements.Read(big, offset: 3), small,
+                [arm(h.Compare(wide, ComparisonKind.LessThanOrEqual, last), one), arm(new CatchAllPattern(HandBuiltModel.Node(3), wide, null), read(big))]),
+            _ => (HandBuiltRefinements.Read(big, offset: 3), small, [arm(h.Compare(wide, ComparisonKind.GreaterThan, last), read(big)), arm(new CatchAllPattern(HandBuiltModel.Node(3), wide, null), one)]),
+        };
+
+        var findings = h.Built.Analyze(new RefinementAnalyzer(), HandBuiltRefinements.Evaluate(new SwitchExpression(HandBuiltModel.Node(3), written.Scrutinee, written.Arms, written.Target)));
+
+        AssertReportedAtTheValue(findings, expected);
+
+        Expression compare(LocalVariable local, BinaryOperatorKind kind)
+        {
+            return h.Binary(HandBuiltRefinements.Read(local, offset: 3), kind, h.Literal(0L, offset: 3));
+        }
+
+        static Expression read(LocalVariable local)
+        {
+            return HandBuiltRefinements.Read(local, offset: 24);
+        }
+
+        static SwitchArm arm(Pattern pattern, Expression result, Expression? guard = null)
+        {
+            return new SwitchArm(HandBuiltModel.Node(3), pattern, guard, result);
+        }
+    }
+
+    [Theory]
     [InlineData(1L, null)]
     [InlineData(2L, "MIST0272")]
     public void AnArmNoValueReachesOwesNoProof(long nested, string? expected)

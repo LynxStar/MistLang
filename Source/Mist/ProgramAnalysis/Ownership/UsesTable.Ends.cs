@@ -94,7 +94,8 @@ internal static partial class UsesTable
     {
         return view.Parameters.Reverse()
             .Where(parameter => view.IsOwnedValue(parameter.Type) && view.TierOf(parameter) == Holder.Owner)
-            .Select(parameter => Closed(parameter, body, view, declaredHere: false));
+            .Select(parameter => Closed(parameter, body, view, declaredHere: false))
+            .Concat(view.Receiver is var (receiver, type) ? [Ending(new Place(receiver), type, body, view)] : []);
     }
 
     private static IEnumerable<Call> Names(IEnumerable<object> nodes, BodyView view, ImmutableArray<Place> handedOn = default)

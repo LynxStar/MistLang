@@ -1,6 +1,5 @@
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Resolution;
-using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -79,7 +78,7 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
 
         foreach(var type in context.Types)
         {
-            CheckExposure(context, type);
+            ReportExposures(context, Exposures.Of(type));
 
             foreach(var conformance in (type as ConcreteType)?.ConformancesList ?? [])
             {
@@ -96,6 +95,12 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
                         new NameValue(target.Name), new EnumValue(accessibility.ToString().ToLowerInvariant()), new NameValue(AccessDomains.Where(accessibility)));
                 }
             }
+        }
+
+        foreach(var block in context.Extensions)
+        {
+            var assembly = SourceBodies.OfExtension(block).Select(body => context.AssemblyOf(body.Root)).FirstOrDefault();
+            ReportExposures(context, Exposures.Of(block, assembly));
         }
 
         foreach(var declared in DeclaredPredicates.Of(context))
@@ -288,117 +293,14 @@ internal sealed class AccessibilityAnalyzer : IProgramAnalyzer
         }
     }
 
-    private static void CheckExposure(AnalysisContext context, MistType type)
+    private static void ReportExposures(AnalysisContext context, IEnumerable<Exposure> exposures)
     {
-        var typeAccess = Declarations.Effective(type);
-        var typeNode = type is DeclaredType declared ? Declarations.NodeOf(declared) : null;
-
-        switch(type)
-        {
-            case TypeAlias { AliasedType: { } aliased }:
-                Expose(context, type, typeNode, "aliased type", aliased, typeAccess, "type alias", type.Name);
-                return;
-
-            case Newtype { SourceType: { } source }:
-                Expose(context, type, typeNode, "source type", source, typeAccess, "newtype", type.Name);
-                return;
-
-            case MemberType member:
-                CheckMemberExposure(context, member, typeAccess, typeNode);
-                return;
-        }
-    }
-
-    private static void CheckMemberExposure(AnalysisContext context, MemberType type, Accessibility typeAccess, SyntaxNode? typeNode)
-    {
-        if(type is ConcreteType { BaseType: { } baseType })
-        {
-            Expose(context, type, typeNode, "base type", baseType, typeAccess, "type", type.Name);
-        }
-
-        if(type is AbstractType abstractType)
-        {
-            foreach(var extended in type.BaseAbstractTypes)
-            {
-                Expose(context, type, typeNode, "base type", extended, typeAccess, "abstract type", type.Name);
-            }
-
-            ExposeConstraints(context, type, typeNode, abstractType.TypeSlotsList, typeAccess, "abstract type", type.Name);
-        }
-
-        ExposeConstraints(context, type, typeNode, type.TypeParametersList, typeAccess, "type", type.Name);
-
-        foreach(var method in type.EnumerateDelegates())
-        {
-            var access = Declarations.Narrowest(method.Modifiers.Accessibility, typeAccess);
-            var kind = method is Constructor ? "constructor" : "method";
-
-            if(method is not Constructor)
-            {
-                Expose(context, type, method.DeclarationNode, "return type", method.ReturnType, access, kind, method.Name);
-            }
-
-            foreach(var parameter in method.ParametersList)
-            {
-                Expose(context, type, method.DeclarationNode, "parameter type", parameter.Type, access, kind, method.Name);
-            }
-
-            ExposeConstraints(context, type, method.DeclarationNode, method.TypeParametersList, access, kind, method.Name);
-        }
-
-        foreach(var property in type.PropertiesList)
-        {
-            Expose(context, type, property.DeclarationNode, "property type", property.Type, Declarations.Narrowest(property.Modifiers.Accessibility, typeAccess), "property", property.Name);
-        }
-
-        foreach(var indexer in type.IndexersList)
-        {
-            var access = Declarations.Narrowest(indexer.Modifiers.Accessibility, typeAccess);
-            Expose(context, type, indexer.DeclarationNode, "indexer type", indexer.Type, access, "indexer", "this");
-
-            foreach(var parameter in indexer.ParametersList)
-            {
-                Expose(context, type, indexer.DeclarationNode, "parameter type", parameter.Type, access, "indexer", "this");
-            }
-        }
-
-        foreach(var field in (type as ConcreteType)?.FieldsList ?? [])
-        {
-            Expose(context, type, field.DeclarationNode, "field type", field.Type, Declarations.Narrowest(field.Modifiers.Accessibility, typeAccess), "field", field.Name);
-        }
-    }
-
-    private static void ExposeConstraints(
-        AnalysisContext context, MistType declaring, SyntaxNode? at, IEnumerable<TypeParameter> parameters, Accessibility required,
-        string memberKind, string memberName)
-    {
-        foreach(var constraint in parameters.SelectMany(parameter => parameter.ConstraintsList))
-        {
-            var named = constraint switch
-            {
-                TypeConstraint bound => [bound.ConstraintType],
-                ConstructorConstraint signature => signature.ParameterTypes,
-                _ => [],
-            };
-
-            foreach(var type in named)
-            {
-                Expose(context, declaring, at, "constraint type", type, required, memberKind, memberName);
-            }
-        }
-    }
-
-    private static void Expose(
-        AnalysisContext context, MistType declaring, SyntaxNode? at, string exposedKind, IMistType exposed, Accessibility required,
-        string memberKind, string memberName)
-    {
-        if(at is not null && !Declarations.IsAtLeast(Declarations.Effective(exposed), required)
-            && AccessDomains.Reaches(declaring, declaring.Assembly, exposed))
+        foreach(var exposure in exposures.Where(exposure => exposure.IsRefused))
         {
             context.Report(
-                ProgramAnalysisDiagnostics.InconsistentAccessibility, at, [],
-                new EnumValue(exposedKind), new OptionalValue(SlotKind.Type, DiagnosticSnapshot.Type(exposed)),
-                new OptionalValue(SlotKind.Symbol, null), new EnumValue(memberKind), new NameValue(memberName));
+                ProgramAnalysisDiagnostics.InconsistentAccessibility, exposure.By.At!, [],
+                new EnumValue(exposure.Position), new OptionalValue(SlotKind.Type, DiagnosticSnapshot.Type(exposure.Exposed)),
+                new OptionalValue(SlotKind.Symbol, null), new EnumValue(exposure.By.Kind), new NameValue(exposure.By.Name));
         }
     }
 }

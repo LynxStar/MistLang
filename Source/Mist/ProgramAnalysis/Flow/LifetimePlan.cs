@@ -172,6 +172,14 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
             : [];
     }
 
+    internal void Restate(Expression written, Expression restated)
+    {
+        if(marks.TryGetValue(written, out var found))
+        {
+            marks[restated] = found;
+        }
+    }
+
     public bool Gates(InvocationExpression call)
     {
         return marks.Values.Any(found => found.Exists(mark => ReferenceEquals(mark.Gate, call) && NeedsFlag(mark.Owner)));

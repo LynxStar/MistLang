@@ -26,7 +26,7 @@ internal static class UnionCarrierEmitter
         var entries = UnionStorage.Members(union);
         writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.CompilerGenerated")}]");
         var access = CarrierVisibility.Spell(carrier.Access(), site?.AssemblyAccess == true);
-        writer.WriteLine($"{access}{modifier}struct {name}");
+        writer.WriteLine($"{access}{modifier}struct {name}{(HeldUnions.Used ? $" : {HeldUnions.Contract}" : "")}");
 
         using(writer.Block())
         {
@@ -86,6 +86,16 @@ internal static class UnionCarrierEmitter
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// C# takes <c>dynamic</c> in neither a conversion operator nor a pattern, so no program can name the carrier of a
+    /// union whose constituent is spelled so and entered or tested by its type.
+    /// </summary>
+    public static bool IsDeclarable(UnionType union)
+    {
+        return !union.Constituents.Any(constituent => TypeNameEmitter.EmitErased(constituent) == "dynamic"
+            && (!UnionEntry.NeedsFactory(union, constituent) || TestsPayload(union, constituent)));
     }
 
     private static void EmitStorage(string name, UnionType union, bool inline, CSharpWriter writer)

@@ -63,7 +63,7 @@ internal sealed class RefLocalScopes
                     break;
 
                 case ForEachStatement loop:
-                    scopes.declarations[loop.Variable] = depth + 1;
+                    scopes.declarations[loop.Variable] = depth;
                     break;
 
                 case WithBlockStatement { Binding: { } local }:

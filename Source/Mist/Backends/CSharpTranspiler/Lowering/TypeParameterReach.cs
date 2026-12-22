@@ -29,6 +29,11 @@ internal static class TypeParameterReach
         return Collect(type, Reach.Carried);
     }
 
+    public static TypeParameter Declared(TypeParameter parameter)
+    {
+        return parameter is PackElementType element ? element.Pack : parameter;
+    }
+
     private static IReadOnlyList<TypeParameter> Collect(IMistType type, Reach reach)
     {
         var found = new List<TypeParameter>();

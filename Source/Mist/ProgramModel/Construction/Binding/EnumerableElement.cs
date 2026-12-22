@@ -26,11 +26,25 @@ internal static class EnumerableElement
         return Search(collection, TypeSubstitution.Empty, depth: 0);
     }
 
+    /// <summary>
+    /// Asked by the loop alone. A flags enum can be looped over without being a sequence, and answering for one in
+    /// <see cref="Of"/> would hand a lone flag whole to a <c>params</c> array.
+    /// </summary>
+    public static IMistType? OfLoop(IMistType collection)
+    {
+        return FlagsOf(collection) ?? Of(collection);
+    }
+
+    public static EnumType? FlagsOf(IMistType collection)
+    {
+        return Ancestry.Unwrap(collection) is EnumType { IsFlags: true } flags ? flags : null;
+    }
+
     public static IMistType? FromClr(IMistType collection, BuilderContext context)
     {
         return Of(collection) is { } element && Argument(collection, WellKnownTypes.Array) is null && Declaring(collection) is MemberType { Assembly.Kind: MistAssemblyKind.Ambient }
             ? RunTimeClosings.Lift(element, context.Resolver.LookupWellKnown(WellKnownTypes.Void), context.ProgramModel.TypeInterner)
-            : Of(collection);
+            : OfLoop(collection);
     }
 
     public static EnumerationMembers Members(IMistType collection, SyntaxNode node, Scope scope, BuilderContext context)

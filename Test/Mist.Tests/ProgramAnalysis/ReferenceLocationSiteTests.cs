@@ -98,6 +98,66 @@ public sealed class ReferenceLocationSiteTests
         Assert.Equal("MIST0209", refusal.Number.Value);
     }
 
+    [Theory]
+    [InlineData("temporary", ByRefDirection.Ref, "MIST0209")]
+    [InlineData("conditional", ByRefDirection.Ref, "MIST0209")]
+    [InlineData("readonly-field", ByRefDirection.Ref, "MIST0262")]
+    [InlineData("readonly-static-field", ByRefDirection.Ref, "MIST0262")]
+    [InlineData("readonly-reference", ByRefDirection.Ref, "MIST0208")]
+    [InlineData("readonly-local", ByRefDirection.Ref, null)]
+    [InlineData("readonly-parameter", ByRefDirection.Ref, null)]
+    [InlineData("constructed-readonly-field", ByRefDirection.Ref, null)]
+    [InlineData("writable-reference", ByRefDirection.Ref, null)]
+    [InlineData("local", ByRefDirection.Ref, null)]
+    [InlineData("temporary", ByRefDirection.In, null)]
+    [InlineData("readonly-field", ByRefDirection.In, null)]
+    [InlineData("temporary", ByRefDirection.None, null)]
+    [InlineData("readonly-field", ByRefDirection.None, null)]
+    [InlineData("temporary", ByRefDirection.Ref, "MIST0209", "copyable-owned")]
+    [InlineData("conditional", ByRefDirection.Ref, "MIST0209", "copyable-owned")]
+    [InlineData("readonly-field", ByRefDirection.Ref, "MIST0262", "copyable-owned")]
+    [InlineData("readonly-reference", ByRefDirection.Ref, "MIST0208", "copyable-owned")]
+    [InlineData("readonly-local", ByRefDirection.Ref, null, "copyable-owned")]
+    [InlineData("constructed-readonly-field", ByRefDirection.Ref, null, "copyable-owned")]
+    [InlineData("local", ByRefDirection.Ref, null, "copyable-owned")]
+    [InlineData("temporary", ByRefDirection.Ref, null, "owned")]
+    [InlineData("readonly-field", ByRefDirection.Ref, null, "owned")]
+    public void AClrExtensionWritesOnlyAReceiverThatIsWritableStorage(string shape, ByRefDirection direction, string? expected, string kind = "plain")
+    {
+        var frames = new FrameFragments();
+        var point = kind == "plain" ? frames.Point : HandBuiltModel.OwnedStruct("Count");
+        if(kind == "owned")
+        {
+            point.MethodsList.Add(new Method("Drop", frames.Model.Type("Void"), [], default) { DeclaringType = point });
+        }
+
+        var holder = HandBuiltModel.Class("Holder");
+        var isStatic = shape == "readonly-static-field";
+        var field = new Field("Fixed", point, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true, IsStatic = isStatic }) { DeclaringType = holder };
+        var readonlyParameter = new Parameter("p", point, new ParameterModifier(true, false, OwnershipKind.Unrestricted));
+        var make = new Method("Make", point, [], new MemberModifiers { IsStatic = true });
+        var share = new Method("Share", point, [], new MemberModifiers { IsStatic = true, IsRef = true, ReturnsReadonlyRef = shape == "readonly-reference" });
+        Expression receiver = shape switch
+        {
+            "temporary" => FrameFragments.Call(make, null, 37),
+            "conditional" or "local" => FrameFragments.Ref(new LocalVariable("c", point), 37),
+            "readonly-local" => FrameFragments.Ref(new LocalVariable("c", point) { IsReadonly = true }, 37),
+            "readonly-parameter" => FrameFragments.Ref(new LocalVariable("p", point) { IsReadonly = true, Parameter = readonlyParameter }, 37),
+            "readonly-reference" or "writable-reference" => FrameFragments.Call(share, null, 37),
+            _ => new FieldReferenceExpression(HandBuiltModel.Node(37), field),
+        };
+        var slot = frames.ClrExtension(direction);
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), receiver, slot.Name, slot.ReturnType, isConditional: shape == "conditional");
+        var call = new InvocationExpression(HandBuiltModel.Node(), callee, [], slot.ReturnType, slot, []);
+        object member = shape == "constructed-readonly-field"
+            ? new Constructor("Holder", holder, [], default) { DeclaringType = holder }
+            : new Method("Use", frames.Integer, [], default) { DeclaringType = holder };
+
+        var findings = frames.Model.Analyze(new PositionAnalyzer(), call, member: member);
+
+        Assert.Equal(expected is null ? [] : [(expected, 38)], findings.Select(finding => (finding.Number.Value, finding.Position().Start.Column)));
+    }
+
     private IMistType Integer => model.Type("Int32");
 
     private InvocationExpression Abs(int offset = 0)

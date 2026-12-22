@@ -53,6 +53,7 @@ internal static class ExtensionSpecialization
             ClosedBlock = block,
             DeclaringBlock = block,
             SequenceLengthOperation = method.SequenceLengthOperation,
+            ClrReceiver = method.ClrReceiver,
             SourceDeclaration = method,
             DeclaringType = method.DeclaringType,
             DeclarationNode = method.DeclarationNode,

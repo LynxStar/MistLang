@@ -155,7 +155,7 @@ public sealed class KeywordIdentifierEmissionTests
     [Fact]
     public void AnAttributesNamedArgumentIsVerbatim()
     {
-        var attribute = new DeclaredAttribute(HandBuiltModel.Class("Marker"), [], [("fixed", HandBuiltModel.Literal(Integer, 1L))]);
+        var attribute = new DeclaredAttribute(HandBuiltModel.Node(), HandBuiltModel.Class("Marker"), [], [("fixed", HandBuiltModel.Literal(Integer, 1L))]);
 
         Assert.Equal("[Marker(@fixed = 1)] ", AttributeEmitter.Inline([attribute], new DiagnosticBag()));
     }

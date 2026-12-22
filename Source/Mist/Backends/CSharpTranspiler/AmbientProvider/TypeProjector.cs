@@ -84,9 +84,6 @@ internal static class TypeProjector
 
     private static bool HasCustomAttribute(Type clrType, string fullyQualifiedName)
     {
-        return clrType
-            .GetCustomAttributesData()
-            .Any(attribute => attribute.AttributeType.FullName == fullyQualifiedName)
-            ;
+        return ClrAttributes.Contain(clrType.GetCustomAttributesData(), fullyQualifiedName);
     }
 }

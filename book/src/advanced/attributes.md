@@ -127,11 +127,13 @@ Attributes can be placed on the following declarations:
 |-------------|---------|
 | Class | `[Serializable] class Config { }` |
 | Struct | `[Serializable] struct Point { }` |
-| Enum | `[Flags] enum Permissions { }` |
+| Enum | `[Obsolete] enum Permissions { Read, Write }` |
 | Abstract type | `[Obsolete] abstract Animal { }` |
 | Method | `[Fact] public void TestAdd() { }` |
 | Constructor | `[Obsolete] MyClass() { }` |
 | Field | `[Range(0, 100)] public int Score;` |
+
+The .NET attribute `[Flags]` applies to .NET enums only, so the compiler refuses it on a Mist enum and on every other Mist declaration.
 
 Attributes are only recognized in declaration position — before modifiers and the declaration keyword. A `[` in expression position (array literals, index access) is parsed as its normal expression meaning, not as an attribute.
 

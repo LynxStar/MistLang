@@ -172,7 +172,9 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             }
 
             _ = slotViews.CheckSignature(slot.Type, answer.Type, substitution, answer.Name, answer.DeclarationNode ?? at);
-            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter))
+            var forwarded = ReferenceEquals(answer.DeclaringType, concrete)
+                && mappings?.Mappings.OfType<PropertyMapping>().Any(mapping => ReferenceEquals(mapping.Source, answer)) == true;
+            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter, forwarded || ConformsNatively(answer.DeclaringType, abstractType)))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, at, [],
@@ -205,7 +207,7 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 _ = slotViews.CheckSignature(declared.Type, supplied.Type, substitution, "this[]", location, includeDirectView: true);
             }
 
-            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter))
+            foreach(var accessor in MissingAccessors(slot.Getter, slot.Setter, answer.Getter, answer.Setter, ConformsNatively(answer.DeclaringType, abstractType)))
             {
                 context.Report(
                     ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, at, [],
@@ -439,17 +441,28 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
     }
 
     private static IEnumerable<string> MissingAccessors(
-        PropertyAccessor? slotGetter, PropertyAccessor? slotSetter, PropertyAccessor? getter, PropertyAccessor? setter)
+        PropertyAccessor? slotGetter, PropertyAccessor? slotSetter, PropertyAccessor? getter, PropertyAccessor? setter, bool reachesPrivate)
     {
-        if(slotGetter is not null && getter is null)
+        if(slotGetter is not null && !answers(getter))
         {
             yield return "get";
         }
 
-        if(slotSetter is not null && setter is null)
+        if(slotSetter is not null && !answers(setter))
         {
             yield return "set";
         }
+
+        bool answers(PropertyAccessor? accessor)
+        {
+            return accessor is not null && (reachesPrivate || accessor.Accessibility == Accessibility.Public);
+        }
+    }
+
+    private static bool ConformsNatively(MemberType? declaring, AbstractType abstractType)
+    {
+        return declaring is ConcreteType { Assembly.Kind: MistAssemblyKind.Ambient }
+            && Reached(declaring.BaseAbstractTypes, interner: null).Any(each => ReferenceEquals(each.Abstract, abstractType));
     }
 
     internal static IEnumerable<(AbstractType Abstract, TypeSubstitution Substitution)> Reached(

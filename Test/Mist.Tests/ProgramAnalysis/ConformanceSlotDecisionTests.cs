@@ -183,6 +183,72 @@ public sealed class ConformanceSlotDecisionTests
         Assert.Equal($"'Thing.{answer.Name}' does not implement the '{missing}' accessor required by abstract type 'IContract'.", finding.Message);
     }
 
+    [Theory]
+    [InlineData("own", "MIST0188")]
+    [InlineData("inherited", "MIST0188")]
+    [InlineData("mapped", "")]
+    [InlineData("mapped from a base", "MIST0188")]
+    [InlineData("beside a mapping", "MIST0188")]
+    public void APrivateSetterFillsASetSlotOnlyThroughAMappingOfTheConformersOwnProperty(string answered, string expected)
+    {
+        var contract = Contract();
+        var slot = new Property("Label", Text, DeclarationFragments.Public) { DeclaringType = contract, Getter = new PropertyAccessor(), Setter = new PropertyAccessor() };
+        contract.PropertiesList.Add(slot);
+        var concrete = Conformer();
+        var declarer = concrete;
+        if(answered is "inherited" or "mapped from a base")
+        {
+            declarer = fragment.Class("Base");
+            concrete.BaseType = declarer;
+        }
+
+        var answer = new Property("Label", Text, DeclarationFragments.Public)
+        {
+            DeclaringType = declarer,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true, Accessibility = Accessibility.Private },
+        };
+        declarer.PropertiesList.Add(answer);
+        if(answered is "own" or "inherited")
+        {
+            concrete.BaseAbstractTypes.Add(contract);
+        }
+        else
+        {
+            concrete.ConformancesList.Add(new ConformanceDeclaration(concrete, contract, "Refusal",
+                answered == "beside a mapping" ? [] : [new PropertyMapping(answer, slot, contract)], [], HandBuiltModel.Node(40)));
+        }
+
+        var findings = fragment.Run(new ConformanceAnalyzer());
+
+        Assert.Equal(expected, string.Join(", ", findings.Select(finding => finding.Number.Value)));
+        Assert.All(findings, finding => Assert.Equal("'Thing.Label' does not implement the 'set' accessor required by abstract type 'IContract'.", finding.Message));
+    }
+
+    [Theory]
+    [InlineData(true, "MIST0188")]
+    [InlineData(false, "")]
+    public void APrivateIndexerSetterFillsNoSetSlot(bool slotSets, string expected)
+    {
+        var contract = Contract();
+        contract.IndexersList.Add(new Indexer(Text, [new Parameter("at", Integer)], DeclarationFragments.Public)
+        {
+            DeclaringType = contract,
+            Getter = new PropertyAccessor(),
+            Setter = slotSets ? new PropertyAccessor() : null,
+        });
+        var concrete = Conformer();
+        concrete.BaseAbstractTypes.Add(contract);
+        concrete.IndexersList.Add(new Indexer(Text, [new Parameter("at", Integer)], DeclarationFragments.Public)
+        {
+            DeclaringType = concrete,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = new PropertyAccessor { IsAuto = true, Accessibility = Accessibility.Private },
+        });
+
+        Assert.Equal(expected, string.Join(", ", fragment.Run(new ConformanceAnalyzer()).Select(finding => finding.Number.Value)));
+    }
+
     [Fact]
     public void AMappedMemberThatDoesNotReturnOwnedIsNamedAndReportedWhereItIsDeclared()
     {

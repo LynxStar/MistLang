@@ -85,7 +85,7 @@ internal sealed class ChainLifetimes
         return LocalLifetimes.Solved(root, constructor, handsOn: Forwarded(index) is null, lends: !Hands(index), entering: entries[index]);
     }
 
-    private Parameter? Forwarded(int index)
+    public Parameter? Forwarded(int index)
     {
         return LifetimeOwners.Of(call.Arguments[index], constructor, holder: null).OwnerOf(call.Arguments[index]) as Parameter;
     }

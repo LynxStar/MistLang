@@ -33,12 +33,13 @@ internal static class ChainOperands
         var lent = LentValues.Of(call).Where(found => !found.Parameter.Modifier.IsRef).Select(found => found.Value).ToList();
         var taken = HeldOperands.Of(call).ToList();
         var captured = new List<Captured>();
+        var held = ChainLifetimes.Of(constructor);
         for(var i = 0; i < call.Arguments.Count; i++)
         {
             var operand = Operands.Unwrapped(call.Arguments[i]);
             var leaves = Operands.Selected(operand).ToList();
             var lends = leaves.TrueForAll(lent.Contains);
-            if((lends || taken.Contains(operand) || HandsSelection(call, i)) && ParameterAt(chained, call.Arguments.Count, i) is { } parameter
+            if((lends || taken.Contains(operand) || (held?.Forwarded(i) is null && HandsSelection(call, i))) && ParameterAt(chained, call.Arguments.Count, i) is { } parameter
                 && !ConstructionLowering.Carries(parameter.Type))
             {
                 captured.Add(new Captured(call.Arguments[i], operand, i, lends, BodyEmitter.TemporaryName()));

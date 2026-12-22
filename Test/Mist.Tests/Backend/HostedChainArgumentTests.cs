@@ -7,6 +7,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -85,6 +86,20 @@ public sealed class HostedChainArgumentTests
         var clause = Assert.Single(Regex.Matches(emitted, @"out var (?<held>__e\d+)\), (?<host>__ChainArgument\d+)\(__construct_T_0, \k<held>\)\)"));
         Assert.Matches($@"static T {clause.Groups["host"].Value}\({Regex.Escape(Factory)}, Token (?<held>__e\d+)\)\s*\{{\s*try\s*\{{\s*return __construct_T_0\(\);\s*\}}\s*"
             + @"catch\s*\{\s*\k<held>\.Drop\(\);\s*throw;", emitted);
+    }
+
+    [Fact]
+    public void AParameterForwardedThroughItsOnlyArmEndsOnceWhereALaterArgumentThrows()
+    {
+        var bound = f.Local("e");
+        var arm = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), f.Token, bound), null, LifetimeFragments.Ref(bound));
+
+        var emitted = Emit([kept],
+            (LifetimeFragments.Owned("t", f.Token), new SwitchExpression(HandBuiltModel.Node(), LifetimeFragments.Ref(kept), [arm], f.Token)),
+            (new Parameter("n", f.Int32), f.Call(f.Risky)));
+
+        Assert.Matches(@"return Sink\.Risky\(\);\s*\}\s*catch\s*\{\s*a\.Drop\(\);\s*throw;", emitted);
+        Assert.DoesNotContain("out var", emitted, StringComparison.Ordinal);
     }
 
     [Fact]

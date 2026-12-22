@@ -24,6 +24,7 @@ public sealed class UnknownClosingCarrierTests
 
         var carrier = Carrier(union);
 
+        Assert.True(UnionCarrierEmitter.IsDeclarable(union));
         Assert.DoesNotContain($"operator {name}(dynamic", carrier, StringComparison.Ordinal);
         Assert.DoesNotContain("is dynamic", carrier, StringComparison.Ordinal);
         Assert.Contains($"public static {name} {UnionCarrierNames.EntryFactory(closed, union)}(dynamic value)", carrier, StringComparison.Ordinal);

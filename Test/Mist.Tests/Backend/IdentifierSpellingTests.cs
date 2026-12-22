@@ -19,6 +19,17 @@ public sealed class IdentifierSpellingTests
     }
 
     [Theory]
+    [InlineData("file")]
+    [InlineData("partial")]
+    [InlineData("record")]
+    [InlineData("required")]
+    [InlineData("scoped")]
+    public void AContextualKeywordCSharpRefusesAsATypeNameIsWrittenVerbatim(string name)
+    {
+        Assert.Equal("@" + name, IdentifierSpelling.Of(name));
+    }
+
+    [Theory]
     [InlineData("var")]
     [InlineData("value")]
     [InlineData("nameof")]

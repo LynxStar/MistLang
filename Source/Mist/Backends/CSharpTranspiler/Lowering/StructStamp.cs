@@ -101,26 +101,9 @@ internal static class StructStamp
 
     private static IEnumerable<IMistType> Members(StructType definition, TypeSubstitution closing)
     {
-        var named = new HashSet<string>(StringComparer.Ordinal);
-        var levels = StructFlattener.CollectAncestors(definition).Reverse()
-            .Select(ancestor => (Struct: ancestor.Definition, Closing: closing.ThroughPath(ancestor.Path, interner: null)))
-            .Prepend((Struct: definition, Closing: closing));
-
-        foreach(var (level, reached) in levels)
-        {
-            foreach(var field in level.FieldsList.Where(field => !field.Modifiers.IsStatic))
-            {
-                yield return reached.Apply(field.Type, interner: null);
-            }
-
-            foreach(var property in level.PropertiesList)
-            {
-                if(named.Add(property.Name) && property.Modifiers is { IsStatic: false } && property.HasBackingStorage)
-                {
-                    yield return reached.Apply(property.Type, interner: null);
-                }
-            }
-        }
+        return definition.FieldsList.Where(field => !field.Modifiers.IsStatic).Select(field => closing.Apply(field.Type, interner: null))
+            .Concat(definition.PropertiesList.Where(property => property.Modifiers is { IsStatic: false } && property.HasBackingStorage)
+                .Select(property => closing.Apply(property.Type, interner: null)));
     }
 
     public static bool Needed(IMistType type)
@@ -224,16 +207,33 @@ internal static class StructStamp
             ConstructedType { Definition: StructType definition } constructed => SlotRoutes.ValueRouted(definition).Count > 0
                 && !Valid(constructed, valid)
                 ? constructed
-                : HeldByValue(Members(definition, TypeSubstitution.ForReceiver(constructed)), seen, inner),
-            StructType definition => HeldByValue(Members(definition, TypeSubstitution.Empty), seen, inner),
-            TupleType tuple => HeldByValue(tuple.ElementTypes, seen, inner),
-            NamedTupleType named => HeldByValue(named.ElementTypes, seen, inner),
+                : HeldByValue(definition, TypeSubstitution.ForReceiver(constructed), seen, inner),
+            StructType definition => HeldByValue(definition, TypeSubstitution.Empty, seen, inner),
+            TupleType tuple => tuple.ElementTypes.Select(element => HeldByValue(element, seen, inner)).FirstOrDefault(found => found is not null),
+            NamedTupleType named => named.ElementTypes.Select(element => HeldByValue(element, seen, inner)).FirstOrDefault(found => found is not null),
             _ => null,
         };
     }
 
-    private static ConstructedType? HeldByValue(IEnumerable<IMistType> parts, HashSet<IMistType> seen, Checked valid)
+    private static ConstructedType? HeldByValue(StructType definition, TypeSubstitution closing, HashSet<IMistType> seen, Checked valid)
     {
-        return parts.Select(part => HeldByValue(part, seen, valid)).FirstOrDefault(found => found is not null);
+        foreach(var field in definition.FieldsList)
+        {
+            if(!field.Modifiers.IsStatic && HeldByValue(closing.Apply(field.Type, interner: null), seen, valid) is { } inField)
+            {
+                return inField;
+            }
+        }
+
+        foreach(var property in definition.PropertiesList)
+        {
+            if(property.Modifiers is { IsStatic: false } && property.HasBackingStorage
+                && HeldByValue(closing.Apply(property.Type, interner: null), seen, valid) is { } inProperty)
+            {
+                return inProperty;
+            }
+        }
+
+        return null;
     }
 }

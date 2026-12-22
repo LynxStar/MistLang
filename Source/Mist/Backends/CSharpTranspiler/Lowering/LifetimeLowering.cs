@@ -145,7 +145,9 @@ internal static class LifetimeLowering
             ? [.. LentValues.Initializing(initializer), .. StructLeases.Held(declared, Active.Tiers, CloneDemand.Clones ?? FlowGraphs.Shared.Clones, awaitFollows)]
             : LentValues.Once(statement, Active.Tiers);
         var initializerReceivers = declared is null ? [] : ScopedInitializerReceivers(declared);
-        var held = once.Where(value => !initializerReceivers.Contains(value)).Concat(LentValues.HeldBy(statement).Where(Active.HoldsOperand))
+        var suspends = BodyEmitter.MaySuspendHolding(statement);
+        var held = once.Where(value => !initializerReceivers.Contains(value))
+            .Concat(LentValues.HeldBy(statement).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
             .Select(value => Hold(value, writer)).ToList();
         var repeated = LentValues.Repeated(statement).Select(value => Hold(value, writer)).ToList();
 
@@ -159,7 +161,15 @@ internal static class LifetimeLowering
 
     public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer)
     {
-        return lent is null ? [] : [.. LentValues.Within(root).Concat(LentValues.HeldWithin([root]).Where(Active.HoldsOperand)).Select(value => Hold(value, writer))];
+        if(lent is null)
+        {
+            return [];
+        }
+
+        var suspends = BodyEmitter.MaySuspendHolding(root);
+        return [.. LentValues.Within(root)
+            .Concat(LentValues.HeldWithin([root]).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
+            .Select(value => Hold(value, writer))];
     }
 
     internal static List<Expression> ScopedInitializerReceivers(LocalDeclarationStatement declaration)

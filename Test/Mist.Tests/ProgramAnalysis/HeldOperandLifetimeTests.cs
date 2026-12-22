@@ -92,6 +92,26 @@ public sealed class HeldOperandLifetimeTests
         Assert.Contains("MistOwnership.Handed", emitted[made..handed], StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStackOnlyOperandIsHeldOnlyWhereNothingSuspendsWhileItIsHeld(bool suspends)
+    {
+        var make = new Method("MakeLease", f.Lease, [], new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+        var keep = new Method("Keep", f.Void, [new Parameter("lease", f.Lease), new Parameter("n", f.Int32)], new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
+        var fresh = f.Call(make);
+        Expression later = suspends ? Drop(f.Local("pending", f.Task)) : f.Call(f.Risky);
+        var body = HandBuiltModel.Block(Run(f.Call(keep, fresh, later)));
+        var plan = LocalLifetimes.Plan(body);
+        using var active = LifetimeLowering.Enter(plan);
+
+        var emitted = Emitted(body);
+
+        Assert.True(plan.HoldsOperand(fresh));
+        Assert.Equal(!suspends, emitted.Contains(".Drop();", StringComparison.Ordinal));
+    }
+
     [Fact]
     public void ANamedLocalStoredInAnArrayIsHandedOnAtTheLastElementThatMayThrow()
     {

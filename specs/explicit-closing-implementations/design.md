@@ -148,6 +148,8 @@ Answer: the Qualified_Member, else the member the closing's `with` mapping names
 slot's default. `QualifiedAnswers.At` gives the same Answer for one closing.
 
 - One Answer: the backend writes the call to the qualified member (Requirement 7.4).
+  A receiver typed by a type parameter is answered by the class that bounds it (generic-constraints
+  Requirement 6.3), unless another bound reaches the abstract itself, through which C# then dispatches.
 - More than one: `QualifiedMemberAnalyzer` reports `MIST0638` at the call, method group, property access
   or property reference (Requirements 7.3, 7.5, 7.7 to 7.10).
 

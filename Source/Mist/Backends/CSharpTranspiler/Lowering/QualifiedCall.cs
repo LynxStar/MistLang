@@ -58,7 +58,22 @@ internal static class QualifiedCall
             };
         }
 
-        return receiver is not null && QualifiedAnswers.Call(receiver, selected) is [{ Qualified: true } only] ? HiddenName(only.Member) : null;
+        return CallReceiver(receiver, selected) is { } type && QualifiedAnswers.Call(type, selected) is [{ Qualified: true } only] ? HiddenName(only.Member) : null;
+    }
+
+    private static IMistType? CallReceiver(IMistType? receiver, object? selected)
+    {
+        if(receiver is null || (OptionalUnion.InnerType(receiver) ?? receiver) is not TypeParameter)
+        {
+            return receiver;
+        }
+
+        // C# dispatches through a bound that reaches the abstract, so an argument deriving from the class keeps its own answer.
+        var dispatched = AbstractDispatch.Bounds(receiver).Where(bound => (bound is ConstructedType constructed ? constructed.Definition : bound) is AbstractType);
+
+        return ConformanceAnalyzer.ReachedTypes(dispatched, interner: null, conformer: null)
+            .Any(each => ReferenceEquals(each.Abstract, QualifiedAnswers.SlotOwner(selected)))
+            ? null : DefaultSlots.ConcreteReceiver(receiver);
     }
 
     public static IMistType? Through(IMistType? receiver, Method? selected)

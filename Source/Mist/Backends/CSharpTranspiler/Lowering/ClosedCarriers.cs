@@ -35,7 +35,8 @@ internal static class ClosedCarriers
     {
         return subject is not null && BodyEmitter.Unaliased(subject) is var written && BodyEmitter.Unaliased(OptionalUnion.InnerType(written) ?? written) is TypeParameter present
             && ConversionRelation.Unrefined(BodyEmitter.Unaliased(TypeNameEmitter.Closed(present))) is not (TypeParameter or UnionType or UnknownType) and var held
-            && ConversionRelation.Unrefined(BodyEmitter.Unaliased(TypeNameEmitter.Closed(tested))) is var asked && !ConversionRelation.IsImplicit(held, asked);
+            && ConversionRelation.Unrefined(BodyEmitter.Unaliased(TypeNameEmitter.Closed(tested))) is not UnknownType and var asked
+            && !ConversionRelation.IsIdentity(held, asked) && !ConversionRelation.Inherits(held, asked);
     }
 
     private static bool Asks(Pattern pattern)

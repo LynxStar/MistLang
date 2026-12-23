@@ -369,7 +369,11 @@ internal static partial class BodyEmitter
                 writer.Append($"{CapturedReceivers.BoxType(arrayStorage)}.TrackArray(");
             }
 
-            EmitCoerced(argument, parameter?.Type, writer, diagnostics, entered: closedTarget);
+            if(!EmitClosedArgument(argument, parameter, closedTarget, writer, diagnostics))
+            {
+                EmitCoerced(argument, parameter?.Type, writer, diagnostics, entered: closedTarget);
+            }
+
             if(arrayStorage is not null)
             {
                 writer.Append(")");
@@ -391,7 +395,28 @@ internal static partial class BodyEmitter
             return;
         }
 
-        EmitCoerced(argument, closedTarget ?? parameter?.Type, writer, diagnostics);
+        if(!EmitClosedArgument(argument, parameter, closedTarget, writer, diagnostics))
+        {
+            EmitCoerced(argument, closedTarget ?? parameter?.Type, writer, diagnostics);
+        }
+    }
+
+    private static bool EmitClosedArgument(
+        Expression argument, Parameter? parameter, IMistType? closedTarget, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if((closedTarget ?? parameter?.Type) is not { } slot || parameter is { Modifier.IsRef: true })
+        {
+            return false;
+        }
+
+        var selected = ClosedOperands.Element(argument.Type, slot);
+        if(ClosedOperands.CastAt(argument.Type, selected) is null)
+        {
+            return false;
+        }
+
+        writer.Append(RenderExplicitUnionEntry(argument, selected, diagnostics));
+        return true;
     }
 
     /// <summary>

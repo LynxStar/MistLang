@@ -700,8 +700,10 @@ internal static partial class BodyEmitter
 
     private static string Concatenated(Expression operand, int precedence, DiagnosticBag diagnostics)
     {
-        return InvariantCulture.Fixes(operand.Type)
+        return InvariantCulture.Joins(operand.Type)
             ? RenderAt(operand, precedence, diagnostics)
+            : InvariantCulture.Fixes(operand.Type)
+            ? $"((object){RenderAt(operand, PrefixPrecedence, diagnostics)})"
             : InvariantCulture.Text(RenderAt(operand, PostfixPrecedence, diagnostics), operand.Type);
     }
 

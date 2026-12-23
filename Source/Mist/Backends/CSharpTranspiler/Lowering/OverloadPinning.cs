@@ -164,7 +164,7 @@ internal static class OverloadPinning
 
         if(argument is not ThisExpression && argument.Type is not TypeParameter)
         {
-            return null;
+            return argument.Type is ITupleType ? null : ClosedOperands.CastAt(argument.Type, target);
         }
 
         return target is not (UnknownType or MemberType or ConstructedType { Definition: MemberType }) || Mentions(target) ? null : TypeNameEmitter.Emit(target);

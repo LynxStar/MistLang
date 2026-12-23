@@ -130,7 +130,9 @@ internal static partial class BodyEmitter
                     var held = TemporaryName();
                     writer.Append($"var {held}");
                     using var subject = Subject(UnknownType.Instance);
-                    hoisted.Add(new HoistedTest(RenderPatternCondition(pattern, pattern is ComparisonPattern ? $"(object){held}" : $"{held}.Payload", diagnostics), ReadsSlot(pattern)));
+                    hoisted.Add(new HoistedTest(pattern is ComparisonPattern constant
+                        ? $"({BooleanPatternConditions.OfItsOwnType(constant, $"{held}.Payload", bound => Render(bound, diagnostics))})"
+                        : RenderPatternCondition(pattern, $"{held}.Payload", diagnostics), ReadsSlot(pattern)));
                 }
                 else
                 {

@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -295,6 +296,40 @@ public sealed class RestatedDefaultEntryEmissionTests
 
         Assert.Equal(restated, emitted.Contains("public string Take(int a)", StringComparison.Ordinal));
         Assert.Equal(restated, emitted.Contains("public string Take(string a)", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("nested nullability", "public string Take(Probe.List<string> a)")]
+    [InlineData("tuple element names", "public string Take((string x, string y) a)")]
+    [InlineData("kind of ref", "public string Take(ref readonly string a)")]
+    public void AClassRestatesOneOfTwoDefaultsThatCSharpCannotOverload(string difference, string restated)
+    {
+        var text = new ClassType("String", "Standard", null, null, null);
+        var optional = new UnionType([text, new StructType("Void", "Standard", null, null, null)]);
+        var list = new ClassType("List", "Probe", null, null, null);
+        list.TypeParametersList.Add(new TypeParameter("T", 0, list.Scope, list));
+        Parameter[] parameters = difference switch
+        {
+            "nested nullability" => [new("a", new ConstructedType(list, [text])), new("a", new ConstructedType(list, [optional]))],
+            "tuple element names" => [new("a", new NamedTupleType(new TupleType([text, text]), ["x", "y"])), new("a", new NamedTupleType(new TupleType([optional, text]), ["a", "b"]))],
+            _ => [new("a", text, new ParameterModifier(true, true, default, ByRefDirection.In)), new("a", text, new ParameterModifier(false, true, default, ByRefDirection.Ref))],
+        };
+        var conformer = new ClassType("Plain", "Probe", null, null, null);
+        foreach(var (name, parameter) in new[] { "IFirst", "ISecond" }.Zip(parameters))
+        {
+            var source = new AbstractType(name, "Probe", null, null, null);
+            source.MethodsList.Add(new Method("Take", text, [parameter], default)
+            {
+                Body = HandBuiltModel.Block(new ReturnStatement(HandBuiltModel.Literal(text, name), text)),
+                DeclaringType = source,
+            });
+            conformer.BaseAbstractTypes.Add(source);
+        }
+
+        var take = Assert.Single(Emitted(conformer).Split('\n'), line => line.Contains(" Take(", StringComparison.Ordinal));
+
+        Assert.Equal(restated, take.Trim());
     }
 
     private static string Emitted(MemberType type, VariadicUseRegistry? uses = null)

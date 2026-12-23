@@ -392,12 +392,12 @@ internal static class DefaultMemberDuplication
     {
         var publicDefaults = restated.Where(entry => !entry.Explicit && !entry.NeedsAsyncStorage && entry.GeneratedName is null
             && !entry.RoutedClosing && !AbstractDispatch.Dispatched(entry.Method));
-        return publicDefaults.Any(entry => entry.Method.Name == method.Name
-                && InterfaceHiding.SameMethodSignature(method, substitution, entry.Method, Closing(type, entry)))
-            || (type is StructType
-                ? declared.Any(candidate => candidate.ImplementedClosing is null
+        return type is StructType
+            ? publicDefaults.Any(entry => InterfaceHiding.SameMethodSignature(method, substitution, entry.Method, Closing(type, entry)))
+                || declared.Any(candidate => candidate.ImplementedClosing is null
                     && InterfaceHiding.SameMethodSignature(method, substitution, candidate, TypeSubstitution.Empty))
-                : Claims(declared, method.Name, ValuePack.Expand(method.ParametersList, substitution, interner: null).Count));
+            : publicDefaults.Any(entry => InterfaceHiding.SameOverload(method, substitution, entry.Method, Closing(type, entry)))
+                || Claims(declared, method.Name, ValuePack.Expand(method.ParametersList, substitution, interner: null).Count);
     }
 
     public static string? ClosingCallName(Method? method, IMistType? held)

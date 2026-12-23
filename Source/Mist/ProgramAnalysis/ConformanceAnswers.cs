@@ -1,4 +1,5 @@
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
@@ -47,10 +48,10 @@ internal static class ConformanceAnswers
             }
         }
 
-        foreach(var filler in SlotSignatures.ExactFirst(fillers, slot, substitution, interner))
+        foreach(var nearest in SlotSignatures.ExactFirst(fillers, slot, substitution, interner))
         {
-            if(filler.Method is { } method && method.Name == slot.Name
-                && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner))
+            if(Answers(slot, nearest, substitution, interner)
+                && Kept(slot, nearest, substitution, fillers, interner) is { Method: { } method } filler)
             {
                 if(method.ConstraintOverloadName is not null)
                 {
@@ -72,16 +73,16 @@ internal static class ConformanceAnswers
     public static bool IsAmbiguous(
         Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner)
     {
-        var first = SlotSignatures.ExactFirst(fillers, slot, substitution, interner).FirstOrDefault(filler => filler.Method is { } method
-            && method.Name == slot.Name && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner));
+        var nearest = SlotSignatures.ExactFirst(fillers, slot, substitution, interner).FirstOrDefault(filler => Answers(slot, filler, substitution, interner));
+        var first = nearest is null ? null : Kept(slot, nearest, substitution, fillers, interner);
 
         return first?.Method is { ConstraintOverloadName: not null } overload && Admitted(slot, overload, substitution, fillers, interner).Skip(1).Any();
     }
 
     public static ConformanceAnalyzer.Filler? Forwarded(Method slot, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers)
     {
-        var first = fillers.FirstOrDefault(filler => filler.Method is { } method && method.Name == slot.Name
-            && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner: null));
+        var nearest = fillers.FirstOrDefault(filler => Answers(slot, filler, substitution, interner: null));
+        var first = nearest is null ? null : Kept(slot, nearest, substitution, fillers, interner: null);
 
         return first?.Method is { ConstraintOverloadName: not null } overload
             ? Admitted(slot, overload, substitution, fillers, interner: null).FirstOrDefault()
@@ -94,8 +95,62 @@ internal static class ConformanceAnswers
         return fillers.Where(other => other.Method is { ConstraintOverloadName: not null } candidate && candidate.Name == overload.Name
             && ReferenceEquals(candidate.DeclaringType, overload.DeclaringType)
             && SlotSignatures.Answers(slot, candidate, substitution, other.Substitution, interner)
-            && (candidate.DeclarationNode is not { } at
-                || !SlotSignatures.Strengthened(slot, candidate, substitution, other.Substitution, at, interner ?? new()).Any()));
+            && Admits(slot, other, substitution, interner));
+    }
+
+    /// <summary>
+    /// The filler that keeps the slot where overloads on one base chain are apart only in their constraints
+    /// (method-overloading Requirement 5.3). C# keeps a base class's implementation until a derived class lists the
+    /// interface again, so an overload declared below the nearest type that lists the abstract adds a method and fills nothing.
+    /// </summary>
+    private static ConformanceAnalyzer.Filler Kept(
+        Method slot, ConformanceAnalyzer.Filler nearest, TypeSubstitution substitution, IReadOnlyList<ConformanceAnalyzer.Filler> fillers, TypeInterner? interner)
+    {
+        var declared = nearest.Method!;
+        if(!fillers.Any(other => other.Method is { } candidate && candidate.Name == slot.Name
+            && InheritedConditions.SetApart(declared, candidate) && Answers(slot, other, substitution, interner)))
+        {
+            return nearest;
+        }
+
+        var chain = ConformanceAnalyzer.ReceiverChain(nearest.Receiver ?? declared.DeclaringType!).ToList();
+        var listed = chain.ConvertAll(link => AbstractInheritance.Reached(TypeSlots.Reached(link.Type), interner: null)
+            .Where(reached => ReferenceEquals(reached.Definition, slot.DeclaringType)).ToList());
+        var lister = listed.Index().Where(each => each.Item.Exists(reached => closes(reached.Substitution, chain[each.Index].Substitution)))
+            .Select(each => each.Index).FirstOrDefault(listed.FindIndex(each => each.Count > 0));
+        var eligible = fillers.Where(other => Answers(slot, other, substitution, interner)
+            && (ReferenceEquals(other.Method!.DeclaringType, declared.DeclaringType) || InheritedConditions.SetApart(declared, other.Method))
+            && chain.FindIndex(link => ReferenceEquals(link.Type, other.Method.DeclaringType)) >= lister).ToList();
+
+        return eligible.Find(other => Admits(slot, other, substitution, interner)) ?? eligible.FirstOrDefault() ?? nearest;
+
+        bool closes(TypeSubstitution reached, TypeSubstitution link)
+        {
+            return ((AbstractType)slot.DeclaringType!).TypeParametersList.TrueForAll(parameter => ContextKeys.Same(
+                link.Apply(reached.Apply(parameter, interner: null), interner: null), substitution.Apply(parameter, interner: null)));
+        }
+    }
+
+    public static bool LeavesToInherited(Method slot, Method own, TypeSubstitution substitution, TypeSubstitution chain,
+        IEnumerable<(ConcreteType Type, TypeSubstitution Chain)> inherited, TypeInterner? interner)
+    {
+        return !Admits(slot, new ConformanceAnalyzer.Filler(own, null, null, chain), substitution, interner)
+            && inherited.Any(link => link.Type.MethodsList.Exists(candidate =>
+                candidate is { ImplementedClosing: null, Modifiers: { IsStatic: false, Accessibility: Accessibility.Public } }
+                && new ConformanceAnalyzer.Filler(candidate, null, null, link.Chain) is var filler
+                && InheritedConditions.SetApart(own, candidate) && Answers(slot, filler, substitution, interner) && Admits(slot, filler, substitution, interner)));
+    }
+
+    private static bool Answers(Method slot, ConformanceAnalyzer.Filler filler, TypeSubstitution substitution, TypeInterner? interner)
+    {
+        return filler.Method is { } method && method.Name == slot.Name
+            && SlotSignatures.Answers(slot, method, substitution, filler.Substitution, interner);
+    }
+
+    private static bool Admits(Method slot, ConformanceAnalyzer.Filler filler, TypeSubstitution substitution, TypeInterner? interner)
+    {
+        return filler.Method is not { DeclarationNode: { } at } method
+            || !SlotSignatures.Strengthened(slot, method, substitution, filler.Substitution, at, interner ?? new()).Any();
     }
 
     public static PropertyAnswer? Property(

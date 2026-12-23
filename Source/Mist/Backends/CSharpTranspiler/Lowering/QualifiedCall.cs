@@ -90,6 +90,11 @@ internal static class QualifiedCall
             };
         }
 
+        if(BehindOverload(receiver, selected as Method, target) is not null)
+        {
+            return null;
+        }
+
         if(ReachedClosing(receiver, selected, OnSelf(target)) is { } reached && QualifiedAnswers.YieldsToPlainMember(restating!.Value.Type, reached, selected!))
         {
             return PlainName(receiver, selected);
@@ -268,12 +273,37 @@ internal static class QualifiedCall
             return constraint;
         }
 
+        if(BehindOverload(receiver, selected, target) is { } hidden)
+        {
+            return hidden;
+        }
+
         return Within(receiver, selected, OnSelf(target), throughDefault: true) is { Qualified: false, Member: Method answering } within
             && restating is { } scope
             && (answering.DeclaringType is AbstractType || MappedName(within) is null)
             && (scope.Type is not StructType || DefaultMemberDuplication.ClosingCallName(selected, receiver) is null)
             && StructRestatement(receiver, within.Member, within.Closing) is not { NeedsAsyncStorage: false }
             ? SlotLift.Base(within.Closing, scope.Type) ?? within.Closing : null;
+    }
+
+    /// <summary>
+    /// The closing a class's copy of a default calls its own slot through, where a nearer method that only its constraints
+    /// set apart hides the filler. C# would bind the slot's name on the class to that method.
+    /// </summary>
+    private static IMistType? BehindOverload(IMistType? receiver, Method? selected, Expression? target)
+    {
+        if(!OnSelf(target) || restating is not { Type: ClassType type } || RestatedReach(receiver, selected) is not var (closing, substitution))
+        {
+            return null;
+        }
+
+        var slot = selected!.SourceDeclaration ?? selected;
+        return Plain(type, slot, substitution) is { DeclaringType: ConcreteType } filler
+            && (OverloadNames.Of(filler) is null || ConformanceAnswers.Mapped(type, closing, slot, substitution, filler, interner: null) is not null)
+            && ConformanceAnalyzer.ReceiverChain(type).TakeWhile(link => !ReferenceEquals(link.Type, filler.DeclaringType)).Any(link =>
+                link.Type.MethodsList.Exists(nearer => nearer.Name == slot.Name && InheritedConditions.SetApart(nearer, filler)
+                    && SlotSignatures.Answers(slot, nearer, substitution, link.Substitution, interner: null)))
+            ? SlotLift.Base(closing, type) ?? closing : null;
     }
 
     private static string? MappedName(QualifiedAnswers.ClosingAnswer answer)

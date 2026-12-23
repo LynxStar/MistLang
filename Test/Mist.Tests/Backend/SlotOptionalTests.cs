@@ -46,7 +46,7 @@ public sealed class SlotOptionalTests
         }
 
         var words = Filling("Words", built.Type("String"));
-        using var scope = SlotOptionals.Enter(built.Model);
+        using var scope = Lifting();
 
         Assert.Equal(empty, SlotOptionals.Empty(optional));
         Assert.Equal(spelled, TypeNameEmitter.Emit(optional).TrimEnd('?'));
@@ -61,7 +61,7 @@ public sealed class SlotOptionalTests
         var optional = Optional(item);
         _ = Filling("Words", open ? new TypeParameter("T", 0, new Scope(null), null) : Optional(built.Type("String")));
 
-        using var scope = SlotOptionals.Enter(built.Model);
+        using var scope = Lifting();
 
         Assert.Equal("default(Itemλoptional)!", SlotOptionals.Empty(optional));
     }
@@ -75,7 +75,7 @@ public sealed class SlotOptionalTests
         var optional = Optional(item);
         _ = Filling("Points", HandBuiltModel.Struct("Point"));
 
-        using var scope = SlotOptionals.Enter(built.Model);
+        using var scope = Lifting();
 
         Assert.Null(SlotOptionals.Lifted(item));
         Assert.Equal("null", SlotOptionals.Empty(optional));
@@ -92,7 +92,7 @@ public sealed class SlotOptionalTests
         var other = Default("Tag", item);
         var words = Filling("Words", filler == "Point" ? HandBuiltModel.Struct(filler) : built.Type(filler));
 
-        using var scope = SlotOptionals.Enter(built.Model);
+        using var scope = Lifting();
 
         Assert.Equal((closes, false), (SlotOptionals.Closes(named), SlotOptionals.Closes(other)));
         Assert.Equal(closes, Emit(source).Contains("Itemλoptional Maybe();", StringComparer.Ordinal));
@@ -129,7 +129,7 @@ public sealed class SlotOptionalTests
             Hide(raw);
         }
 
-        using var scope = SlotOptionals.Enter(built.Model);
+        using var scope = Lifting();
         using var writes = AsyncReceiverSignatures.Enter(new Dictionary<(object, StructType), bool> { [(named, raw)] = asynchronous && form == "with block" });
         var diagnostics = new DiagnosticBag();
         var lines = Emit(raw, diagnostics);
@@ -147,7 +147,7 @@ public sealed class SlotOptionalTests
         var words = Filling("Points", HandBuiltModel.Struct("Point"));
         Hide(words);
 
-        using var scope = SlotOptionals.Enter(built.Model);
+        using var scope = Lifting();
 
         _ = Assert.Single(Emit(words), line => line == "Point? Probe.ISource<Point, Point?>.Maybe()");
     }
@@ -161,34 +161,166 @@ public sealed class SlotOptionalTests
         _ = Optional(new AssociatedType(method.TypeParametersList[0], item, source, []));
         _ = Filling("Words", filler == "Point" ? HandBuiltModel.Struct(filler) : built.Type(filler));
 
-        using var scope = SlotOptionals.Enter(built.Model);
+        using var scope = Lifting();
         using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
 
         Assert.Equal(expected, UnionSpecialization.Specializes(method));
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void TheParameterIsWithdrawnOnlyWhereNothingReadsTheEmptyOptional(bool empty)
+    [InlineData("void", true)]
+    [InlineData("void in a method emitted per closing", false)]
+    [InlineData("present", false)]
+    [InlineData("the element a .NET member may not find", true)]
+    public void AGenericNeedsTheParameterOnlyWhereItReadsTheEmptyValueAtItsOwnParameter(string form, bool expected)
     {
         var body = HandBuiltModel.Block();
         var method = Generic(body);
         var optional = Optional(new AssociatedType(method.TypeParametersList[0], item, source, []));
-        if(empty)
-        {
-            body.Statements = [new ExpressionStatement(new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, optional))];
-        }
-
         _ = Optional(item);
         _ = Filling("Points", HandBuiltModel.Struct("Point"));
+        if(form.EndsWith("closing", StringComparison.Ordinal))
+        {
+            method.ParametersList.Add(new Parameter("held", optional));
+        }
 
+        body.Statements = [new LocalDeclarationStatement(new LocalVariable("read", optional), form switch
+        {
+            "present" => HandBuiltModel.Literal(optional),
+            "void" or "void in a method emitted per closing" => Absent(optional),
+            _ => FirstOrDefault(optional),
+        })];
+
+        Assert.Equal(expected, Lifts());
+    }
+
+    [Theory]
+    [InlineData("Point", false, true)]
+    [InlineData("Point", true, true)]
+    [InlineData("String", false, false)]
+    [InlineData("optional", false, false)]
+    public void AConformerNeedsTheParameterWhereItStatesASlotAtAnOptionalTheBareParameterDoesNotSpell(string filler, bool overrides, bool expected)
+    {
+        IMistType filling = filler switch { "Point" => HandBuiltModel.Struct(filler), "optional" => Optional(built.Type("Int32")), _ => built.Type(filler) };
+        var optional = Optional(item);
+        var words = Filling("Words", filling);
+        _ = Slot("Maybe", optional, overrides ? DeclarationFragments.Returning(HandBuiltModel.Literal(optional)) : null);
+        words.MethodsList.Add(new Method("Maybe", filler == "optional" ? filling : Optional(filling), [], DeclarationFragments.Public)
+        {
+            DeclaringType = words,
+            Scope = new MethodScope(words.Scope),
+            Body = HandBuiltModel.Block(),
+        });
+
+        Assert.Equal(expected, Lifts());
+    }
+
+    [Fact]
+    public void ADefaultEveryConformerLeavesToTheInterface_NeedsNoParameter()
+    {
+        var named = Default("Maybe", Optional(item));
+        _ = Filling("Points", HandBuiltModel.Struct("Point"));
+
+        Assert.False(Lifts());
+        Assert.False(SlotOptionals.Closes(named));
+    }
+
+    [Theory]
+    [InlineData("result", false)]
+    [InlineData("result tested for absence", true)]
+    [InlineData("present argument", false)]
+    [InlineData("optional argument", true)]
+    [InlineData("method group", true)]
+    [InlineData("result tested for absence, a class member", false)]
+    [InlineData("present argument past a struct's nearer overload", true)]
+    public void ACopyNeedsTheParameterWhereACastTakesItToADefaultAndTheBareOneCannotCross(string form, bool expected)
+    {
+        var body = HandBuiltModel.Block();
+        var method = Generic(body);
+        var parameter = method.TypeParametersList[0];
+        method.ParametersList.Add(new Parameter("held", Optional(parameter)));
+        var taking = Taking();
+        var point = HandBuiltModel.Struct("Point");
+        ConcreteType words = form.EndsWith("overload", StringComparison.Ordinal) ? Declare(HandBuiltModel.Struct("Raw")) : Filling("Points", point);
+        if(words is StructType)
+        {
+            words.BaseAbstractTypes.Add(source);
+            Fill(words, point);
+            Hide(words, point);
+        }
+        else if(!form.EndsWith("member", StringComparison.Ordinal))
+        {
+            words.BaseAbstractTypes.Clear();
+            words.ConformancesList.Add(new ConformanceDeclaration(words, source, "Probe", [], [], HandBuiltModel.Node()));
+        }
+
+        body.Statements = [new ExpressionStatement(Reaching(form, taking, new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("s", parameter))))];
+        built.Model.GenericCalls.Record(method, [words]);
+
+        Assert.Equal(expected, Lifts());
+    }
+
+    [Theory]
+    [InlineData("result", false)]
+    [InlineData("present argument", false)]
+    [InlineData("optional argument", true)]
+    [InlineData("method group", true)]
+    public void AConformersCopyOfADefaultNeedsTheParameterWhereItHandsAnOptionalToTheInterface(string form, bool expected)
+    {
+        var uses = Slot("Uses", built.Type("Void"), HandBuiltModel.Block());
+        uses.Body!.Statements = [new ExpressionStatement(Reaching(form, Taking(), new ThisExpression(HandBuiltModel.Node(), source)))];
+        _ = Filling("Points", HandBuiltModel.Struct("Point"));
+
+        Assert.Equal(expected, Lifts());
+    }
+
+    private Method Taking()
+    {
+        var taking = Default("Maybe", Optional(item));
+        taking.ParametersList.Add(new Parameter("given", Optional(item)));
+        return taking;
+    }
+
+    private Expression Reaching(string form, Method taking, Expression receiver)
+    {
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), receiver, taking.Name, taking.ReturnType);
+        var given = HandBuiltModel.Literal(form == "optional argument" ? taking.ReturnType : item);
+        var call = new InvocationExpression(HandBuiltModel.Node(), access, [given], taking.ReturnType, taking, null);
+        return form switch
+        {
+            "method group" => new FunctionReferenceExpression(HandBuiltModel.Node(), receiver, taking, built.Type("Object")),
+            _ when form.Contains("tested", StringComparison.Ordinal) => new CoalesceExpression(HandBuiltModel.Node(), call, HandBuiltModel.Literal(item), item),
+            _ => call,
+        };
+    }
+
+    private bool Lifts()
+    {
         using var scope = SlotOptionals.Enter(built.Model);
-
-        Assert.Equal(!empty, SlotOptionals.Withdraw(built.Model));
-        Assert.Equal(empty, SlotOptionals.Lifted(item) is not null);
         using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
-        Assert.Equal(empty, UnionSpecialization.Specializes(method));
+        return SlotOptionals.Lift(built.Model);
+    }
+
+    private IDisposable Lifting()
+    {
+        var optional = Optional(item);
+        _ = Slot("Empty", optional, DeclarationFragments.Returning(Absent(optional)));
+        var scope = SlotOptionals.Enter(built.Model);
+        _ = SlotOptionals.Lift(built.Model);
+        return scope;
+    }
+
+    private static VoidLiteralExpression Absent(UnionType optional)
+    {
+        return new VoidLiteralExpression(HandBuiltModel.Node(), VoidReading.Absence, optional);
+    }
+
+    private static InvocationExpression FirstOrDefault(UnionType optional)
+    {
+        var projected = new MemberModifiers { IsClrProjected = true, IsStatic = true };
+        var element = new TypeParameter("TSource", 0, new Scope(null), null);
+        var called = new Method("FirstOrDefault", optional, [], projected) { SourceDeclaration = new Method("FirstOrDefault", element, [], projected) };
+        return new InvocationExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(optional), [], optional, called, null);
     }
 
     private UnionType Optional(IMistType type)
@@ -198,25 +330,25 @@ public sealed class SlotOptionalTests
 
     private Method Default(string name, IMistType returns, bool asynchronous = false)
     {
-        if(!asynchronous)
-        {
-            return QualifiedFixture.Default(source, name, returns);
-        }
+        return asynchronous ? Slot(name, returns, DeclarationFragments.Returning(HandBuiltModel.Literal(returns)), asynchronous) : QualifiedFixture.Default(source, name, returns);
+    }
 
-        var method = new Method(name, returns, [], new MemberModifiers { Accessibility = Accessibility.Public, IsAsync = true })
+    private Method Slot(string name, IMistType returns, Block? body, bool asynchronous = false)
+    {
+        var method = new Method(name, returns, [], new MemberModifiers { Accessibility = Accessibility.Public, IsAsync = asynchronous })
         {
             DeclarationNode = HandBuiltModel.Node(25),
             DeclaringType = source,
             Scope = new MethodScope(source.Scope),
-            Body = DeclarationFragments.Returning(HandBuiltModel.Literal(returns)),
+            Body = body,
         };
         source.MethodsList.Add(method);
         return method;
     }
 
-    private void Hide(ConcreteType conformer)
+    private void Hide(ConcreteType conformer, params IMistType[] taken)
     {
-        conformer.MethodsList.Add(new Method("Maybe", built.Type("Boolean"), [], new MemberModifiers { Accessibility = Accessibility.Private })
+        conformer.MethodsList.Add(new Method("Maybe", built.Type("Boolean"), [.. taken.Select(type => new Parameter("own", type))], new MemberModifiers { Accessibility = Accessibility.Private })
         {
             DeclaringType = conformer,
             Scope = new MethodScope(conformer.Scope),

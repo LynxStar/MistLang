@@ -3,6 +3,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -79,6 +80,8 @@ internal sealed partial class UnionSpecialization
 
     private readonly Dictionary<IReadOnlyList<TypeParameter>, Method> methodsByBlockParameters;
 
+    private readonly DispatchedMethods dispatched;
+
     private readonly TypeInterner interner;
     private readonly bool unbounded;
     private NestedUnionDependencies? dependencies;
@@ -88,9 +91,11 @@ internal sealed partial class UnionSpecialization
         Dictionary<MemberType, List<ConstructedType>> types,
         Dictionary<Method, List<IReadOnlyList<IMistType>>> methods,
         BlockMethods blocks,
+        DispatchedMethods dispatched,
         TypeInterner interner,
         bool unbounded)
     {
+        this.dispatched = dispatched;
         this.types = types;
         this.methods = methods;
         this.interner = interner;
@@ -327,8 +332,55 @@ internal sealed partial class UnionSpecialization
 
     public static string Name(Method method, IReadOnlyList<IMistType> arguments)
     {
-        var name = Name(OverloadNames.Copied(method), Normalized(ParametersOf(method), arguments));
-        return active?.blocks.IndexAmongAlike(method.SourceDeclaration ?? method, arguments) is { } index ? $"{name}__o{index}" : name;
+        return Marked(method, Name(OverloadNames.Copied(method), Normalized(ParametersOf(method), arguments)), arguments);
+    }
+
+    private static string Marked(Method method, string name, IReadOnlyList<IMistType> arguments)
+    {
+        var declared = method.SourceDeclaration ?? method;
+        return (active?.blocks.IndexAmongAlike(declared, arguments) is { } index ? $"o{index}" : active?.MarkAmongAlike(declared, arguments)) is { } mark ? $"{name}__{mark}" : name;
+    }
+
+    // Every use has to spell one name. A call names no closing of the type that declares the method, so an overload that
+    // coincides at one of them is named apart at all; an abstract writes its slots once, over its own parameters.
+    private string? MarkAmongAlike(Method method, IReadOnlyList<IMistType> arguments)
+    {
+        return dispatched.NamedSlots(method) switch
+        {
+            [] => IndexAmongAlike(method, arguments, (left, right) => isOpen(left) || isOpen(right) || isSame(left, right)) is { } index ? $"o{index}" : null,
+            [var slot] when dispatched.NamesAlone(slot) => IndexAmongAlike(slot, arguments, isSame) is { } shared ? $"s{shared}" : null,
+            _ => null,
+        };
+
+        static bool isOpen(IMistType type)
+        {
+            return TypeParameterReach.Collect(type).Count > 0;
+        }
+
+        static bool isSame(IMistType left, IMistType right)
+        {
+            return EmittedType.IsSame(left, right, interner: null);
+        }
+    }
+
+    private int? IndexAmongAlike(Method method, IReadOnlyList<IMistType> arguments, Func<IMistType, IMistType, bool> coincides)
+    {
+        if(method is not { DeclaringBlock: null, DeclaringType: MemberType type } || !methods.ContainsKey(method))
+        {
+            return null;
+        }
+
+        var taken = closedOver(method);
+        return type.MethodsList.Exists(other => !ReferenceEquals(other, method) && other.Name == method.Name && methods.ContainsKey(other)
+            && other.TypeParametersList.Count == method.TypeParametersList.Count && other.ParametersList.Count == taken.Count
+            && closedOver(other).Zip(taken).All(pair => coincides(pair.First, pair.Second)))
+            ? type.MethodsList.IndexOf(method) : null;
+
+        List<IMistType> closedOver(Method overload)
+        {
+            var closing = TypeSubstitution.ForMethod(overload, arguments);
+            return overload.ParametersList.ConvertAll(parameter => closing.Apply(parameter.Type, interner: null));
+        }
     }
 
     public static string Name(string declaredName, IReadOnlyList<IMistType> arguments)
@@ -892,7 +944,7 @@ internal sealed partial class UnionSpecialization
             }
         }
 
-        return new UnionSpecialization(types, methods, blocks, interner, growth.Unbounded);
+        return new UnionSpecialization(types, methods, blocks, dispatched, interner, growth.Unbounded);
     }
 
     // A creation naming such a closing routes its declaration by value, so on the carrier route no object is an instance of it.

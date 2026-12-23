@@ -159,7 +159,7 @@ internal static class MethodEmitter
 
             var (slot, substitution) = Contract(method, closing);
             using var bridging = TypeEmitter.Copying(slot, method, copy);
-            var name = $"{ClosingName(closing, method.DeclaringType)}.{TypeEmitter.AtWidths(method, UnionSpecialization.Copied(OverloadNames.Answered(method, closing), copy))}";
+            var name = $"{ClosingName(closing, method.DeclaringType)}.{TypeEmitter.AtWidths(method, UnionSpecialization.Copied(slot, OverloadNames.Answered(method, closing), copy))}";
             var (bridge, arguments) = Forwarder(slot, method, name, diagnostics, substitution);
             writer.WriteBlankLine();
             using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);

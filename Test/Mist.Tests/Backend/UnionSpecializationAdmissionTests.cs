@@ -74,6 +74,52 @@ public sealed class UnionSpecializationAdmissionTests
         Assert.Equal(expected, UnionSpecialization.Specializes(method));
     }
 
+    // F<T>(T held) and F<T>(int held), each holding a T?
+    [Theory]
+    [InlineData(false, "Int32", "F__Standard_Int32__o0", "F__Standard_Int32__o1")]
+    [InlineData(false, "String", "F__Standard_String", "F__Standard_String")]
+    [InlineData(true, "Int32", "F__Standard_Int32__s0", "F__Standard_Int32__s1")]
+    [InlineData(true, "String", "F__Standard_String", "F__Standard_String")]
+    public void CopiesThatCloseToOneSignature_HaveNamesOfTheirOwn_WhichAnAnswerSharesWithItsSlot(bool dispatched, string closing, string ofParameter, string ofInteger)
+    {
+        var helpers = HandBuiltModel.Class("Helpers");
+        var contract = new AbstractType("IHelpers", "Probe", new Scope(null), null, null);
+        List<Method> named = [overload(helpers, open: true), overload(helpers, open: false)];
+        if(dispatched)
+        {
+            helpers.BaseAbstractTypes.Add(contract);
+            named.AddRange([overload(contract, open: true), overload(contract, open: false)]);
+        }
+
+        Register(contract, helpers);
+        helpers.Assembly = contract.Assembly = built.Model.AddSelfAssembly("Probe");
+        helpers.Assembly.CompilationUnits.Add(new CompilationUnit { SourcePath = "helpers.mist", Types = { contract, helpers } });
+        foreach(var method in named)
+        {
+            built.Model.GenericCalls.Record(method, [built.Type(closing)]);
+        }
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(dispatched ? [ofParameter, ofInteger, ofParameter, ofInteger] : [ofParameter, ofInteger],
+            named.Select(method => UnionSpecialization.Name(method, [built.Type(closing)])));
+
+        Method overload(MemberType owner, bool open)
+        {
+            var parameter = new TypeParameter("T", 0, owner.Scope, null);
+            _ = built.Interner.GetOrCreateUnionType([parameter, built.Type("Void")]);
+            var method = new Method("F", built.Type("Void"), [new Parameter("held", open ? parameter : built.Type("Int32"))], Public)
+            {
+                DeclaringType = owner,
+                Body = owner is AbstractType ? null : HandBuiltModel.Block(),
+            };
+            parameter.DeclaringMethod = method;
+            method.TypeParametersList.Add(parameter);
+            owner.MethodsList.Add(method);
+            return method;
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

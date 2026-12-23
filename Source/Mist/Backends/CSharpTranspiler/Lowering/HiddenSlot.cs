@@ -101,7 +101,18 @@ internal static class HiddenSlot
 
     private static IMistType? OnParameter(Expression receiver, Method selected, IReadOnlyList<ConstructedType> path, IReadOnlyList<Argument> arguments)
     {
-        if(SlotReads.Receiving(receiver.Type) is not TypeParameter || selected is not { Modifiers.IsStatic: false, DeclaringBlock: null, DeclaringType: AbstractType owner })
+        if(SlotReads.Receiving(receiver.Type) is not TypeParameter || selected is not { Modifiers.IsStatic: false, DeclaringBlock: null })
+        {
+            return null;
+        }
+
+        if(selected is { Modifiers.Accessibility: not Accessibility.Protected, DeclaringType: ClassType bound })
+        {
+            return OnClass(Received(receiver), bound, (nearer, substitution) => nearer.PropertiesList.Exists(property => property.Name == selected.Name)
+                || nearer.MethodsList.Exists(candidate => candidate.Name == selected.Name && Takes(candidate.ParametersList, arguments, substitution)));
+        }
+
+        if(selected.DeclaringType is not AbstractType owner)
         {
             return null;
         }

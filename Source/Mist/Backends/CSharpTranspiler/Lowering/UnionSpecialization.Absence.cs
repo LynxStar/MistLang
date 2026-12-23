@@ -17,14 +17,14 @@ internal sealed partial class UnionSpecialization
     private static bool ProducesAbsenceOfItsParameter(Method method)
     {
         return method.Body is { } body && method.TypeParametersList.Exists(HasNoAbsentValue)
-            && ProducesAbsenceOf([.. BodyWalker.DescendantsAndSelf(body)], method.TypeParametersList);
+            && ProducesAbsenceOf([.. BodyWalker.DescendantsAndSelf(body)], method.TypeParametersList.Contains);
     }
 
-    private static bool ProducesAbsenceOf(IReadOnlyCollection<object> nodes, List<TypeParameter> parameters)
+    internal static bool ProducesAbsenceOf(IReadOnlyCollection<object> nodes, Predicate<TypeParameter> asked)
     {
         var absences = nodes.OfType<Expression>().Where(expression => CanProduceAbsence(expression)
             && OptionalUnion.InnerType(BodyEmitter.Unaliased(expression.Type)) is TypeParameter parameter
-            && parameters.Contains(parameter)
+            && asked(parameter)
             && HasNoAbsentValue(parameter));
         return absences.Except(nodes.Select(Discarded)).Any();
     }

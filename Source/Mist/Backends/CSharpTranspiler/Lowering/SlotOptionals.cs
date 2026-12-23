@@ -20,6 +20,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// (<see cref="Lifted"/>), which each conformer closes with its own. No C# conversion joins the two parameters, so a
 /// default that touches the optional keeps no body in the interface and each conformer states it closed.
 /// Where a struct would have left the default to the interface, it runs that body on one boxed copy, as C# would have.
+/// A generic that holds the optional is then emitted once per closing, so none of this happens in a program C# runs with
+/// the bare parameter (<see cref="BareSlotOptionals"/>).
 /// </summary>
 internal sealed class SlotOptionals : IDisposable
 {
@@ -32,14 +34,16 @@ internal sealed class SlotOptionals : IDisposable
 
     private readonly Dictionary<Method, bool> closing = new(ReferenceEqualityComparer.Instance);
 
-    private bool withdrawn;
+    private readonly List<(TypeSlot Slot, IMistType Filler)> filled = [];
+
+    private readonly Dictionary<TypeSlot, UnionType> optionals = new(ReferenceEqualityComparer.Instance);
+
+    private bool lifts;
 
     private SlotOptionals(ProgramModelClass model)
     {
-        var interner = model.TypeInterner;
-        var optionals = new Dictionary<TypeSlot, UnionType>(ReferenceEqualityComparer.Instance);
         var named = new HashSet<TypeSlot>(ReferenceEqualityComparer.Instance);
-        foreach(var union in interner.UnionTypes)
+        foreach(var union in model.TypeInterner.UnionTypes)
         {
             var inner = OptionalUnion.InnerType(union);
             if((inner as TypeSlot ?? (inner as AssociatedType)?.Slot) is { TypeParametersList.Count: 0 } slot && !TypeNameEmitter.IsValueKind(slot) && !TypeNameEmitter.IsHeldByReference(slot))
@@ -52,21 +56,10 @@ internal sealed class SlotOptionals : IDisposable
             }
         }
 
-        if(named.Count == 0)
+        if(named.Count > 0)
         {
-            return;
-        }
-
-        var filled = SourceTypes.Of(model).OfType<ConcreteType>().SelectMany(Filled).Where(pair => named.Contains(pair.Slot)).ToList();
-        valued.UnionWith(filled.Where(pair => !TypeNameEmitter.IsHeldByReference(pair.Filler)).Select(pair => pair.Slot));
-        foreach(var slot in valued.Where(optionals.ContainsKey))
-        {
-            _ = lifted.TryAdd(slot, new TypeSlot(IdentifierSpelling.Generated(slot.Name, "optional"), slot.Ordinal, slot.Scope, slot.DeclaringType) { Optional = optionals[slot] });
-        }
-
-        foreach(var (slot, filler) in filled.Where(pair => lifted.ContainsKey(pair.Slot)))
-        {
-            _ = TypeSubstitution.ForParameters([slot], [filler]).Apply(optionals[slot], interner);
+            filled.AddRange(SourceTypes.Of(model).OfType<ConcreteType>().SelectMany(Filled).Where(pair => named.Contains(pair.Slot)));
+            valued.UnionWith(filled.Where(pair => !TypeNameEmitter.IsHeldByReference(pair.Filler)).Select(pair => pair.Slot));
         }
     }
 
@@ -76,16 +69,24 @@ internal sealed class SlotOptionals : IDisposable
         return current;
     }
 
-    public static bool Withdraw(ProgramModelClass model)
+    public static bool Lift(ProgramModelClass model)
     {
-        if(current is not { withdrawn: false, valued.Count: > 0 } scope || SourceBodies.Of(model).SelectMany(root => BodyWalker.DescendantsAndSelf(root.Root))
-            .Any(node => node is VoidLiteralExpression { Reading: VoidReading.Absence } empty && scope.IsValued(OptionalUnion.InnerType(empty.Type))))
+        if(current is not { lifts: false, valued.Count: > 0 } scope || !new BareSlotOptionals(model, scope.valued).Fail())
         {
             return false;
         }
 
-        scope.withdrawn = true;
-        scope.lifted.Clear();
+        scope.lifts = true;
+        foreach(var slot in scope.valued.Where(scope.optionals.ContainsKey))
+        {
+            _ = scope.lifted.TryAdd(slot, new TypeSlot(IdentifierSpelling.Generated(slot.Name, "optional"), slot.Ordinal, slot.Scope, slot.DeclaringType) { Optional = scope.optionals[slot] });
+        }
+
+        foreach(var (slot, filler) in scope.filled.Where(pair => scope.lifted.ContainsKey(pair.Slot)))
+        {
+            _ = TypeSubstitution.ForParameters([slot], [filler]).Apply(scope.optionals[slot], model.TypeInterner);
+        }
+
         return true;
     }
 
@@ -101,7 +102,7 @@ internal sealed class SlotOptionals : IDisposable
 
     public static TypeParameter Closing(TypeParameter carried)
     {
-        return carried is AssociatedType { Arguments.Count: 0 } associated && current is { withdrawn: false } scope && scope.IsValued(associated) ? associated.Receiver : carried;
+        return carried is AssociatedType { Arguments.Count: 0 } associated && current is { lifts: true } scope && scope.IsValued(associated) ? associated.Receiver : carried;
     }
 
     public static TypeParameter? Parameter(IMistType present)
@@ -116,13 +117,13 @@ internal sealed class SlotOptionals : IDisposable
 
     public static bool Copies(AbstractType owner)
     {
-        return current is { withdrawn: false } scope && owner.TypeSlotsList.Exists(scope.valued.Contains);
+        return current is { lifts: true } scope && owner.TypeSlotsList.Exists(scope.valued.Contains);
     }
 
     public static string Empty(IMistType optional)
     {
         return OptionalUnion.InnerType(optional) is TypeSlot { TypeParametersList.Count: 0 } slot && current is { } scope
-            && (!scope.withdrawn || !scope.IsValued(slot)) && !TypeNameEmitter.IsValueKind(slot) && !TypeNameEmitter.IsHeldByReference(slot)
+            && (scope.lifts || !scope.IsValued(slot)) && !TypeNameEmitter.IsValueKind(slot) && !TypeNameEmitter.IsHeldByReference(slot)
             ? $"default({TypeNameEmitter.Emit(Lifted(slot) ?? slot)})!"
             : "null";
     }
@@ -136,7 +137,7 @@ internal sealed class SlotOptionals : IDisposable
 
         if(!scope.closing.TryGetValue(method, out var closes))
         {
-            closes = MethodEmitter.SignatureTypes(method).Concat(BodyWalker.DescendantsAndSelf(body).Select(Named).OfType<IMistType>()).Any(Mentions);
+            closes = MethodEmitter.SignatureTypes(method).Concat(BodyWalker.DescendantsAndSelf(body).Select(Named).OfType<IMistType>()).Any(type => Mentions(type, slot => Lifted(slot) is not null));
             scope.closing.Add(method, closes);
         }
 
@@ -154,14 +155,14 @@ internal sealed class SlotOptionals : IDisposable
         };
     }
 
-    private static bool Mentions(IMistType type)
+    public static bool Mentions(IMistType type, Func<TypeSlot, bool> asked)
     {
         return type switch
         {
-            UnionType union => (OptionalUnion.InnerType(union) is TypeSlot slot && Lifted(slot) is not null) || union.Constituents.Any(Mentions),
-            ConstructedType constructed => constructed.TypeArguments.Any(Mentions),
-            ITupleType tuple => tuple.ElementTypes.Any(Mentions),
-            FunctionType function => function.ParameterTypes.Append(function.ReturnType).Any(Mentions),
+            UnionType union => (OptionalUnion.InnerType(union) is TypeSlot slot && asked(slot)) || union.Constituents.Any(each => Mentions(each, asked)),
+            ConstructedType constructed => constructed.TypeArguments.Any(each => Mentions(each, asked)),
+            ITupleType tuple => tuple.ElementTypes.Any(each => Mentions(each, asked)),
+            FunctionType function => function.ParameterTypes.Append(function.ReturnType).Any(each => Mentions(each, asked)),
             _ => false,
         };
     }

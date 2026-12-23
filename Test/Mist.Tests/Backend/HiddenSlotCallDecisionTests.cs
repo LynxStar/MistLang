@@ -96,6 +96,27 @@ public sealed class HiddenSlotCallDecisionTests
         Assert.Null(HiddenSlot.Closing(Call(selected, argument, conditional: false)));
     }
 
+    [Theory]
+    [InlineData("Go", "Int32", true)]
+    [InlineData("Go", "String", false)]
+    [InlineData("Other", "Int32", false)]
+    public void ACopyNamesTheClassThatBoundsTheParameterWhereItsArgumentDeclaresANearerOverload(string name, string nearer, bool hidden)
+    {
+        var bound = HandBuiltModel.Class("Bound");
+        var selected = Method(bound, "Go", "Int64");
+        var argument = HandBuiltModel.Class("Derived", bound);
+        _ = Method(argument, name, nearer);
+        var parameter = new TypeParameter("T", 0, new Scope(null), declaringType: null);
+        parameter.ConstraintsList.Add(new TypeConstraint(bound));
+
+        Assert.Null(HiddenSlot.Closing(Call(selected, parameter, conditional: false)));
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([parameter], [argument]));
+
+        Assert.Same(hidden ? bound : null, HiddenSlot.Closing(Call(selected, parameter, conditional: false)));
+        Assert.Same(hidden ? bound : null, HiddenSlot.Closing(Call(selected, new UnionType([parameter, built.Type("Void")]), conditional: true)));
+        Assert.Null(HiddenSlot.Closing(Call(selected, argument, conditional: false)));
+    }
+
     [Fact]
     public void ACopyNamesTheClosingWhereItsArgumentDeclaresAMethodOfADefaultsName()
     {

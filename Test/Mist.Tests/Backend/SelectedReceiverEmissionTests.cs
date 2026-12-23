@@ -38,6 +38,18 @@ public sealed class SelectedReceiverEmissionTests
     }
 
     [Theory]
+    [InlineData("linear type parameter")]
+    [InlineData("linear struct")]
+    public void AMemberOfATemporaryRunsWhereTheTemporaryIsStoredAfterAnArgumentAwaits(string shape)
+    {
+        var made = Fresh(LendingConventionTests.Type(shape));
+        using var lifetime = LifetimeLowering.Enter(LifetimePlan.Empty);
+        LifetimeLowering.AdoptLent(made, "held", "owed");
+
+        Assert.Matches(@"(?s)held = new \w+\(\).*int (\w+) = await pending;\s*return held\.Add\(\1\);$", Emit(Add(made, Drop(f.Local("pending", f.ValueTaskOf(f.Int32))))));
+    }
+
+    [Theory]
     [InlineData("linear struct", "[7]")]
     [InlineData("linear struct", ".Up")]
     [InlineData("owned struct", "[7]")]

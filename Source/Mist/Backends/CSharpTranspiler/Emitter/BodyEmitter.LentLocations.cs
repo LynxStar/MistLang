@@ -92,8 +92,7 @@ internal static partial class BodyEmitter
 
     private static bool EmitLentReceiver(Expression receiver, CSharpWriter writer, DiagnosticBag diagnostics, bool lendSelection, bool awaitFollows)
     {
-        if(!MayBeStruct(receiver) || LifetimeLowering.Active.HoldsOperand(Operands.Unwrapped(receiver))
-            || (awaitFollows && Requirement.Unrefined(receiver.Type) is TypeParameter))
+        if(!MayBeStruct(receiver) || LifetimeLowering.Active.HoldsOperand(Operands.Unwrapped(receiver)))
         {
             return false;
         }
@@ -136,7 +135,7 @@ internal static partial class BodyEmitter
 
     internal static bool HoldsReceiverAcrossAwait(Expression receiver, IReadOnlyList<Expression> arguments)
     {
-        return !blockingAwaits && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && arguments.Any(ContainsAwait) && !LendsHeldSelection(receiver)
+        return !blockingAwaits && MayBeStruct(receiver) && arguments.Any(ContainsAwait) && !LendsHeldSelection(receiver)
             && (NeedsHeldLocation(receiver) || HeldFieldOwner(receiver) is not null || NeedsResumableSelection(receiver));
     }
 

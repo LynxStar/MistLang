@@ -528,13 +528,13 @@ public sealed class AbsorbedAbstractsTests
         var self = new ThisExpression(node, hold);
         var integer = model.Type("Int32");
         var taken = Default(hold, "Taken", new Parameter("who", hold));
-        var shares = Written("Shares", new InvocationExpression(node, new MethodReferenceExpression(node, taken), [self], integer, taken, [hold]));
-        var label = Written("Label", body switch
+        var shares = written("Shares", new InvocationExpression(node, new MethodReferenceExpression(node, taken), [self], integer, taken, [hold]));
+        var label = written("Label", body switch
         {
-            "keeps" => Bare(held),
+            "keeps" => bare(held),
             "hands out" => new InvocationExpression(node, new MethodReferenceExpression(node, taken), [self], integer, taken, [hold]),
-            "captures" => new InvocationExpression(node, new LambdaExpression(node, [], Bare(held), null, false, new FunctionType([], integer)), [], integer, null, []),
-            _ => Bare(shares),
+            "captures" => new InvocationExpression(node, new LambdaExpression(node, [], bare(held), null, false, new FunctionType([], integer)), [], integer, null, []),
+            _ => bare(shares),
         });
         var root = Struct("Root");
         _ = Map(root, hold);
@@ -550,12 +550,12 @@ public sealed class AbsorbedAbstractsTests
             Assert.Contains("return @this.Held();", text, StringComparison.Ordinal);
         }
 
-        InvocationExpression Bare(Method called)
+        InvocationExpression bare(Method called)
         {
             return new InvocationExpression(node, new MethodReferenceExpression(node, called), [], integer, called, []);
         }
 
-        Method Written(string name, Expression value)
+        Method written(string name, Expression value)
         {
             var method = new Method(name, integer, [], DeclarationFragments.Public)
             {

@@ -13,10 +13,17 @@ internal sealed class GenericCallRegistry
 {
     private readonly Dictionary<Method, List<IReadOnlyList<IMistType>>> calls = [];
 
+    private readonly List<Method> blockCalls = [];
+
     public void Record(Method method, IReadOnlyList<IMistType> typeArguments)
     {
         if(method.TypeParametersList.Count == 0)
         {
+            if(method.DeclaringBlock is { TypeParametersList.Count: > 0 })
+            {
+                blockCalls.Add(method);
+            }
+
             return;
         }
 
@@ -35,6 +42,17 @@ internal sealed class GenericCallRegistry
         {
             Record(method, typeArguments);
         }
+
+        blockCalls.AddRange(attempted.blockCalls);
+    }
+
+    /// <summary>
+    /// The calls of an extension method that declares no type parameter in a block that does. The called method holds
+    /// what the receiver closed the block's parameters with.
+    /// </summary>
+    public IReadOnlyList<Method> OfBlocks()
+    {
+        return blockCalls;
     }
 
     public IEnumerable<(Method Method, IReadOnlyList<IMistType> TypeArguments)> All()

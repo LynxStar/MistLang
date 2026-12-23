@@ -161,6 +161,11 @@ internal static partial class AbstractDispatch
         return Restating(method, receiver) is not null ? RestatedName((method?.SourceDeclaration ?? method)!) : null;
     }
 
+    public static bool NamesConformersMember(Method method, ConcreteType conformer, Expression self)
+    {
+        return (AnswerName(method, conformer, self) ?? RestatedCallName(method, conformer) ?? DefaultMemberDuplication.ClosingCallName(method, conformer)) is not null;
+    }
+
     public static IMistType? Held(Expression? receiver, IMistType? enclosing)
     {
         return QualifiedCall.OnSelf(receiver) ? enclosing ?? receiver?.Type : receiver!.Type;

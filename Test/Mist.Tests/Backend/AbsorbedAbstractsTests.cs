@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
@@ -385,7 +386,7 @@ public sealed class AbsorbedAbstractsTests
             Assert.StartsWith("__mistDefault", called, StringComparison.Ordinal);
             Assert.Null(QualifiedCall.Name(type, overload));
             var text = Emit(type);
-            Assert.Contains($"int {called}(int value)", text, StringComparison.Ordinal);
+            Assert.Contains($"public int {called}(int value)", text, StringComparison.Ordinal);
             Assert.DoesNotContain("int Label(int value)", text, StringComparison.Ordinal);
         }
     }
@@ -444,6 +445,38 @@ public sealed class AbsorbedAbstractsTests
         Assert.Contains($"int ISay.GetHashCode() => this.{names[0]}();", text, StringComparison.Ordinal);
         Assert.Contains($"int ITag.GetHashCode() => this.{names[1]}();", text, StringComparison.Ordinal);
         Assert.DoesNotContain("public int GetHashCode()", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, false)]
+    public void ADefaultThatMayWriteItsStruct_AnswersItsClosingOnTheStructItself(bool competing, bool isReadonly, bool isReadonlyDefault, bool answers)
+    {
+        var (say, tag) = (Abstract("ISay"), Abstract("ITag"));
+        var step = new Method("Step", model.Type("Int32"), [], DeclarationFragments.Public) { DeclaringType = say };
+        var next = new Method("Next", step.ReturnType, [], DeclarationFragments.Public with { IsReadonly = isReadonlyDefault })
+        {
+            DeclaringType = say,
+            Body = HandBuiltModel.Block(new ReturnStatement(
+                new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), step), [], step.ReturnType, step, []), step.ReturnType)),
+        };
+        say.MethodsList.AddRange([next, step]);
+        _ = Default(tag, "Next");
+        var type = new StructType("Leaf", "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public with { IsReadonly = isReadonly } };
+        if(competing)
+        {
+            type.BaseAbstractTypes.AddRange([say, tag]);
+        }
+        else
+        {
+            type.BaseType = Struct("Root", null, say);
+        }
+
+        var (called, text) = (QualifiedCall.Name(type, next, say), Emit(type));
+
+        Assert.Equal(answers, text.Contains($"int ISay.Next() => this.{called}();", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -512,6 +545,182 @@ public sealed class AbsorbedAbstractsTests
         Assert.Contains(".GetHashCode\u01C0Default();", text, StringComparison.Ordinal);
         Assert.Equal(!isReadonly, text.Contains($"this = ({type.Name})", StringComparison.Ordinal));
         Assert.DoesNotContain("Other", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("keeps", true)]
+    [InlineData("ignores", false)]
+    [InlineData("hands out", false)]
+    [InlineData("captures", false)]
+    [InlineData("calls one that hands out", false)]
+    public void ADefaultOnlyAWithBlockReaches_RunsOnTheStructUnlessItsReceiverLeavesTheBody(string body, bool runs)
+    {
+        var hold = Contract("IHold");
+        hold.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var held = hold.MethodsList[0];
+        var node = HandBuiltModel.Node();
+        var self = new ThisExpression(node, hold);
+        var integer = model.Type("Int32");
+        var taken = Default(hold, "Taken", new Parameter("who", hold));
+        var shares = written("Shares", new InvocationExpression(node, new MethodReferenceExpression(node, taken), [self], integer, taken, [hold]));
+        var label = written("Label", body switch
+        {
+            "keeps" => bare(held),
+            "ignores" => HandBuiltModel.Literal(integer, 4L),
+            "hands out" => new InvocationExpression(node, new MethodReferenceExpression(node, taken), [self], integer, taken, [hold]),
+            "captures" => new InvocationExpression(node, new LambdaExpression(node, [], bare(held), null, false, new FunctionType([], integer)), [], integer, null, []),
+            _ => bare(shares),
+        });
+        var root = Struct("Root");
+        _ = Map(root, hold);
+
+        var entry = DefaultMemberDuplication.For(root, root.MethodsList).Find(each => ReferenceEquals(each.Method, label));
+
+        Assert.Equal(runs, entry?.SelfName is not null);
+        if(runs)
+        {
+            var text = Emit(root);
+            Assert.Contains($"IHold.Label()\n        => {entry!.SelfName}<Root>(ref this);", text, StringComparison.Ordinal);
+            Assert.Contains($"private static int {entry.SelfName}<ǀSelf>(ref ǀSelf @this)", text, StringComparison.Ordinal);
+            Assert.Contains("return @this.Held();", text, StringComparison.Ordinal);
+        }
+
+        InvocationExpression bare(Method called)
+        {
+            return new InvocationExpression(node, new MethodReferenceExpression(node, called), [], integer, called, []);
+        }
+
+        Method written(string name, Expression value)
+        {
+            var method = new Method(name, integer, [], DeclarationFragments.Public)
+            {
+                DeclaringType = hold,
+                Body = HandBuiltModel.Block(new ReturnStatement(value, integer)),
+            };
+            hold.MethodsList.Add(method);
+            return method;
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ADefaultTheStructRunsAtClosingsThatDifferOnlyInNullability_AnswersTheirOneCSharpInterfaceOnce(bool competes, bool overloaded)
+    {
+        var box = Contract("IBox<>");
+        box.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        var text = model.Type("String");
+        var closings = new[] { new ConstructedType(box, [text]), new ConstructedType(box, [new UnionType([text, model.Type("Void")])]) };
+        var type = Struct("Root");
+        _ = Held(type);
+        _ = Size(type);
+        var (integer, wide) = (model.Type("Int32"), new Parameter("by", model.Type("Int64")));
+        if(overloaded)
+        {
+            _ = CloneFragments.Method(box, "Put", integer, null, null, wide);
+            _ = CloneFragments.Method(type, "Put", integer, HandBuiltModel.Block(), null, wide);
+            _ = CloneFragments.Method(type, "Put", integer, HandBuiltModel.Block(), null, new Parameter("by", integer));
+        }
+
+        var note = Calling(box, "Note", box.MethodsList[^1], overloaded ? [HandBuiltModel.Literal(integer, 1L)] : []);
+        if(competes)
+        {
+            foreach(var (closing, name) in closings.Zip(["ILeft", "IRight"]))
+            {
+                var child = Abstract(name);
+                child.BaseAbstractTypes.Add(closing);
+                _ = Calling(child, $"{name}Add", note);
+                type.BaseAbstractTypes.Add(child);
+            }
+
+            var rival = Abstract("IRival");
+            _ = Default(rival, "Note");
+            type.BaseAbstractTypes.Add(rival);
+        }
+        else
+        {
+            type.ConformancesList.AddRange(closings.Select(closing => new ConformanceDeclaration(type, closing, "Probe", [], [], HandBuiltModel.Node())));
+        }
+
+        var running = DefaultMemberDuplication.For(type, type.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, note));
+
+        Assert.Equal(competes ? 2 : 1, running.Count);
+        Assert.All(running, entry => Assert.Equal(competes && !overloaded, entry.SelfName is null));
+        _ = Assert.Single(Regex.Matches(Emit(type), @"int \S*IBox<string\??>\.Note\(\)"));
+    }
+
+    [Theory]
+    [InlineData("mapped", false, "this.Own()")]
+    [InlineData("mapped", true, "this.Own()")]
+    [InlineData("inherited", false, null)]
+    [InlineData("inherited", true, null)]
+    [InlineData("withheld", false, null)]
+    [InlineData("listed again", false, "this.__Note_Root0()")]
+    public void ADefaultBesideAnotherAnswerAtAClosingThatDiffersOnlyInNullability_AnswersOnlyWhereTheStructWritesNone(
+        string other, bool competes, string? answer)
+    {
+        var box = Contract("IBox<>");
+        box.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        var text = model.Type("String");
+        var first = new ConstructedType(box, [text]);
+        var second = new ConstructedType(box, [new UnionType([text, model.Type("Void")])]);
+        var note = Calling(box, "Note", box.MethodsList[0]);
+        var root = Struct("Root");
+        _ = Held(root);
+        _ = Size(root);
+        if(other != "mapped")
+        {
+            root.BaseAbstractTypes.Add(first);
+        }
+
+        if(other is "inherited" or "listed again")
+        {
+            _ = QualifiedFixture.Qualified(root, first, "Note", model.Type("Int32"));
+        }
+
+        var type = other == "mapped" ? root : Struct("Leaf", root);
+        if(other == "listed again")
+        {
+            type.BaseAbstractTypes.Add(first);
+        }
+
+        if(other == "mapped")
+        {
+            var own = CloneFragments.Method(type, "Own", model.Type("Int32"), HandBuiltModel.Block());
+            type.ConformancesList.Add(new ConformanceDeclaration(type, first, "Probe", [new MethodMapping(own, note, first)], [], HandBuiltModel.Node()));
+        }
+
+        if(competes)
+        {
+            var child = Abstract("IChild");
+            child.BaseAbstractTypes.Add(second);
+            _ = Calling(child, "Add", note);
+            var rival = Abstract("IRival");
+            _ = Default(rival, "Note");
+            type.BaseAbstractTypes.AddRange([child, rival]);
+        }
+        else
+        {
+            type.ConformancesList.Add(new ConformanceDeclaration(type, second, "Probe", [], [], HandBuiltModel.Node()));
+        }
+
+        var kept = DefaultMemberDuplication.For(type, type.MethodsList);
+        var emitted = Emit(type);
+
+        Assert.Equal(kept.Select(entry => entry.GeneratedName), DefaultMemberDuplication.For(type, DefaultMemberDuplication.Emitted(type)).Select(entry => entry.GeneratedName));
+        var written = Assert.Single(Regex.Matches(emitted, @"int \S*IBox<string\??>\.Note\(\)\s+=> (.+);")).Groups[1].Value;
+        if(answer is not null)
+        {
+            Assert.Equal(answer, written);
+        }
+        else
+        {
+            var running = Assert.Single(kept, entry => ReferenceEquals(entry.Method, note) && ContextKeys.Same(entry.Closing, second));
+            Assert.Contains(running.GeneratedName ?? running.SelfName!, written, StringComparison.Ordinal);
+        }
     }
 
     [Theory]
@@ -598,6 +807,12 @@ public sealed class AbsorbedAbstractsTests
         Calls(middle, hold);
 
         Assert.Empty(DefaultMemberDuplication.For(middle, middle.MethodsList));
+    }
+
+    private Method Calling(AbstractType owner, string name, Method called, params Expression[] arguments)
+    {
+        return CloneFragments.Method(owner, name, model.Type("Int32"),
+            HandBuiltModel.Block(new ReturnStatement(CloneFragments.Call(called, receiver: null, 30, arguments), model.Type("Int32"))));
     }
 
     private Method Default(AbstractType owner, string name, params Parameter[] parameters)

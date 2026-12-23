@@ -1271,7 +1271,7 @@ internal static partial class BodyEmitter
 
             case MemberAccessExpression read when InlinedVariant(read) is { Value: { } inlined }:
                 writer.Append($"new {TypeNameEmitter.Emit(read.Type)}(");
-                EmitUnderlying(inlined, (read.Type as EnumType)?.UnderlyingType, writer, diagnostics);
+                EmitUnderlying(inlined, EnumClosings.Underlying(read.Type), writer, diagnostics);
                 writer.Append(")");
                 break;
 
@@ -2053,7 +2053,8 @@ internal static partial class BodyEmitter
                 lendSelectedReceiver: lendSelectedReceiver, awaitFollows: awaitFollows);
         }
         else if(invocation.Receiver is MemberAccessExpression callee
-            && (callee.TypeArguments is { Count: > 0 } || CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver) is not null
+            && (callee.TypeArguments is { Count: > 0 } || (invocation.Method is { } extension && UnionSpecialization.BlockCopyParameters(extension) is not null)
+                || CollidingName(invocation.Method, callee.Receiver.Type, callee.Receiver) is not null
                 || (lendSelectedReceiver && (awaitFollows || SelectsLocation(callee.Receiver)))))
         {
             // Only the invocation knows which overload the type arguments fill, and a dependent slot is spelled by its carrier
@@ -2274,7 +2275,7 @@ internal static partial class BodyEmitter
 
         return OptionalUnion.InnerType(compared) is { } present
             && ConversionRelation.CloneSourceOf(ConversionRelation.Unrefined(present)) is not null
-            && !EmittedEquality.Exists(compared, (EnumType)comparison.Bound.Type, interner: null);
+            && !EmittedEquality.Exists(compared, comparison.Bound.Type, interner: null);
     }
 
     /// <summary>
@@ -2435,7 +2436,7 @@ internal static partial class BodyEmitter
     /// </summary>
     private static ComparisonPattern? EnumVariantTested(Pattern pattern)
     {
-        return pattern is ComparisonPattern { Kind: ComparisonKind.Equal, Bound.Type: EnumType } comparison ? comparison : null;
+        return pattern is ComparisonPattern { Kind: ComparisonKind.Equal } comparison && EnumClosings.Declared(comparison.Bound.Type) is not null ? comparison : null;
     }
 
     /// <summary>
@@ -2790,7 +2791,7 @@ internal static partial class BodyEmitter
     private static void EmitComparison(
         ComparisonPattern comparison, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(comparison.Bound.Type is EnumType)
+        if(EnumClosings.Declared(comparison.Bound.Type) is not null)
         {
             diagnostics.ReportAtNodeTyped(
                 BackendDiagnostics.UnsupportedEnumPattern, comparison.Node, null,
@@ -3076,7 +3077,7 @@ internal static partial class BodyEmitter
 
         var callsFactory = constructionFactory is not null || constraintFactory || creatingMethod is not null;
 
-        if(initialize && callsFactory && newExpression.Initializer.Count > 0 && initialized is null)
+        if(initialize && newExpression.Initializer.Count > 0 && initialized is null && (callsFactory || HiddenBaseCall.AddsThroughBase(newExpression)))
         {
             writer.Append(ConstructorInitializers.Apply(newExpression, expression => Render(expression, diagnostics), entry => RenderInitialized(entry, diagnostics, nativeInitSetter: ReadonlySetters.InitializedBy(newExpression, entry) is not null)));
             return;

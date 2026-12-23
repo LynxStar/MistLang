@@ -94,7 +94,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, assignment.Node, [target], new NameValue(through), new EnumValue("assigned to"));
                     break;
 
-                case AssignmentExpression { Target: var target } when HolderOf(target, storage) is { } held:
+                case AssignmentExpression { Target: var target } when HolderOf(context, target, storage) is { } held:
                     held.Report(context, "assigned to");
                     break;
 
@@ -116,7 +116,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
                     context.Report(ProgramAnalysisDiagnostics.ReadonlyReferenceWritten, compound.Node, [target], new NameValue(through), new EnumValue("assigned to"));
                     break;
 
-                case CompoundAssignmentExpression { Target: var target } when HolderOf(target, storage) is { } held:
+                case CompoundAssignmentExpression { Target: var target } when HolderOf(context, target, storage) is { } held:
                     held.Report(context, "assigned to");
                     break;
 
@@ -228,15 +228,22 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         }
         else
         {
-            HolderOf(written, storage)?.Report(context, action);
+            HolderOf(context, written, storage)?.Report(context, action);
         }
     }
 
-    private static ReadonlyHit? HolderOf(Expression target, StorageCheck storage)
+    private static ReadonlyHit? HolderOf(AnalysisContext context, Expression target, StorageCheck storage)
     {
-        return Operands.Unwrapped(target) is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver }
-            && OwnedTypes.IsValueHolder(receiver.Type)
-            ? storage(receiver, holdsPart: true)
+        var location = Operands.Unwrapped(target);
+        if(location is MemberAccessExpression { Member: FieldResult { Field.Modifiers.IsStatic: false }, Receiver: var receiver })
+        {
+            return OwnedTypes.IsValueHolder(receiver.Type) ? storage(receiver, holdsPart: true) : null;
+        }
+
+        // A readonly parameter or local is refused by the rules about its receiver, and an owned value where its accessor borrows it.
+        return PositionDecision.ReceiverSet(location) is { } set && storage(set, holdsPart: true) is { At: not (LocalReferenceExpression or ThisExpression) } hit
+            && (PositionDecision.IsReadonlySpanElement(hit.At) || !HasOwnedValueReceiver(context, set))
+            ? hit
             : null;
     }
 
@@ -347,7 +354,7 @@ internal sealed class PositionAnalyzer : IProgramAnalyzer
         {
             context.Report(ProgramModelDiagnostics.FlagIsNotAVariable, read.Node, [read], new NameValue(FlagReadDecision.Spelled(read.Receiver)));
         }
-        else if(StorageLocations.NotALocation(source) is { } what)
+        else if((StorageLocations.NotALocation(source) ?? UnknownViewPlaces.CopyAssigned(source)) is { } what)
         {
             context.Report(ProgramAnalysisDiagnostics.ReferenceToNonLocation, source.Node, [source], new NameValue(what), new EnumValue(position));
         }

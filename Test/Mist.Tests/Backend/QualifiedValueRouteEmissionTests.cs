@@ -141,6 +141,27 @@ public sealed class QualifiedValueRouteEmissionTests
     }
 
     [Fact]
+    public void ADefaultHostedOnAStructCallsTheDispatcherRatherThanOneClosingsQualifiedMember()
+    {
+        sized.MethodsList.Add(new Method("Name", slots.Int, [], Public)
+        {
+            DeclaringType = sized,
+            Scope = sized.Scope,
+            Body = DeclarationFragments.Returning(CloneFragments.Call(sized.MethodsList[0], receiver: null, 40)),
+        });
+        var both = HandBuiltModel.Struct("Both");
+        both.BaseAbstractTypes.AddRange([At(1), At(2)]);
+        Qualify(both, 2);
+        _ = Plain(both, "Size");
+        using var routes = SlotRoutes.Enter([n]);
+
+        var lines = Body(both);
+
+        Assert.Contains("return Size\u01C0Dispatch\u01C0Probe_ISized(__N);", lines);
+        Assert.DoesNotContain(lines, line => line.Contains("__Size_Both0(__N)", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void AReceiverClosedByARunTimeValueFindsTheMemberItsTypeQualifiesByItsOwnParameter()
     {
         var forwarding = Ring(slots, out var capacity);
@@ -270,7 +291,7 @@ public sealed class QualifiedValueRouteEmissionTests
         return type;
     }
 
-    private void Qualify(ClassType owner, long value)
+    private void Qualify(ConcreteType owner, long value)
     {
         owner.MethodsList.Add(new Method("Size", slots.Int, [], Private)
         {

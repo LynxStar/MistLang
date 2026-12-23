@@ -34,7 +34,7 @@ internal static class AsyncReceiverWrites
 
     /// <summary>
     /// Whether an abstract's default, restated on the struct, calls an async qualified member there that writes the struct.
-    /// The default has no cell to hand that member. A member a <c>with</c> block maps is left out: it runs on a copy.
+    /// The default has no cell to hand that member. A default that calls a member a <c>with</c> block maps has one (<see cref="StoredDefaults"/>).
     /// </summary>
     public static bool ThroughQualified(StructType receiver, object body, AbstractType contract)
     {
@@ -221,7 +221,16 @@ internal static class AsyncReceiverWrites
                     || (!answer.Modifiers.IsReadonly && new Writes(null, visited, conformer, followsRebinds, followsQualified, null).In(answer.Body!));
             }
 
-            if(Closing(declaration.DeclaringType) is { } closing)
+            if(conformer is not null && StoredDefaults.Called(conformer, declaration, closing: null) is not null)
+            {
+                return true;
+            }
+
+            if(QualifiedCall.RestatedAnswer(declaration, conformer) is Method own)
+            {
+                declaration = own;
+            }
+            else if(Closing(declaration.DeclaringType) is { } closing)
             {
                 declaration = ConformanceAnswers.Method(declaration, closing, [.. ConformanceAnalyzer.Fillers(conformer!)],
                     mappings: null, AsyncPromotion.Interner, conformer)?.Member ?? declaration;
@@ -248,7 +257,8 @@ internal static class AsyncReceiverWrites
 
         private Property? Answer(Property? property)
         {
-            return property is not null && Closing(property.DeclaringType) is { } closing && AsyncPromotion.Interner is { } interner
+            return QualifiedCall.RestatedAnswer(property, conformer) as Property is { } own ? own
+                : property is not null && Closing(property.DeclaringType) is { } closing && AsyncPromotion.Interner is { } interner
                 ? ConformanceAnswers.Property(property, closing, [.. ConformanceAnalyzer.Fillers(conformer!)], mappings: null, interner)?.Member ?? property
                 : property;
         }

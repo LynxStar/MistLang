@@ -66,7 +66,7 @@ internal static partial class BodyEmitter
 
     internal static bool SavesHeldCompoundTarget(Expression expression)
     {
-        return expression is CompoundAssignmentExpression { Value: not FlagChangeExpression } compound && ReplaysHeldPatternLocation(compound.Target)
+        return expression is CompoundAssignmentExpression { Value: not FlagChangeExpression } compound && (ReplaysHeldPatternLocation(compound.Target) || (compound.Target is not IndexExpression && ReplaysLentReceiver(compound)))
             && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones)
             && ContainsAwait(compound.Value);
     }
@@ -149,6 +149,11 @@ internal static partial class BodyEmitter
             return spelled;
         }
 
+        if(RespelledOperands.Target(compound) is { } conversion)
+        {
+            return ($"(({conversion})", ")");
+        }
+
         if(compound is not { Operator.Modifiers.IsIntrinsic: false, ParameterTypes: [var parameter, ..] } || TypeNameEmitter.TupleSlots(compound.Target.Type) is null)
         {
             return null;
@@ -169,7 +174,10 @@ internal static partial class BodyEmitter
             return $"(new {carrier}(ref {source}) switch {{ var {boundTarget} => {CarriedUpdate(compound, location, diagnostics)} }})";
         }
 
-        return WithBoundParts(compound.Target, [.. BoundParts(compound.Target)], diagnostics,
+        var parts = !blockingAwaits && ContainsAwait(compound.Value) && UnitHoisting.WrittenLocation(compound.Target) is null
+            ? PartsAcrossAwait(compound.Target)
+            : BoundParts(compound.Target);
+        return WithBoundParts(compound.Target, [.. parts], diagnostics,
             () => CarriedUpdate(compound, Target(compound, diagnostics), diagnostics));
     }
 
@@ -257,6 +265,7 @@ internal static partial class BodyEmitter
             PropertyReferenceExpression { Property.Modifiers: { IsRef: true } modifiers } => modifiers,
             MemberAccessExpression { Member: PropertyResult { Property.Modifiers: { IsRef: true } modifiers } } => modifiers,
             IndexExpression { Indexer.Modifiers: { IsRef: true } modifiers } => modifiers,
+            MemberAccessExpression { Member: FieldResult { Field.Modifiers: var modifiers } } when UnknownPlaceRelays.IsRelayed(target) => modifiers with { IsRef = true },
             _ => null,
         };
     }
@@ -290,6 +299,15 @@ internal static partial class BodyEmitter
         {
             yield return index;
         }
+    }
+
+    // A location carrier is a ref struct, which no await preserves, so what selects the location is bound in its place.
+    private static IEnumerable<Expression> PartsAcrossAwait(Expression target)
+    {
+        var receiver = ReceiverOf(target);
+        return BoundParts(target).SelectMany(part => ReferenceEquals(part, receiver) && CarriesReceiver(part)
+            ? PartsAcrossAwait(part).Where(selector => selector is not TypeReferenceExpression)
+            : [part]);
     }
 
     private static bool CarriesReceiver(Expression receiver)
@@ -339,9 +357,9 @@ internal static partial class BodyEmitter
                 : RenderOperand([compound.Target, compound.Value], 1, compound.Operator, compound.ParameterTypes, AssignmentPrecedence, diagnostics);
     }
 
-    private static bool IsDiscarded(AssignmentExpression assignment)
+    private static bool IsDiscarded(Expression change)
     {
-        return ReferenceEquals(discardedChange, assignment) && StatementLead(assignment).Length == 0;
+        return ReferenceEquals(discardedChange, change) && StatementLead(change).Length == 0;
     }
 
     private static string StatementLead(Expression expression)

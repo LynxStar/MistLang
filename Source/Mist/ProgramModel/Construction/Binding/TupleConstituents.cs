@@ -17,10 +17,9 @@ internal static class TupleConstituents
     }
 
     /// <summary>
-    /// The tuple of a union that a tuple value enters where the two differ only in dependent slots: the one
-    /// tuple of the value's arity, as <see cref="TupleLiteralSlots.Expected"/> picks it for a literal, each
-    /// element differing from its own in nothing else. Stage 5 proves that each such slot fits and does not widen
-    /// (runtime-dependent-values Requirements 2.1 and 2.8). A tuple met outside a union is left to the tuple conversion.
+    /// The tuple of a union that a tuple value enters where the two differ only in dependent slots, chosen by arity as
+    /// <see cref="TupleLiteralSlots.Expected"/> chooses it for a literal. Stage 5 proves that each such slot fits and does not
+    /// widen (runtime-dependent-values Requirements 2.1 and 2.8). A tuple met outside a union is left to the tuple conversion.
     /// </summary>
     public static ITupleType? Entered(UnionType union, IMistType value)
     {

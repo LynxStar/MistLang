@@ -14,21 +14,19 @@ namespace Mist.ProgramModel.Construction.Binding.Expressions;
 /// <summary>
 /// An index is written as the position its element access sits in has it written, wherever that reading binds,
 /// is taken as it stands by an indexer, and holds no switch arm, literal element or lambda result to a type the
-/// part does not already have. So a call left as the task it returns, a text read as a pattern and a literal
-/// typed by its elements' target each reach the indexer that takes them as that. A switch has the type of its
-/// target whatever its arms are, a literal the element type of its target and a lambda the result type of its
-/// target, so those parts are asked instead: one its type does not take as it is would owe a proof, or a
-/// conversion, that no indexer asked of it.
+/// part does not already have. Those parts are asked because a switch, a literal and a lambda take their types from
+/// their target whatever they hold, so one that does not fit would owe a proof, or a conversion, that no indexer
+/// asked of it.
 /// Otherwise the index is written against the one parameter type the receiver's indexers give it, as an argument
 /// is against its parameter, and still as the position has it where an indexer takes that reading and the index
 /// cannot be written against the parameter at all. An element access also takes an Index or a Range where its
-/// indexer takes a position, so a switch that is an Index or a Range of itself stays one. Where the indexers give
-/// no one type, an index that has no type of its own and that neither the position nor its own reading settles is
-/// tried against each indexer's parameter, as a call tries such an argument, and is written against the parameter
-/// of the one selected. For any other index the position's target stands in where the index cannot be written
-/// without one and where no indexer takes what it is without one; any other index is written without a target,
-/// and a switch then against the parameter of the indexer that takes it. Each trial declares into a scope of its
-/// own, so a pattern's binding is not met a second time by the binding that follows it.
+/// indexer takes a position, so a switch that is an Index or a Range of itself stays one.
+/// Where the indexers give no one type, an index that has no type of its own and that neither the position nor its
+/// own reading settles is tried against each indexer's parameter, as a call tries such an argument, and is written
+/// against the parameter of the one selected. Any other index is written without a target, a switch then against the
+/// parameter of the indexer that takes it, but the position's target stands in where the index cannot be written
+/// without one and where no indexer takes what it is without one. Each trial declares into a scope of its own, so a
+/// pattern's binding is not met a second time by the binding that follows it.
 /// The first choice among several indexers reads no literal as a flags value, as a call's does not, and a literal
 /// is never read as the flags value its position expects, since that is the element's type and not the index's.
 /// </summary>

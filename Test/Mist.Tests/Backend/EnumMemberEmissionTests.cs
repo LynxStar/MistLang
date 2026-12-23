@@ -64,6 +64,19 @@ public sealed class EnumMemberEmissionTests
     }
 
     [Fact]
+    public void AMemberNamingAnotherEnumsMemberEntersAUnionThroughItsUnderlyingType()
+    {
+        var other = Enum(MistAssemblyKind.Self, "Other");
+        var named = new EnumMember("Q", false, HandBuiltModel.Literal(integer, 5));
+        other.MembersList.Add(named);
+        var words = Enum(MistAssemblyKind.Self);
+        words.UnderlyingType = new UnionType([integer, new HandBuiltModel().Type("String")]);
+        words.MembersList.Add(new EnumMember("P", false, Read(other, named)));
+
+        Assert.Contains("Words P = new Words(((int)Probe.Other.Q));", Emit(words), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AValueOfEnumsThatBothComputeMakesAMemberItFindsUnset()
     {
         var (words, other) = EnumsThatNeedEachOther();

@@ -275,7 +275,7 @@ internal static partial class TypeNameEmitter
     /// </summary>
     internal static string EmitAsPatternType(IMistType type)
     {
-        type = Closed(type);
+        type = PresentOnly(type) ?? Closed(type);
 
         if(SlotBases.Answered(type) is { } based)
         {

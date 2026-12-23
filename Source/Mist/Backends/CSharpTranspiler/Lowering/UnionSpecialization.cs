@@ -647,9 +647,9 @@ internal sealed partial class UnionSpecialization
 
         var mentions = new EmittedMentions(model, declaration => declaration switch
         {
-            MemberType type when types.TryGetValue(type, out var closings) => closings.Count > 0,
-            Method method when methods.TryGetValue(method, out var copies) => copies.Count > 0,
-            _ => true,
+            MemberType type when types.TryGetValue(type, out var closings) => closings.Count,
+            Method method when methods.TryGetValue(method, out var copies) => copies.Count,
+            _ => null,
         });
         var unwritten = new List<(ConstructedType Construction, (TypeSubstitution, IHasTypeParameters, Method?) Unit)>();
 

@@ -12,15 +12,10 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// Decisions of the Origins survey that a consumer reads and no other test pinned. <see cref="Origins.Shares"/> is what
-/// <c>ThisEscapes</c> asks before it trusts a pure member unread: a result that can hold a changeable object can hand
-/// <c>this</c> back, so a struct is judged by the instance fields a copy of it carries and a tuple by its elements
-/// (purity Requirement 6.1, a scope owns what it creates). A <c>with</c> binding names the value the block made
-/// ambient, so a binding over a construction is the scope's own and a binding over an input is not. A compound
-/// assignment stores its operator's result in the local, which the scope did not create, so a reference local it
-/// rewrites is no longer the construction it was declared over. A pattern binding names the scrutinee it matched, so
-/// it holds what the scrutinee is wherever in the match it binds: under a plain type test, as one operand of an
-/// <c>and</c>, or in a switch expression's arm.
+/// <see cref="ThisEscapes"/> asks <see cref="Origins.Shares"/> before it trusts a pure member unread: a result that
+/// can hold a changeable object can hand <c>this</c> back. A compound assignment stores its operator's result in the
+/// local, which the scope did not create, so a reference local it rewrites is no longer the construction it was
+/// declared over.
 /// </summary>
 public sealed class OriginSurveyDecisionTests
 {

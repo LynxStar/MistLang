@@ -91,8 +91,7 @@ public sealed class UsesTableStoreDecisionTests
         Assert.Equal([RowReason.Shared], Refused(f.At(pair(u.Top))));
     }
 
-    // An assignment whose target Stage 5 refuses only reads its value, so a tuple literal reaching it through an
-    // implicit conversion reads its parts too, while the same literal stored in a local moves them.
+    // Stage 5 refuses the first assignment's target, so that assignment only reads its value.
     [Fact]
     public void ATupleLiteralConvertedIntoARefusedAssignmentReadsItsParts()
     {

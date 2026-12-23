@@ -2,8 +2,7 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.Backend;
 
-// What the real ambient provider reads off a compiled interface with a default member and two interfaces
-// restating it (Mist.Tests.InteropFixtures.DefaultInterfaceFixtures).
+// What the real ambient provider reads off the compiled C# interfaces in InteropFixtures' DefaultInterfaceFixtures.cs.
 [Trait("Tier", "2")]
 public sealed class ClrDefaultInterfaceProjectionTests(AmbientTypeProviderV2InteropFixture fixture)
     : IClassFixture<AmbientTypeProviderV2InteropFixture>

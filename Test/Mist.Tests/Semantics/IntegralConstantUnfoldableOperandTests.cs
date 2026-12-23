@@ -5,10 +5,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-/// <summary>
-/// An operation folds only when both of its operands do: a zero on either side does not make a product
-/// with a runtime value constant.
-/// </summary>
+/// <summary>An operation folds only when both of its operands do.</summary>
 [Trait("Tier", "1")]
 public sealed class IntegralConstantUnfoldableOperandTests
 {

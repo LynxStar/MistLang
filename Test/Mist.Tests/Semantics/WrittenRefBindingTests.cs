@@ -8,10 +8,7 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Semantics;
 
-/// <summary>
-/// A call, a construction and a constructor chain record which arguments were written <c>ref</c> (ownership-v3
-/// Requirement 7.6).
-/// </summary>
+/// <summary>Ownership-v3 Requirement 7.6.</summary>
 [Trait("Tier", "2")]
 public sealed class WrittenRefBindingTests
 {

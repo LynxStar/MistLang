@@ -10,9 +10,8 @@ internal sealed class ReturnStatement(Expression? value, IMistType? targetType, 
 
     /// <summary>
     /// The type the value was bound against: the enclosing member's return type, or the lambda's,
-    /// with an async body's task already unwrapped. Null where nothing constrains it. Recorded here
-    /// because nothing else on the statement says which body it sits in, and a rule judging the value
-    /// would otherwise have to rediscover that from the outside.
+    /// with an async body's task already unwrapped. Null where nothing constrains it. Recorded because
+    /// nothing else on the statement says which body it sits in.
     /// </summary>
     public IMistType? TargetType { get; } = targetType;
 

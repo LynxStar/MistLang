@@ -101,6 +101,8 @@ internal static class CarriedOperator
             CarriedOperatorUses.Record(op, arguments);
         }
 
+        var factories = OperatorMethods.FactoryArguments(op, OperatorMethods.Owner(op, converted: null, closing));
+        operands = string.Join(", ", factories.Append(operands));
         var owner = declaring is ConcreteType { IsIntrinsic: true }
             ? $"{TypeNames.Of("MistIntrinsics")}." + declaring.Name + "_"
             : TypeNameEmitter.Emit(UnsafeReach.ClosedOwner(declaring, parameterTypes?.ToArray() ?? [])) + ".";

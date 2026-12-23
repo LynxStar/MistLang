@@ -1,6 +1,5 @@
 // What a pure scope reads through a pattern, a counted slice and an index, and what each refusal names
 // (specs/purity/requirements.md Requirements 7, 8.1 and 10; the judge table in specs/purity/design.md).
-// The walk cases are Tier 2 over hand-built bodies; whether a type formats by type is one Tier 1 decision.
 
 using Mist.Tests.Helpers;
 

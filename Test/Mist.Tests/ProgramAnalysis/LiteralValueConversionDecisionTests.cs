@@ -5,9 +5,7 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// What a literal fact becomes when it is read at another type (<see cref="LiteralValue.ConvertedTo"/>)
-/// or negated (<see cref="LiteralValue.Of"/> over an intrinsic minus). A fact is the exact value the
-/// program holds, so a conversion or negation with no exact value in the target type gives none.
+/// A fact is the exact value the program holds, so a conversion or negation that yields no such value gives none.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class LiteralValueConversionDecisionTests

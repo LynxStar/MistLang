@@ -8,12 +8,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-/// <summary>
-/// What an array's or a span's size owes when its type is integral and the length's domain does not widen from it,
-/// decided by <see cref="ArraySizes"/> over a hand-built Array, Span and ReadOnlySpan whose length slot is a
-/// <c>ZeroOrPositiveInt</c>, and how <see cref="RefinementAnalyzer.DomainFinding"/> leaves such a size to that proof
-/// while every other slot still takes a value by its type.
-/// </summary>
 [Trait("Tier", "1")]
 public sealed class ArraySizeDecisionTests
 {

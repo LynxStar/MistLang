@@ -11,9 +11,7 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// The refusals of explicit-closing-implementations: a qualified member naming a closing its type does not
-/// conform to, one implementing no slot of it, one slot of one closing filled twice, and a call on the type
-/// that more than one closing answers. Which member answers a slot is <see cref="QualifiedAnswers"/>'s.
+/// The refusals of explicit-closing-implementations. Which member answers a slot is <see cref="QualifiedAnswers"/>'s.
 /// </summary>
 internal sealed class QualifiedMemberAnalyzer : IProgramAnalyzer
 {

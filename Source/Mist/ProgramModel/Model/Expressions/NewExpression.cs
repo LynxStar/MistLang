@@ -70,10 +70,8 @@ internal sealed class ObjectInitializerAssignment(
     public bool IsTargetFailed { get; init; }
 
     /// <summary>
-    /// The <c>Add</c> overload a collection element resolved to. Recorded because emission writes
-    /// the element back as C#'s own initializer syntax and lets Roslyn resolve Add AGAIN -- so
-    /// without this nothing in the model would ever have chosen a member, and a program whose
-    /// element matches no Add would reach the generated file to fail there.
+    /// The <c>Add</c> overload a collection element resolved to. Emission writes the element back as C#'s
+    /// own initializer syntax and lets Roslyn resolve Add AGAIN.
     /// </summary>
     public Method? Add { get; } = add;
 

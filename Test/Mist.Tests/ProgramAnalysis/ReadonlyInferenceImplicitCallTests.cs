@@ -12,11 +12,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// What <see cref="ReadonlyInference"/> infers for an unmarked member from members it runs without naming them.
-/// Formatting and matching patterns run the callbacks selected for each operation.
-/// Readonly-contexts Requirement 10.8 judges each of these by its status. Purity Requirement 9.1 says that code
-/// the program cannot see keeps no promise, so a formatter the model does not answer counts as a write. The
-/// inference is asked without a purity oracle, as the emitter asks it.
+/// Readonly-contexts Requirement 10.8 judges by its status each member that runs without being named. Code the program
+/// cannot see keeps no promise (purity Requirement 9.1), so a formatter the model does not answer counts as a write.
+/// The inference is asked without a purity oracle, as the emitter asks it.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ReadonlyInferenceImplicitCallTests

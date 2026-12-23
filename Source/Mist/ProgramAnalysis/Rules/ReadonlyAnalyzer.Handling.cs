@@ -7,8 +7,7 @@ using Mist.ProgramModel.Model.Members;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// The value a readonly parameter or local holds, under every other name it is given (readonly-contexts Requirement 22). A use
-/// another readonly rule has refused is not reported again.
+/// The value a readonly parameter or local holds, under every other name it is given (readonly-contexts Requirement 22).
 /// </summary>
 internal sealed partial class ReadonlyAnalyzer
 {

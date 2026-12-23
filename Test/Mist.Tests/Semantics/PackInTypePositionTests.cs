@@ -11,9 +11,7 @@ namespace Mist.Tests.Semantics;
 
 /// <summary>
 /// MIST0406 (variadics Requirement 6.3) as the one decision every single-type position shares. Which positions reach
-/// it is PackPositionTests' to hold, and which scopes count as the pack's own constraint is PackConstraintScopeTests';
-/// here are what those leave open: where the refusal stands, the name it gives, and that it fails the resolution the
-/// way an unresolved name does while the pack's own constraint admits the name without failing anything.
+/// it is PackPositionTests' to hold, and which scopes count as the pack's own constraint is PackConstraintScopeTests'.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class PackInTypePositionTests

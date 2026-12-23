@@ -75,14 +75,8 @@ internal class Method(
 
     public ThisTier? DeclaredThisTier { get; internal set; }
 
-    /// <summary>
-    /// Holds the method's type parameters; its parent is the declaring type's scope.
-    /// </summary>
     public Scope Scope { get; init; } = null!;
 
-    /// <summary>
-    /// Null for an abstract or intrinsic method.
-    /// </summary>
     public Block? Body { get; init; }
 
     /// <summary>
@@ -99,9 +93,9 @@ internal class Method(
     public OwnershipKind ReturnOwnership { get; init; }
 
     /// <summary>
-    /// The type that declares this member, and where it was written -- what a rule needs to judge the
-    /// member as a declaration, since neither the scope chain nor the body says. Both null on a
-    /// projected or synthesized member, which has no Mist source to report against.
+    /// Null on a member no type declares, such as an extension method or a local function.
+    /// <see cref="DeclarationNode"/> is null on a projected or synthesized member, which has no Mist
+    /// source to report against.
     /// </summary>
     public MemberType? DeclaringType { get; init; }
 

@@ -15,7 +15,7 @@ namespace Mist.ProgramAnalysis.Rules;
 /// C# selects an indexer before checking its accessors; a sibling with the required accessor cannot rescue it.
 /// A get-only auto-property write in its own type's constructor targets the backing field. Lambdas and local
 /// functions inherit neither that privilege nor init access. Inaccessible members and types are left to
-/// <see cref="AccessibilityAnalyzer"/>; accessor refusals belong to the selected slot alone.
+/// <see cref="AccessibilityAnalyzer"/>.
 /// </summary>
 internal sealed class AccessorAnalyzer : IProgramAnalyzer
 {

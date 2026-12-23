@@ -4,9 +4,8 @@ using Mist.ProgramModel.Model.Expressions;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// The exchange operators' shape rule (ownership-v3 design, "What each requirement becomes"): it judges what each
-/// operand is, through <see cref="ExchangeDecision"/>, and never a use of the value an operand holds, which is the
-/// ownership check's.
+/// Judges only what each exchange operand is, through <see cref="ExchangeDecision"/>; a use of the value an operand holds
+/// is the ownership check's (ownership-v3 design, "What each requirement becomes").
 /// </summary>
 internal sealed class ExchangeAnalyzer : IProgramAnalyzer
 {

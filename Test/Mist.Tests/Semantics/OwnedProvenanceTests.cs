@@ -1,4 +1,3 @@
-// Where an owned destination already gets a value nothing else holds, and where the binder has to clone.
 // A conversion running a Clone body (newtypes spec Requirement 10.1) IS that clone, so cloning its result
 // again runs a second Clone and allocates twice; a newtype's field-by-field copy shares the operand's
 // fields and still needs one.

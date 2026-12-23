@@ -6,15 +6,63 @@ using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
-using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramAnalysis;
 
-internal sealed partial class Origins
+/// <summary>
+/// One compile shares it between every inference and rule, so nothing here may ask for an inferred promise, a constructor's
+/// signature or the ownership check: their answers change while it is held.
+/// </summary>
+internal sealed class OriginSurvey
 {
-    private void Survey(IReadOnlyList<object> inside)
+    private readonly HashSet<LocalVariable> aliased = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LocalVariable> assigned = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<LocalVariable> escaped = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, List<Expression>> values = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, List<Expression>> refTargets = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, Bound> bound = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, Expression> leased = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<LocalVariable, LambdaExpression> heldLambdas = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<Method, LocalFunctionStatement> functions = new(ReferenceEqualityComparer.Instance);
+
+    public OriginSurvey(object root, bool isClosure)
     {
-        var values = new Dictionary<LocalVariable, List<Expression>>(ReferenceEqualityComparer.Instance);
+        var (parameters, inside) = (isClosure, root) switch
+        {
+            (true, LambdaExpression lambda) => (lambda.Parameters, Captures.Inside(lambda)),
+            (true, LocalFunctionStatement function) => (function.Parameters, Captures.Inside(function)),
+            _ => ([], BodyWalker.DescendantsAndSelf(root).ToList()),
+        };
+
+        Declared = Captures.OwnNames([], inside);
+        Own = parameters.Count == 0 ? Declared : Captures.OwnNames(parameters, inside);
+        Read(inside);
+    }
+
+    public IReadOnlySet<LocalVariable> Declared { get; }
+
+    public IReadOnlySet<LocalVariable> Own { get; }
+
+    public IReadOnlySet<LocalVariable> Aliased => aliased;
+
+    public IReadOnlySet<LocalVariable> Assigned => assigned;
+
+    public IReadOnlySet<LocalVariable> Escaped => escaped;
+
+    public IReadOnlyDictionary<LocalVariable, List<Expression>> Values => values;
+
+    public IReadOnlyDictionary<LocalVariable, List<Expression>> RefTargets => refTargets;
+
+    public IReadOnlyDictionary<LocalVariable, Bound> Bindings => bound;
+
+    public IReadOnlyDictionary<LocalVariable, Expression> Leased => leased;
+
+    public IReadOnlyDictionary<LocalVariable, LambdaExpression> HeldLambdas => heldLambdas;
+
+    public IReadOnlyDictionary<Method, LocalFunctionStatement> Functions => functions;
+
+    private void Read(IReadOnlyList<object> inside)
+    {
         var targets = new HashSet<object>(ReferenceEqualityComparer.Instance);
 
         foreach(var node in inside)
@@ -53,7 +101,7 @@ internal sealed partial class Origins
                 case AssignmentExpression assignment:
                     foreach(var (target, value) in Deconstructions.Pairs(assignment))
                     {
-                        Assign(target, value, values);
+                        Assign(target, value);
                     }
 
                     if(assignment.Target is TupleLiteralExpression written)
@@ -64,7 +112,7 @@ internal sealed partial class Origins
                     break;
 
                 case CompoundAssignmentExpression compound:
-                    Assign(compound.Target, compound, values);
+                    Assign(compound.Target, compound);
 
                     if(compound.Operator is { Modifiers.IsIntrinsic: false } compoundOperator)
                     {
@@ -76,7 +124,7 @@ internal sealed partial class Origins
                 case SwapExpression or ReplaceExpression:
                     foreach(var (target, value) in Exchanges.Stores(node))
                     {
-                        Assign(target, value, values);
+                        Assign(target, value);
                     }
 
                     break;
@@ -174,31 +222,7 @@ internal sealed partial class Origins
             }
         }
 
-        SpreadEscapes(values);
-
-        foreach(var (local, _) in values)
-        {
-            if(!aliased.Contains(local) && !local.IsRef)
-            {
-                _ = fresh.Add(local);
-            }
-        }
-
-        var changed = true;
-
-        while(changed)
-        {
-            changed = false;
-
-            foreach(var local in fresh.ToList())
-            {
-                if(values[local].Exists(value => Of(value) != Origin.Own))
-                {
-                    _ = fresh.Remove(local);
-                    changed = true;
-                }
-            }
-        }
+        SpreadEscapes();
 
         foreach(var (local, list) in values)
         {
@@ -209,13 +233,13 @@ internal sealed partial class Origins
         }
     }
 
-    private void SpreadEscapes(Dictionary<LocalVariable, List<Expression>> values)
+    private void SpreadEscapes()
     {
         var copies = new Dictionary<LocalVariable, List<LocalVariable>>(ReferenceEqualityComparer.Instance);
 
         foreach(var (holder, list) in values)
         {
-            copies[holder] = list.SelectMany(Sources).Where(source => Shares(source.Type)).ToList();
+            copies[holder] = list.SelectMany(Sources).Where(source => Origins.Shares(source.Type)).ToList();
         }
 
         foreach(var (binding, source) in bound)
@@ -223,7 +247,7 @@ internal sealed partial class Origins
             if(source.Hops.Count == 0)
             {
                 _ = copies.TryAdd(binding, []);
-                copies[binding].AddRange(Sources(source.Scrutinee).Where(scrutinee => Shares(scrutinee.Type)));
+                copies[binding].AddRange(Sources(source.Scrutinee).Where(scrutinee => Origins.Shares(scrutinee.Type)));
             }
         }
 
@@ -246,24 +270,12 @@ internal sealed partial class Origins
         return Stripped(value) switch
         {
             LocalReferenceExpression reference => [reference.Local],
-            MethodGroupExpression { Receiver: { } receiver } => Sources(receiver).Where(local => Shares(local.Type)),
-            FunctionReferenceExpression { Receiver: { } receiver } => Sources(receiver).Where(local => Shares(local.Type)),
+            MethodGroupExpression { Receiver: { } receiver } => Sources(receiver).Where(local => Origins.Shares(local.Type)),
+            FunctionReferenceExpression { Receiver: { } receiver } => Sources(receiver).Where(local => Origins.Shares(local.Type)),
             SwitchExpression chosen => chosen.Arms.SelectMany(arm => Sources(arm.Result)),
             CoalesceExpression coalesce => Sources(coalesce.Left).Concat(Sources(coalesce.Right)),
             AssignmentExpression assignment => Sources(assignment.Value),
             _ => [],
-        };
-    }
-
-    public static bool Shares(IMistType type, HashSet<StructType>? visiting = null)
-    {
-        return type switch
-        {
-            StructType { IsIntrinsic: true } => false,
-            StructType structure => (visiting ??= new(ReferenceEqualityComparer.Instance)).Add(structure)
-                && structure.FieldsList.Any(field => !field.Modifiers.IsStatic && Shares(field.Type, visiting)),
-            ITupleType tuple => tuple.ElementTypes.Any(element => Shares(element, visiting)),
-            _ => OwnedTypes.IsValue(type) || !IsUnchangeable(type),
         };
     }
 
@@ -285,7 +297,7 @@ internal sealed partial class Origins
             : !(conversion.CopiesClone || conversion.CopiesDerivedClone || conversion.Modifiers.IsIntrinsic);
     }
 
-    private void Assign(Expression target, Expression value, Dictionary<LocalVariable, List<Expression>> values)
+    private void Assign(Expression target, Expression value)
     {
         if(target is not LocalReferenceExpression local)
         {
@@ -312,7 +324,7 @@ internal sealed partial class Origins
         if(pattern?.Binding is { } binding)
         {
             var level = hops.Count == 0 ? scrutinee.Type : hops[^1].Field.Type;
-            bound[binding] = new Bound(scrutinee, hops, IsOwnCopy(binding) && !OwnedTypes.IsValue(level), Narrows(level, binding.Type));
+            bound[binding] = new Bound(scrutinee, hops, OwnedTypes.IsValue(level), Origins.Narrows(level, binding.Type));
         }
 
         switch(pattern)
@@ -356,7 +368,7 @@ internal sealed partial class Origins
         }
     }
 
-    private static Expression Unwrapped(Expression expression)
+    public static Expression Unwrapped(Expression expression)
     {
         return expression is ImplicitConversionExpression { Operator: null } conversion ? Unwrapped(conversion.Operand) : expression;
     }
@@ -471,8 +483,8 @@ internal sealed partial class Origins
             _ => null,
         };
     }
-
-    private sealed record Bound(Expression Scrutinee, IReadOnlyList<Hop> Hops, bool Unboxed, bool Narrowed);
-
-    private readonly record struct Hop(Field Field, IMistType HolderType);
 }
+
+internal sealed record Bound(Expression Scrutinee, IReadOnlyList<Hop> Hops, bool OfValue, bool Narrowed);
+
+internal readonly record struct Hop(Field Field, IMistType HolderType);

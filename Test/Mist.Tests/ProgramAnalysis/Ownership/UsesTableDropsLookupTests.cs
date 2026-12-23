@@ -11,10 +11,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis.Ownership;
 
 /// <summary>
-/// Which drops the ownership check names for a type, read at the exit of a <c>with</c> scope that took a value of
-/// it while a <c>Conn</c> is installed as <c>c</c> and an <c>Engine</c> as <c>x</c>. A drop that reads one of them
-/// shows as a use of it. A constrained parameter may End without naming a drop, and the lookup also exposes member
-/// order directly.
+/// Most cases read the drops at the exit of a <c>with</c> scope that took a value of the type while a <c>Conn</c> is
+/// installed as <c>c</c> and an <c>Engine</c> as <c>x</c>, so a drop that reads one of them shows as a use of it.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class UsesTableDropsLookupTests

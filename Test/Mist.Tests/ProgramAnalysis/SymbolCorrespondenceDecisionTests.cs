@@ -9,9 +9,8 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.ProgramAnalysis;
 
-// The correspondence a conformance judgment reads symbols through, built directly from slot and filler
-// members and parameters. SymbolicImplicationTests holds the cases ContractImplication reaches through
-// it: one answer per slot, conflicting fillers, positional parameters, out parameters and receivers.
+// SymbolicImplicationTests holds the cases ContractImplication reaches through the correspondence: one answer per slot,
+// conflicting fillers, positional parameters, out parameters and receivers.
 [Trait("Tier", "1")]
 public sealed class SymbolCorrespondenceDecisionTests
 {

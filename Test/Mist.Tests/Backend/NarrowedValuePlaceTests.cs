@@ -13,9 +13,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Backend;
 
-/// <summary>
-/// A narrowed optional of a struct is the receiver of its member in place, including across an await.
-/// </summary>
 [Trait("Tier", "2")]
 public sealed class NarrowedValuePlaceTests
 {

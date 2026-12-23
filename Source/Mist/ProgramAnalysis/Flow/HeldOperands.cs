@@ -22,9 +22,9 @@ internal static class HeldOperands
     /// pure method that writes only them after a propagated payload never drops it. An initializer entry leaves an
     /// earlier operand behind only by propagating: that is tested before the object is built, and a throw comes after.
     /// </summary>
-    public static IEnumerable<Expression> Exposed(object node)
+    public static IEnumerable<Expression> Exposed(object node, ProvenOffsets offsets)
     {
-        var exposed = Taken(node).Where(taken => taken.Operands.Skip(taken.Index + 1).Any(StatementExits.CanLeave))
+        var exposed = Taken(node).Where(taken => taken.Operands.Skip(taken.Index + 1).Any(later => StatementExits.CanLeave(later, offsets)))
             .Select(taken => taken.Operands[taken.Index]);
 
         return node is NewExpression { Initializer: { Count: > 0 } entries }

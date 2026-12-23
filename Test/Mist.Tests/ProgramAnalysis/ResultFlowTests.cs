@@ -164,6 +164,66 @@ public sealed class ResultFlowTests
     }
 
     [Theory]
+    [InlineData("lifts a local into a Result", false)]
+    [InlineData("lifts a call into a Result", true)]
+    [InlineData("passes a known Result error on", false)]
+    [InlineData("exchanges a local", false)]
+    [InlineData("builds a class without code", false)]
+    [InlineData("defaults a generic struct of a number", false)]
+    [InlineData("builds a generic struct of a number", false)]
+    [InlineData("defaults a generic struct of a type whose initializer calls", true)]
+    [InlineData("defaults a type whose initializer builds that type", true)]
+    [InlineData("writes an automatic property", false)]
+    [InlineData("writes a property whose setter has code", true)]
+    [InlineData("ranges to a constant", false)]
+    [InlineData("ranges to a local", true)]
+    [InlineData("ranges to a tested local", false)]
+    [InlineData("counts a constant from the end", false)]
+    [InlineData("counts a local from the end", true)]
+    [InlineData("counts a tested local from the end", false)]
+    [InlineData("slices a text to a local", false)]
+    public void APayloadHandedOnEndsInTheScopeWhenBuildingALaterOperandCanThrow(string later, bool ends)
+    {
+        var (resource, drop, payload) = LinearPayload();
+        var local = new LocalVariable("k", shapes.Integer);
+        var read = new LocalReferenceExpression(Node(), local);
+        var called = Calls(Static(resource, "Same", shapes.Integer));
+        var number = shapes.Result(shapes.Integer, shapes.Text);
+        var coded = Class("Coded");
+        coded.FieldsList.Add(new Field("N", shapes.Integer, default, default) { DeclaringType = coded, Initializer = called });
+        var nested = Class("Nested");
+        nested.FieldsList.Add(new Field("Next", nested, default, default) { DeclaringType = nested, Initializer = New(nested) });
+        var fromEnd = later.StartsWith("counts", StringComparison.Ordinal);
+        Expression bound = later.Contains("local", StringComparison.Ordinal) ? read : Literal(shapes.Integer, 2L);
+        var range = new RangeExpression(Node(), Literal(shapes.Integer, 0L), bound, Struct("Range"));
+        Expression operand = later switch
+        {
+            "lifts a local into a Result" => new ResultConstructionExpression(Node(), read, number, ProgramModel.Construction.Binding.ResultCase.Success),
+            "lifts a call into a Result" => new ResultConstructionExpression(Node(), called, number, ProgramModel.Construction.Binding.ResultCase.Success),
+            "passes a known Result error on" => new ResultIdentityExpression(Node(), new LocalReferenceExpression(Node(), new LocalVariable("error", shapes.Text))),
+            "exchanges a local" => new ReplaceExpression(Node(), read, Literal(shapes.Integer, 3L), shapes.Integer),
+            "builds a class without code" => New(Class("Plain")),
+            "defaults a generic struct of a number" => new DefaultExpression(Node(), Couple(shapes.Integer).Type),
+            "builds a generic struct of a number" => Couple(shapes.Integer) is var (type, first)
+                ? New(type, new ObjectInitializerAssignment(Node(), "A", read, shapes.Integer, member: new FieldResult(first, type, []))) : null!,
+            "defaults a generic struct of a type whose initializer calls" => new DefaultExpression(Node(), Couple(coded).Type),
+            "defaults a type whose initializer builds that type" => new DefaultExpression(Node(), nested),
+            "writes an automatic property" => Writes(new PropertyAccessor { IsAuto = true }, read),
+            "writes a property whose setter has code" => Writes(new PropertyAccessor { Body = Block() }, read),
+            "slices a text to a local" => new IndexExpression(Node(), Literal(shapes.Text, "\"abc\""), range, shapes.Text),
+            _ => fromEnd ? new UnaryExpression(Node(), UnaryOperatorKind.FromEnd, bound, Struct("Index")) : range,
+        };
+        var take = Static(resource, "Take", shapes.Void, [Owned(resource), new Parameter("n", operand.Type)]);
+        var body = Block(new ExpressionStatement(Calls(take, payload, operand)));
+        var tested = new IsPatternExpression(
+            Node(), new LocalReferenceExpression(Node(), local), new ComparisonPattern(Node(), shapes.Integer, ComparisonKind.GreaterThanOrEqual, Literal(shapes.Integer, 0L)), shapes.Boolean);
+
+        var exits = PurityJudge.ExitDrops(later.Contains("tested", StringComparison.Ordinal) ? Block(new IfStatement(tested, body, null)) : body, member: null);
+
+        Assert.Equal(ends ? [("propagated result", drop)] : [], exits.Select(exit => (exit.Name, exit.Drop)));
+    }
+
+    [Theory]
     [InlineData("argument", "propagates", true)]
     [InlineData("argument", "switches to an arm that propagates", true)]
     [InlineData("argument", "calls", false)]
@@ -221,6 +281,28 @@ public sealed class ResultFlowTests
         resource.MethodsList.Add(drop);
         var type = shapes.Result(resource, shapes.Text);
         return (resource, drop, shapes.Propagate(Calls(Static(resource, "Get", type)), type));
+    }
+
+    private NewExpression Writes(PropertyAccessor setter, Expression value)
+    {
+        var holder = Struct("Holder");
+        var property = new Property("P", shapes.Integer, default) { DeclaringType = holder, Getter = new PropertyAccessor { IsAuto = true }, Setter = setter };
+        return New(holder, new ObjectInitializerAssignment(Node(), "P", value, shapes.Integer, member: new PropertyResult(property, holder, [])));
+    }
+
+    private static NewExpression New(IMistType type, params IReadOnlyList<ObjectInitializerAssignment> entries)
+    {
+        return new NewExpression(Node(), type, [], null, entries, null);
+    }
+
+    private static (ConstructedType Type, Field First) Couple(IMistType argument)
+    {
+        var couple = Struct("Couple");
+        var slot = new TypeParameter("T", 0, couple.Scope, couple);
+        couple.TypeParametersList.Add(slot);
+        var first = new Field("A", slot, default, default) { DeclaringType = couple };
+        couple.FieldsList.Add(first);
+        return (new ConstructedType(couple, [argument]), first);
     }
 
     private SwitchExpression Switch(Expression scrutinee, Expression first)

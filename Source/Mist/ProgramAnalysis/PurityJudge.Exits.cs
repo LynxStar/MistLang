@@ -179,6 +179,7 @@ internal static partial class PurityJudge
         }
 
         HashSet<Expression>? exposed = null;
+        var offsets = new ProvenOffsets(start);
         foreach(var payload in nodes.OfType<Expression>().Where(read => !lent.Contains(read) && DropsAtScopeExit(read.Type)
             && LentValues.ResultCarrierOf(read) is { } carrier && !lent.Contains(carrier) && !planned().Discarded.Contains(read)
             && (planned().EndsPayload(read, carrier) || (planned().ReleaseOf(carrier) != LifetimeRelease.None && isExposed(read)))))
@@ -191,7 +192,7 @@ internal static partial class PurityJudge
 
         bool isExposed(Expression read)
         {
-            exposed ??= nodes.SelectMany(HeldOperands.Exposed).Select(LocalLifetimes.Peeled).ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
+            exposed ??= nodes.SelectMany(node => HeldOperands.Exposed(node, offsets)).Select(LocalLifetimes.Peeled).ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
             return exposed.Contains(read);
         }
 

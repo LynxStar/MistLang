@@ -24,6 +24,11 @@ internal static class IdentifierBinder
         // scopes narrow it themselves on the way out of a static member or a nested type.
         var result = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node));
 
+        if(result.Encloser is not null)
+        {
+            return BindEnclosing(node, name, result, ctx, context);
+        }
+
         if(result is TypeResult named)
         {
             if(context.Resolver.RefuseOpenAttributeSlot(named, ctx.Scope, node, name))
@@ -68,6 +73,30 @@ internal static class IdentifierBinder
 
             _ => new UnresolvedExpression(node),
         };
+    }
+
+    internal static MethodGroupExpression? BindGroup(Storm.Runtime.SyntaxNode node, string name, BindingContext ctx, BuilderContext context)
+    {
+        var found = ctx.Scope.Lookup(new LookupRequest(name, MemberVisibility.InstanceAndStatic, node));
+
+        return found is not MethodGroupResult { Methods.Count: > 0 } group ? null
+            : group.Encloser is not null ? BindEnclosing(node, name, group, ctx, context) as MethodGroupExpression
+            : new MethodGroupExpression(node, null, name, group.Methods, null) { Paths = group.Paths };
+    }
+
+    private static Expression BindEnclosing(Storm.Runtime.SyntaxNode node, string name, LookupResult found, BindingContext ctx, BuilderContext context)
+    {
+        var path = found switch
+        {
+            FieldResult field => field.BaseConstructions,
+            PropertyResult property => property.BaseConstructions,
+            MethodGroupResult group => group.Paths?.Values.FirstOrDefault(),
+            _ => null,
+        };
+        var interner = context.ProgramModel.TypeInterner;
+        var encloser = TypeSubstitution.ForPath(receiver: null, path, interner).Apply(found.Encloser!, interner);
+
+        return PostfixBinder.BindMemberAccess(node, new TypeReferenceExpression(node, encloser), name, ctx, context);
     }
 
     private static IMistType? Reached(IMistType declared, IReadOnlyList<ConstructedType> path, BuilderContext context)

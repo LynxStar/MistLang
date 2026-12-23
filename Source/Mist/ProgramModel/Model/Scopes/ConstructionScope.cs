@@ -10,11 +10,23 @@ namespace Mist.ProgramModel.Model.Scopes;
 /// </summary>
 internal sealed class ConstructionScope(Scope parent, ConstructedType construction) : Scope(parent)
 {
+    public ConstructedType Construction { get; } = construction;
+
     internal override LookupResult Lookup(LookupRequest request)
     {
         var self = LookupSelf(request);
 
-        return self is not NotFoundResult ? self : Through(Parent?.Lookup(request) ?? new NotFoundResult(), construction);
+        if(self is not NotFoundResult)
+        {
+            return self;
+        }
+
+        var found = Parent?.Lookup(request) ?? new NotFoundResult();
+        var attributed = found.Encloser is null && TypeMemberLookup.Find(Construction.Definition, request) is NotFoundResult
+            ? EnclosingMembers.Attribute(found, request, (MistType)Construction.Definition, Construction.Enclosing)
+            : found;
+
+        return Through(attributed, Construction);
     }
 
     public static LookupResult Through(LookupResult found, ConstructedType construction)
@@ -35,9 +47,9 @@ internal sealed class ConstructionScope(Scope parent, ConstructedType constructi
 
     protected override LookupResult LookupSelf(LookupRequest request)
     {
-        return construction.Definition is IHasTypeParameters generic
+        return Construction.Definition is IHasTypeParameters generic
             && generic.TypeParametersList.Find(parameter => parameter.Name == request.Name) is { } parameter
-            ? new TypeResult(construction.TypeArguments[parameter.Ordinal], Slot: parameter)
+            ? new TypeResult(Construction.TypeArguments[parameter.Ordinal], Slot: parameter)
             : new NotFoundResult();
     }
 }

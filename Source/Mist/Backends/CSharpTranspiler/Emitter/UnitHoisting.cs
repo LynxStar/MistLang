@@ -182,7 +182,7 @@ internal static partial class UnitHoisting
     private static bool HasSuspendingConditionalCall(Expression expression)
     {
         return Substitution(expression) is null
-            && (SuspendsFlagChange(expression) || (expression is InvocationExpression call && BodyEmitter.SequencesConditionalArguments(call))
+            && (SuspendsFlagChange(expression) || SuspendsHeldReceiver(expression) || (expression is InvocationExpression call && BodyEmitter.SequencesConditionalArguments(call))
                 || Operands(expression).Any(operand => HasSuspendingConditionalCall(operand.Expression)));
     }
 
@@ -190,6 +190,19 @@ internal static partial class UnitHoisting
     private static bool SuspendsFlagChange(Expression expression)
     {
         return expression is CompoundAssignmentExpression { Value: FlagChangeExpression change } && BodyEmitter.ContainsAwait(change);
+    }
+
+    // An argument that runs ahead of its statement takes the receiver with it, ahead of a construction whose entry holds the call.
+    private static bool SuspendsHeldReceiver(Expression expression)
+    {
+        if(expression is not InvocationExpression || Operands(expression) is not [{ HoldsReceiver: true }, .. var arguments])
+        {
+            return false;
+        }
+
+        var planner = new Planner(null, branchTaken: false);
+        _ = planner.VisitAll(arguments);
+        return planner.Steps.TrueForAll(step => step.Kind == StepKind.Defer);
     }
 
     private static int SuspensionIndex(List<Operand> operands, Expression? operation = null)
@@ -359,7 +372,7 @@ internal static partial class UnitHoisting
             var suspension = SuspensionIndex(operands, expression);
             var replaysPattern = suspension >= 0 && ReplaysPattern(expression, operands);
             if(!sequencesConditionalArguments && suspension >= 0 && reading == Reading.Value && !ReferenceEquals(expression, root) && !ContainsPropagation(expression)
-                && !(replaysPattern && CanInlinePatternReplay(expression, root))
+                && operands is not [{ HoldsReceiver: true }, ..] && !(replaysPattern && CanInlinePatternReplay(expression, root))
                 && (expression is InvocationExpression callValue ? !YieldsNothing(callValue) : replaysPattern))
             {
                 // A nested call can follow effects that have no operand, such as construction before an initializer.
@@ -852,7 +865,7 @@ internal static partial class UnitHoisting
     private sealed record Operand(Expression Expression, bool Conditional = false, Reading Reading = Reading.Value,
         Expression? ResumableLocation = null, bool CaptureValue = false, ArgumentBinding? Loan = null, bool CopiesOnEntry = false,
         bool Initializer = false, ArgumentBinding? CarrierSelection = null, int Argument = -1, bool FillsNoSlot = false,
-        IndexExpression? Counted = null)
+        IndexExpression? Counted = null, bool HoldsReceiver = false)
     {
         public bool WrapsLoan => Loan is not null;
     }

@@ -97,6 +97,12 @@ internal static partial class BodyEmitter
             return false;
         }
 
+        if(LifetimeLowering.LentAt(receiver) is { } held && UnitHoisting.ReplacementOf(receiver)?.StoredText == held.Temp)
+        {
+            writer.Append(held.Temp);
+            return true;
+        }
+
         if(EmitHeldLocation(receiver, writer, diagnostics))
         {
             return true;
@@ -119,6 +125,12 @@ internal static partial class BodyEmitter
     internal static bool LendsHeldSelection(Expression receiver)
     {
         return OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && SelectsHeldValue(receiver);
+    }
+
+    internal static bool HoldsReceiverAcrossAwait(Expression receiver, IReadOnlyList<Expression> arguments)
+    {
+        return !blockingAwaits && OwnedTypes.IsValue(Requirement.Unrefined(receiver.Type)) && arguments.Any(ContainsAwait)
+            && (NeedsHeldLocation(receiver) || HeldFieldOwner(receiver) is not null);
     }
 
     internal static bool LendsHeldElementReceiver(Expression receiver)

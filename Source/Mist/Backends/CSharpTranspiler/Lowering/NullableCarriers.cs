@@ -20,7 +20,8 @@ internal static class NullableCarriers
         {
             MemberAccessExpression { IsConditional: true } access when TaggedOptional.VoidArm(access.Receiver.Type) is null
                 => Selected(access, access.Type, call: null),
-            InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } access } call when !BodyEmitter.NeedsConditionalBranch(call)
+            InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } access } call
+                when !BodyEmitter.NeedsConditionalBranch(call)
                 => Selected(access, call.Type, call),
             _ => null,
         };

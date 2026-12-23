@@ -489,7 +489,7 @@ internal sealed partial class UnionSpecialization
 
         var overPackElements = new SortedDictionary<string, (IMistType Type, PackElementType Element)>(StringComparer.Ordinal);
 
-        void require(IMistType type, bool fromCall = false)
+        void require(IMistType type, bool fromCall = false, bool ofExtensions = false)
         {
             foreach(var parameter in carried.Of(type))
             {
@@ -499,7 +499,7 @@ internal sealed partial class UnionSpecialization
                     _ = requiredTypes.Add(owner);
                 }
                 else if(methodOwners.TryGetValue(declared, out var method)
-                    && (fromCall || method.DeclaringBlock is null || requiredMethods.Contains(method)))
+                    && (fromCall || (ofExtensions && parameter is not PackElementType) || method.DeclaringBlock is null || requiredMethods.Contains(method)))
                 {
                     _ = requiredMethods.Add(method);
                 }
@@ -510,11 +510,22 @@ internal sealed partial class UnionSpecialization
             }
         }
 
+        void requireEnclosing(IReadOnlyList<TypeParameter> copied)
+        {
+            foreach(var parameter in copied)
+            {
+                if(typeOwners.TryGetValue(TypeParameterReach.Declared(parameter), out var owner))
+                {
+                    _ = requiredTypes.Add(owner);
+                }
+            }
+        }
+
         foreach(var union in interner.UnionTypes.ToList())
         {
             if(NeedsSpecialization(union))
             {
-                require(union);
+                require(union, ofExtensions: OptionalUnion.InnerType(union) is null);
             }
         }
 
@@ -540,7 +551,8 @@ internal sealed partial class UnionSpecialization
                 {
                     if(constructed.Definition is MemberType definition && requiredTypes.Contains(definition))
                     {
-                        require(constructed);
+                        require(constructed, ofExtensions: true);
+                        requireEnclosing(carried.OfCopy(constructed));
                     }
                 }
 
@@ -552,6 +564,8 @@ internal sealed partial class UnionSpecialization
                         {
                             require(argument, fromCall: true);
                         }
+
+                        requireEnclosing(TypeParameterReach.Copied(method.DeclaringType, arguments));
                     }
                 }
             }
@@ -589,6 +603,7 @@ internal sealed partial class UnionSpecialization
             if(closing.Definition is not MemberType definition
                 || !types.TryGetValue(definition, out var list)
                 || !IsClosedInstance(closing, carried.Of)
+                || carried.OfCopy(closing).Count > 0
                 || HoldsUnspelled(closing)
                 || !seen(definition).Add(InstanceKey(closing)))
             {
@@ -615,7 +630,7 @@ internal sealed partial class UnionSpecialization
         void admitMethod(Method method, IReadOnlyList<IMistType> closing)
         {
             if(!methods.TryGetValue(method, out var list)
-                || !IsClosed(closing)
+                || TypeParameterReach.Copied(method.DeclaringType, closing).Count > 0
                 || !seen(method).Add(Name(method, closing)))
             {
                 return;
@@ -650,6 +665,11 @@ internal sealed partial class UnionSpecialization
         {
             admitMethod(call.Method, call.Arguments);
         }
+
+        var reaching = calls.Where(call => methods.ContainsKey(call.Method))
+            .Select(call => (Call: call, Parameters: TypeParameterReach.Copied(call.Method.DeclaringType, call.Arguments).Select(TypeParameterReach.Declared).ToHashSet()))
+            .Where(entry => entry.Parameters.Count > 0)
+            .ToList();
 
         while(units.Count > 0 && !growth.Unbounded)
         {
@@ -694,10 +714,10 @@ internal sealed partial class UnionSpecialization
                 break;
             }
 
-            foreach(var call in calls)
+            foreach(var (call, parameters) in reaching)
             {
                 var (method, arguments, _) = call;
-                if(methods.ContainsKey(method) && arguments.Any(argument => mentionsAny(argument, sourceWidths)))
+                if(parameters.Overlaps(sourceWidths.Keys))
                 {
                     var closed = arguments.Select(argument => substitution.Apply(argument, interner)).ToList();
 

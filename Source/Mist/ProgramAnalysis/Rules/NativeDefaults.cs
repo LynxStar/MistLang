@@ -32,11 +32,25 @@ internal static class NativeDefaults
     public static bool Sets(
         Property slot, AbstractType owner, IMistType closing, IEnumerable<(AbstractType Abstract, TypeSubstitution Substitution)> reached)
     {
-        var candidates = new List<(AbstractType Declaring, bool HasBody)> { (owner, slot.Setter is { HasNativeBody: true }) };
+        return Sets(slot, slot.Setter, owner, closing, reached, restating => restating.NativeSetterOverridesList.Select(each => (each.Closing, (object)each.Slot, each.IsAbstract)));
+    }
+
+    public static bool Sets(
+        Indexer slot, AbstractType owner, IMistType closing, IEnumerable<(AbstractType Abstract, TypeSubstitution Substitution)> reached)
+    {
+        return Sets(slot, slot.Setter, owner, closing, reached, restating => restating.NativeIndexerSetterOverridesList.Select(each => (each.Closing, (object)each.Slot, each.IsAbstract)));
+    }
+
+    private static bool Sets(
+        object slot, PropertyAccessor? accessor, AbstractType owner, IMistType closing,
+        IEnumerable<(AbstractType Abstract, TypeSubstitution Substitution)> reached,
+        Func<AbstractType, IEnumerable<(IMistType Closing, object Slot, bool IsAbstract)>> restatements)
+    {
+        var candidates = new List<(AbstractType Declaring, bool HasBody)> { (owner, accessor is { HasNativeBody: true }) };
 
         foreach(var (restating, substitution) in reached)
         {
-            foreach(var (restated, setter, isAbstract) in restating.NativeSetterOverridesList)
+            foreach(var (restated, setter, isAbstract) in restatements(restating))
             {
                 if(ReferenceEquals(setter, slot) && ContextKeys.Same(substitution.Apply(restated, interner: null), closing))
                 {

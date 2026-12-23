@@ -34,6 +34,12 @@ public sealed class ResultProjectionTests
     [InlineData("owned-parameter", false)]
     [InlineData("owned-struct", false)]
     [InlineData("linear-class", false)]
+    [InlineData("refined-readonly-struct", true)]
+    [InlineData("optional-refined-readonly-struct", true)]
+    [InlineData("refined-owned-struct", false)]
+    [InlineData("abstract", true)]
+    [InlineData("enum", true)]
+    [InlineData("function", true)]
     public void ACopyableArgumentSelectsTheOrdinaryProjection(string argument, bool ordinary)
     {
         var (result, variant, owner) = Projected();
@@ -53,6 +59,9 @@ public sealed class ResultProjectionTests
     [InlineData("plain-parameter", "ordinary")]
     [InlineData("owned-struct", "owner")]
     [InlineData("linear-class", "source")]
+    [InlineData("refined-readonly-struct", "owner")]
+    [InlineData("refined-linear-class", "source")]
+    [InlineData("abstract", "ordinary")]
     public void AClassOtherThanResultStaysTheOwnerOfAnOwnedDeclaredCopyableArgument(string argument, string expected)
     {
         var (slots, ordinary, owner) = Projected("Demo", "Slots");
@@ -68,6 +77,10 @@ public sealed class ResultProjectionTests
     [InlineData("readonly-struct", "ordinary")]
     [InlineData("plain-parameter", "ordinary")]
     [InlineData("void", "ordinary")]
+    [InlineData("refined-linear-class", "source")]
+    [InlineData("refined-owned-struct", "owner")]
+    [InlineData("refined-readonly-struct", "ordinary")]
+    [InlineData("abstract", "ordinary")]
     public void TheOrdinaryProjectionSelectsAgainWhenAClosingGivesItAnOwnedArgument(string argument, string expected)
     {
         var (result, ordinary, owner) = Projected();
@@ -348,6 +361,12 @@ public sealed class ResultProjectionTests
 
     private IMistType Argument(string name, ClassType result)
     {
+        if(name.Contains("refined-", StringComparison.Ordinal))
+        {
+            var refined = new RefinedType(Argument(name[(name.IndexOf("refined-", StringComparison.Ordinal) + "refined-".Length)..], result), Node(), "Narrowed");
+            return name.StartsWith("optional-", StringComparison.Ordinal) ? new UnionType([refined, shapes.Void]) : refined;
+        }
+
         var value = Struct("Amount");
         value.Modifiers = value.Modifiers with { IsOwned = true, IsReadonly = name != "owned-struct" };
         var text = Class("Text");
@@ -364,6 +383,9 @@ public sealed class ResultProjectionTests
             "void" => shapes.Void,
             "plain-parameter" => new TypeParameter("U", 0, result.Scope, Class("Holder<>")),
             "owned-parameter" => owned,
+            "abstract" => new AbstractType("IShape", "Probe", new Scope(null), null, null),
+            "enum" => Enum("Colour", shapes.Integer),
+            "function" => shapes.Built.Interner.GetOrCreateFunctionType([shapes.Integer], shapes.Text),
             _ => token,
         };
     }

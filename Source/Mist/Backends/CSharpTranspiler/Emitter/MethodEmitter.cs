@@ -128,7 +128,7 @@ internal static class MethodEmitter
                 writer.WriteLine("finally");
                 using(writer.Block())
                 {
-                    writer.WriteLine("base.Drop();");
+                    writer.WriteLine(DropInsertion.TaskOfDrop(drop) is null ? "base.Drop();" : "await base.Drop();");
                 }
             }
             else if(method.Body is not null)
@@ -484,7 +484,8 @@ internal static class MethodEmitter
             }
         }
 
-        return TupleNameBridgeEmitter.Qualified(member, declarer) is var (named, closed) ? (named, closed) : (member, null);
+        return TupleNameBridgeEmitter.Qualified(member, declarer) is var (named, closed) ? (named, closed)
+            : (member, SignatureTypes(member).Select(type => SlotLift.BoundClosing(TaskResult.Of(type) ?? type, declarer)).FirstOrDefault(found => found is not null));
     }
 
     internal static (string Signature, string Arguments) Forwarder(MethodMapping mapping, string name, DiagnosticBag diagnostics)

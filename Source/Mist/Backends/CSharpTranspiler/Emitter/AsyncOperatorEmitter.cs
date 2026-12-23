@@ -25,6 +25,12 @@ internal static class AsyncOperatorEmitter
             return true;
         }
 
+        if(operation is CastOperator { ClonesThrough: not null } conversion)
+        {
+            CloneConversionEmitter.Emit(conversion, writer, diagnostics);
+            return true;
+        }
+
         AttributeEmitter.EmitLines(operation.DeclaredAttributesList, writer, diagnostics);
         var modifiers = MemberModifierEmitter.Emit(operation.Modifiers, false);
         writer.WriteLine($"{modifiers}async {MethodEmitter.EmitSignature(operation, diagnostics, AsyncOperators.Name(operation))}");

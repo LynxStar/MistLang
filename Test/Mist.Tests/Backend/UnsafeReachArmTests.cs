@@ -403,9 +403,9 @@ public sealed class UnsafeReachArmTests
         var (emitted, declared) = Emit(write);
 
         Assert.Equal(
-            "(maybe is { } __reached9 ? (string?)(__Out_Assigned<Strip, string?>(__reached9, \"v\", (__t, __v) => __Out_Probe_Strip_set_Note(__t, __v))) : null)",
+            "(maybe is { } __reached9 ? (string?)(__Out_Assigned<Strip, object?, string?>(__reached9, null, \"v\", (__t, __k, __v) => __Out_Probe_Strip_set_Note(__t, __v))) : null)",
             emitted);
-        Assert.Contains("private static __T __Out_Assigned<__TTarget, __T>(", declared, StringComparison.Ordinal);
+        Assert.Contains("private static __T __Out_Assigned<__TTarget, __TKey, __T>(", declared, StringComparison.Ordinal);
     }
 
     [Theory]

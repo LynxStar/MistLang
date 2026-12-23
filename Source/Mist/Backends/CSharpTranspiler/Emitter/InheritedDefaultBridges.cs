@@ -34,7 +34,7 @@ internal static class InheritedDefaultBridges
 
                 case PropertyMapping property:
                     TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                    EmitProperty(property.Target, RelayVisibility(type, [property.Target.Type]), relay, IdentifierSpelling.Of(property.SourceName), writer, property.Source);
+                    EmitProperty(property.Target, RelayVisibility(type, [property.Target.Type]), relay, IdentifierSpelling.Of(property.SourceName), writer, property.Source, property.Declarer);
                     break;
             }
         }
@@ -164,7 +164,7 @@ internal static class InheritedDefaultBridges
 
                         case PropertyMapping property when !ClosingProperties.IsKeyed(property.Target):
                             TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                            EmitProperty(property.Target, "", $"{interfaceName}.{IdentifierSpelling.Of(property.TargetName)}", relay, writer);
+                            EmitProperty(property.Target, "", $"{interfaceName}.{IdentifierSpelling.Of(property.TargetName)}", relay, writer, declarer: closing);
                             break;
                     }
                 }
@@ -216,8 +216,10 @@ internal static class InheritedDefaultBridges
             arguments, dispatch);
     }
 
-    private static void EmitProperty(Property slot, string modifiers, string name, string target, CSharpWriter writer, Property? source = null)
+    private static void EmitProperty(Property slot, string modifiers, string name, string target, CSharpWriter writer, Property? source = null, IMistType? declarer = null)
     {
+        var bound = declarer is null ? null : SlotLift.BoundClosing(slot.Type, declarer);
+        using var closed = bound is null ? null : TypeNameEmitter.Substituting(bound);
         var getter = slot.Getter is null ? "" : ConstructionLowering.ForwardGetter(slot, source ?? slot, $"this.{target}") + " ";
         var setter = slot.Setter is null ? "" : ConstructionLowering.ForwardSetter(slot, source ?? slot, $"this.{target}") + " ";
         writer.WriteLine($"{modifiers}{TypeNameEmitter.Emit(slot.Type)} {name} {{ {getter}{setter}}}");

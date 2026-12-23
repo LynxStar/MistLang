@@ -244,6 +244,35 @@ public sealed class QualifiedValueRouteEmissionTests
         Assert.Equal("(p is { } __e1 && (__e1[new Probe.ISized.Count\u01C0At(2)] is 5))", Emit(Is(slots, HandBuiltRefinements.Local(At(2), "p"), pattern)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnAssociatedTypeIsPassedToTheInterfaceAndClosedInItsMembers(bool inherited)
+    {
+        var root = new AbstractType("IRoot", "Probe", new Scope(null), null, null) { Modifiers = Public };
+        var owner = inherited ? root : sized;
+        var result = new TypeSlot("Result", 0, owner.Scope, owner);
+        owner.TypeSlotsList.Add(result);
+        sized.BaseAbstractTypes.Add(root);
+        sized.MethodsList[0] = new Method("Size", result, [new Parameter("r", result)], Public) { DeclaringType = sized, Scope = sized.Scope };
+        var both = Implementing(1, 2);
+        both.NestedTypes.Add(new TypeAlias("Result", "Probe", both.Scope, both, null!) { AliasedType = slots.Int });
+        _ = Plain(both, "Size", slots.Int);
+        _ = Declared(both, At(1));
+        _ = Declared(both, closing: null);
+        var receiver = new TypeParameter("T", 0, new Scope(null), null);
+        receiver.ConstraintsList.Add(new TypeConstraint(At(2)));
+        using var routes = SlotRoutes.Enter([n]);
+        using var properties = ClosingProperties.Enter([both]);
+
+        var lines = Body(both);
+
+        Assert.Contains("int Probe.ISized<int>.Size(int __N, int r)", lines);
+        Assert.Contains(lines, line => line.StartsWith("int Probe.ISized<int>.__Fits(", StringComparison.Ordinal));
+        Assert.Contains("int Probe.ISized<int>.this[Probe.ISized<int>.Count\u01C0At __at]", lines);
+        Assert.Equal("p[new Probe.ISized<__associated_0_0>.Count\u01C0At(2)]", Emit(Read(receiver, new PropertyResult(count, sized, []))));
+    }
+
     private MemberAccessExpression Read(IMistType held, PropertyResult member)
     {
         return new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(held, "p"), "Count", slots.Int, member: member);

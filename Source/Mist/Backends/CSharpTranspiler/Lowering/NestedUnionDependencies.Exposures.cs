@@ -46,7 +46,7 @@ internal sealed partial class NestedUnionDependencies
         foreach(var site in CarrierVisibility.Restrictions(instance).DistinctBy(site => (site.Owner, site.Specialization, site.Access)))
         {
             var exposed = new Lazy<List<IMistType>>(() => [.. NestedUnionPlacement.Exposed(instance, site).SelectMany(Named)]);
-            foreach(var type in Named(instance).Where(type => Matches(type, site) && !IsCovered(type, site, places) && exposed.Value.Exists(other => Key(other) == Key(type))))
+            foreach(var type in Named(instance).Where(type => Matches(type, site) && !IsCovered(type, places) && exposed.Value.Exists(other => Key(other) == Key(type))))
             {
                 yield return type;
             }
@@ -59,27 +59,9 @@ internal sealed partial class NestedUnionDependencies
             && Definition(type) is not DeclaredType { Assembly.Kind: MistAssemblyKind.Ambient };
     }
 
-    private bool IsCovered(IMistType type, CarrierVisibility.Site site, List<IMistType> places)
+    private bool IsCovered(IMistType type, List<IMistType> places)
     {
-        var isGranted = GrantsAssemblyAccess(type);
-        bool reaches(IMistType place)
-        {
-            return site.IsOwnedBy(Definition(place) as MemberType, place as ConstructedType) || site.IsInheritedBy(place);
-        }
-
-        return places.Index().Any(level =>
-        {
-            var outer = places.Skip(level.Index + 1);
-            var isWidened = GrantsAssemblyAccess(level.Item);
-
-            return UngrantedAccess(level.Item) switch
-            {
-                Accessibility.Internal => isGranted,
-                Accessibility.Private => isGranted || (!isWidened && outer.Any(reaches)),
-                Accessibility.Protected => (isGranted && IsAssemblyOnly(level.Item))
-                    || (site.Access == Accessibility.Protected && (isGranted || !isWidened) && outer.Take(1).Any(reaches)),
-                _ => false,
-            };
-        });
+        return Admits(type, Accessibility.Public, places)
+            || (GrantsAssemblyAccess(type) && places.Exists(place => IsAssemblyOnly(place) && UngrantedAccess(place) == Accessibility.Protected));
     }
 }

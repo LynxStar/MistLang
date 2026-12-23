@@ -136,6 +136,7 @@ internal static class ConstructorEmitter
         var handed = new[] { construction, marker is null ? null : OverloadNames.MarkerArgument(marker) }.OfType<string>()
             .Concat(hidden.Select(part => part[(part.LastIndexOf(' ') + 1)..])).Concat(passed).ToList();
         var own = parts.Count - 1;
+        var (creating, created) = (string.Join(", ", parts), handed.ToList());
         foreach(var (added, value, accessibility) in ChainGuards.Overloads(constructor))
         {
             writer.WriteLine($"{modifiers}{name}({string.Join(", ", parts)}) : this({string.Join(", ", handed.Append(value))})");
@@ -195,6 +196,8 @@ internal static class ConstructorEmitter
             using var substitutions = new UnitHoisting.Hoisting([], []);
             captured = ChainOperands.Of(constructor).FindAll(operand => inline?.DelayedClones.Contains(operand.Argument) != true);
             var held = ChainLifetimes.Of(constructor);
+            var leavingAt = ChainGuards.LeavingArgument(constructor);
+            (Expression Value, string Text, bool Entered)? leaving = null;
             var clauseFlags = new Dictionary<Parameter, string>(ReferenceEqualityComparer.Instance);
             foreach(var argument in hostedArguments.Distinct<Expression>(ReferenceEqualityComparer.Instance))
             {
@@ -206,7 +209,8 @@ internal static class ConstructorEmitter
                 var abandons = guarded && ChainOperands.MayAbandon(argument, constructor);
                 var hosts = ending.Count > 0 || owing?.Hosts == true || leaves.Count > 0 || abandons || StatementHost.NeedsStatements(value, inlineClones: true, constructor)
                     || RegistersStamps(argument, constructor);
-                if(!hosts && operand is null && owing is null)
+                var leavesHere = ReferenceEquals(argument, leavingAt);
+                if(!hosts && operand is null && owing is null && !leavesHere)
                 {
                     continue;
                 }
@@ -221,12 +225,18 @@ internal static class ConstructorEmitter
                     BodyEmitter.WithInlineArgumentClones(() => BodyEmitter.EmitExpression(value, call, diagnostics));
                 }
                 else if(StatementHost.Emit(value, $"__ChainArgument{argument.Node.Span.Start}", value.Type,
-                    constructor.ParametersList, call, diagnostics, constructor: constructor, ending: ending, owing: owing, leaves: leaves, guarded: abandons, hidden: hidden) is { } host)
+                    constructor.ParametersList, call, diagnostics, constructor: constructor, ending: ending, owing: owing, leaves: leaves, guarded: abandons,
+                    hidden: owing?.Parameters.Any(owed => owed.Construction is not null) == true ? [$"{ConstructionLowering.Runtime()}.Call {construction}", .. hidden] : hidden) is { } host)
                 {
                     hosted.Add(host);
                 }
 
-                substitutions.Bind(value, operand is null ? call.ToString() : ChainOperands.Capturing(operand, call.ToString()), entered: !hosts && owing?.Location is not null);
+                var text = operand is null ? call.ToString() : ChainOperands.Capturing(operand, call.ToString());
+                substitutions.Bind(value, text, entered: !hosts && owing?.Location is not null);
+                if(leavesHere)
+                {
+                    leaving = (value, text, !hosts && owing?.Location is not null);
+                }
             }
 
             foreach(var (parameter, flag) in clauseFlags)
@@ -235,7 +245,12 @@ internal static class ConstructorEmitter
             }
 
             using var trackedArguments = ConstructionLowering.EnterChainArguments(constructor, chainConstruction is null ? null : construction);
-            heldAtBody = [.. ChainOperands.OwedAtCall(constructor, held?.AtBody, clauseFlags).Where(ChainOperands.Endable)];
+            heldAtBody = [.. ChainOperands.OwedAtCall(constructor, held?.AtBody, clauseFlags)];
+            if(leaving is var (left, evaluated, entered))
+            {
+                substitutions.Bind(left, $"{ChainGuards.Type}.Left<{TypeNameEmitter.Emit(left.Type)}>({evaluated}, {ChainOperands.EndsAtCall(constructor, captured, held?.AtBody, clauseFlags)})", entered: entered);
+            }
+
             var ends = ChainGuards.Guards(chain) ? ChainOperands.EndsAtCall(constructor, captured, held?.AtBody, clauseFlags) : null;
             var passes = BodyEmitter.HasArguments(constructor.ChainArgumentsList, chain?.ParametersList)
                 || (ends is not null && chain!.ParametersList is [.., { IsFlattened: true }]);
@@ -265,6 +280,11 @@ internal static class ConstructorEmitter
         var deferInstanceInitializers = nameOverride is null && StructFieldInitializers.Deferred(concrete);
         using(writer.Block())
         {
+            if(ChainGuards.Leaves(constructor))
+            {
+                writer.WriteLine($"{ChainGuards.Ends}.Arrived();");
+            }
+
             ChainOperands.EmitAbandoned([], [], writer, emitConstructor, guarded);
         }
 
@@ -318,6 +338,10 @@ internal static class ConstructorEmitter
         }
 
         StatementHost.EmitMethods(hosted, writer, diagnostics);
+        if(nameOverride is null && ChainGuards.Factory(constructor) is not null)
+        {
+            ChainGuards.EmitFactory(constructor, creating, created, writer);
+        }
     }
 
     /// <summary>

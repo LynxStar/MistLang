@@ -212,5 +212,10 @@ out
 book/output/
 book/site.tar.gz
 
+# Local book deployment configuration
+/book/ci/.env
+/book/ci/known_hosts
+/book/ci/tunnel-token
+
 # Symlinked external projects for testing
 Pendragon

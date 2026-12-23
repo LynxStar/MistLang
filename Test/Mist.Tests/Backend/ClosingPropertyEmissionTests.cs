@@ -104,6 +104,18 @@ public sealed class ClosingPropertyEmissionTests
     }
 
     [Fact]
+    public void ATypeThatReachesNoValueRoutedAbstractKeepsItsMembersUnread()
+    {
+        using var routes = SlotRoutes.Enter([slot]);
+        var plain = HandBuiltModel.Class("Plain");
+        plain.Owe(new Unread(), MemberParts.Declarations);
+
+        using var properties = ClosingProperties.Enter([plain]);
+
+        Assert.True(plain.OwesDeclarations);
+    }
+
+    [Fact]
     public void APropertyPatternTestsItsMembersInTheOrderTheyAreWritten()
     {
         using var routes = SlotRoutes.Enter([slot]);
@@ -754,5 +766,12 @@ public sealed class ClosingPropertyEmissionTests
         _ = AbstractDispatch.EmitDispatchers(type, [], writer, diagnostics);
         Assert.Empty(diagnostics.ToImmutableArray());
         return [.. writer.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.Trim())];
+    }
+
+    private sealed class Unread : MemberSupply
+    {
+        public override void Supply(MemberType type, MemberParts part)
+        {
+        }
     }
 }

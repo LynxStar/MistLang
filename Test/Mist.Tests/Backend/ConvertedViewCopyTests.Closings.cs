@@ -156,18 +156,54 @@ public sealed partial class ConvertedViewCopyTests
 
     [Theory]
     [InlineData("a class", true)]
-    [InlineData("a relevant class", false)]
-    public void ABaseStaysGenericWhereACopyWouldReleaseWhatAnAssociatedTypeOfItsParameterHolds(string filler, bool copied)
+    [InlineData("a number", true)]
+    [InlineData("a pair", true)]
+    [InlineData("a box of pairs", true)]
+    [InlineData("an array", true)]
+    [InlineData("a function", true)]
+    [InlineData("a named pair", false)]
+    [InlineData("a box of named pairs", false)]
+    [InlineData("a refined number", false)]
+    [InlineData("an optional class", false)]
+    [InlineData("a sized array", false)]
+    [InlineData("a pure function", false)]
+    public void ABaseStaysGenericWhereCSharpSpellsAnotherClosingTheSame(string other, bool copied)
     {
         _ = Chain(parent, "tuple");
         HoldAnother(true);
-        var shelf = new AbstractType("IShelf", "Probe", new Scope(null), null, null);
-        var slot = new TypeSlot("Item", 0, shelf.Scope, shelf);
-        shelf.TypeSlotsList.Add(slot);
-        var item = new AssociatedType(parent.TypeParametersList[0], slot, shelf, []);
+        _ = slots.Closed(parent, Filler(other));
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("Standard", "Int32", "Standard", "String", true)]
+    [InlineData("Standard", "Type", "Standard", "Int32", true)]
+    [InlineData("Standard", "Type", "System", "Type", false)]
+    [InlineData("Standard", "Int32", "System", "Object", true)]
+    [InlineData("", "unknown", "System", "Object", false)]
+    public void ABaseStaysGenericWhereStandardAndDotNetNameOneClosing(string one, string first, string other, string second, bool copied)
+    {
+        _ = Chain(parent, "tuple");
+        HoldAnother(true);
+        _ = slots.Closed(parent, Declared(one, first));
+        _ = slots.Closed(parent, Declared(other, second));
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("a class", true)]
+    [InlineData("a relevant class", false)]
+    [InlineData("an optional class", false)]
+    public void ABaseStaysGenericWhereAnAssociatedTypeOfItsParameterMeansAnotherThingInACopy(string filler, bool copied)
+    {
+        _ = Chain(parent, "tuple");
+        HoldAnother(true);
+        var shelf = Shelf();
+        var item = new AssociatedType(parent.TypeParametersList[0], shelf.TypeSlotsList[0], shelf, []);
         var filled = HandBuiltModel.Class("Shelved");
-        filled.BaseAbstractTypes.Add(shelf);
-        filled.NestedTypes.Add(new TypeAlias("Item", "Probe", new Scope(null), filled, null!) { AliasedType = Filler(filler) });
+        Fill(filled, shelf, Filler(filler));
         _ = slots.Closed(parent, filled);
         Does(parent, new LocalDeclarationStatement(new LocalVariable("y", item), HandBuiltRefinements.Local(item, "s")));
 
@@ -187,6 +223,8 @@ public sealed partial class ConvertedViewCopyTests
     [InlineData("calls a method closed with the base", false)]
     [InlineData("derives from a list of the base", false)]
     [InlineData("implements an abstract over the base", false)]
+    [InlineData("fills an associated type with a number", true)]
+    [InlineData("fills an associated type with the base", false)]
     public void ABaseStaysGenericWhereATypeClosedOverItCouldPrintTheNameOfItsClass(string mention, bool copied)
     {
         _ = Chain(parent, "tuple");
@@ -211,6 +249,11 @@ public sealed partial class ConvertedViewCopyTests
             program.BaseAbstractTypes.Add(slots.Closed(Sight(), based));
         }
 
+        if(mention.StartsWith("fills", StringComparison.Ordinal))
+        {
+            Fill(program, Shelf(), mention.EndsWith("the base", StringComparison.Ordinal) ? based : slots.Int);
+        }
+
         Runs(program, mention switch
         {
             "reads the base" => HandBuiltRefinements.Local(based, "b"),
@@ -231,16 +274,48 @@ public sealed partial class ConvertedViewCopyTests
     private IMistType Filler(string other)
     {
         var named = HandBuiltModel.Class("Other");
-        named.Modifiers = new MemberModifiers { Discipline = other is "a class" or "a task" ? SubstructuralDiscipline.None : SubstructuralDiscipline.Relevant };
+        named.Modifiers = new MemberModifiers { Discipline = other.EndsWith("relevant class", StringComparison.Ordinal) ? SubstructuralDiscipline.Relevant : SubstructuralDiscipline.None };
         var task = new ClassType("Task<>", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Relevant } };
         task.TypeParametersList.Add(new TypeParameter("T", 0, task.Scope, task));
+
+        var pair = new TupleType([slots.Int, slots.Int]);
+        var labelled = new NamedTupleType(pair, ["a", "b"]);
 
         return other switch
         {
             "a task" => slots.Closed(task, slots.Int),
-            "an optional relevant class" => new UnionType([named, slots.Refinements.Built.Type("Void")]),
+            "a number" => slots.Int,
+            "a pair" => pair,
+            "a named pair" => labelled,
+            "a box of pairs" => slots.Closed(box, pair),
+            "a box of named pairs" => slots.Closed(box, labelled),
+            "a refined number" => slots.ZeroOrPositive,
+            "an array" => slots.ArrayOf(new UnknownValueType(slots.Int)),
+            "a sized array" => slots.ArrayOf(slots.Literal(3)),
+            "a function" => new FunctionType([slots.Int], slots.Int),
+            "a pure function" => new FunctionType([slots.Int], slots.Int, isPure: true),
+            "an optional class" or "an optional relevant class" => new UnionType([named, slots.Refinements.Built.Type("Void")]),
             _ => named,
         };
+    }
+
+    private static IMistType Declared(string place, string name)
+    {
+        return place.Length == 0 ? UnknownType.Instance
+            : new ClassType(name, place, new Scope(null), null, null) { Assembly = new MistAssembly(place, MistAssemblyKind.Ambient) };
+    }
+
+    private static AbstractType Shelf()
+    {
+        var shelf = new AbstractType("IShelf", "Probe", new Scope(null), null, null);
+        shelf.TypeSlotsList.Add(new TypeSlot("Item", 0, shelf.Scope, shelf));
+        return shelf;
+    }
+
+    private static void Fill(ClassType type, AbstractType shelf, IMistType filler)
+    {
+        type.BaseAbstractTypes.Add(shelf);
+        type.NestedTypes.Add(new TypeAlias("Item", "Probe", new Scope(null), type, null!) { AliasedType = filler });
     }
 
     private static SwitchExpression Choice(Pattern pattern, Expression first, Expression second, Pattern? beside = null)

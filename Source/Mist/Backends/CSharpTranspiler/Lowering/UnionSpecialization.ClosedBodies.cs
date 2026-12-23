@@ -1,5 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
@@ -21,7 +23,9 @@ internal sealed partial class UnionSpecialization
         /// Whether a declaration means the same where a copy spells its parameter as a type C# knows: an enum, an array or a class
         /// that converts. The generic hides the conversions, the overloads and the constant tests C# finds on such a type, so a
         /// value of it may only go where it keeps its own type or becomes <c>unknown</c>, with nothing beside it for C# to choose.
-        /// A copy also releases a local whose closed type owes a drop or an await, which the generic does not.
+        /// A copy also releases a local whose closed type owes a drop or an await, which the generic does not. Closings that differ
+        /// only in what C# does not spell, as in a tuple's element names or in which of Standard and .NET declares a list, are one
+        /// class in the generic and would be two copies, so every closing must have a C# spelling of its own.
         /// </summary>
         private bool KeepsDeclaredTypes(MemberType type)
         {
@@ -42,7 +46,7 @@ internal sealed partial class UnionSpecialization
 
         private bool KeepsTypes(object node)
         {
-            return !IsReleased(node) && ValueTargets.Of(node, model.TypeInterner).All(KeepsType)
+            return !ClosesHeld(node) && ValueTargets.Of(node, model.TypeInterner).All(KeepsType)
                 && BodyWalker.ChildrenOf(node).OfType<Expression>().All(value => !IsClosed(value) || IsHeld(node, value))
                 && node switch
                 {
@@ -58,14 +62,42 @@ internal sealed partial class UnionSpecialization
                 };
         }
 
-        private bool ClosesWithReleased()
+        private bool ClosesApart()
         {
-            return copied.Values.SelectMany(closings => closings).SelectMany(closing => closing.TypeArguments)
-                .Concat(plan.methods.Where(entry => IsCopied(entry.Key)).SelectMany(entry => entry.Value).SelectMany(arguments => arguments))
-                .Any(argument => OwnedTypes.DisciplineOf(argument) != SubstructuralDiscipline.None);
+            return copied.Values.All(closings => AreApart(closings.Select(Arguments)))
+                && plan.methods.Where(entry => IsCopied(entry.Key)).All(entry => AreApart(entry.Value));
         }
 
-        private static bool IsReleased(object node)
+        private static bool AreApart(IEnumerable<IEnumerable<IMistType>> closings)
+        {
+            using var quiet = EmissionDiagnostics.Enter(new DiagnosticBag());
+            using var identity = TypeNameEmitter.Signing();
+            var spelled = new HashSet<string>(StringComparer.Ordinal);
+
+            return closings.All(arguments => arguments.All(argument => HasOwnSpelling(argument) && OwnedTypes.DisciplineOf(argument) == SubstructuralDiscipline.None)
+                && spelled.Add(string.Join(", ", arguments.Select(TypeNameEmitter.EmitNominal))));
+        }
+
+        private static IEnumerable<IMistType> Arguments(ConstructedType closing)
+        {
+            return closing.Enclosing is { } enclosing ? Arguments(enclosing).Concat(closing.TypeArguments) : closing.TypeArguments;
+        }
+
+        private static bool HasOwnSpelling(IMistType type)
+        {
+            return type switch
+            {
+                ConstructedType constructed => Arguments(constructed).All(HasOwnSpelling),
+                TupleType tuple => tuple.ElementTypes.All(HasOwnSpelling),
+                FunctionType { IsPure: false, ClrDelegateType: null } function => function.ParameterTypes.Append(function.ReturnType).All(HasOwnSpelling),
+                DeclaredType and not TypeAlias => !OptionalUnion.IsVoid(type),
+                RefinementArgument => false,
+                UnknownType or UnknownValueType or TypeParameter => true,
+                _ => false,
+            };
+        }
+
+        private static bool ClosesHeld(object node)
         {
             var held = node switch
             {
@@ -75,8 +107,8 @@ internal sealed partial class UnionSpecialization
                 Pattern pattern => pattern.NarrowedType,
                 _ => null,
             };
-            return held is not null && TypeParameterReach.Carried(held).Count > 0
-                && OwnedTypes.DisciplineOf(TypeNameEmitter.Closed(held)) != OwnedTypes.DisciplineOf(held);
+            return held is not null && TypeParameterReach.Carried(held) is { Count: > 0 } carried
+                && (carried.Any(parameter => !HasOwnSpelling(TypeNameEmitter.Closed(parameter))) || OwnedTypes.DisciplineOf(TypeNameEmitter.Closed(held)) != OwnedTypes.DisciplineOf(held));
         }
 
         private static bool IsHeld(object node, Expression value)

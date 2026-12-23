@@ -30,7 +30,7 @@ internal sealed partial class UnionSpecialization
 
         public bool KeepMeaning()
         {
-            return !ClosesWithReleased() && !NamesCopy()
+            return ClosesApart() && !NamesCopy()
                 && copied.All(entry => entry.Value.All(closing => Within(TypeSubstitution.ForReceiver(closing), () => AndNested(entry.Key)
                     .All(type => KeepsDeclaredTypes(type) && (!TypeParameterOccurrences.BearsUnknown(closing) || KeepsMeaning(type))))))
                 && plan.methods.Keys.Where(IsCopied).All(KeepsMeaning)

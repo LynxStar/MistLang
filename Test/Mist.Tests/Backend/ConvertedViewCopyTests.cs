@@ -482,17 +482,33 @@ public sealed partial class ConvertedViewCopyTests
     {
         var kind = new EnumType("Kind", "Probe", null, parent, null) { UnderlyingType = slots.Int, Assembly = new MistAssembly("Probe", MistAssemblyKind.Self) };
         kind.MembersList.Add(new EnumMember("A", isDefault: true, HandBuiltModel.Literal(slots.Int, 1L)));
+        var writer = new CSharpWriter();
+
+        var name = InTheCopy(() => EnumEmitter.Emit(kind, writer, new DiagnosticBag()));
+
+        Assert.Contains($"ReferenceEquals(this, Probe.{name}.Kind.A)", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ACopyClosedWithUnknownIsClonedAsItsOwnClass()
+    {
+        var self = "";
+
+        var name = InTheCopy(() => self = DerivedCloneEmitter.SelfName(parent));
+
+        Assert.Equal($"Probe.{name}", self);
+    }
+
+    private string? InTheCopy(Action emit)
+    {
         _ = Chain(parent, "tuple");
         HoldAnother(true);
         using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
         var instance = Assert.Single(UnionSpecialization.InstancesOf(parent));
         using var copy = UnionSpecialization.For(instance);
         using var closed = TypeNameEmitter.Substituting(TypeSubstitution.ForReceiver(instance));
-        var writer = new CSharpWriter();
-
-        EnumEmitter.Emit(kind, writer, new DiagnosticBag());
-
-        Assert.Contains($"ReferenceEquals(this, Probe.{UnionSpecialization.NameOf(slots.Closed(parent, view))}.Kind.A)", writer.ToString(), StringComparison.Ordinal);
+        emit();
+        return UnionSpecialization.NameOf(slots.Closed(parent, view));
     }
 
     private void Hold(string holding, ClassType derived)

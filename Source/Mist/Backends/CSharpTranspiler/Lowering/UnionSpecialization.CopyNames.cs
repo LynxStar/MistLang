@@ -1,5 +1,7 @@
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Rules;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
@@ -14,12 +16,12 @@ internal sealed partial class UnionSpecialization
 
         /// <summary>
         /// Whether the program could write the C# name of a copied class, which a type is named by at run time: an object of the
-        /// class, an object of a type closed over it, or the type itself. An abstract or a base closed over it, and a type
-        /// argument, reach a body that can create such an object.
+        /// class, an object of a type closed over it, or the type itself. An abstract or a base closed over it, a type argument
+        /// and a type that fills an associated type reach a body that can create such an object.
         /// </summary>
         private bool NamesCopy()
         {
-            return SourceTypes.Of(model).OfType<MemberType>().Any(type => MakesCopyUnasked(type) || Extended(type).Any(HoldsCopy))
+            return SourceTypes.Of(model).OfType<MemberType>().Any(type => MakesCopyUnasked(type) || Extended(type).Any(HoldsCopy) || Fillers(type).Any(MentionsCopy))
                 || model.GenericCalls.All().Any(call => call.TypeArguments.Any(MentionsCopy));
         }
 
@@ -38,6 +40,12 @@ internal sealed partial class UnionSpecialization
         {
             var concrete = type as ConcreteType;
             return type.BaseAbstractTypes.Where(each => !ReferenceEquals(each, concrete?.DerivedCloneConformance)).Concat(concrete?.BaseType is { } written ? [written] : []);
+        }
+
+        private static IEnumerable<IMistType> Fillers(MemberType type)
+        {
+            return type is AbstractType ? [] : AbstractInheritance.Reached(TypeSlots.Reached(type), interner: null)
+                .SelectMany(reached => reached.Definition.TypeSlotsList).Select(slot => TypeSlots.Filler(slot, type)).OfType<IMistType>();
         }
 
         private bool MakesCopyUnasked(MemberType type)

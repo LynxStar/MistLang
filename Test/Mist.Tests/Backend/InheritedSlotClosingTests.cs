@@ -76,7 +76,7 @@ public sealed class InheritedSlotClosingTests
         var diagnostics = new DiagnosticBag(PipelineStage.Backend);
         var writer = new CSharpWriter();
 
-        FieldEmitter.Emit(Assert.Single(new StructFlattener(diagnostics).Flatten(leaf).Fields), inReadonlyType: false, writer, diagnostics);
+        FieldEmitter.Emit(Assert.Single(new StructFlattener(diagnostics).Flatten(leaf).Fields), leaf, inReadonlyType: false, writer, diagnostics);
 
         var line = writer.ToString().Trim();
         Assert.Contains("Cell<Const_7> held = new ", line, StringComparison.Ordinal);

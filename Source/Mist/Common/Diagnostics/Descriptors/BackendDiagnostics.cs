@@ -150,6 +150,16 @@ public static class BackendDiagnostics
         DefaultSeverity: DiagnosticSeverity.Error,
         Slots: [new Slot("field", SlotKind.Name), new Slot("declaring", SlotKind.Type), new Slot("ancestor", SlotKind.Type)]);
 
+    public static readonly MistDiagnostic ConfinedStructBase = new(
+        DiagnosticNumber.Mint("MIST0721"),
+        Title: "Inherited struct names inaccessible type",
+        Template: "Struct '{type}' cannot inherit struct '{ancestor}' here. '{ancestor}' uses '{hidden}', which cannot be named from '{type}', and the members of '{ancestor}' are copied into '{type}'.",
+        Description: "A struct inherits another whose fields or member bodies use a type that cannot be named where the derived struct is declared, such as a protected type nested in a .NET class that only the types derived from that class may name. Mist allows this, since the base's private members stay its own, but the C# backend copies them into the derived struct, and C# refuses the name there. Declare the derived struct inside a type that may name the hidden type, or let the base hold its value in a private field of a nested class; the limit is this backend's, not the language's.",
+        Category: DiagnosticCategory.Bck,
+        Policy: PolicyClass.Fixed,
+        DefaultSeverity: DiagnosticSeverity.Error,
+        Slots: [new Slot("type", SlotKind.Type), new Slot("ancestor", SlotKind.Type), new Slot("hidden", SlotKind.Type)]);
+
     public static readonly MistDiagnostic ForeignConstructorConstraintClosure = new(
         DiagnosticNumber.Mint("MIST0016"),
         Title: "Foreign constructor constraint closure",

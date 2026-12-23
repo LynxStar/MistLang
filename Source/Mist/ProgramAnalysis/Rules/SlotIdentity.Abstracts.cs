@@ -6,14 +6,13 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Rules;
 
 /// <summary>
-/// A value converted into a closing of an abstract holds one of its object's closings of that abstract
-/// (runtime-dependent-values Requirement 11), so the fit is proven for the closing the conversion keeps, chosen
-/// among those <see cref="ConversionClassifier.IntoAbstract"/> lists. A slot the source's declaration fills with its
-/// own dependent parameter is read through the source's own holder. Where the target names a capture standing for
-/// its refinement, the closings that refinement admits are counted and exactly one must fit; a source whose exact
-/// class is not known converts only where that refinement holds one value. A value held as a closing of the same
-/// abstract never widens: the target's refinement, as written, lies inside the source's, and only then is the
-/// source's slot proven inside the target's.
+/// The fit of a value converted into a closing of an abstract (runtime-dependent-values Requirement 11), proven for
+/// the closing the conversion keeps among those <see cref="ConversionClassifier.IntoAbstract"/> lists, which states
+/// the cases it leaves to be judged here. A slot the source's declaration fills with its own dependent parameter is
+/// read through the source's own holder. Where the target names a capture standing for its refinement, the closings
+/// that refinement admits are counted and exactly one must fit. A value held as a closing of the same abstract never
+/// widens: the target's refinement, as written, lies inside the source's, and only then is the source's slot proven
+/// inside the target's.
 /// </summary>
 internal static partial class SlotIdentity
 {

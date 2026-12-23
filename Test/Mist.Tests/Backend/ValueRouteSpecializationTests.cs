@@ -134,6 +134,38 @@ public sealed class ValueRouteSpecializationTests
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
+    [Theory]
+    [InlineData(true, "Probe.Holder__Probe_Box_unknown_.__CreateDefault()", "Probe.Holder__Probe_Box_unknown_.Made")]
+    [InlineData(false, "Probe.Holder<dynamic>.__CreateDefault()", "Probe.Holder<dynamic>.Made")]
+    public void ADefaultAndAStaticMemberNameThatClassToo(bool copied, string zero, string read)
+    {
+        var (holder, item) = Holder();
+        var box = HandBuiltModel.Class("Box<>");
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        var reached = slots.Closed(holder, slots.Closed(box, UnknownType.Instance));
+        _ = copied ? Union(item, text) : null;
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+        var writer = new CSharpWriter();
+
+        BodyEmitter.EmitExpression(new MemberAccessExpression(
+            HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), reached), "Made", slots.Int), writer, new DiagnosticBag());
+
+        Assert.Equal(read, writer.ToString());
+        Assert.Equal(zero, DefaultSynthesis.Expression(reached));
+    }
+
+    [Fact]
+    public void ACopyChecksTheDefaultOfItsArgumentAndNotOfTheParameterItReplaces()
+    {
+        var (holder, item) = Holder();
+        _ = slots.Closed(holder, slots.Int);
+        _ = Union(item, text);
+        using var specialization = UnionSpecialization.Enter(slots.Refinements.Built.Model, new DiagnosticBag());
+        using var specializing = TypeEmitter.Specializing(Assert.Single(UnionSpecialization.InstancesOf(holder)));
+
+        Assert.StartsWith("() => default(int)", DefaultWitnesses.CompatibilityArgument(item), StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AMethodSpecializedForACarriedParameterIsNamedWithoutItsValueRoutedSlot()
     {

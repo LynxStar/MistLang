@@ -4,6 +4,7 @@ using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -27,21 +28,39 @@ internal sealed partial class UnionSpecialization
 
     private static bool HandsView(Constructor constructor, TypeSubstitution closing)
     {
-        if(constructor is not { ChainedConstructor: { } chained, ChainParameterTypes: { } targets })
-        {
-            return false;
-        }
+        return constructor is { ChainedConstructor: { } chained, ChainParameterTypes: { } targets }
+            && constructor.ChainArgumentsList.Zip(targets, chained.ParametersList).Any(passed =>
+                TypeParameterReach.Carried(passed.Third.Type).Count > 0 && HandsView(passed.First, passed.Second, closing));
+    }
 
-        IMistType closed(IMistType type)
-        {
-            var applied = BodyEmitter.Unaliased(closing.Apply(type, interner: null));
-            return OptionalUnion.InnerType(applied) ?? applied;
-        }
+    private static bool HandsView(Expression argument, IMistType target, TypeSubstitution closing)
+    {
+        var taken = Present(closing.Apply(target, interner: null));
 
-        return constructor.ChainArgumentsList.Zip(targets, chained.ParametersList).Any(passed =>
-            TypeParameterReach.Carried(passed.Third.Type).Count > 0
-            && closed(passed.Second) is not UnknownType and var target
-            && TypeParameterOccurrences.BearsUnknown(target)
-            && closed(Operands.Unwrapped(passed.First).Type) is ConstructedType or ITupleType);
+        return Operands.Selected(argument).Any(value => value switch
+        {
+            TupleLiteralExpression literal when taken is ITupleType tuple && literal.Elements.Count == tuple.ElementTypes.Count
+                => literal.Elements.Zip(tuple.ElementTypes).Any(element => HandsView(element.First, element.Second, closing)),
+            ArrayLiteralExpression => false,
+            _ => IsView(closing.Apply(value.Type, interner: null), taken),
+        });
+    }
+
+    private static bool IsView(IMistType held, IMistType target)
+    {
+        return (Present(held), Present(target)) switch
+        {
+            (ITupleType given, ITupleType taken) => given.ElementTypes.Zip(taken.ElementTypes).Any(element => IsView(element.First, element.Second)),
+            (var given, ConstructedType { Definition: MemberType declared } taken) when TypeParameterOccurrences.BearsUnknown(taken)
+                => (given is ConstructedType && TypeParameterOccurrences.BearsUnknown(given))
+                    || (DeclaringConstruction(given, declared) is { } reached && !ConversionRelation.IsIdentity(reached, taken)),
+            _ => false,
+        };
+    }
+
+    private static IMistType Present(IMistType type)
+    {
+        var unaliased = BodyEmitter.Unaliased(type);
+        return OptionalUnion.InnerType(unaliased) is { } present ? BodyEmitter.Unaliased(present) : unaliased;
     }
 }

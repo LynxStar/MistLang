@@ -46,7 +46,18 @@ internal static class DynamicOperands
 
     public static string? StaticType(Expression argument, Parameter parameter, IMistType? closed, Method? callee)
     {
-        return Is(argument) && ArgumentKeywords.Prefix(parameter, callee, closed).Length == 0 ? StaticType(closed ?? parameter.Type) : null;
+        if(!Is(argument) || ArgumentKeywords.Prefix(parameter, callee, closed).Length > 0)
+        {
+            return null;
+        }
+
+        return closed is not null && TakesNominalClosing(parameter, callee) ? TypeNameEmitter.EmitNominal(closed) : StaticType(closed ?? parameter.Type);
+    }
+
+    private static bool TakesNominalClosing(Parameter parameter, Method? callee)
+    {
+        return callee is Constructor { DeclaringType: { } declaring } && !UnionSpecialization.Specializes(declaring)
+            && TypeParameterReach.Carried(parameter.Type).Count > 0;
     }
 
     public static string Forwarded(Parameter parameter, Constructor constructor)

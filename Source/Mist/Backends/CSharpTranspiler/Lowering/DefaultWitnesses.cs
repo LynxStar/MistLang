@@ -167,6 +167,7 @@ internal static partial class DefaultWitnesses
 
     public static string CompatibilityArgument(IMistType type)
     {
+        type = TypeNameEmitter.Closed(type);
         var name = type is TypeParameter parameter ? DependentCarrierNames.Parameter(parameter) : TypeNameEmitter.Emit(type);
         var value = $"default({name})";
         return TypeNameEmitter.IsValueKind(type)

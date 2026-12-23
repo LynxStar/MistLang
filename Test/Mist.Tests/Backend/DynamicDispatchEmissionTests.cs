@@ -69,6 +69,32 @@ public sealed class DynamicDispatchEmissionTests
         Assert.Contains(expected, writer.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void AGenericBaseEmittedOnceIsHandedAnArgumentReadFromADynamicValueAsItsNominalClosing()
+    {
+        var parent = HandBuiltModel.Class("Base<>");
+        var item = new TypeParameter("T", 0, parent.Scope, parent);
+        parent.TypeParametersList.Add(item);
+        var reached = new Constructor("Base", parent, [new Parameter("k", item)], new MemberModifiers()) { DeclaringType = parent };
+        parent.ConstructorsList.Add(reached);
+        var derived = HandBuiltModel.Class("Derived", slots.Closed(parent, held));
+        var source = new Constructor("Derived", derived, [new Parameter("b", held)], new MemberModifiers())
+        {
+            DeclaringType = derived,
+            ChainKind = ConstructorChainKind.Base,
+            ChainedConstructor = reached,
+            ChainParameterTypes = [held],
+            Body = HandBuiltModel.Block(),
+        };
+        source.ChainArgumentsList.Add(new MemberAccessExpression(
+            HandBuiltModel.Node(), HandBuiltRefinements.Local(held, "b"), "Inner", HandBuiltModel.Class("Y", slots.Closed(box, UnknownType.Instance))));
+        var writer = new CSharpWriter();
+
+        ConstructorEmitter.Emit(source, derived, writer, new DiagnosticBag());
+
+        Assert.Contains(" : base((Probe.Box<object>)(b.Inner))", writer.ToString(), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("LogicalAnd", true, "x is Probe.Box<int> c && (bool)(b.Count > 5)")]
     [InlineData("LogicalOr", true, "x is Probe.Box<int> c || (bool)(b.Count > 5)")]

@@ -176,7 +176,7 @@ internal static class QualifiedCall
     private static string? InheritedDefaultName(IMistType receiver, object? selected)
     {
         return QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
-            && (method.SourceDeclaration ?? method) is { Body: not null } slot && Definition(receiver) is StructType { BaseType: not null } derived
+            && (method.SourceDeclaration ?? method) is { Body: not null } slot && Definition(receiver) is StructType derived
             && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && !entry.Explicit && entry.CalledFrom is null) is [var only]
             ? only.GeneratedName : null;
     }
@@ -254,6 +254,11 @@ internal static class QualifiedCall
         if(ThroughConstraint(receiver, selected) is { } constraint)
         {
             return constraint;
+        }
+
+        if(restating is null && ErasedAnswers.Closing(receiver, selected) is { } erased)
+        {
+            return erased;
         }
 
         return Within(receiver, selected, OnSelf(target), throughDefault: true) is { Qualified: false, Member: Method answering } within

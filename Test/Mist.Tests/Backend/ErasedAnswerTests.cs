@@ -1,0 +1,118 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+[Trait("Tier", "2")]
+public sealed class ErasedAnswerTests
+{
+    private readonly DeclarationFragments fragment = new();
+    private readonly AbstractType contract;
+    private readonly Method slot;
+
+    public ErasedAnswerTests()
+    {
+        contract = fragment.Abstract("IDef");
+        slot = QualifiedFixture.Default(contract, "Go", Integer);
+        slot.ParametersList.Add(new Parameter("v", Sized(2)));
+    }
+
+    private MistType Integer => fragment.Built.Type("Int32");
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMemberApartOnlyInArrayLength_LeavesTheDefaultToAnswerItsOwnClosing(bool structure)
+    {
+        var type = Concrete("Own", structure);
+        type.BaseAbstractTypes.Add(contract);
+        _ = DeclarationFragments.Method(type, "Go", Integer, Sized(3));
+
+        AssertAnswers(type, structure);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnInheritedMemberApartOnlyInArrayLength_LeavesTheDefaultToAnswerItsOwnClosing(bool structure)
+    {
+        var root = Concrete("Root", structure);
+        _ = DeclarationFragments.Method(root, "Go", Integer, Sized(3));
+        var type = Concrete("Leaf", structure);
+        type.BaseType = root;
+        type.BaseAbstractTypes.Add(contract);
+
+        AssertAnswers(type, structure);
+        Assert.Equal(structure ? null : contract, QualifiedCall.Through(type, slot));
+    }
+
+    [Fact]
+    public void AMemberOfADerivedStructApartOnlyInArrayLength_LeavesTheBasesDefaultToAnswer()
+    {
+        var root = Concrete("Root", structure: true);
+        root.BaseAbstractTypes.Add(contract);
+        var type = Concrete("Leaf", structure: true);
+        type.BaseType = root;
+        _ = DeclarationFragments.Method(type, "Go", Integer, Sized(3));
+
+        AssertAnswers(type, structure: true);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DefaultsOfTwoAbstractsApartOnlyInArrayLength_EachAnswerTheirOwn(bool structure)
+    {
+        var other = fragment.Abstract("IOther");
+        QualifiedFixture.Default(other, "Go", Integer).ParametersList.Add(new Parameter("v", Sized(3)));
+        var type = Concrete("Both", structure);
+        type.BaseAbstractTypes.AddRange([contract, other]);
+
+        Assert.Equal(1, Emit(type).Split("IDef.Go(int[] v)").Length + Emit(type).Split("IOther.Go(int[] v)").Length - 2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMemberWhoseCSharpSignatureDiffers_LeavesTheDefaultToTheInterface(bool structure)
+    {
+        var type = Concrete("Own", structure);
+        type.BaseAbstractTypes.Add(contract);
+        _ = DeclarationFragments.Method(type, "Go", Integer, Integer);
+
+        Assert.DoesNotContain(DefaultMemberDuplication.For(type, type.MethodsList), entry => entry.Explicit || entry.AnswersClosing);
+    }
+
+    private void AssertAnswers(ConcreteType type, bool structure)
+    {
+        var answer = Assert.Single(DefaultMemberDuplication.For(type, type.MethodsList));
+
+        Assert.Same(slot, answer.Method);
+        Assert.Equal(structure ? (false, true) : (true, false), (answer.Explicit, answer.AnswersClosing));
+        Assert.Contains("IDef.Go(int[] v)", Emit(type), StringComparison.Ordinal);
+        Assert.Equal(answer.GeneratedName, QualifiedCall.Name(type, slot));
+    }
+
+    private static string Emit(ConcreteType type)
+    {
+        var writer = new CSharpWriter();
+        TypeEmitter.EmitTypeBody(type, new ConstraintClosureMap(), new VariadicUseRegistry(), writer, new DiagnosticBag());
+        return writer.ToString();
+    }
+
+    private ConcreteType Concrete(string name, bool structure)
+    {
+        return structure ? fragment.Struct(name) : fragment.Class(name);
+    }
+
+    private IMistType Sized(long length)
+    {
+        return SizedSequenceTypes.ArrayOf(Integer, length);
+    }
+}

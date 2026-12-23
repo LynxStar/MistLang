@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model.Expressions;
@@ -156,28 +157,51 @@ internal static partial class BodyEmitter
             var target = TemporaryName();
             using var arguments = EmitHoisted(UnitHoisting.Plan(creation.Arguments, creation.Constructor?.ParametersList, creation.EmptySpreads), writer, diagnostics);
             var construction = BeginSequencedInitializer(creation, target, writer, diagnostics, useInitializerAccessor: false);
-            emitEntry(0);
+            var ends = pending.Contains(creation);
+            var flag = LocalLifetimes.IsTracked(creation.Type) && InitializerExits.FollowArguments(creation) ? TemporaryName() : null;
+            if(flag is not null)
+            {
+                writer.WriteLine($"var {flag} = true;");
+                EmitWrapped([(flag, release())], 0, () => emitEntry(0), writer);
+            }
+            else
+            {
+                emitEntry(0);
+            }
+
+            string release()
+            {
+                return DropInsertion.EndChain(target, creation.Type, blockingAwaits, construction is null ? null : $"{construction}.ReturnConstructed");
+            }
 
             void finish()
             {
-                Continue(branch, target, next, construction: SequencedInitializerConstruction(target, construction));
+                var made = target;
+                if(flag is not null && !ends)
+                {
+                    LifetimeLowering.RequireRuntime();
+                    made = $"{TypeNames.Of("MistOwnership")}.Handed({target}, ref {flag})";
+                }
+
+                Continue(branch, made, next, construction: SequencedInitializerConstruction(made, construction));
             }
 
             void emitEntry(int index)
             {
                 if(index == creation.Initializer.Count)
                 {
-                    if(pending.Contains(creation))
-                    {
-                        var state = construction is null ? null : $"{construction}.ReturnConstructed";
-                        var release = DropInsertion.EndChain(target, creation.Type, blockingAwaits, state);
-                        EmitWrapped([(null, release)], 0, finish, writer);
-                    }
-                    else
+                    if(!ends)
                     {
                         finish();
+                        return;
                     }
 
+                    if(flag is not null)
+                    {
+                        writer.WriteLine($"{flag} = false;");
+                    }
+
+                    EmitWrapped([(null, release())], 0, finish, writer);
                     return;
                 }
 

@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using Mist.Backends.CSharpTranspiler.Lowering;
-using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
@@ -197,13 +196,6 @@ internal static partial class TypeEmitter
         {
             EmitDefaultBody(method, writer, diagnostics);
         }
-    }
-
-    private static void EmitUnreachedDefault(Method method, IMistType closing, ConcreteType owner, CSharpWriter writer, DiagnosticBag diagnostics)
-    {
-        using var signature = TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true);
-        var spelled = TypeNameEmitter.Emit(SlotLift.Base(closing, owner) ?? closing);
-        writer.WriteLine($"{MethodEmitter.EmitSignature(method, diagnostics, $"{spelled}.{AtWidths(method, OverloadNames.Spelled(method))}")} => throw new {TypeNames.Of("System.Diagnostics.UnreachableException")}();");
     }
 
     internal static IReadOnlyList<Monomorph?> RestatedWidths(Method method, VariadicUseRegistry? uses, MemberType writer)

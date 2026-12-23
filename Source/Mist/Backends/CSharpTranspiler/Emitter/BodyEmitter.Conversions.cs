@@ -230,7 +230,7 @@ internal static partial class BodyEmitter
 
     private static void EmitArmResult(SwitchArm arm, IMistType type, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(SlotPredicates.Entering(arm.Result, arm.Result.Type) is not { Opening: ['(', ..] } && SlotPredicates.EnteringTuple(arm.Result, type) is null)
+        if(!SlotPredicates.IsCast(arm.Result) && SlotPredicates.EnteringTuple(arm.Result, type) is null)
         {
             EmitEntering(arm.Result, type, writer, diagnostics);
             return;

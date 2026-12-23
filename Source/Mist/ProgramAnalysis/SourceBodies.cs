@@ -10,9 +10,8 @@ namespace Mist.ProgramAnalysis;
 
 /// <summary>
 /// Scope follows <see cref="SourceTypes"/>. Owner is null outside type declarations; Member is
-/// null for default blocks and enum values. A default-block entry's value names the field it is
-/// stored in as <see cref="SourceRoot.Initializes"/>, found on the type the binder bound the value
-/// against: the bound type for a nested entry.
+/// null for default blocks and enum values. <see cref="SourceRoot.Initializes"/> is the field a
+/// default-block entry's value is stored in, found on the bound type for a nested entry.
 /// </summary>
 internal static class SourceBodies
 {

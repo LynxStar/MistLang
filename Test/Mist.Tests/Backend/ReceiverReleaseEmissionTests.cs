@@ -226,9 +226,11 @@ public sealed class ReceiverReleaseEmissionTests
     public void AStackOnlyArgumentIsMadeAndEndedAfterTheAwaitOfItsDeclaration(OwnershipKind lent)
     {
         var peek = new Method("PeekLease", f.Int32, [new Parameter("t", f.Lease, new ParameterModifier(IsReadonly: false, IsRef: false, lent))],
-            new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
         var both = new Method("Both", f.Int32, [new Parameter("a", f.Int32), new Parameter("b", f.Int32)],
-            new MemberModifiers { IsStatic = true }) { DeclaringType = f.Sink };
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Sink };
         var kept = f.Local("kept", f.Int32);
 
         var emitted = EmitSuspending(

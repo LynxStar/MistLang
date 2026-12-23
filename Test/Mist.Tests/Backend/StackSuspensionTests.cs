@@ -116,7 +116,8 @@ public sealed class StackSuspensionTests
         var walk = HandBuiltModel.Struct("Walk");
         walk.Modifiers = new MemberModifiers { IsRef = true };
         var pending = Call(new Method("Later", f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Task<>"), [f.Integer]), [],
-            new MemberModifiers { IsStatic = true }) { DeclaringType = f.Box }, null, 0);
+            new MemberModifiers { IsStatic = true })
+        { DeclaringType = f.Box }, null, 0);
         var condition = HandBuiltModel.Literal(f.Model.Type("Boolean"));
         Statement leave = new BreakStatement();
         Statement[] body = shape switch

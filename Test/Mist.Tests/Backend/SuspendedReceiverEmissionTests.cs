@@ -176,7 +176,7 @@ public sealed class SuspendedReceiverEmissionTests
     [Theory]
     [InlineData("assigned", "return box.Slot(held.Add(__e1)) = 7;")]
     [InlineData("compounded", "return box.Slot(held.Add(__e1)) += 7;")]
-    [InlineData("assigned after a hoisted value", "ref int __e2 = ref box.Slot(held.Add(__e1));\nSink.Unit();\nreturn __e2 = Sink.Pick(default);")]
+    [InlineData("assigned after a hoisted value", "ref int __e2 = ref box.Slot(held.Add(__e1));\nSink.Unit();\nreturn __e2 = Sink.Pick(Standard.Void.Instance);")]
     [InlineData("assigned inside a call", "return Sink.Two(box.Slot(held.Add(__e1)) = 7);")]
     public void AnAwaitedArgumentOfAWrittenReferenceIsTakenAheadOfTheCallThatReturnsIt(string form, string expected)
     {

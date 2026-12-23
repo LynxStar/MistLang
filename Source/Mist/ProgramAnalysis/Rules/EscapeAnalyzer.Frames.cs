@@ -32,14 +32,15 @@ internal sealed partial class EscapeAnalyzer
 
         var lattice = new FrameLifetimes(FrameLifetimes.ScrutineesIn(nodes), scopes);
         var returned = root.Root is Expression body && IsGetterBody(root.Member, body) ? body : null;
-        JudgeFrames(context, lattice, context.GraphOf(root), FrameLifetimes.Nothing, returned);
+        JudgeFrames(context, lattice, context.GraphOf(root), root.Root, FrameLifetimes.Nothing, returned);
     }
 
     private static void JudgeFrames(
-        AnalysisContext context, FrameLifetimes lattice, FlowGraph graph, ImmutableDictionary<LocalVariable, LocalFrame> entry, Expression? returned)
+        AnalysisContext context, FrameLifetimes lattice, FlowGraph graph, object body, ImmutableDictionary<LocalVariable, LocalFrame> entry, Expression? returned)
     {
+        var stores = new Lazy<RefLocalScopes>(() => RefLocalScopes.OfStores(body));
         var solution = FlowSolution<ImmutableDictionary<LocalVariable, LocalFrame>>.Solve(graph, lattice, entry);
-        solution.Replay((state, step) => JudgeFrameStep(context, lattice, graph, state, step));
+        solution.Replay((state, step) => JudgeFrameStep(context, lattice, graph, stores, state, step));
 
         if(returned is not null && solution.ReachesExit)
         {
@@ -48,7 +49,7 @@ internal sealed partial class EscapeAnalyzer
     }
 
     private static void JudgeFrameStep(
-        AnalysisContext context, FrameLifetimes lattice, FlowGraph graph, ImmutableDictionary<LocalVariable, LocalFrame> state, FlowStep step)
+        AnalysisContext context, FrameLifetimes lattice, FlowGraph graph, Lazy<RefLocalScopes> stores, ImmutableDictionary<LocalVariable, LocalFrame> state, FlowStep step)
     {
         if(step.Kind != FlowStepKind.Evaluate)
         {
@@ -67,27 +68,18 @@ internal sealed partial class EscapeAnalyzer
                 JudgeReturned(context, value, state);
                 break;
 
-            case AssignmentExpression { IsCoalescing: false } assignment
-                when RefStructs.Is(assignment.Target.Type) && FrameScopes.Value(assignment.Value, state) is { } origin
-                    && FrameScopes.Destination(assignment.Target, state) is { } destination:
-                context.Report(
-                    ProgramAnalysisDiagnostics.StackSpanStored, assignment.Value.Node, [assignment.Value],
-                    DiagnosticSnapshot.Type(assignment.Value.Type), new NameValue(origin), new NameValue(destination.Where), new NameValue(destination.Why));
+            case AssignmentExpression { IsCoalescing: false } assignment:
+                JudgeStored(context, assignment.Target, assignment.Value, stores, state);
                 break;
 
             case CompoundAssignmentExpression compound:
-                JudgeFrameStep(context, lattice, graph, state, step with { Node = CompoundAssignments.LongForm(compound) });
+                JudgeFrameStep(context, lattice, graph, stores, state, step with { Node = CompoundAssignments.LongForm(compound) });
                 break;
 
             case SwapExpression or ReplaceExpression:
                 foreach(var (target, value) in Exchanges.Stores(step.Node))
                 {
-                    if(RefStructs.Is(target.Type) && FrameScopes.Value(value, state) is { } origin && FrameScopes.Destination(target, state) is { } destination)
-                    {
-                        context.Report(
-                            ProgramAnalysisDiagnostics.StackSpanStored, value.Node, [value],
-                            DiagnosticSnapshot.Type(value.Type), new NameValue(origin), new NameValue(destination.Where), new NameValue(destination.Why));
-                    }
+                    JudgeStored(context, target, value, stores, state);
                 }
 
                 break;
@@ -101,12 +93,34 @@ internal sealed partial class EscapeAnalyzer
                 break;
 
             case LambdaExpression lambda when graph.Nested.TryGetValue(lambda, out var nested):
-                JudgeFrames(context, lattice, nested, state, lambda.Result);
+                JudgeFrames(context, lattice, nested, lambda, state, lambda.Result);
                 break;
 
             case LocalFunctionStatement or AsyncBlockExpression when graph.Nested.TryGetValue(step.Node, out var nested):
-                JudgeFrames(context, lattice, nested, state, returned: null);
+                JudgeFrames(context, lattice, nested, step.Node, state, returned: null);
                 break;
+        }
+    }
+
+    private static void JudgeStored(
+        AnalysisContext context, Expression target, Expression value, Lazy<RefLocalScopes> stores, ImmutableDictionary<LocalVariable, LocalFrame> state)
+    {
+        if(!RefStructs.Is(target.Type) || FrameScopes.Value(value, state) is not { } origin)
+        {
+            return;
+        }
+
+        var destination = FrameScopes.Destination(target, state);
+        if(destination is null && FrameScopes.Destination(target, FrameLifetimes.Nothing) is { } wider && stores.Value.OutlivesValue(target, value))
+        {
+            destination = (wider.Where, "its declaration gave it a wider scope, so it may be used after that storage ends");
+        }
+
+        if(destination is var (where, why))
+        {
+            context.Report(
+                ProgramAnalysisDiagnostics.StackSpanStored, value.Node, [value],
+                DiagnosticSnapshot.Type(value.Type), new NameValue(origin), new NameValue(where), new NameValue(why));
         }
     }
 

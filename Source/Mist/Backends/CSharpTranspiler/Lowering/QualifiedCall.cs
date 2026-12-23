@@ -268,7 +268,8 @@ internal static class QualifiedCall
     {
         return QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
             && (method.SourceDeclaration ?? method) is { Body: not null } slot && Definition(receiver) is StructType { BaseType: not null } derived
-            && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && entry is { Explicit: false, YieldsByName: false }) is { Count: > 0 } copies
+            && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && entry is { Explicit: false, YieldsByName: false }
+                && (restating is null || entry.CalledFrom is null)) is { Count: > 0 } copies
             && (copies.FindAll(entry => entry.CalledFrom is null) is { Count: > 0 } answering ? answering : copies) is [var only]
             ? only.GeneratedName : null;
     }

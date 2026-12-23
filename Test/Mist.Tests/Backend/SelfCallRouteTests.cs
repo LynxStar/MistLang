@@ -199,8 +199,10 @@ public sealed class SelfCallRouteTests
         Assert.Contains(lines, line => line.Contains(call.Replace($"({at})", $"({at}, {(group ? "__arg0" : "r")})", StringComparison.Ordinal), StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void ARoutedDefaultADerivedStructAnswersItself_IsCalledUnderThatMembersName()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ARoutedDefaultADerivedStructAnswersItself_IsCalledUnderThatMembersName(bool keptForTheBase)
     {
         var child = new AbstractType("IChild", "Probe", new Scope(null), null, null) { Modifiers = Public };
         child.BaseAbstractTypes.Add(At(2));
@@ -208,6 +210,11 @@ public sealed class SelfCallRouteTests
         var root = HandBuiltModel.Struct("Root");
         root.Modifiers = Public;
         root.BaseAbstractTypes.Add(child);
+        if(keptForTheBase)
+        {
+            _ = Declare(root, "Go", Call(size, [], [], []));
+        }
+
         var leaf = HandBuiltModel.Struct("Leaf");
         leaf.Modifiers = Public;
         leaf.BaseType = root;
@@ -216,6 +223,7 @@ public sealed class SelfCallRouteTests
 
         Assert.Contains("return SizeǀRestatedǀProbe_ISized(2);", Body(root));
         Assert.Contains("return Size();", Body(leaf));
+        Assert.Equal(keptForTheBase, DefaultMemberDuplication.For(leaf, leaf.MethodsList).Exists(entry => ReferenceEquals(entry.Method, size)));
         Assert.Null(AbstractDispatch.RestatedCallName(size, leaf));
     }
 

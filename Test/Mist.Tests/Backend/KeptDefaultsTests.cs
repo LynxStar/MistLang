@@ -137,6 +137,29 @@ public sealed class KeptDefaultsTests
         Assert.DoesNotContain("return Add(((long)", Emit(root), StringComparison.Ordinal);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ADefaultRestatedOnTheDerivedStruct_CallsThatStructsOwnMemberAndNotTheDefaultKeptForTheBase(bool listed, bool onThis)
+    {
+        var step = Declare(hold, "Step", Number());
+        var twice = Declare(hold, "Twice", CloneFragments.Call(step, onThis ? new ThisExpression(HandBuiltModel.Node(), hold) : null, 40));
+        var root = Struct("Root", null, hold);
+        _ = Declare(root, "Go", CloneFragments.Call(step, receiver: null, 50));
+        var leaf = Struct("Leaf", root, listed ? [hold] : []);
+        _ = Declare(leaf, "Step", Number());
+        var copies = DefaultMemberDuplication.For(leaf, leaf.MethodsList);
+        var kept = copies.Find(entry => ReferenceEquals(entry.Method, step))!.GeneratedName;
+        var restated = copies.Find(entry => ReferenceEquals(entry.Method, twice))!.GeneratedName ?? "Twice";
+
+        var lines = Emit(leaf).Split('\n', StringSplitOptions.TrimEntries).ToList();
+
+        Assert.Equal($"return {(onThis ? "this." : "")}Step();", lines[lines.FindIndex(line => line.EndsWith($"int {restated}()", StringComparison.Ordinal)) + 2]);
+        Assert.Equal($"return {kept}();", lines[lines.FindIndex(line => line.EndsWith("int Go()", StringComparison.Ordinal)) + 2]);
+    }
+
     private (StructType Root, Method Add) Calling()
     {
         var add = Declare(hold, "Add", Number(), null, new Parameter("by", model.Type("Int64")));

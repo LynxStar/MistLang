@@ -175,7 +175,6 @@ internal static class EndedValues
         return UnionMembers.Of(type) is { } members ? members.Any(EndsAtScopeExit)
             : (type is TypeParameter parameter && parameter.ConstraintsList.Exists(constraint =>
                 constraint is KeywordConstraint { Kind: TypeParameterConstraintKind.Linear or TypeParameterConstraintKind.Relevant }))
-            || (PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Relevant }
-                && PurityJudge.Drops(type, awaitable: false).Any());
+            || LocalLifetimes.EndsRelevant(type);
     }
 }

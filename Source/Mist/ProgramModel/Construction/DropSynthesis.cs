@@ -50,6 +50,11 @@ internal static class DropSynthesis
         }
     }
 
+    public static bool SynthesizesInChain(ConcreteType type)
+    {
+        return Synthesizes(type) || Inherits(type);
+    }
+
     public static void MarkSubclassDrops(IReadOnlyList<ConcreteType> types)
     {
         var subclasses = new Dictionary<ConcreteType, List<ConcreteType>>(ReferenceEqualityComparer.Instance);

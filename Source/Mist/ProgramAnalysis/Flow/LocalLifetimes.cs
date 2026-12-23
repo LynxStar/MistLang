@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using Mist.ProgramAnalysis.Ownership;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -98,12 +99,37 @@ internal sealed partial class LocalLifetimes : IFlowLattice<Holdings>
 
     internal static bool IsRelevant(IMistType type)
     {
+        return IsRelevant(type, EndsRelevant);
+    }
+
+    internal static bool RunsKnownRelevantDrop(IMistType type)
+    {
+        return IsRelevant(type, RunsKnownDrop);
+    }
+
+    /// <summary>
+    /// A class held as a base releases through the empty <c>Drop</c> its base has for a subclass, and one whose fields
+    /// hold only optional values through its synthesized one. <see cref="PurityJudge.Drops(IMistType, bool)"/> names
+    /// neither, because no body it could judge is known there.
+    /// </summary>
+    internal static bool EndsRelevant(IMistType type)
+    {
+        return PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Relevant } concrete
+            && (RunsKnownDrop(type) || (concrete is ClassType && DropSynthesis.SynthesizesInChain(concrete)));
+    }
+
+    private static bool RunsKnownDrop(IMistType type)
+    {
+        return PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Relevant }
+            && PurityJudge.Drops(type, awaitable: false).Any();
+    }
+
+    private static bool IsRelevant(IMistType type, Func<IMistType, bool> ends)
+    {
         return !TaskResult.Awaits(type) && !IsTracked(type) && (Members(type) is { Count: > 0 } payloads
-            ? payloads.Any(IsRelevant)
-            : Indexability.ArrayElement(OwnedTypes.Unwrapped(type)) is { } element ? IsRelevant(element)
-            : (type is TypeParameter parameter && ClassType.IsSharedRelevant(parameter))
-                || (PurityJudge.DefinitionOf(type) is ConcreteType { Discipline: SubstructuralDiscipline.Relevant }
-                    && PurityJudge.Drops(type, awaitable: false).Any()));
+            ? payloads.Any(payload => IsRelevant(payload, ends))
+            : Indexability.ArrayElement(OwnedTypes.Unwrapped(type)) is { } element ? IsRelevant(element, ends)
+            : (type is TypeParameter parameter && ClassType.IsSharedRelevant(parameter)) || ends(type));
     }
 
     public static bool IsScoped(IMistType type)

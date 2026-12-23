@@ -200,7 +200,7 @@ public sealed class CallableOverloadArgumentEmissionTests
     {
         var integer = model.Type("Int32");
         var target = new UnionType([integer, model.Type("String"), model.Type("Void")]);
-        var written = new UnionType([new UnionType([integer, model.Type("String")]), model.Type("Void")]);
+        var written = new UnionType([integer, model.Type("Void")]);
         var owner = HandBuiltModel.Class("Indexed");
         var node = HandBuiltModel.Node();
         var selected = new Indexer(integer, [new Parameter("key", target)], new MemberModifiers()) { DeclaringType = owner };

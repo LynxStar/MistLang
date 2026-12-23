@@ -14,6 +14,7 @@ internal sealed partial class LocalLifetimes
         }
 
         var held = BodyWalker.DescendantsAndSelf(root).SelectMany(LentValues.Of).Select(lent => lent.Value)
+            .Concat(BodyWalker.DescendantsAndSelf(root).SelectMany(node => LentValues.HeldReceiversAt(node, root)))
             .Concat(choices.SelectMany(plan.HeldLeaves)).ToHashSet<Expression>(ReferenceEqualityComparer.Instance);
         foreach(var (choice, leaves) in yielding.Where(found => found.Leaves.All(held.Contains)))
         {

@@ -131,6 +131,29 @@ public sealed class SelectedReceiverTests
     }
 
     [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void ASwitchTakesThePropagatedValueItHoldsFromTheResult(bool freshResult, bool binds)
+    {
+        var get = f.Call(GetsResult(f.Token));
+        var result = f.Local("result", get.Type, OwnershipKind.Owned);
+        Expression carrier = freshResult ? get : Ref(result);
+        var propagated = shapes.Propagate(carrier, null);
+        var (choice, _, _) = binds ? Yielding(f.Token, propagated) : (Discarding(propagated, f.New(1)), null!, null!);
+        var call = Run(f.CallOn(choice, conditional: false));
+
+        var plan = LocalLifetimes.Plan(HandBuiltModel.Block(freshResult ? [call] : [Declare(result, get), call]));
+
+        Assert.Equal(freshResult ? [carrier] : [], plan.MarksAfter(propagated).Where(mark => !mark.Owned).Select(mark => mark.Owner));
+        Assert.Equal(LifetimeRelease.None, plan.ReleaseOf(result));
+        Assert.True(plan.HoldsScrutinee(choice));
+        Assert.Same(binds ? propagated : null, plan.Taken(choice.Arms[0])?.Holder);
+    }
+
+    [Theory]
     [Trait("Tier", "1")]
     [InlineData("argument", true)]
     [InlineData("argument", false)]
@@ -208,6 +231,12 @@ public sealed class SelectedReceiverTests
         var result = through?.Invoke(yielded) ?? yielded;
         var arm = new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), type, binding), null, result);
         return (new SwitchExpression(HandBuiltModel.Node(), scrutinee, [arm], result.Type), yielded, binding);
+    }
+
+    private static SwitchExpression Discarding(Expression scrutinee, Expression result)
+    {
+        return new SwitchExpression(HandBuiltModel.Node(), scrutinee,
+            [new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), scrutinee.Type, null), null, result)], result.Type);
     }
 
     private InvocationExpression Bump(Expression receiver)

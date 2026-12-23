@@ -69,7 +69,14 @@ internal sealed class SlotReach : IDisposable
 
     public static string Read(TypeParameter slot)
     {
-        return Read(slot, SlotRoutes.Hidden(slot));
+        return Read(slot, Unsourced(slot));
+    }
+
+    private static string Unsourced(TypeParameter slot)
+    {
+        var hidden = SlotRoutes.Hidden(slot);
+        return ReceiverSpelling.CarriedType is StructType or ConstructedType { Definition: StructType } && SlotRoutes.Carried(ReceiverSpelling.CarriedType).Contains(slot)
+            ? $"{ReceiverSpelling.This}.{hidden}" : hidden;
     }
 
     public static string Read(TypeParameter slot, string fallback)
@@ -268,10 +275,19 @@ internal sealed class SlotReach : IDisposable
 
     public static IDisposable? OfStructWitness(IMistType closed, IMistType? enclosing, out string? held)
     {
-        var read = TypeParameterReach.Collect(closed).Where(ClosingWitnesses.IsWitnessed).Concat(SlotSensitivity.Captured(closed))
-            .Distinct<TypeParameter>(ReferenceEqualityComparer.Instance)
+        return OfStructLambda(TypeParameterReach.Collect(closed).Where(ClosingWitnesses.IsWitnessed).Concat(SlotSensitivity.Captured(closed)), enclosing, out held);
+    }
+
+    public static IDisposable? OfStructDefault(IMistType stamped, IMistType? enclosing, out string? held)
+    {
+        return OfStructLambda(SlotSensitivity.Reached(stamped).Where(slot => SlotRoutes.IsValueRouted(slot) || ClosingWitnesses.IsWitnessed(slot)), enclosing, out held);
+    }
+
+    private static IDisposable? OfStructLambda(IEnumerable<TypeParameter> slots, IMistType? enclosing, out string? held)
+    {
+        var read = slots.Distinct<TypeParameter>(ReferenceEqualityComparer.Instance)
             .Where(parameter => parameter.DeclaringMethod is null
-                && (enclosing is StructType || parameter.DeclaringType is StructType) && Read(parameter) == SlotRoutes.Hidden(parameter)).ToList();
+                && (enclosing is StructType || parameter.DeclaringType is StructType) && Read(parameter) == Unsourced(parameter)).ToList();
         if(read.Count == 0)
         {
             held = null;
@@ -288,7 +304,7 @@ internal sealed class SlotReach : IDisposable
             sources[read[i]] = names[i];
         }
 
-        return new SlotReach(sources, every: false, "a witness's test");
+        return new SlotReach(sources, every: false, "a lambda in a struct");
     }
 
     internal static IEnumerable<object> StructClosureNodes(object body, bool includeFunctionReferences = false)

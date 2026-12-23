@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -77,6 +78,35 @@ public sealed class UnsafeReachPromotedConstructionTests
         Assert.Equal("", declared);
     }
 
+    [Theory]
+    [InlineData(Accessibility.Public, true, "Source.__Create_Source_9(3, 4)")]
+    [InlineData(Accessibility.Public, false, "Source.__Create_Source_9(3)")]
+    [InlineData(Accessibility.Private, true, "_new(null, 3, 4)")]
+    [InlineData(Accessibility.Private, false, "_new(null, 3)")]
+    public void AConstructorThatAwaitsIsHandedTheSlotsOfTheTypeItCreates(Accessibility accessibility, bool passesSeed, string call)
+    {
+        var slots = new HandBuiltSlots();
+        _ = HandBuiltSlots.Generic(source, "N", slots.Int);
+        using var routes = SlotRoutes.Enter(source.TypeParametersList);
+
+        var (emitted, _) = Emit(Awaiting(accessibility, passesSeed, slots.Closed(source, slots.Literal(3))));
+
+        Assert.EndsWith(call, emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheAccessorOfAConstructorThatAwaitsDeclaresTheSlotsItsFactoryTakes()
+    {
+        var slots = new HandBuiltSlots();
+        _ = HandBuiltSlots.Generic(source, "N", slots.Int);
+        using var routes = SlotRoutes.Enter(source.TypeParametersList);
+        var accessors = new UnsafeAccessors(copy, "Out", new DiagnosticBag());
+
+        _ = accessors.Factory(Awaiting(Accessibility.Private, passesSeed: true).Constructor!, source, slots.Closed(source, slots.Literal(3)));
+
+        Assert.EndsWith("__target, int __N, int seed);", Assert.Single(accessors.Holders).Members[1], StringComparison.Ordinal);
+    }
+
     [Fact]
     public void AConstructorOfAGenericClassThatAwaitsIsNamedWithoutItsTypeParameters()
     {
@@ -85,7 +115,7 @@ public sealed class UnsafeReachPromotedConstructionTests
         Assert.Equal("__Create_Box_9", AsyncConstruction.Factory(constructor));
     }
 
-    private NewExpression Awaiting(Accessibility accessibility, bool passesSeed)
+    private NewExpression Awaiting(Accessibility accessibility, bool passesSeed, IMistType? created = null)
     {
         var constructor = new Constructor("Source", source, [new Parameter("seed", f.Int32)], new MemberModifiers { Accessibility = accessibility })
         {
@@ -94,7 +124,7 @@ public sealed class UnsafeReachPromotedConstructionTests
             Body = HandBuiltModel.Block(LifetimeFragments.Run(f.Call(f.Risky))),
         };
         source.ConstructorsList.Add(constructor);
-        return new NewExpression(HandBuiltModel.Node(), source, passesSeed ? [HandBuiltModel.Literal(f.Int32, 4L)] : [], constructor, [], passesSeed ? [f.Int32] : []);
+        return new NewExpression(HandBuiltModel.Node(), created ?? source, passesSeed ? [HandBuiltModel.Literal(f.Int32, 4L)] : [], constructor, [], passesSeed ? [f.Int32] : []);
     }
 
     private static NewExpression Creation(MemberType created, params ObjectInitializerAssignment[] entries)

@@ -48,7 +48,7 @@ internal static partial class BodyEmitter
             return $"{ClosingWitnesses.Of(spelled)}.Plain{lengths}";
         }
 
-        using var holding = SlotReach.OfStructWitness(closed, EnclosingType, out var held);
+        using var holding = SlotReach.OfStructWitness(closed, EnclosingType ?? FieldReceiver.Emitting, out var held);
         var answers = WitnessAnswers(closed, layout, diagnostics);
         var created = $"new {ClosingWitnesses.Of(spelled)}([{string.Join(", ", WitnessValues(layout, diagnostics, read))}], {answers})";
         using(var key = SlotReach.OfKey(layout.Parts.Select(part => part.Spread).OfType<TypeParameter>()))

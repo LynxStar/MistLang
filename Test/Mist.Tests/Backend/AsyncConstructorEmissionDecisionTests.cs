@@ -112,6 +112,68 @@ public sealed class AsyncConstructorEmissionDecisionTests
     }
 
     [Theory]
+    [InlineData("class", "var @this = new Ring(default(__Allocation_Ring_17), __Capacity);")]
+    [InlineData("struct", "return new Cell<TN>(default(__Allocation_Cell_17), __N).__Initialize_Cell_17(n);")]
+    [InlineData("aliased struct", "(new Cell<TN>(default(__Allocation_Cell_17), __N));")]
+    [InlineData("readonly class", "return new Ring(default(__Allocation_Ring_17), __Capacity, ")]
+    public void TheFactoryTakesTheSlotsAndTheAllocationStoresThem(string shape, string allocated)
+    {
+        var slots = new HandBuiltSlots();
+        ConcreteType owner = shape.EndsWith("struct", StringComparison.Ordinal)
+            ? ValueRouteProbes.Cell(slots, out var slot) : ValueRouteProbes.Ring(slots, out slot);
+        owner.BaseType = null;
+        var name = owner is StructType ? "Cell" : "Ring";
+        var constructor = Constructor(owner);
+        if(shape == "aliased struct")
+        {
+            constructor.ParametersList[0] = new Parameter("n", f.Int32, new ParameterModifier(false, true, default, ByRefDirection.Ref));
+        }
+        else if(shape == "readonly class")
+        {
+            f.Int32.Modifiers = new MemberModifiers { IsIntrinsic = true };
+            var field = new Field("Seen", f.Int32, OwnershipKind.Unrestricted, new MemberModifiers { IsReadonly = true }) { DeclaringType = owner };
+            owner.FieldsList.Add(field);
+            var target = new FieldReferenceExpression(HandBuiltModel.Node(), field);
+            constructor = Constructor(owner, body: HandBuiltModel.Block(LifetimeFragments.Run(new AssignmentExpression(target.Node, target, HandBuiltModel.Literal(f.Int32, 4), f.Int32))));
+        }
+
+        using var routes = SlotRoutes.Enter([slot]);
+        var hidden = SlotRoutes.Hidden(slot);
+
+        var code = Admitted(constructor, owner);
+
+        Assert.Contains($" {name}(__Allocation_{name}_17 _, int {hidden}", code, StringComparison.Ordinal);
+        Assert.Contains(owner is StructType ? $"this.{hidden}ǀ = unchecked((int)({hidden} - " : $"this.{hidden} = {hidden};", code, StringComparison.Ordinal);
+        Assert.Matches($@"__Create_{name}_17\(int {hidden}, (ref |System\.Runtime\.CompilerServices\.StrongBox<int> )?(int )?n\)", code);
+        Assert.Contains(allocated, code, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(ConstructorChainKind.None, ") : base(3)", true)]
+    [InlineData(ConstructorChainKind.Base, ") : base(default(__Allocation_Ring_5), 3)", true)]
+    [InlineData(ConstructorChainKind.This, ") : this(default(__Allocation_Meter_5), __N)", false)]
+    public void TheAllocationHandsEachChainedConstructorTheSlotsItStores(ConstructorChainKind chain, string handed, bool stores)
+    {
+        var slots = new HandBuiltSlots();
+        var ring = ValueRouteProbes.Ring(slots, out var capacity);
+        var owner = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Meter"), "N", slots.Int);
+        owner.BaseType = slots.Closed(ring, slots.Literal(3));
+        var constructor = Constructor(owner, chain);
+        if(chain != ConstructorChainKind.None)
+        {
+            constructor.ChainedConstructor = Constructor(chain == ConstructorChainKind.Base ? ring : owner, offset: 5);
+            constructor.ChainArgumentsList.Add(HandBuiltModel.Literal(f.Int32, 4));
+        }
+
+        using var routes = SlotRoutes.Enter([capacity, owner.TypeParametersList[0]]);
+
+        var code = Admitted(constructor, owner).Replace("  : ", " : ", StringComparison.Ordinal);
+
+        Assert.Contains(handed, code, StringComparison.Ordinal);
+        Assert.Equal(stores, code.Contains("this.__N = __N;", StringComparison.Ordinal));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AParameterTheFactoryOwnsEndsWhereAnInitializerThrowsDuringAllocation(bool isStruct)

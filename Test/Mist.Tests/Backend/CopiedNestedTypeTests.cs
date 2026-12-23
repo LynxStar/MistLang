@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -10,6 +11,7 @@ using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Backend.ValueRouteProbes;
+using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Tests.Backend;
 
@@ -187,6 +189,93 @@ public sealed class CopiedNestedTypeTests
         Assert.True(StampVisibility.Registrable(sibling));
         Assert.True(StampVisibility.Nameable(cell));
         Assert.Equal(inside, StampVisibility.Registers(body, [cell], inside ? ring : tester, cell));
+    }
+
+    [Theory]
+    [InlineData("method", "__Capacity")]
+    [InlineData("accessor", "__Capacity")]
+    [InlineData("suspending method", "@this.Value.__Capacity")]
+    [InlineData("suspending accessor", "@this.__Capacity")]
+    public void AWitnessWrittenInsideTheStructCopiesTheSlotOutOfTheReceiverItsLambdasCannotRead(string body, string read)
+    {
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var witnesses = ClosingWitnesses.Enter([t], passedToCopies: [cell]);
+        using var inside = Inside(body);
+        using var enclosing = body.EndsWith("method", StringComparison.Ordinal) ? BodyEmitter.Within(cell) : null;
+
+        var witness = BodyEmitter.Witness(cell, null);
+
+        Assert.StartsWith($"({read} switch {{ var __Capacityǀheld => new MistClosing<Cell>([], ", witness, StringComparison.Ordinal);
+        Assert.Contains("__w1.__Capacity == __Capacityǀheld", witness, StringComparison.Ordinal);
+        Assert.Contains("__s => Cell.__CreateDefault(__Capacityǀheld)", witness, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("method", Accessibility.Public, "__Capacity")]
+    [InlineData("accessor", Accessibility.Public, "__Capacity")]
+    [InlineData("suspending method", Accessibility.Public, "@this.Value.__Capacity")]
+    [InlineData("method", Accessibility.Private, "__Capacity")]
+    public void ADefaultRegisteredInsideTheStructCopiesTheSlotOutOfTheReceiver(string body, Accessibility accessibility, string read)
+    {
+        cell.Modifiers = new MemberModifiers { Accessibility = accessibility };
+        var model = new ProgramModelClass();
+        passed.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        var blank = Undeclared("Blank", passed);
+        model.GenericCalls.Record(blank, [cell]);
+        var mention = new MethodReferenceExpression(HandBuiltModel.Node(), blank, [cell]);
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var witnesses = ClosingWitnesses.Enter([t], passedToCopies: [cell]);
+        using var stamping = StorageStamping.Enter(model);
+        using var inside = Inside(body);
+
+        var registration = Assert.Single(StorageStamping.Registrations(mention, body == "accessor" ? null : cell));
+
+        Assert.Equal($"MistDefault<Cell>.Ensure({read} switch {{ var __Capacityǀheld => () => Cell.__CreateDefault(__Capacityǀheld) }});", registration);
+    }
+
+    [Fact]
+    public void ADefaultRegisteredInTheClassReadsTheSlotWhereItStands()
+    {
+        var model = new ProgramModelClass();
+        passed.ConstraintsList.Add(new KeywordConstraint(TypeParameterConstraintKind.Stampable));
+        var blank = Undeclared("Blank", passed);
+        model.GenericCalls.Record(blank, [cell]);
+        var mention = new MethodReferenceExpression(HandBuiltModel.Node(), blank, [cell]);
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var witnesses = ClosingWitnesses.Enter([t], passedToCopies: [cell]);
+        using var stamping = StorageStamping.Enter(model);
+
+        Assert.Equal(["MistDefault<Cell>.Ensure(() => Cell.__CreateDefault(__Capacity));"], StorageStamping.Registrations(mention, ring));
+    }
+
+    [Fact]
+    public void ASlotTheCarriedReceiverDoesNotHoldKeepsItsOwnName()
+    {
+        var method = Undeclared("Go", passed);
+        var own = HandBuiltSlots.Generic(HandBuiltModel.Class("Other<>"), "Width", slots.Int).TypeParametersList[0];
+        own.DeclaringMethod = method;
+        using var routes = SlotRoutes.Enter([capacity, own]);
+        using var carried = ReceiverSpelling.Enter(cell, qualifiesEveryMember: true, hasCell: true);
+
+        Assert.Equal("@this.Value.__Capacity", SlotReach.Read(capacity));
+        Assert.Equal("__Width", SlotReach.Read(own));
+    }
+
+    private CompositeScope Inside(string body)
+    {
+        return new CompositeScope(
+            FieldReceiver.Holding(cell, "Cell", []),
+            body.StartsWith("suspending", StringComparison.Ordinal)
+                ? ReceiverSpelling.Enter(cell, qualifiesEveryMember: true, hasCell: body == "suspending method") : null);
+    }
+
+    private sealed class CompositeScope(IDisposable outer, IDisposable? inner) : IDisposable
+    {
+        public void Dispose()
+        {
+            inner?.Dispose();
+            outer.Dispose();
+        }
     }
 
     private static string Values(string witness)

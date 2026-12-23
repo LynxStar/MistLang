@@ -127,9 +127,9 @@ internal static class StorageStamping
 
         var registrations = hidden
             .Where(type => StampVisibility.Registers(body, mentioned, enclosing, type))
-            .Select(type => (Type: TypeNameEmitter.Emit(type), Value: Value(type)))
-            .Where(stamp => stamp.Value is not null)
-            .Select(stamp => $"{TypeNames.Of("MistDefault")}<{stamp.Type}>.Ensure(() => {stamp.Value});")
+            .Select(type => (Type: TypeNameEmitter.Emit(type), Factory: Factory(type, enclosing ?? FieldReceiver.Emitting)))
+            .Where(stamp => stamp.Factory is not null)
+            .Select(stamp => $"{TypeNames.Of("MistDefault")}<{stamp.Type}>.Ensure({stamp.Factory});")
             .Distinct(StringComparer.Ordinal)
             .ToList();
 
@@ -248,6 +248,12 @@ internal static class StorageStamping
         return [.. instances.Where(type => StampVisibility.Registrable(type) == nameable
             && (!DeclaredZero.Holds(type) || (StampRepresentation.AnyManaged && StampRepresentation.KeepsFactory(type)) || HoldsRouted(type))
             && Value(type) is not null)];
+    }
+
+    private static string? Factory(IMistType type, IMistType? enclosing)
+    {
+        using var holding = SlotReach.OfStructDefault(type, enclosing, out var held);
+        return Value(type) is { } value ? held is null ? $"() => {value}" : $"{held}() => {value} }}" : null;
     }
 
     private static string? Value(IMistType type)

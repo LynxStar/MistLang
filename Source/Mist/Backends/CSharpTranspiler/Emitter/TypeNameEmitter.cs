@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Types;
@@ -140,6 +141,11 @@ internal static partial class TypeNameEmitter
             return Emit(declared);
         }
 
+        if(abstractSignature && OptionalUnion.InnerType(type) is AssociatedType inner && AppliedSlotLifts.Erased(inner, optional: true) is { } bound)
+        {
+            return EmitOptional(bound);
+        }
+
         using var nominal = new NominalArgumentsScope(abstractSignature && !ContainsUnknown(type));
         var closed = Closed(type);
         if(abstractSignature && !nominalArguments && !ReferenceEquals(type, closed) && EmitOpenStructure(type, closed) is { } spelling)
@@ -165,7 +171,7 @@ internal static partial class TypeNameEmitter
             MemberType memberType => MapMemberType(memberType),
             EnumType enumType => ShouldQualify(enumType) ? Qualified(enumType) : IdentifierSpelling.Of(enumType.Name),
             PackElementType element => Emit(Specialized(element)),
-            AssociatedType associated when AppliedSlotLifts.Erased(associated) is { } bound => Emit(bound),
+            AssociatedType associated when AppliedSlotLifts.Erased(associated) is { } erased => Emit(erased),
             TypeParameter typeParameter => EmitParameter(typeParameter),
             RefinedType refined => Emit(refined.BaseType),
             TypeAlias { AliasedType: { } aliased } => Emit(aliased),

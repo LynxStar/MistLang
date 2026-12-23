@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
@@ -97,6 +98,24 @@ public sealed class InheritedDropLifetimeTests
         var plan = LocalLifetimes.Plan(HandBuiltModel.Block(Run(store)));
 
         Assert.True(plan.Replaces(store, out _));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AParameterStoredInAFieldIsNotReleasedByItsConstructorWhereItsDropIsInherited()
+    {
+        var type = f.Inheriting(isStruct: true);
+        var parameter = Owned("t", type);
+        var field = new Field("F", type, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
+        var constructor = new Constructor("Holder", f.Holder, [parameter], default)
+        {
+            DeclaringType = f.Holder,
+            Body = HandBuiltModel.Block(Run(Store(field, Ref(parameter)))),
+        };
+
+        var plan = LocalLifetimes.Plan(constructor.Body, constructor);
+
+        Assert.Empty(DropInsertion.ReleasedParameters(constructor, constructor.Body, plan));
     }
 
     private Method Taking(MemberType type)

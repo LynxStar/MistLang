@@ -570,6 +570,33 @@ public sealed class QualifiedDefaultRestatementTests
         Assert.Same(name, restated.Method);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void ADefaultTheBaseRestated_IsRestatedWhereAWithBlockAnswersItsClosingAgain(bool qualified, bool split)
+    {
+        var shape = new QualifiedFixture();
+        var twice = QualifiedFixture.Default(shape.Contract, "Twice", shape.Integer);
+        _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
+        _ = qualified ? QualifiedFixture.Qualified(shape.Concrete, shape.OfInt, "Pick", shape.Integer) : DeclarationFragments.Method(shape.Concrete, "Pick", shape.Integer);
+        var derived = shape.Fragment.Class("Derived");
+        derived.BaseType = shape.Concrete;
+        foreach(var (closing, name, type) in new[] { (shape.OfInt, "Own", shape.Integer), (shape.OfText, "Text", shape.Text) }.Take(split ? 2 : 1))
+        {
+            derived.ConformancesList.Add(new ConformanceDeclaration(derived, closing, "Fixture",
+                [new MethodMapping(DeclarationFragments.Method(derived, name, type), shape.Slot, closing)], [], HandBuiltModel.Node()));
+        }
+
+        var restated = DefaultMemberDuplication.For(derived, derived.MethodsList).Find(entry => ReferenceEquals(entry.Closing, shape.OfInt));
+
+        Assert.NotNull(restated);
+        Assert.Same(twice, restated.Method);
+        Assert.Equal(split, restated.Explicit);
+        using var restating = QualifiedCall.Restating(derived, twice, restated.Path);
+        Assert.Same(shape.OfInt, QualifiedCall.Through(derived, shape.Slot));
+    }
+
     [Fact]
     public void ARestatedDefaultsCallOfASplitSlot_RunsTheQualifiedMemberAtTheClosingItReaches()
     {

@@ -43,10 +43,10 @@ internal sealed class HeldUnions : IDisposable
 
     private readonly (HashSet<TypeParameter>? Opened, HashSet<TypeParameter>? Bound, HashSet<TypeParameter>? Filled, HashSet<TypeParameter>? Voidable) previous;
 
-    private HeldUnions(HashSet<TypeParameter> parameters, HashSet<TypeParameter> rebound, HashSet<TypeParameter> closed, HashSet<TypeParameter> unknown)
+    private HeldUnions(HashSet<TypeParameter> parameters, HashSet<TypeParameter> rebound, HashSet<TypeParameter> closed, HashSet<TypeParameter> absent)
     {
         previous = (opened, bound, filled, voidable);
-        (opened, bound, filled, voidable) = (parameters, rebound, closed, Set(closed.Concat(unknown)));
+        (opened, bound, filled, voidable) = (parameters, rebound, closed, absent);
     }
 
     public static bool Used => opened is { Count: > 0 } || Enters;
@@ -62,11 +62,11 @@ internal sealed class HeldUnions : IDisposable
         var roots = SourceBodies.Of(model).Select(root => root.Root).ToList();
         var fills = Fills(SlotSensitivity.Closings(model, roots), SlotRoutes.Answers(model, slot => slot.TypeParametersList.Count > 0));
         var filled = Reached(fills, HoldsCarrier);
-        var unknown = Reached(fills, static (argument, reached) => UnknownUnions.HoldsUnknown(argument) || (Stored(argument) is { } parameter && reached.Contains(parameter)));
+        var absent = Reached(fills, AdmitsVoid);
 
         if(filled.Count == 0)
         {
-            return Enter([], unknown: unknown);
+            return new HeldUnions([], [], [], absent);
         }
 
         var nodes = roots.SelectMany(BodyWalker.DescendantsAndSelf).ToList();
@@ -80,13 +80,13 @@ internal sealed class HeldUnions : IDisposable
         var rebuilt = nodes.OfType<Pattern>().Select(Rebuilt).OfType<TypeParameter>()
             .Where(parameter => filled.Contains(parameter) && ClosingWitnesses.IsWitnessed(parameter));
 
-        return new HeldUnions(Set(boxed), Set(rebuilt), filled, unknown);
+        return new HeldUnions(Set(boxed), Set(rebuilt), filled, absent);
     }
 
-    public static IDisposable Enter(IEnumerable<TypeParameter> parameters, IEnumerable<TypeParameter>? rebound = null, IEnumerable<TypeParameter>? unknown = null)
+    public static IDisposable Enter(IEnumerable<TypeParameter> parameters, IEnumerable<TypeParameter>? rebound = null)
     {
         var closed = Set(parameters);
-        return new HeldUnions(closed, Set(rebound ?? []), closed, Set(unknown ?? []));
+        return new HeldUnions(closed, Set(rebound ?? []), closed, closed);
     }
 
     public static bool AdmitsVoid(TypeParameter parameter)
@@ -103,6 +103,12 @@ internal sealed class HeldUnions : IDisposable
         IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings, IEnumerable<(Method Slot, Method Answer)> answers)
     {
         return Reached(Fills(closings, answers), HoldsCarrier);
+    }
+
+    public static HashSet<TypeParameter> Voidable(
+        IEnumerable<(IHasTypeParameters Definition, IReadOnlyList<IMistType> Arguments)> closings, IEnumerable<(Method Slot, Method Answer)> answers)
+    {
+        return Reached(Fills(closings, answers), AdmitsVoid);
     }
 
     private static List<(TypeParameter Parameter, IMistType Argument)> Fills(
@@ -230,6 +236,11 @@ internal sealed class HeldUnions : IDisposable
     private static HashSet<TypeParameter> Set(IEnumerable<TypeParameter> parameters)
     {
         return new HashSet<TypeParameter>(parameters, ReferenceEqualityComparer.Instance);
+    }
+
+    private static bool AdmitsVoid(IMistType argument, HashSet<TypeParameter> voidable)
+    {
+        return OptionalUnion.IsVoid(BodyEmitter.Unaliased(argument)) || HoldsCarrier(argument, voidable);
     }
 
     private static bool HoldsCarrier(IMistType argument, HashSet<TypeParameter> filled)

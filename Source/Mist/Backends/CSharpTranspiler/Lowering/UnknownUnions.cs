@@ -51,7 +51,8 @@ internal static class UnknownUnions
         return (OptionalUnion.InnerType(plain) is { } present ? Unaliased(present) : plain) is UnknownType;
     }
 
-    // An optional of unknown is null where it is absent, and a union that holds void is asked about the void that null stands for.
+    // An optional of unknown is null where it is absent, and a type that holds void is asked about the void that null stands for.
+    // Unknown holds no void (unknown-type 4.2), and neither it nor an optional of it has a default in C#, so a parameter closed with either answers no.
     public static string WithVoid(string value, IMistType? subject, IMistType asked)
     {
         if(!AsksAbsent(subject, asked))
@@ -66,13 +67,18 @@ internal static class UnknownUnions
         }
 
         var name = TypeNameEmitter.Emit(parameter);
-        return $"{value} ?? ((object)default({name}) is null && typeof({name}) != typeof(object) ? null : {absent})";
+        return $"{value} ?? ((object)default({name}) is null ? null : {absent})";
     }
 
     public static bool AsksAbsent(IMistType? subject, IMistType? asked)
     {
-        return subject is not null && asked is not null && HoldsUnknown(subject) && OptionalUnion.InnerType(Unaliased(subject)) is not null
-            && (Unaliased(asked) is TypeParameter parameter ? HeldUnions.AdmitsVoid(parameter) : HoldsUnknown(asked) || TaggedOptional.VoidArm(asked) is not null);
+        return subject is not null && asked is not null && HoldsOptionalUnknown(subject)
+            && (Unaliased(asked) is TypeParameter parameter ? HeldUnions.AdmitsVoid(parameter) : HoldsOptionalUnknown(asked) || TaggedOptional.VoidArm(asked) is not null);
+    }
+
+    private static bool HoldsOptionalUnknown(IMistType type)
+    {
+        return OptionalUnion.InnerType(Unaliased(type)) is { } present && Unaliased(present) is UnknownType;
     }
 
     public static string? Entering(Expression value, IMistType? slot, string text)

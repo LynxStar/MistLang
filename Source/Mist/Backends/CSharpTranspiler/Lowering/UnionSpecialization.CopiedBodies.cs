@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -35,19 +36,19 @@ internal sealed partial class UnionSpecialization
         private bool KeepsMeaning(MemberType type)
         {
             return !Signatures(type).Any(IsAbstractView) && !Stored(type).Any(each => Definition(each) is StructType && IsRespelled(each))
-                && !Overloads(type).Concat((type as ConcreteType)?.ConstructorsList ?? []).SelectMany(overload => overload.ParametersList).Any(IsPacked);
+                && !Overloads(type).Concat((type as ConcreteType)?.ConstructorsList ?? []).Any(overload => overload.ParametersList.Any(IsPacked) || ContextBinding.TypesOf(overload as Method).Any(IsErased));
         }
 
         private bool KeepsMeaning(SourceRoot root)
         {
             if(Copy(root.Owner) is not { } owner)
             {
-                var releases = root.Member is Constructor { ChainedConstructor: { } chained } && IsCopied(chained.DeclaringType) && Handed(chained).Any(HoldsContainer);
+                var releases = root.Member is Constructor { ChainedConstructor: { } chained } chaining && IsCopied(chained.DeclaringType) && TakesOther(chained, chaining.ChainArgumentsList);
                 return !releases && BodyWalker.DescendantsAndSelf(root.Root).All(node => !Exposes(node) && !Rebinds(node, IsReadFromCopy));
             }
 
             return Closings(owner).All(closing => Within(closing, () => BodyWalker.DescendantsAndSelf(root.Root).All(node =>
-                !Rebinds(node, DynamicOperands.Is) && !Closes(node) && !Releases(node, root.Member) && !NamesAbstractView(node))));
+                !Rebinds(node, DynamicOperands.Is) && !Closes(node) && !Releases(node, root.Member) && !Receives(node) && !NamesAbstractView(node))));
         }
 
         private MemberType? Copy(MistType? type)
@@ -86,6 +87,7 @@ internal sealed partial class UnionSpecialization
                 InvocationExpression call => Rebinds(call.Method, call.Arguments, call.ParameterTypes, Operands.ReceiverOf(call), isDynamic),
                 NewExpression creation => Rebinds(creation.Constructor, creation.Arguments, creation.ParameterTypes, receiver: null, isDynamic),
                 IndexExpression { Indexer: { } indexer } index => isDynamic(index.Index) && IsRivalled(indexer, [index.Index], isDynamic),
+                ObjectInitializerAssignment { Add: { } add } entry => IsRivalled(add, [entry.Value], isDynamic),
                 BinaryExpression { Operator: { } op } binary => IsRivalled(op, [binary.Left, binary.Right], isDynamic),
                 _ => false,
             };
@@ -107,6 +109,7 @@ internal sealed partial class UnionSpecialization
 
         private static bool IsRivalled(IOverload selected, IReadOnlyList<Expression> arguments, Func<Expression, bool> isDynamic)
         {
+            selected = selected is Method { ReceiverBlock: not null, SourceDeclaration: { } source } ? source : selected;
             return Rivals(selected).Any(rival => !ReferenceEquals(rival, selected) && ValuePack.AcceptsCount(rival.ParametersList, arguments.Count)
                 && rival.ParametersList.Zip(arguments).Index().Any(each => isDynamic(each.Item.Second) && !IsExact(each.Item.Second.Type) && MayTake(each.Item.First.Type, each.Item.Second.Type)
                     && (each.Index >= selected.ParametersList.Count || !ConversionRelation.IsIdentity(each.Item.First.Type, selected.ParametersList[each.Index].Type))));
@@ -114,6 +117,11 @@ internal sealed partial class UnionSpecialization
 
         private static IEnumerable<IOverload> Rivals(IOverload selected)
         {
+            foreach(var extending in (selected as Method)?.ReceiverBlock?.MethodsList.Where(each => each.Name == ((Method)selected).Name) ?? [])
+            {
+                yield return extending;
+            }
+
             for(var type = selected.DeclaringType; type is not null; type = Definition(BaseOf(type)))
             {
                 IEnumerable<IOverload> declared = selected switch
@@ -165,23 +173,56 @@ internal sealed partial class UnionSpecialization
 
         private bool Exposes(object node)
         {
-            return node is Expression read && Member(read) is var (owner, signature) && IsCopied(owner) && signature.Any(HoldsContainer);
+            return node is Expression read && Member(read) is var (owner, result) && IsCopied(owner)
+                && (HoldsContainer(result) || IsStructural(result) || (Called(read) is var (callee, arguments) && TakesOther(callee, arguments)));
+        }
+
+        private bool TakesOther(Method callee, IReadOnlyList<Expression> arguments)
+        {
+            return Handed(callee).Any(HoldsContainer)
+                || callee.ParametersList.Zip(arguments).Any(passed => Present(passed.First.Type) is IFunctionType function && IsStructural(function) && passed.Second is not (LambdaExpression or FunctionReferenceExpression));
         }
 
         private bool Closes(object node)
         {
-            return node switch
+            return Stated(node).Any(IsErased) || node switch
             {
                 NewExpression or ArrayCreationExpression or ArrayLiteralExpression => IsRespelled(((Expression)node).Type),
                 DefaultExpression { Type: not TypeParameter } absent => IsRespelled(absent.Type),
-                TypeLiteralExpression literal => IsRespelled(literal.ReferencedType),
                 TypeReferenceExpression reference => IsRespelled(reference.ReferencedType),
-                MemberAccessExpression access => access.TypeArguments.Any(IsRespelled),
-                MethodReferenceExpression reference => reference.TypeArguments.Any(IsRespelled),
-                FunctionReferenceExpression reference => reference.TypeArguments.Any(IsRespelled),
+                ImplicitConversionExpression { Operator: { } op } conversion => IsConvertedByOther(op, conversion.Type, conversion.OperatorClosing),
+                CastExpression { Operator: { } op } cast => IsConvertedByOther(op, cast.Type, cast.OperatorClosing),
                 LocalFunctionStatement local => local.Function.ParametersList.Any(IsPacked),
                 _ => false,
             };
+        }
+
+        private static IEnumerable<IMistType> Stated(object node)
+        {
+            return node switch
+            {
+                TypeLiteralExpression literal => [literal.ReferencedType],
+                MemberAccessExpression access => access.TypeArguments,
+                MethodReferenceExpression reference => reference.TypeArguments,
+                FunctionReferenceExpression reference => [.. reference.TypeArguments, .. reference.ContextTypes, .. Extended(reference.Method.ReceiverBlock, reference.Method.BlockClosing)],
+                InvocationExpression { Method: { } method } call => [.. call.ContextTypes, .. Extended(method.ReceiverBlock, method.BlockClosing)],
+                ExtensionPropertyAccessExpression access => Extended(access.Block, access.BlockClosing),
+                NewExpression creation => creation.ContextTypes,
+                WithBlockStatement scope => [scope.KeyType],
+                LocalFunctionStatement local => ContextBinding.TypesOf(local.Function),
+                _ => [],
+            };
+        }
+
+        private static IEnumerable<IMistType> Extended(ExtensionBlock? block, TypeSubstitution? closing)
+        {
+            return block?.TypeParametersList.Select(parameter => closing?.Apply(parameter, interner: null) ?? parameter) ?? [];
+        }
+
+        private bool IsConvertedByOther(CastOperator op, IMistType converted, TypeSubstitution closing)
+        {
+            return op.DeclaringType is { TypeParametersList.Count: > 0 } declaring && !IsCopied(declaring)
+                && TypeParameterOccurrences.BearsUnknown(OperatorMethods.Owner(op, converted, closing));
         }
 
         private bool IsPacked(Parameter parameter)
@@ -191,18 +232,40 @@ internal sealed partial class UnionSpecialization
 
         private bool IsRespelled(IMistType type)
         {
-            return TypeParameterReach.Carried(type).Count > 0 && TypeParameterOccurrences.BearsUnknown(TypeNameEmitter.Closed(type)) && !IsCopied(Definition(type));
+            return IsErased(type) && !IsCopied(Definition(type));
+        }
+
+        private static bool IsErased(IMistType type)
+        {
+            return TypeParameterReach.Carried(type).Count > 0 && TypeParameterOccurrences.BearsUnknown(TypeNameEmitter.Closed(type));
+        }
+
+        private static bool IsStructural(IMistType type)
+        {
+            return Present(type) is (ITupleType or IFunctionType) and var structural && TypeParameterReach.Carried(structural).Count > 0;
+        }
+
+        private bool Receives(object node)
+        {
+            return node switch
+            {
+                ForEachStatement loop => IsStructural(loop.Variable.Type),
+                Expression { Type: var type } when IsErased(type) && RefStructs.Is(type) => true,
+                Expression read => Member(read) is ({ } owner, _) && !IsCopied(owner) && IsStructural(read.Type),
+                _ => false,
+            };
         }
 
         private bool Releases(object node, object? member)
         {
-            return node switch
+            return ValueTargets.Of(node, model.TypeInterner).Any(each => IsStructural(each.From) && Present(each.To) is UnknownType) || node switch
             {
-                InvocationExpression { Method.DeclaringType: { } owner } call => !IsCopied(owner) && call.Arguments.Any(IsContainer),
+                InvocationExpression { Method.DeclaringType: { } owner } call => !IsCopied(owner)
+                    && (call.Arguments.Any(IsContainer) || call.Method.ParametersList.Zip(call.ParameterTypes ?? []).Any(passed => passed.First.Modifier.IsRef && IsErased(passed.Second))),
                 NewExpression { Constructor: { } constructor } creation => !IsCopied(constructor.DeclaringType) && creation.Arguments.Any(IsContainer),
                 AssignmentExpression assignment => IsContainer(assignment.Value)
                     && (assignment.Target is IndexExpression || (Member(assignment.Target) is var (owner, _) && !IsCopied(owner))),
-                ImplicitConversionExpression conversion => IsContainer(conversion.Operand) && !HoldsContainer(conversion.Type),
+                ImplicitConversionExpression conversion => IsContainer(conversion.Operand) && !HoldsContainer(conversion.Type) && !IsStructural(conversion.Type),
                 ReturnStatement { Value: { } value } => IsContainer(value) && member is Method method && !HoldsContainer(method.ReturnType) && method.ReturnType is UnknownType,
                 _ => false,
             };
@@ -210,7 +273,7 @@ internal sealed partial class UnionSpecialization
 
         private bool IsContainer(Expression value)
         {
-            return HoldsContainer(value.Type);
+            return HoldsContainer(value.Type) || IsStructural(value.Type);
         }
 
         private bool HoldsContainer(IMistType type)
@@ -245,18 +308,26 @@ internal sealed partial class UnionSpecialization
             };
         }
 
-        private static (MemberType? Owner, IEnumerable<IMistType> Signature)? Member(Expression expression)
+        private static (MemberType? Owner, IMistType Result)? Member(Expression expression)
         {
             return expression switch
             {
-                FieldReferenceExpression { Field: { } field } => (field.DeclaringType, [field.Type]),
-                PropertyReferenceExpression { Property: { } property } => (property.DeclaringType, [property.Type]),
-                MemberAccessExpression { Member: FieldResult { Field: { } field } } => (field.DeclaringType, [field.Type]),
-                MemberAccessExpression { Member: PropertyResult { Property: { } property } } => (property.DeclaringType, [property.Type]),
-                InvocationExpression { Method: { } method } => (method.DeclaringType, Handed(method).Append(method.ReturnType)),
-                FunctionReferenceExpression { Method: { } method } => (method.DeclaringType, Handed(method).Append(method.ReturnType)),
-                NewExpression { Constructor: { } constructor } => (constructor.DeclaringType, Handed(constructor)),
-                IndexExpression { Indexer: { } indexer } => (indexer.DeclaringType, [indexer.Type]),
+                FieldReferenceExpression { Field: { } field } => (field.DeclaringType, field.Type),
+                PropertyReferenceExpression { Property: { } property } => (property.DeclaringType, property.Type),
+                MemberAccessExpression { Member: FieldResult { Field: { } field } } => (field.DeclaringType, field.Type),
+                MemberAccessExpression { Member: PropertyResult { Property: { } property } } => (property.DeclaringType, property.Type),
+                IndexExpression { Indexer: { } indexer } => (indexer.DeclaringType, indexer.Type),
+                _ => Called(expression) is var (callee, _) ? (callee.DeclaringType, callee.ReturnType) : null,
+            };
+        }
+
+        private static (Method Callee, IReadOnlyList<Expression> Arguments)? Called(Expression expression)
+        {
+            return expression switch
+            {
+                InvocationExpression { Method: { } method } call => (method, call.Arguments),
+                FunctionReferenceExpression { Method: { } method } => (method, []),
+                NewExpression { Constructor: { } constructor } creation => (constructor, creation.Arguments),
                 _ => null,
             };
         }

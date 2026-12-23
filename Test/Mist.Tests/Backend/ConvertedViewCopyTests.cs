@@ -9,6 +9,7 @@ using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -155,7 +156,132 @@ public sealed class ConvertedViewCopyTests
     }
 
     [Theory]
+    [InlineData("converts to its own class", true)]
+    [InlineData("converts to another class", false)]
+    [InlineData("casts to another class", false)]
+    [InlineData("calls an extension of a number", true)]
+    [InlineData("calls an extension of its parameter", false)]
+    [InlineData("calls an extension of itself", false)]
+    [InlineData("names an extension of its parameter", false)]
+    [InlineData("reads an extension property of its parameter", false)]
+    [InlineData("hands an extension an overloaded argument", false)]
+    [InlineData("adds an overloaded element", false)]
+    [InlineData("calls a method a number keys", true)]
+    [InlineData("calls a method its parameter keys", false)]
+    [InlineData("names itself", false)]
+    [InlineData("states itself to a method", false)]
+    public void ABaseStaysGenericWhereItsBodyReachesAnotherDeclarationThroughItsParameter(string body, bool copied)
+    {
+        _ = Chain(parent, "tuple");
+        HoldAnother(true);
+        var element = parent.TypeParametersList[0];
+        var held = HandBuiltRefinements.Local(element, "k");
+        var self = new ThisExpression(HandBuiltModel.Node(), slots.Closed(parent, element));
+        var number = HandBuiltModel.Literal(slots.Int, 1L);
+        var tool = HandBuiltModel.Class("Tool");
+
+        Runs(parent, body switch
+        {
+            "converts to its own class" => new ImplicitConversionExpression(HandBuiltModel.Node(), held, slots.Closed(parent, element), [Converting(parent, element)]),
+            "converts to another class" => new ImplicitConversionExpression(HandBuiltModel.Node(), held, slots.Closed(Generic("Wrap<>"), element), [Converting(Generic("Wrap<>"), element)]),
+            "casts to another class" => new CastExpression(HandBuiltModel.Node(), held, slots.Closed(Generic("Wrap<>"), element), [Converting(Generic("Wrap<>"), element)], slots.Closed(Generic("Wrap<>"), element)),
+            "calls an extension of a number" => Call(number, Extending(slots.Int)),
+            "calls an extension of its parameter" => Call(held, Extending(element)),
+            "calls an extension of itself" => Call(self, Extending(self.Type)),
+            "names an extension of its parameter" => new FunctionReferenceExpression(HandBuiltModel.Node(), held, Extending(element), new FunctionType([], slots.Int)),
+            "reads an extension property of its parameter" => Tagged(held),
+            "hands an extension an overloaded argument" => Call(number, Extending(slots.Int, UnknownType.Instance, HandBuiltModel.Class("Y", view)), held),
+            "adds an overloaded element" => new NewExpression(HandBuiltModel.Node(), tool, [], constructor: null,
+                [new ObjectInitializerAssignment(HandBuiltModel.Node(), null, held, UnknownType.Instance, Overloaded(tool, UnknownType.Instance, HandBuiltModel.Class("Y", view)))], parameterTypes: null),
+            "calls a method a number keys" => Call(null, Keyed(slots.Int)),
+            "calls a method its parameter keys" => Call(null, Keyed(element)),
+            "names itself" => new TypeLiteralExpression(HandBuiltModel.Node(), self.Type, slots.Int),
+            _ => new MethodReferenceExpression(HandBuiltModel.Node(), Inferring(tool), [self.Type]),
+        });
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("its parameter", true)]
+    [InlineData("a reference to its parameter", false)]
+    [InlineData("a tuple", false)]
+    [InlineData("a tuple as unknown", false)]
+    [InlineData("a tuple it stores", true)]
+    public void ABaseStaysGenericWhereItsBodyHandsAnotherGenericWhatACopyTypesDifferently(string handed, bool copied)
+    {
+        _ = Chain(parent, "tuple");
+        HoldAnother(true);
+        var element = parent.TypeParametersList[0];
+        var shelf = Generic("Shelf<>");
+        var pair = new TupleType([element, slots.Int]);
+        var value = HandBuiltRefinements.Local(handed.StartsWith("a tuple", StringComparison.Ordinal) ? pair : element, "k");
+        var taken = shelf.TypeParametersList[0];
+        IMistType written = handed switch
+        {
+            "a tuple as unknown" => UnknownType.Instance,
+            "a tuple" or "a tuple it stores" => new TupleType([taken, slots.Int]),
+            _ => taken,
+        };
+        var parameter = new Parameter("x", written, handed == "a reference to its parameter" ? new ParameterModifier(false, true, default, ByRefDirection.Ref) : default);
+        var owner = handed == "a tuple it stores" ? parent : shelf;
+        var method = new Method("Put", slots.Int, [parameter], default) { DeclaringType = owner };
+        owner.MethodsList.Add(method);
+        var closed = written is TypeParameter ? element : handed == "a tuple as unknown" ? written : pair;
+
+        Runs(parent, new InvocationExpression(HandBuiltModel.Node(),
+            new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(slots.Closed(owner, element), "l"), "Put", slots.Int), [value], slots.Int, method, [closed]));
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("its parameter", true)]
+    [InlineData("a tuple", false)]
+    [InlineData("a function", false)]
+    [InlineData("a ref struct", false)]
+    public void ABaseStaysGenericWhereAnotherGenericAnswersWhatACopyTypesDifferently(string answered, bool copied)
+    {
+        _ = Chain(parent, "tuple");
+        HoldAnother(true);
+        var element = parent.TypeParametersList[0];
+        var shelf = Generic("Shelf<>");
+        var window = GenericStruct();
+        window.Modifiers = new MemberModifiers { IsRef = answered == "a ref struct" };
+        IMistType type = answered switch
+        {
+            "a tuple" => new TupleType([element, slots.Int]),
+            "a function" => new FunctionType([], element),
+            "a ref struct" => slots.Closed(window, element),
+            _ => element,
+        };
+        var method = new Method("Give", type, [], default) { DeclaringType = shelf };
+
+        Runs(parent, new InvocationExpression(HandBuiltModel.Node(),
+            new MemberAccessExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(slots.Closed(shelf, element), "l"), "Give", type), [], type, method, []));
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("a number", true)]
+    [InlineData("its parameter", false)]
+    [InlineData("itself", false)]
+    public void ABaseStaysGenericWhereItsBodyKeysAContextByItsParameter(string key, bool copied)
+    {
+        _ = Chain(parent, "tuple");
+        HoldAnother(true);
+        var element = parent.TypeParametersList[0];
+        var value = HandBuiltRefinements.Local(key switch { "a number" => slots.Int, "itself" => slots.Closed(parent, element), _ => element }, "k");
+        parent.MethodsList.Add(new Method("Go", slots.Int, [], default) { DeclaringType = parent, Body = HandBuiltModel.Block(new WithBlockStatement(value, HandBuiltModel.Block())) });
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
     [InlineData("a parameter", "itself", true)]
+    [InlineData("a context", "itself", false)]
+    [InlineData("a context", "a nested class", false)]
     [InlineData("a packed parameter", "itself", false)]
     [InlineData("a packed parameter", "a nested class", false)]
     [InlineData("a field", "itself", false)]
@@ -176,6 +302,10 @@ public sealed class ConvertedViewCopyTests
         {
             owner.FieldsList.Add(new Field("F", slots.Closed(GenericStruct(), element), default, default) { DeclaringType = owner });
         }
+        else if(declared == "a context")
+        {
+            owner.MethodsList.Add(new Method("Use", slots.Int, [], default) { DeclaringType = owner, ContextBindingsList = { new ContextBinding(element, "c") } });
+        }
         else
         {
             var taken = new Parameter("k", slots.Closed(Generic("Shelf<>"), element)) { IsFlattened = declared == "a packed parameter" };
@@ -189,17 +319,33 @@ public sealed class ConvertedViewCopyTests
     [InlineData("a value", true)]
     [InlineData("a value handed beside an overload", false)]
     [InlineData("a list", false)]
+    [InlineData("a tuple", false)]
     public void ABaseStaysGenericWhereCodeOutsideItWouldMeanAnotherThing(string read, bool copied)
     {
         var derived = Chain(parent, "tuple");
         HoldAnother(true);
         var element = parent.TypeParametersList[0];
-        var type = read == "a list" ? slots.Closed(Generic("Shelf<>"), element) : (IMistType)element;
+        IMistType type = read switch { "a list" => slots.Closed(Generic("Shelf<>"), element), "a tuple" => new TupleType([element, slots.Int]), _ => element };
         var field = new Field("V", type, default, default) { DeclaringType = parent };
         parent.FieldsList.Add(field);
         var value = new FieldReferenceExpression(HandBuiltModel.Node(), field, TypeSubstitution.ForReceiver(slots.Closed(parent, view)).Apply(type, interner: null));
 
         Runs(derived, read == "a value handed beside an overload" ? Call(null, Overloaded(derived, view, HandBuiltModel.Class("Y", view)), value) : value);
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("a lambda", true)]
+    [InlineData("a function held in a variable", false)]
+    public void ABaseStaysGenericWhereCodeOutsideItHandsItAFunctionAlreadyMade(string handed, bool copied)
+    {
+        var derived = Chain(parent, "tuple");
+        HoldAnother(true);
+        var made = new FunctionType([view], slots.Int);
+        var take = Method(parent, "Take", new FunctionType([parent.TypeParametersList[0]], slots.Int));
+
+        Runs(derived, Call(null, take, handed == "a lambda" ? Lambda(HandBuiltModel.Literal(slots.Int, 1L), null) : HandBuiltRefinements.Local(made, "f")));
 
         Assert.Equal(copied, Copied(parent));
     }
@@ -358,6 +504,48 @@ public sealed class ConvertedViewCopyTests
     private static NewExpression Creation(IMistType type)
     {
         return new NewExpression(HandBuiltModel.Node(), type, [], constructor: null, [], parameterTypes: null);
+    }
+
+    private static ConversionFunction Converting(ClassType owner, TypeParameter element)
+    {
+        var declared = owner.TypeParametersList[0];
+        var closed = new ConstructedType(owner, [element]);
+        return new ConversionFunction(HandBuiltModel.Conversion(owner, declared, new ConstructedType(owner, [declared])), element, closed) { Closing = TypeSubstitution.ForReceiver(closed) };
+    }
+
+    private Method Extending(IMistType receiver, params IMistType[] overloads)
+    {
+        var block = Block();
+        var methods = overloads.DefaultIfEmpty(null).Select(taken => new Method("Same", slots.Int, taken is null ? [] : [new Parameter("o", taken)], default)
+        {
+            DeclaringBlock = block,
+            BlockClosing = TypeSubstitution.Empty.With(block.TypeParametersList[0], receiver),
+        }).ToList();
+        block.MethodsList.AddRange(methods);
+        return methods[0];
+    }
+
+    private ExtensionPropertyAccessExpression Tagged(LocalReferenceExpression receiver)
+    {
+        var block = Block();
+        return new ExtensionPropertyAccessExpression(HandBuiltModel.Node(), receiver, new Property("Tag", slots.Int, default), "Carrier", slots.Int)
+        {
+            Block = block,
+            BlockClosing = TypeSubstitution.Empty.With(block.TypeParametersList[0], receiver.Type),
+        };
+    }
+
+    private static ExtensionBlock Block()
+    {
+        var block = new ExtensionBlock("self", "", new Scope(null), new ExtensionBlockDeclarationNode());
+        block.TypeParametersList.Add(new TypeParameter("E", 0, new Scope(null), null!));
+        block.ResolvedReceiverType = block.TypeParametersList[0];
+        return block;
+    }
+
+    private Method Keyed(IMistType key)
+    {
+        return new Method("Use", slots.Int, [], default) { DeclaringType = HandBuiltModel.Class("Reader"), ContextBindingsList = { new ContextBinding(key, "c") } };
     }
 
     private static StructType GenericStruct()

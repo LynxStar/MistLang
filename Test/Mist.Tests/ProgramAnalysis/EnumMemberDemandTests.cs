@@ -3,6 +3,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -101,9 +102,39 @@ public sealed class EnumMemberDemandTests
         Assert.Equal(new HashSet<EnumType> { x, y }, EnumMemberDemand.Group(x));
     }
 
+    [Fact]
+    public void AMemberTestedByAPatternIsRepeatableAndHoldsTheEnumsTogether()
+    {
+        var (p, r) = (Member(x, "P"), Member(x, "R", Five()));
+        var q = Member(y, "Q", Read(x, r));
+        p.Value = Choice(Read(y, q), Five());
+
+        Assert.Equal(new HashSet<EnumType> { x, y }, EnumMemberDemand.Group(x));
+        Assert.True(EnumMemberDemand.IsRepeatable(p));
+        Assert.True(EnumMemberDemand.IsRepeatable(q));
+    }
+
+    [Fact]
+    public void AMemberThatCallsOrThatAnArmLeadsBackToIsNotRepeatable()
+    {
+        var (p, called) = (Member(x, "P"), Member(x, "R", Call(Five())));
+        var q = Member(y, "Q", Choice(Five(), Read(x, p)));
+        p.Value = Choice(Read(y, q), Five());
+
+        Assert.False(EnumMemberDemand.IsRepeatable(called));
+        Assert.False(EnumMemberDemand.IsRepeatable(p));
+        Assert.Empty(EnumMemberDemand.Ahead(p, x, Pair()));
+    }
+
     private HashSet<EnumType> Pair()
     {
         return [x, y];
+    }
+
+    private SwitchExpression Choice(Expression scrutinee, Expression result)
+    {
+        var above = new ComparisonPattern(HandBuiltModel.Node(), scrutinee.Type, ComparisonKind.GreaterThan, HandBuiltModel.Literal(integer, 3));
+        return new SwitchExpression(HandBuiltModel.Node(), scrutinee, [new SwitchArm(HandBuiltModel.Node(), above, null, result)], integer);
     }
 
     private static MemberAccessExpression Read(EnumType type, EnumMember member)

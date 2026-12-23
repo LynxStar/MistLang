@@ -265,8 +265,10 @@ internal static partial class PurityJudge
         {
             var released = LocalLifetimes.IsTracked(type)
                 ? planned().ReleaseOf(identity) != LifetimeRelease.None || (chained is not null && chained.ReleaseOf(identity) != LifetimeRelease.None)
-                : !byRef && DropsAtScopeExit(type) && !Moved(nodes, moved => moved is LocalReferenceExpression { Local: var reached }
-                    && (ReferenceEquals(reached, identity) || ReferenceEquals(reached.Parameter, identity)));
+                : !byRef && DropsAtScopeExit(type) && (!Moved(nodes, moved => moved is LocalReferenceExpression { Local: var reached }
+                    && (ReferenceEquals(reached, identity) || ReferenceEquals(reached.Parameter, identity)))
+                    || (LocalLifetimes.IsRelevant(type) && planned().Follows(identity)
+                        && planned().Narrowed(identity, LifetimeRelease.AtExit) != LifetimeRelease.None));
 
             if(released)
             {

@@ -14,8 +14,8 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.ProgramAnalysis.Flow;
 
 /// <summary>
-/// Holder keys follow references: locals key themselves, parameters use <see cref="Parameter"/> across
-/// body-local wrappers, and Drop fields use <see cref="Field"/>. Each holder has an ending Leave node.
+/// Holder keys follow references: locals, fields and held operands key themselves, and parameters use
+/// <see cref="Parameter"/> across body-local wrappers. Each holder ends as its home node is left.
 /// Pattern and with views alias their holder; leases and foreach elements own nothing.
 /// </summary>
 internal sealed class LifetimeOwners

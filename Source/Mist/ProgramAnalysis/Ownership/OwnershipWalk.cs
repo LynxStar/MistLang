@@ -6,9 +6,9 @@ namespace Mist.ProgramAnalysis.Ownership;
 /// <summary>
 /// The one walk of ownership-v3 Requirement 21. It is handed calls and never a model node, so no construct
 /// has a rule of its own here: what a statement does is the uses table's to say, and whether a use is
-/// allowed is <see cref="OwnershipTable"/>'s. A refused use is not applied, so a larger entering state can
-/// leave a smaller one; <see cref="Widen"/> keeps a loop's entry growing so that the solver still ends.
-/// Where several marks or grants refuse one use, the reason named is the outermost moved value, then the
+/// allowed is <see cref="OwnershipTable"/>'s. A refused use other than an End is not applied, so a larger
+/// entering state can leave a smaller one; <see cref="Widen"/> keeps a loop's entry growing so that the solver
+/// still ends. Where several marks or grants refuse one use, the reason named is the outermost moved value, then the
 /// most restrictive grant, then the earliest in <paramref name="order"/>, never the order a set happens to
 /// enumerate in.
 /// </summary>

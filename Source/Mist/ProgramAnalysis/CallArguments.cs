@@ -19,11 +19,10 @@ internal readonly record struct CallArgument(Expression Argument, Parameter Para
 }
 
 /// <summary>
-/// Each argument of a call paired with the Mist or .NET parameter it fills, and the tier the argument is
-/// <see cref="CallArgument.Taken"/> at: the declared one, except that an owned value passed to a .NET parameter is
-/// moved into it (<see cref="ForeignMembers.Taken"/>). An operator, a user-declared cast and a .NET indexer's get or set
-/// are calls like a method's, so their parameters move and lend what is passed, and a conversion into a clone newtype that copies an Owned_Value
-/// without cloning it takes its operand, which would otherwise be dropped beside its copy.
+/// Pairs each argument of a call with the parameter it fills and the tier it is <see cref="CallArgument.Taken"/> at: the
+/// declared one, except that an owned value passed to a .NET parameter is moved into it
+/// (<see cref="ForeignMembers.Taken"/>), and a conversion into a clone newtype that copies an Owned_Value without cloning
+/// it takes its operand, which would otherwise be dropped beside its copy.
 /// </summary>
 internal static class CallArguments
 {

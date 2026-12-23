@@ -8,9 +8,9 @@ namespace Mist.ProgramAnalysis;
 
 /// <summary>
 /// Whether running a member changes the value it is run on. A member that keeps no readonly promise need not: it may
-/// only log, count in a static or change another object. A body that is not seen, an abstract slot's or a .NET
-/// member's, is never known to write, so the answer does not depend on which types implement the slot. A struct
-/// stored in the value is part of it, and an object a field refers to is not.
+/// only log, count in a static or change another object. A member whose body <see cref="ValueBody"/> does not see is never
+/// known to write, so the answer does not depend on which types implement a slot. A struct stored in the value is part of
+/// it, and an object a field refers to is not.
 /// </summary>
 internal static class ValueWrites
 {

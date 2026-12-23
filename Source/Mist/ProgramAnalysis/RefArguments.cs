@@ -9,11 +9,10 @@ namespace Mist.ProgramAnalysis;
 internal readonly record struct UnwrittenRef(Expression Argument, Parameter Parameter, MistDiagnostic Descriptor);
 
 /// <summary>
-/// The arguments of an invocation, a construction or a constructor chain that fill a parameter the callee may write
-/// through, with no <c>ref</c> written before them (ref-parameters Requirement 2.2, ownership-v3 Requirement 7.6). A
-/// <c>readonly ref</c> parameter is a tier and takes no keyword, and so does a .NET <c>in</c> parameter. Only a position
-/// the author's argument list wrote is judged: an argument the binder supplied has no flag recorded, and overload
-/// selection has matched the modes already wherever two candidates stood.
+/// The arguments that fill a parameter the callee may write through, with no <c>ref</c> written before them
+/// (ref-parameters Requirement 2.2, ownership-v3 Requirement 7.6). A <c>readonly ref</c> parameter is a tier and takes no
+/// keyword, nor does a .NET <c>in</c> parameter. Only a position the author's argument list wrote is judged: an argument
+/// the binder supplied has no flag recorded, and overload selection has already matched the modes where candidates compete.
 /// </summary>
 internal static class RefArguments
 {

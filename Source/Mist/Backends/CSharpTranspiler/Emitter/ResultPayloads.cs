@@ -6,8 +6,7 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 /// <summary>
-/// Reads the payload of a Result whose tag has already selected <paramref name="selected"/>, converting the
-/// <c>Value</c> carrier to the selected slot's own representation.
+/// Reads a Result whose tag has already selected the case, so nothing here tests it.
 /// </summary>
 internal static class ResultPayloads
 {

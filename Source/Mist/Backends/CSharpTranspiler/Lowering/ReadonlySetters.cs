@@ -48,8 +48,19 @@ internal static class ReadonlySetters
     public static bool EmitsInit(Property property, IMistType? emittedIn = null)
     {
         return property.Setter is { } setter
-            && (setter.IsInit || (inScope?.Contains(property) == true && (emittedIn is not StructType absorbing || ReferenceEquals(absorbing, property.DeclaringType)
+            && (setter.IsInit ? !SettableByAncestors(property, emittedIn) : (inScope?.Contains(property) == true && (emittedIn is not StructType absorbing || ReferenceEquals(absorbing, property.DeclaringType)
                 || (absorbing.IsReadonly && BackingStorage.DeclaredField(property) is null))));
+    }
+
+    /// <summary>
+    /// Whether an inherited <c>init</c> accessor is a C# <c>set</c> on the struct that absorbs it, so that an ancestor's
+    /// constructor, which is a method there, can call it. A readonly struct takes one only over a declared field, since C#
+    /// lets it have no automatic setter; <see cref="AbsorbedStorage"/> writes that field.
+    /// </summary>
+    public static bool SettableByAncestors(Property property, IMistType? emittedIn)
+    {
+        return property is { Setter.IsInit: true, Modifiers.IsStatic: false, ImplementedClosing: null } && emittedIn is StructType absorbing && !ReferenceEquals(absorbing, property.DeclaringType)
+            && (!absorbing.IsReadonly || BackingStorage.DeclaredField(property) is not null || !AccessorEmitter.IsBodiless(property.Setter));
     }
 
     public static Property? InitializedBy(NewExpression creation, ObjectInitializerAssignment entry)

@@ -469,8 +469,10 @@ public sealed class AbsorbedAbstractsTests
             .Where(entry => entry.AnswersClosing).Select(entry => TypeNameEmitter.Emit(entry.Closing))));
     }
 
-    [Fact]
-    public void ADefaultWithTheSignatureOfAnObjectMember_IsNotRestatedWhereAWithBlockAnswersItsClosing()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADefaultWithTheSignatureOfAnObjectMember_AnswersAClosingWhoseWithBlockMapsOtherSlots(bool mapped)
     {
         var hold = Contract("IHold");
         var hash = Default(hold, "GetHashCode");
@@ -479,9 +481,37 @@ public sealed class AbsorbedAbstractsTests
         _ = Size(root);
         var leaf = Struct("Leaf", root);
         _ = Map(leaf, hold);
+        if(mapped)
+        {
+            leaf.ConformancesList[0] = new ConformanceDeclaration(leaf, hold, "Probe",
+                [.. leaf.ConformancesList[0].Mappings, new MethodMapping(leaf.MethodsList[0], hash, hold)], [], HandBuiltModel.Node());
+        }
 
-        Assert.DoesNotContain("GetHashCode", Emit(leaf), StringComparison.Ordinal);
-        Assert.Null(QualifiedCall.Name(leaf, hash));
+        var called = QualifiedCall.Name(leaf, hash);
+
+        Assert.Equal(mapped, !Emit(leaf).Contains($"int IHold.GetHashCode() => this.{called}();", StringComparison.Ordinal));
+        Assert.Equal(mapped, called?.StartsWith("__mistDefault", StringComparison.Ordinal) != true);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void ADefaultWithTheSignatureOfAnObjectMember_RunsOnACopyTheStructTakesBackWhereOnlyAWithBlockConforms(bool derived, bool isReadonly)
+    {
+        var hold = Contract("IHold");
+        _ = Default(hold, "GetHashCode");
+        _ = Default(hold, "Other");
+        var root = isReadonly ? new StructType("Root", "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public with { IsReadonly = true } } : Struct("Root");
+        _ = Map(root, hold);
+        var type = derived ? Struct("Leaf", root) : root;
+
+        var text = Emit(type);
+
+        Assert.Contains("int IHold.GetHashCode()", text, StringComparison.Ordinal);
+        Assert.Contains(".GetHashCode\u01C0Default();", text, StringComparison.Ordinal);
+        Assert.Equal(!isReadonly, text.Contains($"this = ({type.Name})", StringComparison.Ordinal));
+        Assert.DoesNotContain("Other", text, StringComparison.Ordinal);
     }
 
     [Theory]

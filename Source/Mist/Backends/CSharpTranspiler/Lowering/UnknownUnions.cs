@@ -31,6 +31,19 @@ internal static class UnknownUnions
         return Unaliased(type) is UnionType union && !OptionalUnion.IsOptional(union) ? union : null;
     }
 
+    public static TypeTestPattern? Asked(Pattern pattern)
+    {
+        var test = pattern switch
+        {
+            TypeTestPattern tested => tested,
+            PropertyPattern { Subpatterns.Count: 0, TypeTest: { Refinement: null, TestsAbsence: false } heading } property
+                => new TypeTestPattern(property.Node, heading.NarrowedType, property.Binding ?? heading.Binding),
+            _ => null,
+        };
+
+        return test is not null && Carrier(test.NarrowedType) is not null ? test : null;
+    }
+
     // An unknown holds the payload itself; narrowing rebuilds only its carrier and never clones that payload.
     public static string Test(TypeTestPattern pattern, string value, Func<Pattern, string, string> condition)
     {

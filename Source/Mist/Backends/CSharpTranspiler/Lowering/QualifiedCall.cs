@@ -98,11 +98,51 @@ internal static class QualifiedCall
         return ConformanceAnswers.Method(slot.SourceDeclaration ?? slot, substitution, ConformanceAnalyzer.Fillers(type).ToList(), mappings: null, interner: null)?.Member;
     }
 
+    /// <summary>
+    /// The member of the type's own that <see cref="Name"/> spells for a call on <c>this</c>, in a default restated for the
+    /// closing <paramref name="through"/> or, without one, in a body of the type itself.
+    /// </summary>
+    public static Method? Answering(ConcreteType type, Method selected, IMistType? through)
+    {
+        var previous = restating;
+        restating = through is null ? null : (type, through);
+        using var scope = new Scope(() => restating = previous);
+
+        if(Within(type, selected, onSelf: true) is { } within)
+        {
+            return within.Member as Method;
+        }
+
+        return (ReachedClosing(type, selected, onSelf: true) is { } reached && QualifiedAnswers.YieldsToPlainMember(type, reached, selected))
+            || QualifiedAnswers.Call(type, selected) is not [{ Qualified: true, Member: Method answer }] ? null : answer;
+    }
+
+    public static Method? Callee(InvocationExpression call)
+    {
+        return Callee(call.Method, Operands.ReceiverOf(call), call.DefaultClosing);
+    }
+
+    public static Method? Callee(Method? selected, Expression? target, IMistType? selectedClosing, IMistType? enclosing = null)
+    {
+        if(QualifiedAnswers.SlotOwner(selected) is null || (OnSelf(target) && restating is not null)
+            || (target?.Type ?? enclosing ?? BodyEmitter.EnclosingType) is not { } held)
+        {
+            return selected;
+        }
+
+        var receiver = OptionalUnion.InnerType(held) ?? held;
+        var writer = target is null ? BodyEmitter.BodyWriter : null;
+        var answer = Definition(receiver) is not StructType ? null
+            : selectedClosing is not null ? QualifiedAnswers.At(receiver, selectedClosing, selected!, writer)
+            : QualifiedAnswers.Call(receiver, selected, writer: writer) is [var only] ? only : null;
+        return answer is { Qualified: true, Member: Method qualified } && AsyncStructReceiver.NeedsCell(qualified) ? qualified : selected;
+    }
+
     private static string? InheritedDefaultName(IMistType receiver, object? selected)
     {
         return QualifiedAnswers.SlotOwner(selected) is not null && selected is Method method
             && (method.SourceDeclaration ?? method) is { Body: not null } slot && Definition(receiver) is StructType { BaseType: not null } derived
-            && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot)) is [var only]
+            && DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot) && !entry.Explicit) is [var only]
             ? only.GeneratedName : null;
     }
 
@@ -193,7 +233,7 @@ internal static class QualifiedCall
 
         var substitution = TypeSubstitution.ForReceiver(construction);
         return DefaultMemberDuplication.For(structure, structure.MethodsList).Find(entry =>
-            ReferenceEquals(entry.Method, method) && ContextKeys.Same(substitution.Apply(entry.Closing, interner: null), closing));
+            !entry.Explicit && ReferenceEquals(entry.Method, method) && ContextKeys.Same(substitution.Apply(entry.Closing, interner: null), closing));
     }
 
     private static string? SelectedQualified(IMistType? receiver, object? selected, IMistType closing, ConcreteType? writer)

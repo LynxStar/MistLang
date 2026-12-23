@@ -120,6 +120,72 @@ public sealed class ConvertedViewCopyTests
     }
 
     [Theory]
+    [InlineData("creates a class that is not generic", true)]
+    [InlineData("reads its parameter's default", true)]
+    [InlineData("creates a list", false)]
+    [InlineData("writes an array", false)]
+    [InlineData("reads a struct's default", false)]
+    [InlineData("names its parameter", false)]
+    [InlineData("reads a static member of a list", false)]
+    [InlineData("states its parameter to a method", false)]
+    [InlineData("states its parameter to a method group", false)]
+    [InlineData("states another type to a method", true)]
+    public void ABaseStaysGenericWhereItsBodyClosesAnotherGenericWithItsParameter(string body, bool copied)
+    {
+        _ = Chain(parent, "tuple");
+        HoldAnother(true);
+        var element = parent.TypeParametersList[0];
+        var shelf = slots.Closed(Generic("Shelf<>"), element);
+        var method = Inferring(HandBuiltModel.Class("Tool"));
+
+        Runs(parent, body switch
+        {
+            "creates a class that is not generic" => Creation(HandBuiltModel.Class("Tool")),
+            "reads its parameter's default" => new DefaultExpression(HandBuiltModel.Node(), element),
+            "creates a list" => Creation(shelf),
+            "writes an array" => new ArrayLiteralExpression(HandBuiltModel.Node(), element, [], shelf),
+            "reads a struct's default" => new DefaultExpression(HandBuiltModel.Node(), slots.Closed(GenericStruct(), element)),
+            "names its parameter" => new TypeLiteralExpression(HandBuiltModel.Node(), element, slots.Int),
+            "reads a static member of a list" => new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), shelf), "Made", slots.Int),
+            "states its parameter to a method group" => new FunctionReferenceExpression(HandBuiltModel.Node(), null, method, new FunctionType([], slots.Int)) { TypeArguments = [element] },
+            _ => new MethodReferenceExpression(HandBuiltModel.Node(), method, [body == "states another type to a method" ? slots.Int : element]),
+        });
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
+    [InlineData("a parameter", "itself", true)]
+    [InlineData("a packed parameter", "itself", false)]
+    [InlineData("a packed parameter", "a nested class", false)]
+    [InlineData("a field", "itself", false)]
+    [InlineData("a field", "a nested class", false)]
+    public void ABaseStaysGenericWhereADeclarationClosesAnotherGenericWithItsParameter(string declared, string within, bool copied)
+    {
+        _ = Chain(parent, "tuple");
+        HoldAnother(true);
+        var element = parent.TypeParametersList[0];
+        var owner = within == "itself" ? parent : new ClassType("Node", "Probe", new Scope(null), parent, null);
+
+        if(within == "a nested class")
+        {
+            parent.NestedTypes.Add(owner);
+        }
+
+        if(declared == "a field")
+        {
+            owner.FieldsList.Add(new Field("F", slots.Closed(GenericStruct(), element), default, default) { DeclaringType = owner });
+        }
+        else
+        {
+            var taken = new Parameter("k", slots.Closed(Generic("Shelf<>"), element)) { IsFlattened = declared == "a packed parameter" };
+            owner.MethodsList.Add(new Method("Many", slots.Int, [taken], default) { DeclaringType = owner });
+        }
+
+        Assert.Equal(copied, Copied(parent));
+    }
+
+    [Theory]
     [InlineData("a value", true)]
     [InlineData("a value handed beside an overload", false)]
     [InlineData("a list", false)]
@@ -287,6 +353,18 @@ public sealed class ConvertedViewCopyTests
         Expression callee = receiver is null ? new MethodReferenceExpression(HandBuiltModel.Node(), method)
             : new MemberAccessExpression(HandBuiltModel.Node(), receiver, method.Name, method.ReturnType);
         return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, method.ReturnType, method, method.ParametersList.ConvertAll(parameter => parameter.Type));
+    }
+
+    private static NewExpression Creation(IMistType type)
+    {
+        return new NewExpression(HandBuiltModel.Node(), type, [], constructor: null, [], parameterTypes: null);
+    }
+
+    private static StructType GenericStruct()
+    {
+        var type = HandBuiltModel.Struct("Cell<>");
+        type.TypeParametersList.Add(new TypeParameter("T", 0, type.Scope, type));
+        return type;
     }
 
     private Method Overloaded(ClassType owner, IMistType taken, IMistType other)

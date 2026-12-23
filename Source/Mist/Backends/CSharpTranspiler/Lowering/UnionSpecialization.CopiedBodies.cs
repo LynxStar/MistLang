@@ -16,15 +16,26 @@ internal sealed partial class UnionSpecialization
     /// <summary>
     /// Whether the bodies that reach a base mean the same once it is copied. In the copy a value typed by the base's parameter
     /// is <c>dynamic</c>: C# then finds no extension method on it, gives a lambda beside it no type, infers a type argument
-    /// from the object, and picks an overload by the object's own class. A container the copy creates holds <c>object</c>, so
-    /// it is no container of the nominal closing where code outside the copy, or an abstract, expects one.
+    /// from the object, and picks an overload by the object's own class. The parameter is <c>object</c> as a C# type argument, so
+    /// what the copy creates or names over it, or runs closed with it, has another type at run time than the generic gives it.
     /// </summary>
     private sealed class CopiedBodies(ProgramModelClass model, IReadOnlyDictionary<MemberType, List<ConstructedType>> copied)
     {
         public bool KeepMeaning()
         {
-            return copied.All(entry => Closings(entry.Key).All(closing => Within(closing, () => !Signatures(entry.Key).Any(IsAbstractView))))
+            return copied.All(entry => Closings(entry.Key).All(closing => Within(closing, () => AndNested(entry.Key).All(KeepsMeaning))))
                 && SourceBodies.Of(model).All(KeepsMeaning);
+        }
+
+        private static IEnumerable<MemberType> AndNested(MemberType type)
+        {
+            return type.NestedTypes.OfType<MemberType>().SelectMany(AndNested).Prepend(type);
+        }
+
+        private bool KeepsMeaning(MemberType type)
+        {
+            return !Signatures(type).Any(IsAbstractView) && !Stored(type).Any(each => Definition(each) is StructType && IsRespelled(each))
+                && !Overloads(type).Concat((type as ConcreteType)?.ConstructorsList ?? []).SelectMany(overload => overload.ParametersList).Any(IsPacked);
         }
 
         private bool KeepsMeaning(SourceRoot root)
@@ -36,7 +47,7 @@ internal sealed partial class UnionSpecialization
             }
 
             return Closings(owner).All(closing => Within(closing, () => BodyWalker.DescendantsAndSelf(root.Root).All(node =>
-                !Rebinds(node, DynamicOperands.Is) && !Releases(node, root.Member) && !NamesAbstractView(node))));
+                !Rebinds(node, DynamicOperands.Is) && !Closes(node) && !Releases(node, root.Member) && !NamesAbstractView(node))));
         }
 
         private MemberType? Copy(MistType? type)
@@ -157,6 +168,32 @@ internal sealed partial class UnionSpecialization
             return node is Expression read && Member(read) is var (owner, signature) && IsCopied(owner) && signature.Any(HoldsContainer);
         }
 
+        private bool Closes(object node)
+        {
+            return node switch
+            {
+                NewExpression or ArrayCreationExpression or ArrayLiteralExpression => IsRespelled(((Expression)node).Type),
+                DefaultExpression { Type: not TypeParameter } absent => IsRespelled(absent.Type),
+                TypeLiteralExpression literal => IsRespelled(literal.ReferencedType),
+                TypeReferenceExpression reference => IsRespelled(reference.ReferencedType),
+                MemberAccessExpression access => access.TypeArguments.Any(IsRespelled),
+                MethodReferenceExpression reference => reference.TypeArguments.Any(IsRespelled),
+                FunctionReferenceExpression reference => reference.TypeArguments.Any(IsRespelled),
+                LocalFunctionStatement local => local.Function.ParametersList.Any(IsPacked),
+                _ => false,
+            };
+        }
+
+        private bool IsPacked(Parameter parameter)
+        {
+            return parameter.IsFlattened && IsRespelled(parameter.Type);
+        }
+
+        private bool IsRespelled(IMistType type)
+        {
+            return TypeParameterReach.Carried(type).Count > 0 && TypeParameterOccurrences.BearsUnknown(TypeNameEmitter.Closed(type)) && !IsCopied(Definition(type));
+        }
+
         private bool Releases(object node, object? member)
         {
             return node switch
@@ -224,10 +261,14 @@ internal sealed partial class UnionSpecialization
             };
         }
 
+        private static IEnumerable<IMistType> Stored(MemberType type)
+        {
+            return type.PropertiesList.Select(property => property.Type).Concat((type as ConcreteType)?.FieldsList.Select(field => field.Type) ?? []);
+        }
+
         private static IEnumerable<IMistType> Signatures(MemberType type)
         {
-            return type.PropertiesList.Select(property => property.Type)
-                .Concat((type as ConcreteType)?.FieldsList.Select(field => field.Type) ?? [])
+            return Stored(type)
                 .Concat(Overloads(type).Concat((type as ConcreteType)?.ConstructorsList ?? []).SelectMany(overload => overload.ParametersList).Select(parameter => parameter.Type))
                 .Concat(type.IndexersList.Select(indexer => indexer.Type))
                 .Concat(type.MethodsList.Select(method => method.ReturnType));

@@ -11,7 +11,7 @@ namespace Mist.Tests.Backend;
 [Trait("Tier", "1")]
 public sealed class BuiltInBasesTests
 {
-    private static readonly Type[] shelled =
+    private static readonly Type[] Shelled =
         [typeof(IComparable), typeof(IComparable<>), typeof(ValueType), typeof(IDisposable), typeof(ICloneable), typeof(IList<>), typeof(IStructuralEquatable)];
 
     [Theory]
@@ -24,8 +24,8 @@ public sealed class BuiltInBasesTests
     [InlineData(typeof(Array), typeof(IStructuralEquatable), true)]
     public void ABuiltInKeepsTheBasesOfItsClrType(Type builtIn, Type expected, bool held)
     {
-        var shells = shelled.ToDictionary(AmbientTypeResolver.BuildFQN, type => TypeProjector.CreateShell(type, type.Namespace!));
-        foreach(var type in shelled.Where(type => type.IsGenericTypeDefinition))
+        var shells = Shelled.ToDictionary(AmbientTypeResolver.BuildFQN, type => TypeProjector.CreateShell(type, type.Namespace!));
+        foreach(var type in Shelled.Where(type => type.IsGenericTypeDefinition))
         {
             Assert.True(TypeParameterProjector.Initialize(Assert.IsAssignableFrom<MemberType>(shells[AmbientTypeResolver.BuildFQN(type)]), type));
         }

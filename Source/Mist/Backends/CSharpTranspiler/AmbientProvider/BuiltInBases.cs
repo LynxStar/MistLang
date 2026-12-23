@@ -6,7 +6,7 @@ namespace Mist.Backends.CSharpTranspiler.AmbientProvider;
 
 internal static class BuiltInBases
 {
-    private static readonly string[] vectorInterfaces =
+    private static readonly string[] VectorInterfaces =
         ["IList`1", "ICollection`1", "IEnumerable`1", "IReadOnlyList`1", "IReadOnlyCollection`1"];
 
     public static void Attach(IReadOnlyDictionary<string, IMistType> wellKnownTypes, Func<string, Type?> find, AmbientTypeResolver resolver)
@@ -31,7 +31,7 @@ internal static class BuiltInBases
 
         if(clrType.FullName == "System.Array")
         {
-            bases.AddRange(vectorInterfaces.Select(name => find($"System.Collections.Generic.{name}")).OfType<Type>());
+            bases.AddRange(VectorInterfaces.Select(name => find($"System.Collections.Generic.{name}")).OfType<Type>());
         }
 
         return bases.ConvertAll(IMistType (each) => resolver.Resolve(

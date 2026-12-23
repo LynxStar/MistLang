@@ -24,7 +24,7 @@ internal static class ProjectedReceiverConstraints
         {
             InvocationExpression call => (call.Method, Operands.ReceiverOf(call), call.Arguments.Count),
             FunctionReferenceExpression reference => (reference.Method, reference.Receiver, (reference.Type as IFunctionType)?.ParameterTypes.Count),
-            _ => (null, null, (int?)null),
+            _ => (null, null, null),
         };
 
         if(method is not { ClosedBlock: { DeclarationNode: null } block, BlockClosing: var closing })

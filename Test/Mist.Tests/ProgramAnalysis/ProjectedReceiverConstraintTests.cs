@@ -103,9 +103,11 @@ public sealed class ProjectedReceiverConstraintTests
                 return cell;
 
             default:
-                var number = new StructType("Number", "Standard", new Scope(null), null, null) { Assembly = new MistAssembly(MistAssembly.StandardName, MistAssemblyKind.Standard) };
-                number.ClrBases = given == "built-in of unknown bases" ? null : new Lazy<IReadOnlyList<IMistType>>(() => given == "built-in" ? [] : [mark]);
-                return number;
+                return new StructType("Number", "Standard", new Scope(null), null, null)
+                {
+                    Assembly = new MistAssembly(MistAssembly.StandardName, MistAssemblyKind.Standard),
+                    ClrBases = given == "built-in of unknown bases" ? null : new Lazy<IReadOnlyList<IMistType>>(() => given == "built-in" ? [] : [mark]),
+                };
         }
     }
 }

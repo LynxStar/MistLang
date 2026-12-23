@@ -373,8 +373,8 @@ internal sealed class Origins
             RefinedType refined => IsUnchangeable(refined.BaseType, visiting),
             Newtype { SourceType: { } source } => IsUnchangeable(source, visiting),
             _ when OwnedTypes.IsValue(type) => !IsView(type),
-            EnumType { UnderlyingType: { } underlying } => IsUnchangeable(underlying, visiting),
-            _ when OptionalUnion.IsVoid(type) || IsString(type) || type is EnumType => true,
+            _ when EnumClosings.Underlying(type) is { } underlying => IsUnchangeable(underlying, visiting),
+            _ when OptionalUnion.IsVoid(type) || IsString(type) || EnumClosings.Declared(type) is not null => true,
             _ => Declarations.IsReadonly(type) && HoldsNothingChangeable(type, visiting),
         };
     }

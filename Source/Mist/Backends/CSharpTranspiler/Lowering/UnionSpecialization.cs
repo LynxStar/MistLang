@@ -187,6 +187,11 @@ internal sealed partial class UnionSpecialization
         return active?.dependencies?.Admits(TypeNameEmitter.Closed(signature), access, place) != false;
     }
 
+    public static (Accessibility Access, bool IsAssemblyOnly) InheritedAccess(IMistType signature, IMistType owner)
+    {
+        return active?.dependencies?.InheritedAccess(signature, owner) ?? (Accessibility.Protected, false);
+    }
+
     public static bool CanName(IMistType type, MistType owner)
     {
         return active?.dependencies?.CanName(TypeNameEmitter.Closed(type), owner, current) != false;

@@ -30,7 +30,8 @@ internal sealed class UnionCarriers
             var scopeRestrictions = restrictions.Where(restriction => !restriction.AssemblyAccess).ToList();
             var candidates = scopeRestrictions.Count == 0 ? restrictions : scopeRestrictions;
             var site = candidates.FirstOrDefault(candidate =>
-                scopeRestrictions.All(restriction => candidate.CanName(restriction, restriction.Access))) ?? candidates.FirstOrDefault();
+                scopeRestrictions.All(restriction => candidate.CanName(restriction, restriction.Access)))
+                ?? candidates.Find(candidate => IsAmbient(candidate.Owner)) ?? candidates.FirstOrDefault();
             site = site is null ? null : site with { IsAssemblyOnly = IsAssemblyOnly(site, named) };
             carriers[name] = new Carrier(name, union, site)
             {
@@ -39,8 +40,7 @@ internal sealed class UnionCarriers
             };
         }
 
-        placed = [.. carriers.Values.SelectMany(carrier => !carrier.IsInherited ? [carrier]
-            : entries.Value.Where(carrier.Site!.IsInheritedBy).Select(type => carrier with { Site = Inside(type) }))];
+        placed = [.. carriers.Values.SelectMany(carrier => carrier.IsInherited ? Inherited(carrier, entries.Value) : [carrier])];
         byOwner = placed.ToLookup(carrier => carrier.Site?.Owner);
     }
 
@@ -64,10 +64,42 @@ internal sealed class UnionCarriers
         return (type is ConstructedType constructed ? constructed.Definition : type) is DeclaredType { Assembly.Kind: MistAssemblyKind.Ambient };
     }
 
+    private static IEnumerable<Carrier> Inherited(Carrier carrier, List<IMistType> entries)
+    {
+        var restrictions = CarrierVisibility.Restrictions(carrier.Union, emitted: true).Where(restriction => !restriction.AssemblyAccess).ToList();
+        var holders = entries.Where(type => restrictions.TrueForAll(restriction => Inside(type).CanName(restriction, restriction.Access))).ToList();
+        foreach(var type in holders.Where(type => !holders.Exists(outer => IsConfined(type, outer))))
+        {
+            var (access, isAssemblyOnly) = UnionSpecialization.InheritedAccess(carrier.Union, type);
+            yield return carrier with { Site = Inside(type) with { Access = access, IsAssemblyOnly = isAssemblyOnly } };
+        }
+    }
+
     private static CarrierVisibility.Site Inside(IMistType type)
     {
         var construction = type as ConstructedType;
         return new((MemberType)(construction?.Definition ?? type), construction, Accessibility.Protected);
+    }
+
+    private static bool IsConfined(IMistType type, IMistType outer)
+    {
+        if(type is ConstructedType instance && NestedUnionPlacement.For(instance) is not null)
+        {
+            return false;
+        }
+
+        var isPrivate = false;
+        var container = Inside(outer).Owner;
+        for(MistType? current = Inside(type).Owner; current is not null && !ReferenceEquals(current, container); current = current.DeclaringType)
+        {
+            isPrivate |= Declarations.ModifiersOf(current)?.Accessibility == Accessibility.Private;
+            if(ReferenceEquals(current.DeclaringType, container))
+            {
+                return isPrivate;
+            }
+        }
+
+        return false;
     }
 
     public static string Reference(UnionType union)
@@ -166,9 +198,13 @@ internal sealed class UnionCarriers
                 return CarrierVisibility.IsPublic(Union) ? Accessibility.Public : Accessibility.Internal;
             }
 
+            if(IsInherited)
+            {
+                return Site.Access;
+            }
+
             var protectedDomain = Declarations.Narrowest(Accessibility.Protected, Declarations.Effective(Site.Owner));
-            var domain = IsInherited ? Declarations.Narrowest(Declarations.Effective(Union), Declarations.Effective(Site.Owner)) : Declarations.Effective(Union);
-            return Site.Access == Accessibility.Protected && domain == protectedDomain
+            return Site.Access == Accessibility.Protected && Declarations.Effective(Union) == protectedDomain
                 ? Accessibility.Protected : Accessibility.Private;
         }
     }

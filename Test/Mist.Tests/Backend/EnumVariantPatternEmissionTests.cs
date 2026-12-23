@@ -118,6 +118,176 @@ public sealed class EnumVariantPatternEmissionTests
     }
 
     [Theory]
+    [InlineData("Point", "Points", "(object.Equals(x, (Probe.Point)Probe.Points.North))")]
+    [InlineData("Point?", "Points", "(object.Equals(x, (Probe.Point)Probe.Points.North))")]
+    [InlineData("Point", "MorePoints", "(object.Equals(x, (Probe.Point)(Probe.Points)Probe.MorePoints.North))")]
+    [InlineData("IHas", "Points", "(object.Equals(x, (Probe.Point)Probe.Points.North))")]
+    [InlineData("Nearer", "Points", "(object.Equals(x, (Probe.Point)Probe.Points.North))")]
+    [InlineData("Size", "Sizes", "(object.Equals(x, (Probe.Size)Probe.Sizes.North))")]
+    [InlineData("Money", "Monies", "(x == Probe.Monies.North)")]
+    [InlineData("IHas", "Monies", "(x is Probe.Money __e1 && __e1 == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("Points", "Points", "(x == Probe.Points.North)")]
+    [InlineData("unknown", "Points", "(x == Probe.Points.North)")]
+    [InlineData("Money", "Wallets", "(x == ((Probe.Money)((Probe.Wallet)Probe.Wallets.North)))")]
+    [InlineData("Money?", "Wallets", "(x == ((Probe.Money)((Probe.Wallet)Probe.Wallets.North)))")]
+    [InlineData("Money", "MoreWallets", "(x == ((Probe.Money)((Probe.Wallet)(Probe.Wallets)Probe.MoreWallets.North)))")]
+    [InlineData("Size", "Extents", "(object.Equals(x, (Probe.Size)(Probe.Extent)Probe.Extents.North))")]
+    [InlineData("Size?", "Extents", "(object.Equals(x, (Probe.Size)(Probe.Extent)Probe.Extents.North))")]
+    [InlineData("IHas", "Wallets", "(object.Equals(x, (Probe.Wallet)Probe.Wallets.North))")]
+    [InlineData("Size", "Mixes", "(object.Equals(x, ((Union_Int32_Money_Size)Probe.Mixes.North).Payload))")]
+    [InlineData("Size?", "Mixes", "(object.Equals(x, ((Union_Int32_Money_Size)Probe.Mixes.North).Payload))")]
+    [InlineData("Money", "Mixes", "(x is var __e1 && (((Union_Int32_Money_Size)Probe.Mixes.North).Payload is Probe.Money __e2 ? __e1 is Probe.Money __e3 && __e3 == __e2 : object.Equals(__e1, ((Union_Int32_Money_Size)Probe.Mixes.North).Payload)))")]
+    public void AVariantHoldingAnObjectIsComparedByValue(string input, string constant, string expected)
+    {
+        var contract = new AbstractType("IHas", "Probe", null, null, null) { Assembly = direction.Assembly };
+        var (point, nearer, size, money) = (HandBuiltModel.Class("Point"), HandBuiltModel.Class("Nearer"), HandBuiltModel.Struct("Size"), HandBuiltModel.Class("Money"));
+        point.BaseAbstractTypes.Add(contract);
+        money.BaseAbstractTypes.Add(contract);
+        nearer.BaseType = point;
+        (point.Assembly, nearer.Assembly, size.Assembly, money.Assembly) = (direction.Assembly, direction.Assembly, direction.Assembly, direction.Assembly);
+        money.OperatorsList.Add(new Operator(
+            OperatorKind.EqualEqual, built.Type("Boolean"), [new Parameter("left", money), new Parameter("right", money)], new MemberModifiers { IsStatic = true })
+        {
+            DeclaringType = money,
+        });
+        var points = over("Points", point);
+        var (wallet, extent) = (HandBuiltModel.Class("Wallet"), HandBuiltModel.Struct("Extent"));
+        (wallet.CloneSourceType, extent.CloneSourceType, wallet.Assembly, extent.Assembly) = (money, size, direction.Assembly, direction.Assembly);
+        wallet.CastOperatorsList.Add(new CastOperator(money, new Parameter("value", wallet), isImplicit: true, new MemberModifiers { IsStatic = true }) { CopiesClone = true });
+        extent.CastOperatorsList.Add(new CastOperator(size, new Parameter("value", extent), isImplicit: true, new MemberModifiers { IsStatic = true }) { CopiesClone = true });
+        wallet.BaseAbstractTypes.Add(contract);
+        var wallets = over("Wallets", wallet);
+        var declared = new IMistType[] { contract, point, nearer, size, money, points, over("MorePoints", points), over("Sizes", size), over("Monies", money),
+            wallets, over("MoreWallets", wallets), over("Extents", extent), over("Mixes", new UnionType([size, money, built.Type("Int32")])) }
+            .ToDictionary(type => type.Name);
+        declared["unknown"] = UnknownType.Instance;
+        var compared = declared[input.TrimEnd('?')];
+        var held = input.EndsWith('?') ? new UnionType([compared, built.Type("Void")]) : compared;
+        var named = (EnumType)declared[constant];
+        var member = new EnumMember("North", true, Number(0));
+        var access = new MemberAccessExpression(HandBuiltModel.Node(),
+            new TypeReferenceExpression(HandBuiltModel.Node(), named), "North", named, member: new EnumMemberResult(member, named));
+
+        Assert.Equal(expected, Emit(Is(Reference("x", held), new ComparisonPattern(HandBuiltModel.Node(), held, ComparisonKind.Equal, access))));
+
+        EnumType over(string name, IMistType underlying)
+        {
+            return new EnumType(name, "Probe", null, null, null) { UnderlyingType = underlying, Assembly = direction.Assembly };
+        }
+    }
+
+    [Theory]
+    [InlineData("Money", "IHas", "(x == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("Money", "IHas?", "(x == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("Money", "Money | int", "(x == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("Money", "IHas | int", "(x == Union_IHas_Int32.FromIHas(((Probe.Money)Probe.Monies.North)))")]
+    [InlineData("Money", "unknown", "(x == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("Money", "Money", "(x == Probe.Monies.North)")]
+    [InlineData("Money", "Money?", "(x == Probe.Monies.North)")]
+    [InlineData("Money", "Monies", "(x == Probe.Monies.North)")]
+    [InlineData("Money", "Monies | int", "(x == Probe.Monies.North)")]
+    [InlineData("Money?", "IHas", "(x is Probe.Money __e1 && __e1 == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("Money?", "Money", "(x == Probe.Monies.North)")]
+    [InlineData("Dearer", "IHas", "(x == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("IHas", "IHas | int", "(x is Probe.Money __e1 && __e1 == Union_IHas_Int32.FromIHas(((Probe.Money)Probe.Monies.North)))")]
+    [InlineData("IHas", "Monies", "(x is Probe.Money __e1 && __e1 == Probe.Monies.North)")]
+    [InlineData("Size", "IHas", "(x == ((Probe.Size)Probe.Sizes.North))")]
+    [InlineData("Size?", "IHas", "(x is Probe.Size __e1 && __e1 == ((Probe.Size)Probe.Sizes.North))")]
+    [InlineData("Size?", "Size?", "(x is Probe.Size __e1 && __e1 == ((Probe.Size)Probe.Sizes.North))")]
+    [InlineData("Size?", "Size", "(x == Probe.Sizes.North)")]
+    public void AVariantIsComparedAsTheOperandTheDeclaredEqualityTakes(string input, string parameter, string expected)
+    {
+        Assert.Equal(expected, Compared(input, input.StartsWith("Size", StringComparison.Ordinal) ? "Sizes" : "Monies", parameter));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Wallet", "Wallets", "IHas", "(x == ((Probe.Wallet)Probe.Wallets.North))")]
+    [InlineData("Wallet", "Monies", "IHas", "(x == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("Wallet?", "Wallets", "IHas", "(x is Probe.Wallet __e1 && __e1 == ((Probe.Wallet)Probe.Wallets.North))")]
+    [InlineData("Wallet?", "Monies", "unknown", "(x is Probe.Wallet __e1 && __e1 == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("Wallet", "Wallets", "Wallet", "(x == Probe.Wallets.North)")]
+    [InlineData("Wallet", "MoreMonies", "unknown", "(x == ((Probe.Money)(Probe.Monies)Probe.MoreMonies.North))")]
+    [InlineData("Wallet", "Mixes", "unknown", "(x is var __e1 && (((Union_Int32_Money)Probe.Mixes.North).Payload is Probe.Money __e2 ? __e1 is Probe.Wallet __e3 && __e3 == __e2 : object.Equals(__e1, ((Union_Int32_Money)Probe.Mixes.North).Payload)))")]
+    [InlineData("Purse", "Purses", "IHas", "(x == ((Probe.Purse)Probe.Purses.North))")]
+    [InlineData("Purse", "Wallets", "IHas", "(x == ((Probe.Wallet)Probe.Wallets.North))")]
+    [InlineData("Purse", "Monies", "IHas", "(x == ((Probe.Money)Probe.Monies.North))")]
+    [InlineData("Extent", "Extents", "IHas", "(x == ((Probe.Extent)Probe.Extents.North))")]
+    [InlineData("Extent", "Sizes", "IHas", "(x == ((Probe.Size)Probe.Sizes.North))")]
+    [InlineData("Extent?", "Extents", "IHas", "(x is Probe.Extent __e1 && __e1 == ((Probe.Extent)Probe.Extents.North))")]
+    [InlineData("Extent?", "Sizes", "IHas", "(x is Probe.Extent __e1 && __e1 == ((Probe.Size)Probe.Sizes.North))")]
+    [InlineData("Extent?", "Extents", "Extent", "(x == Probe.Extents.North)")]
+    [InlineData("Money", "Mixes", "Money | int", "(x == Probe.Mixes.North)")]
+    [InlineData("Money", "Mixes", "Money | int | string", "(x == ((Union_Int32_Money)Probe.Mixes.North))")]
+    public void ANewtypeOrAUnionIsComparedAsTheOperandTheDeclaredEqualityTakes(string input, string constant, string parameter, string expected)
+    {
+        Assert.Equal(expected, Compared(input, constant, parameter));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Money", "Mixes", "Money")]
+    [InlineData("Money", "Mixes", "unknown")]
+    [InlineData("Money?", "Mixes", "unknown")]
+    [InlineData("Wallet", "Mixes", "unknown")]
+    [InlineData("Money", "Monies", "IHas")]
+    [InlineData("Money?", "Monies", "IHas")]
+    [InlineData("Wallet?", "Wallets", "unknown")]
+    public void AValueThatDeclaresAVariableIsWrittenOnce(string input, string constant, string parameter)
+    {
+        var emitted = Compared(input, constant, parameter, type => new InvocationExpression(HandBuiltModel.Node(), Reference("pick", type),
+            [Is(Reference("o", UnknownType.Instance), new TypeTestPattern(HandBuiltModel.Node(), built.Type("String"), new LocalVariable("named", built.Type("String"))))],
+            type, null, null));
+
+        Assert.Equal(2, emitted.Split(" named)").Length);
+    }
+
+    private string Compared(string input, string constant, string parameter, Func<IMistType, Expression>? value = null)
+    {
+        var contract = new AbstractType("IHas", "Probe", null, null, null) { Assembly = direction.Assembly };
+        var (money, dearer, size) = (HandBuiltModel.Class("Money"), HandBuiltModel.Class("Dearer"), HandBuiltModel.Struct("Size"));
+        dearer.BaseType = money;
+        (money.Assembly, dearer.Assembly, size.Assembly) = (direction.Assembly, direction.Assembly, direction.Assembly);
+        var (wallet, purse, extent) = (HandBuiltModel.Class("Wallet"), HandBuiltModel.Class("Purse"), HandBuiltModel.Struct("Extent"));
+        foreach(var (newtype, source) in new (ConcreteType, ConcreteType)[] { (wallet, money), (purse, wallet), (extent, size) })
+        {
+            (newtype.CloneSourceType, newtype.Assembly) = (source, direction.Assembly);
+            newtype.CastOperatorsList.Add(new CastOperator(source, new Parameter("value", newtype), isImplicit: true, new MemberModifiers { IsStatic = true }) { CopiesClone = true });
+        }
+
+        var monies = over("Monies", money);
+        var declared = new IMistType[] { contract, money, dearer, size, wallet, purse, extent, monies, over("MoreMonies", monies), over("Sizes", size), over("Wallets", wallet),
+            over("Purses", purse), over("Extents", extent), over("Mixes", new UnionType([money, built.Type("Int32")])) }.ToDictionary(type => type.Name);
+        (declared["int"], declared["string"], declared["unknown"]) = (built.Type("Int32"), built.Type("String"), UnknownType.Instance);
+        foreach(var type in new ConcreteType[] { money, size, wallet, purse, extent })
+        {
+            type.BaseAbstractTypes.Add(contract);
+            type.OperatorsList.Add(new Operator(
+                OperatorKind.EqualEqual, built.Type("Boolean"), [new Parameter("left", type), new Parameter("right", named(parameter))], new MemberModifiers { IsStatic = true })
+            {
+                DeclaringType = type,
+            });
+        }
+
+        var enumType = (EnumType)declared[constant];
+        var access = new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), enumType), "North", enumType,
+            member: new EnumMemberResult(new EnumMember("North", true, Number(0)), enumType));
+
+        return Emit(Is(value?.Invoke(named(input)) ?? Reference("x", named(input)), new ComparisonPattern(HandBuiltModel.Node(), named(input), ComparisonKind.Equal, access)));
+
+        IMistType named(string spelled)
+        {
+            var parts = spelled.TrimEnd('?').Split(" | ").Select(name => declared[name]).Concat(spelled.EndsWith('?') ? [built.Type("Void")] : []).ToArray();
+            return parts is [var only] ? only : new UnionType([.. parts]);
+        }
+
+        EnumType over(string name, IMistType underlying)
+        {
+            return new EnumType(name, "Probe", null, null, null) { UnderlyingType = underlying, Assembly = direction.Assembly };
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void AVariantOverAnOpenParameter_IsAskedOfTheValueItHolds(bool optional)
@@ -265,6 +435,22 @@ public sealed class EnumVariantPatternEmissionTests
         var above = new ComparisonPattern(HandBuiltModel.Node(), outer, ComparisonKind.GreaterThan, Number(5));
 
         Assert.Equal("(o is var __e1 && (__e1?.Value?.Value > 5))", Emit(Is(Reference("o", outer), above)));
+    }
+
+    [Theory]
+    [InlineData(false, false, "(d is var __e1 && ((int?)__e1?.Value == 5))")]
+    [InlineData(true, false, "(d is var __e1 && ((int?)__e1?.Value < 5))")]
+    [InlineData(true, true, "(d is var __e1 && (__e1?.Value < Probe.Day.North))")]
+    public void AnEnumOverAClrEnum_IsComparedWithANumberAsItsNumber(bool orders, bool named, string expected)
+    {
+        var day = new EnumType("Day", "Probe", null, null, null) { UnderlyingType = built.Type("Int32"), Assembly = new MistAssembly("Probe", MistAssemblyKind.Ambient) };
+        var days = new EnumType("Days", "Probe", null, null, null) { UnderlyingType = day, Assembly = direction.Assembly };
+        var member = new EnumMember("North", true, Number(0));
+        Expression bound = named
+            ? new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), day), "North", day, member: new EnumMemberResult(member, day))
+            : Number(5);
+
+        Assert.Equal(expected, Emit(Is(Reference("d", days), new ComparisonPattern(HandBuiltModel.Node(), days, orders ? ComparisonKind.LessThan : ComparisonKind.Equal, bound))));
     }
 
     [Fact]

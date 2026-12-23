@@ -137,6 +137,13 @@ internal static class DefaultMemberDuplication
                         continue;
                     }
 
+                    if(selectedClosing is not null && !throughWith && DefaultSlots.IsDecidedByConstraints(type, method, closing))
+                    {
+                        var needsStorage = method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, type);
+                        restated.Add(new RestatedDefault(method, path, closing,
+                            GeneratedName: needsStorage ? null : IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), NeedsAsyncStorage: needsStorage));
+                    }
+
                     if(includeExplicit)
                     {
                         var inheritedConflict = type is ClassType && (inherited ??= InheritedDefaults(type)).Exists(each =>

@@ -131,11 +131,11 @@ internal static partial class OverloadResolution
             closed = [.. closed.Except(inapplicable)];
             if(closed.Count == 0)
             {
-                return new OverloadChoice<T> { Selected = null, Unresolvable = Methods(inapplicable) };
+                return new OverloadChoice<T> { Selected = null, Unresolvable = [.. Methods(inapplicable).DistinctBy(method => method is Method slot ? Declared(slot) : (IOverload)method)] };
             }
         }
 
-        closed = WithoutHidden(closed, interner);
+        closed = WithoutRefusedRivals(WithoutHidden(closed, interner), interner);
 
         if(closed.Count == 0)
         {
@@ -277,6 +277,78 @@ internal static partial class OverloadResolution
         }
 
         return kept;
+    }
+
+    internal static List<Method> WithoutRefusedRivals(
+        List<Method> candidates, Func<Method, TypeSubstitution> substitutionOf, TypeInterner interner)
+    {
+        var closed = candidates.ConvertAll(method => new Applicant<Method>(method, substitutionOf(method)));
+
+        return WithoutRefusedRivals(closed, interner).ConvertAll(applicant => applicant.Method);
+    }
+
+    /// <summary>
+    /// Slots of unrelated abstracts that one call reaches at one signature compete only where the call meets their
+    /// constraints. A tie that is left keeps the slot lookup found first, which Stage 5 refuses, except between defaults
+    /// that carry their closings.
+    /// </summary>
+    private static List<Applicant<T>> WithoutRefusedRivals<T>(List<Applicant<T>> closed, TypeInterner interner)
+        where T : class, IOverload
+    {
+        var slots = closed.Where(applicant => applicant.Method is Method { DeclaringType: AbstractType, Modifiers.IsStatic: false })
+            .Select(applicant => (Applicant: applicant, Method: (applicant.Method as Method)!)).ToList();
+
+        if(slots.Count < 2 || !slots.Exists(slot => OverloadSignature.Conditions(slot.Method).Any()))
+        {
+            return closed;
+        }
+
+        var signatures = slots.ConvertAll(slot => OverloadSignature.Of(slot.Method, slot.Applicant.Substitution, interner));
+        var admitted = slots.ConvertAll(slot => MeetsConstraints(slot.Method, slot.Applicant.Substitution, interner));
+        var refused = new HashSet<Applicant<T>>(ReferenceEqualityComparer.Instance);
+
+        for(var i = 0; i < slots.Count; i++)
+        {
+            for(var j = 0; j < slots.Count; j++)
+            {
+                if(i != j && signatures[i] is not null && signatures[i] == signatures[j] && AreSeparateSlots(slots[i].Method, slots[j].Method)
+                    && (admitted[i] == admitted[j] ? j < i && StandsFor(slots[j].Method, slots[i].Method, admitted[i]) : admitted[j]))
+                {
+                    _ = refused.Add(slots[i].Applicant);
+                }
+            }
+        }
+
+        return refused.Count == 0 ? closed : closed.FindAll(applicant => !refused.Contains(applicant));
+    }
+
+    private static bool MeetsConstraints(Method method, TypeSubstitution substitution, TypeInterner interner)
+    {
+        return method.DeclarationNode is not { } node || method.TypeParametersList.TrueForAll(parameter => ConstraintAnalyzer.Admits(
+            new TypeArgumentClosing(parameter, substitution.Apply(parameter, interner), node, substitution), interner, FlowGraphs.Shared.Clones));
+    }
+
+    private static bool AreSeparateSlots(Method left, Method right)
+    {
+        return ReferenceEquals(Declared(left), Declared(right))
+            || (!ReferenceEquals(left.DeclaringType, right.DeclaringType) && !Related(left.DeclaringType, right.DeclaringType));
+    }
+
+    private static bool StandsFor(Method first, Method later, bool admitted)
+    {
+        return first.ConstraintOverloadName is null && later.ConstraintOverloadName is null
+            && (!admitted || first.DefaultClosing is null || later.DefaultClosing is null)
+            && OverloadSignature.Of(first, TypeSubstitution.Empty, interner: null) == OverloadSignature.Of(later, TypeSubstitution.Empty, interner: null);
+    }
+
+    private static Method Declared(Method method)
+    {
+        return method.DefaultDeclaration ?? method.ConstraintDeclaration ?? method;
+    }
+
+    internal static bool Related(MemberType? left, MemberType? right)
+    {
+        return Derives(left, right) || Derives(right, left);
     }
 
     private static bool DifferentDefaultClosings(IOverload left, IOverload right)

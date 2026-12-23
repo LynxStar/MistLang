@@ -75,6 +75,35 @@ public sealed class QualifiedDefaultRestatementTests
         });
     }
 
+    [Theory]
+    [InlineData(TypeParameterConstraintKind.Struct, true)]
+    [InlineData(null, false)]
+    public void DefaultsOnlyAConstraintSeparatesAreRestatedUnderGeneratedNames(TypeParameterConstraintKind? constraint, bool restates)
+    {
+        var fragment = new DeclarationFragments();
+        var number = fragment.Built.Type("Int32");
+        var structure = fragment.Struct("Value");
+        var defaults = new[] { "IA", "IB" }.Select(name =>
+        {
+            var method = QualifiedFixture.Default(fragment.Abstract(name), "Take", number);
+            method.TypeParametersList.Add(new TypeParameter("U", 0, method.Scope, null));
+            method.ParametersList.Add(new Parameter("u", method.TypeParametersList[0]));
+            structure.BaseAbstractTypes.Add(method.DeclaringType!);
+            return method;
+        }).ToList();
+        if(constraint is { } kind)
+        {
+            defaults[1].TypeParametersList[0].ConstraintsList.Add(new KeywordConstraint(kind));
+        }
+
+        var restated = DefaultMemberDuplication.For(structure, structure.MethodsList);
+
+        Assert.Equal(restates ? defaults : [], restated.Select(entry => entry.Method));
+        Assert.All(restated, entry => Assert.Equal(entry.GeneratedName, QualifiedCall.Name(structure, entry.Method, entry.Closing)));
+        Assert.All(restated, entry => Assert.NotNull(entry.GeneratedName));
+        Assert.All(restated, entry => Assert.Null(QualifiedCall.ThroughSelectedDefault(structure, entry.Method, entry.Closing)));
+    }
+
     [Fact]
     public void SplitStructOverloadsUseTheirSelectedBodiesWithoutBoxing()
     {

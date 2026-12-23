@@ -149,7 +149,8 @@ internal sealed class CandidateSet(bool closesSignatures = false)
         }
 
         var fills = FilledSignatures(receiver, methods);
-        var defaults = DefaultOverloadClosings(receiver, methods, fills);
+        var defaults = DefaultOverloadClosings(receiver, methods, fills, keepsRivals: nativeSlotInterner is null);
+        var competes = nativeSlotInterner is null && (receiver is null ? null : DefaultSlots.ConcreteReceiver(receiver)) is TypeParameter or AbstractType or ConstructedType { Definition: AbstractType };
 
         foreach(var candidate in methods)
         {
@@ -182,12 +183,23 @@ internal sealed class CandidateSet(bool closesSignatures = false)
                 }
 
                 var closedSignature = OverloadSignature.Of(method, TypeSubstitution.ForPath(null, path, null), null);
-                if(!reached.Add(closedSignature))
+                if(reached.Add(closedSignature))
+                {
+                    key.Alternate = reached.Count == 1 ? null : closedSignature ?? $"#{unresolved++}";
+                }
+                else if(competes && IsConditioned(method))
+                {
+                    key.Alternate = $"#{unresolved++}";
+                }
+                else
                 {
                     continue;
                 }
+            }
 
-                key.Alternate = reached.Count == 1 ? null : closedSignature ?? $"#{unresolved++}";
+            if(competes && standing.ContainsKey(key) && order.Where(other => other.Signature == key.Signature).All(other => Competes(standing[other].Method, method)))
+            {
+                key.Alternate = $"#{unresolved++}";
             }
 
             if(!standing.TryGetValue(key, out var kept))
@@ -239,7 +251,7 @@ internal sealed class CandidateSet(bool closesSignatures = false)
     }
 
     private static Dictionary<MethodCandidate, (IMistType Closing, int? Index)>? DefaultOverloadClosings(
-        IMistType? receiver, List<MethodCandidate> methods, HashSet<string> fills)
+        IMistType? receiver, List<MethodCandidate> methods, HashSet<string> fills, bool keepsRivals)
     {
         if(receiver is null || !methods.Exists(candidate => IsAbstractInstance(candidate.Method) && candidate.Method.Body is not null)
             || DefaultSlots.ConcreteReceiver(receiver) is not { } concrete || concrete is not (ConcreteType or ConstructedType { Definition: ConcreteType }))
@@ -275,7 +287,18 @@ internal sealed class CandidateSet(bool closesSignatures = false)
 
         if(closings.Count != 1)
         {
-            return signatures.Count > 1 ? result : null;
+            if(signatures.Count != 1 || !keepsRivals || !result.Keys.Any(candidate => IsConditioned(candidate.Method)))
+            {
+                return signatures.Count > 1 ? result : null;
+            }
+
+            var first = methods.Find(result.ContainsKey);
+            if(DefaultSlots.Answering(concrete, first.Method).Count < 2)
+            {
+                _ = result.Remove(first);
+            }
+
+            return result;
         }
 
         var overloaded = result.Keys.Where(candidate => ConformerOverloads(concrete, candidate.Method, closings[0])).ToList();
@@ -323,6 +346,18 @@ internal sealed class CandidateSet(bool closesSignatures = false)
         }
 
         return fills;
+    }
+
+    private static bool Competes(Method standing, Method candidate)
+    {
+        return IsAbstractInstance(standing) && IsAbstractInstance(candidate) && (IsConditioned(standing) || IsConditioned(candidate))
+            && !ReferenceEquals(standing.DeclaringType, candidate.DeclaringType)
+            && !OverloadResolution.Related(standing.DeclaringType, candidate.DeclaringType);
+    }
+
+    private static bool IsConditioned(Method method)
+    {
+        return OverloadSignature.Conditions(method).Any();
     }
 
     private static bool IsAbstractInstance(Method method)

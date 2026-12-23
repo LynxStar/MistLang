@@ -101,7 +101,7 @@ internal static class BoundSlots
         return answers;
     }
 
-    private static bool Admits(Method slot, TypeSubstitution substitution, IReadOnlyList<IMistType> typeArguments, TypeInterner interner)
+    internal static bool Admits(Method slot, TypeSubstitution substitution, IReadOnlyList<IMistType> typeArguments, TypeInterner interner)
     {
         var closing = substitution.Extend(TypeSubstitution.ForMethod(slot, typeArguments));
 

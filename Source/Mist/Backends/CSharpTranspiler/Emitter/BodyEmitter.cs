@@ -6,6 +6,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -2093,17 +2094,35 @@ internal static partial class BodyEmitter
     }
 
     private static void EmitVariantComparison(
-        Expression scrutinee, Expression variant, CSharpWriter writer, DiagnosticBag diagnostics)
+        Expression scrutinee, ComparisonPattern variant, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var precedence = ClrEnumNumber.ComparedVariant(variant) is CastExpression ? PrefixPrecedence : GetPrecedence(BinaryOperatorKind.Equal);
         writer.Append("(");
-        writer.Append(VariantTest(RenderAt(scrutinee, variant is CastExpression ? PrefixPrecedence : GetPrecedence(BinaryOperatorKind.Equal), diagnostics), variant, diagnostics));
+        writer.Append(VariantTest(RenderAt(scrutinee, precedence, diagnostics), variant, diagnostics));
         writer.Append(")");
     }
 
-    private static string VariantTest(string value, Expression variant, DiagnosticBag diagnostics)
+    private static string VariantTest(string value, ComparisonPattern comparison, DiagnosticBag diagnostics)
     {
+        var variant = ClrEnumNumber.ComparedVariant(comparison);
+
+        if(ComparesOnlyPresent(comparison))
+        {
+            var present = TemporaryName();
+            return $"{value} is {{ }} {present} && {present} == {Render(variant, diagnostics)}";
+        }
+
         var number = variant is CastExpression cast ? $"({TypeNameEmitter.Emit(cast.Type)}?)" : "";
         return $"{number}{value} == {Render(variant, diagnostics)}";
+    }
+
+    private static bool ComparesOnlyPresent(ComparisonPattern comparison)
+    {
+        var compared = Unaliased(TypeNameEmitter.Closed(comparison.NarrowedType));
+
+        return OptionalUnion.InnerType(compared) is { } present
+            && ConversionRelation.CloneSourceOf(ConversionRelation.Unrefined(present)) is not null
+            && !EmittedEquality.Exists(compared, (EnumType)comparison.Bound.Type, interner: null);
     }
 
     /// <summary>
@@ -2261,12 +2280,9 @@ internal static partial class BodyEmitter
     /// <c>flag == d is Direction.North</c> written bare would re-associate to <c>(flag == d) == Direction.North</c>.
     /// </para>
     /// </summary>
-    private static Expression? EnumVariantTested(Pattern pattern)
+    private static ComparisonPattern? EnumVariantTested(Pattern pattern)
     {
-        return pattern is ComparisonPattern { Kind: ComparisonKind.Equal, Bound.Type: EnumType } comparison
-            ? ClrEnumNumber.ComparedVariant(comparison)
-            : null
-            ;
+        return pattern is ComparisonPattern { Kind: ComparisonKind.Equal, Bound.Type: EnumType } comparison ? comparison : null;
     }
 
     /// <summary>

@@ -28,10 +28,8 @@ internal sealed class RefinedType : MistType, IRefinedType
 
     /// <summary>
     /// The same refinement over a substituted base, which is what a closed receiver makes of one
-    /// written over a type parameter. It SHARES the declaration's predicate cell rather than copying
-    /// it: the predicate is bound once, in the scope it was written in and against the base declared
-    /// there, so a copy taken before <c>PredicateBinder</c> runs would be empty forever, and a copy
-    /// taken after would let the declaration's verdict and this one's disagree.
+    /// written over a type parameter. It SHARES the declaration's predicate cell, which is bound against
+    /// the base declared there: a copy taken before <c>PredicateBinder</c> runs would stay empty.
     /// </summary>
     public RefinedType(RefinedType declared, IMistType baseType, IReadOnlyDictionary<TypeParameter, IMistType>? closing = null)
         : this(baseType, declared.PredicateNode, declared.IsAnonymous ? null : declared.Name)

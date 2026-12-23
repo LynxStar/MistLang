@@ -16,10 +16,10 @@ namespace Mist.ProgramAnalysis.Rules;
 /// and a site the other side can write through, a <c>ref</c> or <c>out</c> argument or a <c>ref</c> local,
 /// by refinement equality (<see cref="Alike"/>), and by equality as well where the slot is exact. A member
 /// reached through a value the binder gave no read of its own slot still stands for that value's slot
-/// (Requirement 7.6), so a slot the <see cref="Receiver"/>'s type closes it with is met by equality with the
-/// read through the receiver as evaluated. A slot nested in a type argument meets by refinement equality, and
-/// by equality as well where it is exact, unless its capture was written inside a type the site states
-/// (<see cref="Inner"/>), as <c>First&lt;Ring&lt;n&gt;&gt;</c> writes <c>n</c>, which stands for the refinement.
+/// (runtime-dependent-values Requirement 7.6), so a slot the <see cref="Receiver"/>'s type closes it with is met by
+/// equality with the read through the receiver as evaluated. A slot nested in a type argument, which never widens,
+/// meets by refinement equality, and by equality as well where it is exact, unless its capture was written inside a
+/// type the site states (<see cref="Inner"/>), which stands for the refinement.
 /// </summary>
 internal sealed record SlotMeeting(IReadOnlyCollection<SlotCapture> Exact, bool Alike = false, Expression? Receiver = null)
 {

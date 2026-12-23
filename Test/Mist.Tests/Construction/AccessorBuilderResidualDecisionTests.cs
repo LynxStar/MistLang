@@ -7,9 +7,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Construction;
 
 /// <summary>
-/// An accessor's own promise replaces only its declaration's promise (purity spec Req 1.5): readers take
-/// <see cref="PropertyAccessor.OwnModifiers"/> in place of the declaration's modifiers, so every other
-/// modifier must be the declaration's. 'pure' is admitted on a static property, where 'local' is refused.
+/// Readers take <see cref="PropertyAccessor.OwnModifiers"/> in place of the declaration's modifiers, so an
+/// accessor's own promise (purity spec Req 1.5) must carry every other modifier over.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class AccessorBuilderResidualDecisionTests

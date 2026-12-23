@@ -72,7 +72,6 @@ internal sealed class TypeAliasBuilder
 
         if(refinableExpr.RefinableSingleTypeExprs.Length > 0)
         {
-            // A union alias; each constituent may be refined.
             var constituents = new List<IMistType>(refinableExpr.RefinableSingleTypeExprs.Length + 1)
             {
                 ResolvePossiblyRefined(refinableExpr.First, typeDef)

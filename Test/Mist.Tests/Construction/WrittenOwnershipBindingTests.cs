@@ -5,9 +5,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Construction;
 
-/// <summary>
-/// What the binder records about a local's tier: the one the declaration wrote, apart from the one a promotion gives it.
-/// </summary>
 [Trait("Tier", "3")]
 public sealed class WrittenOwnershipBindingTests : ProgramModelProbe
 {

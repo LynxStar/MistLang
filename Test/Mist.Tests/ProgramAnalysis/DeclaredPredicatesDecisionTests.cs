@@ -12,10 +12,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.ProgramAnalysis;
 
 /// <summary>
-/// The rule tests prove each declaration site is enumerated; these pin what the enumeration says
-/// about the site. <see cref="PredicateSite"/> owner, assembly and reach decide which members a
-/// predicate may read, and its kind and name, like the constrained name, are spelled in the
-/// findings, so a site reported under another declaration's identity misattributes every finding.
+/// The rule tests prove each declaration site is enumerated. A <see cref="PredicateSite"/> also decides which
+/// members a predicate may read and is spelled in the findings, so a site reported under another
+/// declaration's identity misattributes every finding.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class DeclaredPredicatesDecisionTests

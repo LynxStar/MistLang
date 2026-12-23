@@ -15,6 +15,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// closing spells that slot with the nominal closing, which the member then does not answer, while a copy of the abstract
 /// spells it as the member does. A slot the emitter forwards explicitly asks for none: the forwarder is written in the
 /// nominal closing, which a copy does not declare, and a copied abstract refuses a method that recurses over a growing closing.
+/// A slot with a default body asks for none unless a qualified member fills it, since C# keeps the default where nothing matches.
 /// What the emitter forwards depends on the accessibility each copy is written with, so a finished plan is asked, and one
 /// that lacks an abstract is made again with it.
 /// </summary>
@@ -77,7 +78,7 @@ internal static class RespelledAnswers
                 return ReferenceEquals(MethodEmitter.Contract(qualified, named).Slot, slot) ? null : qualified;
             }
 
-            return !Mappings.OfType<MethodMapping>().Any(mapping => ReferenceEquals(mapping.DeclaredSlot, slot) && ContextKeys.Same(mapping.Declarer, reached))
+            return slot.Body is null && !Mappings.OfType<MethodMapping>().Any(mapping => ReferenceEquals(mapping.DeclaredSlot, slot) && ContextKeys.Same(mapping.Declarer, reached))
                 && ConformanceAnswers.Method(slot, closing, Fillers, mappings: null, interner: null, Conformer) is { } filled
                 && !ConstraintSlotBridgeEmitter.Forwards(Declared, slot, new(filled.Member, null, null, filled.Source), closing, Fillers)
                 && !SlotBridgeEmitter.Forwards(Declared, slot, filled, closing)

@@ -381,6 +381,47 @@ public sealed class UnknownClosingCopyTests
         Assert.Equal(!erased, Copied(sight));
     }
 
+    [Theory]
+    [InlineData("method", "nothing", false)]
+    [InlineData("parameter", "nothing", false)]
+    [InlineData("method", "forwarded slot", false)]
+    [InlineData("parameter", "forwarded slot", false)]
+    [InlineData("method", "growing closing", false)]
+    [InlineData("parameter", "growing closing", false)]
+    [InlineData("parameter", "required slot", true)]
+    [InlineData("qualified", "nothing", true)]
+    public void ASlotWithADefaultBodyAsksForNoCopyOfItsAbstractUnlessAQualifiedMemberFillsIt(string slot, string beside, bool copied)
+    {
+        Answers(slot);
+        var promised = sight.MethodsList[0];
+        sight.MethodsList[0] = new Method(promised.Name, promised.ReturnType, promised.ParametersList, promised.Modifiers) { DeclaringType = sight, Body = HandBuiltModel.Block() };
+        parent.BaseAbstractTypes.Add(slots.Closed(sight, parent.TypeParametersList[0]));
+        _ = slots.Refinements.Built.Interner.GetOrCreateUnionType([parent.TypeParametersList[0], text]);
+        _ = slots.Closed(parent, Named("view"));
+
+        switch(beside)
+        {
+            case "forwarded slot":
+                Method(sight, "Item", sight.TypeParametersList[0], new NamedTupleType(new TupleType([slots.Int, slots.Int]), ["a", "b"]));
+                Method(parent, "Item", parent.TypeParametersList[0], new NamedTupleType(new TupleType([slots.Int, slots.Int]), ["x", "y"]));
+                break;
+            case "required slot":
+                Method(sight, "Item", sight.TypeParametersList[0]);
+                Method(parent, "Item", parent.TypeParametersList[0]);
+                break;
+            case "growing closing":
+                _ = slots.Closed(sight, slots.Closed(box, sight.TypeParametersList[0]));
+                break;
+            default:
+                break;
+        }
+
+        var diagnostics = new DiagnosticBag(PipelineStage.Backend);
+        Assert.True(Copied(parent, diagnostics));
+        Assert.Equal(copied, Copied(sight));
+        Assert.Empty(diagnostics.Admitted);
+    }
+
     private static Method Taking(MemberType type)
     {
         var element = new TypeParameter("U", 0, type.Scope, null);

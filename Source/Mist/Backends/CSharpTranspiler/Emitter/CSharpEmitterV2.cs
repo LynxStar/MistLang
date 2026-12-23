@@ -161,6 +161,7 @@ internal sealed partial class CSharpEmitterV2
             return null;
         }
 
+        using var copyReach = CopyReach.Enter(model, monomorphs.Select(monomorph => monomorph.Definition));
         using var specialization = UnionSpecialization.Enter((ProgramModel.Model.ProgramModel)programModel, diagnostics);
         if(diagnostics.Admitted.Any(diagnostic => diagnostic.Number == BackendDiagnostics.UnboundedSpecialization.Number))
         {

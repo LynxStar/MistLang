@@ -114,4 +114,45 @@ public sealed class AccessorSiteTests
 
         Assert.Empty(model.Analyze(new AccessorAnalyzer(), body, owner: owner, member: member));
     }
+
+    [Theory]
+    [InlineData("a constructor", true, 0)]
+    [InlineData("an init accessor", true, 0)]
+    [InlineData("a method", true, 1)]
+    [InlineData("a lambda in a constructor", true, 1)]
+    [InlineData("a constructor", false, 1)]
+    public void AnInitIndexerIsWrittenOnlyOnThisDuringConstruction(string site, bool onThis, int refusals)
+    {
+        var model = new HandBuiltModel();
+        var declaring = HandBuiltModel.Class("Shelf");
+        var owner = HandBuiltModel.Class("Derived", declaring);
+        var integer = model.Type("Int32");
+        var indexer = new Indexer(integer, [new Parameter("slot", integer)], DeclarationFragments.Public)
+        {
+            DeclaringType = declaring,
+            Getter = new PropertyAccessor(),
+            Setter = new PropertyAccessor { IsInit = true },
+        };
+        Expression receiver = onThis
+            ? new ThisExpression(HandBuiltModel.Node(), owner)
+            : new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("other", owner));
+        var target = new IndexExpression(HandBuiltModel.Node(37), receiver, HandBuiltModel.Literal(integer, 0L), integer) { Indexer = indexer };
+        var body = HandBuiltModel.Block(new ExpressionStatement(new AssignmentExpression(HandBuiltModel.Node(), target, HandBuiltModel.Literal(integer, 1L), integer)));
+        if(site.StartsWith("a lambda", StringComparison.Ordinal))
+        {
+            body = HandBuiltModel.Block(new ExpressionStatement(
+                new LambdaExpression(HandBuiltModel.Node(), [], null, body, false, model.Interner.GetOrCreateFunctionType([], integer))));
+        }
+
+        object member = site switch
+        {
+            "an init accessor" => new Property("Depth", integer, default) { DeclaringType = owner, Setter = new PropertyAccessor { IsInit = true, Body = body } },
+            "a method" => new Method("Probe", integer, [], default) { Body = body, DeclaringType = owner },
+            _ => new Constructor("Derived", owner, [], default) { Body = body, DeclaringType = owner },
+        };
+
+        var findings = model.Analyze(new AccessorAnalyzer(), body, owner: owner, member: member);
+
+        Assert.Equal(Enumerable.Repeat("MIST0217", refusals), findings.Select(finding => finding.Number.Value));
+    }
 }

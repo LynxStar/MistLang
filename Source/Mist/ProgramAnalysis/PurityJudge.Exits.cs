@@ -467,7 +467,7 @@ internal static partial class PurityJudge
             }
         }
 
-        if((inherited || concrete.Discipline is SubstructuralDiscipline.Linear) && concrete.BaseType is { } parent)
+        if((inherited || concrete.Discipline is SubstructuralDiscipline.Linear or SubstructuralDiscipline.Relevant) && concrete.BaseType is { } parent)
         {
             foreach(var drop in Drops(TypeSubstitution.ForReceiver(type as ConstructedType).Apply(parent, interner: null), awaitable: false, visited, inherited: true))
             {

@@ -1,4 +1,5 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.Common.Diagnostics;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
@@ -158,7 +159,10 @@ internal static partial class BodyEmitter
         var answer = SlotBases.Answered(asExpression.TargetType) is { } copiedBase && SlotBases.IsCopied(copiedBase) ? $"{bound}.{SlotBases.Copy}" : bound;
         if(UnknownClosings.Of(asExpression.TargetType) is not null)
         {
-            answer = $"({TypeNameEmitter.Dynamic}){bound}";
+            var declined = Viewing(asExpression.TargetType, asExpression.Operand.Type, binds: true) is not null
+                && Viewing(asExpression.TargetType, asExpression.Operand.Type, binds: false) is null;
+            var held = declined ? $"{TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.GetObjectValue({bound})" : bound;
+            answer = $"({TypeNameEmitter.Dynamic}){held}";
         }
 
         if(reencodes)
@@ -384,10 +388,9 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(UnionEntry.Unwrapped(value.Type, slot) is { } underlying)
+        if(OperatorChains.Steps(value.Type, slot) is { Count: > 0 } steps)
         {
-            var through = UnionEntry.Factory(underlying, slot);
-            writer.Append($"{through}(({TypeNameEmitter.Emit(underlying)})");
+            writer.Append($"{UnionEntry.Factory(steps[^1], slot)}({string.Concat(steps.Reverse().Select(step => $"({TypeNameEmitter.Emit(step)})"))}");
             EmitSubExpression(value, PrefixPrecedence, writer, diagnostics);
             writer.Append(")");
             return;
@@ -500,11 +503,18 @@ internal static partial class BodyEmitter
             return false;
         }
 
+        var absence = new VoidLiteralExpression(value.Node, VoidReading.Singleton, absent);
+        if(operand is VoidLiteralExpression)
+        {
+            EmitEntering(absence, carrier, writer, diagnostics);
+            return true;
+        }
+
         var present = TemporaryName();
         writer.Append("(");
         EmitSubExpression(operand, RelationalPrecedence, writer, diagnostics);
         writer.Append($" is {{ }} {present} ? {entry}({present}) : ");
-        EmitEntering(new VoidLiteralExpression(value.Node, VoidReading.Singleton, absent), carrier, writer, diagnostics);
+        EmitEntering(absence, carrier, writer, diagnostics);
         writer.Append(")");
         return true;
     }

@@ -16,6 +16,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 internal sealed partial class SlotSensitivity
 {
+    private const int AssociatedDepth = 256;
+
     public static void Report(ProgramModelClass model, DiagnosticBag diagnostics)
     {
         Discover(model).Report(SourceBodies.Of(model), SourceDeclared(model), SourceTypes.ExtensionsOf(model), diagnostics);
@@ -53,15 +55,24 @@ internal sealed partial class SlotSensitivity
     {
         var routed = RoutedClosings(argument);
 
-        if(routed.Count == 0 || !visited.Add((parameter, argument)) || !reasons.TryGetValue(parameter, out var found))
+        if((routed.Count == 0 && (!associating.Contains(parameter) || visited.Count >= AssociatedDepth))
+            || !visited.Add((parameter, argument)) || !reasons.TryGetValue(parameter, out var found))
         {
             return null;
         }
 
         foreach(var reason in found)
         {
+            if(routed.Count == 0 && reason.Kind != Kind.Associated && !(reason.Target is { } followed && associating.Contains(followed)))
+            {
+                continue;
+            }
+
             switch(reason.Kind)
             {
+                case Kind.Associated when JudgeClr(reason.Target!, parameter, argument, visited) is var (reaching, filler):
+                    return (reaching, filler);
+
                 case Kind.TypeValue:
                     return ($"reads a type that mentions '{parameter.Name}' as a type value, and a CLR type cannot carry the slot's value", routed[0]);
 
@@ -89,6 +100,37 @@ internal sealed partial class SlotSensitivity
                     }
 
                     break;
+            }
+        }
+
+        return null;
+    }
+
+    private (string Reason, ConstructedType Closing)? JudgeClr(
+        TypeParameter judged, TypeParameter parameter, IMistType argument, HashSet<(TypeParameter, IMistType)> visited)
+    {
+        var filler = Substituted(judged, parameter, argument);
+
+        if(RoutedClosings(filler) is not [var closing, ..] || visited.Count >= AssociatedDepth || !visited.Add((judged, filler)))
+        {
+            return null;
+        }
+
+        foreach(var reason in ReasonsOf(judged))
+        {
+            var reached = Substituted(reason.Through ?? judged, parameter, argument);
+
+            if(reason.Kind == Kind.Clr && StructStamp.ZeroesOutsideRefinement(reached))
+            {
+                return ($"passes a type that mentions '{judged.Name}', which is '{TypeDisplay.Mist(filler)}' here, to a CLR generic, whose body no description "
+                    + "of the closing reaches and which may hand back a zeroed value", StructStamp.ZeroedOutsideRefinement(reached) ?? closing);
+            }
+
+            if(reason.Kind is Kind.Forwarded or Kind.Associated
+                && JudgeClr(reason.Target!, reason.Kind == Kind.Associated ? parameter : reason.Target!, reason.Kind == Kind.Associated ? argument : reached, visited)
+                    is var (inner, deeper))
+            {
+                return ($"passes a type that mentions '{judged.Name}' to '{reason.Target!.Name}' of '{SlotReach.Owner(reason.Target)}', which {inner}", deeper);
             }
         }
 

@@ -39,17 +39,17 @@ internal static class MethodEmitter
         }
 
         var hasStorageForm = AsyncStructReceiver.HasStorageForm(method);
+        var closing = method.ImplementedClosing;
+        var copy = UnionSpecialization.CopyOf(method);
+        var hidden = closing is null ? null : UnionSpecialization.Copied(QualifiedCall.HiddenName(method), copy);
         var receiver = hasStorageForm || AsyncStructReceiver.NeedsCell(method) ? RespelledGroups.OpenOwner(self!) : null;
         if(receiver is not null && !hasStorageForm && self is StructType structure && AsyncPromotion.Interner is { } interner
             && ConformanceAnalyzer.ReceiverChain(structure).Any(link =>
                 ContextCalls.Answers(link.Type, interner).Any(answer => ReferenceEquals(answer.Answer.Member, method))))
         {
-            EmitSlotReceiver(method, receiver, writer, diagnostics);
+            EmitSlotReceiver(method, receiver, hidden, writer, diagnostics);
         }
 
-        var closing = method.ImplementedClosing;
-        var copy = UnionSpecialization.CopyOf(method);
-        var hidden = closing is null ? null : UnionSpecialization.Copied(QualifiedCall.HiddenName(method), copy);
         var declared = StaticCopyReach.Modifiers(method, owner);
         declared = declared with
         {
@@ -191,10 +191,11 @@ internal static class MethodEmitter
         }
     }
 
-    private static void EmitSlotReceiver(Method method, IMistType receiver, CSharpWriter writer, DiagnosticBag diagnostics)
+    private static void EmitSlotReceiver(Method method, IMistType receiver, string? hidden, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         // The slot preserves the receiver copy that a C# async struct method captures on entry.
-        writer.WriteLine(MemberModifierEmitter.Emit(method.Modifiers with { Accessibility = StructAccessibility.Of(method.Modifiers.Accessibility, method.DeclaringType, method) }, emitReadonly: false) + EmitSignature(method, diagnostics, out var name));
+        var accessibility = hidden is null ? StructAccessibility.Of(method.Modifiers.Accessibility, method.DeclaringType, method) : Accessibility.Public;
+        writer.WriteLine(MemberModifierEmitter.Emit(method.Modifiers with { Accessibility = accessibility }, emitReadonly: false) + EmitSignature(method, diagnostics, out var name, hidden));
         ConstraintEmitter.Emit(Declared(method), writer, liftSlots: true);
         var cell = BodyEmitter.AsReceiverLoan($"new {AsyncLentLocations.CellType(TypeNameEmitter.Emit(receiver))}(this)", receiver, AsyncPromotion.Declaration(method));
         var arguments = ForwardingArguments(method);

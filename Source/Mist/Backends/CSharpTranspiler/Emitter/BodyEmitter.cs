@@ -6,6 +6,7 @@ using Mist.ProgramAnalysis;
 using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
+using Mist.ProgramModel.Construction.Binding.Expressions;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -210,14 +211,7 @@ internal static partial class BodyEmitter
             held.Add((flag, DropInsertion.EndChain(name, type, blockingAwaits, constructionReceiver)));
         }
 
-        var released = DropInsertion.ReleasedParameters(method, body, LifetimeLowering.Active);
-        foreach(var parameter in method.ParametersList.Where(parameter => LifetimeLowering.Active.FlagsOnlyReplacement(parameter)
-            && !released.Exists(ended => ReferenceEquals(ended.Parameter, parameter))))
-        {
-            _ = LifetimeLowering.EnterFlag(parameter, writer);
-        }
-
-        foreach(var (parameter, release) in released)
+        foreach(var (parameter, release) in DropInsertion.ReleasedParameters(method, body, LifetimeLowering.Active))
         {
             var flag = release is LifetimeRelease.Guarded ? LifetimeLowering.EnterFlag(parameter, writer) : null;
             var name = LocalNames.ParameterCell(parameter) is { } cell
@@ -327,10 +321,13 @@ internal static partial class BodyEmitter
                 }
             }
 
-            LifetimeLowering.FlagReplaced(statements[i], writer);
             if(statements[i] is LocalDeclarationStatement declaration)
             {
-                if(LifetimeLowering.ReleaseOf(declaration, Remainder(statements, i + 1), awaitFollows) is not LifetimeRelease.None and var release)
+                var later = Remainder(statements, i + 1);
+                var release = LifetimeLowering.ReleaseOf(declaration, later, awaitFollows);
+                var replaced = atExit(() => DeclareReplacedTasks(declaration, later, release, writer));
+                List<(string?, string)> owing = replaced is null ? [] : [(null, replaced)];
+                if(release is not LifetimeRelease.None)
                 {
                     string? guard;
                     using(Evaluating(declaration))
@@ -339,31 +336,32 @@ internal static partial class BodyEmitter
                         guard = LifetimeLowering.Declare(declaration, release, writer, diagnostics, awaitFollows);
                     }
 
-                    var ended = atExit(() => ReleaseLocal(declaration.Local, dropsResult: EndedValues.IsUnread(declaration, statements.Skip(i + 1))));
-                    EmitWrapped([(guard, ended)], 0, () =>
+                    var ended = atExit(() => ReleaseLocal(declaration.Local, dropsResult: EndedValues.IsUnread(declaration, later)));
+                    EmitWrapped([.. owing, (guard, ended)], 0, () =>
                     {
                         EmitRefReplays(declaration, writer, after: true);
                         EndInitializerLoans(declaration.Initializer, writer);
                         EmitSettled(writer);
                         emitFrom(i + 1, held: declaration.Local);
                     }, writer);
+                    _ = replacedTasks?.Remove(declaration.Local);
                     return;
                 }
 
                 using(Evaluating(declaration))
                 {
-                    if(LifetimeLowering.Active.FlagsOnlyReplacement(declaration.Local))
-                    {
-                        _ = LifetimeLowering.Declare(declaration, LifetimeRelease.None, writer, diagnostics, awaitFollows);
-                    }
-                    else
-                    {
-                        EmitStoredLocal(declaration, writer, diagnostics, awaitFollows, statements.Skip(i + 1));
-                    }
+                    EmitStoredLocal(declaration, writer, diagnostics, awaitFollows, statements.Skip(i + 1));
                 }
 
                 EndInitializerLoans(declaration.Initializer, writer);
                 EmitSettled(writer);
+                if(replaced is not null)
+                {
+                    EmitWrapped(owing, 0, () => emitFrom(i + 1), writer);
+                    _ = replacedTasks?.Remove(declaration.Local);
+                    return;
+                }
+
                 continue;
             }
 
@@ -439,7 +437,7 @@ internal static partial class BodyEmitter
         if(scope is ExpressionStatement statement && EndedValues.Discard(task) is not DiscardedLifetime.Scope)
         {
             held = TemporaryName();
-            type = ConditionalLowering.DeclareStarted((CoalesceExpression)Operands.Unwrapped(task), name, writer);
+            type = ConditionalLowering.DeclareStarted(Operands.Unwrapped(task), name, writer);
             EmitStatement(statement, writer, diagnostics);
         }
         else
@@ -1154,7 +1152,12 @@ internal static partial class BodyEmitter
                 ReportMissingIntrinsic(DiagnosticSnapshot.Symbol(unsupplied, IntrinsicSupply.Describe(unsupplied)), missing.Node, writer, diagnostics);
                 break;
 
-            case InvocationExpression located when AsyncStructReceiver.NeedsCell(located.Method) || SuppliesStorageForm(located):
+            case InvocationExpression losing when AsyncStructReceiver.LosesWrites(losing):
+                AsyncStructReceiver.RefuseDefault(losing.Method!, losing.Node, diagnostics);
+                writer.Append("default!");
+                break;
+
+            case InvocationExpression located when AsyncStructReceiver.NeedsCell(QualifiedCall.Callee(located)) || SuppliesStorageForm(located):
                 EmitAsyncStructCall(located, writer, diagnostics);
                 break;
 
@@ -1193,6 +1196,12 @@ internal static partial class BodyEmitter
                 writer.Append($"new {TypeNameEmitter.Emit(read.Type)}(");
                 EmitUnderlying(inlined, (read.Type as EnumType)?.UnderlyingType, writer, diagnostics);
                 writer.Append(")");
+                break;
+
+            case MemberAccessExpression read when DemandedVariant(read) is { } demanded:
+                writer.Append("(");
+                EmitMemberAccess(read, (read.TypeArguments, null), writer, diagnostics, null);
+                writer.Append($" ?? {demanded})");
                 break;
 
             case MemberAccessExpression memberAccess:
@@ -1398,7 +1407,7 @@ internal static partial class BodyEmitter
                 break;
 
             case AssignmentExpression assignment:
-                if(EmitCapturedRebind(assignment, writer, diagnostics))
+                if(EmitCapturedRebind(assignment, writer, diagnostics) || EmitTaskReplacement(assignment, writer, diagnostics))
                 {
                     break;
                 }
@@ -1437,8 +1446,9 @@ internal static partial class BodyEmitter
             case IndexExpression elementAccess:
                 ReportUnreachedSlice(elementAccess.Slice, elementAccess.Receiver.Type, elementAccess.Node, diagnostics);
 
-                using(LocatingValue(elementAccess.Receiver))
+                if(!EmitHeldElementReceiver(elementAccess.Receiver, writer, diagnostics))
                 {
+                    using var inPlace = LocatingValue(elementAccess.Receiver);
                     EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
                 }
 
@@ -1727,7 +1737,8 @@ internal static partial class BodyEmitter
                 break;
             case BackingFieldReferenceExpression backing:
                 var storage = BackingStorage.DeclaredField(backing.Property);
-                writer.Append(storage is not null && ReceiverSpelling.QualifiesBackingStorage
+                writer.Append(AbsorbedStorage.Declared(backing.Property) is { } absorbed ? absorbed
+                    : storage is not null && ReceiverSpelling.QualifiesBackingStorage
                     ? ReceiverSpelling.Qualifier(backing.Property.DeclaringType, backing.Property.Modifiers.IsStatic) + storage
                     : storage ?? "field");
                 break;
@@ -2083,17 +2094,35 @@ internal static partial class BodyEmitter
     }
 
     private static void EmitVariantComparison(
-        Expression scrutinee, Expression variant, CSharpWriter writer, DiagnosticBag diagnostics)
+        Expression scrutinee, ComparisonPattern variant, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var precedence = ClrEnumNumber.ComparedVariant(variant) is CastExpression ? PrefixPrecedence : GetPrecedence(BinaryOperatorKind.Equal);
         writer.Append("(");
-        writer.Append(VariantTest(RenderAt(scrutinee, variant is CastExpression ? PrefixPrecedence : GetPrecedence(BinaryOperatorKind.Equal), diagnostics), variant, diagnostics));
+        writer.Append(VariantTest(RenderAt(scrutinee, precedence, diagnostics), variant, diagnostics));
         writer.Append(")");
     }
 
-    private static string VariantTest(string value, Expression variant, DiagnosticBag diagnostics)
+    private static string VariantTest(string value, ComparisonPattern comparison, DiagnosticBag diagnostics)
     {
+        var variant = ClrEnumNumber.ComparedVariant(comparison);
+
+        if(ComparesOnlyPresent(comparison))
+        {
+            var present = TemporaryName();
+            return $"{value} is {{ }} {present} && {present} == {Render(variant, diagnostics)}";
+        }
+
         var number = variant is CastExpression cast ? $"({TypeNameEmitter.Emit(cast.Type)}?)" : "";
         return $"{number}{value} == {Render(variant, diagnostics)}";
+    }
+
+    private static bool ComparesOnlyPresent(ComparisonPattern comparison)
+    {
+        var compared = Unaliased(TypeNameEmitter.Closed(comparison.NarrowedType));
+
+        return OptionalUnion.InnerType(compared) is { } present
+            && ConversionRelation.CloneSourceOf(ConversionRelation.Unrefined(present)) is not null
+            && !EmittedEquality.Exists(compared, (EnumType)comparison.Bound.Type, interner: null);
     }
 
     /// <summary>
@@ -2251,12 +2280,9 @@ internal static partial class BodyEmitter
     /// <c>flag == d is Direction.North</c> written bare would re-associate to <c>(flag == d) == Direction.North</c>.
     /// </para>
     /// </summary>
-    private static Expression? EnumVariantTested(Pattern pattern)
+    private static ComparisonPattern? EnumVariantTested(Pattern pattern)
     {
-        return pattern is ComparisonPattern { Kind: ComparisonKind.Equal, Bound.Type: EnumType } comparison
-            ? ClrEnumNumber.ComparedVariant(comparison)
-            : null
-            ;
+        return pattern is ComparisonPattern { Kind: ComparisonKind.Equal, Bound.Type: EnumType } comparison ? comparison : null;
     }
 
     /// <summary>
@@ -2502,15 +2528,16 @@ internal static partial class BodyEmitter
 
     private static void ReportUnstatedElements(IMistType type, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
     {
-        var shared = SharesUnionEntry(patternSubject, type);
-
-        if(ErasedShape.UnstatedElements(type, shared) is { } sequence)
+        if(Unstated(type) is { } unstated)
         {
-            ReportSizedElementTest(sequence, node, diagnostics);
-            return;
+            ReportSizedElementTest(unstated, node, diagnostics);
         }
+    }
 
-        ReportUnstatedArguments(type, shared ? null : heldSubject, node, diagnostics);
+    private static IMistType? Unstated(IMistType type)
+    {
+        var shared = SharesUnionEntry(patternSubject, type);
+        return ErasedShape.UnstatedElements(type, shared) ?? ErasedArguments.Unstated(type, shared ? null : heldSubject);
     }
 
     private static void ReportUnstatedArguments(IMistType type, IMistType? subject, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
@@ -2618,6 +2645,15 @@ internal static partial class BodyEmitter
         {
             diagnostics.ReportAtNodeTyped(
                 BackendDiagnostics.UnsupportedUnionPattern, comparison.Node, null, DiagnosticSnapshot.Type(underlying, underlying.Name));
+            writer.Append("var _");
+            return;
+        }
+
+        if(matchedSubject is { } matched && UnknownUnions.Carrier(TypeNameEmitter.Closed(matched)) is not null
+            && UnknownUnions.Carrier(TypeNameEmitter.Closed(comparison.NarrowedType)) is { } union)
+        {
+            diagnostics.ReportAtNodeTyped(
+                BackendDiagnostics.UnsupportedUnionPattern, comparison.Node, null, DiagnosticSnapshot.Type(union, union.Name));
             writer.Append("var _");
             return;
         }
@@ -2862,7 +2898,11 @@ internal static partial class BodyEmitter
         // Static initialization has no instance or method to supply a factory, so a type parameter left without one
         // is built through its emitted C# constraint.
         var constraintFactory = constructionFactory is null && product is TypeParameter && newExpression.Arguments.Count > 0;
-        var target = constructionFactory is not null
+        var creatingMethod = splitConstructor is null && reachedConstructor is null && constructionFactory is null && product is not TypeParameter
+            && ReferenceEquals(declaration, selected?.DeclaringType) ? ChainGuards.Factory(selected) : null;
+        var target = creatingMethod is not null
+            ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{creatingMethod}("
+            : constructionFactory is not null
             ? $"{ConstructorWitnesses.Callable(constructionFactory, ReadFactory(constructionFactory))}("
             : constraintFactory
             ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
@@ -2873,7 +2913,7 @@ internal static partial class BodyEmitter
 
         var initialized = initialize ? UnsafeReach.Initializer(newExpression) : null;
 
-        var callsFactory = constructionFactory is not null || constraintFactory;
+        var callsFactory = constructionFactory is not null || constraintFactory || creatingMethod is not null;
 
         if(initialize && callsFactory && newExpression.Initializer.Count > 0 && initialized is null)
         {

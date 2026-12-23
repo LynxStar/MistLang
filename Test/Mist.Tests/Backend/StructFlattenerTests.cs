@@ -135,7 +135,7 @@ public sealed class StructFlattenerTests
     }
 
     [Fact]
-    public void AnInheritedGetOnlyOrInitProperty_GainsAPrivateSetter_WhileASettableOneIsAbsorbedAsDeclared()
+    public void AnInheritedGetOnlyProperty_GainsAPrivateSetter_WhileOneWithASetterIsAbsorbedAsDeclared()
     {
         var root = Struct("Root");
         var getter = new PropertyAccessor { IsAuto = true, Accessibility = Accessibility.Public };
@@ -148,16 +148,15 @@ public sealed class StructFlattenerTests
         var flattened = Flatten(leaf);
 
         Assert.Equal(3, flattened.Properties.Length);
+        Assert.Same(initOnly, flattened.Properties[1]);
         Assert.Same(settable, flattened.Properties[2]);
-        foreach(var (absorbed, declared) in flattened.Properties.Take(2).Zip([getOnly, initOnly]))
-        {
-            Assert.NotSame(declared, absorbed);
-            Assert.Equal((declared.Name, declared.Type, declared.Modifiers), (absorbed.Name, absorbed.Type, absorbed.Modifiers));
-            Assert.Same(declared.Getter, absorbed.Getter);
-            Assert.Same(declared.Initializer, absorbed.Initializer);
-            Assert.NotNull(absorbed.Setter);
-            Assert.Equal((true, false, Accessibility.Private), (absorbed.Setter.IsAuto, absorbed.Setter.IsInit, absorbed.Setter.Accessibility));
-        }
+        var absorbed = flattened.Properties[0];
+        Assert.NotSame(getOnly, absorbed);
+        Assert.Equal((getOnly.Name, getOnly.Type, getOnly.Modifiers), (absorbed.Name, absorbed.Type, absorbed.Modifiers));
+        Assert.Same(getOnly.Getter, absorbed.Getter);
+        Assert.Same(getOnly.Initializer, absorbed.Initializer);
+        Assert.NotNull(absorbed.Setter);
+        Assert.Equal((true, false, Accessibility.Private), (absorbed.Setter.IsAuto, absorbed.Setter.IsInit, absorbed.Setter.Accessibility));
 
         Assert.Equal<Property>([getOnly, initOnly, settable], Flatten(root).Properties);
     }

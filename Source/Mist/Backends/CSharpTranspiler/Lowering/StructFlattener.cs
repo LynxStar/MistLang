@@ -251,32 +251,25 @@ internal sealed class StructFlattener
     private static bool DeclaresSignature(
         StructType structType, IReadOnlyList<ConstructedType> path, Method candidate, IReadOnlyList<ConstructedType>? reached)
     {
-        foreach(var declared in structType.MethodsList)
+        var overloads = structType.MethodsList.Where(declared => declared.Name == candidate.Name).ToList();
+
+        if(overloads.Count == 0)
         {
-            if(SignatureKey(declared) == SignatureKey(candidate)
-                && Closing(declared.ImplementedClosing, path) == Closing(candidate.ImplementedClosing, reached))
-            {
-                return true;
-            }
+            return false;
         }
 
-        return false;
+        var inherited = TypeSubstitution.ForPath(receiver: null, [.. (reached ?? []).Skip(path.Count)], interner: null);
+        var signature = OverloadSignature.Of(candidate, inherited, interner: null);
+
+        return overloads.Exists(declared => signature == OverloadSignature.Of(declared, TypeSubstitution.Empty, interner: null)
+            && OverloadSignature.Conditions(declared).SequenceEqual(OverloadSignature.Conditions(candidate))
+            && Closing(declared.ImplementedClosing, path) == Closing(candidate.ImplementedClosing, reached));
     }
 
     private static string? Closing(IMistType? implemented, IReadOnlyList<ConstructedType>? path)
     {
         return implemented is null ? null
             : TypeSubstitution.ForPath(receiver: null, path ?? [], interner: null).Apply(implemented, interner: null).FullyQualifiedName;
-    }
-
-    /// <summary>
-    /// Return type is excluded because it does not distinguish overloads, so two methods differing
-    /// only in it would collide in C# as well.
-    /// </summary>
-    private static string SignatureKey(Method method)
-    {
-        var parameters = method.ParametersList.Select(p => p.Type.FullyQualifiedName);
-        return $"{method.Name}({string.Join(",", parameters)})";
     }
 
     /// <summary>

@@ -198,7 +198,7 @@ internal sealed partial class UnsafeReach : IDisposable
         return reach.accessors.Constructor(constructor, owner, creation.Type);
     }
 
-    public static Entries? Initializer(NewExpression creation)
+    public static Entries? Initializer(NewExpression creation, bool awaits)
     {
         if(current is not { } reach
             || Definition(creation.Type) is not MemberType created
@@ -209,6 +209,11 @@ internal sealed partial class UnsafeReach : IDisposable
         }
 
         var target = $"__initialized{reach.initializers++}";
+
+        if(awaits)
+        {
+            return reach.WrittenLater(creation, target);
+        }
 
         if(reach.absorbs && creation.Initializer.All(entry => entry.MemberName is not null && ReadonlySetters.InitializedBy(creation, entry) is null))
         {

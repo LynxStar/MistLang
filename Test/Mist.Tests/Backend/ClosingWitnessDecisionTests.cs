@@ -13,11 +13,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// Which type parameters <see cref="ClosingWitnesses"/> gives a witness, over hand-built sensitivity and closings
-/// (runtime-dependent-values design, <em>Identity by value: a closing as a type argument</em>): a marked parameter a
-/// closing of a value-routed type fills, one only plain types fill, a chain the closing reaches from its outermost
-/// writer, an abstract's method slot and its answer together, a reason no witness answers, a static constructor or
-/// static property, and which <c>new()</c> parameters build only through their constructor witness.
+/// Which type parameters <see cref="ClosingWitnesses"/> gives a witness.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class ClosingWitnessDecisionTests

@@ -13,8 +13,7 @@ namespace Mist.Tests.Backend;
 
 /// <summary>
 /// A union of type parameters that one instantiation closes to a single type, `A | B` with both `Token`, is released as that
-/// type: a holder of it is droppable and its release is the member's own, guarded for a reference that may be unset, never
-/// the bare value. A union that stays a union is released through its carrier.
+/// type, guarded for a reference that may be unset. A union that stays a union is released through its carrier.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class CollapsedUnionReleaseTests

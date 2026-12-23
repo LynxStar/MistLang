@@ -3028,7 +3028,10 @@ internal static partial class BodyEmitter
                 AsyncMemberPosition.Refuse(newExpression.Node, "an object initializer on an async construction", diagnostics);
             }
 
-            writer.Append(UnsafeReach.Factory(newExpression, HasArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList)) ?? $"{TypeNameEmitter.EmitNamed(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
+            var constructed = CreationSlotValues(newExpression.Type, diagnostics);
+            var supplies = HasArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList);
+            writer.Append(UnsafeReach.Factory(newExpression, supplies || constructed.Count > 0) ?? $"{TypeNameEmitter.EmitNamed(newExpression.Type)}.{AsyncConstruction.Factory(newExpression.Constructor!)}(");
+            writer.Append(string.Join(", ", constructed) + (supplies && constructed.Count > 0 ? ", " : ""));
             EmitArguments(newExpression.Arguments, newExpression.Constructor!.ParametersList, newExpression.ParameterTypes, writer, diagnostics, newExpression.Constructor);
             writer.Append(")");
             return;
@@ -3082,7 +3085,7 @@ internal static partial class BodyEmitter
             : constructionFactory is not null
             ? $"{restated?.Source ?? ConstructorWitnesses.Callable(constructionFactory, ReadFactory(constructionFactory))}("
             : constraintFactory
-            ? $"{TypeNameEmitter.Emit(newExpression.Type)}.{ConstructorConstraintInterfaces.MemberName}("
+            ? $"{ConstructorWitnesses.FromInterface(newExpression, product)}("
             : reachedConstructor is not null
                 ? $"{reachedConstructor}("
                 : $"new {TypeNameEmitter.EmitNamed(newExpression.Type)}("
@@ -3105,7 +3108,7 @@ internal static partial class BodyEmitter
 
         writer.Append(target);
         var slots = constructionFactory is null && product is not TypeParameter
-            ? SlotValues(Unaliased(TypeNameEmitter.Closed(product)), diagnostics)
+            ? CreationSlotValues(product, diagnostics)
             : [];
         var witnesses = declaration is null ? [] : DefaultWitnesses.ConstructionArguments(declaration, product, newExpression.Arguments.Any(DynamicOperands.Is));
         if(selected is not null && witnesses is not null)

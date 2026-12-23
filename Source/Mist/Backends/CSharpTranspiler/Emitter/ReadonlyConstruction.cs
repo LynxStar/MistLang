@@ -41,22 +41,28 @@ internal sealed record ReadonlyConstruction(Field Field, Expression Value)
 
     public void Emit(Constructor constructor, ConcreteType owner, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        var routed = SlotRoutes.Carried(owner);
         var marker = $"__Allocation_{AsyncConstruction.Suffix(constructor)}";
         var type = TypeEmitter.EmitTypeName(owner);
         var fieldType = TypeNameEmitter.Emit(Field.Type);
         var runtime = ConstructionLowering.TracksInstance(Field, TypeNameEmitter.Closed(Field.Type)) ? ConstructionLowering.Runtime() : null;
         var parameterType = runtime is null ? fieldType : $"({fieldType} Value, {runtime}.State Constructed)";
         writer.WriteLine($"private readonly struct {marker} {{ }}");
-        writer.WriteLine($"private {TypeEmitter.CleanName(owner)}({marker} _, {parameterType} value)");
+        writer.WriteLine($"private {TypeEmitter.CleanName(owner)}({string.Join(", ", SlotRoutes.HiddenParameters(routed).Prepend($"{marker} _"))}, {parameterType} value)");
         using(writer.Block())
         {
+            if(routed.Count > 0)
+            {
+                ValueRouteEmitter.EmitAssignments(owner, writer);
+            }
+
             var stored = runtime is null ? "value" : $"{runtime}.Store(value, out this.{ConstructionLowering.FieldName(Field)})";
             writer.WriteLine($"this.{IdentifierSpelling.Of(Field.Name)} = {stored};");
         }
 
         var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
         var accessibility = MemberModifierEmitter.Spell(MemberAccessibility.Of(constructor.Modifiers.Accessibility, owner, constructor));
-        writer.WriteLine($"{accessibility}static async {TypeNames.Of("System.Threading.Tasks.Task")}<{type}> {AsyncConstruction.Factory(constructor)}({parameters})");
+        writer.WriteLine($"{accessibility}static async {TypeNames.Of("System.Threading.Tasks.Task")}<{type}> {AsyncConstruction.Factory(constructor)}({string.Join(", ", SlotRoutes.HiddenParameters(routed).Append(parameters))})");
         using(writer.Block())
         {
             using var names = LocalNames.Enter(constructor.Body!, constructor.ParametersList.Select(parameter => parameter.Name), constructor);
@@ -64,7 +70,7 @@ internal sealed record ReadonlyConstruction(Field Field, Expression Value)
             var value = BodyEmitter.TemporaryName();
             var valueType = runtime is null ? fieldType : "var";
             BodyEmitter.EmitSequenced(Value, $"{valueType} {value} = ", writer, diagnostics, slot: Field.Type, constructionValue: runtime is not null);
-            writer.WriteLine($"return new {type}(default({marker}), {value});");
+            writer.WriteLine($"return new {type}({string.Join(", ", SlotRoutes.HiddenNames(routed).Prepend($"default({marker})"))}, {value});");
         }
     }
 }

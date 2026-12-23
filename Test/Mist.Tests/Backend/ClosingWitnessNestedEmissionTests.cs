@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
@@ -46,6 +47,49 @@ public sealed class ClosingWitnessNestedEmissionTests
     }
 
     [Fact]
+    public void AWitnessOfAStructNamedInsideItsEnclosingTypeCarriesTheSlotOfTheEnclosingInstance()
+    {
+        var cell = NestedCell();
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        using var within = BodyEmitter.Within(ring);
+
+        Assert.Equal(
+            "new MistClosing<Cell>([(int)(__Capacity)], static (__v, __s) => (__v is Probe.Ring.Cell __w1 && __w1.__Capacity == (int)__s[0]), "
+                + "static __s => Cell.__CreateDefault(((int)__s[0])))",
+            BodyEmitter.Witness(cell, null));
+    }
+
+    [Fact]
+    public void AWitnessOfATupleStampsTheNestedStructItHolds()
+    {
+        var cell = NestedCell();
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        using var within = BodyEmitter.Within(ring);
+
+        Assert.Contains(
+            "static __s => (Cell.__CreateDefault(((int)__s[0])), ",
+            BodyEmitter.Witness(new TupleType([cell, slots.Int]), null),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWitnessOfAGenericNestedStructCarriesTheEnclosingSlotBesideItsOwnArgument()
+    {
+        var cell = NestedCell();
+        cell.TypeParametersList.Add(new TypeParameter("U", 0, cell.Scope, cell));
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        using var within = BodyEmitter.Within(ring);
+
+        Assert.StartsWith(
+            "new MistClosing<Probe.Ring.Cell<int>>([(int)(__Capacity)], static (__v, __s) => (__v is Probe.Ring.Cell<int> __w1 && __w1.__Capacity == (int)__s[0]), ",
+            BodyEmitter.Witness(slots.Closed(cell, slots.Int), null),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ATestAgainstATypeNestedInAWitnessedGenericAsksTheEnclosingWitness()
     {
         var node = Nested(tester, "Node");
@@ -86,6 +130,17 @@ public sealed class ClosingWitnessNestedEmissionTests
         var closing = new ConstructedType(owner, [], enclosing);
         return new MemberAccessExpression(
             HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), closing), field.Name, slots.Int, member: new FieldResult(field, closing, []));
+    }
+
+    private StructType NestedCell()
+    {
+        var cell = new StructType("Cell", "Probe", new Scope(ring.Scope), ring, new BodyTypeTypeDeclarationNode())
+        {
+            Modifiers = new MemberModifiers { Accessibility = Accessibility.Public },
+        };
+        ring.NestedTypes.Add(cell);
+        _ = GenericDefaultShapes.Slot(cell, "K", slots.Int, HandBuiltModel.Literal(slots.Int, 9L));
+        return cell;
     }
 
     private static ClassType Nested(MemberType enclosing, string name)

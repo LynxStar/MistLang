@@ -94,7 +94,7 @@ internal sealed class UnsafeAccessors(MemberType? home, string prefix, Diagnosti
         return Declare((constructor, "suspending"), constructed, created, "new", (declaring, accessibility, name) =>
         [
             $"{Attribute}.StaticMethod, Name = \"{AsyncConstruction.Factory(constructor)}\")]",
-            $"{accessibility} static extern {Task(AccessorTarget.Itself(declaring))} {name}({Target(declaring, isStatic: true)}, {ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor)});",
+            $"{accessibility} static extern {Task(AccessorTarget.Itself(declaring))} {name}({string.Join(", ", SlotRoutes.HiddenParameters(SlotRoutes.Carried(declaring)).Prepend(Target(declaring, isStatic: true)))}, {ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor)});",
         ]);
     }
 

@@ -122,10 +122,10 @@ internal static partial class TypeEmitter
             var nativeStaticConstructor = flattened is not null && !StaticHolders.Keeps(type)
                 && StaticHolders.HasAbsorbedConstructor(flattened.Ancestors);
 
-            if(concrete is not null)
+            if(concrete is not null && !HeldFactories.Keeps(concrete))
             {
                 DefaultWitnesses.EmitStorage(concrete, writer);
-                anyEmitted = DefaultWitnesses.Stored(concrete).Count > 0 || ConstructorWitnesses.Stored(concrete).Count > 0;
+                anyEmitted = DefaultWitnesses.HasStorage(concrete);
             }
 
             var deferInstanceInitializers = StructFieldInitializers.Deferred(concrete);
@@ -365,6 +365,12 @@ internal static partial class TypeEmitter
             {
                 GenericCloneEmitter.EmitUnchangeability(concrete, writer, ref anyEmitted);
                 DropEmitter.ReportUnshared(concrete, diagnostics);
+            }
+
+            if(concrete is not null && HeldFactories.Keeps(concrete) && DefaultWitnesses.HasStorage(concrete))
+            {
+                SeparateMember(writer, ref anyEmitted);
+                HeldFactories.EmitStorage(DefaultWitnesses.StoredFactories(concrete), writer);
             }
 
             if(concrete is StructType structure && CloneDemand.Constructs(structure))

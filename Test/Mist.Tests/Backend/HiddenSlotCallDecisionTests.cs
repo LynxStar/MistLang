@@ -88,7 +88,7 @@ public sealed class HiddenSlotCallDecisionTests
         ConcreteType conformer = structure ? HandBuiltModel.Struct("Value") : HandBuiltModel.Class("Value");
         conformer.BaseAbstractTypes.Add(child);
         _ = Method(conformer, "Add", "Int32");
-        ConcreteType argument = derived ? HandBuiltModel.Class("Derived", conformer) : conformer;
+        var argument = derived ? HandBuiltModel.Class("Derived", conformer) : conformer;
         _ = Method(argument, name, rival);
         using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([bounded], [argument]));
 

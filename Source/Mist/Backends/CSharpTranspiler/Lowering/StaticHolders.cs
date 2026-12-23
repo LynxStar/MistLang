@@ -340,7 +340,9 @@ internal static class StaticHolders
 
     private static string Keyed(TypeParameter slot)
     {
-        return ByValue(slot) ? $"new {Runtime()}.Value<{SlotRoutes.Keyword(slot)}>({SlotRoutes.Hidden(slot)})" : SlotRoutes.Hidden(slot);
+        return ByValue(slot) ? $"new {Runtime()}.Value<{SlotRoutes.Keyword(slot)}>({SlotRoutes.Hidden(slot)})"
+            : !slot.IsDependent && ClosingWitnesses.AnyPassedToCopies ? $"{SlotRoutes.Hidden(slot)}?.Key"
+            : SlotRoutes.Hidden(slot);
     }
 
     private static string Opened(TypeParameter slot, string read)

@@ -123,6 +123,50 @@ public sealed class QualifiedDefaultRestatementTests
         Assert.Equal(QualifiedCall.HiddenName(text), called[shape.OfText.FullyQualifiedName]);
     }
 
+    [Fact]
+    public void ADefaultRestatedOnAClassThatListsTheClosingAgain_CallsThatClassesOwnMember()
+    {
+        var shape = new QualifiedFixture();
+        _ = shape.Concrete.BaseAbstractTypes.Remove(shape.OfText);
+        var twice = QualifiedFixture.Default(shape.Contract, "Twice", shape.Integer);
+        _ = QualifiedFixture.Qualified(shape.Concrete, shape.OfInt, "Pick", shape.Integer);
+        var again = shape.Fragment.Class("Again");
+        again.BaseType = shape.Concrete;
+        again.BaseAbstractTypes.Add(shape.OfInt);
+        var own = DeclarationFragments.Method(again, "Pick", shape.Integer);
+        _ = QualifiedFixture.Qualified(again, shape.Fragment.Abstract("IOther"), "Pick", shape.Integer);
+
+        var restated = Assert.Single(DefaultMemberDuplication.For(again, again.MethodsList));
+
+        Assert.Same(twice, restated.Method);
+        using var restating = QualifiedCall.Restating(again, twice, restated.Path);
+        Assert.Null(QualifiedCall.Name(again, shape.Slot));
+        using var names = OverloadNames.Enter([again.MethodsList]);
+        Assert.NotNull(OverloadNames.Of(own));
+        Assert.Equal(OverloadNames.Of(own), QualifiedCall.Name(again, shape.Slot));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADefaultRestatedAtAClosingAPlainMemberFills_CallsItAndNotAnotherClosingsQualifiedMember(bool structure)
+    {
+        var shape = new QualifiedFixture();
+        var child = shape.Fragment.Abstract("IChild");
+        child.BaseAbstractTypes.Add(shape.OfInt);
+        var shout = QualifiedFixture.Default(child, "Shout", shape.Integer);
+        ConcreteType solo = structure ? new StructType("Solo", "Refusal", null, null, null) : shape.Fragment.Class("Solo");
+        solo.BaseAbstractTypes.AddRange([child, shape.OfText]);
+        _ = QualifiedFixture.Qualified(solo, shape.OfText, "Pick", shape.Text);
+        var plain = DeclarationFragments.Method(solo, "Pick", shape.Integer);
+        using var names = OverloadNames.Enter([solo.MethodsList]);
+        using var restating = QualifiedCall.Restating(solo, shout, []);
+
+        Assert.NotNull(OverloadNames.Of(plain));
+        Assert.Equal(OverloadNames.Of(plain), QualifiedCall.Name(solo, shape.Slot));
+        Assert.Null(QualifiedCall.Through(solo, shape.Slot));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

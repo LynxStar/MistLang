@@ -20,12 +20,10 @@ internal enum HeldAt
 /// <summary>
 /// What each side of a slot nested in a type argument or an array's element holds where a call's own value
 /// meets a name written for its refinement (runtime-dependent-values Requirements 1.1, 1.7, 2.3 and 2.5). Both
-/// sides spell the slot with the same name, as <c>Cell&lt;x&gt;[]</c> and <c>Cell&lt;x&gt;[]</c>, so the message
-/// says how they differ, why a nested slot must match exactly, and what the program can write instead.
+/// sides spell the slot with the same name, so the message has to say how they differ.
 /// <see cref="Returned"/> is the side the call's value is on: its result, or the argument its parameter takes.
-/// The call's result is offered the fix its site (<see cref="HeldAt"/>) allows: <c>var</c> only for a local it
-/// initializes, a new local for an assignment, and a dependent parameter for a method's return or for a parameter of
-/// one of the program's own methods; elsewhere no fix is offered.
+/// The fix for an argument changes the declaration of the method that takes it, so it is offered only for one of
+/// the program's own methods.
 /// </summary>
 internal sealed record NestedHolding(SlotCapture Own, bool Returned, string Element, string Refinement, string? Container)
 {

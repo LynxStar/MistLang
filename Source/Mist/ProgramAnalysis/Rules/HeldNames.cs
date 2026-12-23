@@ -10,8 +10,8 @@ namespace Mist.ProgramAnalysis.Rules;
 
 internal static class HeldNames
 {
-    // A value keeps the name it was recorded under while that name still holds it. Once the program writes that name, the value is
-    // spelled by a holder that still holds it, one the use reads before the first bound; with none, the recorded name stays.
+    // A value keeps its recorded name while that name still holds it. Once the program writes another value to that name, the value
+    // is spelled by a holder that still holds it, preferring one the use reads; with none, the recorded name stays.
     public static IReadOnlyDictionary<Value, string> Of(Bindings bindings, IEnumerable<Value> values, IReadOnlyList<string> read)
     {
         return Of(Named(bindings, bindings.Order), values, read);

@@ -2219,7 +2219,7 @@ internal static partial class BodyEmitter
     {
         var storage = EmitSwitchSubject(switchExpression, SwitchPrecedence + 1, writer, diagnostics, out var live, native: true);
         writer.Append(" switch { ");
-        EmitList.Separated(PackTuplePatterns.Reached(switchExpression.Arms), ", ", writer, arm =>
+        EmitList.Separated(PackTuplePatterns.Reached(switchExpression), ", ", writer, arm =>
         {
             EmitArmTest(arm, switchExpression, storage, writer, diagnostics, live);
             writer.Append(" => ");

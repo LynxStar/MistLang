@@ -77,7 +77,7 @@ internal static partial class BodyEmitter
     {
         using var patterns = LocalNames.EnterPatterns();
         var plan = LifetimeLowering.Active;
-        var arms = PackTuplePatterns.Reached(choice.Arms).ToList();
+        var arms = PackTuplePatterns.Reached(choice).ToList();
         if(ReportsPatternSuspension(choice, arms.SelectMany(plan.Bound).OfType<RelevantPatternLifetime>(), diagnostics))
         {
             return;

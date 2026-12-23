@@ -93,6 +93,12 @@ internal static partial class AbstractDispatch
         }
 
         var read = bound ?? (receiver is null ? "this" : BodyEmitter.RenderAt(receiver, BodyEmitter.PostfixPrecedence, diagnostics ?? new DiagnosticBag()));
+
+        if(Bounds(receiver?.Type ?? enclosing).Any(held => Definition(held) is ConcreteType))
+        {
+            read = $"(({TypeNameEmitter.Emit(closing)}){read})";
+        }
+
         var kept = route is null || routing is not { } routes ? [] : routes.Kept[method.SourceDeclaration ?? method];
         var factories = routing is { } routed ? KeptFactories(kept, routed.Closing) : [];
         return [.. kept.Select(parameter => $"default({TypeNameEmitter.Emit(parameter)})!"), .. ConstructorWitnesses.Arguments(factories, closing),

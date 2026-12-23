@@ -18,6 +18,7 @@ namespace Mist.ProgramAnalysis;
 /// The constraints a .NET extension places on the type parameters its receiver closes. The C# compiler drops an
 /// extension whose constraints fail and calls another of the name that applies, so a failure is refused only where no
 /// other it finds could take the call; it also looks in each namespace a dotted one is nested in, which Mist does not.
+/// It converts the receiver of a call to a span, by tuple element or by variance, and that of a method group it does not.
 /// A body over an open type parameter can be emitted once per closing, so an open argument is refused only what no
 /// closing of it satisfies.
 /// </summary>
@@ -39,7 +40,8 @@ internal static class ProjectedReceiverConstraints
         }
 
         var failures = Failures(block, closing, ((Expression)node).Node, model).ToList();
-        return failures.Count > 0 && receiver is not null && HasRival(method, block, receiver, supplied, model, callSite) ? [] : failures;
+        return failures.Count > 0 && receiver is not null
+            && HasRival(method, block, receiver, supplied, node is InvocationExpression, model, callSite) ? [] : failures;
     }
 
     private static IEnumerable<(TypeArgumentClosing Closing, TypeParameterConstraint Constraint)> Failures(
@@ -60,7 +62,7 @@ internal static class ProjectedReceiverConstraints
 
         return ConstraintAnalyzer.Closed(constraint, closing.Closing, model.TypeInterner) switch
         {
-            TypeConstraint required => !Ancestry(closing.Argument, model).MayBe(required.ConstraintType),
+            TypeConstraint required => !Ancestry(closing.Argument, model).MayConvertTo(required.ConstraintType),
             ConstructorConstraint => IsSettled(closing.Argument, isKind: false, model),
             { Kind: TypeParameterConstraintKind.Class } => IsSettled(closing.Argument, isKind: true, model),
             _ => true,
@@ -79,7 +81,8 @@ internal static class ProjectedReceiverConstraints
         };
     }
 
-    private static bool HasRival(Method chosen, ExtensionBlock block, Expression receiver, int? supplied, AnalysisModel model, Scope? callSite)
+    private static bool HasRival(
+        Method chosen, ExtensionBlock block, Expression receiver, int? supplied, bool isCall, AnalysisModel model, Scope? callSite)
     {
         var imported = callSite is null ? null : ExtensionLookup.VisibleNamespaces(callSite);
         var enclosing = callSite is null ? [] : ExtensionLookup.EnclosingNamespaces(callSite);
@@ -88,7 +91,7 @@ internal static class ProjectedReceiverConstraints
 
         return model.Extensions.Any(other => !ReferenceEquals(other, block) && other.ResolvedReceiverType is { } taken && isVisible(other.NamespaceName)
             && other.MethodsList.Exists(method => method.Name == chosen.Name && Takes(method, supplied))
-            && candidates.Exists(candidate => MayExtend(other, taken, candidate.Type, candidate.Ancestry, receiver.Node, model)));
+            && candidates.Exists(candidate => MayExtend(other, taken, candidate.Type, candidate.Ancestry, receiver.Node, isCall, model)));
 
         bool isVisible(string declaring)
         {
@@ -103,15 +106,15 @@ internal static class ProjectedReceiverConstraints
     }
 
     private static bool MayExtend(
-        ExtensionBlock block, IMistType taken, IMistType given, ClrAncestry ancestry, SyntaxNode node, AnalysisModel model)
+        ExtensionBlock block, IMistType taken, IMistType given, ClrAncestry ancestry, SyntaxNode node, bool isCall, AnalysisModel model)
     {
-        taken = OptionalUnion.InnerType(taken) ?? taken;
-        if(taken is TypeParameter parameter && block.TypeParametersList.Contains(parameter))
+        var held = OptionalUnion.InnerType(taken) ?? taken;
+        if(held is TypeParameter parameter && block.TypeParametersList.Contains(parameter))
         {
             return !Failures(block, TypeSubstitution.ForParameters([parameter], [given]), node, model).Any();
         }
 
-        return block.TypeParametersList.Count > 0 ? ancestry.MayClose(taken) : ancestry.MayBe(taken);
+        return (isCall && ancestry.MayPassAs(taken)) || (block.TypeParametersList.Count > 0 ? ancestry.MayClose(held) : ancestry.MayBe(held));
     }
 
     private static ClrAncestry Ancestry(IMistType type, AnalysisModel model)

@@ -199,6 +199,75 @@ public sealed class ProjectedReceiverConstraintTests
         Assert.Equal(refused, IsRefused(FrameFragments.Call(Extension("type", receiver), HandBuiltModel.Literal(receiver), 0)));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("array int", "view int", false)]
+    [InlineData("array int", "span int", false)]
+    [InlineData("array int", "view open", false)]
+    [InlineData("array int", "span open", false)]
+    [InlineData("array int", "view object", true)]
+    [InlineData("array string", "view object", false)]
+    [InlineData("array string", "span object", true)]
+    [InlineData("string", "view char", false)]
+    [InlineData("string", "span char", true)]
+    [InlineData("string", "view open", true)]
+    [InlineData("span int", "view int", false)]
+    [InlineData("view int", "span int", true)]
+    [InlineData("view string", "view object", false)]
+    [InlineData("pair string int", "pair object int", false)]
+    [InlineData("pair int int", "pair object int", false)]
+    [InlineData("pair int int", "pair string int", true)]
+    [InlineData("pair int int", "optional pair object int", true)]
+    [InlineData("pair optional marked int", "pair mark int", false)]
+    [InlineData("pair pair string int int", "pair pair object int int", false)]
+    [InlineData("func int string", "func int object", false)]
+    [InlineData("func object int", "func string int", false)]
+    [InlineData("func string int", "func object object", true)]
+    [InlineData("func int void", "func int object", true)]
+    [InlineData("func string int", "func object int", true)]
+    [InlineData("func int object", "func int string", true)]
+    [InlineData("array int", "view int", true, true)]
+    [InlineData("pair string int", "pair object int", true, true)]
+    [InlineData("func int string", "func int object", true, true)]
+    public void OnlyACallConvertsItsReceiverForAnotherExtension(string given, string taken, bool refused, bool isGroup = false)
+    {
+        DeclareDelegateBase();
+        Assert.True(built.Model.RegisterType(new StructType("ValueTuple<,>", "System", new Scope(null), null, null) { Assembly = MistAssembly.Ambient }));
+        var other = Extension("none", built.Type("Int32")).ClosedBlock!;
+        other.ResolvedReceiverType = Read(new Queue<string>(taken.Split(' ')), other.TypeParametersList[0]);
+        if(!taken.Contains("open", StringComparison.Ordinal))
+        {
+            other.TypeParametersList.Clear();
+        }
+
+        Declare(other.MethodsList[0]);
+        var receiver = Read(new Queue<string>(given.Split(' ')), other.ResolvedReceiverType);
+        var method = Extension("type", receiver);
+        var value = HandBuiltModel.Literal(receiver);
+
+        Assert.Equal(refused, IsRefused(isGroup
+            ? new FunctionReferenceExpression(HandBuiltModel.Node(), value, method, new FunctionType([], method.ReturnType))
+            : FrameFragments.Call(method, value, 0)));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("func int string", "func int object", false)]
+    [InlineData("func int int", "func int object", true)]
+    [InlineData("func int object", "func int string", true)]
+    [InlineData("pair optional marked int", "pair mark int", true)]
+    [InlineData("array int", "view int", true)]
+    public void OnlyAReferenceConversionOfTheArgumentSatisfiesAConstraint(string given, string required, bool refused)
+    {
+        DeclareDelegateBase();
+        Assert.True(built.Model.RegisterType(new StructType("ValueTuple<,>", "System", new Scope(null), null, null) { Assembly = MistAssembly.Ambient }));
+        var receiver = Read(new Queue<string>(given.Split(' ')), mark);
+        var method = Extension("none", receiver);
+        method.ClosedBlock!.TypeParametersList[0].ConstraintsList.Add(new TypeConstraint(Read(new Queue<string>(required.Split(' ')), mark)));
+
+        Assert.Equal(refused, IsRefused(FrameFragments.Call(method, HandBuiltModel.Literal(receiver), 0)));
+    }
+
     [Fact]
     [Trait("Tier", "2")]
     public void AnArrayIsReportedAsHavingNoValueToCreate()
@@ -207,6 +276,27 @@ public sealed class ProjectedReceiverConstraintTests
         var use = FrameFragments.Call(Extension("new", receiver), HandBuiltModel.Literal(receiver), 0);
 
         Assert.Equal(ProgramModelDiagnostics.ClosingHasNoValue.Number, Assert.Single(built.Analyze(new ConstraintAnalyzer(), use)).Number);
+    }
+
+    private IMistType Read(Queue<string> words, IMistType open)
+    {
+        return words.Dequeue() switch
+        {
+            "int" => built.Type("Int32"),
+            "string" => built.Type("String"),
+            "char" => built.Type("Char"),
+            "void" => built.Type("Void"),
+            "object" => new ClassType("Object", "System", new Scope(null), null, null) { Assembly = MistAssembly.Ambient },
+            "mark" => mark,
+            "marked" => Given("marked struct"),
+            "array" => new ConstructedType(built.Type("Array<,>"), [Read(words, open)]),
+            "span" => new ConstructedType(built.Type("Span<,>"), [Read(words, open)]),
+            "view" => new ConstructedType(built.Type("ReadOnlySpan<,>"), [Read(words, open)]),
+            "optional" => new UnionType([built.Type("Void"), Read(words, open)]),
+            "pair" => new TupleType([Read(words, open), Read(words, open)]),
+            "func" => new FunctionType([Read(words, open)], Read(words, open)),
+            _ => open,
+        };
     }
 
     private void DeclareDelegateBase()

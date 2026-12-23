@@ -12,6 +12,8 @@ namespace Mist.ProgramAnalysis;
 /// <c>IComparable</c> only there. Where some of them are not known, as those of an open type parameter are not, since
 /// its closing may have more, <see cref="MayBe"/> answers true. A delegate read from metadata is a function type that
 /// remembers it and one written in Mist is the delegate itself, so what is asked for is always put by the delegate's name.
+/// <see cref="MayPassAs"/> adds the conversions C# makes of an extension's receiver and of no type argument: to a span,
+/// and of a tuple by element.
 /// </summary>
 internal sealed class ClrAncestry
 {
@@ -71,6 +73,59 @@ internal sealed class ClrAncestry
             || (type, open) is (ITupleType, ITupleType) or (IFunctionType, IFunctionType));
     }
 
+    public bool MayConvertTo(IMistType required)
+    {
+        return MayBe(required) || reached.Exists(type => MayVary(type, Named(EmittedType.Stored(required, interner))));
+    }
+
+    public bool MayPassAs(IMistType taken)
+    {
+        taken = Named(EmittedType.Stored(taken, interner));
+        return MayConvertTo(taken) || reached.Exists(type => MayView(type, taken) || (EmittedType.Elements(type) is { } given
+            && EmittedType.Elements(taken) is { } slots && given.Count == slots.Count && given.Zip(slots).All(pair => ElementMayPassAs(pair.First, pair.Second))));
+    }
+
+    private bool ElementMayPassAs(IMistType given, IMistType taken)
+    {
+        return new ClrAncestry(given, interner, declared).MayPassAs(taken)
+            || (EmittedType.NullableValue(given) is { } value && !EmittedType.IsValue(taken) && ElementMayPassAs(value, taken));
+    }
+
+    private bool MayView(IMistType type, IMistType taken)
+    {
+        if(taken is not ConstructedType { Definition: var view, TypeArguments: [var element, ..] })
+        {
+            return false;
+        }
+
+        var isReadOnly = Is(view, WellKnownTypes.ReadOnlySpan);
+        return type switch
+        {
+            _ when !isReadOnly && !Is(view, WellKnownTypes.Span) => false,
+            ConstructedType { ClrNonVectorArrayRank: null, TypeArguments: [var held, ..] } viewed
+                when Is(viewed.Definition, WellKnownTypes.Array) || (isReadOnly && WellKnownTypes.HasErasedLength(viewed.Definition))
+                => isReadOnly ? MayRefer(held, element) : MayAgree(held, element, isVariant: false),
+            _ => isReadOnly && Is(type, WellKnownTypes.String) && Is(element, WellKnownTypes.Char),
+        };
+    }
+
+    private static bool Is(IMistType type, WellKnownType known)
+    {
+        return type.FullyQualifiedName == known.FullyQualifiedName;
+    }
+
+    private bool MayVary(IMistType type, IMistType required)
+    {
+        return (type, required) is (IFunctionType given, IFunctionType taken) && given.ParameterTypes.Count == taken.ParameterTypes.Count
+            && MayRefer(given.ReturnType, taken.ReturnType) && taken.ParameterTypes.Zip(given.ParameterTypes).All(pair => MayRefer(pair.First, pair.Second));
+    }
+
+    private bool MayRefer(IMistType from, IMistType to)
+    {
+        return MayAgree(from, to, isVariant: false)
+            || (!EmittedType.IsValue(from) && !EmittedType.IsValue(to) && new ClrAncestry(from, interner, declared).MayConvertTo(to));
+    }
+
     private static IMistType Named(IMistType type)
     {
         return type switch
@@ -107,14 +162,14 @@ internal sealed class ClrAncestry
 
         var count = Math.Min(given.TypeArguments.Count, taken.TypeArguments.Count);
         return definition.TypeParametersList.Where(parameter => !parameter.IsDependent && parameter.Ordinal < count)
-            .All(parameter => MayAgree(given.TypeArguments[parameter.Ordinal], taken.TypeArguments[parameter.Ordinal], parameter, definition));
+            .All(parameter => MayAgree(given.TypeArguments[parameter.Ordinal], taken.TypeArguments[parameter.Ordinal],
+                definition.Assembly.Kind != MistAssemblyKind.Ambient || parameter.ClrDeclaresOut || parameter.ClrDeclaresIn));
     }
 
-    private bool MayAgree(IMistType given, IMistType taken, TypeParameter parameter, MemberType definition)
+    private bool MayAgree(IMistType given, IMistType taken, bool isVariant)
     {
-        return given is ErrorType or NotProjectedType || taken is ErrorType or NotProjectedType || EmittedType.IsSame(given, taken, interner)
-            || ((definition.Assembly.Kind != MistAssemblyKind.Ambient || parameter.ClrDeclaresOut || parameter.ClrDeclaresIn)
-                && !EmittedType.IsValue(given) && !EmittedType.IsValue(taken));
+        return given is ErrorType or NotProjectedType || taken is ErrorType or NotProjectedType || ContextKeys.IsOpen(given) || ContextKeys.IsOpen(taken)
+            || EmittedType.IsSame(given, taken, interner) || (isVariant && !EmittedType.IsValue(given) && !EmittedType.IsValue(taken));
     }
 
     private IReadOnlyList<IMistType> Above(IMistType type)

@@ -228,9 +228,11 @@ public sealed class AbsorbedAbstractsTests
     }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public void AWithBlockOnTheBase_AnswersUnlessANearerStructListsTheClosingAgain(bool lists, bool implements)
+    [InlineData(false, false, 2)]
+    [InlineData(false, true, 2)]
+    [InlineData(true, false, 2)]
+    [InlineData(true, true, 0)]
+    public void AWithBlockOnTheBase_AnswersUnlessANearerStructListsTheClosingAgainAndFillsIt(bool lists, bool fills, int answered)
     {
         var hold = Contract("IHold");
         var child = Abstract("IChild");
@@ -238,11 +240,26 @@ public sealed class AbsorbedAbstractsTests
         var root = Struct("Root");
         _ = Map(root, hold);
         var again = Struct("Again", root, lists ? [child] : []);
-        _ = Held(again);
-        _ = Size(again);
+        if(fills)
+        {
+            _ = Held(again);
+            _ = Size(again);
+        }
 
-        Assert.Equal(implements ? 2 : 0, AbsorbedAbstracts.Mappings(again).Count);
-        Assert.Equal(implements, Emit(again).Contains("IHold.Held()", StringComparison.Ordinal));
+        Assert.Equal(answered, AbsorbedAbstracts.Mappings(again).Count);
+        Assert.Equal(answered > 0, Emit(again).Contains("IHold.Held()", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AWithBlockOnTheBase_YieldsTheSlotANearerStructQualifiesAndKeepsTheOther()
+    {
+        var hold = Contract("IHold");
+        var root = Struct("Root");
+        _ = Map(root, hold);
+        var again = Struct("Again", root, hold);
+        _ = Held(again, hold);
+
+        Assert.IsType<PropertyMapping>(Assert.Single(AbsorbedAbstracts.Mappings(again)));
     }
 
     [Theory]
@@ -539,7 +556,7 @@ public sealed class AbsorbedAbstractsTests
     }
 
     [Fact]
-    public void ADefaultOfAnAbstractTheDerivedStructListsAgain_KeepsItsNameAndCallsThePlainMember()
+    public void ADefaultOfAnAbstractTheDerivedStructListsAgain_KeepsItsNameAndCallsTheMappedMember()
     {
         var hold = Contract("IHold");
         var both = Default(hold, "Both");
@@ -552,7 +569,8 @@ public sealed class AbsorbedAbstractsTests
 
         Assert.Null(Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList)).GeneratedName);
         using var restating = QualifiedCall.Restating(leaf, both, []);
-        Assert.Null(QualifiedCall.Name(leaf, hold.MethodsList[0]));
+        Assert.StartsWith("__conformance", QualifiedCall.Name(leaf, hold.MethodsList[0]), StringComparison.Ordinal);
+        Assert.Contains("int IHold.Held() => this.Own();", Emit(leaf), StringComparison.Ordinal);
     }
 
     private Method Default(AbstractType owner, string name, params Parameter[] parameters)

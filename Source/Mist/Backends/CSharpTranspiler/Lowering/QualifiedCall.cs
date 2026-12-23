@@ -292,7 +292,14 @@ internal static class QualifiedCall
         var plain = Plain(type, slot, substitution);
 
         return plain is null || (onSelf && !ReferenceEquals(plain, mapped) && QualifiedAnswers.SlotOwner(selected) is { } abstractType
-            && ConversionClassifier.ClosingsOf(type, abstractType).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).Skip(1).Any());
+            && (!MapsWhatItLists(type, answer)
+                || ConversionClassifier.ClosingsOf(type, abstractType).DistinctBy(closing => closing.FullyQualifiedName, StringComparer.Ordinal).Skip(1).Any()));
+    }
+
+    private static bool MapsWhatItLists(ConcreteType type, QualifiedAnswers.ClosingAnswer answer)
+    {
+        return type.ConformancesList.Exists(conformance => conformance.Mappings.Contains(answer.Mapping))
+            && AbstractInheritance.Reached(type.BaseAbstractTypes, interner: null).Any(reached => ContextKeys.Same(reached.Type, answer.Closing));
     }
 
     public static bool IsHidden(string name, Method method)

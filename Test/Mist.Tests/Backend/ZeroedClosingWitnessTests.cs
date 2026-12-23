@@ -44,12 +44,25 @@ public sealed class ZeroedClosingWitnessTests
 
         var lines = TypeBody(tester);
 
-        Assert.Contains("private readonly MistClosing<T> __closing_Tǀ;", lines);
-        Assert.Contains("internal readonly MistClosing<T> __closing_T => __closing_Tǀ ?? MistClosing<T>.Zeroed;", lines);
-        Assert.Contains("this.__closing_Tǀ = __closing_T;", lines);
+        Assert.Contains("private readonly MistWitness<T> __closing_Tǀ;", lines);
+        Assert.Contains("internal readonly MistClosing<T> __closing_T => __closing_Tǀ.Read;", lines);
+        Assert.Contains("this.__closing_Tǀ = new MistWitness<T>(__closing_T);", lines);
         Assert.Contains("return (x is var __e1 && __closing_T.Is(__e1));", lines);
         Assert.DoesNotContain(Kept, lines);
         Assert.Contains(Shared, Runtime());
+    }
+
+    [Fact]
+    public void AMissingWitnessEqualsTheOneItIsReadAs()
+    {
+        using var routes = SlotRoutes.Enter([capacity]);
+        using var witnesses = Decided(slots.Closed(tester, slots.Closed(ring, slots.Literal(3))), slots.Closed(tester, slots.Int));
+
+        var runtime = Runtime();
+
+        Assert.Contains("public MistClosing<T> Read => given ?? MistClosing<T>.Zeroed;", runtime);
+        Assert.Contains("public override bool Equals(object other) => other is MistWitness<T> held && object.Equals(Read, held.Read);", runtime);
+        Assert.Contains("public override int GetHashCode() => Read?.GetHashCode() ?? 0;", runtime);
     }
 
     [Fact]
@@ -60,7 +73,7 @@ public sealed class ZeroedClosingWitnessTests
 
         var lines = TypeBody(tester);
 
-        Assert.Contains("internal readonly MistClosing<T> __closing_T => __closing_Tǀ ?? MistClosing<T>.Zeroed;", lines);
+        Assert.Contains("internal readonly MistClosing<T> __closing_T => __closing_Tǀ.Read;", lines);
         Assert.DoesNotContain(Kept, lines);
         Assert.Contains(Shared, Runtime());
     }

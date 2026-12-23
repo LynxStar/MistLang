@@ -1816,6 +1816,12 @@ share answers only where both ask the same question, which `int | string` and
 by value, since a union alone gives a parameter its witness. A program whose
 witnessed types are all classes has no marks and keeps its C#.
 
+The hidden field is not one the program declares, so it must not tell two
+structs apart that C# compares by their fields. A struct keeps its witness in a
+small struct of its own, whose equality and hash are those of the witness it is
+read as: a zeroed `Tester<int>` equals `new Tester<int>()`, and the witness is
+still stored as it came, with any stamp it carries.
+
 `new T[k]` in a generic body also zeroes an ordinary struct whose declared
 default is not zero: `Blank<Pt>()` with `X = 5` prints 0 at ad262e7e, against
 definite-assignment Requirement 4.1b. The stamp a witness carries would fix

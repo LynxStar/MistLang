@@ -61,17 +61,22 @@ internal sealed partial class UnsafeReach
     /// </summary>
     public static IMistType? EnclosingOwner(MemberType declaring)
     {
-        if(writer is null || absorber is not { } reach || DerivesFrom(reach.home, declaring))
+        if(writer is null || absorber is not { } reach || DerivesFrom(reach.home, declaring) || Around(writer, declaring) is not { } around)
         {
             return null;
         }
 
+        var open = Itself(around.Place);
+        return reach.Encloses(around.Place) && ConversionRelation.IsIdentity(open, TypeNameEmitter.Closed(open)) ? null : around.Closing;
+    }
+
+    internal static (MistType Place, IMistType Closing)? Around(MemberType writer, MemberType declaring)
+    {
         for(var place = writer.DeclaringType; place is not null; place = place.DeclaringType)
         {
             if(DerivesFrom(place, declaring))
             {
-                var open = Itself(place);
-                return reach.Encloses(place) && ConversionRelation.IsIdentity(open, TypeNameEmitter.Closed(open)) ? null : ClosedOwner(declaring, open);
+                return (place, ClosedOwner(declaring, Itself(place)));
             }
         }
 

@@ -32,6 +32,22 @@ public sealed class CopyReachTests
         _ = DeclarationFragments.Parameter(outer, outer.Scope, "T");
     }
 
+    [Theory]
+    [InlineData(true, Accessibility.Internal)]
+    [InlineData(false, Accessibility.Private)]
+    public void AStaticThatABodyReachesFromTheStructAbsorbingIt_IsInternalWhereThatStructIsInAnotherCopy(bool isAnother, Accessibility written)
+    {
+        var made = new Field("made", integer, OwnershipKind.Unrestricted, Static(Accessibility.Private)) { DeclaringType = outer };
+        outer.FieldsList.Add(made);
+        var basis = Nested("Basis");
+        basis.MethodsList.Add(Method(basis, "Up", new FieldReferenceExpression(HandBuiltModel.Node(), made)));
+        Nested("Far").BaseType = new ConstructedType(basis, [], Closed(isAnother ? built.Type("String") : outer.TypeParametersList[0]));
+
+        using var copies = CopyReach.Enter(built.Model, [outer, outer]);
+
+        Assert.Equal(written, MemberAccessibility.Of(Accessibility.Private, outer, made));
+    }
+
     [Fact]
     public void APrivateMethodAnotherCopyReaches_HasANameNoWrittenCallMeans()
     {
@@ -82,6 +98,13 @@ public sealed class CopyReachTests
         type.Modifiers = DeclarationFragments.Public;
         unit.Types.Add(type);
         return type;
+    }
+
+    private StructType Nested(string name)
+    {
+        var nested = new StructType(name, "Probe", new Scope(outer.Scope), outer, null);
+        outer.NestedTypes.Add(nested);
+        return nested;
     }
 
     private Property Property(ConcreteType owner, string name, Accessibility access)

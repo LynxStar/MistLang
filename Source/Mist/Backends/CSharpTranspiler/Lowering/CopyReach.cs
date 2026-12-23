@@ -16,7 +16,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// The private and protected members some body reaches in another copy of a generic than the one it is emitted in. Mist
 /// admits a member by its declaration, whatever closes it, as C# does for one generic declaration, but the copies of a
 /// generic emitted once per closing or once per width are unrelated C# types, so such a member is written internal
-/// (<see cref="MemberAccessibility"/>). A bare name passes over an inherited private member to an overload, or to a
+/// (<see cref="MemberAccessibility"/>). A body a struct absorbs is emitted in that struct, so it reaches the statics
+/// around its own declaration from there. A bare name passes over an inherited private member to an overload, or to a
 /// member of a type around the body, and C# would stop at the widened one. So a private method is written under a
 /// generated name (<see cref="OverloadNames"/>), and a static that a widened field or property would hide is named
 /// through its type (<see cref="Hides"/>). Through a receiver Mist refuses the private member it finds, and it refuses a
@@ -100,18 +101,34 @@ internal sealed class CopyReach : IDisposable
     {
         var found = new Dictionary<object, MemberType>(ReferenceEqualityComparer.Instance);
 
+        var absorbing = SourceTypes.Of(model).OfType<StructType>().Where(home => home.BaseType is not null && IsCopied(home))
+            .SelectMany(home => StructFlattener.CollectAncestors(home).Select(ancestor => (Home: home, Ancestor: ancestor)))
+            .ToLookup(pair => pair.Ancestor.Definition, (IEqualityComparer<MistType>)ReferenceEqualityComparer.Instance);
+
         foreach(var root in SourceBodies.Of(model).Where(root => root.Owner is not null))
         {
-            foreach(var (member, declaring, receiver) in BodyWalker.DescendantsAndSelf(root.Root).SelectMany(Restricted))
+            var absorbed = absorbing[root.Owner!].ToList();
+
+            foreach(var node in BodyWalker.DescendantsAndSelf(root.Root))
             {
-                if(!found.ContainsKey(member) && IsCopied(declaring) && IsAnotherCopy(root.Owner!, declaring, receiver))
+                foreach(var (member, declaring, receiver) in Restricted(absorbed.Count == 0 ? Reached(node) : Reached(node).Concat(Implicit(node, (StructType)root.Owner!))))
                 {
-                    found[member] = declaring;
+                    if(!found.ContainsKey(member) && IsCopied(declaring)
+                        && (IsAnotherCopy(root.Owner!, declaring, receiver) || absorbed.Exists(pair => IsAnotherCopy(pair.Home, declaring, Closed(receiver, pair.Ancestor)))))
+                    {
+                        found[member] = declaring;
+                    }
                 }
             }
         }
 
         return found;
+    }
+
+    private static IMistType Closed(IMistType receiver, AbsorbedAncestor ancestor)
+    {
+        using var path = TypeEmitter.Substituting(ancestor.Path);
+        return TypeNameEmitter.Closed(receiver);
     }
 
     private bool IsCopied(MistType declaring)
@@ -174,9 +191,9 @@ internal sealed class CopyReach : IDisposable
             : ReferenceEquals(reached, own) || ConversionRelation.IsIdentity(reached, own);
     }
 
-    private static IEnumerable<(object Member, MemberType Declaring, IMistType Receiver)> Restricted(object node)
+    private static IEnumerable<(object Member, MemberType Declaring, IMistType Receiver)> Restricted(IEnumerable<Use> uses)
     {
-        return Reached(node).Where(use => use.Declaring is not null && use.Levels.Any(level => level is Accessibility.Private or Accessibility.Protected))
+        return uses.Where(use => use.Declaring is not null && use.Levels.Any(level => level is Accessibility.Private or Accessibility.Protected))
             .Select(use => (use.Member, use.Declaring!, use.Receiver));
     }
 
@@ -199,6 +216,25 @@ internal sealed class CopyReach : IDisposable
             PropertyPattern pattern => pattern.Subpatterns.SelectMany(subpattern => subpattern.Member is { } member ? Of(member, pattern.NarrowedType) : []),
             _ => [],
         };
+    }
+
+    private static IEnumerable<Use> Implicit(object node, MemberType writer)
+    {
+        return node switch
+        {
+            AssignmentExpression { Target: PropertyReferenceExpression { Through: null, Property: { Modifiers.IsStatic: true } property } } => around(property.DeclaringType, owner => Of(property, property.Setter, owner)),
+            CompoundAssignmentExpression { Target: PropertyReferenceExpression { Through: null, Property: { Modifiers.IsStatic: true } property } } => around(property.DeclaringType, owner => Of(property, property.Setter, owner)),
+            PropertyReferenceExpression { Through: null, Property: { Modifiers.IsStatic: true } property } => around(property.DeclaringType, owner => Of(property, property.Getter, owner)),
+            FieldReferenceExpression { Through: null, Field: { Modifiers.IsStatic: true } field } => around(field.DeclaringType, owner => new Use(field, field.DeclaringType, owner, field.Modifiers.Accessibility)),
+            InvocationExpression { Receiver: MethodReferenceExpression, Method: { Modifiers.IsStatic: true } method } => around(method.DeclaringType, owner => Of(method, owner)),
+            FunctionReferenceExpression { Receiver: null, Method: { Modifiers.IsStatic: true } method } => around(method.DeclaringType, owner => Of(method, owner)),
+            _ => [],
+        };
+
+        IEnumerable<Use> around(MemberType? declaring, Func<IMistType, Use> use)
+        {
+            return declaring is not null && UnsafeReach.Around(writer, declaring) is { } owner ? [use(owner.Closing)] : [];
+        }
     }
 
     private static IEnumerable<Use> Of(LookupResult member, IMistType receiver)

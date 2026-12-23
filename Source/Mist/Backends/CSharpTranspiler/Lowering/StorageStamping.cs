@@ -147,9 +147,9 @@ internal static class StorageStamping
     public static IEnumerable<string> Registrations(object body, IMistType? enclosing)
     {
         var registrations = Registered(body, enclosing)
-            .Select(type => (Type: TypeNameEmitter.Emit(type), Value: Value(type)))
-            .Where(stamp => stamp.Value is not null)
-            .Select(stamp => $"{TypeNames.Of("MistDefault")}<{stamp.Type}>.Ensure(() => {stamp.Value});")
+            .Select(type => (Type: TypeNameEmitter.Emit(type), Factory: Factory(type, enclosing ?? FieldReceiver.Emitting)))
+            .Where(stamp => stamp.Factory is not null)
+            .Select(stamp => $"{TypeNames.Of("MistDefault")}<{stamp.Type}>.Ensure({stamp.Factory});")
             .Distinct(StringComparer.Ordinal)
             .ToList();
 
@@ -234,7 +234,7 @@ internal static class StorageStamping
     {
         EmitLookup(writer, "Default", program is null ? [] : Stamped(StampInstantiations.Close(program, open ?? []), nameable: true)
             .Concat(Stamped(StampInstantiations.Close(program, witnessed ?? []), nameable: true)
-                .Where(type => SlotSensitivity.RoutedClosings(type).Count == 0)));
+                .Where(type => !SlotSensitivity.MentionsRouted(type))));
 
         if(StampsStatics())
         {
@@ -265,9 +265,14 @@ internal static class StorageStamping
 
     private static List<IMistType> Stamped(IReadOnlyList<IMistType> instances, bool nameable)
     {
-        return [.. instances.Where(type => StampVisibility.Nameable(type) == nameable
+        return [.. instances.Where(type => StampVisibility.Registrable(type) == nameable
             && (!DeclaredZero.Holds(type) || (StampRepresentation.AnyManaged && StampRepresentation.KeepsFactory(type)) || HoldsRouted(type))
             && Value(type) is not null)];
+    }
+
+    private static string? Factory(IMistType type, IMistType? enclosing)
+    {
+        return SlotReach.Held(type, enclosing, () => Value(type) is { } value ? $"() => {value}" : null);
     }
 
     private static string? Value(IMistType type)
@@ -283,7 +288,8 @@ internal static class StorageStamping
 
     private static bool HoldsRouted(IMistType type)
     {
-        return SlotRoutes.RoutesAny && SlotSensitivity.RoutedClosings(type).Count == 0
+        using var key = SlotReach.OfKey([]);
+        return SlotRoutes.RoutesAny && !SlotSensitivity.MentionsRouted(type)
             && StampRepresentation.Holds(type, held => SlotRoutes.ValueRouted(held).Count > 0, inherited: true);
     }
 

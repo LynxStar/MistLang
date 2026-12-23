@@ -511,7 +511,60 @@ public sealed class AbsorbedAbstractsTests
         Assert.Contains("int IHold.GetHashCode()", text, StringComparison.Ordinal);
         Assert.Contains(".GetHashCode\u01C0Default();", text, StringComparison.Ordinal);
         Assert.Equal(!isReadonly, text.Contains($"this = ({type.Name})", StringComparison.Ordinal));
-        Assert.DoesNotContain("Other", text, StringComparison.Ordinal);
+        Assert.Equal(!isReadonly, text.Contains($"int IHold.Other()\n        => {IdentifierSpelling.Generated("__mistSelf", "0")}<{type.Name}>(ref this);", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("keeps", true)]
+    [InlineData("hands out", false)]
+    [InlineData("captures", false)]
+    [InlineData("calls one that hands out", false)]
+    public void ADefaultOnlyAWithBlockReaches_RunsOnTheStructUnlessItsReceiverLeavesTheBody(string body, bool runs)
+    {
+        var hold = Contract("IHold");
+        hold.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        var held = hold.MethodsList[0];
+        var node = HandBuiltModel.Node();
+        var self = new ThisExpression(node, hold);
+        var integer = model.Type("Int32");
+        var taken = Default(hold, "Taken", new Parameter("who", hold));
+        var shares = Written("Shares", new InvocationExpression(node, new MethodReferenceExpression(node, taken), [self], integer, taken, [hold]));
+        var label = Written("Label", body switch
+        {
+            "keeps" => Bare(held),
+            "hands out" => new InvocationExpression(node, new MethodReferenceExpression(node, taken), [self], integer, taken, [hold]),
+            "captures" => new InvocationExpression(node, new LambdaExpression(node, [], Bare(held), null, false, new FunctionType([], integer)), [], integer, null, []),
+            _ => Bare(shares),
+        });
+        var root = Struct("Root");
+        _ = Map(root, hold);
+
+        var entry = DefaultMemberDuplication.For(root, root.MethodsList).Find(each => ReferenceEquals(each.Method, label));
+
+        Assert.Equal(runs, entry?.SelfName is not null);
+        if(runs)
+        {
+            var text = Emit(root);
+            Assert.Contains($"IHold.Label()\n        => {entry!.SelfName}<Root>(ref this);", text, StringComparison.Ordinal);
+            Assert.Contains($"private static int {entry.SelfName}<ǀSelf>(ref ǀSelf @this)", text, StringComparison.Ordinal);
+            Assert.Contains("return @this.Held();", text, StringComparison.Ordinal);
+        }
+
+        InvocationExpression Bare(Method called)
+        {
+            return new InvocationExpression(node, new MethodReferenceExpression(node, called), [], integer, called, []);
+        }
+
+        Method Written(string name, Expression value)
+        {
+            var method = new Method(name, integer, [], DeclarationFragments.Public)
+            {
+                DeclaringType = hold,
+                Body = HandBuiltModel.Block(new ReturnStatement(value, integer)),
+            };
+            hold.MethodsList.Add(method);
+            return method;
+        }
     }
 
     [Theory]

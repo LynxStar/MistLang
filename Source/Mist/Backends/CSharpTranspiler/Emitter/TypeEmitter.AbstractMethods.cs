@@ -139,6 +139,34 @@ internal static partial class TypeEmitter
         }
     }
 
+    private static void EmitSelfRunDefault(RestatedDefault entry, ConcreteType owner, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        var method = entry.Method;
+        var closing = TypeNameEmitter.Emit(SlotLift.Base(entry.Closing, owner) ?? entry.Closing);
+        var arguments = MethodEmitter.ForwardingArguments(method);
+        var call = entry.SelfName + AsyncSlotReceiver.WithReceiver(TypeNameEmitter.Emit(RespelledGroups.OpenOwner(owner)), MethodEmitter.ForwardingTypeArguments(method))
+            + $"(ref this{(arguments.Length == 0 ? "" : ", ")}{arguments});";
+        using(TypeNameEmitter.Substituting(TypeSubstitution.Empty, abstractSignature: true))
+        {
+            writer.WriteLine(MethodEmitter.EmitSignature(method, diagnostics, $"{closing}.{OverloadNames.Spelled(method)}"));
+        }
+
+        writer.WriteLine($"    => {call}");
+        writer.WriteBlankLine();
+
+        var released = new HashSet<TypeParameter>(ReferenceEqualityComparer.Instance);
+        var self = SelfRunDefaults.Self.Name;
+        var signature = MethodEmitter.EmitSignature(method, diagnostics, entry.SelfName,
+            leadingParameter: $"ref {self} {ReceiverSpelling.Carrier}", leadingTypeParameter: self);
+        WriteHeader($"private static {signature}", [$"where {self} : {closing}", .. MethodEmitter.ConstraintLines(method, released)], writer);
+        using(writer.Block())
+        using(BodyEmitter.Releasing(released))
+        using(ReceiverSpelling.Enter(SelfRunDefaults.Self, qualifiesEveryMember: true))
+        {
+            EmitDefaultBody(method, writer, diagnostics);
+        }
+    }
+
     private static IReadOnlyList<Monomorph?> RestatedWidths(Method method, VariadicUseRegistry uses, MemberType writer)
     {
         return Monomorph.PacksIn(method.TypeParametersList).Count == 0 || UnionSpecialization.Specializes(method)

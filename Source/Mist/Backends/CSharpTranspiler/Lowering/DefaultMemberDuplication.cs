@@ -59,6 +59,7 @@ internal static class DefaultMemberDuplication
         var restated = new List<RestatedDefault>();
         var decided = new List<RestatedDefault>();
         var tied = new List<RestatedDefault>();
+        var mapped = new List<RestatedDefault>();
         var splitDefaultIndex = 0;
         List<(RestatedDefault Default, TypeSubstitution Substitution)>? inherited = null;
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
@@ -94,7 +95,7 @@ internal static class DefaultMemberDuplication
             foreach(var method in abstractType.MethodsList)
             {
                 if(method is not { Body: not null, Modifiers.IsStatic: false }
-                    || (throughWith && type is StructType structure && (structure.IsRef || !YieldsToObject(method, substitution)))
+                    || (throughWith && type is StructType { IsRef: true })
                     || (ConformanceAnswers.Method(method, substitution, fillers, mappings: null, interner: null, type) is { Member: var answer }
                         && !ReferenceEquals(answer.SourceDeclaration ?? answer, method))
                     || QualifiedAnswers.Method(type, closing, method, substitution, interner: null) is not null)
@@ -112,6 +113,12 @@ internal static class DefaultMemberDuplication
                             GeneratedName: IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), CalledFrom: callers));
                     }
 
+                    continue;
+                }
+
+                if(throughWith && type is StructType && !YieldsToObject(method, substitution))
+                {
+                    mapped.Add(new RestatedDefault(method, path, closing, Explicit: true));
                     continue;
                 }
 
@@ -237,10 +244,18 @@ internal static class DefaultMemberDuplication
         }
 
         restated.AddRange(called.Select(entry => entry with { GeneratedName = IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}") }));
+        if(type is StructType receiving && mapped.Count > 0)
+        {
+            foreach(var entry in SelfRunDefaults.Among(receiving, [.. tied, .. mapped]).Where(mapped.Contains).ToList())
+            {
+                restated.Add(entry with { SelfName = IdentifierSpelling.Generated("__mistSelf", $"{splitDefaultIndex++}") });
+            }
+        }
+
         return restated;
     }
 
-    private static List<RestatedDefault> CalledOnThis(ConcreteType type, RestatedDefault root, List<RestatedDefault> candidates)
+    internal static List<RestatedDefault> CalledOnThis(ConcreteType type, RestatedDefault root, List<RestatedDefault> candidates)
     {
         var called = new List<RestatedDefault> { root };
         for(var i = 0; i < called.Count; i++)
@@ -522,5 +537,5 @@ internal static class DefaultMemberDuplication
 internal sealed record RestatedDefault(
     Method Method, IReadOnlyList<ConstructedType> Path, IMistType Closing,
     bool Explicit = false, string? GeneratedName = null, bool NeedsAsyncStorage = false, bool RoutedClosing = false,
-    bool AnswersClosing = false, bool Forwarded = false,
+    bool AnswersClosing = false, bool Forwarded = false, string? SelfName = null,
     IReadOnlyList<StructType>? CalledFrom = null);

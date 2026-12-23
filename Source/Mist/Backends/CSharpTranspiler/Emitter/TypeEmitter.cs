@@ -405,13 +405,21 @@ internal static partial class TypeEmitter
 
                 using var through = TypeNameEmitter.Substituting(DefaultMemberDuplication.Closing(concrete!, inherited));
                 using var written = DependentCarrierNames.WritingInto(type);
-                using var qualified = inherited.Explicit ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
+                using var qualified = inherited.Explicit || inherited.SelfName is not null ? null : QualifiedCall.Restating(concrete!, inherited.Method, inherited.Path);
                 using var answering = SlotReach.OfRestated(inherited.Method, inherited.Path, diagnostics);
                 using var restating = DefaultMemberDuplication.Writing(inherited);
                 if(inherited.Forwarded)
                 {
                     SeparateMember(writer, ref anyEmitted);
                     EmitForwardedDefault(inherited.Method, inherited.Closing, concrete!, writer, diagnostics);
+                    continue;
+                }
+
+                if(inherited.SelfName is not null)
+                {
+                    SeparateMember(writer, ref anyEmitted);
+                    EmitSelfRunDefault(inherited, concrete!, writer, diagnostics);
+                    ConfinedDefaultRelays.Emit(concrete!, inherited, writer, diagnostics);
                     continue;
                 }
 

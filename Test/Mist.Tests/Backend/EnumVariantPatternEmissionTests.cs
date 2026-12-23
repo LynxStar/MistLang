@@ -83,6 +83,35 @@ public sealed class EnumVariantPatternEmissionTests
         Assert.Equal("(q == Probe.Direction.North)", Emit(Is(Reference("q", optional), Variant("North", optional))));
     }
 
+    [Theory]
+    [InlineData("int", "Outer", "(x == ((int)((Probe.Direction)Probe.Outer.North)))")]
+    [InlineData("int?", "Outer", "(x == ((int)((Probe.Direction)Probe.Outer.North)))")]
+    [InlineData("long", "Outer", "(x == ((long)((Probe.Direction)Probe.Outer.North)))")]
+    [InlineData("Direction?", "Outermost", "(x == ((Probe.Direction)((Probe.Outer)Probe.Outermost.North)))")]
+    [InlineData("Outermost", "Direction", "(((Probe.Direction)((Probe.Outer)(x))) == Probe.Direction.North)")]
+    [InlineData("Outermost?", "Direction", "(x is { } __e1 && ((Probe.Direction)((Probe.Outer)__e1)) == Probe.Direction.North)")]
+    [InlineData("Outer?", "Direction", "(x is { } __e1 && __e1 == Probe.Direction.North)")]
+    [InlineData("int", "Direction", "(x == Probe.Direction.North)")]
+    [InlineData("Outer", "Direction", "(x == Probe.Direction.North)")]
+    [InlineData("Direction?", "Outer", "(x == Probe.Outer.North)")]
+    public void AVariantSeveralOperatorsAwayIsComparedThroughEachStep(string input, string constant, string expected)
+    {
+        var outer = new EnumType("Outer", "Probe", null, null, null) { UnderlyingType = direction, Assembly = direction.Assembly };
+        var outermost = new EnumType("Outermost", "Probe", null, null, null) { UnderlyingType = outer, Assembly = direction.Assembly };
+        var declared = new Dictionary<string, IMistType>
+        {
+            ["int"] = built.Type("Int32"), ["long"] = built.Type("Int64"), ["Direction"] = direction, ["Outer"] = outer, ["Outermost"] = outermost,
+        };
+        var compared = declared[input.TrimEnd('?')];
+        var held = input.EndsWith('?') ? new UnionType([compared, built.Type("Void")]) : compared;
+        var named = (EnumType)declared[constant];
+        var member = new EnumMember("North", true, HandBuiltModel.Literal(built.Type("Int32"), 0L));
+        var access = new MemberAccessExpression(HandBuiltModel.Node(),
+            new TypeReferenceExpression(HandBuiltModel.Node(), named), "North", named, member: new EnumMemberResult(member, named));
+
+        Assert.Equal(expected, Emit(Is(Reference("x", held), new ComparisonPattern(HandBuiltModel.Node(), held, ComparisonKind.Equal, access))));
+    }
+
     [Fact]
     public void AVariantInAListPosition_IsHoistedBesideTheListPattern()
     {

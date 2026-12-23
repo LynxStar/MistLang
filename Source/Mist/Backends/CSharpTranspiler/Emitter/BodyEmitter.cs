@@ -2136,6 +2136,11 @@ internal static partial class BodyEmitter
             return $"{value} is {{ }} {present} && {present} == {Render(variant, diagnostics)}";
         }
 
+        if(SteppedVariantTest(value, comparison, variant, diagnostics) is { } stepped)
+        {
+            return stepped;
+        }
+
         var number = variant is CastExpression cast ? $"({TypeNameEmitter.Emit(cast.Type)}?)" : "";
         return $"{number}{value} == {Render(variant, diagnostics)}";
     }

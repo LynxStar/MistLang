@@ -258,6 +258,20 @@ public sealed class EnumMemberDemandTests
     }
 
     [Fact]
+    public void AValueThatLooksUpWaitsForTheFirstVariantAndMayForTheRest()
+    {
+        var r = Member(x, "R", Call(Five()));
+        var (q, s) = (Member(y, "Q", Call(Read(x, r))), Member(y, "S", Call(Five())));
+        var p = Member(x, "P", Call(Lookup(y)));
+        var waits = Demand(x)!.Waits!;
+
+        Assert.Equal([new EnumBlocker(q, EnumReadKind.Converted)], waits.Blockers(p));
+        Assert.Equal([y], waits.Lookups(p));
+        Assert.Equal([p], waits.Lookers(y));
+        Assert.Equal([q, s], waits.Unset(y));
+    }
+
+    [Fact]
     public void NoValueWaitsWhereNoneConvertsAMemberThatIsMadeOnce()
     {
         var p = Member(x, "P");

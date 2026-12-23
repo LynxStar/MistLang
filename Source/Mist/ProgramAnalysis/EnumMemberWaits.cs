@@ -127,8 +127,14 @@ internal sealed class EnumMemberWaits
                     reads.Add(new Awaited(named, converted.Contains(read) ? EnumReadKind.Converted : isKept ? EnumReadKind.Kept : EnumReadKind.Possible));
                     break;
 
-                case CastExpression { LookupParameterType: not null, TargetType: EnumType looked } when demand.Enums.Contains(looked):
+                case CastExpression { LookupParameterType: not null, TargetType: EnumType looked } cast when demand.Enums.Contains(looked):
                     reads.Add(new Awaited(looked, EnumReadKind.Possible));
+
+                    if(!cast.IsConditional && certain.Contains(cast) && looked.MembersList.Find(variant => variant.Value is not null) is { } first)
+                    {
+                        reads.Add(new Awaited(first, EnumReadKind.Converted));
+                    }
+
                     break;
             }
         }

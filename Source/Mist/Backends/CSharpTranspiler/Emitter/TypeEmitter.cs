@@ -416,7 +416,7 @@ internal static partial class TypeEmitter
                         }
 
                         EmitRestatedDefault(inherited.Method, writer, diagnostics, owner: type,
-                            explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName, yields: inherited.Yields);
+                            explicitClosing: inherited.Explicit ? inherited.Closing : null, generatedName: inherited.GeneratedName);
                     }
                 }
             }
@@ -444,7 +444,7 @@ internal static partial class TypeEmitter
                 DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 TupleNameBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 IteratorBoilerplateEmitter.Emit(
-                    concrete, [.. methods, .. restated.Where(entry => !entry.Explicit && !entry.RoutedClosing && entry.GeneratedName is null && !entry.Yields).Select(entry => entry.Method)],
+                    concrete, [.. methods, .. restated.Where(entry => !entry.Explicit && !entry.RoutedClosing && entry.GeneratedName is null).Select(entry => entry.Method)],
                     writer, ref anyEmitted);
             }
 
@@ -535,7 +535,7 @@ internal static partial class TypeEmitter
 
     internal static void EmitRestatedDefault(
         Method method, CSharpWriter writer, DiagnosticBag diagnostics, MemberType? owner = null,
-        IMistType? explicitClosing = null, string? generatedName = null, string? routedName = null, bool yields = false)
+        IMistType? explicitClosing = null, string? generatedName = null, string? routedName = null)
     {
         if(method.Modifiers.IsAsync && AsyncStructReceiver.RequiresLocation(method, owner))
         {
@@ -544,16 +544,10 @@ internal static partial class TypeEmitter
         }
 
         var accessibility = explicitClosing is null ? "public " : "";
-        if(generatedName is not null || yields)
+        if(generatedName is not null)
         {
             var access = MethodEmitter.ClosedSignatureAccessibility(method);
-            accessibility = MemberModifierEmitter.Spell(access == Accessibility.Protected ? Accessibility.Private
-                : yields && access == Accessibility.Public ? Accessibility.Internal : access);
-        }
-
-        if(yields)
-        {
-            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.OverloadResolutionPriority")}(-1)]");
+            accessibility = MemberModifierEmitter.Spell(access == Accessibility.Protected ? Accessibility.Private : access);
         }
 
         var interfaceName = explicitClosing is null ? null : TypeNameEmitter.Emit(

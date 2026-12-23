@@ -370,7 +370,7 @@ public sealed class AbsorbedAbstractsTests
     [Theory]
     [InlineData("Byte")]
     [InlineData("String")]
-    public void AnOverloadOfTheDerivedStruct_IsOfferedACallOfTheBasesDefaultAheadOfALowerPriorityCopy(string parameter)
+    public void AnOverloadOfTheDerivedStruct_LeavesACallOfTheBasesDefaultToItsGeneratedName(string parameter)
     {
         var shown = Abstract("IShow");
         var label = Default(shown, "Label", new Parameter("value", model.Type("Int32")));
@@ -380,12 +380,11 @@ public sealed class AbsorbedAbstractsTests
 
         foreach(var type in new[] { middle, Struct("Leaf", middle) })
         {
-            Assert.Null(QualifiedCall.Name(type, label));
+            var called = QualifiedCall.Name(type, label);
+            Assert.StartsWith("__mistDefault", called, StringComparison.Ordinal);
             var text = Emit(type);
-            Assert.Matches(@"OverloadResolutionPriority\(-1\)\]\s+internal int Label\(int value\)", text);
-            Assert.DoesNotContain("public int Label(int value)", text, StringComparison.Ordinal);
-            using var restating = QualifiedCall.Restating(type, label, []);
-            Assert.StartsWith("__mistDefault", QualifiedCall.Name(type, label), StringComparison.Ordinal);
+            Assert.Contains($"public int {called}(int value)", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("int Label(int value)", text, StringComparison.Ordinal);
         }
     }
 

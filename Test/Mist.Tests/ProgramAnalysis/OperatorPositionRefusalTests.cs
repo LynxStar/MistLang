@@ -71,6 +71,13 @@ public sealed class OperatorPositionRefusalTests
     [InlineData("closed-generic-struct", true, true)]
     [InlineData("optional-int", false, false)]
     [InlineData("wider-union-with-void", false, false)]
+    [InlineData("union-of-values", true, true)]
+    [InlineData("union-of-references", true, true)]
+    [InlineData("union-of-refinements-of-one-reference", true, true)]
+    [InlineData("union-with-a-type-parameter", false, false)]
+    [InlineData("union-with-an-owned-type-parameter", false, false)]
+    [InlineData("union-with-an-alias-of-an-optional", false, false)]
+    [InlineData("union-with-a-failed-type", false, false)]
     [InlineData("struct-over-an-unknown-value", false, false)]
     [InlineData("struct-over-unknown", false, false)]
     [InlineData("struct-over-a-tuple-of-unknown", false, false)]
@@ -98,6 +105,14 @@ public sealed class OperatorPositionRefusalTests
             "closed-generic-struct" => model.Interner.GetOrCreateConstructedType(generic, [integer]),
             "optional-int" => model.Interner.GetOrCreateUnionType([integer, none]),
             "wider-union-with-void" => model.Interner.GetOrCreateUnionType([integer, model.Type("String"), none]),
+            "union-of-values" => new UnionType([integer, model.Type("Boolean")]),
+            "union-of-references" => new UnionType([HandBuiltModel.Class("Cat"), HandBuiltModel.Class("Dog")]),
+            "union-of-refinements-of-one-reference" => new UnionType([HandBuiltModel.Refined(HandBuiltModel.Class("Cat"), "Big"), HandBuiltModel.Refined(HandBuiltModel.Class("Cat"), "Small")]),
+            "union-with-a-type-parameter" => new UnionType([new TypeParameter("T", 0, generic.Scope, generic), integer]),
+            "union-with-an-owned-type-parameter" => new UnionType([new QualifiedType(new TypeParameter("T", 0, generic.Scope, generic), OwnershipKind.Owned), integer]),
+            "union-with-an-alias-of-an-optional" => new UnionType(
+                [new TypeAlias("Maybe", "Probe", null, null, new TypeAliasDeclarationNode()) { AliasedType = new UnionType([integer, none]) }, model.Type("String")]),
+            "union-with-a-failed-type" => new UnionType([ErrorType.Instance, integer]),
             "struct-over-an-unknown-value" => model.Interner.GetOrCreateConstructedType(dependent, [model.Interner.GetOrCreateUnknownValue(integer)]),
             "struct-over-unknown" => model.Interner.GetOrCreateConstructedType(generic, [UnknownType.Instance]),
             "struct-over-a-tuple-of-unknown" => model.Interner.GetOrCreateConstructedType(generic, [new TupleType([UnknownType.Instance, integer])]),

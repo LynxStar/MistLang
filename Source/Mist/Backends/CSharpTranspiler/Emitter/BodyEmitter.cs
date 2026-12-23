@@ -2254,6 +2254,11 @@ internal static partial class BodyEmitter
 
     private static string VariantTest(string value, ComparisonPattern comparison, DiagnosticBag diagnostics)
     {
+        if(ClosedPatterns.IsOfAnotherType(comparison))
+        {
+            return BooleanPatternConditions.OfItsOwnType(comparison, value, bound => Render(bound, diagnostics));
+        }
+
         var variant = ClrEnumNumber.ComparedVariant(comparison);
 
         if(ComparesOnlyPresent(comparison))
@@ -2435,6 +2440,8 @@ internal static partial class BodyEmitter
         DiagnosticBag diagnostics,
         bool matchCarrier = true)
     {
+        pattern = pattern is ConjunctionPattern every ? ClosedPatterns.Narrowed(every) : pattern;
+
         if(matchCarrier && PatternUnion(pattern) is { } union && !AsksHeldUnion(pattern))
         {
             EmitUnionArmPattern(pattern, union, hoisted, writer, diagnostics);

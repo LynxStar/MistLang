@@ -16,7 +16,7 @@ internal static class BooleanPatternConditions
         return pattern switch
         {
             TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is not null => true,
-            ComparisonPattern comparison => PromotesSingle(comparison) || ReadsEnumValue(comparison),
+            ComparisonPattern comparison => ClosedPatterns.IsOfAnotherType(comparison) || PromotesSingle(comparison) || ReadsEnumValue(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
             DisjunctionPattern disjunction => disjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
             _ => false,
@@ -33,11 +33,11 @@ internal static class BooleanPatternConditions
             ConjunctionPattern or PropertyPattern when BodyEmitter.ReadsThroughView(pattern, comparisonSubject) => true,
             TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is not null || UnknownUnions.AsksAbsent(subject, HeldUnions.Asked(pattern)) => true,
             TypeTestPattern tested when BodyEmitter.Compared(tested.NarrowedType, comparisonSubject) => true,
-            ComparisonPattern comparison => PromotesSingle(comparison) || ReadsEnumValue(comparison),
+            ComparisonPattern comparison => ClosedPatterns.IsOfAnotherType(comparison) || PromotesSingle(comparison) || ReadsEnumValue(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
             ConjunctionPattern conjunction =>
                 (conjunction.UnionInput is { } input && UnknownUnions.Carrier(input) is not null && ContainsUnselectedVoid(conjunction))
-                || conjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
+                || ClosedPatterns.Narrowed(conjunction).Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
             DisjunctionPattern disjunction => disjunction.Operands.Any(operand => ContainsCondition(operand, subject, comparisonSubject)),
             TypeTestPattern { Refinement: { } refinement } => ContainsCondition(refinement, subject, comparisonSubject),
             PropertyPattern property => InstanceSlotReads.Of(property).Any()
@@ -73,6 +73,18 @@ internal static class BooleanPatternConditions
     {
         return pattern is TypeTestPattern { Constituent: null, Binding: null, TestsAbsence: false } test
             && OptionalUnion.IsVoid(test.NarrowedType);
+    }
+
+    public static string OfItsOwnType(ComparisonPattern comparison, string value, Func<Expression, string> expression)
+    {
+        var bound = expression(comparison.Bound);
+        if(EnumClosings.Declared(comparison.Bound.Type) is null)
+        {
+            return $"(object){value} is {(comparison.Kind == ComparisonKind.Equal ? "" : $"{Symbol(comparison.Kind)} ")}{bound}";
+        }
+
+        var held = BodyEmitter.TemporaryName();
+        return $"(object){value} is {TypeNameEmitter.EmitAsPatternType(comparison.Bound.Type)} {held} && {held} == {bound}";
     }
 
     private static bool PromotesSingle(ComparisonPattern comparison)
@@ -128,6 +140,7 @@ internal static class BooleanPatternConditions
             ConjunctionPattern or TypeTestPattern when HeldUnions.Tests(pattern, subject) => match(pattern, value),
             TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is { } asked => UnknownUnions.Test(asked, value, subject, structural),
             RegexPattern regex => RegexLowering.IsFullMatch(value, RegexLowering.Quote(regex.Pattern)),
+            ComparisonPattern comparison when ClosedPatterns.IsOfAnotherType(comparison) => $"({OfItsOwnType(comparison, value, expression)})",
             ComparisonPattern comparison when PromotesSingle(comparison) => $"({value} {Symbol(comparison.Kind)} {expression(comparison.Bound)})",
             ComparisonPattern comparison when ReadsEnumValue(comparison) =>
                 $"({EnumValue(comparison.NarrowedType, value, "?.").Text} {Symbol(comparison.Kind)} {EnumValue(comparison.Bound.Type, expression(comparison.Bound), ".").Text})",
@@ -135,7 +148,7 @@ internal static class BooleanPatternConditions
             ConjunctionPattern conjunction when conjunction.Operands.Any(BodyEmitter.TestsAncestor) || BodyEmitter.UnboxesForMemberReads(conjunction, subject)
                 || NarrowsForOperand(conjunction, subject) || BodyEmitter.ReadsThroughView(conjunction, subject: null)
                 => match(conjunction, value),
-            ConjunctionPattern conjunction => $"({string.Join(" && ", conjunction.Operands.Select(operand => Render(operand, value, subject, structural, expression, tested)))})",
+            ConjunctionPattern conjunction => $"({string.Join(" && ", ClosedPatterns.Narrowed(conjunction).Operands.Select(operand => Render(operand, value, subject, structural, expression, tested)))})",
             DisjunctionPattern disjunction => $"({string.Join(" || ", disjunction.Operands.Select(operand => Render(operand, value, subject, structural, expression, tested)))})",
             TypeTestPattern { Refinement: { } refinement } typeTest when !BodyEmitter.Compared(typeTest.NarrowedType)
                 => Refined(typeTest, refinement, BodyEmitter.BooleanPatternReceiver(typeTest, value, subject), structural, expression, tested),

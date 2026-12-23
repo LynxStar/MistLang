@@ -144,6 +144,23 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
             : changing.Contains(owner) ? LifetimeRelease.Guarded : LifetimeRelease.AtExit;
     }
 
+    /// <summary>
+    /// Whether the statement still ends a Result's success payload after <paramref name="read"/>. The failure return hands
+    /// the carrier on as well, but only the error it holds then.
+    /// </summary>
+    public bool EndsPayload(Expression read, Expression carrier)
+    {
+        if(ReleaseOf(carrier) is LifetimeRelease.None)
+        {
+            return false;
+        }
+
+        var failing = read is ResultPropagationExpression propagation
+            ? BodyWalker.DescendantsAndSelf(propagation.FailureReturn).ToHashSet(ReferenceEqualityComparer.Instance) : [];
+        return !marks.Any(found => !failing.Contains(found.Key)
+            && found.Value.Exists(mark => ReferenceEquals(mark.Owner, carrier) && mark is { Owned: false, Gate: null }));
+    }
+
     public bool Follows(object owner)
     {
         return followed.Contains(owner);

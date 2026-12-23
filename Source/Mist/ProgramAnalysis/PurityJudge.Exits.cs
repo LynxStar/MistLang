@@ -171,9 +171,19 @@ internal static partial class PurityJudge
         var receivers = nodes.Where(node => node is Statement || (heldBody && ReferenceEquals(node, start))).SelectMany(LentValues.HeldReceivers);
         foreach(var receiver in receivers.Concat(switchOwners).DistinctBy<Expression, object>(Operands.Unwrapped, ReferenceEqualityComparer.Instance).Where(receiver => !lent.Contains(receiver)))
         {
+            _ = lent.Add(Operands.Unwrapped(receiver));
             foreach(var (drop, isAwait) in Ending(receiver.Type, awaitable: false))
             {
                 yield return new ExitDrop("lent receiver", drop, receiver.Node, isAwait);
+            }
+        }
+
+        foreach(var payload in nodes.OfType<Expression>().Where(read => !lent.Contains(read) && DropsAtScopeExit(read.Type)
+            && LentValues.ResultCarrierOf(read) is { } carrier && !lent.Contains(carrier) && !planned().Discarded.Contains(read) && planned().EndsPayload(read, carrier)))
+        {
+            foreach(var (drop, isAwait) in Ending(payload.Type, awaitable: false))
+            {
+                yield return new ExitDrop("propagated result", drop, payload.Node, isAwait);
             }
         }
 

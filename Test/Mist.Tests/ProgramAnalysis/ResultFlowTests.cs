@@ -71,6 +71,40 @@ public sealed class ResultFlowTests
         Assert.Equal(returned ? [] : [("result", drop, made.Node)], exits.Select(exit => (exit.Name, exit.Drop, exit.At)));
     }
 
+    [Theory]
+    [InlineData("lent to a frozen parameter", "propagated result")]
+    [InlineData("discarded", "discarded result")]
+    [InlineData("handed to an owned parameter", null)]
+    [InlineData("returned", null)]
+    public void APropagatedLinearPayloadEndsWithTheStatementUnlessItIsHandedOn(string use, string? expected)
+    {
+        var resource = Class("Resource");
+        resource.Modifiers = new MemberModifiers { Discipline = SubstructuralDiscipline.Linear };
+        var drop = new Method("Drop", shapes.Void, [], default) { DeclaringType = resource };
+        resource.MethodsList.Add(drop);
+        var type = shapes.Result(resource, shapes.Text);
+        var get = new Method("Get", type, [], new MemberModifiers { IsStatic = true }) { DeclaringType = resource };
+        var payload = shapes.Propagate(new InvocationExpression(Node(), new MethodReferenceExpression(Node(), get), [], type, get, []), type);
+        Statement used = use switch
+        {
+            "lent to a frozen parameter" => new ExpressionStatement(taking(OwnershipKind.Frozen)),
+            "handed to an owned parameter" => new ExpressionStatement(taking(OwnershipKind.Owned)),
+            "returned" => new ReturnStatement(new ResultConstructionExpression(Node(), payload, type, ProgramModel.Construction.Binding.ResultCase.Success), type),
+            _ => new ExpressionStatement(payload),
+        };
+
+        var exits = PurityJudge.ExitDrops(Block(used), member: null);
+
+        Assert.Equal(expected is null ? [] : [(expected, drop)], exits.Select(exit => (exit.Name, exit.Drop)));
+
+        InvocationExpression taking(OwnershipKind ownership)
+        {
+            var parameter = new Parameter("given", resource, new ParameterModifier(IsReadonly: false, IsRef: false, ownership));
+            var method = new Method("Use", shapes.Void, [parameter], new MemberModifiers { IsStatic = true }) { DeclaringType = resource };
+            return new InvocationExpression(Node(), new MethodReferenceExpression(Node(), method), [payload], shapes.Void, method, [resource]);
+        }
+    }
+
     [Fact]
     public void ACorrelationWithoutProofIsRefusedByAnalysis()
     {

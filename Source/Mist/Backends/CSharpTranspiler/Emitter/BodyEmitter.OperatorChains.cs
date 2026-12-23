@@ -122,15 +122,19 @@ internal static partial class BodyEmitter
         return $"object.Equals({value}, {constant})";
     }
 
+    /// <summary>
+    /// The value is stored before the comparisons read it: C# refuses a second copy of one that declares a variable.
+    /// </summary>
     private static string PayloadTest(string value, string payload, IEnumerable<IMistType> parts, IMistType? newtype)
     {
+        var tested = TemporaryName();
         var arms = string.Concat(parts.Where(part => Equated("", newtype ?? part, "", part) is not null).Select(part =>
         {
             var (constant, narrowed, comparing) = (TemporaryName(), TemporaryName(), newtype ?? part);
-            return $"{payload} is {TypeNameEmitter.EmitAsPatternType(part)} {constant} ? {value} is {TypeNameEmitter.EmitAsPatternType(comparing)} {narrowed} && {Equated(narrowed, comparing, constant, part)} : ";
+            return $"{payload} is {TypeNameEmitter.EmitAsPatternType(part)} {constant} ? {tested} is {TypeNameEmitter.EmitAsPatternType(comparing)} {narrowed} && {Equated(narrowed, comparing, constant, part)} : ";
         }));
 
-        return arms.Length == 0 ? $"object.Equals({value}, {payload})" : $"({arms}object.Equals({value}, {payload}))";
+        return arms.Length == 0 ? $"object.Equals({value}, {payload})" : $"{value} is var {tested} && ({arms}object.Equals({tested}, {payload}))";
     }
 
     private static string? Equated(string left, IMistType leftType, string right, IMistType rightType)

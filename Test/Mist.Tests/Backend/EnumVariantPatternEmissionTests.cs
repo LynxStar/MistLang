@@ -136,7 +136,7 @@ public sealed class EnumVariantPatternEmissionTests
     [InlineData("IHas", "Wallets", "(object.Equals(x, (Probe.Wallet)Probe.Wallets.North))")]
     [InlineData("Size", "Mixes", "(object.Equals(x, ((Union_Int32_Money_Size)Probe.Mixes.North).Payload))")]
     [InlineData("Size?", "Mixes", "(object.Equals(x, ((Union_Int32_Money_Size)Probe.Mixes.North).Payload))")]
-    [InlineData("Money", "Mixes", "((((Union_Int32_Money_Size)Probe.Mixes.North).Payload is Probe.Money __e1 ? x is Probe.Money __e2 && __e2 == __e1 : object.Equals(x, ((Union_Int32_Money_Size)Probe.Mixes.North).Payload)))")]
+    [InlineData("Money", "Mixes", "(x is var __e1 && (((Union_Int32_Money_Size)Probe.Mixes.North).Payload is Probe.Money __e2 ? __e1 is Probe.Money __e3 && __e3 == __e2 : object.Equals(__e1, ((Union_Int32_Money_Size)Probe.Mixes.North).Payload)))")]
     public void AVariantHoldingAnObjectIsComparedByValue(string input, string constant, string expected)
     {
         var contract = new AbstractType("IHas", "Probe", null, null, null) { Assembly = direction.Assembly };
@@ -208,7 +208,7 @@ public sealed class EnumVariantPatternEmissionTests
     [InlineData("Wallet?", "Monies", "unknown", "(x is Probe.Wallet __e1 && __e1 == ((Probe.Money)Probe.Monies.North))")]
     [InlineData("Wallet", "Wallets", "Wallet", "(x == Probe.Wallets.North)")]
     [InlineData("Wallet", "MoreMonies", "unknown", "(x == ((Probe.Money)(Probe.Monies)Probe.MoreMonies.North))")]
-    [InlineData("Wallet", "Mixes", "unknown", "((((Union_Int32_Money)Probe.Mixes.North).Payload is Probe.Money __e1 ? x is Probe.Wallet __e2 && __e2 == __e1 : object.Equals(x, ((Union_Int32_Money)Probe.Mixes.North).Payload)))")]
+    [InlineData("Wallet", "Mixes", "unknown", "(x is var __e1 && (((Union_Int32_Money)Probe.Mixes.North).Payload is Probe.Money __e2 ? __e1 is Probe.Wallet __e3 && __e3 == __e2 : object.Equals(__e1, ((Union_Int32_Money)Probe.Mixes.North).Payload)))")]
     [InlineData("Purse", "Purses", "IHas", "(x == ((Probe.Purse)Probe.Purses.North))")]
     [InlineData("Purse", "Wallets", "IHas", "(x == ((Probe.Wallet)Probe.Wallets.North))")]
     [InlineData("Purse", "Monies", "IHas", "(x == ((Probe.Money)Probe.Monies.North))")]
@@ -224,7 +224,25 @@ public sealed class EnumVariantPatternEmissionTests
         Assert.Equal(expected, Compared(input, constant, parameter));
     }
 
-    private string Compared(string input, string constant, string parameter)
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("Money", "Mixes", "Money")]
+    [InlineData("Money", "Mixes", "unknown")]
+    [InlineData("Money?", "Mixes", "unknown")]
+    [InlineData("Wallet", "Mixes", "unknown")]
+    [InlineData("Money", "Monies", "IHas")]
+    [InlineData("Money?", "Monies", "IHas")]
+    [InlineData("Wallet?", "Wallets", "unknown")]
+    public void AValueThatDeclaresAVariableIsWrittenOnce(string input, string constant, string parameter)
+    {
+        var emitted = Compared(input, constant, parameter, type => new InvocationExpression(HandBuiltModel.Node(), Reference("pick", type),
+            [Is(Reference("o", UnknownType.Instance), new TypeTestPattern(HandBuiltModel.Node(), built.Type("String"), new LocalVariable("named", built.Type("String"))))],
+            type, null, null));
+
+        Assert.Equal(2, emitted.Split(" named)").Length);
+    }
+
+    private string Compared(string input, string constant, string parameter, Func<IMistType, Expression>? value = null)
     {
         var contract = new AbstractType("IHas", "Probe", null, null, null) { Assembly = direction.Assembly };
         var (money, dearer, size) = (HandBuiltModel.Class("Money"), HandBuiltModel.Class("Dearer"), HandBuiltModel.Struct("Size"));
@@ -255,7 +273,7 @@ public sealed class EnumVariantPatternEmissionTests
         var access = new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), enumType), "North", enumType,
             member: new EnumMemberResult(new EnumMember("North", true, Number(0)), enumType));
 
-        return Emit(Is(Reference("x", named(input)), new ComparisonPattern(HandBuiltModel.Node(), named(input), ComparisonKind.Equal, access)));
+        return Emit(Is(value?.Invoke(named(input)) ?? Reference("x", named(input)), new ComparisonPattern(HandBuiltModel.Node(), named(input), ComparisonKind.Equal, access)));
 
         IMistType named(string spelled)
         {

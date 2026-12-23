@@ -377,6 +377,12 @@ internal static partial class TypeNameEmitter
             && SlotBases.Eligible(definition);
     }
 
+    /// <summary>Whether C# has a name for the type, which it has not for a closing holding <c>unknown</c>.</summary>
+    internal static bool IsNamed(IMistType type)
+    {
+        return !ContainsUnknown(Closed(type)) && !ReachesUnknownValue(type);
+    }
+
     private static bool ReachesUnknownValue(IMistType type)
     {
         return Closed(type) switch

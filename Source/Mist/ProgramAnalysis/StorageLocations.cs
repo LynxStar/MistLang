@@ -63,7 +63,7 @@ internal static class StorageLocations
     {
         return target switch
         {
-            _ when UnknownViewReferences.CopyOf(target) is { } copy => copy,
+            _ when(UnknownViewReferences.CopyOf(target) ?? UnknownViewPlaces.CopyAssigned(target)) is { } copy => copy,
             _ when ReturnedReference(target) is not null => null,
             PropertyReferenceExpression or ExtensionPropertyAccessExpression or IndexExpression { Indexer.Modifiers.IsRef: true } => null,
             SpreadExpression spread => NotAssignable(spread.Operand),

@@ -131,7 +131,12 @@ internal static partial class TypeNameEmitter
     /// </summary>
     public static bool IsWholeCase(IMistType constituent)
     {
-        return Unaliased(Closed(constituent)) is ConstructedType { Definition: MemberType definition } closing
+        return HasView(constituent) && Unaliased(Closed(constituent)) is ConstructedType { Definition: MemberType { DeclaringType: null } };
+    }
+
+    public static bool HasView(IMistType type)
+    {
+        return Unaliased(Closed(type)) is ConstructedType { Definition: MemberType definition } closing
             && SlotAnchors.Viewed(definition)
             && (!UnionSpecialization.Specializes(definition) || UnionSpecialization.NameOf(closing) is not null);
     }
@@ -212,7 +217,7 @@ internal static partial class TypeNameEmitter
     {
         if(UnionSpecialization.NameOf(closing) is { } specializedName)
         {
-            return SpellSpecialization(closing, specializedName, [], suffix: SlotAnchors.Stored);
+            return SpellSpecialization(closing, specializedName, [], suffix: SlotAnchors.ViewSuffix(closing.Definition));
         }
 
         var args = new List<string>();

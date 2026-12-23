@@ -100,6 +100,14 @@ internal sealed class RefinedType : MistType, IRefinedType
         }
     }
 
+    public IEnumerable<(TypeParameter Parameter, IMistType Argument, IMistType Slot)> SlotsApartFrom(RefinedType other)
+    {
+        return ReferenceEquals(Declaration, other.Declaration)
+            ? Closing.Where(pair => other.Closing.TryGetValue(pair.Key, out var slot) && !string.Equals(pair.Value.FullyQualifiedName, slot.FullyQualifiedName, StringComparison.Ordinal))
+                .Select(pair => (pair.Key, pair.Value, other.Closing[pair.Key]))
+            : [];
+    }
+
     private static string Anonymous(IMistType baseType, SyntaxNode predicateNode)
     {
         return $"{baseType.Name}{{where@{predicateNode.Span.Start}}}";

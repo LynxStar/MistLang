@@ -35,6 +35,12 @@ internal static class PredicateParameters
 
         while(node is not null and not IdentifierExpressionPrimaryNode)
         {
+            if(node is LambdaFormExpressionNode or (RangeNode and not NonRangeRangeNode)
+                or (UnaryNode and not PostfixExpressionUnaryNode) or (PrimaryNode and not ParenthesizedExpressionPrimaryNode))
+            {
+                return null;
+            }
+
             var children = node.Children().Where(child => child is not null).Take(2).ToList();
             node = children.Count == 1 ? children[0] : null;
         }

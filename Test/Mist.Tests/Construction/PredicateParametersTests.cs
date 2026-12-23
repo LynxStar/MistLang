@@ -2,6 +2,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Types;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Generators;
 using Mist.Tests.Helpers;
 
 namespace Mist.Tests.Construction;
@@ -49,6 +50,25 @@ public sealed class PredicateParametersTests
         Assert.Equal([owner.TypeParametersList[1], alias.TypeParametersList[0]], PredicateParameters.Of(predicate, alias));
     }
 
+    [Fact]
+    public void ABoundComputedFromTheParameter_ReadsNothing()
+    {
+        var name = MistAstGenerator.ExtractUnary(BindingFragments.Expression(BindingFragments.Identifier("N")));
+
+        Assert.Empty(PredicateParameters.Of(Predicate(Below(BindingFragments.Expression(new NegateUnaryNode { Operand = name }))), alias));
+        Assert.Empty(PredicateParameters.Of(Predicate(Below(BindingFragments.Expression(new LogicalNotUnaryNode { Operand = name }))), alias));
+        Assert.Empty(PredicateParameters.Of(Predicate(Below(BindingFragments.Expression(new FromEndExpressionUnaryNode { Operand = name }))), alias));
+        Assert.Empty(PredicateParameters.Of(Predicate(Below(BindingFragments.Expression(new AwaitExpressionUnaryNode { Operand = name }))), alias));
+    }
+
+    [Fact]
+    public void AParenthesizedName_IsStillTheName()
+    {
+        var grouped = BindingFragments.Expression(new ParenthesizedExpressionPrimaryNode { Inner = BindingFragments.Expression(BindingFragments.Identifier("N")) });
+
+        Assert.Same(alias.TypeParametersList[0], Assert.Single(PredicateParameters.Of(Predicate(Below(grouped)), alias)));
+    }
+
     private static TypeParameter Dependent(string name, MistType declaring)
     {
         return new TypeParameter(name, 0, declaring.Scope, declaring) { IsDependent = true };
@@ -56,12 +76,12 @@ public sealed class PredicateParametersTests
 
     private static LessThanRelationalPatternPrimaryPatternNode Below(string name)
     {
-        var identifier = BindingFragments.At<IdentifierExpressionPrimaryNode>();
-        identifier.Name = BindingFragments.Token(name);
-        return new LessThanRelationalPatternPrimaryPatternNode
-        {
-            Constant = ((AssignmentFormExpressionNode)BindingFragments.Expression(identifier)).Assignment.Target,
-        };
+        return Below(BindingFragments.Expression(BindingFragments.Identifier(name)));
+    }
+
+    private static LessThanRelationalPatternPrimaryPatternNode Below(ExpressionNode bound)
+    {
+        return new LessThanRelationalPatternPrimaryPatternNode { Constant = ((AssignmentFormExpressionNode)bound).Assignment.Target };
     }
 
     private static AndPatternNode Predicate(PrimaryPatternNode primary)

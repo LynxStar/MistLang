@@ -215,7 +215,7 @@ internal static class StructInitEmitter
                 LifetimeLowering.Carry(parameter, flag);
             }
 
-            owed.Add(new ChainOperands.Owed(parameter, flag, Declares: false));
+            owed.Add(ChainOperands.Owe(constructor, parameter, flag));
         }
 
         ChainOperands.EmitAbandoned([], owed, writer, () => BodyEmitter.EmitOwning(call, writer, emitCall));

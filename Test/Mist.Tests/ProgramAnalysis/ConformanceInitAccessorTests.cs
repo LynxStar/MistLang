@@ -189,7 +189,7 @@ public sealed class ConformanceInitAccessorTests
         var contract = fragment.Abstract("IContract");
         contract.PropertiesList.Add(Automatic(contract, required == "set" ? new PropertyAccessor { IsAuto = true } : null));
         var thing = Type(kind, "Thing", native: false);
-        ConcreteType declaring = isInherited ? fragment.Struct("Base") : thing;
+        var declaring = isInherited ? fragment.Struct("Base") : thing;
         declaring.BaseAbstractTypes.Add(contract);
         thing.BaseType = isInherited ? declaring : null;
         declaring.PropertiesList.Add(Automatic(declaring, new PropertyAccessor { IsAuto = isAuto, Body = isAuto ? null : HandBuiltModel.Block() }));

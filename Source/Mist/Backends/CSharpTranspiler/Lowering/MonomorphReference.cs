@@ -1,3 +1,4 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
@@ -175,7 +176,7 @@ internal static class MonomorphReference
             }
             else if(!SlotRoutes.IsValueRouted(parameters[i]))
             {
-                arguments.Add(DependentCarrierNames.SlotCarrier(parameters[i], constructed.TypeArguments[i]) is { } carrier ? TypeNames.Of("", carrier) : emitType(constructed.TypeArguments[i]));
+                arguments.Add(TypeNameEmitter.EmitArgument(definition, i, constructed.TypeArguments[i]));
             }
         }
 

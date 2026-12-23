@@ -1070,6 +1070,11 @@ internal static partial class BodyEmitter
 
     private static void EmitDirect(Expression expression, CSharpWriter writer, DiagnosticBag diagnostics)
     {
+        if(EmitViewCopy(expression, writer, diagnostics))
+        {
+            return;
+        }
+
         EmitDirectCore(expression, writer, diagnostics);
         if(expression is InvocationExpression call && ReturnedLoanCall(call) is not null)
         {
@@ -1826,7 +1831,7 @@ internal static partial class BodyEmitter
             case VoidLiteralExpression voidLiteral:
                 writer.Append(
                     voidLiteral.Reading == VoidReading.Absence && OptionalUnion.IsOptional(TypeNameEmitter.Closed(voidLiteral.Type))
-                        ? "null"
+                        ? EmptySlotOptionals.Spelled(TypeNameEmitter.Closed(voidLiteral.Type))
                         : $"{TypeNames.Of("Standard.Void")}.Instance");
                 break;
 
@@ -1874,7 +1879,7 @@ internal static partial class BodyEmitter
     {
         if(OptionalUnion.IsOptional(type))
         {
-            return "null";
+            return EmptySlotOptionals.Spelled(TypeNameEmitter.Closed(type));
         }
 
         if(type is not ConcreteType { IsIntrinsic: true })
@@ -2360,6 +2365,7 @@ internal static partial class BodyEmitter
         temporaries = 0;
         captureLocals = 0;
         spreadSources = null;
+        ViewedStructs.Reset();
     }
 
     /// <summary>

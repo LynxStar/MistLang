@@ -369,9 +369,10 @@ internal static partial class DropInsertion
             return lifetimes.ReleaseOf(declaration);
         }
 
-        return lifetimes.Narrowed(declaration.Local, declaration.Initializer is not null && !remainder.Any(statement => Moves(statement, Same(declaration.Local)))
+        return declaration.Initializer is not null && !remainder.Any(statement => Moves(statement, Same(declaration.Local)))
             ? LifetimeRelease.AtExit
-            : LifetimeRelease.None);
+            : LifetimeRelease.None
+            ;
     }
 
     public static LifetimeRelease ReleaseOf(LocalDeclarationStatement declaration, LifetimePlan lifetimes, bool awaitFollows = false)
@@ -510,8 +511,7 @@ internal static partial class DropInsertion
                 ? lifetimes.ReleaseOf(parameter)
                 : parameter.Modifier is { IsRef: false, Ownership: not (OwnershipKind.Borrowed or OwnershipKind.Frozen) }
                     && DropsAtScopeExit(parameter.Type) && ExitAction(parameter.Type) is not null
-                    && ((lifetimes.Follows(parameter) && LocalLifetimes.IsRelevant(parameter.Type))
-                        || body?.Statements.Any(statement => Moves(statement, Passing(parameter))) != true)
+                    && (lifetimes.Follows(parameter) || body?.Statements.Any(statement => Moves(statement, Passing(parameter))) != true)
                     ? lifetimes.Narrowed(parameter, LifetimeRelease.AtExit)
                     : LifetimeRelease.None;
 

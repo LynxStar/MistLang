@@ -6,12 +6,19 @@ using Mist.ProgramModel.Model.Types;
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
-/// The last step of a plan, once every copy has its place. C# compares a protected type only with the declaration directly around each
-/// protected level, so a copy inside a declaration that another copy widened may expose one that is no longer visible enough. The types
-/// it exposes are granted assembly access.
+/// The last step of a plan, once every copy has its place. A copy that exposes protected types of two owners, or one inside a declaration
+/// that another copy widened, agrees with C# in no single place: C# compares a protected type only with the declaration directly around
+/// each protected level. The types it exposes are granted assembly access, and a copy reachable beyond the assembly is kept inside it.
 /// </summary>
 internal sealed partial class NestedUnionDependencies
 {
+    private readonly HashSet<(IMistType Definition, string Name)> assemblyOnly = [];
+
+    public bool IsAssemblyOnly(IMistType type)
+    {
+        return assemblyOnly.Count != 0 && assemblyOnly.Contains(Key(type));
+    }
+
     public void CoverExposures(IReadOnlyCollection<ConstructedType> instances)
     {
         var restricted = instances.Where(NamesRestricted).ToList();
@@ -24,6 +31,10 @@ internal sealed partial class NestedUnionDependencies
                 foreach(var type in Uncovered(instance).ToList())
                 {
                     Grant(type, widened);
+                    if(!IsWithinAssembly(instance))
+                    {
+                        _ = assemblyOnly.Add(Key(instance));
+                    }
                 }
             }
         }
@@ -66,7 +77,8 @@ internal sealed partial class NestedUnionDependencies
             {
                 Accessibility.Internal => isGranted,
                 Accessibility.Private => isGranted || (!isWidened && outer.Any(reaches)),
-                Accessibility.Protected => site.Access == Accessibility.Protected && (isGranted || !isWidened) && outer.Take(1).Any(reaches),
+                Accessibility.Protected => (isGranted && IsAssemblyOnly(level.Item))
+                    || (site.Access == Accessibility.Protected && (isGranted || !isWidened) && outer.Take(1).Any(reaches)),
                 _ => false,
             };
         });

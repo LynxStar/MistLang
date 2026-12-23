@@ -165,6 +165,11 @@ internal sealed partial class UnionSpecialization
         return dependencies;
     }
 
+    internal static bool IsAssemblyOnly(IMistType type)
+    {
+        return active?.dependencies?.IsAssemblyOnly(type) == true;
+    }
+
     internal static bool GrantsAssemblyAccess(IMistType type)
     {
         return active?.dependencies?.GrantsAssemblyAccess(type) == true;

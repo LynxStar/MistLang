@@ -31,7 +31,7 @@ internal static class UnionCarrierEmitter
             writer.WriteLine(mark);
         }
 
-        var access = CarrierVisibility.Spell(carrier.Access(), site?.AssemblyAccess == true, site?.Owner, union);
+        var access = CarrierVisibility.Spell(carrier.Access(), site?.AssemblyAccess == true, site?.Owner, union, site?.IsAssemblyOnly == true);
         var described = ClosingWitnesses.Describe(name);
         var contracts = new[] { HeldUnions.Used ? HeldUnions.Contract : null, described?.Contract }.OfType<string>().ToList();
         writer.WriteLine($"{access}{modifier}struct {name}{(contracts.Count > 0 ? $" : {string.Join(", ", contracts)}" : "")}");

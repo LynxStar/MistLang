@@ -23,13 +23,15 @@ internal sealed class UnionCarriers
         foreach(var union in unions)
         {
             var name = UnionCarrierNames.CarrierName(union);
-            var restrictions = CarrierVisibility.Restrictions(union, emitted: true)
+            var named = CarrierVisibility.Restrictions(union, emitted: true).ToList();
+            var restrictions = named
                 .Where(site => site is not { Access: Accessibility.Private, AssemblyAccess: true }).OrderByDescending(site => Depth(site.Owner))
                 .ThenByDescending(site => site.Access == Accessibility.Private).ToList();
             var scopeRestrictions = restrictions.Where(restriction => !restriction.AssemblyAccess).ToList();
             var candidates = scopeRestrictions.Count == 0 ? restrictions : scopeRestrictions;
             var site = candidates.FirstOrDefault(candidate =>
                 scopeRestrictions.All(restriction => candidate.CanName(restriction, restriction.Access))) ?? candidates.FirstOrDefault();
+            site = site is null ? null : site with { IsAssemblyOnly = IsAssemblyOnly(site, named) };
             var carrier = new Carrier(name, union, site) { IsInherited = site is not null && IsAmbient(site.Owner) };
             carriers[name] = carrier;
             placed.AddRange(!carrier.IsInherited ? [carrier]
@@ -44,6 +46,14 @@ internal sealed class UnionCarriers
         var previous = active;
         active = new UnionCarriers(unions, classes ?? []);
         return new Scope(previous);
+    }
+
+    private static bool IsAssemblyOnly(CarrierVisibility.Site site, List<CarrierVisibility.Site> named)
+    {
+        var owner = (IMistType?)site.Construction ?? site.Owner;
+        return site.Access == Accessibility.Protected && Declarations.Effective(owner) is Accessibility.Public or Accessibility.Protected
+            && named.Exists(other => other.IsAssemblyOnly || (other is { Access: Accessibility.Protected, AssemblyAccess: true }
+                && !other.IsOwnedBy(site.Owner, site.Construction) && !other.IsInheritedBy(owner)));
     }
 
     private static bool IsAmbient(IMistType type)

@@ -14,7 +14,7 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// <summary>
 /// The ancestor a member is selected on when C# would not consider it: C# drops an ancestor's members as soon as a
 /// nearer type declares one that could take the arguments, where Mist weighs them all together. A struct declares every slot
-/// itself, so nothing hides one from its own body. Whether C# could convert an argument is answered yes where unsure, since
+/// itself, so nothing hides one from its own body, while an override counts as the slot it fills, which its own class can hide. Whether C# could convert an argument is answered yes where unsure, since
 /// it converts constants Mist does not.
 /// </summary>
 internal static class HiddenSlot
@@ -34,9 +34,14 @@ internal static class HiddenSlot
 
         bool takes(MemberType nearer, TypeSubstitution substitution)
         {
-            return nearer.IndexersList.Exists(candidate => !ReferenceEquals(candidate, selected)
-                && Takes(candidate.ParametersList, [index.Index.Type], substitution));
+            return Takes(nearer, selected, index, substitution);
         }
+    }
+
+    private static bool Takes(MemberType nearer, Indexer selected, IndexExpression index, TypeSubstitution substitution)
+    {
+        return nearer.IndexersList.Exists(candidate => !ReferenceEquals(candidate, selected)
+            && Takes(candidate.ParametersList, [index.Index.Type], substitution));
     }
 
     public static IMistType? Closing(InvocationExpression call)
@@ -49,6 +54,46 @@ internal static class HiddenSlot
     {
         return group is { Receiver: { } receiver, DefaultClosing: null }
             ? OnParameter(receiver, group.Method, group.ReceiverPath, [.. group.Method.ParametersList.Select(parameter => parameter.Type)]) : null;
+    }
+
+    public static bool IsProtected(IMistType? receiver, Method selected, IReadOnlyList<IMistType> arguments)
+    {
+        if(receiver is null || selected is not { Modifiers.Accessibility: Accessibility.Protected, DeclaringBlock: null, DeclaringType: ClassType })
+        {
+            return false;
+        }
+
+        if(!selected.Modifiers.IsClrProjected && !NativeSlotFills.Fills(selected))
+        {
+            return !selected.Modifiers.IsStatic && HiddenBaseCall.ReceiverType(receiver, selected) is not null && MethodEmitter.TakesOnlyDeclared(selected);
+        }
+
+        foreach(var (candidate, _, substitution) in Chain(receiver))
+        {
+            if(candidate.Assembly is not { HasMistSource: true })
+            {
+                return false;
+            }
+
+            if(candidate.MethodsList.Exists(nearer => nearer.Name == selected.Name && !ReferenceEquals(nearer, selected)
+                && !NativeSlotFills.Fills(nearer) && Takes(nearer.ParametersList, arguments, substitution)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static bool IsProtected(IndexExpression index)
+    {
+        return index is { Slice: null, FromEnd: null, Indexer: { Modifiers: { IsStatic: false, Accessibility: Accessibility.Protected }, DeclaringType: ClassType owner } selected }
+            && OnClass(Received(index.Receiver), owner, (nearer, substitution) => Takes(nearer, selected, index, substitution)) is not null;
+    }
+
+    private static IEnumerable<(ConcreteType Type, IMistType Reached, TypeSubstitution Substitution)> Chain(IMistType receiver)
+    {
+        return ConformanceAnalyzer.ReceiverChain(DefaultSlots.ConcreteReceiver(receiver));
     }
 
     private static IMistType? OnParameter(Expression receiver, Method selected, IReadOnlyList<ConstructedType> path, IReadOnlyList<IMistType> arguments)
@@ -77,7 +122,7 @@ internal static class HiddenSlot
     {
         var hidden = false;
 
-        foreach(var (candidate, reached, substitution) in ConformanceAnalyzer.ReceiverChain(DefaultSlots.ConcreteReceiver(receiver)))
+        foreach(var (candidate, reached, substitution) in Chain(receiver))
         {
             if(ReferenceEquals(candidate, owner))
             {

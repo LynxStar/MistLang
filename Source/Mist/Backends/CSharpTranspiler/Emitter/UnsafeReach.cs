@@ -146,7 +146,7 @@ internal sealed partial class UnsafeReach : IDisposable
 
     public static (string Open, string Close)? Call(InvocationExpression invocation, Func<Expression, string> render)
     {
-        if(current is not { } reach || invocation.Method is not { } method)
+        if(Reaching(invocation) is not { } reach || invocation.Method is not { } method)
         {
             return null;
         }
@@ -265,7 +265,7 @@ internal sealed partial class UnsafeReach : IDisposable
 
     public static string? Assignment(AssignmentExpression assignment, Func<Expression, string> render, Func<Replay> replay, bool discarded)
     {
-        if(current is not { } reach)
+        if(Reaching(assignment.Target) is not { } reach)
         {
             return null;
         }
@@ -336,7 +336,7 @@ internal sealed partial class UnsafeReach : IDisposable
 
     public static string? Compound(CompoundAssignmentExpression compound, Func<Expression, string> render, Func<string, string> operate, Func<Replay> replay)
     {
-        if(current is not { } reach)
+        if(Reaching(compound.Target) is not { } reach)
         {
             return null;
         }
@@ -410,7 +410,7 @@ internal sealed partial class UnsafeReach : IDisposable
 
     public static string? Index(IndexExpression index, Func<Expression, string> render)
     {
-        if(current is not { } reach
+        if(Reaching(index) is not { } reach
             || index.Indexer is not { } indexer
             || reach.Reaches(reach.Used(indexer, reads: true, writes: false), false, indexer.DeclaringType, reach.Held(index.Receiver)))
         {
@@ -429,9 +429,10 @@ internal sealed partial class UnsafeReach : IDisposable
     public static string? Function(FunctionReferenceExpression function, Func<Expression, string> render)
     {
         var method = function.Method;
-        var receiverType = function.Receiver is { } held ? current?.Held(held) : null;
+        var reaching = Reaching(function);
+        var receiverType = function.Receiver is { } held ? reaching?.Held(held) : null;
 
-        if(current is not { } reach
+        if(reaching is not { } reach
             || (function.Receiver is null && reach.Copies(method))
             || reach.Reaches(method.Modifiers.Accessibility, method.Modifiers.IsStatic, method.DeclaringType, receiverType ?? reach.receiver))
         {
@@ -547,6 +548,11 @@ internal sealed partial class UnsafeReach : IDisposable
 
     private bool Reaches(Accessibility accessibility, bool isStatic, MemberType? declaring, IMistType? receiverType)
     {
+        if(hides)
+        {
+            return false;
+        }
+
         if(relocatedTo is not null)
         {
             if(accessibility is not (Accessibility.Private or Accessibility.Protected))

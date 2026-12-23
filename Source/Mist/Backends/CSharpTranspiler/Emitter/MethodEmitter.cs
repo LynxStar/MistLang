@@ -398,6 +398,11 @@ internal static class MethodEmitter
         return $"{returnType} {callName}({string.Join(", ", parts)})";
     }
 
+    internal static bool TakesOnlyDeclared(Method method)
+    {
+        return HiddenParameters(method, Kept(method)).Count == 0;
+    }
+
     private static List<string> HiddenParameters(Method method, IReadOnlyList<TypeParameter> declared, StructType? absorbing = null)
     {
         var ownerSlots = absorbing is not null

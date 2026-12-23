@@ -23,9 +23,7 @@ internal sealed partial class TypeSubstitution
 
     private readonly Dictionary<TypeParameter, IMistType?> wholePacks;
 
-    private bool settled;
-
-    public bool IsSettled => settled;
+    public bool IsSettled { get; private init; }
 
     public IReadOnlyDictionary<TypeParameter, IMistType> Bindings => bindings;
 
@@ -175,7 +173,7 @@ internal sealed partial class TypeSubstitution
             packs[parameter] = whole;
         }
 
-        return new TypeSubstitution(combined, packs) { settled = settled || other.settled };
+        return new TypeSubstitution(combined, packs) { IsSettled = IsSettled || other.IsSettled };
     }
 
     public TypeSubstitution CloseArguments(TypeSubstitution enclosing, TypeInterner interner)
@@ -226,7 +224,7 @@ internal sealed partial class TypeSubstitution
 
     public TypeSubstitution Settled()
     {
-        if(settled)
+        if(IsSettled)
         {
             return this;
         }
@@ -243,7 +241,7 @@ internal sealed partial class TypeSubstitution
 
         var standing = new TypeSubstitution(mentioned.Where(parameter => parameter is not SettledParameter)
             .ToDictionary(parameter => parameter, parameter => (IMistType)parameter.Settled));
-        return new TypeSubstitution(bindings.ToDictionary(pair => pair.Key, pair => standing.Apply(pair.Value, interner: null)), wholePacks) { settled = true };
+        return new TypeSubstitution(bindings.ToDictionary(pair => pair.Key, pair => standing.Apply(pair.Value, interner: null)), wholePacks) { IsSettled = true };
     }
 
     private bool TryGetPack(TypeParameter parameter, [NotNullWhen(true)] out IMistType? whole)
@@ -296,7 +294,7 @@ internal sealed partial class TypeSubstitution
         {
             if(parameter is SettledParameter { Written: var written })
             {
-                return settled || !bindings.TryGetValue(written, out var rebound) ? type : rebound;
+                return IsSettled || !bindings.TryGetValue(written, out var rebound) ? type : rebound;
             }
 
             if(!bindings.TryGetValue(parameter, out var argument)

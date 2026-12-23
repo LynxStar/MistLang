@@ -63,9 +63,7 @@ internal class TypeParameter : MistType, ITypeParameter
 
     private ConcurrentDictionary<int, PackElementType>? elements;
 
-    private SettledParameter? settled;
-
-    public SettledParameter Settled => LazyInitializer.EnsureInitialized(ref settled, () => new SettledParameter(this));
+    public SettledParameter Settled => LazyInitializer.EnsureInitialized(ref field, () => new SettledParameter(this));
 
     /// <summary>
     /// One object per index, since a type parameter is compared by reference and two mentions of

@@ -13,11 +13,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.RuntimeDependentValues;
 
-/// <summary>
-/// An array return type whose length names a readonly parameter, judged through the refinement analyzer
-/// over hand-built bodies: each return against it, the slot's contract at the signature, and the results of
-/// two calls closed with one value.
-/// </summary>
 [Trait("Tier", "2")]
 public sealed class ReturnLengthProofFlowTests
 {

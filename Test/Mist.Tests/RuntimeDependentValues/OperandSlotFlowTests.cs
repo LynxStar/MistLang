@@ -12,9 +12,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// A switch returned where the return type's length names a readonly parameter, judged through the
-/// refinement analyzer over a hand-built body: each arm meets that one value with the facts in hand where the
-/// arm was evaluated, which still hold its creation's length after the arms join (runtime-dependent-values
+/// Each arm of a returned switch meets the readonly parameter the return type's length names with the facts in hand
+/// where the arm was evaluated, which still hold its creation's length after the arms join (runtime-dependent-values
 /// Requirements 2 and 8.7).
 /// </summary>
 [Trait("Tier", "2")]

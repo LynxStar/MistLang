@@ -12,8 +12,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// The fourth kind of domain, a readonly stampable type whose value is its identity (runtime-dependent-values
-/// Requirement 6), decided by <see cref="DependentDomains"/> over hand-built types.
+/// The fourth kind of <see cref="DependentDomains"/>, a readonly stampable type (runtime-dependent-values Requirement 6).
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class ReadonlyStampableDomainDecisionTests

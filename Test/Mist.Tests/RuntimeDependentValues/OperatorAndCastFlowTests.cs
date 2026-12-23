@@ -13,10 +13,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// The rest of the places a member's signature is reached through a value, judged by the refinement analyzer
-/// over hand-built bodies (runtime-dependent-values Requirements 1.7, 7.6 and 8.4): a user operator whose
-/// owner an operand's value closes, a cast, which names the operand's object rather than a new one, a compound
-/// assignment's operator and the member it writes through a value, and a field initializer naming its own dependent parameter.
+/// An operator, a cast and a compound assignment reach a member's signature through a value (runtime-dependent-values
+/// Requirements 7.6 and 8.4), and a field initializer names its own dependent parameter (Requirement 1.7).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class OperatorAndCastFlowTests

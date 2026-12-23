@@ -13,11 +13,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// The type a closing has where it comes back from CLR code (runtime-dependent-values design, <em>A run-time closing
-/// at the .NET boundary</em>): a class or abstract closing that is not all literals comes back as <c>T | void</c>, a
-/// struct closing does only when written with a dependent parameter or a refinement no member of which can be named,
-/// an array of class closings comes back with optional elements, and none of it depends on how the backend routes the
-/// declaration.
+/// <see cref="RunTimeClosings"/> states which closings come back from CLR code as <c>T | void</c>.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class RunTimeClosingBoundaryTests

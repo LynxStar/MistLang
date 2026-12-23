@@ -8,9 +8,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// The refinement a capture keeps at its Declare step (runtime-dependent-values Requirement 1.4): every bound
-/// the chain proves of that one value, with every other value eliminated, fixed for the life of the type; and
-/// a slot read through a value after a write to it, which reads the value's own holder and not the capture.
+/// The refinement a capture keeps at its Declare step (runtime-dependent-values Requirement 1.4).
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class KeptRefinementDecisionTests

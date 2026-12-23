@@ -14,9 +14,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// A method slot whose <c>where</c> bounds it by its owner's slot <c>Capacity</c>, closed at a call whose owner is
-/// closed with a run-time value, judged by the refinement analyzer over hand-built bodies with the call's substitution
-/// recorded as the binder records it (runtime-dependent-values Requirements 4.1, 8.1 and 8.5).
+/// A method slot whose <c>where</c> bounds it by its owner's slot, closed at a call whose owner is closed with a run-time
+/// value (runtime-dependent-values Requirements 4.1, 8.1 and 8.5). Each call's substitution is recorded as the binder
+/// records it.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class OwnerSlotRelationFlowTests

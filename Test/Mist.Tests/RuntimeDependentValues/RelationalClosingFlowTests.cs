@@ -9,9 +9,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// A closing that fills <c>A</c> with a run-time value and <c>B</c>, which <c>where B >= A</c> relates to it, with a
-/// constant, judged by the refinement analyzer over hand-built bodies at the step the capture is declared
-/// (adhoc-refinement-constraints Requirements 5.2 and 5.4).
+/// A constant in slot <c>B</c>, which <c>where B >= A</c> relates to a run-time value in <c>A</c>, is judged at the step
+/// that value's capture is declared (adhoc-refinement-constraints Requirements 5.2 and 5.4).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class RelationalClosingFlowTests

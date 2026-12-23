@@ -1,5 +1,5 @@
-// Tier 1 (Unit): the parser alone. A member name may be qualified by one closing of an abstract
-// (explicit-closing-implementations Requirement 1), and the qualifier is a name with arguments, not a type.
+// A member name may be qualified by one closing of an abstract (explicit-closing-implementations
+// Requirement 1), and the qualifier is a name with arguments, not a type.
 
 using Mist.Common.Diagnostics;
 using Mist.Common.Source;

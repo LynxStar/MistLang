@@ -13,10 +13,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// Closings over a readonly stampable struct, judged by the refinement analyzer over hand-built bodies
-/// (runtime-dependent-values Requirement 6, last paragraph). The flow records no facts for the struct, so a name
-/// stands for the types it was written with, and only the same value relates two slots where Requirement 8.4
-/// needs them equal.
+/// Closings over a readonly stampable struct (runtime-dependent-values Requirement 6, last paragraph). The flow records
+/// no bounds for the struct, only the refinements its value was written with or tested against, so only the same value
+/// relates two slots where Requirement 8.4 needs them equal.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ReadonlyStampableClosingFlowTests

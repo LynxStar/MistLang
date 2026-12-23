@@ -10,12 +10,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// A switch arm that tests a closing differing from its constituent only in a dependent slot compares the slot when
-/// the program runs (runtime-dependent-values Requirement 9.2), so the exhaustiveness rule reads it as a guard: it
-/// covers the constituent only where both slots are one refinement -- the same capture, literal, refinement argument or
-/// parameter -- and otherwise MIST0148 names the constituent, as <c>Ring&lt;n&gt;</c> over <c>Ring&lt;m&gt; | string</c>
-/// would otherwise throw when n and m differ. Two captures of one holder are two refinements, since a path condition
-/// between them can narrow one. Judged by the exhaustiveness analyzer over hand-built bodies.
+/// <see cref="ExhaustivenessAnalyzer"/> reads a test that differs from its constituent only in a dependent slot as a
+/// guard (runtime-dependent-values Requirement 9.2). Two captures of one holder are two refinements, since a path
+/// condition between them can narrow one.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class SlotTestCoverageTests

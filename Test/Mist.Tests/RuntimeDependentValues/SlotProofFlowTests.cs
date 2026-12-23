@@ -13,8 +13,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// Each requirement example of runtime-dependent-values that the flow proves, admitted where the facts
-/// hold and refused where they do not, judged through the refinement analyzer over hand-built bodies.
+/// The requirement examples of runtime-dependent-values that the flow proves.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class SlotProofFlowTests

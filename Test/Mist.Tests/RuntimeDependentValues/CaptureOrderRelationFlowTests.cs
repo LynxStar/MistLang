@@ -13,9 +13,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// A closing that fills all three slots of <c>P</c> with run-time values, where the where on the first slot
-/// <c>A</c> bounds it by the last slot <c>C</c>. The relation is judged once every capture it names is declared,
-/// whichever order the captures are declared in (adhoc-refinement-constraints Requirements 5.2 to 5.4).
+/// A <c>where</c> that relates two slots is judged once every capture it names is declared, whichever order the captures
+/// are declared in (adhoc-refinement-constraints Requirements 5.2 to 5.4).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class CaptureOrderRelationFlowTests

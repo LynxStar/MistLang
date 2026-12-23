@@ -7,10 +7,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// An indexer or a method group reached through a value reads that value's own slot (runtime-dependent-values
-/// Requirement 7.6): through a plain read the binder substitutes a capture of the receiver's slot read into the
-/// signature, owned by the node, and through any other receiver the type's closing stays, for Stage 5 to meet
-/// through the receiver.
+/// An indexer or a method group reached through a value is given its closing by
+/// <see cref="ProgramModel.Construction.Binding.ReceiverSlots"/> (runtime-dependent-values Requirement 7.6).
 /// </summary>
 [Trait("Tier", "3")]
 public sealed class ReceiverSlotBindingTests : ProgramModelProbe

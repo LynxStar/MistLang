@@ -13,8 +13,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// A member reached through a value whose class the value's type closes with <c>unknown</c>, judged by the
-/// refinement analyzer over hand-built bodies: its signature still reads that value's own slot
+/// A member reached through a value whose type closes its class with <c>unknown</c> still reads that value's own slot
 /// (runtime-dependent-values Requirement 7.6), proven by the value's creation or by its own read.
 /// </summary>
 [Trait("Tier", "2")]

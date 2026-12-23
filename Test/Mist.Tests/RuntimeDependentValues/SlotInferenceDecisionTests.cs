@@ -11,8 +11,8 @@ namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
 /// What a method's dependent parameter binds from each kind of argument slot (runtime-dependent-values
-/// Requirements 8.3, 8.4, 11.5 and 11.8): a literal or a dependent parameter as it is, and any other slot of a
-/// class, a struct or an abstract, a capture included, as a capture that reads the argument's own slot.
+/// Requirements 8.3, 8.4, 11.5 and 11.8): a literal or a dependent parameter as it is, and any other slot as a
+/// capture that reads the argument's own slot.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class SlotInferenceDecisionTests

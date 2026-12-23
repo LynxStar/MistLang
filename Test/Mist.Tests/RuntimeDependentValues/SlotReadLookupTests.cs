@@ -8,8 +8,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// The member lookup decision for a dependent parameter under a qualified instance request, and the closing
-/// each read goes through: a value held as an abstract's closing holds one closing, so even an unknown slot is read.
+/// A value held as an abstract's closing holds one closing, so even an <c>unknown</c> slot is read through it.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class SlotReadLookupTests

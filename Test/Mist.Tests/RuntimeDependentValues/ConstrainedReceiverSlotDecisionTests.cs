@@ -16,9 +16,7 @@ namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
 /// A member reached through a value typed by a type parameter reads that value's own slot through the constraint
-/// the member is found through, as through that closing directly (runtime-dependent-values Requirement 7.6):
-/// the meeting's own slot for a refinement closing, the mark for an <c>unknown</c> one, and the holder and
-/// argument a read of the slot through the value is keyed by.
+/// the member is found through, as through that closing directly (runtime-dependent-values Requirement 7.6).
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class ConstrainedReceiverSlotDecisionTests

@@ -10,9 +10,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// What a body knows of a slot it reads bare. A where written on slot <c>A</c> that bounds it by a later slot
-/// <c>B</c> from above, with <c>A >= 0</c>, makes <c>B >= 0</c> hold wherever <c>B</c> is read
-/// (flow-sensitive-refinement-inference Requirement 1.1).
+/// A <c>where</c> on slot <c>A</c> that bounds it by a later slot <c>B</c> from above, with <c>A >= 0</c>, makes
+/// <c>B >= 0</c> hold wherever <c>B</c> is read (flow-sensitive-refinement-inference Requirement 1.1).
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class SlotRelationFactTests

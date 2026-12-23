@@ -10,9 +10,6 @@ using Mist.ProgramModel.Model.Types;
 
 namespace Mist.Tests.Helpers;
 
-/// <summary>
-/// Hand-built patterns, and a walk over their flow graph that asks the uses table for every step.
-/// </summary>
 internal sealed class PatternFragments
 {
     public UsesFragments U { get; } = new();

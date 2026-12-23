@@ -14,10 +14,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// A closing written with a refinement names no single value of its slot (runtime-dependent-values Requirements 1 and
-/// 10.4, design <em>The refinement meaning</em>): nothing creates or defaults it, no static field or auto-property is
-/// reached through it, a struct closing of it is neither defaultable nor stampable, and a struct with a field of it
-/// has a default only where the field has an initializer. A literal or a capture names one value and keeps all of it.
+/// A closing written with a refinement names no single value of its slot, while a literal or a capture names one
+/// (runtime-dependent-values Requirements 1 and 10.4, design <em>The refinement meaning</em>).
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class ClosingHasNoValueDecisionTests

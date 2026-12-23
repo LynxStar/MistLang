@@ -9,10 +9,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// A <c>uint</c>, <c>long</c> or <c>ulong</c> size, which the length's domain does not widen from, judged against the
-/// length's contract inside the domain's range through the refinement analyzer over hand-built bodies: a creation's
-/// or a <c>stackalloc</c>'s size and an <c>int[m]</c> written in a declaration, refused where nothing proves it and
-/// admitted under a guard.
+/// The length's domain does not widen from <c>uint</c>, <c>long</c> or <c>ulong</c>, so a size of one of them is judged
+/// against the length's contract inside the domain's range.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class ArraySizeProofFlowTests

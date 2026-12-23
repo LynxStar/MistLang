@@ -13,11 +13,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// A slot nested in a type argument that stands for one value, judged by the refinement analyzer over
-/// hand-built bodies (runtime-dependent-values Requirements 2.5, 7.6 and 8): a call's own capture of its
-/// dependent parameter and a receiver's own slot are met by equality as well as by refinement equality, and
-/// a receiver's own slot read through a member is that value wherever it is nested. A capture written inside a
-/// type the call states stands for its refinement.
+/// A call's own capture of its dependent parameter and a receiver's own slot stand for one value wherever they are
+/// nested, so they are met by equality as well as by refinement equality. A capture written inside a type the call
+/// states stands for its refinement (runtime-dependent-values Requirements 2.5, 7.6 and 8).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class NestedSlotValueFlowTests

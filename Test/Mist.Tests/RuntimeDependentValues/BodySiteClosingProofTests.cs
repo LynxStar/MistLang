@@ -13,11 +13,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// The six places a body writes a type that the binder refused before runtime-dependent-values MIST-1373: a typed
-/// foreach variable, a typed deconstruction, a with binding, <c>default(T)</c>, the element type of an array creation
-/// and a method group with stated arguments. Each declares its captures in the flow, so a closing it meets is judged
-/// by the refinement each capture keeps: with <c>n</c> a wider refinement than <c>m</c>, it is proven where
-/// <c>n == m</c> holds and refused where it does not, judged by the refinement analyzer over hand-built bodies.
+/// Each place a body writes a type declares its captures in the flow (MIST-1373), so a closing it meets is judged by the
+/// refinement each capture keeps. <c>n</c> has a wider refinement than <c>m</c>, so only <c>n == m</c> proves the closing.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class BodySiteClosingProofTests

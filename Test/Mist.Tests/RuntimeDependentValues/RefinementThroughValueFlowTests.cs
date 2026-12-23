@@ -13,11 +13,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// Where a slot stands for one value rather than a refinement, judged by the refinement analyzer over
-/// hand-built bodies: a <c>ref</c> argument against a call's own capture (runtime-dependent-values
-/// Requirements 2.5 and 8.4), and a member reached through a value, a call's result, an element or an
-/// indexer, read or written, or a method group converted to a function type, whose signature reads that
-/// value's own slot (Requirement 7.6).
+/// Where a slot stands for one value rather than a refinement: a <c>ref</c> argument against a call's own capture
+/// (runtime-dependent-values Requirements 2.5 and 8.4), and a member reached through a value, whose signature reads
+/// that value's own slot (Requirement 7.6).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class RefinementThroughValueFlowTests

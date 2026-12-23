@@ -14,8 +14,7 @@ namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
 /// Where two bases of the receiver's abstract close a member's declaring abstract with different slots, the
-/// receiver's own slot is the one the path the binder selected forwards, never its neighbour
-/// (runtime-dependent-values Requirement 7.6), and a result that is itself an abstract's closing keeps it.
+/// receiver's own slot is the one the path the binder selected forwards (runtime-dependent-values Requirement 7.6).
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class SelectedPathSlotDecisionTests

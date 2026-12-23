@@ -13,9 +13,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// A name written in a dependent slot (runtime-dependent-values Requirements 5.3 and 5.4): a value in scope wins and
-/// is handed to the body's value binder; otherwise the name is a type, and a refinement of the slot's domain becomes
-/// the refinement slot argument while any other type stays the type it names, refused as before.
+/// A name written in a dependent slot (runtime-dependent-values Requirements 5.3 and 5.4).
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class RefinementSlotResolutionTests

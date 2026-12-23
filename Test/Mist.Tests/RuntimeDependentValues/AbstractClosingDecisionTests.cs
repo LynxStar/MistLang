@@ -15,9 +15,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// A conversion into a closing of an abstract with a dependent slot (runtime-dependent-values Requirement 11):
-/// which of the source's closings it may hold, the three refusals, and the count and widening judgments
-/// Stage 5 makes once a capture's kept refinement is known.
+/// A conversion into a closing of an abstract with a dependent slot (runtime-dependent-values Requirement 11).
+/// A capture's closings are counted in Stage 5, where the refinement it keeps is known.
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class AbstractClosingDecisionTests

@@ -12,10 +12,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// A switch or <c>??</c> passed to a method's inferred dependent parameter, typed with the method's open parameter as
-/// the binder target-types it, judged through the refinement analyzer over a hand-built body: each arm and operand
-/// meets the binding the first argument gives, with the facts in hand where it was evaluated, and not the open type
-/// (runtime-dependent-values Requirement 8.4).
+/// Each arm of a switch and operand of a <c>??</c> passed to a method's inferred dependent parameter meets the binding
+/// the first argument gives, with the facts in hand where it was evaluated, and not the method's open parameter type,
+/// which the binder target-types it with (runtime-dependent-values Requirement 8.4).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class InferredBindingOperandFlowTests

@@ -12,9 +12,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// The slot of a <c>??</c> or a switch is the slot of the operand or arm that produced it
-/// (runtime-dependent-values Requirement 2), so a value stored through one meets the target exactly when
-/// every operand or arm does, each with the facts in hand where it was evaluated.
+/// A <c>??</c> or a switch meets a target exactly when every operand or arm does, each with the facts in hand where
+/// it was evaluated (runtime-dependent-values Requirement 2).
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class OperandSlotDecisionTests

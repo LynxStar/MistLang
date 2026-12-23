@@ -11,10 +11,7 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// The fit judgement of runtime-dependent-values Requirement 2 over a hand-built state, for each kind of
-/// target slot: what is provable about the source's slot, read through the value's own holder, must lie
-/// inside the target's refinement, or equal the one value a literal, a dependent parameter or an exact
-/// capture stands for.
+/// <see cref="SlotIdentity"/> for each kind of target slot (runtime-dependent-values Requirement 2).
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class RefinementFitDecisionTests

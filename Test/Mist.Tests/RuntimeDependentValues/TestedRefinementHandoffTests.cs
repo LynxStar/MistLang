@@ -15,9 +15,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// What Stage 5 hands the backend for a test written with a capture (runtime-dependent-values design, <em>A refinement
-/// visible at run time</em>): the refinement the facts prove where the test is written, over hand-built bodies the
-/// refinement rule solves.
+/// What Stage 5 hands the backend for a test written with a capture is the refinement the facts prove where the test
+/// is written (runtime-dependent-values design, <em>A refinement visible at run time</em>).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class TestedRefinementHandoffTests

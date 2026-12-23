@@ -11,8 +11,8 @@ using static Mist.Tests.Helpers.DeclarationFragments;
 namespace Mist.Tests.Helpers;
 
 /// <summary>
-/// <c>Outer.Middle.Inner&lt;T&gt;</c> exposes <c>T | string</c> and is closed by <c>Outer</c>'s private <c>Token</c>, so its
-/// copy moves out to <c>Outer</c>, while its body still names <c>Middle</c>'s restricted <c>Leaf</c>.
+/// <c>Outer.Middle.Inner</c>, generic over <c>T</c>, exposes <c>T | string</c> and is closed by <c>Outer</c>'s private
+/// <c>Token</c>, so its copy moves out to <c>Outer</c>, while its body still names <c>Middle</c>'s restricted <c>Leaf</c>.
 /// </summary>
 internal sealed class RelocatedUnionCopy
 {

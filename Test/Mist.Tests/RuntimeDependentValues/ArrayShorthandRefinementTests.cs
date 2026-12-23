@@ -10,8 +10,7 @@ namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
 /// The name in the array shorthand's brackets, <c>int[Small]</c>, fills <c>Length</c> as the generic spelling's argument
-/// list does (runtime-dependent-values Requirement 5.3): a refinement of the slot's domain becomes the refinement slot
-/// argument, whether or not it fits the domain, and any other type stays the type it names.
+/// list does (runtime-dependent-values Requirement 5.3).
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class ArrayShorthandRefinementTests

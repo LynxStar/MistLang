@@ -11,10 +11,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// A dependent parameter's <c>where</c> read as its refinement inside its own type, judged by the refinement
-/// analyzer over hand-built bodies: <c>new int[Capacity]</c> under a <c>where</c> that keeps it from being negative is a
-/// length the facts prove, as under a domain that names the refinement (adhoc-refinement-constraints Requirement 4.1,
-/// flow-sensitive-refinement-inference Requirement 1.1).
+/// A dependent parameter's <c>where</c> is its refinement inside its own type, so it proves a length as a domain that
+/// names the refinement does (adhoc-refinement-constraints Requirement 4.1, flow-sensitive-refinement-inference
+/// Requirement 1.1).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class WhereRefinementFlowTests

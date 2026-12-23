@@ -13,12 +13,10 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// A value read from a member typed with its owner's slot, judged by the refinement analyzer over hand-built
-/// bodies: the member's read carries the owner's slot as a fact, so a method reached through it, or through a
-/// local it was copied into, is proven by the owner's creation (runtime-dependent-values Requirement 7.6,
-/// flow-sensitive-refinement-inference Requirement 2). A <c>??</c> is an operation the flow spec does not
-/// name, so its result carries what its type says and nothing more (flow-sensitive-refinement-inference
-/// Requirement 2 item 6).
+/// The read of a member typed with its owner's slot carries that slot as a fact, so the owner's creation proves a method
+/// reached through the member or through a local it was copied into (runtime-dependent-values Requirement 7.6,
+/// flow-sensitive-refinement-inference Requirement 2). A <c>??</c> is an operation the flow spec does not name, so its
+/// result carries what its type says and nothing more (flow-sensitive-refinement-inference Requirement 2 item 6).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class MemberClosingFactFlowTests

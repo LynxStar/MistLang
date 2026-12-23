@@ -11,13 +11,9 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// Every place a body writes a type reads a value written in a dependent slot of it, and the node that wrote the
-/// type owns the capture (runtime-dependent-values Requirement 5; MIST-1373): a typed foreach variable, a typed
-/// deconstruction, a with binding, <c>default(T)</c>, the element type of an array creation or a stack allocation,
-/// and a method group named as a value with stated arguments. A union test admits a tested type that differs from a
-/// constituent only in a slot that is not a literal on both sides. A signature written in a body and a type value
-/// stay refused, and a dependent parameter whose only source is a slot under <c>unknown</c> nested in another type's
-/// argument is not inferable (Requirement 8.3).
+/// The node that writes a type in a body owns the capture of a value written in a dependent slot of it
+/// (runtime-dependent-values Requirement 5; MIST-1373). A dependent parameter whose only source is a slot under
+/// <c>unknown</c> nested in another type's argument is not inferable (Requirement 8.3).
 /// </summary>
 [Trait("Tier", "3")]
 public sealed class BodySiteClosingBindingTests : ProgramModelProbe

@@ -12,9 +12,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// The refinement meaning of runtime-dependent-values Requirements 2, 3.2, 7.6, 8.4 and 9.3, judged by the
-/// refinement analyzer over hand-built bodies: a name in a slot stands for what the facts prove about its
-/// value, and a fact alone relates a slot to the value.
+/// A name in a slot stands for what the facts prove about its value, and a fact alone relates a slot to the value
+/// (runtime-dependent-values Requirements 2, 3.2, 7.6, 8.4 and 9.3).
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class RefinementMeaningFlowTests

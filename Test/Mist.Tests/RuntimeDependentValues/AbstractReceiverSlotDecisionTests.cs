@@ -15,8 +15,7 @@ namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
 /// A member reached through a value held as an abstract's closing reads that value's own slot, as through a
-/// class closing (runtime-dependent-values Requirements 7.6 and 11.2): the binder's capture for a refinement
-/// slot, Stage 5's mark for an <c>unknown</c> one, the holder both read, and the creation's value that holder keeps.
+/// class closing (runtime-dependent-values Requirements 7.6 and 11.2).
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class AbstractReceiverSlotDecisionTests

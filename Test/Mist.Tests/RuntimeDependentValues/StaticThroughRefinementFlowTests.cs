@@ -9,12 +9,8 @@ using Mist.Tests.Helpers;
 namespace Mist.Tests.RuntimeDependentValues;
 
 /// <summary>
-/// The Stage 5 rule for a static member reached through a closing written with a refinement (runtime-dependent-values
-/// Requirement 10.4 and design <em>Static storage</em>), over hand-built declarations and bodies: refused where its
-/// signature names the slot, where its body, a lambda or local function in it, or a member of the declaration it
-/// calls reads the slot or reads or writes the declaration's static storage, and, by the owner's ruling on
-/// MIST-2249, where the declaration has a static constructor or a computed property's declaration has a static
-/// initializer; admitted otherwise.
+/// <see cref="StaticThroughRefinement"/> states the rule. Refusing a declaration with a static constructor, or a computed
+/// property of one with a static initializer, is the owner's ruling on MIST-2249.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class StaticThroughRefinementFlowTests

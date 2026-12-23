@@ -6,10 +6,6 @@ using Mist.Tests.Helpers;
 
 namespace Mist.Tests.RuntimeDependentValues;
 
-/// <summary>
-/// Which length slot of a signature may name a parameter, over the resolver's chain from a hand-built type
-/// reference: only the return type's own, never one nested in it, another type's or a parameter's type.
-/// </summary>
 [Trait("Tier", "2")]
 public sealed class ReturnLengthResolutionTests
 {

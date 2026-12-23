@@ -11,7 +11,7 @@ namespace Mist.Tests.RuntimeDependentValues;
 /// <summary>
 /// The fit judgement is not asked of a closing whose slot argument the closing's own rule,
 /// <see cref="RefinementAnalyzer.DependentFinding"/>, refuses: that closing is reported once where it is written
-/// (MIST-2251). A closing whose argument its slot admits still owes the fit, and is refused with the refinement form.
+/// (MIST-2251).
 /// </summary>
 [Trait("Tier", "1")]
 public sealed class RefusedClosingFitDecisionTests

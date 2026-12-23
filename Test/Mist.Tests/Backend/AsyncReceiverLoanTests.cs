@@ -167,6 +167,14 @@ public sealed class AsyncReceiverLoanTests
     [InlineData("own call with awaited argument", false)]
     [InlineData("own call that also lends the field", true)]
     [InlineData("own call", false)]
+    [InlineData("own call that returns a reference", true)]
+    [InlineData("own indexer", false)]
+    [InlineData("own indexer at an awaited index", false)]
+    [InlineData("own indexer whose accessor awaits", true)]
+    [InlineData("slice", false)]
+    [InlineData("flag", false)]
+    [InlineData("exchange", false)]
+    [InlineData("whole", false)]
     public void OnlyStorageHeldWhileTheExpressionSuspendsRulesOutALoan(string shape, bool holds)
     {
         var plus = new Method("Plus", f.Int32, [new Parameter("n", f.Int32)], default) { DeclaringType = meter };
@@ -174,8 +182,25 @@ public sealed class AsyncReceiverLoanTests
         var level = new Field("Level", f.Int32, default, default) { DeclaringType = f.Box };
         var held = new Field("held", Bounded(meter, f.Box), default, default) { DeclaringType = meter };
         var onObject = new MemberAccessExpression(HandBuiltModel.Node(), Ref(held), "Level", f.Int32, member: new FieldResult(level, f.Box, []));
+        var own = new ThisExpression(HandBuiltModel.Node(), meter);
+        var at = new Method("At", f.Int32, [new Parameter("n", f.Int32)], new MemberModifiers { IsRef = true }) { DeclaringType = meter };
+        var setter = new PropertyAccessor { Body = HandBuiltModel.Block(Run(f.Call(f.Risky))) };
+        var indexer = new Indexer(f.Int32, [new Parameter("n", f.Int32)], default) { DeclaringType = meter, Setter = shape.EndsWith("accessor awaits", StringComparison.Ordinal) ? setter : new() };
+        meter.IndexersList.Add(indexer);
+        IndexExpression Indexed(Expression index)
+        {
+            return new IndexExpression(HandBuiltModel.Node(), own, index, f.Int32) { Indexer = indexer };
+        }
+
         Expression expression = shape switch
         {
+            "own call that returns a reference" => CallOn(own, at, f.Call(f.Risky)),
+            "own indexer" or "own indexer whose accessor awaits" => new AssignmentExpression(HandBuiltModel.Node(), Indexed(Number(1)), f.Call(f.Risky), f.Int32),
+            "own indexer at an awaited index" => Compound(Indexed(f.Call(f.Risky)), Number(1)),
+            "slice" => new IndexExpression(HandBuiltModel.Node(), own, f.Call(f.Risky), f.Int32),
+            "flag" => Compound(Ref(count), new FlagChangeExpression(HandBuiltModel.Node(), f.Call(f.Risky), Number(1), new EnumType("Marks", "probe", null, null, null), f.Int32)),
+            "exchange" => new SwapExpression(HandBuiltModel.Node(), Ref(count), new IndexExpression(HandBuiltModel.Node(), Ref(many), f.Call(f.Risky), f.Int32), f.Void),
+            "whole" => new AssignmentExpression(HandBuiltModel.Node(), own, f.Call(f.Risky), meter),
             "store awaited" => Store(count, f.Call(f.Risky)),
             "store awaited sum" => Store(count, Add(Number(1), f.Call(f.Risky))),
             "store awaited where absent" => new AssignmentExpression(HandBuiltModel.Node(), Ref(count), f.Call(f.Risky), f.Int32, isCoalescing: true),

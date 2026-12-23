@@ -101,28 +101,36 @@ internal static class AsyncReceiverLoans
     {
         return expression switch
         {
-            AssignmentExpression assignment => IsOwnMember(assignment.Target) && Suspends(assignment.Value),
-            CompoundAssignmentExpression { Value: not FlagChangeExpression } compound => IsOwnMember(compound.Target) && Suspends(compound.Value)
+            AssignmentExpression assignment => SettlesStore(assignment.Target, assignment.Value),
+            IndexExpression index => IsOwnMember(index) && Suspends(index.Index),
+            CompoundAssignmentExpression compound => SettlesStore(compound.Target, compound.Value)
                 && !AsyncOperators.Applies(AsyncOperators.Called(compound)) && !OwnedTypes.IsOwnedValue(compound.Target.Type, CloneDemand.Clones ?? FlowGraphs.Shared.Clones),
+            SwapExpression or ReplaceExpression => Suspends(expression) && Exchanges.Written(expression).Where(OnReceiver) is var written && written.Any() && written.All(IsOwnMember),
             InvocationExpression call => CallsOnReceiver(call, restated) && call.Arguments.Any(Suspends) && UnitHoisting.PassesOnlyValues(call),
             _ => false,
         };
+    }
+
+    private static bool SettlesStore(Expression target, Expression value)
+    {
+        return IsOwnMember(target) && (Suspends(value) ? !BodyEmitter.ReturnsLocation(target) : target is IndexExpression index && Suspends(index.Index));
     }
 
     private static bool IsOwnMember(Expression target)
     {
         return OnReceiver(target) && target switch
         {
-            FieldReferenceExpression or BackingFieldReferenceExpression or MemberAccessExpression { IsConditional: false, Member: FieldResult } => true,
-            PropertyReferenceExpression { Property: var property } => !property.Modifiers.IsRef && !IsPromoted(property),
-            MemberAccessExpression { IsConditional: false, Member: PropertyResult { Property: var property } } => !property.Modifiers.IsRef && !IsPromoted(property),
+            ThisExpression or FieldReferenceExpression or BackingFieldReferenceExpression or MemberAccessExpression { IsConditional: false, Member: FieldResult } => true,
+            PropertyReferenceExpression { Property: var property } => !IsPromoted(property.Getter, property.Setter),
+            MemberAccessExpression { IsConditional: false, Member: PropertyResult { Property: var property } } => !IsPromoted(property.Getter, property.Setter),
+            IndexExpression { Indexer: var indexer } => !IsPromoted(indexer?.Getter, indexer?.Setter),
             _ => false,
         };
     }
 
-    private static bool IsPromoted(Property property)
+    private static bool IsPromoted(params PropertyAccessor?[] accessors)
     {
-        return new[] { property.Getter, property.Setter }.Any(accessor => accessor is not null && AsyncPromotion.IsPromoted(accessor));
+        return accessors.Any(accessor => accessor is not null && AsyncPromotion.IsPromoted(accessor));
     }
 
     private static bool LendsCell(IReadOnlyList<Expression> arguments, Method? callee)

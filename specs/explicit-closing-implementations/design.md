@@ -235,14 +235,23 @@ The programs e1 to e7 and the sample are run through the built `mist` binary, ou
   boxed struct has no storage cell to hand it, so that write is lost. A call of a restated default on the
   struct itself keeps the write where the call has storage to lend: a local, a class's field, a static
   field, an array element, or a field of one of these (MIST-3764). On a field or an element that includes a
-  member that stores in the struct, or calls on it, a value it awaits. A member that must hold a reference
-  into the struct across an await cannot find a field or an element again, so there the call is refused
-  with `MIST0626`: one that passes a field by `ref` beside an argument that awaits, or that stores an
-  awaited value in a property whose accessor awaits. A call has no storage to lend on a parameter, on a
-  pattern variable, on `this` or a field of `this` in a synchronous member of a struct, or through a generic
-  bound. There the member runs on a copy and its write is lost, except that a call on the struct itself is
-  refused with `MIST0626` where the member is qualified, or where a synchronous default uses the result of a
-  member Mist made async for the tasks it awaits.
+  member that stores a value it awaits in the struct or in one of its fields, properties, indexers or flags,
+  that uses an indexer or a slice at an index it awaits, that exchanges a field with an element at such an
+  index, or that calls on the struct with an argument it awaits: the index and the awaited value are taken
+  first. Where the member does one of the following, the call on a field or an element is refused with
+  `MIST0626`:
+  - it passes `this` or a part of the struct by `ref` or `readonly ref` to a call or a constructor one of
+    whose arguments awaits, or passes `this` by `ref` to a member that awaits;
+  - it stores a value it awaits in a property or an indexer whose accessor awaits, or uses such an indexer
+    at an index it awaits;
+  - it calls, with an argument it awaits, a method of the struct that returns by `ref` or that reads a value
+    parameter from its arguments (`int[N] data`).
+
+  Awaiting into a local first compiles, except where `this` is passed by `ref` to a member that awaits. A
+  call has no storage to lend on a parameter, on a pattern variable, on `this` or a field of `this` in a
+  synchronous member of a struct, or through a generic bound. There the member runs on a copy and its write
+  is lost, except that a call on the struct itself is refused with `MIST0626` where the member is qualified,
+  or where a synchronous default uses the result of a member Mist made async for the tasks it awaits.
 - In a restated default on a struct (Requirement 8.5), a slot whose Answer is neither qualified nor mapped
   is called through a cast of `this` to the closing, which boxes the struct. A mutation that call makes
   is lost, as it is for a projected interface's native default (abstract-type-unification 16.7). A

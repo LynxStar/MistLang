@@ -396,7 +396,7 @@ internal static partial class UnitHoisting
                 : null;
             var conditionalSlotCall = slotCall is not null && !taken
                 && expression is InvocationExpression { Receiver: MemberAccessExpression { IsConditional: true } };
-            if(replaysPattern && expression is CompoundAssignmentExpression { Value: not FlagChangeExpression } update)
+            if(replaysPattern && expression is CompoundAssignmentExpression { Value: not FlagChangeExpression, Target: not IndexExpression } update)
             {
                 Steps.Add(new Step(update.Target, StepKind.ReadCompoundTarget));
             }

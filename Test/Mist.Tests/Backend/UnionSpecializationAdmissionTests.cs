@@ -178,6 +178,43 @@ public sealed class UnionSpecializationAdmissionTests
         Assert.Empty(diagnostics.ToImmutableArray());
     }
 
+    [Theory]
+    [InlineData("union", true)]
+    [InlineData("construction", true)]
+    [InlineData("optional", false)]
+    public void AnExtensionMethodWritingAUnionOverItsOwnParameterIsEmittedPerInstantiation(string written, bool specializes)
+    {
+        var unit = new CompilationUnit { SourcePath = "extensions.mist" };
+        built.Model.AddSelfAssembly("Probe").CompilationUnits.Add(unit);
+        var block = new ExtensionBlock("self", "Probe", new Scope(null), new ExtensionBlockDeclarationNode()) { ResolvedReceiverType = built.Type("String") };
+        unit.Extensions.Add(block);
+        var method = new Method("Run", built.Type("Void"), [], Public) { DeclaringBlock = block };
+        var own = new TypeParameter("T", 0, block.Scope, null) { DeclaringMethod = method };
+        method.TypeParametersList.Add(own);
+        block.MethodsList.Add(method);
+        method.ParametersList.Add(new Parameter("value", written switch
+        {
+            "union" => built.Interner.GetOrCreateUnionType([own, built.Type("String")]),
+            "optional" => built.Interner.GetOrCreateUnionType([own, built.Type("Void")]),
+            _ => HoldingAUnion(own),
+        }));
+        var argument = built.Type("Boolean");
+        built.Model.GenericCalls.Record(method, [argument]);
+
+        using var specialization = UnionSpecialization.Enter(built.Model, new DiagnosticBag());
+
+        Assert.Equal(specializes, UnionSpecialization.Specializes(method));
+        Assert.Equal(specializes ? [argument] : [], UnionSpecialization.InstancesOf(method).SelectMany(arguments => arguments));
+    }
+
+    private ConstructedType HoldingAUnion(IMistType argument)
+    {
+        var holder = Generic("Holder<>", "K");
+        Writes(holder.TypeParametersList[0]);
+        Register(holder);
+        return built.Interner.GetOrCreateConstructedType(holder, [argument]);
+    }
+
     private AssociatedType AppliedSlot(Scope scope)
     {
         var boxer = new AbstractType("IBoxer", "Probe", new Scope(null), null, null);

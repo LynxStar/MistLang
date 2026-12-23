@@ -489,7 +489,7 @@ internal sealed partial class UnionSpecialization
 
         var overPackElements = new SortedDictionary<string, (IMistType Type, PackElementType Element)>(StringComparer.Ordinal);
 
-        void require(IMistType type, bool fromCall = false)
+        void require(IMistType type, bool fromCall = false, bool ofExtensions = false)
         {
             foreach(var parameter in carried.Of(type))
             {
@@ -499,7 +499,7 @@ internal sealed partial class UnionSpecialization
                     _ = requiredTypes.Add(owner);
                 }
                 else if(methodOwners.TryGetValue(declared, out var method)
-                    && (fromCall || method.DeclaringBlock is null || requiredMethods.Contains(method)))
+                    && (fromCall || (ofExtensions && parameter is not PackElementType) || method.DeclaringBlock is null || requiredMethods.Contains(method)))
                 {
                     _ = requiredMethods.Add(method);
                 }
@@ -514,7 +514,7 @@ internal sealed partial class UnionSpecialization
         {
             if(NeedsSpecialization(union))
             {
-                require(union);
+                require(union, ofExtensions: OptionalUnion.InnerType(union) is null);
             }
         }
 
@@ -540,7 +540,7 @@ internal sealed partial class UnionSpecialization
                 {
                     if(constructed.Definition is MemberType definition && requiredTypes.Contains(definition))
                     {
-                        require(constructed);
+                        require(constructed, ofExtensions: true);
                     }
                 }
 

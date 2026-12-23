@@ -1,6 +1,7 @@
 using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Binding.Expressions;
+using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
@@ -140,6 +141,109 @@ public sealed class ImplicitConstructorArgumentBindingTests
     }
 
     [Theory]
+    [InlineData("Int32", "MIST0390")]
+    [InlineData("String, Int32", "MIST0390")]
+    [InlineData("Int32, Int32, Int32, Int32", "MIST0385")]
+    [InlineData("Char, Int32", null)]
+    [InlineData("Char[]", null)]
+    [InlineData("String", null)]
+    public void ArgumentsToAnIntrinsicDeclaringNoConstructor_AreJudgedAgainstItsRuntimeOnes(string given, string? expected)
+    {
+        var f = new BindingFragments();
+        var text = f.Built.Type("String");
+        text.Modifiers = DeclarationFragments.Public with { IsIntrinsic = true };
+        f.Register(f.Built.Type("Array<,>"));
+        var letter = f.Built.Type("Char");
+        var letters = f.Builder.Resolver.ConstructArray(letter, length: null);
+        var span = f.Built.Interner.GetOrCreateConstructedType(f.Built.Type("ReadOnlySpan<,>"), [letter, UnknownType.Instance]);
+        text.RuntimeConstructors = new(() => [Runtime(text, letter, f.Built.Type("Int32")), Runtime(text, letters), Runtime(text, span)]);
+        var types = given.Split(", ");
+        for(var i = 0; i < types.Length; i++)
+        {
+            _ = f.Local($"value{i}", types[i] == "Char[]" ? letters : f.Built.Type(types[i]));
+        }
+
+        var creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(40);
+        creation.Arguments = BindingFragments.Arguments([.. types.Select((_, i) => Value($"value{i}"))]);
+
+        Expression bound;
+        using(f.Binding.PushTargetType(text))
+        {
+            bound = f.Bind(creation);
+        }
+
+        Assert.Equal(expected, f.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
+        Assert.Equal(expected is null, bound is NewExpression { Constructor: null });
+    }
+
+    [Theory]
+    [InlineData("number, number", "MIST0390")]
+    [InlineData("text, text", "MIST0390")]
+    [InlineData("from unknown, number", null)]
+    [InlineData("from unknown to cat, number", null)]
+    [InlineData("from text, number", "MIST0390")]
+    [InlineData("from unknown, number, text", "MIST0390")]
+    [InlineData("to cat", null)]
+    [InlineData("optional to cat", null)]
+    [InlineData("to number", "MIST0390")]
+    [InlineData("=> cat", null)]
+    [InlineData("=> number", "MIST0390")]
+    [InlineData("=> new Cat(), number, number, number", null)]
+    [InlineData("=> cat, number, number, number", "MIST0390")]
+    public void AnArgumentARuntimeConstructorTakesByACSharpConversionOfItsOwn_IsNotRefused(string given, string? expected)
+    {
+        var f = new BindingFragments();
+        var (number, text, unit) = (f.Built.Type("Int32"), f.Built.Type("String"), f.Built.Type("Void"));
+        var animal = HandBuiltModel.Class("Animal");
+        var cat = HandBuiltModel.Class("Cat", animal);
+        f.Register(cat);
+        var root = new ClassType("Object", "System", new Scope(null), null, null);
+        var work = f.Built.Type("Work");
+        work.Modifiers = DeclarationFragments.Public with { IsIntrinsic = true };
+        work.RuntimeConstructors = new(() =>
+        [
+            Runtime(work, new FunctionType([], animal)),
+            Runtime(work, new FunctionType([root], animal), root),
+            Runtime(work, new FunctionType([root], animal), root, f.Built.Type("Boolean")),
+            Runtime(work, new FunctionType([number], animal)),
+            Runtime(work, new FunctionType([number], unit), number, number, number),
+        ]);
+        var toCat = new FunctionType([], cat);
+        _ = f.Local("number", number);
+        _ = f.Local("text", text);
+        _ = f.Local("cat", cat);
+        _ = f.Local("from unknown", new FunctionType([UnknownType.Instance], animal));
+        _ = f.Local("from unknown to cat", new FunctionType([UnknownType.Instance], cat));
+        _ = f.Local("from text", new FunctionType([text], animal));
+        _ = f.Local("to cat", toCat);
+        _ = f.Local("optional to cat", f.Built.Interner.GetOrCreateUnionType([toCat, unit]));
+        _ = f.Local("to number", new FunctionType([], number));
+        var construction = BindingFragments.At<ObjectCreationExpressionPrimaryNode>();
+        construction.Type = BindingFragments.Name("Cat");
+        var creation = BindingFragments.At<TargetTypedNewExpressionPrimaryNode>(40);
+        creation.Arguments = BindingFragments.Arguments([.. given.Split(", ").Select(written => written switch
+        {
+            "=> new Cat()" => lambda(BindingFragments.Expression(construction)),
+            ['=', '>', ' ', .. var name] => lambda(Value(name)),
+            _ => Value(written),
+        })]);
+
+        Expression bound;
+        using(f.Binding.PushTargetType(work))
+        {
+            bound = f.Bind(creation);
+        }
+
+        Assert.Equal(expected, f.Diagnostics.ToImmutableArray().SingleOrDefault()?.Number.Value);
+        Assert.Equal(expected is null, bound is NewExpression { Constructor: null });
+
+        static ExpressionNode lambda(ExpressionNode result)
+        {
+            return new LambdaFormExpressionNode { Lambda = BindingFragments.Lambda(result, "Int32") };
+        }
+    }
+
+    [Theory]
     [InlineData("Int32", false, "MIST0385")]
     [InlineData("Boolean", false, "MIST0385")]
     [InlineData("Decimal", false, null)]
@@ -206,6 +310,14 @@ public sealed class ImplicitConstructorArgumentBindingTests
         Assert.Same(derived.BaseType, Assert.IsType<ConstructedType>(bound.Type).Enclosing);
         Assert.Same(integer, Assert.Single(bound.ParameterTypes!));
         Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    private static Constructor Runtime(ConcreteType owner, params IMistType[] parameters)
+    {
+        return new Constructor(owner.Name, owner, [.. parameters.Select((type, i) => new Parameter($"p{i}", type))], DeclarationFragments.Public)
+        {
+            DeclaringType = owner,
+        };
     }
 
     private static ConcreteType Bag(BindingFragments f, string shape)

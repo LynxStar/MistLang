@@ -40,17 +40,20 @@ internal sealed class SlotReach : IDisposable
     private readonly Dictionary<TypeParameter, string?> sources;
     private readonly IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)> factories;
     private readonly IReadOnlyList<(IMistType Passed, string Source)> defaults;
+    private readonly IReadOnlyList<PassedFactory> products;
     private readonly bool every;
     private readonly string site;
 
     private SlotReach(Dictionary<TypeParameter, string?> sources, bool every, string site,
         IReadOnlyList<(ConstructorFactoryWitness Witness, string Source)>? factories = null,
-        IReadOnlyList<(IMistType Passed, string Source)>? defaults = null)
+        IReadOnlyList<(IMistType Passed, string Source)>? defaults = null,
+        IReadOnlyList<PassedFactory>? products = null)
     {
         enclosing = current;
         this.sources = sources;
         this.factories = factories ?? [];
         this.defaults = defaults ?? [];
+        this.products = products ?? [];
         this.every = every;
         this.site = site;
         current = this;
@@ -328,9 +331,9 @@ internal sealed class SlotReach : IDisposable
 
         var carried = SlotRoutes.Carried(declaring);
         var closing = SlotRoutes.ClosingFrom(absorbing, declaring);
-        var (factories, defaults) = Restated(declaring, (StructType)absorbing, closing);
+        var (factories, defaults, products) = Restated(declaring, (StructType)absorbing, closing);
 
-        if(carried.Count == 0 && factories.Count == 0 && defaults.Count == 0)
+        if(carried.Count == 0 && factories.Count == 0 && defaults.Count == 0 && products.Count == 0)
         {
             return null;
         }
@@ -358,15 +361,16 @@ internal sealed class SlotReach : IDisposable
         return new SlotReach(
             sources, every: false,
             $"the static '{MistType.StripArity(method.Name)}' absorbed from '{MistType.StripArity(declaring.Name)}', whose hidden parameters carry only the slots '{MistType.StripArity(declaring.Name)}' is closed with",
-            factories, defaults);
+            factories, defaults, products);
     }
 
-    private static (IReadOnlyList<(ConstructorFactoryWitness, string)> Factories, IReadOnlyList<(IMistType, string)> Defaults) Restated(
+    private static (IReadOnlyList<(ConstructorFactoryWitness, string)> Factories, IReadOnlyList<(IMistType, string)> Defaults, IReadOnlyList<PassedFactory> Products) Restated(
         MemberType declaring, StructType absorbing, ConstructedType? closing)
     {
         return declaring is StructType ancestor && closing is not null
-            ? (ConstructorWitnesses.RestatedSources(absorbing, ancestor, closing), DefaultWitnesses.RestatedSources(ancestor, closing))
-            : ([], []);
+            ? (ConstructorWitnesses.RestatedSources(absorbing, ancestor, closing), DefaultWitnesses.RestatedSources(ancestor, closing),
+                ConstructorWitnesses.RestatedProducts(ancestor, closing))
+            : ([], [], []);
     }
 
     public static IDisposable OfAbsorbingHolder(StructType holder, Method? absorbed = null)
@@ -378,11 +382,27 @@ internal sealed class SlotReach : IDisposable
             sources[slot] = StaticHolders.AbsorbingParameter(slot);
         }
 
-        var (factories, defaults) = absorbed?.DeclaringType is MemberType declaring
-            ? Restated(declaring, holder, SlotRoutes.ClosingFrom(holder, declaring)) : ([], []);
+        var (factories, defaults, products) = absorbed?.DeclaringType is MemberType declaring
+            ? Restated(declaring, holder, SlotRoutes.ClosingFrom(holder, declaring)) : ([], [], []);
 
         return new SlotReach(sources, every: false, "the static method of the absorbing struct",
-            [.. StaticHolders.AbsorbingFactories(holder).Select(factory => (factory, StaticHolders.AbsorbingFactory(factory))), .. factories], defaults);
+            [.. StaticHolders.AbsorbingFactories(holder).Select(factory => (factory, StaticHolders.AbsorbingFactory(factory))), .. factories], defaults, products);
+    }
+
+    public static string? Construction(IMistType product, IReadOnlyList<IMistType> signature)
+    {
+        for(var reach = current; reach is not null; reach = reach.enclosing)
+        {
+            foreach(var passed in reach.products)
+            {
+                if(ConversionRelation.IsIdentity(passed.Product, product) && ConstructorWitnesses.Same(passed.Signature, signature))
+                {
+                    return passed.Source;
+                }
+            }
+        }
+
+        return null;
     }
 
     public static string? Factory(ConstructorFactoryWitness witness)

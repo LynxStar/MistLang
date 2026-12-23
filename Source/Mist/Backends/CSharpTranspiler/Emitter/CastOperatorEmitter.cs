@@ -59,7 +59,7 @@ internal static class CastOperatorEmitter
         writer.WriteLine(CastLowering.ByLocation(castOperator)
             ? $"{modifiers}{targetType} {CastLowering.LocationName(castOperator)}({string.Join(", ", hidden.Append(parameters))})"
             : method
-                ? $"{modifiers}{targetType} {OperatorMethods.Name(castOperator)}({string.Join(", ", hidden.Append(parameters))})"
+                ? $"{modifiers}{targetType} {OperatorMethods.Name(castOperator, UnionSpecialization.Current())}({string.Join(", ", hidden.Append(parameters))})"
                 : $"{modifiers}{kind} operator {targetType}({parameters})");
         using(writer.Block())
         {

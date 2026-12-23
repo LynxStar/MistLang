@@ -188,7 +188,7 @@ internal static partial class BodyEmitter
         {
             MemberAccessExpression { IsConditional: false, Member: FieldResult } reached => reached,
             FieldReferenceExpression { Field.DeclaringType: { } declaring } implicitField => new MemberAccessExpression(
-                implicitField.Node, new ThisExpression(implicitField.Node, EnclosingType ?? declaring), implicitField.Field.Name, implicitField.Type,
+                implicitField.Node, new ThisExpression(implicitField.Node, OpenSelf(EnclosingType ?? declaring)), implicitField.Field.Name, implicitField.Type,
                 member: new FieldResult(implicitField.Field, declaring, [])),
             _ => null,
         };
@@ -244,6 +244,11 @@ internal static partial class BodyEmitter
 
         writer.Append($", static ({(structure ? "ref " : "")}{ownerType} {name}) => ref {access})");
         return true;
+    }
+
+    private static IMistType OpenSelf(IMistType enclosing)
+    {
+        return enclosing is MemberType definition ? RespelledGroups.OpenOwner(definition) : enclosing;
     }
 
     private static void EmitTrackedArrayLocation(IndexExpression element, CSharpWriter writer, DiagnosticBag diagnostics, bool readOnly = false)

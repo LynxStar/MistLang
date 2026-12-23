@@ -619,7 +619,7 @@ internal sealed partial class UnsafeReach : IDisposable
             && starts.Select(start => OptionalUnion.InnerType(start) ?? start).FirstOrDefault(
                 start => Definition(start) is StructType && DerivesFrom(start, declaring)) is { } holder
             ? holder
-            : (isStatic && UnionSpecialization.Specializes(declaring) ? EnclosingOwner(declaring) : null) ?? CopiedOwner(declaring, starts);
+            : (isStatic && UnionSpecialization.Specializes(declaring) && ClosedOwner(declaring, starts) is not ConstructedType ? EnclosingOwner(declaring) : null) ?? CopiedOwner(declaring, starts);
     }
 
     private static IMistType CopiedOwner(MemberType declaring, IMistType[] starts)

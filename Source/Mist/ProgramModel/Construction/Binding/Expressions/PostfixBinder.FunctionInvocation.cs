@@ -26,7 +26,7 @@ internal static partial class PostfixBinder
     {
         var present = receiver is MemberAccessExpression { IsConditional: true } access ? access.PresentType : null;
         var callee = present ?? receiver.Type;
-        if(DelegateShape.Of(callee) is not { } function)
+        if(receiver is TypeReferenceExpression || DelegateShape.Of(callee) is not { } function)
         {
             TypeResolution? failedTarget = receiver.Type is ErrorType && PriorFailure.Of(receiver)
                 ? new TypeResolution(receiver.Type, IsFailed: true)

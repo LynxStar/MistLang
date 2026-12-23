@@ -2,7 +2,9 @@ using Mist.ProgramAnalysis.Flow;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.Tests.Helpers;
 using static Mist.Tests.Helpers.LifetimeFragments;
 
@@ -52,6 +54,26 @@ public sealed class LentArmTemporaryTests
 
         Assert.Empty(PatternBindings.LentTemporaries(Choosing(f.New(2), new SwitchArm(HandBuiltModel.Node(), pattern, null, Ref(owner)))));
         Assert.Empty(PatternBindings.LentTemporaries(made));
+    }
+
+    [Fact]
+    public void AnOwnedFieldReadThroughTheNameHoldsTheTemporaryAndACopiedFieldLeavesItToTheSwitch()
+    {
+        f.Holder.MethodsList.Add(new Method("Drop", f.Void, [], default) { DeclaringType = f.Holder });
+        var count = new Field("Count", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = f.Holder };
+        var holder = Fresh(f.Holder);
+        var selection = new SwitchExpression(HandBuiltModel.Node(), f.Condition(),
+            [Arm(f.Local("t", f.Boolean), holder), Arm(f.Local("u", f.Boolean), Ref(f.Local("kept", f.Holder, OwnershipKind.Owned)))], f.Holder);
+
+        Assert.Equal([holder], LentValues.HeldReceiver(f.CallOn(Reading(selection, f.First), conditional: false)));
+        Assert.Empty(PatternBindings.LentTemporaries(Reading(selection, count)));
+    }
+
+    private SwitchExpression Reading(Expression scrutinee, Field field)
+    {
+        var name = f.Local("b", f.Holder);
+        var read = new MemberAccessExpression(HandBuiltModel.Node(), Ref(name), field.Name, field.Type, member: new FieldResult(field, f.Holder, []));
+        return new SwitchExpression(HandBuiltModel.Node(), scrutinee, [Arm(name, read)], field.Type);
     }
 
     private SwitchExpression Yielding(Expression scrutinee)

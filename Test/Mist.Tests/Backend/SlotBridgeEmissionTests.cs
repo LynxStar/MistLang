@@ -556,12 +556,18 @@ public sealed class SlotBridgeEmissionTests
     }
 
     [Theory]
-    [InlineData("optional", true, false)]
-    [InlineData("defaulted", true, false)]
-    [InlineData("required", true, true)]
-    [InlineData("optional", false, true)]
-    [InlineData("lifted", true, true)]
-    public void ABaseClassesQualifiedMember_IsBridgedAgainOnlyWhereItsOwnForwarderDoesNotAnswer(string form, bool spellsBound, bool bridges)
+    [InlineData("optional", true, false, "")]
+    [InlineData("defaulted", true, false, "")]
+    [InlineData("required", true, false, "this.__Make_Root0()")]
+    [InlineData("optional", false, false, "this.__Make_Root0()")]
+    [InlineData("lifted", true, false, "this.__Make_Root0()")]
+    [InlineData("optional", true, true, "")]
+    [InlineData("required", true, true, "")]
+    [InlineData("optional", false, true, "this.Make()")]
+    [InlineData("defaulted", false, true, "this.Make()")]
+    [InlineData("required", false, true, "this.Make()")]
+    public void AClassThatListsTheClosingAgain_BridgesItsOwnMemberOrElseTheBasesQualifiedOneWhereCSharpMatchesNeither(
+        string form, bool spellsBound, bool fills, string call)
     {
         var (converter, slot) = Converter(declaration: null);
         var (implementor, nested) = Implementor(converter);
@@ -595,11 +601,15 @@ public sealed class SlotBridgeEmissionTests
         root.BaseAbstractTypes.Add(closing);
         _ = Member(root, "Make", answer, closing);
         implementor.BaseType = root;
-        _ = Member(implementor, "Make", answer);
+
+        if(fills)
+        {
+            _ = Member(implementor, "Make", answer);
+        }
 
         var (bridge, diagnostics) = Bridge(implementor, everyEmitter: true);
 
-        Assert.Equal(bridges ? $"{erased} {contract}.Make() => this.__Make_Root0();" : "", bridge);
+        Assert.Equal(call.Length > 0 ? $"{erased} {contract}.Make() => {call};" : "", bridge);
         Assert.Empty(diagnostics.Admitted);
     }
 
@@ -630,9 +640,9 @@ public sealed class SlotBridgeEmissionTests
     [InlineData("bound", true, "")]
     [InlineData("bound", false, "")]
     [InlineData("narrowed", true, "this.Make()")]
-    [InlineData("narrowed", false, "")]
+    [InlineData("narrowed", false, "this.Make()")]
     [InlineData("promoted", true, "this.Make().GetAwaiter().GetResult()")]
-    [InlineData("promoted", false, "")]
+    [InlineData("promoted", false, "this.Make().GetAwaiter().GetResult()")]
     [InlineData("private", true, "this.Make()")]
     [InlineData("private", false, "")]
     [InlineData("undeclared", true, "")]

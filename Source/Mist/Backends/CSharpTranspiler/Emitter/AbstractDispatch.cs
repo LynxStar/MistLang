@@ -56,7 +56,7 @@ internal static partial class AbstractDispatch
             return new ConstructedType(definition, definition.TypeParametersList);
         }
 
-        if(!QualifiedCall.OnSelf(receiver) && AbstractClosingEmitter.Closing(selected) is { } chosen)
+        if(AbstractClosingEmitter.Closing(selected) is { } chosen)
         {
             return chosen;
         }
@@ -196,7 +196,7 @@ internal static partial class AbstractDispatch
 
     private static Method? MappedAnswer(Method member, ConstructedType closing, List<ConformanceAnalyzer.Filler> fillers, ConcreteType concrete)
     {
-        return Mapped(concrete, closing) is { } mappings
+        return Mapped(concrete, closing, member) is { } mappings
             ? ConformanceAnswers.Method(member, TypeSubstitution.ForReceiver(closing), fillers, mappings, interner: null, concrete, closing)?.Member
             : null;
     }
@@ -204,6 +204,32 @@ internal static partial class AbstractDispatch
     public static string? AnswerName(Method? method, IMistType? held, Expression? receiver)
     {
         return Answer(method, held, receiver) is { } answer ? AnsweringName(answer) : null;
+    }
+
+    private static string AnsweringReceiver(ConcreteType owner, Method answer)
+    {
+        if(owner is not ClassType || answer.ImplementedClosing is not null)
+        {
+            return "this";
+        }
+
+        var links = ConformanceAnalyzer.ReceiverChain(owner).ToList();
+        var declaring = links.FindIndex(link => ReferenceEquals(link.Type, answer.DeclaringType));
+        if(declaring <= 0)
+        {
+            return "this";
+        }
+
+        var called = spelled(answer, links[declaring].Substitution);
+        return links.Take(declaring).Any(link => link.Type.MethodsList.Exists(own => own.ImplementedClosing is null && own.Name == answer.Name && spelled(own, link.Substitution) == called))
+            ? $"(({TypeNameEmitter.Emit(TypeNameEmitter.Closed(links[declaring].Reached))})this)"
+            : "this";
+
+        static string spelled(Method method, TypeSubstitution chain)
+        {
+            using var closed = TypeNameEmitter.Substituting(chain);
+            return $"{AnsweringName(method)}({ValueRouteEmitter.Spelled(method)})";
+        }
     }
 
     private static string AnsweringName(Method answer)
@@ -281,7 +307,7 @@ internal static partial class AbstractDispatch
                 .Where(member => valueRouted || !closings.Exists(closing => QualifiedAnswers.Method(
                     concrete, closing, member, TypeSubstitution.ForReceiver(closing), interner: null) is not null))
                 .Select(member => Answering.Of(member, closings.ConvertAll(closing => (closing, ConformanceAnswers.Method(
-                    member, TypeSubstitution.ForReceiver(closing), fillers, valueRouted ? Mapped(concrete, closing) : null, interner: null, concrete, valueRouted ? closing : null)?.Member)), concrete, valueRouted))
+                    member, TypeSubstitution.ForReceiver(closing), fillers, valueRouted ? Mapped(concrete, closing, member) : null, interner: null, concrete, valueRouted ? closing : null)?.Member)), concrete, valueRouted))
                 .Where(each => each.Answers.TrueForAll(answer => answer.Answer is not null || each.Member.Body is not null)).ToList();
             var hosted = valueRouted ? members.Exists(each => each.NeedsHostedDefault(concrete)) : members.Exists(each => each.Shadowed);
             var emitted = members.FindAll(each => valueRouted || each.Shadowed || (hosted && each.Member.Body is not null));
@@ -399,9 +425,9 @@ internal static partial class AbstractDispatch
         return Dispatched(mapping.Target) && AbstractClosingEmitter.Answered(type).Any(each => ReferenceEquals(each.Definition, Definition(mapping.Declarer)));
     }
 
-    private static ConformanceDeclaration? Mapped(ConcreteType type, ConstructedType closing)
+    private static ConformanceDeclaration? Mapped(ConcreteType type, ConstructedType closing, Method slot)
     {
-        foreach(var (owner, _, substitution) in ConformanceAnalyzer.ReceiverChain(type))
+        foreach(var (owner, substitution) in QualifiedAnswers.Qualifying(type, closing, slot, TypeSubstitution.ForReceiver(closing), interner: null, writer: null))
         {
             foreach(var conformance in owner.ConformancesList)
             {
@@ -494,7 +520,7 @@ internal static partial class AbstractDispatch
             for(var i = 0; i < groups.Count; i++)
             {
                 var call = groups[i].Key is Method answer && !Defaults(member, answer)
-                    ? RoutedAnswer(member, answer, returning, groups[i].First().Closing, kept)
+                    ? RoutedAnswer(owner, member, answer, returning, groups[i].First().Closing, kept)
                     : member.Body is not null && hosted
                         ? $"{returning}{copy}({Joined([.. kept.Select(KeptName), .. ConstructorWitnesses.Names(factories)], DefaultArguments(member))});"
                     : member.Body is not null
@@ -606,9 +632,9 @@ internal static partial class AbstractDispatch
         return signature.StartsWith("void ", StringComparison.Ordinal) ? "" : signature.StartsWith("ref ", StringComparison.Ordinal) ? "return ref " : "return ";
     }
 
-    private static string RoutedAnswer(Method slot, Method answer, string returning, ConstructedType closing, List<TypeParameter> kept)
+    private static string RoutedAnswer(ConcreteType owner, Method slot, Method answer, string returning, ConstructedType closing, List<TypeParameter> kept)
     {
-        var call = ForwardAnswer(slot, answer, closing, kept);
+        var call = ForwardAnswer(owner, slot, answer, closing, kept);
         var lead = returning.Length == 0 ? "" : "return ";
         return $"{lead}{GenericReadonlyLoan.ForwardedResult(slot, answer, call)};";
     }

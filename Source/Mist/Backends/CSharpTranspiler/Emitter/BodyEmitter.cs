@@ -1139,7 +1139,12 @@ internal static partial class BodyEmitter
                 ReportMissingIntrinsic(DiagnosticSnapshot.Symbol(unsupplied, IntrinsicSupply.Describe(unsupplied)), missing.Node, writer, diagnostics);
                 break;
 
-            case InvocationExpression located when AsyncStructReceiver.NeedsCell(located.Method) || SuppliesStorageForm(located):
+            case InvocationExpression losing when AsyncStructReceiver.LosesWrites(losing):
+                AsyncStructReceiver.RefuseDefault(losing.Method!, losing.Node, diagnostics);
+                writer.Append("default!");
+                break;
+
+            case InvocationExpression located when AsyncStructReceiver.NeedsCell(QualifiedCall.Callee(located)) || SuppliesStorageForm(located):
                 EmitAsyncStructCall(located, writer, diagnostics);
                 break;
 
@@ -1422,8 +1427,9 @@ internal static partial class BodyEmitter
             case IndexExpression elementAccess:
                 ReportUnreachedSlice(elementAccess.Slice, elementAccess.Receiver.Type, elementAccess.Node, diagnostics);
 
-                using(LocatingValue(elementAccess.Receiver))
+                if(!EmitHeldElementReceiver(elementAccess.Receiver, writer, diagnostics))
                 {
+                    using var inPlace = LocatingValue(elementAccess.Receiver);
                     EmitSubExpression(elementAccess.Receiver, PostfixPrecedence, writer, diagnostics);
                 }
 
@@ -1712,7 +1718,8 @@ internal static partial class BodyEmitter
                 break;
             case BackingFieldReferenceExpression backing:
                 var storage = BackingStorage.DeclaredField(backing.Property);
-                writer.Append(storage is not null && ReceiverSpelling.QualifiesBackingStorage
+                writer.Append(AbsorbedStorage.Declared(backing.Property) is { } absorbed ? absorbed
+                    : storage is not null && ReceiverSpelling.QualifiesBackingStorage
                     ? ReceiverSpelling.Qualifier(backing.Property.DeclaringType, backing.Property.Modifiers.IsStatic) + storage
                     : storage ?? "field");
                 break;
@@ -2487,15 +2494,16 @@ internal static partial class BodyEmitter
 
     private static void ReportUnstatedElements(IMistType type, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
     {
-        var shared = SharesUnionEntry(patternSubject, type);
-
-        if(ErasedShape.UnstatedElements(type, shared) is { } sequence)
+        if(Unstated(type) is { } unstated)
         {
-            ReportSizedElementTest(sequence, node, diagnostics);
-            return;
+            ReportSizedElementTest(unstated, node, diagnostics);
         }
+    }
 
-        ReportUnstatedArguments(type, shared ? null : heldSubject, node, diagnostics);
+    private static IMistType? Unstated(IMistType type)
+    {
+        var shared = SharesUnionEntry(patternSubject, type);
+        return ErasedShape.UnstatedElements(type, shared) ?? ErasedArguments.Unstated(type, shared ? null : heldSubject);
     }
 
     private static void ReportUnstatedArguments(IMistType type, IMistType? subject, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)

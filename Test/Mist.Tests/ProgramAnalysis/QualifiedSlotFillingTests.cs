@@ -114,6 +114,37 @@ public sealed class QualifiedSlotFillingTests
     }
 
     [Fact]
+    public void AClosingAClassListsAgain_IsAnsweredByTheNearestClassThatFillsIt()
+    {
+        var shape = new QualifiedFixture();
+        var inherited = QualifiedFixture.Qualified(shape.Concrete, shape.OfInt, "Pick", shape.Integer);
+        var other = QualifiedFixture.Qualified(shape.Concrete, shape.OfText, "Pick", shape.Text);
+
+        Assert.Null(answer(derived("Fills", lists: true, fills: true), shape.OfInt));
+        Assert.Same(inherited, answer(derived("Lists", lists: true, fills: false), shape.OfInt));
+        Assert.Same(inherited, answer(derived("Declares", lists: false, fills: true), shape.OfInt));
+        Assert.Same(other, answer(derived("Other", lists: true, fills: true), shape.OfText));
+
+        ClassType derived(string name, bool lists, bool fills)
+        {
+            var type = shape.Fragment.Class(name);
+            type.BaseType = shape.Concrete;
+            type.BaseAbstractTypes.AddRange(lists ? [shape.OfInt] : []);
+            if(fills)
+            {
+                _ = DeclarationFragments.Method(type, "Pick", shape.Integer);
+            }
+
+            return type;
+        }
+
+        Method? answer(ClassType type, MistType closing)
+        {
+            return QualifiedAnswers.Method(type, closing, shape.Slot, shape.SubstitutionAt(shape.Concrete, closing), shape.Interner);
+        }
+    }
+
+    [Fact]
     public void TheDefaultFillsOnlyTheClosingNoQualifiedMemberFills()
     {
         var shape = new QualifiedFixture(withDefault: true);

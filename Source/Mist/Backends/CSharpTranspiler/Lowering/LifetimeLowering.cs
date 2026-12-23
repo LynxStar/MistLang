@@ -195,6 +195,11 @@ internal static class LifetimeLowering
         return lent is not null && (LentValues.Once(statement, Active.Tiers).Count > 0 || LentValues.HeldBy(statement).Any(Active.HoldsOperand));
     }
 
+    public static bool Lends(Expression root)
+    {
+        return LentValues.Within(root).Count > 0 || LentValues.HeldWithin([root]).Any(Active.HoldsOperand);
+    }
+
     public static List<(string Temp, string Flag, IMistType Type)> Lend(Expression root, CSharpWriter writer, bool awaitFollows = false)
     {
         if(lent is null)
@@ -204,7 +209,7 @@ internal static class LifetimeLowering
 
         var suspends = BodyEmitter.MaySuspendHolding(root, awaitFollows);
         var switchOwners = BodyWalker.DescendantsAndSelf(root).OfType<SwitchExpression>().Select(Active.SwitchFieldOwner).ToList();
-        return [.. LentValues.Within(root).Where(value => !switchOwners.Contains(value))
+        return [.. LentValues.Within(root).Where(value => !switchOwners.Contains(Operands.Unwrapped(value)))
             .Concat(LentValues.HeldWithin([root]).Where(operand => Active.HoldsOperand(operand) && !(suspends && RefStructs.Is(operand.Type))))
             .Select(value => Hold(value, writer))];
     }

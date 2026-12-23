@@ -71,7 +71,10 @@ public sealed class SelfCallRouteTests
         both.BaseAbstractTypes.Add(told);
         var self = new ThisExpression(HandBuiltModel.Node(), both);
         var call = new InvocationExpression(
-            HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), self, size.Name, slots.Int), [], slots.Int, size, []) { DefaultClosing = At(1) };
+            HandBuiltModel.Node(), new MemberAccessExpression(HandBuiltModel.Node(), self, size.Name, slots.Int), [], slots.Int, size, [])
+        {
+            DefaultClosing = At(1),
+        };
         _ = Declare(both, "Self", group ? Group(self, At(1)) : call);
 
         var lines = Body(both);

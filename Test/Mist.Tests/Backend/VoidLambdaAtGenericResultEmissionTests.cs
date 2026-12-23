@@ -63,10 +63,80 @@ public sealed class VoidLambdaAtGenericResultEmissionTests
         Assert.Equal("Run(() => Hello())", Emit(Call(run, Lambda())));
     }
 
-    private Method Generic()
+    [Fact]
+    public void AValueBodyAtAResultInferredVoid_IsDiscardedBeforeTheUnitIsReturned()
+    {
+        var emitted = Emit(Call(Generic(), new LambdaExpression(HandBuiltModel.Node(), [], HandBuiltModel.Literal(model.Type("Int32"), 5L), null, false, new FunctionType([], Void))));
+
+        Assert.Matches(@"_ = 5;\s+return Standard\.Void\.Instance;", emitted);
+        Assert.DoesNotContain("return 5", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AFunctionVariableAtAResultInferredVoid_IsWrappedInOneThatReturnsTheUnit()
+    {
+        BodyEmitter.ResetTemporaries();
+
+        Assert.Equal(
+            "Call<Void>(((System.Func<System.Action, System.Func<Void>>)(__e1 => () => { __e1(); return Standard.Void.Instance; }))(g))",
+            Emit(Call(Generic(), Variable(new FunctionType([], Void)))));
+    }
+
+    [Fact]
+    public void AnOptionalFunctionVariable_StaysAbsentThroughItsWrapping()
+    {
+        BodyEmitter.ResetTemporaries();
+        var optional = Optional(new FunctionType([], Void));
+
+        Assert.Contains("__e1 is null ? null : () => { __e1(); return Standard.Void.Instance; }",
+            Emit(Call(Generic(isOptional: true), Variable(optional), optional)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ABlockLambdaAtAnOptionalResultInferredVoid_ReturnsTheUnit()
+    {
+        var lambda = new LambdaExpression(HandBuiltModel.Node(), [], null, HandBuiltModel.Block(new ExpressionStatement(Hello())), false, new FunctionType([], Void));
+
+        Assert.Contains("return Standard.Void.Instance;", Emit(Call(Generic(isOptional: true), lambda, Optional(lambda.Type))), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("variable", "(g)")]
+    [InlineData("lambda", "(() => t)")]
+    [InlineData("group", "(Zero)")]
+    public void AFunctionOfABareTaskAtATaskOfAResultInferredVoid_IsAwaitedBeforeTheUnitIsReturned(string form, string supplied)
+    {
+        BodyEmitter.ResetTemporaries();
+        var task = model.Interner.GetOrCreateConstructedType(model.Type("Task<>"), [Void]);
+        var function = new FunctionType([], task);
+        var zero = new Method("Zero", task, [], new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        Expression value = form switch
+        {
+            "variable" => Variable(function),
+            "lambda" => new LambdaExpression(HandBuiltModel.Node(), [], new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("t", task)), null, false, function),
+            _ => new FunctionReferenceExpression(HandBuiltModel.Node(), null, zero, function),
+        };
+
+        var emitted = Emit(Call(Generic(isTask: true), value, function));
+
+        Assert.Contains("(__e1 => async () => { await __e1(); return Standard.Void.Instance; }))" + supplied, emitted, StringComparison.Ordinal);
+    }
+
+    private static LocalReferenceExpression Variable(IMistType type)
+    {
+        return new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("g", type));
+    }
+
+    private IMistType Optional(IMistType type)
+    {
+        return model.Interner.GetOrCreateUnionType([type, Void]);
+    }
+
+    private Method Generic(bool isOptional = false, bool isTask = false)
     {
         var result = new TypeParameter("R", 0, new Scope(owner.Scope), declaringType: null);
-        var call = new Method("Call", result, [new Parameter("f", new FunctionType([], result))], new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
+        var slot = new FunctionType([], isTask ? model.Interner.GetOrCreateConstructedType(model.Type("Task<>"), [result]) : result);
+        var call = new Method("Call", result, [new Parameter("f", isOptional ? Optional(slot) : slot)], new MemberModifiers { IsStatic = true }) { DeclaringType = owner };
         call.TypeParametersList.Add(result);
         return call;
     }
@@ -82,11 +152,11 @@ public sealed class VoidLambdaAtGenericResultEmissionTests
         return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), hello), [], Void, hello, []);
     }
 
-    private InvocationExpression Call(Method callee, Expression argument)
+    private InvocationExpression Call(Method callee, Expression argument, IMistType? closed = null)
     {
         var typeArguments = callee.TypeParametersList.Count == 0 ? null : new[] { Void };
         return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), callee, typeArguments), [argument],
-            Void, callee, [new FunctionType([], Void)]);
+            Void, callee, [closed ?? new FunctionType([], Void)]);
     }
 
     private static string Emit(Expression expression)

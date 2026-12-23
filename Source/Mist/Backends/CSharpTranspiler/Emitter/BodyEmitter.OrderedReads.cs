@@ -78,7 +78,7 @@ internal static partial class BodyEmitter
 
     private static bool ReadsAfterTest(SwitchExpression choice)
     {
-        return PackTuplePatterns.Reached(choice.Arms).Any(arm => ReadsAfterTest(arm.Pattern));
+        return PackTuplePatterns.Reached(choice).Any(arm => ReadsAfterTest(arm.Pattern));
     }
 
     private static bool ReadsAfterTest(Pattern pattern)

@@ -14,7 +14,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 
 internal static partial class BodyEmitter
 {
-    private sealed partial class SwitchObservations(bool allowStackStorage = false, bool observesCasts = false)
+    private sealed partial class SwitchObservations(bool allowStackStorage = false, bool observesCasts = false, PatternStorage? storage = null, bool keepsWrites = false)
     {
         private readonly List<Observation> reads = [];
 
@@ -54,7 +54,13 @@ internal static partial class BodyEmitter
 
         public Decision? Plan(SwitchArm arm, IMistType type, IReadOnlySet<LocalVariable> bindings, bool opensCarrier = false)
         {
-            return Plan(arm.Pattern, type, bindings, opensCarrier && TypeNameEmitter.Closed(type) is UnionType ? Within(null, type, "") : null);
+            return opensCarrier ? PlanOpened(arm.Pattern, type, bindings) : Plan(arm.Pattern, type, bindings);
+        }
+
+        public Decision? PlanOpened(Pattern pattern, IMistType type, IReadOnlySet<LocalVariable> bindings)
+        {
+            return Plan(pattern, type, bindings, TypeNameEmitter.Closed(type) is UnionType
+                ? Within(null, type, "") with { Stored = storage is not null, Loan = storage?.TestedLoan } : null);
         }
 
         private Decision? Plan(Pattern pattern, IMistType type, IReadOnlySet<LocalVariable> bindings, Observation? input = null)
@@ -165,7 +171,8 @@ internal static partial class BodyEmitter
 
             if(property.NarrowedType != receiver || (OptionalUnion.IsOptional(type) && payload is null) ||
                 IsBoxedStruct(receiver) || receiver is UnknownType || property.Binding?.IsRef == true ||
-                (property.TypeTest is { } typeTest && !DeferredSwitchTail.IsSubjectType(typeTest, receiver)))
+                (property.TypeTest is { } typeTest && !DeferredSwitchTail.IsSubjectType(typeTest, receiver)) ||
+                (payload is not null && WritesUnlocated(property, StoredPayload(input!, payload, "") is not null)))
             {
                 return null;
             }
@@ -214,7 +221,7 @@ internal static partial class BodyEmitter
                 return IntrinsicLength(receiver);
             }
 
-            var located = observesCasts && member.Member is FieldResult && TypeNameEmitter.IsValueKind(member.MemberType) && WritesPatternReceiver(member.Pattern);
+            var located = observesCasts && member.Member is FieldResult && HoldsStruct(member.MemberType, member.Pattern) && WritesPatternReceiver(member.Pattern);
             var receiverType = Unaliased(TypeNameEmitter.Closed(property.NarrowedType));
             var namedTuple = receiverType as NamedTupleType;
             var tuple = namedTuple?.Underlying ?? receiverType as TupleType;
@@ -225,7 +232,7 @@ internal static partial class BodyEmitter
             }
 
             var access = ClosingProperties.Through(member.Member as PropertyResult, property.NarrowedType, "", EmissionDiagnostics.Ambient)
-                ?? $".{BaseMembers.PatternForwarder(property, member) ?? IdentifierSpelling.Of(member.MemberName)}";
+                ?? $".{BaseMembers.PatternName(property, member)}";
             return ObserveMember(receiver, member.Member, member.MemberType, access, located);
         }
 
@@ -265,13 +272,22 @@ internal static partial class BodyEmitter
         }
 
         /// <summary>
-        /// The value an optional or a union holds is reached through a copy C# makes at each read. A member written in place
-        /// there would lose the write before the next member is read, so the arms share one copy of that member instead.
+        /// The value an optional or a union holds is reached through a copy C# makes at each read, unless its location is known.
+        /// A member written in place on such a copy would lose the write before the next member is read, so the arms share one
+        /// copy of that member instead.
         /// </summary>
         private static bool OpensCopy(Observation? input)
         {
-            var opened = OptionalPayload(input) ?? (input is { Member: IMistType, Type: { } constituent } ? constituent : null);
-            return opened is not null && TypeNameEmitter.IsValueKind(opened);
+            var payload = OptionalPayload(input);
+            var opened = payload ?? (input is { Member: IMistType, Type: { } constituent } ? constituent : null);
+            return opened is not null && TypeNameEmitter.IsValueKind(opened)
+                && !(payload is null ? input!.Stored : StoredPayload(input!, payload, "") is not null);
+        }
+
+        private static bool HoldsStruct(IMistType type, Pattern pattern)
+        {
+            return TypeNameEmitter.IsValueKind(type)
+                || (TypeNameEmitter.Closed(type) is UnionType && PropertyClauses(pattern).Any(clause => TypeNameEmitter.IsValueKind(clause.NarrowedType)));
         }
 
         private static string? Origin(Observation? input)
@@ -355,9 +371,11 @@ internal static partial class BodyEmitter
 
         private static string Value(Observation? input, string? subject, bool unwrapOptional = false)
         {
-            var value = input is { Inline: true } ? Value(input.Receiver, subject) + input.Access : input?.Value ?? subject ?? throw new InvalidOperationException("The switch continuation needs its original receiver.");
+            var value = input is { Stored: true, Receiver: { } carrier } ? StoredPayload(carrier, input.Type!, Value(carrier, subject))!
+                : input is { Inline: true } ? Value(input.Receiver, subject, unwrapOptional: true) + input.Access
+                : input?.Value ?? subject ?? throw new InvalidOperationException("The switch continuation needs its original receiver.");
             return unwrapOptional && OptionalPayload(input) is { } payload && TypeNameEmitter.IsValueKind(payload)
-                ? $"{value}.GetValueOrDefault()" : value;
+                ? StoredPayload(input!, payload, value) ?? $"{value}.GetValueOrDefault()" : value;
         }
 
         public sealed record Observation(Observation? Receiver, object Member, IMistType? DeclaringType,
@@ -368,6 +386,10 @@ internal static partial class BodyEmitter
             public string Seen { get; } = TemporaryName();
 
             public string Value { get; } = TemporaryName();
+
+            public bool Stored { get; init; }
+
+            public string? Loan { get; init; }
 
             /// <summary>
             /// Every copy of an observation shares this, so an arm that writes the member in place moves the reads the

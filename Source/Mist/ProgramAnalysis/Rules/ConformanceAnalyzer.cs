@@ -181,13 +181,13 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
             _ = slotViews.CheckSignature(slot.Type, answer.Type, substitution, answer.Name, answer.DeclarationNode ?? at);
             var forwarded = answer.ImplementedClosing is not null || ConformsNatively(answer.DeclaringType, abstractType);
             var mapped = ConformanceAnswers.Mapped(concrete, closing, slot, answer);
-            var inherited = mapped is not null && mappings?.Mappings.Contains(mapped) == true
-                && mapped.Source.DeclaringType is ClassType holder && !ReferenceEquals(holder, concrete);
+            var holder = mapped is not null && mappings?.Mappings.Contains(mapped) == true ? mapped.Source.DeclaringType : null;
+            var inherited = holder is not null && !ReferenceEquals(holder, concrete);
             foreach(var accessor in MissingAccessors(
                 slot.Getter, slot.Setter, answer.Getter, answer.Setter, reaches, () => ConformanceAnswers.SetsElsewhere(concrete, closing, slot, answer, mappings)))
             {
                 ReportUnimplemented(
-                    context, ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, answer.DeclarationNode ?? at, mappings,
+                    context, ProgramAnalysisDiagnostics.PropertySlotAccessorMissing, inherited ? at : answer.DeclarationNode ?? at, mappings,
                     DiagnosticSnapshot.Type(concrete), new NameValue(answer.Name), new EnumValue(accessor), DiagnosticSnapshot.Type(abstractType));
             }
 
@@ -203,10 +203,9 @@ internal sealed class ConformanceAnalyzer : IProgramAnalyzer
                 CheckLevel(context, concrete, abstractType, (slot.Name, answer.Name), signatures.Value.OfGetter(slot).Level, signatures.Value.OfGetter(answer).Level, answer.DeclarationNode ?? at);
             }
 
-            // A derived struct holds its own copy of an inherited property, so only a class keeps a private accessor from the forwarder.
             bool reaches(Accessibility accessibility)
             {
-                return forwarded || (mapped is not null && !(inherited && accessibility == Accessibility.Private));
+                return forwarded || (mapped is not null && (holder is null || AccessDomains.Admits(concrete, concrete.Assembly, accessibility, holder)));
             }
         }
 

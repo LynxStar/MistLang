@@ -81,6 +81,58 @@ public sealed class ExtensionRankingTests
         Assert.Equal("crate", Called("Put", f.Of(f.Crate, f.Int), f.Int));
     }
 
+    [Theory]
+    [InlineData("int[2]", "int[]", "int[]")]
+    [InlineData("int[2]", "int[]", "int[]", "unknown")]
+    [InlineData("int[2]", "int[]", "unknown", "int[]")]
+    [InlineData("int[2]", "int[2]", "int[]", "int[2]")]
+    [InlineData("int[2]", "int[2]", "int[2]", "int[]")]
+    [InlineData("int[3]", "int[]", "int[2]", "int[]")]
+    [InlineData("int[2]", "T[]", "T[]")]
+    [InlineData("int[2]", "int[2]", "T[]", "int[2]")]
+    [InlineData("int[2]", "int[]?", "int[]?")]
+    [InlineData("int[2]?", "int[]?", "int[]?")]
+    public void AnArrayReachesABlockThatLeavesItsLengthOpen_AndTheMoreSpecificBlockWins(string receiver, string chosen, params string[] declared)
+    {
+        var item = Free("T", 0);
+        RegisterArray();
+        var blocks = declared.ToDictionary(written => written, written => Named(f.Block("", type(written), written, written == "T[]" ? [item] : [])));
+
+        AssertChosen(blocks[chosen], type(receiver));
+
+        IMistType type(string written)
+        {
+            return written switch
+            {
+                "unknown" => UnknownType.Instance,
+                "T[]" => f.Binding.Builder.Resolver.ConstructArray(item, null),
+                "int[]" => f.Binding.Builder.Resolver.ConstructArray(f.Int, null),
+                [.. var present, '?'] => f.Binding.Built.Interner.GetOrCreateUnionType([type(present), f.Binding.Built.Type("Void")]),
+                _ => f.Binding.Builder.Resolver.ConstructArray(f.Int, written[4] - '0'),
+            };
+        }
+    }
+
+    [Fact]
+    public void AnArrayDoesNotReachABlockOfAnotherLengthOrElement()
+    {
+        RegisterArray();
+        var resolver = f.Binding.Builder.Resolver;
+        _ = Named(f.Block("", resolver.ConstructArray(f.Int, 3), "three"));
+        _ = Named(f.Block("", resolver.ConstructArray(f.Text, null), "text"));
+        _ = Named(f.Block("", resolver.ConstructArray(resolver.ConstructArray(f.Int, null), null), "rows"));
+
+        Assert.All([resolver.ConstructArray(f.Int, 2), resolver.ConstructArray(resolver.ConstructArray(f.Int, 2), 2)], receiver => Assert.IsType<NotFoundResult>(
+            ExtensionLookup.Find(receiver, "Kind", MemberVisibility.InstanceOnly, f.Binding.Scope, allowProperties: true, f.Binding.Built.Model)));
+    }
+
+    private void RegisterArray()
+    {
+        var array = f.Binding.Built.Type("Array<,>");
+        array.TypeParametersList.AddRange([Free("Element", 0), new TypeParameter("Length", 1, array.Scope, array) { IsDependent = true, Domain = f.Binding.Built.Type("Int32") }]);
+        f.Binding.Register(array);
+    }
+
     private static TypeParameter Free(string name, int ordinal)
     {
         return new TypeParameter(name, ordinal, new Scope(null), null);

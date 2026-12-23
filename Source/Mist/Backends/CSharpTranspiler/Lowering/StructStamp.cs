@@ -12,7 +12,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// own default where the backend synthesizes one, so a declared default is honoured as definite-assignment
 /// Requirement 4.1b asks, and otherwise the struct built from its parts, each part the CLR zero it would have had
 /// with the hidden fields filled in. Built once where the storage is made, with the closing written out in full; a
-/// witnessed type parameter, whose closing the body cannot write, starts from its witness's stamp.
+/// witnessed type parameter, whose closing the body cannot write, starts from its witness's stamp. A struct whose own
+/// default is the CLR zero is built so only for the factories the registry refuses (<see cref="HeldFactories"/>).
 /// </summary>
 internal static class StructStamp
 {
@@ -38,7 +39,8 @@ internal static class StructStamp
             return Witnessed(parameter, use);
         }
 
-        return Needed(closed) ? Build(closed, diagnostics, use) : null;
+        return Needed(closed) ? Build(closed, diagnostics, use)
+            : use == Use.Element && HoldsRefused(closed) ? Build(closed, diagnostics, Use.Held) : null;
     }
 
     /// <summary>
@@ -59,7 +61,29 @@ internal static class StructStamp
     {
         var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
 
-        return (closed is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter)) || Needed(closed);
+        return (closed is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter)) || Needed(closed) || HoldsRefused(closed);
+    }
+
+    public static IReadOnlyList<FactorySupply> Refused(IMistType element)
+    {
+        var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
+        var supplies = new List<FactorySupply>();
+
+        if(!Needed(closed) && DeclaredZero.Holds(closed))
+        {
+            _ = StampRepresentation.Holds(closed, held =>
+            {
+                supplies.AddRange(ZeroedFactories.Refused(held));
+                return false;
+            });
+        }
+
+        return supplies;
+    }
+
+    private static bool HoldsRefused(IMistType type)
+    {
+        return Refused(type).Count > 0;
     }
 
     public static IEnumerable<ConstructorInput> FactoryInputs(IMistType element)
@@ -167,6 +191,7 @@ internal static class StructStamp
         Element,
         Static,
         Registration,
+        Held,
     }
 
     private static string Build(IMistType type, DiagnosticBag diagnostics, Use use)
@@ -174,7 +199,7 @@ internal static class StructStamp
         return type switch
         {
             ITupleType tuple => Tuple(type, [.. TypeNameEmitter.Expand(tuple.ElementTypes).Select(element => Part(element, diagnostics, use))]),
-            _ => Default(type, use) ?? FromParts(type, diagnostics, use),
+            _ => (use == Use.Held ? null : Default(type, use)) ?? FromParts(type, diagnostics, use),
         };
     }
 
@@ -208,7 +233,7 @@ internal static class StructStamp
             return Witnessed(parameter, use);
         }
 
-        return Needed(closed) || (use != Use.Static && closed is ITupleType) || (use == Use.Registration && StampRepresentation.KeepsFactory(closed))
+        return Needed(closed) || (use != Use.Static && closed is ITupleType) || (use == Use.Registration && StampRepresentation.KeepsFactory(closed)) || (use == Use.Held && HoldsRefused(closed))
             ? Build(closed, diagnostics, use)
             : DefaultSynthesis.StorageZero(closed) ?? $"default({TypeNameEmitter.Emit(closed)})";
     }
@@ -235,8 +260,8 @@ internal static class StructStamp
         var flattened = new StructFlattener(diagnostics).Flatten(definition);
         var closing = TypeSubstitution.ForReceiver(type as ConstructedType);
         var arguments = BodyEmitter.SlotValues(type, diagnostics);
-        arguments.AddRange(DefaultWitnesses.Arguments(DefaultWitnesses.Stored(definition), type) ?? []);
-        arguments.AddRange(ConstructorWitnesses.Arguments(ConstructorWitnesses.RequiredBy(type), type));
+        arguments.AddRange(use == Use.Held ? HiddenFields(definition, type) : DefaultWitnesses.Arguments(DefaultWitnesses.Stored(definition), type) ?? []);
+        arguments.AddRange(use == Use.Held ? [] : ConstructorWitnesses.Arguments(ConstructorWitnesses.RequiredBy(type), type));
 
         foreach(var member in StructAncestorFactory.MemberTypes(flattened))
         {
@@ -246,6 +271,14 @@ internal static class StructStamp
         arguments.Add($"default({StructAncestorFactory.MarkerType})");
 
         return $"{TypeNameEmitter.Emit(type)}.{StructAncestorFactory.Name(flattened)}({string.Join(", ", arguments)})";
+    }
+
+    private static IEnumerable<string> HiddenFields(StructType definition, IMistType type)
+    {
+        var refused = ZeroedFactories.Refused(type).ToDictionary(supply => supply.Field, StringComparer.Ordinal);
+        return DefaultWitnesses.Stored(definition).Select(DefaultConstraintWitness.Name)
+            .Concat(ConstructorWitnesses.Names(ConstructorWitnesses.RequiredBy(type)))
+            .Select(field => refused.TryGetValue(field, out var supply) ? HeldFactories.Of(supply) : "null!");
     }
 
     private static ConstructedType? HeldByValue(IMistType type, HashSet<IMistType> seen, Checked valid = Checked.Never)

@@ -9,6 +9,7 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -148,6 +149,55 @@ public sealed class ConstructorConstraintInterfaceEmissionTests
 
         Assert.Equal("public static Widget __New((int, int) arg0)", Assert.Single(lines, line => line.Contains("__New(", StringComparison.Ordinal)));
         Assert.Equal(2, Regex.Count(Assert.Single(lines, line => line.StartsWith("public class Widget", StringComparison.Ordinal)), "__IConstruct_"));
+    }
+
+    [Fact]
+    public void AFactoryForAConstructorCSharpDoesNotTellApart_PassesItsMarker()
+    {
+        var first = Overload(text);
+        _ = Overload(SizedSequenceTypes.OptionalOf(text));
+        var declaration = HandBuiltModel.Class("Top<>");
+        var product = new TypeParameter("T", 0, declaration.Scope, declaration);
+        product.ConstraintsList.Add(new ConstructorConstraint([text]));
+        declaration.TypeParametersList.Add(product);
+        built.Model.ConstructorConstraintClosures.RecordType(declaration, [widget], HandBuiltModel.Node());
+        using var names = OverloadNames.Enter([], [widget]);
+
+        var marker = OverloadNames.Marker(first);
+        Assert.NotNull(marker);
+
+        Assert.Contains($"return new Widget({OverloadNames.MarkerArgument(marker)}, arg0);", Lines(EmitDeclaration(widget)));
+    }
+
+    [Theory]
+    [InlineData(true, "((System.Func<int, T>)T.__New)(7)")]
+    [InlineData(false, "T.__New(7)")]
+    public void ACreationInStaticStorage_NamesTheSignatureItSelectedBesideAnotherOfItsLength(bool rivalled, string expected)
+    {
+        var declaration = HandBuiltModel.Class("Top<>");
+        var product = new TypeParameter("T", 0, declaration.Scope, declaration);
+        product.ConstraintsList.Add(new ConstructorConstraint([integer]));
+        product.ConstraintsList.Add(new ConstructorConstraint(rivalled ? [text] : [text, text]));
+        declaration.TypeParametersList.Add(product);
+        var creation = new NewExpression(HandBuiltModel.Node(), product, [HandBuiltModel.Literal(integer, 7L)], null, [], [integer]);
+        var writer = new CSharpWriter();
+        using var native = ConstructorWitnesses.NativeScope();
+
+        BodyEmitter.EmitExpression(creation, writer, new DiagnosticBag());
+
+        Assert.Equal(expected, writer.ToString());
+    }
+
+    private Constructor Overload(IMistType parameter)
+    {
+        var constructor = new Constructor("Widget", widget, [new Parameter("p", parameter)], Public)
+        {
+            DeclaringType = widget,
+            DeclarationNode = HandBuiltModel.Node(),
+            Body = HandBuiltModel.Block(),
+        };
+        widget.ConstructorsList.Add(constructor);
+        return constructor;
     }
 
     private static List<string> DeclaredInterfaces()

@@ -22,6 +22,7 @@ internal static partial class BodyEmitter
         var reads = SlotReach.StructClosureNodes(body, includeFunctionReferences: true).SelectMany(DefaultReads)
             .Concat(Defaults(NestedInputs(body)))
             .Concat(BodyWalker.DescendantsAndSelf(body).SelectMany(CallDefaultReads))
+            .Concat(StampDefaultReads(body))
             .Select(TypeParameterReach.Written)
             .ToHashSet(ReferenceEqualityComparer.Instance);
         return [.. stored.Where(reads.Contains)];

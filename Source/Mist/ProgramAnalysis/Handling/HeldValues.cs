@@ -2,12 +2,14 @@ using System.Collections.Immutable;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
+using Holdings = System.Collections.Immutable.ImmutableDictionary<Mist.ProgramModel.Model.LocalVariable, System.Collections.Immutable.ImmutableHashSet<Mist.ProgramAnalysis.Handling.Held>>;
 
 namespace Mist.ProgramAnalysis.Handling;
 
@@ -23,20 +25,25 @@ internal sealed partial class HeldValues
     private readonly Changeability changeability;
     private readonly Func<CalledMember, HandlingSignature?> signatureOf;
     private readonly MistType? enclosing;
+    private readonly Holdings entered = Holdings.Empty;
     private readonly Dictionary<object, Expression> writtenBy = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Expression> readFrom = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, NewExpression> building = new(ReferenceEqualityComparer.Instance);
 
-    public HeldValues(IReadOnlyList<object> roots, object member, MistType? enclosing, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf)
+    public HeldValues(IReadOnlyList<object> roots, object member, MistType? enclosing, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf,
+        Func<CalledMember, HeldValues?>? bodyOf = null)
     {
+        this.bodyOf = bodyOf;
         this.changeability = changeability;
         this.signatureOf = signatureOf;
         this.enclosing = enclosing;
         IsInstanceFollowed = member is Constructor || enclosing is StructType;
+        var clauses = member is Method method ? Clauses(method, null) : null;
+        HasContext = clauses is not null;
 
         foreach(var root in roots)
         {
-            Relate(root, null);
+            Relate(root, null, clauses);
         }
 
         foreach(var argument in roots.OfType<Expression>())
@@ -49,6 +56,12 @@ internal sealed partial class HeldValues
             Keep(WholeInstance, StoredBy(chained));
             Link(chained);
             Link(WholeInstance, Misused(chained) ?? []);
+
+            if(bodyOf?.Invoke(chained) is { } building)
+            {
+                var taking = InContext(chained, constructor);
+                entered = After(taking.Context.Count > 0 && building.Left is { } moves ? Moved(entered, moves, taking) : entered, building.LetGo);
+            }
         }
 
         foreach(var root in roots.Where(root => root is not Expression))
@@ -136,12 +149,12 @@ internal sealed partial class HeldValues
 
     public IEnumerable<CalledMember> CallsAt(object node)
     {
-        return CalledMember.Of(node, enclosing, DirectionOf, building.GetValueOrDefault(node));
+        return CalledMember.Of(node, enclosing, DirectionOf, building.GetValueOrDefault(node)).Select(called => InContext(called, node));
     }
 
     public CalledMember? SetterAt(Expression target, Expression value)
     {
-        return CalledMember.Setting(target, value, enclosing);
+        return CalledMember.Setting(target, value, enclosing) is { } setter ? InContext(setter, target) : null;
     }
 
     private ImmutableHashSet<Held> Reached(Expression expression)
@@ -149,18 +162,16 @@ internal sealed partial class HeldValues
         switch(expression)
         {
             case LocalReferenceExpression local:
-                return observed.GetValueOrDefault(local, Held.Nothing);
+                return ReadAt(local) ?? Held.Nothing;
+
+            case InvocationExpression or AsyncBlockExpression when ReadAt(expression) is { } returned:
+                return returned;
 
             case ThisExpression or BackingFieldReferenceExpression:
                 return Instance;
 
-            case FieldReferenceExpression { Field.Modifiers.IsStatic: false } or PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, Getter.IsAuto: true } }
-                or MemberAccessExpression
-            {
-                Receiver: ThisExpression,
-                Member: FieldResult { Field.Modifiers.IsStatic: false } or PropertyResult { Property: { Modifiers.IsStatic: false, Getter.IsAuto: true } },
-            }:
-                return InstanceAt(PlaceOf(expression));
+            case var place when IsOwnPlace(place):
+                return InstanceAt(place);
 
             case FieldReferenceExpression or LiteralExpression or TypeReferenceExpression:
                 return Held.Nothing;
@@ -253,6 +264,8 @@ internal sealed partial class HeldValues
             InstancePart part when called.RunsOnInstance => IsOnOwnInstance(called)
                 ? [.. ReceiverOf(called).Select(held => held.Source is InstancePart ? held with { Source = part } : held)]
                 : ReceiverOf(called),
+            ContextBinding or AmbientValue when TakesFromCaller(called, source)
+                => called.Context.Where(given => Equals(given.Source, source)).Aggregate(Held.Nothing, (held, given) => held.Union(HeldBy(given))),
             _ when IsParameterOf(called, source) => Union(called.Arguments.Where(argument => ReferenceEquals(argument.Parameter, source)).Select(argument => argument.Value)),
             _ => [new Held(source)],
         };
@@ -278,7 +291,7 @@ internal sealed partial class HeldValues
 
     private static bool IsParameterOf(CalledMember called, object source)
     {
-        return called.Member is PropertyAccessor ? source is not (null or InstancePart)
+        return called.Member is PropertyAccessor ? source is not (null or InstancePart or AmbientValue)
             : source is Parameter parameter && called.Member is Method method && method.ParametersList.Contains(parameter);
     }
 
@@ -292,8 +305,10 @@ internal sealed partial class HeldValues
         return values.Aggregate(Held.Nothing, (held, value) => held.Union(Of(value)));
     }
 
-    private void Relate(object node, Expression? scrutinee)
+    private void Relate(object node, Expression? scrutinee, Ambient? ambient)
     {
+        RelateContext(node, ambient);
+
         if(node is FunctionReferenceExpression or PropertySubpattern or ListPattern or IndexExpression or CloneExpression or ForEachStatement)
         {
             implied.Add(node);
@@ -351,6 +366,12 @@ internal sealed partial class HeldValues
                 Pattern or PropertySubpattern or ListPatternElement => scrutinee,
                 SwitchArm when child is Pattern => scrutinee,
                 _ => null,
+            }, node switch
+            {
+                WithBlockStatement block when ReferenceEquals(child, block.Body) => new Ambient(block.KeyType, block.Value, null, ambient),
+                LambdaExpression lambda => new Ambient(null, null, null, ambient) { Lambda = lambda },
+                LocalFunctionStatement function => Clauses(function.Function, new Ambient(null, null, null, ambient, function.Function)),
+                _ => ambient,
             });
         }
     }

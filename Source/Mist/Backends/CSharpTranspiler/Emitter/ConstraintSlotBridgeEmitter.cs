@@ -20,7 +20,7 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class ConstraintSlotBridgeEmitter
 {
     public static void Emit(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted,
-        IReadOnlyCollection<(Method Slot, string Signature)>? explicitDispatchers = null)
+        IReadOnlyCollection<(Method Slot, string Signature)>? explicitDispatchers = null, VariadicUseRegistry? uses = null)
     {
         var fillers = ConformanceAnalyzer.Fillers(type).ToList();
         var bridged = (explicitDispatchers ?? []).Select(dispatch => dispatch.Signature).ToHashSet(StringComparer.Ordinal);
@@ -59,7 +59,7 @@ internal static class ConstraintSlotBridgeEmitter
                 foreach(var arguments in UnionSpecialization.CopiesOf(slot, source))
                 {
                     using var copy = TypeEmitter.Copying(slot, source, arguments);
-                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, renamed ? closing : substitution, bridged, writer, diagnostics, ref anyEmitted);
+                    SlotBridgeBody.EmitForwarder(type, slot, source, interfaceName, renamed ? closing : substitution, bridged, writer, diagnostics, ref anyEmitted, uses: uses);
                 }
             }
         }

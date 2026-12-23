@@ -16,18 +16,22 @@ internal static class InheritedDefaultBridges
 {
     private const string RelayPrefix = "__conformance";
 
-    public static void EmitRelays(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+    public static void EmitRelays(ConcreteType type, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted, VariadicUseRegistry? uses = null)
     {
         foreach(var (relay, mapping) in Relays(type))
         {
             switch(mapping)
             {
                 case MethodMapping method:
-                    foreach(var arguments in UnionSpecialization.CopiesOf(method.DeclaredSlot, method.Source))
+                    foreach(var width in TypeEmitter.RestatedWidths(method.Target, uses, type))
                     {
-                        TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                        EmitMapping(type, method, arguments, UnionSpecialization.Copied(relay, arguments),
-                            arguments is null ? MappedDefaultCall.Name(type, method.Source) : UnionSpecialization.Copied(method.SourceName, arguments), writer, diagnostics, isRelay: true);
+                        using var specialized = width?.Enter();
+                        foreach(var arguments in UnionSpecialization.CopiesOf(method.DeclaredSlot, method.Source))
+                        {
+                            TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                            EmitMapping(type, method, arguments, UnionSpecialization.Copied(relay, arguments),
+                                arguments is null ? MappedDefaultCall.Name(type, method.Source) : UnionSpecialization.Copied(method.SourceName, arguments), writer, diagnostics, isRelay: true);
+                        }
                     }
 
                     break;
@@ -87,7 +91,8 @@ internal static class InheritedDefaultBridges
     }
 
     public static void EmitInherited(
-        ClassType type, IReadOnlyList<IMistType> reimplemented, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted)
+        ClassType type, IReadOnlyList<IMistType> reimplemented, CSharpWriter writer, DiagnosticBag diagnostics, ref bool anyEmitted,
+        VariadicUseRegistry? uses = null)
     {
         if(reimplemented.Count == 0 || type.BaseType is not { } baseType)
         {
@@ -114,12 +119,16 @@ internal static class InheritedDefaultBridges
                 {
                     if(!AbstractDispatch.Dispatched(method) && QualifiedAnswers.Method(baseType, closing, method, substitution, interner: null) is { } answer)
                     {
-                        foreach(var arguments in UnionSpecialization.CopiesOf(method, answer))
+                        foreach(var width in TypeEmitter.RestatedWidths(method, uses, type))
                         {
-                            using var copy = TypeEmitter.Copying(method, answer, arguments);
-                            TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                            var name = $"{interfaceName}.{UnionSpecialization.Copied(method.Name, arguments)}";
-                            EmitMethod(type, method, answer, name, UnionSpecialization.Copied(QualifiedCall.HiddenName(answer), arguments), writer, diagnostics);
+                            using var specialized = width?.Enter();
+                            foreach(var arguments in UnionSpecialization.CopiesOf(method, answer))
+                            {
+                                using var copy = TypeEmitter.Copying(method, answer, arguments);
+                                TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                                var name = $"{interfaceName}.{TypeEmitter.AtWidths(method, UnionSpecialization.Copied(method.Name, arguments))}";
+                                EmitMethod(type, method, answer, name, UnionSpecialization.Copied(QualifiedCall.HiddenName(answer), arguments), writer, diagnostics);
+                            }
                         }
                     }
                 }
@@ -152,12 +161,16 @@ internal static class InheritedDefaultBridges
                     switch(mapping)
                     {
                         case MethodMapping method when ConformanceEmitter.IsDeclared(method):
-                            foreach(var arguments in UnionSpecialization.CopiesOf(method.DeclaredSlot, method.Source))
+                            foreach(var width in TypeEmitter.RestatedWidths(method.Target, uses, type))
                             {
-                                TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                                var target = arguments is null ? ConformanceEmitter.SlotName(method) : UnionSpecialization.Copied(method.TargetName, arguments);
-                                EmitMapping(type, method, arguments, $"{interfaceName}.{target}",
-                                    UnionSpecialization.Copied(relay, arguments), writer, diagnostics, isRelay: false);
+                                using var specialized = width?.Enter();
+                                foreach(var arguments in UnionSpecialization.CopiesOf(method.DeclaredSlot, method.Source))
+                                {
+                                    TypeEmitter.SeparateMember(writer, ref anyEmitted);
+                                    var target = arguments is null ? ConformanceEmitter.SlotName(method) : UnionSpecialization.Copied(method.TargetName, arguments);
+                                    EmitMapping(type, method, arguments, $"{interfaceName}.{TypeEmitter.AtWidths(method.Target, target)}",
+                                        UnionSpecialization.Copied(relay, arguments), writer, diagnostics, isRelay: false);
+                                }
                             }
 
                             break;
@@ -210,7 +223,7 @@ internal static class InheritedDefaultBridges
         var (slot, substitution) = MethodEmitter.Contract(mapping.Target, mapping.Declarer);
         using var copy = TypeEmitter.Copying(slot, mapping.Source, arguments);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
-        EmitMethod(type, slot, isRelay ? mapping.Source : null, name, target, writer, diagnostics, isRelay,
+        EmitMethod(type, slot, isRelay ? mapping.Source : null, name, isRelay ? TypeEmitter.AtWidths(mapping.Target, target) : target, writer, diagnostics, isRelay,
             isRelay ? mapping.Dispatch : null);
     }
 

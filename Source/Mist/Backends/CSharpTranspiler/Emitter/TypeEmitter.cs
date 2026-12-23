@@ -455,24 +455,24 @@ internal static partial class TypeEmitter
 
             if(concrete is not null)
             {
-                ConformanceEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
-                InheritedDefaultBridges.EmitRelays(concrete, writer, diagnostics, ref anyEmitted);
+                ConformanceEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, uses);
+                InheritedDefaultBridges.EmitRelays(concrete, writer, diagnostics, ref anyEmitted, uses);
                 if(concrete is ClassType conformer)
                 {
                     UnknownClosingRelays.Emit(conformer, writer, diagnostics, ref anyEmitted);
                     UnknownLocationRelays.Emit(conformer, writer, diagnostics, ref anyEmitted);
                     UnknownAccessorRelays.Emit(conformer, writer, ref anyEmitted);
-                    InheritedDefaultBridges.EmitInherited(conformer, reimplemented, writer, diagnostics, ref anyEmitted);
+                    InheritedDefaultBridges.EmitInherited(conformer, reimplemented, writer, diagnostics, ref anyEmitted, uses);
                 }
 
-                AsyncSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
+                AsyncSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, uses);
                 if(concrete is StructType structureWithSlots)
                 {
                     AsyncSlotReceiver.EmitAnswers(structureWithSlots, writer, diagnostics, ref anyEmitted);
                 }
 
-                ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers);
-                SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers, reimplemented);
+                ConstraintSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers, uses);
+                SlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted, explicitDispatchers, reimplemented, uses);
                 PackSlotBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 DistinctAnswerEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);
                 TupleNameBridgeEmitter.Emit(concrete, writer, diagnostics, ref anyEmitted);

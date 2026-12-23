@@ -1,3 +1,4 @@
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -166,12 +167,28 @@ internal static class MonomorphSet
             _ = require(constructed, monomorph: null);
         }
 
+        // C# checks a class against each width its interface declares, so an answer is written at every width its slot is called at.
+        var answers = new Lazy<ILookup<Method, Method>>(() => SourceTypes.Of(model).OfType<ConcreteType>()
+            .SelectMany(type => SlotFillers.Answers(type, slot => SlotFillers.IsDispatched(slot) && Monomorph.PacksIn(slot.TypeParametersList).Count > 0))
+            .Where(answer => !ReferenceEquals(answer.Slot, answer.Filler)).ToLookup(answer => answer.Slot, answer => answer.Filler));
+
+        void record(Method method, IReadOnlyList<int> widths)
+        {
+            if(!methods.Record(method, widths))
+            {
+                return;
+            }
+
+            enqueue(method.TypeParametersList, widths);
+            foreach(var filler in SlotFillers.IsDispatched(method) ? answers.Value[method.SourceDeclaration ?? method] : [])
+            {
+                record(filler, widths);
+            }
+        }
+
         foreach(var (method, widths) in model.VariadicUses.All())
         {
-            if(methods.Record(method, widths))
-            {
-                enqueue(method.TypeParametersList, widths);
-            }
+            record(method, widths);
         }
 
         // A SPECIALIZATION ASKS FOR MORE. `Outer<params TArgs> { Inner<TArgs...> nested; }` at width
@@ -204,10 +221,7 @@ internal static class MonomorphSet
                     return ([], methods, growing);
                 }
 
-                if(methods.Record(method, widths))
-                {
-                    enqueue(method.TypeParametersList, widths);
-                }
+                record(method, widths);
             }
         }
 

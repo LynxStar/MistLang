@@ -151,6 +151,8 @@ internal static class MethodEmitter
                 if(!AsyncLentLocations.RefusesSlot(completed, method, diagnostics))
                 {
                     using var completing = TypeEmitter.Copying(completed, method, copy);
+                    using var widened = Monomorph.InScope() is { } width && width.Owns(method.TypeParametersList)
+                        ? Monomorph.For(completed.TypeParametersList, width.Widths)?.Enter() : null;
                     var separated = true;
                     SlotBridgeBody.EmitForwarder(promoting, completed, method, ClosingName(closing, method.DeclaringType), closedBy, [], writer, diagnostics, ref separated);
                 }
@@ -160,7 +162,7 @@ internal static class MethodEmitter
 
             var (slot, substitution) = Contract(method, closing);
             using var bridging = TypeEmitter.Copying(slot, method, copy);
-            var name = $"{ClosingName(closing, method.DeclaringType)}.{UnionSpecialization.Copied(OverloadNames.Answered(method, closing), copy)}";
+            var name = $"{ClosingName(closing, method.DeclaringType)}.{TypeEmitter.AtWidths(method, UnionSpecialization.Copied(OverloadNames.Answered(method, closing), copy))}";
             var (bridge, arguments) = Forwarder(slot, method, name, diagnostics, substitution);
             writer.WriteBlankLine();
             using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);

@@ -26,6 +26,28 @@ internal sealed partial class NestedUnionDependencies
             : Accessibility.Internal;
     }
 
+    public bool CanName(IMistType type, MistType owner, ConstructedType? copy)
+    {
+        var places = new List<IMistType>();
+        for(var place = owner; place is not null; place = place.DeclaringType)
+        {
+            if(copy is not null && ReferenceEquals(copy.Definition, place))
+            {
+                places.AddRange(Places(copy));
+                break;
+            }
+
+            if(UnionSpecialization.Specializes(place))
+            {
+                return true;
+            }
+
+            places.Add(place);
+        }
+
+        return Named(type).All(named => EmittedSite(named) is not { Specialization.Length: > 0 } || GrantsAssemblyAccess(named) || Reaches(places, named));
+    }
+
     private IEnumerable<IMistType> BeyondReach(
         IReadOnlyCollection<ConstructedType> instances, IReadOnlyCollection<Method> methods, Lazy<ILookup<MistType?, SourceRoot>> bodies)
     {

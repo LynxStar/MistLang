@@ -17,8 +17,8 @@ internal static class AbsorbedOverloads
     public static IEnumerable<Method> Rechosen(StructType derived)
     {
         var chain = ConformanceAnalyzer.ReceiverChain(derived).Select(link => link.Type).ToList();
-        var inherited = chain.Skip(1).SelectMany(type => type.MethodsList).Where(IsOverload).Select(Shape).ToHashSet();
-        var nearer = new HashSet<(string Name, int Count)>();
+        var inherited = chain.Skip(1).SelectMany(type => type.MethodsList).Where(IsOverload).Select(method => method.Name).ToHashSet(StringComparer.Ordinal);
+        var nearer = new List<Method>();
         var rechosen = new HashSet<Method>(ReferenceEqualityComparer.Instance);
 
         foreach(var type in chain)
@@ -27,11 +27,11 @@ internal static class AbsorbedOverloads
             {
                 rechosen.UnionWith(SourceBodies.OfMembers(type).SelectMany(body => BodyWalker.DescendantsAndSelf(body.Root))
                     .Select(CalledOnSelf).OfType<Method>().Where(method => method.DeclaringType is StructType && IsOverload(method)
-                        && nearer.Contains(Shape(method)) && !NativeSlotFills.Fills(method)));
+                        && nearer.Exists(rival => Rivals(rival, method)) && !NativeSlotFills.Fills(method)));
             }
 
-            nearer.UnionWith(type.MethodsList.Where(IsOverload).Concat(ReferenceEquals(type, derived) ? PublicDefaults(derived) : [])
-                .Select(Shape).Where(inherited.Contains));
+            nearer.AddRange(type.MethodsList.Where(IsOverload).Concat(ReferenceEquals(type, derived) ? PublicDefaults(derived) : [])
+                .Where(method => inherited.Contains(method.Name)));
         }
 
         return rechosen;
@@ -41,13 +41,18 @@ internal static class AbsorbedOverloads
     {
         return writer is not null && receiver is StructType { BaseType: not null } derived && ConformanceAnalyzer.ReceiverChain(derived)
             .Select(link => link.Type).TakeWhile(type => !ReferenceEquals(type, writer))
-            .Any(type => type.IndexersList.Exists(indexer => indexer.ParametersList.Count == selected.ParametersList.Count));
+            .Any(type => type.IndexersList.Exists(indexer => HiddenBaseCall.SharesCount(indexer.ParametersList, selected.ParametersList)));
+    }
+
+    public static bool Rivals(Method rival, Method chosen)
+    {
+        return IsOverload(rival) && rival.Name == chosen.Name && !ReferenceEquals(rival, chosen) && HiddenBaseCall.SharesCount(rival.ParametersList, chosen.ParametersList);
     }
 
     private static IEnumerable<Method> PublicDefaults(StructType derived)
     {
         return derived.BaseAbstractTypes.Count == 0 ? []
-            : DefaultMemberDuplication.For(derived, derived.MethodsList).Where(entry => entry is { Explicit: false, GeneratedName: null, RoutedClosing: false }).Select(entry => entry.Method);
+            : DefaultMemberDuplication.For(derived, derived.MethodsList).Where(KeptDefaults.IsPublic).Select(entry => entry.Method);
     }
 
     private static Method? CalledOnSelf(object node)
@@ -66,11 +71,6 @@ internal static class AbsorbedOverloads
 
     private static bool IsOverload(Method method)
     {
-        return method is { ImplementedClosing: null, Modifiers.IsIntrinsic: false, ParametersList.Count: > 0 } and not Constructor;
-    }
-
-    private static (string Name, int Count) Shape(Method method)
-    {
-        return (method.Name, method.ParametersList.Count);
+        return method is { ImplementedClosing: null, Modifiers.IsIntrinsic: false } and not Constructor;
     }
 }

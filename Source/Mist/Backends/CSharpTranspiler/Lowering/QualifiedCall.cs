@@ -177,10 +177,11 @@ internal static class QualifiedCall
 
         var (_, _, chain) = ConformanceAnalyzer.ReceiverChain(derived).FirstOrDefault(link => ReferenceEquals(link.Type, writer));
         var slot = method.SourceDeclaration ?? method;
-        var kept = chain is null ? null : DefaultMemberDuplication.For(derived, derived.MethodsList).Find(entry => ReferenceEquals(entry.Method, slot)
+        var copies = chain is null ? [] : DefaultMemberDuplication.For(derived, derived.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, slot)
             && entry is { Explicit: false, RoutedClosing: false, NeedsAsyncStorage: false }
-            && (selectedClosing is null || ContextKeys.Same(chain.Apply(selectedClosing, interner: null), entry.Closing))
-            && (entry.CalledFrom?.Contains(writer) ?? DefaultMemberDuplication.AnswersByDefault(writer, chain, entry.Closing, slot)));
+            && (selectedClosing is null || ContextKeys.Same(chain.Apply(selectedClosing, interner: null), entry.Closing)));
+        var kept = copies.Find(entry => entry.CalledFrom?.Contains(writer) == true)
+            ?? copies.Find(entry => entry.CalledFrom is null && DefaultMemberDuplication.AnswersByDefault(writer, chain!, entry.Closing, slot));
         return kept?.GeneratedName ?? (kept is not null && InheritedDefaultName(writer, slot) is not null ? OverloadNames.Of(slot) ?? slot.Name : null);
     }
 

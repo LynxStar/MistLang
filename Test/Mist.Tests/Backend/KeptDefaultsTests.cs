@@ -1,4 +1,6 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
@@ -56,6 +58,77 @@ public sealed class KeptDefaultsTests
         Assert.Equal(kept ? [root] : [], copies.SelectMany(entry => entry.CalledFrom!));
     }
 
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("Add", false, 1, true)]
+    [InlineData("Add", true, 1, true)]
+    [InlineData("Add", false, 2, false)]
+    [InlineData("Sum", false, 1, false)]
+    public void ADefaultTheDerivedStructListsAgain_IsKeptBesideItsPublicFormWhereAnOverloadRivalsIt(string name, bool byDefault, int parameters, bool kept)
+    {
+        var (root, add) = Calling();
+        var rivals = new AbstractType("IMore", "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public };
+        var leaf = byDefault ? Struct("Leaf", root, hold, rivals) : Struct("Leaf", root, hold);
+        _ = Declare(byDefault ? rivals : leaf, name, Number(), null,
+            [.. Enumerable.Range(0, parameters).Select(i => new Parameter($"p{i}", model.Type("Int32")))]);
+
+        var copies = DefaultMemberDuplication.For(leaf, leaf.MethodsList).FindAll(entry => ReferenceEquals(entry.Method, add));
+
+        Assert.Null(copies[0].GeneratedName);
+        Assert.Equal(kept ? [root] : [], copies.Skip(1).SelectMany(entry => entry.CalledFrom!));
+    }
+
+    [Fact]
+    [Trait("Tier", "1")]
+    public void AnOverloadTheBaseWeighedItself_LeavesTheDefaultItsPublicFormAlone()
+    {
+        var (root, add) = Calling();
+        _ = Declare(root, "Add", Number(), null, new Parameter("by", model.Type("Int32")));
+        var leaf = Struct("Leaf", root, hold);
+
+        _ = Assert.Single(DefaultMemberDuplication.For(leaf, leaf.MethodsList), entry => ReferenceEquals(entry.Method, add));
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnAbsorbedBody_CallsTheKeptDefaultWhereTheDerivedStructsOverloadRivalsItsPublicForm()
+    {
+        var (root, add) = Calling();
+        var leaf = Struct("Leaf", root, hold);
+        _ = Declare(leaf, "Add", Number(), null, new Parameter("by", model.Type("Int32")));
+        var kept = DefaultMemberDuplication.For(leaf, leaf.MethodsList).Find(entry => ReferenceEquals(entry.Method, add) && entry.CalledFrom is not null)!;
+
+        var text = Emit(leaf);
+
+        Assert.Contains($"return {kept.GeneratedName}(1L);", text, StringComparison.Ordinal);
+        Assert.Contains("public int Add(long by)", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Trait("Tier", "2")]
+    public void ADefaultRestatedOnTheDerivedStruct_CallsTheBasesAnswerOfItsSlotBesideANarrowerOverload()
+    {
+        var slot = new Method("Add", model.Type("Int32"), [new Parameter("by", model.Type("Int64"))], DeclarationFragments.Public) { DeclaringType = hold };
+        hold.MethodsList.Add(slot);
+        var two = Declare(hold, "Two", CloneFragments.Call(slot, receiver: null, 40, HandBuiltModel.Literal(model.Type("Int32"), 1L)));
+        var root = Struct("Root", null, hold);
+        _ = Declare(root, "Add", Number(), null, new Parameter("by", model.Type("Int64")));
+        _ = Declare(root, "Go", CloneFragments.Call(two, receiver: null, 50));
+        var leaf = Struct("Leaf", root);
+        _ = Declare(leaf, "Add", Number(), null, new Parameter("by", model.Type("Int32")));
+
+        Assert.Contains("return Add(((long)", Emit(leaf), StringComparison.Ordinal);
+        Assert.DoesNotContain("return Add(((long)", Emit(root), StringComparison.Ordinal);
+    }
+
+    private (StructType Root, Method Add) Calling()
+    {
+        var add = Declare(hold, "Add", Number(), null, new Parameter("by", model.Type("Int64")));
+        var root = Struct("Root", null, hold);
+        _ = Declare(root, "Go", CloneFragments.Call(add, receiver: null, 50, HandBuiltModel.Literal(model.Type("Int64"), 1L)));
+        return (root, add);
+    }
+
     private LiteralExpression Number()
     {
         return HandBuiltModel.Literal(model.Type("Int32"), 4L);
@@ -64,6 +137,14 @@ public sealed class KeptDefaultsTests
     private static Method Declare(MemberType owner, string name, Expression value, MemberModifiers? modifiers = null, params Parameter[] parameters)
     {
         return CloneFragments.Method(owner, name, value.Type, HandBuiltModel.Block(new ReturnStatement(value, value.Type)), modifiers, parameters);
+    }
+
+    private string Emit(StructType type)
+    {
+        var (writer, diagnostics, anyEmitted) = (new CSharpWriter(), new DiagnosticBag(), false);
+        TypeEmitter.Emit(type, ConstraintClosureMap.Build(model.Model, diagnostics), model.Model.VariadicUses, writer, diagnostics, ref anyEmitted);
+        Assert.Empty(diagnostics.ToImmutableArray());
+        return writer.ToString();
     }
 
     private static StructType Struct(string name, StructType? baseType, params AbstractType[] abstracts)

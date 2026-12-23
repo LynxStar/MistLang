@@ -41,6 +41,20 @@ public sealed class AbsorbedOverloadsTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnOverloadOfOneParameter_RivalsACallOfTwoArgumentsOnlyWhereItTakesParams(bool flattened)
+    {
+        var root = Struct("Root");
+        var chosen = Declare(root, "Add", isStatic: false, "Int64", "Int64");
+        Call(root, chosen, "implicit");
+        var kid = Struct("Kid", root);
+        Declare(kid, "Add", isStatic: false, "Int32").ParametersList[0].IsFlattened = flattened;
+
+        Assert.Equal(flattened ? [chosen] : [], AbsorbedOverloads.Rechosen(kid));
+    }
+
+    [Theory]
     [InlineData("uncalled")]
     [InlineData("otherName")]
     [InlineData("otherCount")]

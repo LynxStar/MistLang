@@ -295,6 +295,18 @@ internal static class DefaultMemberDuplication
             }
         }
 
+        if(type is StructType { BaseType: not null } absorbing)
+        {
+            foreach(var entry in restated.FindAll(entry => KeptDefaults.IsPublic(entry) && !AbstractDispatch.Dispatched(entry.Method)))
+            {
+                var rivalled = KeptDefaults.Rivalled(absorbing, entry.Method, restated);
+                if(rivalled.Count > 0 && AncestorsCalling(absorbing, entry.Closing, entry.Method).FindAll(rivalled.Contains) is { Count: > 0 } callers)
+                {
+                    restated.Add(entry with { GeneratedName = IdentifierSpelling.Generated("__mistDefault", $"{splitDefaultIndex++}"), CalledFrom = callers });
+                }
+            }
+        }
+
         return restated;
     }
 

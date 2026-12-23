@@ -333,6 +333,11 @@ internal static partial class BodyEmitter
                 : RenderOperand(compound.Value, compound.Operator, compound.ParameterTypes, 1, AssignmentPrecedence, diagnostics);
     }
 
+    private static bool IsDiscarded(AssignmentExpression assignment)
+    {
+        return ReferenceEquals(discardedChange, assignment) && StatementLead(assignment).Length == 0;
+    }
+
     private static string StatementLead(Expression expression)
     {
         return expression is ResultIdentityExpression || RuntimeStaticOperation(expression) is not null || RestoresAssociatedResult(expression)

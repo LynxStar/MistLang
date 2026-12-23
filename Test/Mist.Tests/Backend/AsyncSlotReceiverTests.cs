@@ -242,6 +242,52 @@ public sealed class AsyncSlotReceiverTests
         Assert.Contains("=> Dial.Bump(new System.Runtime.CompilerServices.StrongBox<Dial>(this));", writer.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    [Trait("Tier", "2")]
+    public void AnAnswerThroughACell_AwaitsTheTaskOfAnErasedSlot()
+    {
+        var f = new LifetimeFragments();
+        var modifiers = new MemberModifiers { Accessibility = Accessibility.Public, IsAsync = true };
+        var contract = Contract(MistAssemblyKind.Self);
+        var bound = Contract(MistAssemblyKind.Self, "IValue");
+        var held = new TypeSlot("Held<>", 0, new Scope(contract.Scope), contract);
+        held.TypeParametersList.Add(new TypeParameter("V", 0, held.Scope, held));
+        held.ConstraintsList.Add(new TypeConstraint(bound));
+        contract.TypeSlotsList.Add(held);
+        contract.MethodsList.Add(new Method("Bump", taskOf(new ConstructedType(held, [f.Int32])), [], modifiers) { DeclaringType = contract });
+        var gauge = HandBuiltModel.Struct("Gauge");
+        gauge.BaseAbstractTypes.Add(contract);
+        var crate = new ClassType("Held<>", "Probe", new Scope(gauge.Scope), gauge, null);
+        crate.TypeParametersList.Add(new TypeParameter("V", 0, crate.Scope, crate));
+        crate.BaseAbstractTypes.Add(bound);
+        gauge.NestedTypes.Add(crate);
+        var count = new Field("Count", f.Int32, OwnershipKind.Unrestricted, default) { DeclaringType = gauge };
+        gauge.FieldsList.Add(count);
+        gauge.MethodsList.Add(new Method("Bump", taskOf(new ConstructedType(crate, [f.Int32])), [], modifiers)
+        {
+            DeclaringType = gauge,
+            Body = HandBuiltModel.Block(Return(Store(count, HandBuiltModel.Literal(f.Int32, 310L)))),
+        });
+        var unit = new CompilationUnit { SourcePath = "gauge.mist" };
+        unit.Types.Add(gauge);
+        f.Model.Model.AddSelfAssembly("probe").CompilationUnits.Add(unit);
+        var (writer, diagnostics, anyEmitted) = (new CSharpWriter(), new DiagnosticBag(), false);
+        using var promotion = AsyncPromotion.Enter(f.Model.Model);
+        using var signatures = AsyncReceiverSignatures.Enter(f.Model.Model);
+
+        AsyncSlotReceiver.EmitAnswers(gauge, writer, diagnostics, ref anyEmitted);
+
+        var emitted = writer.ToString();
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.StartsWith("static async System.Threading.Tasks.Task<Probe.IValue> Probe.IBump.", emitted, StringComparison.Ordinal);
+        Assert.Contains("=> await Gauge.Bump(", emitted, StringComparison.Ordinal);
+
+        ConstructedType taskOf(IMistType result)
+        {
+            return new ConstructedType(f.Model.Type("Task<>"), [result]);
+        }
+    }
+
     private static AbstractType Contract(MistAssemblyKind kind, string name = "IBump")
     {
         return new AbstractType(name, "Probe", new Scope(null), null, null) { Assembly = new MistAssembly("Probe", kind) };

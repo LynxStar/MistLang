@@ -115,7 +115,7 @@ internal static partial class BodyEmitter
             _ => [],
         };
         var name = QualifiedCall.RestatesOn(receiver) && QualifiedCall.RestatedAnswer(method) is Method own ? QualifiedCall.OwnName(own)
-            : QualifiedCall.Name(type, method, call.DefaultClosing, receiver is null ? BodyWriter : null, receiver) ?? CollidingName(method, type, receiver) ?? method.Name;
+            : QualifiedCall.Name(type, method, call.DefaultClosing, receiver is null ? ImplicitWriter : null, receiver) ?? CollidingName(method, type, receiver) ?? method.Name;
         writer.Append($"{TypeNameEmitter.Emit(type)}.{CalleeName(name, typeArguments, method.TypeParametersList)}{EmitTypeArguments(typeArguments, method.TypeParametersList)}(");
         if(receiver is null)
         {

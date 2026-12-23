@@ -82,11 +82,12 @@ internal static class AsyncSlotReceiver
                 var tail = arguments.Length == 0 ? "" : ", " + arguments;
                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
                 // Constrained dispatch selects this implementation through the same type that closes the caller's cell.
-                TypeEmitter.WriteHeader($"static {signature}", MethodEmitter.ConstraintLines(slot, overriding: true), writer);
+                var awaits = SlotBridgeEmitter.AwaitsAnswer(slot);
+                TypeEmitter.WriteHeader($"static {(awaits ? "async " : "")}{signature}", MethodEmitter.ConstraintLines(slot, overriding: true), writer);
                 var loanType = AsyncLoanRuntime.PlainType(receiver);
                 var loan = $"(({loanType})(object){Cell})";
                 var storage = BodyEmitter.UsesAsyncReceiverLoan(owner) || AsyncReceiverSignatures.TakesLoan(AsyncPromotion.Declaration(source)) ? loan : $"{loan}.NativeCell";
-                writer.WriteLine($"    => {receiver}.{name}{types}({storage}{tail});");
+                writer.WriteLine($"    => {(awaits ? "await " : "")}{receiver}.{name}{types}({storage}{tail});");
             }
         }
     }

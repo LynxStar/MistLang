@@ -113,6 +113,7 @@ internal sealed class StackSuspensionFlow(
             { Kind: FlowStepKind.Evaluate, Node: IndexExpression index } => [index.Receiver],
             { Kind: FlowStepKind.Evaluate, Node: AssignmentExpression assignment } => TargetOperands(assignment.Target),
             { Kind: FlowStepKind.Evaluate, Node: CompoundAssignmentExpression compound } => TargetOperands(compound.Target),
+            { Kind: FlowStepKind.Evaluate } => Exchanges.Written(step.Node).SelectMany(TargetOperands),
             _ => [],
         };
     }
@@ -129,7 +130,7 @@ internal sealed class StackSuspensionFlow(
         };
     }
 
-    private static bool Iterates(ForEachStatement loop)
+    public static bool Iterates(ForEachStatement loop)
     {
         return RefStructs.Is(loop.GetEnumerator?.ReturnType ?? loop.Collection.Type);
     }

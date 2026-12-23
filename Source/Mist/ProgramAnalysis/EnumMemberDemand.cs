@@ -11,85 +11,191 @@ namespace Mist.ProgramAnalysis;
 /// of one is computed when a value reads it before its own initializer has reached it. A read that finds its
 /// member set stays as it is in any enum, so a program whose initializers already finish keeps its order of
 /// effects. What is initialized ahead of a value keeps it too: each is an enum the value would initialize
-/// before any other effect, or one whose initializer cannot succeed until this member is set.
+/// before any other effect, or one whose initializer cannot succeed until this member is set. A lookup cast may
+/// read every variant of its enum, so where one leads back to these enums, a
+/// member it reaches is left to its own initializer and nothing is initialized ahead of the value.
 /// </summary>
-internal static class EnumMemberDemand
+internal sealed class EnumMemberDemand
 {
-    public static IReadOnlySet<EnumType> Group(EnumType type)
+    private readonly EnumType type;
+    private readonly IReadOnlySet<MemberAccessExpression> inlined;
+    private readonly Dictionary<EnumMember, EnumType> declaring = [];
+    private readonly Dictionary<EnumMember, List<EnumMember>> computedFrom = [];
+    private readonly Dictionary<EnumMember, List<EnumMember>> neededBy = [];
+    private readonly Dictionary<EnumMember, List<object>> touched = [];
+    private readonly Dictionary<EnumType, HashSet<object>> reachedByLookup = [];
+
+    private EnumMemberDemand(EnumType type, HashSet<EnumType> enums, Dictionary<EnumType, IReadOnlySet<MemberAccessExpression>> inlinedBy)
+    {
+        this.type = type;
+        inlined = inlinedBy[type];
+        Enums = enums;
+
+        foreach(var (member, from) in enums.SelectMany(from => from.MembersList.Select(member => (member, from))))
+        {
+            declaring[member] = from;
+            neededBy[member] = [];
+        }
+
+        foreach(var (member, from) in declaring)
+        {
+            computedFrom[member] = [.. Certain(member).SelectMany(read => EnumMemberOrder.Remaining(read, inlinedBy[from]))
+                .Select(EnumMemberOrder.Variant).Where(declaring.ContainsKey).Distinct()];
+            computedFrom[member].ForEach(needed => neededBy[needed].Add(member));
+        }
+    }
+
+    public IReadOnlySet<EnumType> Enums { get; }
+
+    public static EnumMemberDemand? Of(EnumType type, IReadOnlySet<MemberAccessExpression> inlined)
     {
         if(!Closure(type, current => Others(current, EnumMemberOrder.Reads)).Contains(type))
         {
-            return new HashSet<EnumType>();
+            return null;
         }
 
+        var inlinedBy = new Dictionary<EnumType, IReadOnlySet<MemberAccessExpression>> { [type] = inlined };
         var needs = new Dictionary<EnumType, List<EnumType>>();
         var needed = Closure(type, current => needs[current] = remaining(current));
 
         return needed.Contains(type)
-            ? Closure(type, current => needs.Where(entry => entry.Value.Contains(current)).Select(entry => entry.Key))
-            : new HashSet<EnumType>();
+            ? new EnumMemberDemand(type, Closure(type, current => needs.Where(entry => entry.Value.Contains(current)).Select(entry => entry.Key)), inlinedBy)
+            : null;
 
-        static List<EnumType> remaining(EnumType current)
+        List<EnumType> remaining(EnumType current)
         {
-            var inlined = EnumMemberInlining.Of(current);
-            return [.. Others(current, member => EnumMemberOrder.Remaining(member, inlined))];
+            if(!inlinedBy.TryGetValue(current, out var written))
+            {
+                inlinedBy[current] = written = EnumMemberInlining.Of(current);
+            }
+
+            return [.. Others(current, member => EnumMemberOrder.Remaining(member, written))];
         }
     }
 
-    public static bool IsRepeatable(EnumMember member)
+    public bool IsMadeWhereRead(EnumMember member)
     {
-        return EnumMemberInlining.HasNoEffect(member.Value) && !IsOnLoop(member);
+        return declaring.ContainsKey(member)
+            && !Closure<object>(member, Touched).OfType<EnumType>().Any(looked => ReachedByLookup(looked).Contains(member));
     }
 
-    public static IReadOnlyList<EnumType> Ahead(EnumMember member, EnumType type, IReadOnlySet<EnumType> group)
+    public bool IsRepeatable(EnumMember member)
     {
-        if(member.Value is not { } value || IsOnLoop(member))
+        return EnumMemberInlining.HasNoEffect(member.Value)
+            && !(member.Value is { } value && BodyWalker.DescendantsAndSelf(value).Any(node => node is CastExpression { LookupParameterType: not null }))
+            && !IsOnLoop(member);
+    }
+
+    public IReadOnlyList<EnumType> Ahead(EnumMember member)
+    {
+        if(member.Value is not { } value || IsOnLoop(member) || Closure<object>(member, Touched).OfType<EnumType>().Any(LeadsBack))
         {
             return [];
         }
 
-        var inlined = EnumMemberInlining.Of(type);
-        var leading = new List<MemberAccessExpression>();
+        var leading = new List<EnumType>();
         _ = Leads(value, leading);
-        var first = declaring(leading);
-        var last = first.FindLastIndex(group.Contains);
-        var needing = declaring(Certain(member)).Where(other => group.Contains(other) && other.MembersList.Exists(needsMember));
+        var last = leading.FindLastIndex(Enums.Contains);
+        var needing = Closure(member, current => neededBy[current]).Select(needs => declaring[needs]).ToHashSet();
+        var certain = Closure(member, current => computedFrom[current]).Select(read => declaring[read]);
 
-        return [.. first.Take(last + 1).Concat(needing).Distinct()];
-
-        List<EnumType> declaring(IEnumerable<MemberAccessExpression> reads)
-        {
-            return [.. reads.SelectMany(read => EnumMemberOrder.Remaining(read, inlined)).Select(Declaring).OfType<EnumType>()
-                .Where(other => other.Assembly.HasMistSource && !ReferenceEquals(other, type))];
-        }
-
-        bool needsMember(EnumMember other)
-        {
-            return Closure(other, current => Certain(current).Select(EnumMemberOrder.Variant)).Contains(member);
-        }
+        return [.. leading.Take(last + 1).Concat(certain.Where(other => needing.Contains(other) && !ReferenceEquals(other, type))).Distinct()];
     }
 
-    private static bool IsOnLoop(EnumMember member)
+    private bool IsOnLoop(EnumMember member)
     {
-        return Closure(member, current => EnumMemberOrder.Reads(current).Select(EnumMemberOrder.Variant)).Contains(member);
+        return Closure<object>(member, Touched).Contains(member);
     }
 
-    private static bool Leads(object node, List<MemberAccessExpression> reads)
+    private bool Leads(object node, List<EnumType> enums)
     {
         switch(node)
         {
             case MemberAccessExpression { Member: EnumMemberResult } read:
-                reads.Add(read);
-                return true;
+                return EnumMemberOrder.Remaining(read, inlined).All(remaining => Declaring(remaining) is not EnumType other || starts(other));
 
             case Pattern:
                 return false;
 
+            case CastExpression { LookupParameterType: not null, TargetType: EnumType looked } cast:
+                return evaluated(cast) && !cast.IsConditional && starts(looked);
+
+            case InvocationExpression { Method: not null } call:
+                _ = EnumMemberOrder.Evaluated(call, deferred: false).All(child => ReferenceEquals(child, call.Receiver) ? names(call.Receiver) : Leads(child, enums));
+                return false;
+
             default:
-                return EnumMemberOrder.Evaluated(node, deferred: false).All(child => Leads(child, reads))
+                return evaluated(node)
                     && EnumMemberInlining.IsEffectFree(node)
                     && node is not (SwitchExpression or CoalesceExpression or BinaryExpression { OperatorKind: BinaryOperatorKind.LogicalAnd or BinaryOperatorKind.LogicalOr });
         }
+
+        bool evaluated(object from)
+        {
+            return EnumMemberOrder.Evaluated(from, deferred: false).All(child => Leads(child, enums));
+        }
+
+        bool names(Expression callee)
+        {
+            return evaluated(callee) && callee is not MemberAccessExpression { IsConditional: true };
+        }
+
+        bool starts(EnumType other)
+        {
+            if(ReferenceEquals(other, type) || !other.Assembly.HasMistSource)
+            {
+                return true;
+            }
+
+            if(!Enums.Contains(other) && LeadsBack(other))
+            {
+                return false;
+            }
+
+            enums.Add(other);
+            return true;
+        }
+    }
+
+    private bool LeadsBack(EnumType looked)
+    {
+        return ReachedByLookup(looked).OfType<EnumMember>().Any(declaring.ContainsKey);
+    }
+
+    private HashSet<object> ReachedByLookup(EnumType looked)
+    {
+        if(!reachedByLookup.TryGetValue(looked, out var reached))
+        {
+            reachedByLookup[looked] = reached = Closure<object>(looked, Touched);
+        }
+
+        return reached;
+    }
+
+    private IEnumerable<object> Touched(object node)
+    {
+        if(node is not EnumMember member)
+        {
+            return ((EnumType)node).MembersList;
+        }
+
+        if(!touched.TryGetValue(member, out var found))
+        {
+            touched[member] = found = member.Value is { } value ? [.. TouchedBy(value).Distinct()] : [];
+        }
+
+        return found;
+    }
+
+    private static IEnumerable<object> TouchedBy(object node)
+    {
+        if(node is MemberAccessExpression { Member: EnumMemberResult } read)
+        {
+            return [EnumMemberOrder.Variant(read)];
+        }
+
+        var inside = EnumMemberOrder.Evaluated(node, deferred: true).SelectMany(TouchedBy);
+        return node is CastExpression { LookupParameterType: not null } cast ? inside.Append(cast.TargetType) : inside;
     }
 
     private static IEnumerable<MemberAccessExpression> Certain(EnumMember member)
@@ -111,7 +217,7 @@ internal static class EnumMemberDemand
 
     private static IEnumerable<EnumType> Others(EnumType type, Func<EnumMember, IEnumerable<MemberAccessExpression>> reads)
     {
-        return type.MembersList.SelectMany(reads).Select(Declaring).OfType<EnumType>().Where(other => !ReferenceEquals(other, type));
+        return type.MembersList.SelectMany(reads).Select(Declaring).OfType<EnumType>().Where(other => !ReferenceEquals(other, type)).Distinct();
     }
 
     private static object? Declaring(MemberAccessExpression read)

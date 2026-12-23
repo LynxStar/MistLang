@@ -30,8 +30,8 @@ public sealed class EnumMemberDemandTests
         p.Value = Read(y, Member(y, "Q", Call(Five())));
         _ = Member(y, "S", Read(x, r));
 
-        Assert.Equal(new HashSet<EnumType> { x, y }, EnumMemberDemand.Group(x));
-        Assert.Equal(new HashSet<EnumType> { x, y }, EnumMemberDemand.Group(y));
+        Assert.Equal(new HashSet<EnumType> { x, y }, Demand(x)?.Enums);
+        Assert.Equal(new HashSet<EnumType> { x, y }, Demand(y)?.Enums);
     }
 
     [Fact]
@@ -40,8 +40,8 @@ public sealed class EnumMemberDemandTests
         var (p, r) = (Member(x, "P"), Member(x, "R", Five()));
         p.Value = Read(y, Member(y, "Q", Read(x, r)));
 
-        Assert.Empty(EnumMemberDemand.Group(x));
-        Assert.Empty(EnumMemberDemand.Group(y));
+        Assert.Null(Demand(x));
+        Assert.Null(Demand(y));
     }
 
     [Fact]
@@ -49,8 +49,8 @@ public sealed class EnumMemberDemandTests
     {
         _ = Member(x, "P", Call(Read(y, Member(y, "Q", Call(Five())))));
 
-        Assert.Empty(EnumMemberDemand.Group(x));
-        Assert.Empty(EnumMemberDemand.Group(y));
+        Assert.Null(Demand(x));
+        Assert.Null(Demand(y));
     }
 
     [Fact]
@@ -63,24 +63,26 @@ public sealed class EnumMemberDemandTests
         _ = Member(x, "U", Read(w, Member(w, "A", Call(Five()))));
         _ = Member(y, "T", Read(w, Member(w, "B", Five())));
 
-        Assert.Equal(new HashSet<EnumType> { x, y }, EnumMemberDemand.Group(y));
-        Assert.Empty(EnumMemberDemand.Group(w));
+        Assert.Equal(new HashSet<EnumType> { x, y }, Demand(y)?.Enums);
+        Assert.Null(Demand(w));
     }
 
     [Fact]
-    public void AnEnumAValueReadsBeforeAnyEffectIsInitializedAheadOfIt()
+    public void AnEnumAnArgumentReadsBeforeAnyEffectIsInitializedAheadOfTheCall()
     {
-        var q = Member(y, "Q", Call(Read(x, Member(x, "R", Five()))));
+        var q = Member(y, "Q", Call(Read(x, Member(x, "R", Call(Five())))));
+        _ = Member(x, "P", Choice(Five(), Read(y, q)));
 
-        Assert.Equal([x], EnumMemberDemand.Ahead(q, y, Pair()));
+        Assert.Equal([x], Demand(y)!.Ahead(q));
     }
 
     [Fact]
     public void AnEnumAValueReadsAfterACallIsNotInitializedAheadOfTheCall()
     {
-        var q = Member(y, "Q", Call(Call(Five()), Read(x, Member(x, "R", Five()))));
+        var q = Member(y, "Q", Call(Call(Five()), Read(x, Member(x, "R", Call(Five())))));
+        _ = Member(x, "P", Choice(Five(), Read(y, q)));
 
-        Assert.Empty(EnumMemberDemand.Ahead(q, y, Pair()));
+        Assert.Empty(Demand(y)!.Ahead(q));
     }
 
     [Fact]
@@ -89,7 +91,54 @@ public sealed class EnumMemberDemandTests
         var q = Member(y, "Q", Call(Call(Five()), Read(x, Member(x, "R", Call(Five())))));
         _ = Member(x, "P", Read(y, q));
 
-        Assert.Equal([x], EnumMemberDemand.Ahead(q, y, Pair()));
+        Assert.Equal([x], Demand(y)!.Ahead(q));
+    }
+
+    [Fact]
+    public void AnEnumReachedThroughAnotherThatCannotFinishWithoutTheMemberIsInitializedAheadOfIt()
+    {
+        var z = Enum("Z");
+        var q = Member(y, "Q", Call(Call(Five()), Read(z, Member(z, "K", Call(Read(x, Member(x, "R", Call(Five()))))))));
+        _ = Member(x, "P", Call(Read(y, q)));
+
+        Assert.Equal([x], Demand(y)!.Ahead(q));
+    }
+
+    [Fact]
+    public void AnEnumLookedUpInBeforeAReadIsInitializedAheadOfTheEnumRead()
+    {
+        var w = Enum("W");
+        _ = Member(w, "B", Call(Five()));
+        var q = Member(y, "Q", Call(Lookup(w), Read(x, Member(x, "R", Call(Five())))));
+        _ = Member(x, "P", Choice(Five(), Read(y, q)));
+
+        Assert.Equal([w, x], Demand(y)!.Ahead(q));
+    }
+
+    [Fact]
+    public void NothingIsInitializedAheadOfAValueWhoseLookupLeadsBackToTheGroup()
+    {
+        var w = Enum("W");
+        var r = Member(x, "R", Five());
+        _ = Member(w, "B", Call(Read(x, r)));
+        var q = Member(y, "Q", Call(Lookup(w), Read(x, r)));
+        _ = Member(x, "P", Call(y, Read(y, q)));
+
+        Assert.Empty(Demand(y)!.Ahead(q));
+    }
+
+    [Fact]
+    public void AMemberALookupLeadsBackToIsLeftToItsInitializer()
+    {
+        var (looksUp, five) = (Member(x, "V"), Member(y, "B", Five()));
+        looksUp.Value = Fallback(Lookup(y), Read(y, five));
+        var p = Member(x, "P", Read(x, looksUp));
+        var q = Member(y, "Q", Call(x, Read(x, p)));
+        var demand = Demand(x)!;
+
+        Assert.False(demand.IsRepeatable(looksUp));
+        Assert.All([looksUp, p, q], member => Assert.False(demand.IsMadeWhereRead(member)));
+        Assert.True(demand.IsMadeWhereRead(five));
     }
 
     [Fact]
@@ -99,7 +148,7 @@ public sealed class EnumMemberDemandTests
         _ = Member(x, "P", Call(y, Read(y, Member(y, "Q", Read(x, r)))));
         _ = Member(y, "S", Call(Read(x, r)));
 
-        Assert.Equal(new HashSet<EnumType> { x, y }, EnumMemberDemand.Group(x));
+        Assert.Equal(new HashSet<EnumType> { x, y }, Demand(x)?.Enums);
     }
 
     [Fact]
@@ -109,9 +158,9 @@ public sealed class EnumMemberDemandTests
         var q = Member(y, "Q", Read(x, r));
         p.Value = Choice(Read(y, q), Five());
 
-        Assert.Equal(new HashSet<EnumType> { x, y }, EnumMemberDemand.Group(x));
-        Assert.True(EnumMemberDemand.IsRepeatable(p));
-        Assert.True(EnumMemberDemand.IsRepeatable(q));
+        Assert.Equal(new HashSet<EnumType> { x, y }, Demand(x)?.Enums);
+        Assert.True(Demand(x)!.IsRepeatable(p));
+        Assert.True(Demand(y)!.IsRepeatable(q));
     }
 
     [Fact]
@@ -121,14 +170,27 @@ public sealed class EnumMemberDemandTests
         var q = Member(y, "Q", Choice(Five(), Read(x, p)));
         p.Value = Choice(Read(y, q), Five());
 
-        Assert.False(EnumMemberDemand.IsRepeatable(called));
-        Assert.False(EnumMemberDemand.IsRepeatable(p));
-        Assert.Empty(EnumMemberDemand.Ahead(p, x, Pair()));
+        _ = Member(y, "S", Read(x, called));
+        var demand = Demand(x)!;
+
+        Assert.False(demand.IsRepeatable(called));
+        Assert.False(demand.IsRepeatable(p));
+        Assert.Empty(demand.Ahead(p));
     }
 
-    private HashSet<EnumType> Pair()
+    private static EnumMemberDemand? Demand(EnumType type)
     {
-        return [x, y];
+        return EnumMemberDemand.Of(type, EnumMemberInlining.Of(type));
+    }
+
+    private CastExpression Lookup(EnumType type)
+    {
+        return new CastExpression(HandBuiltModel.Node(), Five(), type, [], integer);
+    }
+
+    private static CoalesceExpression Fallback(Expression left, Expression right)
+    {
+        return new CoalesceExpression(HandBuiltModel.Node(), left, right, right.Type);
     }
 
     private SwitchExpression Choice(Expression scrutinee, Expression result)
@@ -150,8 +212,9 @@ public sealed class EnumMemberDemandTests
 
     private InvocationExpression Call(IMistType parameter, params Expression[] arguments)
     {
-        return new InvocationExpression(
-            HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), integer), arguments, integer, method: null, [.. arguments.Select(_ => parameter)]);
+        var method = new Method("Of", integer, [], new MemberModifiers { IsStatic = true });
+        var callee = new MemberAccessExpression(HandBuiltModel.Node(), new TypeReferenceExpression(HandBuiltModel.Node(), integer), method.Name, integer);
+        return new InvocationExpression(HandBuiltModel.Node(), callee, arguments, integer, method, [.. arguments.Select(_ => parameter)]);
     }
 
     private static EnumMember Member(EnumType type, string name, Expression? value = null)

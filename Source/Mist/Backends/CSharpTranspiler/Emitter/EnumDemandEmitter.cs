@@ -21,12 +21,12 @@ internal static class EnumDemandEmitter
     }
 
     public static void Emit(
-        EnumType type, EnumMember member, IReadOnlySet<MemberAccessExpression> inlined, IReadOnlySet<EnumType> group, CSharpWriter writer, DiagnosticBag diagnostics)
+        EnumType type, EnumMember member, IReadOnlySet<MemberAccessExpression> inlined, EnumMemberDemand demand, CSharpWriter writer, DiagnosticBag diagnostics)
     {
         var name = IdentifierSpelling.Of(type.Name);
         var field = $"{TypeNameEmitter.Emit(type)}.{EnumMemberSpelling.Of(type, member.Name)}";
         var busy = IdentifierSpelling.Generated(member.Name, "Busy");
-        var isRepeatable = EnumMemberDemand.IsRepeatable(member);
+        var isRepeatable = demand.IsRepeatable(member);
 
         if(!isRepeatable)
         {
@@ -44,7 +44,7 @@ internal static class EnumDemandEmitter
             }
 
             writer.WriteLine($"if({field} is not null || {busy}) return {field}!;");
-            var ahead = EnumMemberDemand.Ahead(member, type, group);
+            var ahead = demand.Ahead(member);
             foreach(var other in ahead)
             {
                 writer.WriteLine($"{TypeNames.Of("System.Runtime.CompilerServices.RuntimeHelpers")}.RunClassConstructor(typeof({TypeNameEmitter.Emit(other)}).TypeHandle);");
@@ -73,7 +73,7 @@ internal static class EnumDemandEmitter
         {
             var made = IdentifierSpelling.Generated("made", "");
             writer.Write($"var {made} = new {name}(");
-            BodyEmitter.EmitEnumValue(member.Value!, type.UnderlyingType, inlined, group, writer, diagnostics);
+            BodyEmitter.EmitEnumValue(member.Value!, type.UnderlyingType, inlined, demand, writer, diagnostics);
             writer.Append(");");
             writer.AppendLine();
             writer.WriteLine($"return {TypeNames.Of("System.Threading.Interlocked")}.CompareExchange(ref {TypeNames.Of("System.Runtime.CompilerServices.Unsafe")}.AsRef(in {field}), {made}, null!) ?? {made};");

@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramAnalysis;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -14,13 +15,13 @@ internal static partial class BodyEmitter
     private static IReadOnlySet<MemberAccessExpression>? inlinedVariants;
 
     [ThreadStatic]
-    private static IReadOnlySet<EnumType>? demandedEnums;
+    private static EnumMemberDemand? enumDemand;
 
     public static void EmitEnumValue(
-        Expression value, IMistType? underlying, IReadOnlySet<MemberAccessExpression> inlined, IReadOnlySet<EnumType> demanded, CSharpWriter writer, DiagnosticBag diagnostics)
+        Expression value, IMistType? underlying, IReadOnlySet<MemberAccessExpression> inlined, EnumMemberDemand? demand, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var (enclosing, enclosingDemanded) = (inlinedVariants, demandedEnums);
-        (inlinedVariants, demandedEnums) = (inlined, demanded);
+        var (enclosing, enclosingDemand) = (inlinedVariants, enumDemand);
+        (inlinedVariants, enumDemand) = (inlined, demand);
 
         try
         {
@@ -28,7 +29,7 @@ internal static partial class BodyEmitter
         }
         finally
         {
-            (inlinedVariants, demandedEnums) = (enclosing, enclosingDemanded);
+            (inlinedVariants, enumDemand) = (enclosing, enclosingDemand);
         }
     }
 
@@ -39,7 +40,7 @@ internal static partial class BodyEmitter
 
     private static string? DemandedVariant(MemberAccessExpression read)
     {
-        return read.Member is EnumMemberResult { DeclaringType: EnumType declaring, Member: var variant } && demandedEnums?.Contains(declaring) == true
+        return read.Member is EnumMemberResult { DeclaringType: EnumType declaring, Member: var variant } && enumDemand?.IsMadeWhereRead(variant) == true
             ? EnumDemandEmitter.Call(declaring, variant)
             : null;
     }

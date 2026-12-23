@@ -544,6 +544,7 @@ internal sealed partial class UnionSpecialization
             _ = requiredTypes.Add(type);
         }
 
+        var fillers = new CyclicSlotFillers(interner, calls.Select(call => (call.Method, call.Arguments)));
         do
         {
             var before = -1;
@@ -575,7 +576,7 @@ internal sealed partial class UnionSpecialization
                 }
             }
         }
-        while(dispatched.Require(requiredMethods, uses));
+        while(dispatched.Require(requiredMethods, uses) || fillers.Require(requiredTypes));
 
         calls = Dispatched(calls, dispatched);
         var types = requiredTypes.ToDictionary(type => type, _ => new List<ConstructedType>());

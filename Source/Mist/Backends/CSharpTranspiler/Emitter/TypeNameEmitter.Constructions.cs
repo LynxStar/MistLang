@@ -107,7 +107,7 @@ internal static partial class TypeNameEmitter
 
     internal static IEnumerable<string> Fillers(ConstructedType constructed)
     {
-        return constructed.Definition is MemberType definition
+        return constructed.Definition is MemberType definition && !UnionSpecialization.Specializes(definition)
             ? SlotLift.Fillers(constructed.TypeArguments, definition.TypeParametersList).Select(Emit) : [];
     }
 

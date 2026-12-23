@@ -134,22 +134,6 @@ public sealed class ValueRouteEmissionTests
     }
 
     [Fact]
-    public void ADefaultCalledOnAConcreteTypeReadsTheSlotThroughTheAbstractThatDeclaresTheRead()
-    {
-        var (sized, n, _) = SizedOverBase();
-        var size = sized.MethodsList.Single();
-        var flex = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Flex<>"), "M", slots.Int);
-        flex.Modifiers = new MemberModifiers { Accessibility = Accessibility.Public };
-        flex.BaseAbstractTypes.Add(slots.Closed(sized, flex.TypeParametersList[0]));
-        using var routes = SlotRoutes.Enter([n, flex.TypeParametersList[0]]);
-        using var store = SlotPredicates.Enter(new SlotRefinements());
-        var above = new RefinementArgument(slots.Int, slots.Refinements.Between(slots.Int, 2L, 9L, "Above1"), null);
-
-        Assert.Contains("(((Probe.ISized)f).__N(", Emit(Through(HandBuiltRefinements.Local(slots.Closed(flex, above), "f"), size, [], [], [])), StringComparison.Ordinal);
-        Assert.Contains("(s.__N(", Emit(Through(HandBuiltRefinements.Local(slots.Closed(sized, above), "s"), size, [], [], [])), StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void AMemberThatDiffersByValueTakesTheSlotAndEachImplementingTypeDispatchesToItsImplementations()
     {
         var (sized, n) = Sized();

@@ -47,6 +47,7 @@ internal static partial class BodyEmitter
             return $"{ClosingWitnesses.Of(spelled)}.Plain{lengths}";
         }
 
+        using var holding = SlotReach.OfStructWitness(closed, EnclosingType, out var held);
         var values = layout.Parts.Select(part => part.Slot is { } slot
             ? $"({SlotRoutes.Keyword(slot)})({ReadValue(part.Argument!, diagnostics, read)})"
             : $"..{SlotReach.Read(part.Spread!)}.Values");
@@ -57,7 +58,8 @@ internal static partial class BodyEmitter
         var enter = HeldUnions.Reenters && UnknownUnions.Carrier(OptionalUnion.InnerType(closed) ?? closed) is { } union
             ? $", {modifier}(__v, __s) => {WitnessEntry(union, "__v", new WitnessCursor())}" : "";
 
-        return $"new {ClosingWitnesses.Of(spelled)}([{string.Join(", ", values)}], {modifier}(__v, __s) => {test}, {stamp ?? "null"}{enter}){lengths}";
+        var created = $"new {ClosingWitnesses.Of(spelled)}([{string.Join(", ", values)}], {modifier}(__v, __s) => {test}, {stamp ?? "null"}{enter})";
+        return held is null ? created + lengths : $"({held}{created} }}){lengths}";
     }
 
     internal static string? ValuelessWitness(UnionType union)

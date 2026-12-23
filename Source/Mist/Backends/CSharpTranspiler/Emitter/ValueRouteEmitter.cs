@@ -146,7 +146,7 @@ internal static class ValueRouteEmitter
 
         foreach(var (property, stored, _) in properties.Where(entry => BackingStorage.DeclaredField(entry.Property) is null))
         {
-            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = \"<{property.Name}>k__BackingField\")]");
+            writer.WriteLine($"[{TypeNames.Attribute("System.Runtime.CompilerServices.UnsafeAccessor")}({TypeNames.Of("System.Runtime.CompilerServices.UnsafeAccessorKind")}.Field, Name = \"{BackingStorage.MetadataName(property)}\")]");
             writer.WriteLine($"private static extern ref {TypeNameEmitter.Emit(stored)} {Backing(property)}(ref {self} target);");
         }
 
@@ -222,7 +222,7 @@ internal static class ValueRouteEmitter
 
     private static string Backing(Property property)
     {
-        return $"{SlotAnchors.Stored}Backing{property.Name}";
+        return $"{SlotAnchors.Stored}Backing{BackingStorage.MemberName(property)}";
     }
 
     private static IEnumerable<ConstructedType> Answered(MemberType type)

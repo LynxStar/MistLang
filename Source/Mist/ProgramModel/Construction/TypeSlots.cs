@@ -64,9 +64,14 @@ internal static class TypeSlots
             return null;
         }
 
+        return Close(type.Slot, receiver, arguments, interner);
+    }
+
+    public static IMistType? Close(TypeSlot slot, IMistType receiver, IReadOnlyList<IMistType> arguments, TypeInterner? interner)
+    {
         foreach(var (concrete, constructed, substitution) in Chain(receiver, interner))
         {
-            if(DeclaredFiller(type.Slot, concrete) is { } filler)
+            if(DeclaredFiller(slot, concrete) is { } filler)
             {
                 return filler switch
                 {

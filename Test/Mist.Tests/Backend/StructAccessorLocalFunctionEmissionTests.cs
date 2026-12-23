@@ -348,6 +348,48 @@ public sealed class StructAccessorLocalFunctionEmissionTests
         }
     }
 
+    [Theory]
+    [InlineData("getter")]
+    [InlineData("setter")]
+    [InlineData("indexer")]
+    public void AnImplicitCallInAnAccessor_NamesTheQualifiedMember(string kind)
+    {
+        var hold = new AbstractType("IHold", "Probe", null, null, null) { Modifiers = CloneFragments.Public };
+        var slot = new Method("Held", Integer, [], CloneFragments.Public) { DeclaringType = hold };
+        var level = new Property("Level", Integer, CloneFragments.Public) { DeclaringType = hold, Getter = new PropertyAccessor() };
+        hold.MethodsList.Add(slot);
+        hold.PropertiesList.Add(level);
+        var owner = HandBuiltModel.Struct("Gauge");
+        owner.BaseAbstractTypes.Add(hold);
+        var held = QualifiedFixture.Qualified(owner, hold, "Held", Integer);
+        var filled = QualifiedFixture.QualifiedProperty(owner, hold, "Level", Integer);
+        var body = HandBuiltModel.Block(
+            new ExpressionStatement(Call(slot)), new ExpressionStatement(new PropertyReferenceExpression(HandBuiltModel.Node(), level)));
+        var accessor = new PropertyAccessor { Body = body };
+
+        using var signatures = NoSignatures();
+        if(kind == "indexer")
+        {
+            var indexer = new Indexer(Integer, [new Parameter("index", Integer)], CloneFragments.Public) { DeclaringType = owner, Setter = accessor };
+            IndexerEmitter.Emit(indexer, false, false, writer, diagnostics);
+        }
+        else
+        {
+            var property = new Property("Value", Integer, CloneFragments.Public)
+            {
+                DeclaringType = owner,
+                Getter = kind == "getter" ? accessor : null,
+                Setter = kind == "setter" ? accessor : null,
+            };
+            PropertyEmitter.Emit(property, false, false, writer, diagnostics, self: owner);
+        }
+
+        var text = Emitted();
+        Assert.Contains($"{QualifiedCall.HiddenName(held)}();", text, StringComparison.Ordinal);
+        Assert.Contains($"{QualifiedCall.HiddenName(filled)};", text, StringComparison.Ordinal);
+        Assert.Null(BodyEmitter.ImplicitReceiver);
+    }
+
     private IMistType TaskOfInteger()
     {
         var task = model.Type("Task<>");

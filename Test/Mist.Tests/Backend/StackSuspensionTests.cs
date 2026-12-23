@@ -36,6 +36,8 @@ public sealed class StackSuspensionTests
     [InlineData("target of the awaited value", "evaluated before the await")]
     [InlineData("iterated by a loop that awaits", "loop that iterates it")]
     [InlineData("read in the next round", "read after the await")]
+    [InlineData("swapped with an awaited element", "evaluated before the await")]
+    [InlineData("replaced at an awaited index", "evaluated before the await")]
     public void ASpanThatMustSurviveAnImplicitAwaitIsRefusedAtTheUse(string shape, string reason)
     {
         Statement[] use = shape switch
@@ -45,6 +47,9 @@ public sealed class StackSuspensionTests
             "target of the awaited value" => [Run(Assign(f.Element(Ref(span, 37)), Slow()))],
             "iterated by a loop that awaits" =>
                 [new ForEachStatement(Local("x", f.Integer), Ref(span, 37), HandBuiltModel.Block(Run(Slow())))],
+            "swapped with an awaited element" => [Run(Swap(f.Element(Ref(span, 37)), AwaitedElement(Ref(Local("a", f.Array)))))],
+            "replaced at an awaited index" =>
+                [Run(new ReplaceExpression(HandBuiltModel.Node(), AwaitedElement(Ref(span, 37)), HandBuiltModel.Literal(f.Integer, 5L), f.Integer))],
             _ => [new WhileStatement(HandBuiltModel.Literal(f.Model.Type("Boolean")), HandBuiltModel.Block(Run(Ref(span, 37)), Run(Slow())))],
         };
 
@@ -61,6 +66,7 @@ public sealed class StackSuspensionTests
     [InlineData("assigned again after the await")]
     [InlineData("evaluated after the await and never before")]
     [InlineData("left by the round that awaits")]
+    [InlineData("swapped after the await")]
     public void ASpanNoAwaitSeparatesFromItsUseIsAdmitted(string shape)
     {
         Statement[] body = shape switch
@@ -69,10 +75,31 @@ public sealed class StackSuspensionTests
             "assigned again after the await" =>
                 [Declare(span, f.Stackalloc()), Run(Slow()), Run(Assign(Ref(span), f.Stackalloc())), Run(Ref(span))],
             "evaluated after the await and never before" => [Run(Slow()), Declare(span, f.Stackalloc()), Run(Ref(span))],
+            "swapped after the await" => [Run(Slow()), Declare(span, f.Stackalloc()), Run(Swap(f.Element(Ref(span)), f.Element(Ref(Local("a", f.Array)))))],
             _ => [Declare(span, f.Stackalloc()), new ForEachStatement(Local("x", f.Integer), Ref(span), HandBuiltModel.Block(Return(Slow())))],
         };
 
         Assert.Empty(Judge(body));
+    }
+
+    [Theory]
+    [InlineData(true, true, 1)]
+    [InlineData(true, false, 0)]
+    [InlineData(false, true, 0)]
+    public void ARefStructEnumeratorIsRefusedWhereTheLoopAwaitsWithNoOtherStackValue(bool awaits, bool isRef, int expected)
+    {
+        var walk = HandBuiltModel.Struct("Walk");
+        walk.Modifiers = new MemberModifiers { IsRef = isRef };
+        var loop = new ForEachStatement(Local("x", f.Integer), Ref(Local("q", f.Box), 37), HandBuiltModel.Block(awaits ? [Run(Slow())] : []))
+        {
+            GetEnumerator = new Method("GetEnumerator", walk, [], default) { DeclaringType = f.Box },
+        };
+
+        var found = Judge([Run(Slow()), loop]);
+
+        Assert.Equal(expected, found.Count);
+        Assert.All(found, diagnostic => Assert.Contains("keep 'q' across an await: the loop that iterates it awaits", diagnostic.Message, StringComparison.Ordinal));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
     }
 
     [Theory]
@@ -285,6 +312,16 @@ public sealed class StackSuspensionTests
     private InvocationExpression Slow()
     {
         return Call(slow, null, 0);
+    }
+
+    private SwapExpression Swap(Expression left, Expression right)
+    {
+        return new SwapExpression(HandBuiltModel.Node(), left, right, f.Model.Type("Void"));
+    }
+
+    private IndexExpression AwaitedElement(Expression receiver)
+    {
+        return new IndexExpression(HandBuiltModel.Node(), receiver, Slow(), f.Integer);
     }
 
     private Method Use(List<Parameter> parameters, IMistType returns, params Statement[] body)

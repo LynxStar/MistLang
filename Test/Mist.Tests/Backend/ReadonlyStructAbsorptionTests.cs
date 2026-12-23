@@ -182,6 +182,53 @@ public sealed class ReadonlyStructAbsorptionTests
         Assert.Contains(isReadonly && !bodied ? $"ǀAbsorbedSide(ref {AsRef}(in this)) = 3;" : "{ Side = 3; }", text, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData(true, "public int Side { get; init; }", "(in this)) = 3;")]
+    [InlineData(false, "public int Side { get; set; }", "{ Side = 3; }")]
+    public void AnInheritedWritableAutoProperty_IsInitOnlyWhereAReadonlyStructAbsorbsIt(bool isReadonly, string declaration, string write)
+    {
+        var root = Struct("Root", isReadonly: false);
+        var side = Property(root, "Side", new PropertyAccessor { IsAuto = true });
+        root.ConstructorsList.Add(new Constructor("Root", root, [], DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Body = HandBuiltModel.Block(new ExpressionStatement(Assign(Target(root, side, throughThis: false), 3L))),
+        });
+        var writer = new CSharpWriter();
+        var diagnostics = new DiagnosticBag();
+
+        TypeEmitter.EmitTypeBody(Struct("Leaf", isReadonly, root), new ConstraintClosureMap(), new VariadicUseRegistry(), writer, diagnostics);
+
+        var text = string.Join(' ', writer.ToString().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        Assert.Empty(diagnostics.ToImmutableArray());
+        Assert.Contains(declaration, text, StringComparison.Ordinal);
+        Assert.Contains(write, text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData("auto", true)]
+    [InlineData("static", false)]
+    [InlineData("bodied", false)]
+    [InlineData("init", false)]
+    [InlineData("own", false)]
+    [InlineData("writable", false)]
+    public void OnlyAPlainSetterAReadonlyStructAbsorbsBecomesInitOnly(string shape, bool absorbed)
+    {
+        var root = Struct("Root", isReadonly: false);
+        var setter = new PropertyAccessor { IsAuto = shape != "bodied", IsInit = shape == "init", Body = shape == "bodied" ? HandBuiltModel.Block() : null };
+        var side = new Property("Side", model.Type("Int32"), DeclarationFragments.Public with { IsStatic = shape == "static" })
+        {
+            DeclaringType = root,
+            Getter = new PropertyAccessor { IsAuto = true },
+            Setter = setter,
+        };
+        var leaf = Struct("Leaf", isReadonly: shape != "writable", root);
+
+        Assert.Equal(absorbed, ReadonlySetters.AbsorbedReadonly(side, shape == "own" ? root : leaf));
+    }
+
     private static AbsorbedStorage Absorbing(StructType leaf)
     {
         return AbsorbedStorage.Enter(leaf, Flatten(leaf));

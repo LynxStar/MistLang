@@ -133,7 +133,7 @@ public static partial class ProgramAnalysisDiagnostics
         Slots: [new Slot("parameter", SlotKind.Name), new Slot("type", SlotKind.Type)]);
 
     public static readonly MistDiagnostic TypeParameterConflictsWithMember = new(
-        DiagnosticNumber.Mint("MIST0722"),
+        DiagnosticNumber.Mint("MIST0724"),
         Title: "Member named like type parameter",
         Template: "Member '{parameter}' has the same name as type parameter '{parameter}' of '{type}'. Rename one of them.",
         Description: "A field, property or method repeats the name of a type parameter declared on the type that contains it, so the name inside that type could mean either. Rename the member or the type parameter.",

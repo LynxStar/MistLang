@@ -134,7 +134,7 @@ public sealed class DependentNameConflictTests
         _ = DeclarationFragments.Method(box, "U", integer);
         box.MethodsList.Add(new Method("U", integer, [new Parameter("p", integer)], DeclarationFragments.Public) { DeclarationNode = HandBuiltModel.Node(30), DeclaringType = box });
 
-        var finding = Assert.Single(fragment.Run(new DeclarationShapeAnalyzer()), each => each.Number.Value == "MIST0722");
+        var finding = Assert.Single(fragment.Run(new DeclarationShapeAnalyzer()), each => each.Number.Value == "MIST0724");
 
         Assert.Equal(21, finding.Position().Start.Column);
         Assert.Equal("Member 'U' has the same name as type parameter 'U' of 'Box'. Rename one of them.", finding.Message);

@@ -146,7 +146,7 @@ At the call site, you supply each type argument in order:
 
 Multiple type parameters are common for collection-like types (dictionaries, result types) and mapping functions. The type parameters are positional — `KeyValueStore<string, int>` means `K` is `string` and `V` is `int`.
 
-A type parameter is a name of the type that declares it, so no field, property or method declared in that type may share it: `struct Der<U> { public int U() { return 1; } }` is refused (`MIST0722`). A member the type inherits, or takes as an abstract's default, may.
+A type parameter is a name of the type that declares it, so no field, property or method declared in that type may share it: `struct Der<U> { public int U() { return 1; } }` is refused (`MIST0724`). A member the type inherits, or takes as an abstract's default, may.
 
 ## Type Argument Inference
 

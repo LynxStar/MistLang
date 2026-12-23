@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Refinements;
 using Mist.ProgramModel;
@@ -34,6 +35,13 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
                 {
                     Report(context, named.Node, ProgramAnalysisDiagnostics.TypeParameterConflictsWithMember, new NameValue(named.Name), DiagnosticSnapshot.Type(member));
                 }
+
+                foreach(var repeat in DuplicateNames.InType(member))
+                {
+                    ReportRepeat(context, ProgramAnalysisDiagnostics.DuplicateMemberName, repeat, DiagnosticSnapshot.Type(member), new NameValue(repeat.Name));
+                }
+
+                CheckSignatureNames(context, member.MethodsList);
             }
 
             switch(type)
@@ -85,6 +93,8 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
 
         foreach(var block in context.Extensions)
         {
+            CheckSignatureNames(context, block.MethodsList);
+
             foreach(var declaration in ExtensionSignatureDecision.ReceiverNameConflicts(block))
             {
                 context.Report(ProgramAnalysisDiagnostics.ExtensionReceiverShadowed, declaration, [], new NameValue(block.ReceiverParameterName));
@@ -539,6 +549,25 @@ internal sealed class DeclarationShapeAnalyzer : IProgramAnalyzer
     }
 
     private readonly record struct Member(string Name, SyntaxNode? Node, IOverload? Overload, object Source);
+
+    private static void CheckSignatureNames(AnalysisContext context, List<Method> methods)
+    {
+        foreach(var method in methods)
+        {
+            foreach(var repeat in DuplicateNames.InSignature(method))
+            {
+                ReportRepeat(context, ProgramAnalysisDiagnostics.ParameterNamedLikeTypeParameter, repeat, new NameValue(repeat.Name), new NameValue(method.Name));
+            }
+        }
+    }
+
+    private static void ReportRepeat(AnalysisContext context, MistDiagnostic descriptor, NameRepeat repeat, params SlotValue[] args)
+    {
+        ImmutableArray<RelatedLocation> related = repeat.Earlier is { } earlier
+            ? [new RelatedLocation(RelatedRole.PreviousDeclaration, DiagnosticHelper.ResolveLocation(earlier).Location)]
+            : [];
+        context.ReportRelated(descriptor, repeat.Later, [], related, args);
+    }
 
     private static void Report(AnalysisContext context, SyntaxNode? at, MistDiagnostic descriptor, params SlotValue[] args)
     {

@@ -56,6 +56,26 @@ public sealed class UnknownReceiverLambdaTests
     }
 
     [Fact]
+    public void ALambdaPassedToAGenericOverAClosingWhoseSlotIsUnknownIsCast()
+    {
+        var tag = HandBuiltSlots.Generic(shape.Fragment.Class("Tag"), "N", shape.Integer);
+        var held = shape.Interner.GetOrCreateConstructedType(tag, [UnknownType.Instance]);
+        var view = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("view", shape.Interner.GetOrCreateConstructedType(box, [held])));
+        using var binding = RuntimeBinding.Enter(shape.Fragment.Built.Model);
+
+        Assert.StartsWith($"view.Take((({TypeNameEmitter.Emit(Numbers())})(", Render(Call(view, Take(Numbers()), Lambda())), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALambdaPassedToAGenericOverAnArrayOfUnknownLengthIsLeftUntyped()
+    {
+        var view = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("view", new ConstructedType(box, [new HandBuiltSlots().ArrayOf(new UnknownValueType(shape.Integer))])));
+        using var binding = RuntimeBinding.Enter(views: true);
+
+        Assert.DoesNotContain("System.Func", Render(Call(view, Take(Numbers()), Lambda())), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ALambdaInsideATupleIsCastWithIt()
     {
         var pair = new TupleType([Numbers(), shape.Integer]);

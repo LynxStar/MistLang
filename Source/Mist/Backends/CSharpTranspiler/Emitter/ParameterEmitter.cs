@@ -38,7 +38,7 @@ internal static class ParameterEmitter
                 parts.Add($"{BorrowMarker.Type} {marker}");
             }
 
-            (var passing, type) = Passed(parameter, method, type, isIndexer);
+            (var passing, type) = Passed(parameter, method, type, isIndexer, erased?.ContainsKey(parameter) == true);
             parts.Add(AttributeEmitter.Inline(parameter.DeclaredAttributesList, diagnostics) + passing + (erased?.ContainsKey(parameter) == true ? "" : Collects(parameter, collects))
                 + $"{type} {spell?.Invoke(parameter) ?? IdentifierSpelling.Of(parameter.Name)}");
             if(trackConstruction && ConstructionLowering.RefParameter(parameter) is { } flag)
@@ -70,14 +70,14 @@ internal static class ParameterEmitter
         return parts;
     }
 
-    private static (string Passing, string Type) Passed(Parameter parameter, Method? method, string type, bool isIndexer)
+    private static (string Passing, string Type) Passed(Parameter parameter, Method? method, string type, bool isIndexer, bool isErased = false)
     {
         if(AsyncLentLocations.TakesCell(method, parameter))
         {
             return ("", BodyEmitter.AsyncLoanProjection.Of(method, parameter)?.Type() ?? AsyncLentLocations.CellType(type));
         }
 
-        if(!isIndexer && BorrowedCarrier.PassesLoan(parameter, method))
+        if(!isIndexer && !isErased && BorrowedCarrier.PassesLoan(parameter, method))
         {
             return (GenericReadonlyLoan.CanReturn(parameter, method!) ? "" : "scoped ", GenericReadonlyLoan.Applies(parameter, method)
                 ? GenericReadonlyLoan.Type(parameter.Type)

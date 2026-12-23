@@ -56,6 +56,16 @@ public sealed class TaskReleaseEmissionTests
     }
 
     [Fact]
+    public void AReplacedTaskIsKeptAsTheTaskItsHolderCarries()
+    {
+        Assert.Equal("t", TaskReleases.Pending("t", f.Task));
+        Assert.Equal("t", TaskReleases.Pending("t", f.Optional(f.Task)));
+        Assert.Equal("t.AsTask()", TaskReleases.Pending("t", f.ValueTask));
+        Assert.Equal("t?.AsTask()", TaskReleases.Pending("t", f.Optional(f.ValueTask)));
+        Assert.Equal("t.AwaitAtScopeExit().AsTask()", TaskReleases.Pending("t", new UnionType([f.Text, f.Task])));
+    }
+
+    [Fact]
     public void AUnionCarrierAwaitsItsTaskMemberAtScopeExitAndCompletesItInItsDrop()
     {
         var writer = new CSharpWriter();

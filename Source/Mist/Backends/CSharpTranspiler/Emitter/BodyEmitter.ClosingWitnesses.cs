@@ -60,6 +60,13 @@ internal static partial class BodyEmitter
         return $"new {ClosingWitnesses.Of(spelled)}([{string.Join(", ", values)}], {modifier}(__v, __s) => {test}, {stamp ?? "null"}{enter}){lengths}";
     }
 
+    internal static string? ValuelessWitness(UnionType union)
+    {
+        var layout = new WitnessLayout();
+        layout.Walk(union);
+        return layout.Parts.Count == 0 && layout.Lengths.Count == 0 ? Witness(union, null) : null;
+    }
+
     private static string LengthRead(WitnessPart part, DiagnosticBag? diagnostics, Func<CapturedValue, string?>? read)
     {
         return part switch

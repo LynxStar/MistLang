@@ -16,8 +16,8 @@ using static Mist.Tests.Helpers.GenericDefaultShapes;
 namespace Mist.Tests.Backend;
 
 /// <summary>
-/// Where an operator or a conversion of a generic type finds the factory that builds <c>T</c> (generic-constraints
-/// Requirement 6.5): C# gives a static body no instance to read it from.
+/// Where an operator or a conversion of a generic type finds the factory that builds <c>T</c> or the witness of its
+/// default (generic-constraints Requirement 6.5): C# gives a static body no instance to read either from.
 /// </summary>
 [Trait("Tier", "2")]
 public sealed class OperatorFactoryEmissionTests
@@ -182,6 +182,87 @@ public sealed class OperatorFactoryEmissionTests
         Assert.Equal(
             "Probe.V<Pen>.__Explicit(() => new Pen(), (__arg0_0) => new Pen(__arg0_0), 7)",
             BodyEmitter.Render(Converted(conversion, Construct(owner, shapes.Type("Pen"))), new DiagnosticBag()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnOperatorAndAConversionOutOfTheType_ReadTheDefaultFromTheirOperand(bool isStruct)
+    {
+        var (owner, parameter) = Defaulted(isStruct);
+        var self = Construct(owner, parameter);
+
+        Assert.Contains("return a.__default_T();", Emit(Negation(owner, Default(parameter), self)), StringComparison.Ordinal);
+        Assert.Contains("return Probe.V<T>.__CreateDefault(a.__default_T);", Emit(Conversion(owner, self, shapes.Integer, Default(self))), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnOperandThatMayBeAbsent_LeavesTheClrDefaultToAnswer()
+    {
+        var (owner, parameter) = Defaulted(isStruct: false);
+        var optional = new UnionType([Construct(owner, parameter), new StructType("Void", "Standard", new Scope(null), null, null)]);
+
+        Assert.Contains(
+            "return (a?.__default_T ?? (() => default(T) ?? throw ",
+            Emit(Conversion(owner, optional, shapes.Integer, Default(parameter))), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnOperatorCSharpRefuses_IsPassedTheDefaultItsMethodTakes()
+    {
+        var (owner, parameter) = Defaulted(isStruct: true);
+        var closed = Construct(owner, shapes.Integer);
+        var operation = Negation(owner, Default(parameter), closed);
+        var use = new UnaryExpression(HandBuiltModel.Node(), UnaryOperatorKind.Negate, Local("value", closed), shapes.Integer)
+        {
+            Operator = operation,
+            OperatorClosing = TypeSubstitution.ForParameters([parameter], [shapes.String]),
+            ParameterTypes = [closed],
+        };
+
+        Assert.Contains("__op_Subtraction(System.Func<T> __default_T, Probe.V<int> a)", Emit(operation), StringComparison.Ordinal);
+        Assert.EndsWith(".__op_Subtraction(() => \"\", value)", BodyEmitter.Render(use, new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AConversionIntoTheType_TakesTheDefaultOnlyWhenItsBodyReadsOne(bool reads)
+    {
+        var (owner, parameter) = Defaulted(isStruct: false);
+        var self = Construct(owner, parameter);
+        var plain = shapes.Type("Plain");
+        _ = Parameter(plain);
+        var conversion = Conversion(owner, shapes.Integer, self, HandBuiltModel.Block(
+            new ExpressionStatement(Default(reads ? parameter : Construct(plain, parameter))), Return(Local("kept", self))));
+
+        Assert.Equal(reads, Emit(conversion).Contains("__Explicit(System.Func<T> __default_T, int a)", StringComparison.Ordinal));
+        Assert.Equal(
+            reads ? "Probe.V<string>.__Explicit(() => \"\", 7)" : "((Probe.V<string>)(7))",
+            BodyEmitter.Render(Converted(conversion, Construct(owner, shapes.String)), new DiagnosticBag()));
+    }
+
+    [Fact]
+    public void AConversionThroughOneThatReadsTheDefault_TakesItToPassItOn()
+    {
+        var (owner, parameter) = Defaulted(isStruct: false);
+        var self = Construct(owner, parameter);
+        var reading = Conversion(owner, shapes.Integer, self, Default(self));
+        var through = Conversion(owner, shapes.String, self, Converted(reading, self));
+
+        Assert.Contains("__Explicit(System.Func<T> __default_T, string a)", Emit(through), StringComparison.Ordinal);
+        Assert.Contains("return Probe.V<T>.__Explicit(__default_T, 7);", Emit(through), StringComparison.Ordinal);
+    }
+
+    private (ConcreteType Owner, TypeParameter Parameter) Defaulted(bool isStruct)
+    {
+        var owner = shapes.Type("V", isStruct);
+        return (owner, Parameter(owner, defaultConstrained: true));
+    }
+
+    private static DefaultExpression Default(IMistType type)
+    {
+        return new DefaultExpression(HandBuiltModel.Node(), type);
     }
 
     private TypeParameter Constructed(ConcreteType owner, string name = "T")

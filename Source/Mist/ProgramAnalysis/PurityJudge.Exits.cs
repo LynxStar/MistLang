@@ -265,8 +265,10 @@ internal static partial class PurityJudge
         {
             var released = LocalLifetimes.IsTracked(type)
                 ? planned().ReleaseOf(identity) != LifetimeRelease.None || (chained is not null && chained.ReleaseOf(identity) != LifetimeRelease.None)
-                : !byRef && DropsAtScopeExit(type) && !Moved(nodes, moved => moved is LocalReferenceExpression { Local: var reached }
-                    && (ReferenceEquals(reached, identity) || ReferenceEquals(reached.Parameter, identity)));
+                : !byRef && DropsAtScopeExit(type) && (!Moved(nodes, moved => moved is LocalReferenceExpression { Local: var reached }
+                    && (ReferenceEquals(reached, identity) || ReferenceEquals(reached.Parameter, identity)))
+                    || (LocalLifetimes.IsRelevant(type) && planned().Follows(identity)
+                        && planned().Narrowed(identity, LifetimeRelease.AtExit) != LifetimeRelease.None));
 
             if(released)
             {
@@ -320,23 +322,18 @@ internal static partial class PurityJudge
 
     private static bool Moved(IReadOnlyList<object> nodes, Func<Expression, bool> isTarget)
     {
-        foreach(var node in nodes)
+        return nodes.Any(node => Moves(node, isTarget));
+    }
+
+    internal static bool Moves(object node, Func<Expression, bool> isTarget)
+    {
+        return node switch
         {
-            var moved = node switch
-            {
-                ReturnStatement { Value: { } returned } => isTarget(returned),
-                InvocationExpression invocation => MovesThroughArguments(invocation, isTarget) || IsExplicitDrop(invocation, isTarget),
-                NewExpression creation => creation.Arguments.Any(isTarget),
-                _ => false,
-            };
-
-            if(moved)
-            {
-                return true;
-            }
-        }
-
-        return false;
+            ReturnStatement { Value: { } returned } => isTarget(returned),
+            InvocationExpression invocation => MovesThroughArguments(invocation, isTarget) || IsExplicitDrop(invocation, isTarget),
+            NewExpression creation => creation.Arguments.Any(isTarget),
+            _ => false,
+        };
     }
 
     private static bool MovesThroughArguments(InvocationExpression invocation, Func<Expression, bool> isTarget)

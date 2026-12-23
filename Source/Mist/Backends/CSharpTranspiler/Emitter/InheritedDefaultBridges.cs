@@ -27,7 +27,7 @@ internal static class InheritedDefaultBridges
                     {
                         TypeEmitter.SeparateMember(writer, ref anyEmitted);
                         EmitMapping(type, method, arguments, UnionSpecialization.Copied(relay, arguments),
-                            arguments is null ? OverloadNames.Spelled(method.Source) : UnionSpecialization.Copied(method.SourceName, arguments), writer, diagnostics, isRelay: true);
+                            arguments is null ? MappedDefaultCall.Name(type, method.Source) : UnionSpecialization.Copied(method.SourceName, arguments), writer, diagnostics, isRelay: true);
                     }
 
                     break;
@@ -151,11 +151,12 @@ internal static class InheritedDefaultBridges
                     var relay = RelayName(owner.Type, index, slot);
                     switch(mapping)
                     {
-                        case MethodMapping method:
+                        case MethodMapping method when ConformanceEmitter.IsDeclared(method):
                             foreach(var arguments in UnionSpecialization.CopiesOf(method.Target, method.Source))
                             {
                                 TypeEmitter.SeparateMember(writer, ref anyEmitted);
-                                EmitMapping(type, method, arguments, $"{interfaceName}.{UnionSpecialization.Copied(method.TargetName, arguments)}",
+                                var target = arguments is null ? ConformanceEmitter.SlotName(method) : UnionSpecialization.Copied(method.TargetName, arguments);
+                                EmitMapping(type, method, arguments, $"{interfaceName}.{target}",
                                     UnionSpecialization.Copied(relay, arguments), writer, diagnostics, isRelay: false);
                             }
 

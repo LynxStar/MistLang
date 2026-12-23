@@ -210,7 +210,7 @@ public sealed class RestatedDefaultStorageTests
         return diagnostics.ToImmutableArray().Any(each => each.Number == BackendDiagnostics.AsyncLenderUnavailable.Number);
     }
 
-    private static IDisposable Entered(QualifiedFixture shape, params StructType[] structures)
+    internal static IDisposable Entered(QualifiedFixture shape, params StructType[] structures)
     {
         var unit = new CompilationUnit { SourcePath = "default.mist" };
         unit.Types.AddRange(structures);

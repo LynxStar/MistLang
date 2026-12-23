@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -73,6 +74,75 @@ public sealed class QualifiedDefaultRestatementTests
             Assert.False(entry.Explicit);
             Assert.Null(QualifiedCall.ThroughSelectedDefault(structure, shape.Slot, entry.Closing));
         });
+    }
+
+    [Theory]
+    [InlineData(TypeParameterConstraintKind.Struct, true)]
+    [InlineData(null, false)]
+    public void DefaultsOnlyAConstraintSeparatesAreRestatedUnderGeneratedNames(TypeParameterConstraintKind? constraint, bool restates)
+    {
+        var fragment = new DeclarationFragments();
+        var number = fragment.Built.Type("Int32");
+        var structure = fragment.Struct("Value");
+        var defaults = new[] { "IA", "IB" }.Select(name =>
+        {
+            var method = QualifiedFixture.Default(fragment.Abstract(name), "Take", number);
+            method.TypeParametersList.Add(new TypeParameter("U", 0, method.Scope, null));
+            method.ParametersList.Add(new Parameter("u", method.TypeParametersList[0]));
+            structure.BaseAbstractTypes.Add(method.DeclaringType!);
+            return method;
+        }).ToList();
+        if(constraint is { } kind)
+        {
+            defaults[1].TypeParametersList[0].ConstraintsList.Add(new KeywordConstraint(kind));
+        }
+
+        var restated = DefaultMemberDuplication.For(structure, structure.MethodsList);
+
+        Assert.Equal(restates ? defaults : [], restated.Select(entry => entry.Method));
+        Assert.All(restated, entry => Assert.Equal(entry.GeneratedName, QualifiedCall.Name(structure, entry.Method, entry.Closing)));
+        Assert.All(restated, entry => Assert.NotNull(entry.GeneratedName));
+        Assert.All(restated, entry => Assert.True(entry.AnswersClosing));
+        Assert.All(restated, entry => Assert.Null(QualifiedCall.ThroughSelectedDefault(structure, entry.Method, entry.Closing)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATiedDefaultCalledOnThisByOneAConstraintSeparates_IsReachedOnTheStructWithoutBoxing(bool grouped)
+    {
+        var (_, structure, add, note, unused) = Separated((shape, note) => grouped
+            ? new FunctionReferenceExpression(HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), note.DeclaringType!), note, new FunctionType([], shape.Integer))
+            : CloneFragments.Call(note, receiver: null, 30));
+
+        var restated = DefaultMemberDuplication.For(structure, structure.MethodsList);
+
+        var copy = Assert.Single(restated, entry => ReferenceEquals(entry.Method, note));
+        Assert.NotNull(copy.GeneratedName);
+        Assert.False(copy.AnswersClosing);
+        Assert.DoesNotContain(restated, entry => ReferenceEquals(entry.Method, unused));
+        using var restating = QualifiedCall.Restating(structure, add, []);
+        Assert.Equal(copy.GeneratedName, QualifiedCall.Name(structure, note));
+        Assert.Null(QualifiedCall.Through(structure, note));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADefaultAConstraintSeparates_IsNotCopiedWhereATiedDefaultItCallsNeedsTheReceiversStorage(bool writes)
+    {
+        var (shape, structure, add, note, _) = Separated((_, note) => CloneFragments.Call(note, receiver: null, 30), asyncNote: true, writes);
+        using var signatures = RestatedDefaultStorageTests.Entered(shape, structure);
+
+        var restated = DefaultMemberDuplication.For(structure, structure.MethodsList);
+
+        Assert.All(restated.FindAll(entry => ReferenceEquals(entry.Method, add)), entry =>
+        {
+            Assert.Equal(writes, entry.NeedsAsyncStorage);
+            Assert.Equal(writes, entry.GeneratedName is null);
+            Assert.Equal(!writes, entry.AnswersClosing);
+        });
+        Assert.Equal(!writes, restated.Exists(entry => ReferenceEquals(entry.Method, note)));
     }
 
     [Fact]
@@ -753,6 +823,33 @@ public sealed class QualifiedDefaultRestatementTests
             Assert.Null(QualifiedCall.Name(owner, shape.Slot));
             Assert.Null(QualifiedCall.Through(owner, shape.Slot));
         }
+    }
+
+    private static (QualifiedFixture Shape, StructType Structure, Method Add, Method Note, Method Unused) Separated(
+        Func<QualifiedFixture, Method, Expression> body, bool asyncNote = false, bool writes = false)
+    {
+        var shape = new QualifiedFixture();
+        var structure = new StructType("Value", "Refusal", null, null, null);
+        var field = new Field("Counter", shape.Integer, OwnershipKind.Unrestricted, DeclarationFragments.Public) { DeclaringType = structure };
+        structure.FieldsList.Add(field);
+        var literal = HandBuiltModel.Literal(shape.Integer);
+        Expression answer = writes
+            ? new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), field), literal, shape.Integer) : literal;
+        var defaults = new[] { TypeParameterConstraintKind.Struct, TypeParameterConstraintKind.Class }.Select(kind =>
+        {
+            var owner = shape.Fragment.Abstract($"I{kind}");
+            structure.BaseAbstractTypes.Add(owner);
+            var note = CloneFragments.Method(owner, "Note", shape.Integer, DeclarationFragments.Returning(answer),
+                DeclarationFragments.Public with { IsAsync = asyncNote });
+            var unused = QualifiedFixture.Default(owner, "Unused", shape.Integer);
+            var add = CloneFragments.Method(owner, "Add", shape.Integer, HandBuiltModel.Block(new ExpressionStatement(body(shape, note))));
+            var parameter = new TypeParameter("U", 0, new MethodScope(owner.Scope), null);
+            parameter.ConstraintsList.Add(new KeywordConstraint(kind));
+            add.TypeParametersList.Add(parameter);
+            add.ParametersList.Add(new Parameter("u", parameter));
+            return (add, note, unused);
+        }).ToList();
+        return (shape, structure, defaults[0].add, defaults[0].note, defaults[0].unused);
     }
 
     private static (string Name, string Declaration) Relay(ConcreteType owner)

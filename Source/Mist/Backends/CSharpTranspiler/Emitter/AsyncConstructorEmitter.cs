@@ -38,22 +38,40 @@ internal static class AsyncConstructorEmitter
         var initialize = $"__Initialize_{suffix}";
         var inherited = owner is ClassType { IsSealed: false } ? "protected" : "private";
         writer.WriteLine($"{inherited} readonly struct {marker} {{ }}");
+        var routed = SlotRoutes.Carried(owner);
+        var hidden = string.Concat(SlotRoutes.HiddenParameters(routed).Select(parameter => $", {parameter}"));
+        var handed = string.Concat(SlotRoutes.HiddenNames(routed).Select(slot => $", {slot}"));
+        var inheritedSlots = owner is ClassType && constructor.ChainKind != ConstructorChainKind.This ? BodyEmitter.SlotValues(owner.BaseType, diagnostics) : [];
         var allocationChain = asyncChain && constructor.ChainKind != ConstructorChainKind.This
-            ? $" : base(default(__Allocation_{AsyncConstruction.Suffix(chained!)}))"
-            : asyncChain ? $" : this(default(__Allocation_{AsyncConstruction.Suffix(chained!)}))" : "";
-        writer.WriteLine($"{inherited} {name}({marker} _) {allocationChain}{{ }}");
+            ? $" : base({string.Join(", ", inheritedSlots.Prepend($"default(__Allocation_{AsyncConstruction.Suffix(chained!)})"))})"
+            : asyncChain ? $" : this(default(__Allocation_{AsyncConstruction.Suffix(chained!)}){handed})"
+            : inheritedSlots.Count > 0 ? $" : base({string.Join(", ", inheritedSlots)})" : "";
+        if(routed.Count == 0 || constructor.ChainKind == ConstructorChainKind.This)
+        {
+            writer.WriteLine($"{inherited} {name}({marker} _{hidden}) {allocationChain}{{ }}");
+        }
+        else
+        {
+            writer.WriteLine($"{inherited} {name}({marker} _{hidden}){allocationChain}");
+            using(writer.Block())
+            {
+                ValueRouteEmitter.EmitAssignments(owner, writer);
+            }
+        }
 
         var task = TypeNames.Of("System.Threading.Tasks.Task");
         var parameters = ParameterEmitter.Emit(constructor.ParametersList, diagnostics, method: constructor);
+        var accepted = string.Join(", ", SlotRoutes.HiddenParameters(routed).Append(parameters));
+        var allocation = $"new {type}(default({marker}){handed})";
         var arguments = string.Join(", ", constructor.ParametersList.Select(parameter => IdentifierSpelling.Of(parameter.Name)));
         var accessibility = MemberModifierEmitter.Spell(MemberAccessibility.Of(constructor.Modifiers.Accessibility, owner, constructor));
         var owed = owner.BaseType is not null || ChainGuards.InitializersMayThrow(owner) ? ChainOperands.OwedAtEntry(constructor).ToList() : [];
         if(AsyncStructReceiver.NeedsCell(constructor))
         {
-            writer.WriteLine($"{accessibility}static async {task}<{type}> {AsyncConstruction.Factory(constructor)}({parameters})");
+            writer.WriteLine($"{accessibility}static async {task}<{type}> {AsyncConstruction.Factory(constructor)}({accepted})");
             using(writer.Block())
             {
-                EmitAllocation(owed, AsyncLentLocations.CellType(type), $"new {AsyncLentLocations.CellType(type)}(new {type}(default({marker})))", writer);
+                EmitAllocation(owed, AsyncLentLocations.CellType(type), $"new {AsyncLentLocations.CellType(type)}({allocation})", writer);
                 using var carried = ReceiverSpelling.Enter(RespelledGroups.OpenOwner(owner), qualifiesEveryMember: true, hasCell: true);
                 BodyEmitter.EmitMethodBody(constructor, constructor.Body!, writer, diagnostics, owner: owner);
                 writer.WriteLine($"return {ReceiverSpelling.This};");
@@ -63,21 +81,21 @@ internal static class AsyncConstructorEmitter
         }
 
         var returnsValue = owner is StructType;
-        writer.WriteLine($"{accessibility}static {(returnsValue ? "" : "async ")}{task}<{type}> {AsyncConstruction.Factory(constructor)}({parameters})");
+        writer.WriteLine($"{accessibility}static {(returnsValue ? "" : "async ")}{task}<{type}> {AsyncConstruction.Factory(constructor)}({accepted})");
         using(writer.Block())
         {
             if(returnsValue && owed.Count == 0)
             {
-                writer.WriteLine($"return new {type}(default({marker})).{initialize}({arguments});");
+                writer.WriteLine($"return {allocation}.{initialize}({arguments});");
             }
             else if(returnsValue)
             {
-                EmitAllocation(owed, type, $"new {type}(default({marker}))", writer);
+                EmitAllocation(owed, type, allocation, writer);
                 writer.WriteLine($"return @this.{initialize}({arguments});");
             }
             else
             {
-                EmitAllocation(owed, type, $"new {type}(default({marker}))", writer);
+                EmitAllocation(owed, type, allocation, writer);
                 writer.WriteLine($"await @this.{initialize}({arguments});");
                 writer.WriteLine("return @this;");
             }

@@ -46,7 +46,7 @@ internal sealed partial class HeldValues
         {
             if(CalledMember.Implied(node, member, receiver?.Type ?? enclosing) is { } called)
             {
-                yield return called with { Receiver = receiver };
+                yield return InContext(called with { Receiver = receiver }, node);
             }
         }
     }

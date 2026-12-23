@@ -12,7 +12,6 @@ namespace Mist.ProgramAnalysis.Handling;
 
 internal sealed partial class HeldValues : IFlowLattice<Holdings>
 {
-    private readonly Dictionary<LocalReferenceExpression, ImmutableHashSet<Held>> observed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, ImmutableHashSet<Held>> crossing = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, ImmutableHashSet<object>> aliased = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<LocalVariable, ImmutableHashSet<Held>> everHeld = new(ReferenceEqualityComparer.Instance);
@@ -38,64 +37,19 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
         var graph = FlowGraphs.Shared.GraphOf(root);
         handedValue = (member as PropertyAccessor)?.ValueParameter;
         outermost = graph;
-
-        do
-        {
-            grew = false;
-            Solve(graph, Holdings.Empty);
-        }
-        while(grew);
+        FindWritten(graph);
+        SolveInRounds(graph);
     }
 
-    private void Solve(FlowGraph graph, Holdings entry)
+    private Body? Solve(FlowGraph graph, Holdings entry, Action<FlowSolution<Holdings>>? settle = null)
     {
-        running = graph;
+        var outer = (running, frame, met, isHanded);
+        (running, frame, met, isHanded) = (graph, IsOrdered ? new Reads(frame) : null, null, false);
         var solution = FlowSolution<Holdings>.Solve(graph, this, entry);
-
-        if(graph.Nested.Count == 0)
-        {
-            return;
-        }
-
-        var within = new Dictionary<FlowBlock, Holdings>(ReferenceEqualityComparer.Instance);
-        var created = new Dictionary<object, (FlowBlock Block, Holdings After)>(ReferenceEqualityComparer.Instance);
-
-        foreach(var block in graph.Blocks.Where(solution.Reaches))
-        {
-            var state = solution.At(block);
-            var states = new List<Holdings> { state };
-
-            foreach(var step in block.Steps)
-            {
-                state = Transfer(state, step);
-                states.Add(state);
-            }
-
-            var after = state;
-
-            for(var i = block.Steps.Count - 1; i >= 0; i--)
-            {
-                after = Join(after, states[i + 1]);
-
-                if(block.Steps[i] is { Kind: FlowStepKind.Evaluate, Node: var node } && graph.Nested.ContainsKey(node))
-                {
-                    created[node] = (block, after);
-                }
-            }
-
-            within[block] = Join(after, states[0]);
-        }
-
-        var anywhere = within.Values.Aggregate(Join);
-
-        foreach(var (creation, nested) in graph.Nested)
-        {
-            var captured = creation is not LocalFunctionStatement && created.TryGetValue(creation, out var site)
-                ? Following(site.Block).Aggregate(site.After, (state, block) => Join(state, within[block]))
-                : anywhere;
-
-            Solve(nested, captured);
-        }
+        settle?.Invoke(solution);
+        var body = SolveNested(graph, solution);
+        (running, frame, met, isHanded) = outer;
+        return body;
     }
 
     private static HashSet<FlowBlock> Following(FlowBlock block)
@@ -119,18 +73,57 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
     public Holdings Join(Holdings left, Holdings right)
     {
-        return ReferenceEquals(left, right)
-            ? left
-            : left.Keys.Union(right.Keys).Aggregate(left, (joined, local) => joined.SetItem(local, HeldBy(left, local).Union(HeldBy(right, local))));
+        return ReferenceEquals(left, right) || IsAwaited(right) ? left
+            : IsAwaited(left) ? right
+            : left.Keys.Union(right.Keys).Where(local => !IsUnchanged(left, right, local)).Aggregate(left, (joined, local) => joined.SetItem(local, HeldBy(left, local).Union(HeldBy(right, local))));
+    }
+
+    private static bool IsUnchanged(Holdings left, Holdings right, LocalVariable local)
+    {
+        return !IsSource(local) && left.TryGetValue(local, out var held) && right.TryGetValue(local, out var other) && ReferenceEquals(held, other);
     }
 
     public bool Same(Holdings left, Holdings right)
+    {
+        return AreSame(left, right);
+    }
+
+    private static bool AreSame(Holdings left, Holdings right)
     {
         return ReferenceEquals(left, right)
             || (left.Count == right.Count && left.All(entry => right.TryGetValue(entry.Key, out var held) && held.SetEquals(entry.Value)));
     }
 
     public Holdings Transfer(Holdings state, FlowStep step)
+    {
+        state = IsAwaited(state) ? Awaited : RunFirst(state, step);
+        state = IsAwaited(state) ? Awaited : Apply(state, step);
+
+        return IsAwaited(state) ? Awaited : state;
+    }
+
+    private Holdings RunFirst(Holdings state, FlowStep step)
+    {
+        if(IsOrdered && step.Kind is FlowStepKind.Evaluate or FlowStepKind.Run && step.Node is not FunctionReferenceExpression)
+        {
+            state = ImpliedCalls(step.Node).Aggregate(state, RunImplied);
+        }
+
+        if(IsOrdered && step.Kind is FlowStepKind.Evaluate)
+        {
+            state = step.Node switch
+            {
+                AsyncBlockExpression block => RunAsync(state, block),
+                AssignmentExpression assignment => Deconstructions.Pairs(assignment).Aggregate(state, (current, pair) => NameTarget(current, assignment, pair.Target, pair.Value)),
+                LambdaExpression or FunctionReferenceExpression or LocalReferenceExpression when !followed.Contains((Expression)step.Node) => HandOn(state, FunctionsOf(state, (Expression)step.Node)),
+                _ => state,
+            };
+        }
+
+        return state;
+    }
+
+    private Holdings Apply(Holdings state, FlowStep step)
     {
         switch(step)
         {
@@ -167,7 +160,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
                     Alias(local, initializer);
                 }
 
-                return Set(state, local, Of(initializer), mayKeep: false);
+                return Name(Set(state, local, Of(initializer), mayKeep: false), local, initializer);
 
             case { Kind: FlowStepKind.Declare, Variable: SlotCapture capture }:
                 Declared(capture);
@@ -193,8 +186,17 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
                 Declared(local);
                 return ScrutineeOf(pattern) is { } scrutinee ? Set(state, local, Element(scrutinee, step.BindingElements ?? []), mayKeep: false) : state;
 
+            case { Kind: FlowStepKind.Evaluate, Node: Expression place } when IsOwnPlace(place):
+                Find(place, state);
+                return state;
+
             case { Kind: FlowStepKind.Evaluate, Node: Expression evaluated }:
-                return CallsAt(evaluated).Aggregate(state, StoreThrough);
+                if(IsOrdered && evaluated is InvocationExpression)
+                {
+                    Enter(evaluated, state);
+                }
+
+                return RunFunctions(CallsAt(evaluated).Aggregate(RunHanded(state, evaluated), StoreThrough), evaluated);
 
             default:
                 return state;
@@ -210,7 +212,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
         return SetterAt(target, value) is { Member: PropertyAccessor { IsAuto: false } } setter
             ? StoreThrough(state, setter)
-            : Put(state, StoragesOf(target), PlaceOf(target), held);
+            : Fill(Put(state, StoragesOf(target), PlaceOf(target), held), target, held, mayKeep);
     }
 
     private Holdings Set(Holdings state, LocalVariable local, ImmutableHashSet<Held> held, bool mayKeep)
@@ -224,7 +226,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
             Link(WholeInstance, held);
         }
 
-        if(!ReferenceEquals(declaredIn.GetValueOrDefault(local, outermost!), running))
+        if((!IsOrdered || (isUnfollowed && !isRunningOthers)) && !ReferenceEquals(declaredIn.GetValueOrDefault(local, outermost!), running))
         {
             var known = crossing.GetValueOrDefault(local, Held.Nothing);
             var joined = known.Union(held);
@@ -245,26 +247,34 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
             held = held.Union(referent is LocalVariable named ? HeldBy(state, named) : Instance);
         }
 
-        var known = observed.GetValueOrDefault(reference, Held.Nothing);
-        var joined = known.Union(held);
-        grew |= joined.Count != known.Count;
-        observed[reference] = joined;
+        Read(reference, held);
     }
 
     private void ObserveWithin(object target, Holdings state)
     {
-        foreach(var reference in BodyWalker.DescendantsAndSelf(target).OfType<LocalReferenceExpression>())
+        foreach(var read in BodyWalker.DescendantsAndSelf(target).OfType<Expression>())
         {
-            Observe(reference, state);
+            if(read is LocalReferenceExpression reference)
+            {
+                Observe(reference, state);
+            }
+            else if(IsOwnPlace(read))
+            {
+                Find(read, state);
+            }
         }
     }
 
     private ImmutableHashSet<Held> HeldBy(Holdings state, LocalVariable local)
     {
-        var assigned = state.TryGetValue(local, out var held) ? held
+        var assigned = local is FieldSlot && sharedPlaces.Contains(local.Name) ? Held.Nothing
+            : state.TryGetValue(local, out var held) ? held
             : local.IsReceiver ? [new Held(Held.This)]
             : local.Parameter is { } parameter ? [new Held(parameter)]
             : ReferenceEquals(local, handedValue) ? [new Held(local)]
+            : clauses.TryGetValue(local, out var clause) ? [new Held(clause)]
+            : local is FieldSlot ? [new Held(new InstancePart(local.Name))]
+            : local is FunctionSlot { Named: var named } ? [new Held(named is Parameter ? named : Held.Anything)]
             : Held.Nothing;
 
         return IsSource(local) ? assigned.Add(new Held(local)) : assigned;

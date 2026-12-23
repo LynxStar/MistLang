@@ -91,6 +91,11 @@ internal sealed class OverloadNames : IDisposable
             {
                 markers[member] = marker;
             }
+
+            foreach(var method in type is StructType { BaseType: not null } derived ? AbsorbedOverloads.Rechosen(derived) : [])
+            {
+                _ = names.TryAdd(method, Named(method));
+            }
         }
 
         var renamed = new HashSet<Method>(widened ?? [], ReferenceEqualityComparer.Instance);

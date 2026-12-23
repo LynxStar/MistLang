@@ -282,10 +282,23 @@ internal sealed partial class SlotRoutes : IDisposable
     {
         return type switch
         {
+            ConstructedType { Enclosing: null, Definition: MemberType { DeclaringType: MemberType outer } definition } bare when ValueRouted(outer).Count > 0
+                => new ConstructedType(definition, bare.TypeArguments, Own(outer)),
             ConstructedType constructed => constructed,
-            MemberType { DeclaringType: MemberType } nested when ValueRouted(nested).Count > 0 => new ConstructedType(nested, nested.TypeParametersList),
+            MemberType { DeclaringType: MemberType outer } nested when ValueRouted(nested).Count > 0 => new ConstructedType(nested, nested.TypeParametersList, Own(outer)),
             _ => null,
         };
+    }
+
+    private static ConstructedType? Own(IMistType? declaring)
+    {
+        if(declaring is not MemberType member)
+        {
+            return null;
+        }
+
+        var outer = Own(member.DeclaringType);
+        return outer is null && member.TypeParametersList.Count == 0 ? null : new ConstructedType(member, member.TypeParametersList, outer);
     }
 
     public static IMistType? Argument(IMistType? closing, TypeParameter slot)

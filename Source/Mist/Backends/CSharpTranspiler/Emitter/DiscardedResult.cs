@@ -27,8 +27,9 @@ internal static class DiscardedResult
     {
         return statement switch
         {
+            InvocationExpression call => IntrinsicCalls.ClonedAsItself(call) is not null,
             AssignmentExpression or CompoundAssignmentExpression or SwapExpression or ReplaceExpression or NewExpression or CloneExpression
-                or InvocationExpression or AsyncExpression or AsyncBlockExpression or SwitchExpression or CoalesceExpression
+                or AsyncExpression or AsyncBlockExpression or SwitchExpression or CoalesceExpression
                 or ResultConstructionExpression or ResultPropagationExpression => false,
             _ => true,
         };

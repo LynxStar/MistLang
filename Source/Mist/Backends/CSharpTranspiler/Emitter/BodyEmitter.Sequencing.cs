@@ -118,7 +118,7 @@ internal static partial class BodyEmitter
                 EmitConstructionValue(value, slot ?? value.Type, writer, diagnostics);
                 writer.Append(")");
             }
-            else if(lead is null && (ReturnedLoanCall(value) is not null || WritesNatively(value)))
+            else if(lead is null && (value is LambdaExpression || ReturnedLoanCall(value) is not null || WritesNatively(value)))
             {
                 EmitDiscardedExpression(value, writer, diagnostics);
             }

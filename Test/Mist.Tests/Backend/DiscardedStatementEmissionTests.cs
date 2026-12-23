@@ -46,6 +46,44 @@ public sealed class DiscardedStatementEmissionTests
         Assert.DoesNotContain("_ =", emitted, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("local", "_ = n;")]
+    [InlineData("sum", "_ = n + 1;")]
+    [InlineData("cast", "_ = ((long)(n));")]
+    [InlineData("cast-call", "_ = ((long)(Sink.Risky()));")]
+    [InlineData("lambda", "_ = (System.Func<int>)(() => n);")]
+    [InlineData("clone-as-itself", "_ = s;")]
+    public void AValueWrittenAsAStatement_IsAssignedToTheDiscard(string form, string expected)
+    {
+        Assert.Contains(expected, Emitted(Written(form)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AForLoopsValueClauses_AreAssignedToTheDiscard()
+    {
+        var loop = new ForStatement(LifetimeFragments.Run(Written("local")), f.Condition(), Written("sum"), HandBuiltModel.Block());
+
+        Assert.Contains("for (_ = n; flag; _ = n + 1)", LifetimeFragments.Emitted(HandBuiltModel.Block(loop)), StringComparison.Ordinal);
+    }
+
+    private Expression Written(string form)
+    {
+        var read = LifetimeFragments.Ref(n);
+        var wide = f.Model.Type("Int64");
+        var text = new ClassType("String", "Standard", new Scope(null), null, null) { Modifiers = new MemberModifiers { IsIntrinsic = true } };
+        var clone = new Method("Clone", text, [], new MemberModifiers { IsIntrinsic = true }) { DeclaringType = text };
+        return form switch
+        {
+            "local" => read,
+            "sum" => new BinaryExpression(HandBuiltModel.Node(), read, BinaryOperatorKind.Add, HandBuiltModel.Literal(f.Int32, 1L), f.Int32),
+            "cast" => new CastExpression(HandBuiltModel.Node(), read, wide, [], wide),
+            "cast-call" => new CastExpression(HandBuiltModel.Node(), f.Call(f.Risky), wide, [], wide),
+            "lambda" => new LambdaExpression(HandBuiltModel.Node(), [], read, null, false, new FunctionType([], f.Int32)),
+            _ => new InvocationExpression(HandBuiltModel.Node(),
+                new MemberAccessExpression(HandBuiltModel.Node(), LifetimeFragments.Ref(f.Local("s", text)), "Clone", text), [], text, clone, []),
+        };
+    }
+
     private static string Emitted(Expression statement)
     {
         return LifetimeFragments.Emitted(HandBuiltModel.Block(LifetimeFragments.Run(statement)));

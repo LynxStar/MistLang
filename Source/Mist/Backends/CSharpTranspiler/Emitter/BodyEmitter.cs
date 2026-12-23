@@ -2222,7 +2222,7 @@ internal static partial class BodyEmitter
     private static void EmitVariantComparison(
         Expression scrutinee, ComparisonPattern variant, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        var precedence = ClrEnumNumber.ComparedVariant(variant) is CastExpression ? PrefixPrecedence : GetPrecedence(BinaryOperatorKind.Equal);
+        var precedence = ClrEnumNumber.ComparedVariant(variant) is CastExpression || ComparesOpen(variant) ? PrefixPrecedence : GetPrecedence(BinaryOperatorKind.Equal);
         writer.Append("(");
         writer.Append(VariantTest(RenderAt(scrutinee, precedence, diagnostics), variant, diagnostics));
         writer.Append(")");
@@ -2237,6 +2237,12 @@ internal static partial class BodyEmitter
 
         var variant = ClrEnumNumber.ComparedVariant(comparison);
 
+        if(ComparesOpen(comparison))
+        {
+            var held = TemporaryName();
+            return $"(object){value} is {TypeNameEmitter.EmitAsPatternType(variant.Type)} {held} && {held} == {Render(variant, diagnostics)}";
+        }
+
         if(ComparesOnlyPresent(comparison))
         {
             var present = TemporaryName();
@@ -2250,6 +2256,12 @@ internal static partial class BodyEmitter
 
         var number = variant is CastExpression cast ? $"({TypeNameEmitter.Emit(cast.Type)}?)" : "";
         return $"{number}{value} == {Render(variant, diagnostics)}";
+    }
+
+    private static bool ComparesOpen(ComparisonPattern comparison)
+    {
+        var compared = Unaliased(TypeNameEmitter.Closed(comparison.NarrowedType));
+        return (OptionalUnion.InnerType(compared) ?? compared) is TypeParameter;
     }
 
     private static bool ComparesOnlyPresent(ComparisonPattern comparison)

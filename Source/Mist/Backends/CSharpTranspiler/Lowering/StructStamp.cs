@@ -18,24 +18,29 @@ internal static class StructStamp
 {
     public static string? ForStaticStorage(IMistType type, DiagnosticBag diagnostics)
     {
-        return RefinementClosings.StorageNeedsValue(TypeNameEmitter.Closed(type)) ? null : Of(type, diagnostics);
+        return RefinementClosings.StorageNeedsValue(TypeNameEmitter.Closed(type)) ? null : Of(type, diagnostics, Use.Static);
     }
 
     public static string? Of(IMistType element, DiagnosticBag diagnostics)
+    {
+        return Of(element, diagnostics, Use.Element);
+    }
+
+    private static string? Of(IMistType element, DiagnosticBag diagnostics, Use use)
     {
         var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(element));
 
         if(closed is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter))
         {
-            return Witnessed(parameter);
+            return Witnessed(parameter, use);
         }
 
-        return Needed(closed) ? Build(closed, diagnostics) : null;
+        return Needed(closed) ? Build(closed, diagnostics, use) : null;
     }
 
     public static string WithFactories(IMistType element, DiagnosticBag diagnostics)
     {
-        return Build(BodyEmitter.Unaliased(TypeNameEmitter.Closed(element)), diagnostics, factories: true);
+        return Build(BodyEmitter.Unaliased(TypeNameEmitter.Closed(element)), diagnostics, Use.Registration);
     }
 
     public static bool Stamps(IMistType element)
@@ -145,37 +150,50 @@ internal static class StructStamp
         OnReturn,
     }
 
-    private static string Build(IMistType type, DiagnosticBag diagnostics, bool factories = false)
+    private enum Use
+    {
+        Element,
+        Static,
+        Registration,
+    }
+
+    private static string Build(IMistType type, DiagnosticBag diagnostics, Use use)
     {
         return type switch
         {
-            TupleType tuple => $"({string.Join(", ", tuple.ElementTypes.Select(element => Part(element, diagnostics, factories)))})",
-            NamedTupleType named => $"({string.Join(", ", named.ElementTypes.Select(element => Part(element, diagnostics, factories)))})",
-            _ => DefaultSynthesis.Expression(type) ?? FromParts(type, diagnostics, factories),
+            TupleType tuple => $"({string.Join(", ", tuple.ElementTypes.Select(element => Part(element, diagnostics, use)))})",
+            NamedTupleType named => $"({string.Join(", ", named.ElementTypes.Select(element => Part(element, diagnostics, use)))})",
+            _ => DefaultSynthesis.Expression(type) ?? FromParts(type, diagnostics, use),
         };
     }
 
-    private static string Part(IMistType member, DiagnosticBag diagnostics, bool factories)
+    private static string Part(IMistType member, DiagnosticBag diagnostics, Use use)
     {
         var closed = BodyEmitter.Unaliased(TypeNameEmitter.Closed(member));
 
         if(closed is TypeParameter parameter && ClosingWitnesses.IsWitnessed(parameter))
         {
-            return Witnessed(parameter);
+            return Witnessed(parameter, use);
         }
 
-        return Needed(closed) || (factories && StampRepresentation.KeepsFactory(closed))
-            ? Build(closed, diagnostics, factories)
+        return Needed(closed) || (use == Use.Registration && StampRepresentation.KeepsFactory(closed))
+            ? Build(closed, diagnostics, use)
             : DefaultSynthesis.StorageZero(closed) ?? $"default({TypeNameEmitter.Emit(closed)})";
     }
 
-    private static string Witnessed(TypeParameter parameter)
+    private static string Witnessed(TypeParameter parameter, Use use)
     {
+        if(use == Use.Static)
+        {
+            StorageStamping.ReadsStatic(parameter);
+            return $"{SlotReach.Read(parameter)}.StaticStamp()";
+        }
+
         StorageStamping.ReadsUnwitnessed(parameter);
         return $"{SlotReach.Read(parameter)}.Stamp()";
     }
 
-    private static string FromParts(IMistType type, DiagnosticBag diagnostics, bool factories)
+    private static string FromParts(IMistType type, DiagnosticBag diagnostics, Use use)
     {
         if(((type as ConstructedType)?.Definition ?? type) is not StructType definition)
         {
@@ -190,7 +208,7 @@ internal static class StructStamp
 
         foreach(var member in StructAncestorFactory.MemberTypes(flattened))
         {
-            arguments.Add(Part(closing.Apply(member, interner: null), diagnostics, factories));
+            arguments.Add(Part(closing.Apply(member, interner: null), diagnostics, use));
         }
 
         arguments.Add($"default({StructAncestorFactory.MarkerType})");

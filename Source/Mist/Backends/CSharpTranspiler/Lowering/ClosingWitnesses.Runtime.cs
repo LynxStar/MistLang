@@ -86,6 +86,15 @@ internal sealed partial class ClosingWitnesses
             }
 
             writer.WriteBlankLine();
+            writer.WriteLine("public T StaticStamp()");
+
+            using(writer.Block())
+            {
+                var zero = StorageStamping.StampsStatics() ? $"{TypeNames.Of("MistStamp")}.Static(typeof(T)) is T held ? held : default(T)" : "default(T)";
+                writer.WriteLine($"return stamp == null ? {zero} : stamp(Values);");
+            }
+
+            writer.WriteBlankLine();
             writer.WriteLine("public bool Same(object[] values)");
 
             using(writer.Block())

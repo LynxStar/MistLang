@@ -94,6 +94,46 @@ public sealed class RoutedStampRegistrationTests
     }
 
     [Fact]
+    public void StaticStorageReadThroughAWitnessTakesNoDeclaredDefault()
+    {
+        using var routes = SlotRoutes.Enter([n]);
+        var point = HandBuiltModel.Struct("Pt");
+        _ = GenericDefaultShapes.Slot(point, "X", slots.Int, HandBuiltModel.Literal(slots.Int, 5L));
+
+        var (emitted, runtime, closings) = EmitStatic(point);
+
+        Assert.Equal("__closing_T.StaticStamp()", emitted);
+        Assert.Contains("return stamp == null ? MistStamp.Static(typeof(T)) is T held ? held : default(T) : stamp(Values);", closings, StringComparison.Ordinal);
+        Assert.DoesNotContain("typeof(Pt)", StaticLookup(runtime), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void StaticStorageKeepsTheSlotOfAHolderNoStampableParameterReceives()
+    {
+        using var routes = SlotRoutes.Enter([n]);
+
+        var (_, runtime, _) = EmitStatic(holder);
+
+        Assert.Contains(Registered, StaticLookup(runtime), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStaticStructPassesTheStaticRuleToThePartItsParameterFills()
+    {
+        using var routes = SlotRoutes.Enter([n]);
+        var wrap = HandBuiltModel.Struct("Wrap");
+        wrap.FieldsList.Add(new Field("cell", slots.Closed(cell, slots.Literal(7)), default, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = wrap });
+        var filled = new TypeParameter("T", 0, wrap.Scope, wrap);
+        wrap.TypeParametersList.Add(filled);
+        wrap.FieldsList.Add(new Field("value", filled, default, new MemberModifiers { Accessibility = Accessibility.Public }) { DeclaringType = wrap });
+        using var witnesses = ClosingWitnesses.Enter([t]);
+        var closed = slots.Closed(wrap, t);
+
+        Assert.Contains("__closing_T.StaticStamp()", StructStamp.ForStaticStorage(closed, new DiagnosticBag()), StringComparison.Ordinal);
+        Assert.Contains("__closing_T.Stamp()", StructStamp.Of(closed, new DiagnosticBag()), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AProgramThatRoutesNoSlotByValueRegistersNothingForTheHolder()
     {
         using var routes = SlotRoutes.Enter([]);
@@ -118,6 +158,28 @@ public sealed class RoutedStampRegistrationTests
         }
 
         return (writer.ToString(), Unix(runtime), Unix(closings));
+    }
+
+    private (string? Emitted, string Runtime, string Closings) EmitStatic(IMistType argument)
+    {
+        var registry = HandBuiltModel.Class("Reg");
+        var last = new TypeParameter("T", 0, registry.Scope, registry);
+        registry.TypeParametersList.Add(last);
+        _ = slots.Closed(registry, argument);
+        var runtime = new CSharpWriter();
+        var closings = new CSharpWriter();
+        using var witnesses = ClosingWitnesses.Enter([last]);
+        using var stamping = StorageStamping.Enter(slots.Refinements.Built.Model);
+
+        var emitted = StructStamp.ForStaticStorage(last, new DiagnosticBag());
+        StorageStamping.Emit(runtime);
+        ClosingWitnesses.Emit(closings);
+        return (emitted, Unix(runtime), Unix(closings));
+    }
+
+    private static string StaticLookup(string runtime)
+    {
+        return runtime[runtime.IndexOf("object Static(", StringComparison.Ordinal)..];
     }
 
     private static string Unix(CSharpWriter writer)

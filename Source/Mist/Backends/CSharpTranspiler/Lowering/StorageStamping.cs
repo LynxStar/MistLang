@@ -30,6 +30,9 @@ internal static class StorageStamping
     private static List<IMistType>? witnessed;
 
     [ThreadStatic]
+    private static List<IMistType>? statics;
+
+    [ThreadStatic]
     private static bool used;
 
     [ThreadStatic]
@@ -40,6 +43,7 @@ internal static class StorageStamping
         program = model;
         open = null;
         witnessed = null;
+        statics = null;
         used = false;
         hidden = null;
         return new Scope();
@@ -80,6 +84,21 @@ internal static class StorageStamping
     {
         (witnessed ??= []).Add(element);
         used = true;
+    }
+
+    /// <summary>
+    /// Static storage starts from the zero, not from a declared default, unless the zero would lose a slot. Its type
+    /// parameter need not be stampable, so every closing is followed.
+    /// </summary>
+    public static void ReadsStatic(TypeParameter type)
+    {
+        (statics ??= []).Add(type);
+        used |= SlotRoutes.RoutesAny;
+    }
+
+    public static bool StampsStatics()
+    {
+        return program is not null && statics is not null && SlotRoutes.RoutesAny;
     }
 
     /// <summary>
@@ -193,15 +212,23 @@ internal static class StorageStamping
 
     private static void EmitRegistrar(CSharpWriter writer)
     {
-        writer.WriteLine($"public static object Default({TypeNames.Of("System.Type")} type)");
+        EmitLookup(writer, "Default", program is null ? [] : Stamped(StampInstantiations.Close(program, open ?? []), nameable: true)
+            .Concat(Stamped(StampInstantiations.Close(program, witnessed ?? []), nameable: true)
+                .Where(type => SlotSensitivity.RoutedClosings(type).Count == 0)));
+
+        if(StampsStatics())
+        {
+            writer.WriteBlankLine();
+            EmitLookup(writer, "Static", Stamped(StampInstantiations.Closings(program!, statics!), nameable: true).Where(HoldsRouted));
+        }
+    }
+
+    private static void EmitLookup(CSharpWriter writer, string name, IEnumerable<IMistType> registered)
+    {
+        writer.WriteLine($"public static object {name}({TypeNames.Of("System.Type")} type)");
         using(writer.Block())
         {
-            var registered = program is null ? [] : Stamped(StampInstantiations.Close(program, open ?? []), nameable: true)
-                .Concat(Stamped(StampInstantiations.Close(program, witnessed ?? []), nameable: true)
-                    .Where(type => SlotSensitivity.RoutedClosings(type).Count == 0))
-                .DistinctBy(TypeNameEmitter.Emit, StringComparer.Ordinal);
-
-            foreach(var type in registered)
+            foreach(var type in registered.DistinctBy(TypeNameEmitter.Emit, StringComparer.Ordinal))
             {
                 writer.WriteLine($"if(type == typeof({TypeNameEmitter.Emit(type)}))");
                 using(writer.Block())
@@ -242,6 +269,7 @@ internal static class StorageStamping
             program = null;
             open = null;
             witnessed = null;
+            statics = null;
             hidden = null;
         }
     }

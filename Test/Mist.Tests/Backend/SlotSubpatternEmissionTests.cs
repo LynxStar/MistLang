@@ -128,6 +128,24 @@ public sealed class SlotSubpatternEmissionTests
             PropertyPatternEmissionTests.Emit(Is(slots.Refinements.Built.Type("Object"), pattern)));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ConjunctsAfterARefinedTypeTestShareTheStructItsGetterWrites(bool writes)
+    {
+        var tick = Ticking(out var next);
+        var five = slots.Closed(tick, slots.Literal(5));
+        var count = Member("Count", Equal(0));
+        var refined = new TypeTestPattern(HandBuiltModel.Node(), HandBuiltModel.Refined(five, "Fresh"), null, refinement: Clause(five, count));
+        next = writes ? next : count;
+        var pattern = Both(five, refined, Clause(five, Slotted(Equal(5), tick), next), Clause(five, Member("Hits", Equal(1))));
+
+        Assert.Equal(writes
+                ? "(row is Probe.Tick<Const_5> and { } __e1 && ((__e1 is { Count: 0 }) && ((Probe.Tick<Const_5>.N is 5) && (__e1.Next is 1)) && (__e1 is { Hits: 1 })))"
+                : "(row is Probe.Tick<Const_5> and { Count: 0 } and { } __e1 and { } __e2 && (Probe.Tick<Const_5>.N is 5) && (__e1 is { Count: 0 }) && (__e2 is { Hits: 1 }))",
+            PropertyPatternEmissionTests.Emit(Is(slots.Refinements.Built.Type("Object"), pattern)));
+    }
+
     [Fact]
     public void AStructFieldIsTestedOnACopy()
     {

@@ -128,6 +128,15 @@ public sealed class EnumVariantPatternEmissionTests
     [InlineData("IHas", "Monies", "(x is Probe.Money __e1 && __e1 == ((Probe.Money)Probe.Monies.North))")]
     [InlineData("Points", "Points", "(x == Probe.Points.North)")]
     [InlineData("unknown", "Points", "(x == Probe.Points.North)")]
+    [InlineData("Money", "Wallets", "(x == ((Probe.Money)((Probe.Wallet)Probe.Wallets.North)))")]
+    [InlineData("Money?", "Wallets", "(x == ((Probe.Money)((Probe.Wallet)Probe.Wallets.North)))")]
+    [InlineData("Money", "MoreWallets", "(x == ((Probe.Money)((Probe.Wallet)(Probe.Wallets)Probe.MoreWallets.North)))")]
+    [InlineData("Size", "Extents", "(object.Equals(x, (Probe.Size)(Probe.Extent)Probe.Extents.North))")]
+    [InlineData("Size?", "Extents", "(object.Equals(x, (Probe.Size)(Probe.Extent)Probe.Extents.North))")]
+    [InlineData("IHas", "Wallets", "(object.Equals(x, (Probe.Wallet)Probe.Wallets.North))")]
+    [InlineData("Size", "Mixes", "(object.Equals(x, ((Union_Int32_Money_Size)Probe.Mixes.North).Payload))")]
+    [InlineData("Size?", "Mixes", "(object.Equals(x, ((Union_Int32_Money_Size)Probe.Mixes.North).Payload))")]
+    [InlineData("Money", "Mixes", "((((Union_Int32_Money_Size)Probe.Mixes.North).Payload is Probe.Money __e1 ? x is Probe.Money __e2 && __e2 == __e1 : object.Equals(x, ((Union_Int32_Money_Size)Probe.Mixes.North).Payload)))")]
     public void AVariantHoldingAnObjectIsComparedByValue(string input, string constant, string expected)
     {
         var contract = new AbstractType("IHas", "Probe", null, null, null) { Assembly = direction.Assembly };
@@ -142,7 +151,12 @@ public sealed class EnumVariantPatternEmissionTests
             DeclaringType = money,
         });
         var points = over("Points", point);
-        var declared = new IMistType[] { contract, point, nearer, size, money, points, over("MorePoints", points), over("Sizes", size), over("Monies", money) }
+        var (wallet, extent) = (HandBuiltModel.Class("Wallet"), HandBuiltModel.Struct("Extent"));
+        (wallet.CloneSourceType, extent.CloneSourceType, wallet.Assembly, extent.Assembly) = (money, size, direction.Assembly, direction.Assembly);
+        wallet.BaseAbstractTypes.Add(contract);
+        var wallets = over("Wallets", wallet);
+        var declared = new IMistType[] { contract, point, nearer, size, money, points, over("MorePoints", points), over("Sizes", size), over("Monies", money),
+            wallets, over("MoreWallets", wallets), over("Extents", extent), over("Mixes", new UnionType([size, money, built.Type("Int32")])) }
             .ToDictionary(type => type.Name);
         declared["unknown"] = UnknownType.Instance;
         var compared = declared[input.TrimEnd('?')];

@@ -59,15 +59,31 @@ internal static class OperatorChains
         for(var next = Next(Plain(from)); next is not null; next = Next(Plain(next)))
         {
             steps.Add(next);
-            var value = Plain(next);
 
-            if(EnumClosings.Declared(value) is null && (ConversionClassifier.IsFree(value, held, interner: null) || ConversionClassifier.IsFree(held, value, interner: null)))
+            if(HeldValues(next, held).Any())
             {
                 return steps;
             }
         }
 
         return null;
+    }
+
+    public static IEnumerable<IMistType> HeldValues(IMistType value, IMistType held)
+    {
+        var plain = Plain(value);
+
+        return plain is UnionType union && !OptionalUnion.IsOptional(union)
+            ? union.Constituents.Select(Plain).Where(constituent => IsValueOf(constituent, held))
+            : IsValueOf(plain, held) ? [value] : [];
+    }
+
+    private static bool IsValueOf(IMistType value, IMistType held)
+    {
+        return ConversionRelation.CloneSourceOf(value) is not null
+            ? ConversionRelation.IsWithinAsItself(value, held) || ConversionRelation.IsWithinAsItself(held, value)
+            : EnumClosings.Declared(value) is null
+                && (ConversionClassifier.IsFree(value, held, interner: null) || ConversionClassifier.IsFree(held, value, interner: null));
     }
 
     private static bool Holds(IMistType target, IMistType held)

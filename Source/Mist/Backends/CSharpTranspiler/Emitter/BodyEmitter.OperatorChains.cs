@@ -85,6 +85,11 @@ internal static partial class BodyEmitter
         var casts = string.Concat(steps.Reverse().Select(step => $"({TypeNameEmitter.Emit(step)})"));
         var constant = $"{casts}{RenderAt(variant, PrefixPrecedence, diagnostics)}";
 
+        if(Unaliased(TypeNameEmitter.Closed(steps[^1])) is UnionType union && !OptionalUnion.IsOptional(union))
+        {
+            return PayloadTest(value, $"({constant}).Payload", OperatorChains.HeldValues(union, held).Where(part => ComparesWith(part, part, variant.Type)));
+        }
+
         if(ComparesWith(steps[^1], steps[^1], variant.Type))
         {
             var narrowed = TemporaryName();
@@ -92,6 +97,17 @@ internal static partial class BodyEmitter
         }
 
         return $"object.Equals({value}, {constant})";
+    }
+
+    private static string PayloadTest(string value, string payload, IEnumerable<IMistType> comparing)
+    {
+        var arms = string.Concat(comparing.Select(part =>
+        {
+            var (constant, narrowed, type) = (TemporaryName(), TemporaryName(), TypeNameEmitter.EmitAsPatternType(part));
+            return $"{payload} is {type} {constant} ? {value} is {type} {narrowed} && {narrowed} == {constant} : ";
+        }));
+
+        return arms.Length == 0 ? $"object.Equals({value}, {payload})" : $"({arms}object.Equals({value}, {payload}))";
     }
 
     private static bool ComparesWith(IMistType left, IMistType value, IMistType variant)

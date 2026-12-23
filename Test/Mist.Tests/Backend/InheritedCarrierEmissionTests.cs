@@ -108,6 +108,24 @@ public sealed class InheritedCarrierEmissionTests
     }
 
     [Fact]
+    public void AClassOutsideDerivingFromANestedGenericDeclaresOneCarrierHoweverManyClosingsThatHas()
+    {
+        var (native, part) = DeclareNative();
+        var (entry, leaving) = (Declare("Entry"), Declare("Leaving"));
+        var inner = Declare("Inner", entry);
+        var parameter = new TypeParameter("T", 0, inner.Scope, inner);
+        inner.TypeParametersList.Add(parameter);
+        (entry.BaseType, inner.BaseType, leaving.BaseType) = (native, native, built.Interner.GetOrCreateConstructedType(inner, [built.Type("Int32")]));
+        _ = built.Interner.GetOrCreateConstructedType(inner, [built.Type("Boolean")]);
+        inner.FieldsList.Add(new Field("Own", built.Interner.GetOrCreateUnionType([parameter, built.Type("String")]), OwnershipKind.Unrestricted, Public with { Accessibility = Accessibility.Private }) { DeclaringType = inner });
+        AddToSelf(entry, leaving);
+
+        var emitted = EmitCarriers([[part, built.Type("String")]], [entry, inner, leaving], leaving);
+
+        Assert.Equal(2, emitted.Split("readonly struct Union_Part_String").Length);
+    }
+
+    [Fact]
     public void AClassOutsideDerivingFromAClassThatDeclaresNoCarrierDeclaresItsOwn()
     {
         var (native, part) = DeclareNative();
@@ -120,10 +138,6 @@ public sealed class InheritedCarrierEmissionTests
         Assert.Contains("\n    protected readonly struct Union_Part_String", emitted, StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// <c>Hidden</c> is private to the class around both, and only <c>Entry</c> can declare a struct that also names a type
-    /// its .NET base nests.
-    /// </summary>
     [Theory]
     [InlineData(false, "private readonly struct")]
     [InlineData(true, "private protected readonly struct")]

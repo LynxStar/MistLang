@@ -74,7 +74,7 @@ internal sealed class UnionCarriers
         var restrictions = CarrierVisibility.Restrictions(carrier.Union, emitted: true).Where(restriction => !restriction.AssemblyAccess).ToList();
         var holders = hierarchy.Where(type => IsAmbient(type.BaseType!)).SelectMany(Closings).Where(isAble).ToList();
         var shared = holders.Select(type => (Type: type, Outer: holders.Find(outer => Shares(type, outer, carrier, hierarchy)))).ToList();
-        var leaving = shared.Where(entry => entry.Outer is not null).SelectMany(entry => Leaving(entry.Type, entry.Outer!, hierarchy)).SelectMany(Closings).Where(isAble);
+        var leaving = shared.Where(entry => entry.Outer is not null).SelectMany(entry => Leaving(entry.Type, entry.Outer!, hierarchy)).Distinct().SelectMany(Closings).Where(isAble);
         foreach(var type in shared.Where(entry => entry.Outer is null).Select(entry => entry.Type).Concat(leaving))
         {
             var (access, isAssemblyOnly) = UnionSpecialization.InheritedAccess(carrier.Union, type);
@@ -222,8 +222,8 @@ internal sealed class UnionCarriers
 
     internal sealed record Carrier(string Name, UnionType Union, CarrierVisibility.Site? Site)
     {
-        // Nothing can be declared in a .NET class, so each Mist class that derives from one directly holds the carriers of
-        // its protected types. Unrelated classes hold their own, and only the simple name finds the one in reach.
+        // Nothing can be declared in a .NET class, so the Mist classes that derive from one hold the carriers of its protected
+        // types, as Inherited places them. Unrelated classes hold their own, and only the simple name finds the one in reach.
         public bool IsInherited { get; init; }
 
         public IReadOnlyList<UnionType> Spelled { get; init; } = [Union];

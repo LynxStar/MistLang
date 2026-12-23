@@ -140,6 +140,43 @@ public sealed partial class StorageWriteSummaryTests
         Assert.Empty(writes[(constructs, StorageAccess.Read)]);
     }
 
+    [Theory]
+    [InlineData(Held.Writer, false, true)]
+    [InlineData(Held.Writer, true, true)]
+    [InlineData(Held.WriterOfInt, false, false)]
+    [InlineData(Held.Harmless, false, false)]
+    [InlineData(Held.Harmless, true, false)]
+    [InlineData(Held.Primitive, false, false)]
+    public void AConstructionOfATypeParameterRunsWhatTheTypeACallerClosesItWithRuns(Held held, bool declaresConstructor, bool expected)
+    {
+        var types = new HeldTypes(this);
+        if(declaresConstructor)
+        {
+            foreach(var type in types.All)
+            {
+                _ = type.Constructor([], Body());
+            }
+        }
+
+        var helper = new Generic("Helper", "Z");
+        var make = helper.Method("Make", [], null);
+        var built = BindingFragments.Parameter(make, "U");
+        make.Body!.Statements = Body(new NewExpression(Node(), built, [], constructor: null, [], parameterTypes: null)).Statements;
+        var twice = helper.Method("Twice", [], null);
+        var handed = BindingFragments.Parameter(twice, "V");
+        twice.Body!.Statements = Body(Call(Callee(This(helper.Type), make, handed), make)).Statements;
+        var outer = new Generic("Outer", "T");
+        var closed = types.Closed(held, outer.T);
+        var direct = outer.Method("Direct", [], Body(Call(Callee(This(helper.Type), make, closed), make)));
+        var through = outer.Method("Through", [], Body(Call(Callee(This(helper.Type), twice, closed), twice)));
+
+        var writes = Gather([.. types.All, helper, outer]);
+
+        Assert.Equal(expected ? Set(outer.T) : Set(), writes[(direct, StorageAccess.Read)]);
+        Assert.Equal(expected ? Set(outer.T) : Set(), writes[(through, StorageAccess.Read)]);
+        Assert.Empty(writes[(make, StorageAccess.Read)]);
+    }
+
     private static void Block(Generic owner, params DefaultEntry[] entries)
     {
         owner.Type.DefaultBlock = new DefaultBlock(entries, new DefaultBlockDeclarationNode());

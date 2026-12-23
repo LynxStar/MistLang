@@ -437,7 +437,7 @@ public sealed class AbsorbedAbstractsTests
             Assert.StartsWith("__mistDefault", called, StringComparison.Ordinal);
             Assert.Null(QualifiedCall.Name(type, overload));
             var text = Emit(type);
-            Assert.Contains($"int {called}(int value)", text, StringComparison.Ordinal);
+            Assert.Contains($"public int {called}(int value)", text, StringComparison.Ordinal);
             Assert.DoesNotContain("int Label(int value)", text, StringComparison.Ordinal);
         }
     }
@@ -496,6 +496,38 @@ public sealed class AbsorbedAbstractsTests
         Assert.Contains($"int ISay.GetHashCode() => this.{names[0]}();", text, StringComparison.Ordinal);
         Assert.Contains($"int ITag.GetHashCode() => this.{names[1]}();", text, StringComparison.Ordinal);
         Assert.DoesNotContain("public int GetHashCode()", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, false, false, true)]
+    [InlineData(false, false, false, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, false)]
+    public void ADefaultThatMayWriteItsStruct_AnswersItsClosingOnTheStructItself(bool competing, bool isReadonly, bool isReadonlyDefault, bool answers)
+    {
+        var (say, tag) = (Abstract("ISay"), Abstract("ITag"));
+        var step = new Method("Step", model.Type("Int32"), [], DeclarationFragments.Public) { DeclaringType = say };
+        var next = new Method("Next", step.ReturnType, [], DeclarationFragments.Public with { IsReadonly = isReadonlyDefault })
+        {
+            DeclaringType = say,
+            Body = HandBuiltModel.Block(new ReturnStatement(
+                new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), step), [], step.ReturnType, step, []), step.ReturnType)),
+        };
+        say.MethodsList.AddRange([next, step]);
+        _ = Default(tag, "Next");
+        var type = new StructType("Leaf", "Probe", new Scope(null), null, null) { Modifiers = DeclarationFragments.Public with { IsReadonly = isReadonly } };
+        if(competing)
+        {
+            type.BaseAbstractTypes.AddRange([say, tag]);
+        }
+        else
+        {
+            type.BaseType = Struct("Root", null, say);
+        }
+
+        var (called, text) = (QualifiedCall.Name(type, next, say), Emit(type));
+
+        Assert.Equal(answers, text.Contains($"int ISay.Next() => this.{called}();", StringComparison.Ordinal));
     }
 
     [Theory]

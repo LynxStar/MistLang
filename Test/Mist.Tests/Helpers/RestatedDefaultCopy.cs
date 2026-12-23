@@ -11,7 +11,8 @@ namespace Mist.Tests.Helpers;
 
 /// <summary>
 /// <c>Outer.INest</c> has a default <c>Run</c> whose body alone names its type parameter, in a union that has it written
-/// per instance, and the program calls it with <c>Outer</c>'s restricted <c>Inner</c>.
+/// per instance, and the program calls it with <c>Outer</c>'s restricted <c>Inner</c>. A default that is not generic names
+/// <c>Inner</c> itself.
 /// </summary>
 internal sealed class RestatedDefaultCopy
 {
@@ -20,7 +21,7 @@ internal sealed class RestatedDefaultCopy
     private readonly ClassType outer;
     private readonly AbstractType contract;
 
-    public RestatedDefaultCopy(Accessibility access)
+    public RestatedDefaultCopy(Accessibility access, bool isGeneric = true)
     {
         self = Built.Model.AddSelfAssembly("probe");
         self.CompilationUnits.Add(unit);
@@ -31,26 +32,38 @@ internal sealed class RestatedDefaultCopy
         var integer = Built.Type("Int32");
         var parameter = new TypeParameter("T", 0, contract.Scope, null);
         _ = Built.Interner.GetOrCreateUnionType([parameter, Built.Type("String")]);
-        var creation = new NewExpression(HandBuiltModel.Node(), parameter, [], null, [], []);
+        var creation = new NewExpression(HandBuiltModel.Node(), isGeneric ? parameter : Inner, [], null, [], []);
         var run = new Method("Run", integer, [], Public)
         {
             DeclaringType = contract,
             Body = HandBuiltModel.Block(new ExpressionStatement(creation), new ReturnStatement(HandBuiltModel.Literal(integer, 1), integer)),
         };
-        parameter.DeclaringMethod = run;
-        run.TypeParametersList.Add(parameter);
         contract.MethodsList.Add(run);
-        Built.Model.GenericCalls.Record(run, [Inner]);
+        if(isGeneric)
+        {
+            parameter.DeclaringMethod = run;
+            run.TypeParametersList.Add(parameter);
+            Built.Model.GenericCalls.Record(run, [Inner]);
+        }
     }
 
     public HandBuiltModel Built { get; } = new();
 
     public ClassType Inner { get; }
 
-    public void ClassTakingTheDefault(bool nested)
+    public ClassType ClassTakingTheDefault(bool nested)
     {
         var owner = nested ? outer : null;
-        Declare(new ClassType("Taking", "Probe", new Scope(owner?.Scope), owner, null), Accessibility.Public).BaseAbstractTypes.Add(contract);
+        var type = Declare(new ClassType("Taking", "Probe", new Scope(owner?.Scope), owner, null), Accessibility.Public);
+        type.BaseAbstractTypes.Add(contract);
+        return type;
+    }
+
+    public void ClassAnsweringTheSlot()
+    {
+        var integer = Built.Type("Int32");
+        var type = ClassTakingTheDefault(nested: false);
+        type.MethodsList.Add(new Method("Run", integer, [], Public) { DeclaringType = type, Body = Returning(HandBuiltModel.Literal(integer, 1)) });
     }
 
     public StructType StructTakingTheDefault(bool nested)

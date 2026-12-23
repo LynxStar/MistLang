@@ -176,7 +176,7 @@ internal sealed partial class UnionSpecialization
             dependencies = new NestedUnionDependencies(model, instances, methods.Keys, moving);
         }
 
-        dependencies.CoverExposures(instances);
+        dependencies.CoverExposures(model, instances);
         return dependencies;
     }
 
@@ -300,7 +300,8 @@ internal sealed partial class UnionSpecialization
 
     public static string Name(Method method, IReadOnlyList<IMistType> arguments)
     {
-        return Name(method.Name, Normalized(ParametersOf(method), arguments));
+        var name = Name(method.Name, Normalized(ParametersOf(method), arguments));
+        return active?.blocks.IndexAmongAlike(method.SourceDeclaration ?? method, arguments) is { } index ? $"{name}__o{index}" : name;
     }
 
     public static string Name(string declaredName, IReadOnlyList<IMistType> arguments)

@@ -76,7 +76,7 @@ internal static class BodyBinder
             _ => null,
         };
 
-        var bindingCtx = new BindingContext(scope, returnType: null);
+        var bindingCtx = new BindingContext(scope, returnType: null) { IsOutsideBody = true };
 
         var target = chain is BaseChainConstructorChainNode
             ? (constructor.DeclaringType as ConcreteType)?.BaseType
@@ -129,7 +129,7 @@ internal static class BodyBinder
         }
 
         var scope = new BodyScope(typeScope as InitializerScope ?? new InitializerScope(typeScope));
-        var bindingCtx = new BindingContext(scope, returnType: null);
+        var bindingCtx = new BindingContext(scope, returnType: null) { IsOutsideBody = true };
 
         using(bindingCtx.PushTargetType(memberType, memberTypeIsFailed))
         {

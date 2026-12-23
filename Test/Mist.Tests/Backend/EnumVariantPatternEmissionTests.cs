@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -116,19 +117,62 @@ public sealed class EnumVariantPatternEmissionTests
         Assert.Equal(expected, Emit(Is(Reference("x", held), new ComparisonPattern(HandBuiltModel.Node(), held, ComparisonKind.Equal, access))));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AVariantOverAnOpenParameter_IsAskedOfTheValueItHolds(bool optional)
+    {
+        var open = new TypeParameter("T", 0, new Scope(null), null);
+        IMistType held = optional ? new UnionType([open, built.Type("Void")]) : open;
+        var switched = new SwitchExpression(HandBuiltModel.Node(), Reference("v", held),
+        [
+            new SwitchArm(HandBuiltModel.Node(), Variant("South", held), null, Number(1)),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), held, null), null, Number(0)),
+        ], built.Type("Int32"));
+
+        Assert.Equal("((object)v is Probe.Direction __e1 && __e1 == Probe.Direction.North)", Emit(Is(Reference("v", held), Variant("North", held))));
+        Assert.Equal("v switch { var __e1 when (object)__e1 is Probe.Direction __e2 && __e2 == Probe.Direction.South => 1, var _ => 0 }", Emit(switched));
+    }
+
+    [Theory]
+    [InlineData("Direction", "(v == Probe.Direction.North)")]
+    [InlineData("Int32", "((object)v is Probe.Direction __e1 && __e1 == Probe.Direction.North)")]
+    public void AVariantOverAParameter_IsComparedInACopyOnlyWithAValueOfItsEnum(string closing, string expected)
+    {
+        var open = new TypeParameter("T", 0, new Scope(null), null);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([open], [closing == "Int32" ? built.Type(closing) : direction]));
+
+        Assert.Equal(expected, Emit(Is(Reference("v", open), Variant("North", open))));
+    }
+
     [Fact]
     public void AVariantOfAnEnumNestedInAClosedGeneric_IsComparedThroughThatClosing()
     {
-        var box = new ClassType("Box<>", "Probe", new Scope(null), null, null);
-        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
-        var nested = new EnumType("Direction", "Probe", null, box, null) { UnderlyingType = built.Type("Int32"), Assembly = direction.Assembly };
-        var held = built.Interner.GetOrCreateConstructedType(nested, [], built.Interner.GetOrCreateConstructedType(box, [built.Type("Int64")]));
-        var access = new MemberAccessExpression(HandBuiltModel.Node(),
-            new TypeReferenceExpression(HandBuiltModel.Node(), held), "North", held, member: new EnumMemberResult(direction.MembersList[0], nested));
+        var held = NestedInABoxOf("Int64");
 
-        Assert.Equal("(d == Probe.Box<long>.Direction.North)", Emit(Is(Reference("d", held), new ComparisonPattern(HandBuiltModel.Node(), held, ComparisonKind.Equal, access))));
+        Assert.Equal("(d == Probe.Box<long>.Direction.North)", Emit(Is(Reference("d", held), NestedNorth(held, held))));
         Assert.Equal("(d is var __e1 && (__e1?.Value > 5))",
             Emit(Is(Reference("d", held), new ComparisonPattern(HandBuiltModel.Node(), held, ComparisonKind.GreaterThan, Number(5)))));
+    }
+
+    [Theory]
+    [InlineData("the same closing", "(v == Probe.Box<long>.Direction.North)")]
+    [InlineData("another closing", "((object)v is Probe.Box<long>.Direction __e1 && __e1 == Probe.Box<long>.Direction.North)")]
+    [InlineData("a number", "((object)v is Probe.Box<long>.Direction __e1 && __e1 == Probe.Box<long>.Direction.North)")]
+    public void ANestedVariantOverAParameter_IsComparedInACopyOnlyWithAValueOfItsClosing(string filled, string expected)
+    {
+        var named = NestedInABoxOf("Int64");
+        IMistType closing = filled switch
+        {
+            "the same closing" => named,
+            "another closing" => built.Interner.GetOrCreateConstructedType((EnumType)named.Definition, [],
+                built.Interner.GetOrCreateConstructedType((ClassType)named.Enclosing!.Definition, [built.Type("Int32")])),
+            _ => built.Type("Int32"),
+        };
+        var open = new TypeParameter("T", 0, new Scope(null), null);
+        using var copy = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([open], [closing]));
+
+        Assert.Equal(expected, Emit(Is(Reference("v", open), NestedNorth(named, open))));
     }
 
     [Fact]
@@ -259,6 +303,22 @@ public sealed class EnumVariantPatternEmissionTests
             disjunction ? ["Direction.North", "Direction.South"] : ["Direction.North"],
             refusals.Select(refusal => Assert.IsType<SymbolValue>(Assert.Single(refusal.Arguments)).Spelling));
         Assert.DoesNotContain("Probe.Direction.North", writer.ToString(), StringComparison.Ordinal);
+    }
+
+    private ConstructedType NestedInABoxOf(string argument)
+    {
+        var box = new ClassType("Box<>", "Probe", new Scope(null), null, null);
+        box.TypeParametersList.Add(new TypeParameter("T", 0, box.Scope, box));
+        var nested = new EnumType("Direction", "Probe", null, box, null) { UnderlyingType = built.Type("Int32"), Assembly = direction.Assembly };
+        return built.Interner.GetOrCreateConstructedType(nested, [], built.Interner.GetOrCreateConstructedType(box, [built.Type(argument)]));
+    }
+
+    private ComparisonPattern NestedNorth(ConstructedType named, IMistType over)
+    {
+        var access = new MemberAccessExpression(HandBuiltModel.Node(),
+            new TypeReferenceExpression(HandBuiltModel.Node(), named), "North", named, member: new EnumMemberResult(direction.MembersList[0], (EnumType)named.Definition));
+
+        return new ComparisonPattern(HandBuiltModel.Node(), over, ComparisonKind.Equal, access);
     }
 
     private ComparisonPattern Constant(ComparisonKind kind, int value)

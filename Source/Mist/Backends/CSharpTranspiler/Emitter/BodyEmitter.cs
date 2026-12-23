@@ -1018,6 +1018,7 @@ internal static partial class BodyEmitter
         }
 
         RefuseSuspendedWrite(expression, diagnostics);
+        RefuseSuspendedReceiver(expression, diagnostics);
         RefuseSuspendedArgument(expression, diagnostics);
         using var viewed = ThroughAncestor(expression);
 
@@ -1157,7 +1158,7 @@ internal static partial class BodyEmitter
 
                 writer.Append(needsAwait
                     ? $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run(async () => "
-                    : $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run(() => ");
+                    : $"{TypeNames.Of("System.Threading.Tasks.Task")}.Run{TaskProjection.RunArgument(lift.Type)}(() => ");
                 var enclosingBlocking = blockingAwaits;
                 blockingAwaits = false;
                 try
@@ -1524,6 +1525,9 @@ internal static partial class BodyEmitter
 
             case AssignmentExpression assignment when UnsafeReach.ConditionalAssignment(assignment, diagnostics) is { } selected:
                 writer.Append(selected);
+                break;
+
+            case AssignmentExpression assignment when EmitPlaceStore(assignment, writer, diagnostics):
                 break;
 
             case AssignmentExpression assignment:
@@ -3151,7 +3155,7 @@ internal static partial class BodyEmitter
 
     private static string? CollidingName(Method? method, IMistType? receiverType, Expression? receiverExpression, bool throughClosing = false)
     {
-        var held = receiverExpression is null or ThisExpression ? EnclosingType : receiverType;
+        var held = receiverExpression is null or ThisExpression ? ImplicitReceiver : receiverType;
 
         if(ConfinedDefaultRelays.Name(receiverType, method, selectedClosing: null) is { } relay)
         {
@@ -3168,7 +3172,7 @@ internal static partial class BodyEmitter
             return answered;
         }
 
-        var copying = receiverExpression is ThisExpression && !throughClosing ? EnclosingType ?? receiverType : receiverType ?? (receiverExpression is null ? EnclosingType : null);
+        var copying = receiverExpression is ThisExpression && !throughClosing ? ImplicitReceiver ?? receiverType : receiverType ?? (receiverExpression is null ? ImplicitReceiver : null);
         if(AbstractDispatch.RestatedCallName(method, copying) is { } restated)
         {
             return restated;

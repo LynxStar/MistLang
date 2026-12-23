@@ -163,6 +163,27 @@ public sealed class RestatedDefaultClosingEmissionTests
         Assert.Equal("return ((Probe.ISized)d).Tick(2, v);", Returned(Routed(Conformer(structure, reversed: false), ring), "Use"));
     }
 
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(2, true)]
+    public void ACallOrGroupOnAnotherValuePassesTheValueOfTheClosingItSelected(int selected, bool reversed)
+    {
+        var ring = HandBuiltSlots.Generic(HandBuiltModel.Class("Ring<>"), "N", slots.Int);
+        var tick = Method(sized, "Tick", new LiteralBody(0L), new Parameter("v", slots.Closed(ring, sized.TypeParametersList[0])));
+        var other = new Parameter("d", Conformer(structure: false, reversed));
+        var argument = new Parameter("v", slots.Closed(ring, slots.Literal(selected)));
+        var closing = slots.Closed(sized, slots.Literal(selected));
+        _ = Method(atOne, "Use", new CallBody(tick, other, argument) { DefaultClosing = closing }, other, argument);
+        _ = Method(atOne, "UseGroup", new GroupBody(tick, atOne, argument.Type) { On = other, DefaultClosing = closing }, other);
+
+        var lines = Routed(Conformer(structure: false, reversed: false), ring);
+
+        Assert.Equal($"return ((Probe.ISized)d).Tick({selected}, v);", Returned(lines, "Use"));
+        Assert.Contains($".Tick({selected}, __arg0)", Returned(lines, "UseGroup"), StringComparison.Ordinal);
+    }
+
     private ConcreteType Conformer(bool structure, bool reversed)
     {
         ConcreteType conformer = structure ? HandBuiltModel.Struct("Conformer") : HandBuiltModel.Class("Conformer");
@@ -192,8 +213,11 @@ public sealed class RestatedDefaultClosingEmissionTests
             {
                 DefaultClosing = closing
             },
-            GroupBody { Slot: var slot, Self: var self, Argument: var argument } => new FunctionReferenceExpression(
-                HandBuiltModel.Node(), new ThisExpression(HandBuiltModel.Node(), self), slot, new FunctionType([argument], slots.Int)),
+            GroupBody { Slot: var slot, Self: var self, Argument: var argument, On: var on, DefaultClosing: var closing } => new FunctionReferenceExpression(
+                HandBuiltModel.Node(), on is null ? new ThisExpression(HandBuiltModel.Node(), self) : Read(on), slot, new FunctionType([argument], slots.Int))
+            {
+                DefaultClosing = closing
+            },
             LiteralBody { Value: var value } => HandBuiltModel.Literal(slots.Int, value),
             _ => null,
         };
@@ -250,7 +274,12 @@ public sealed class RestatedDefaultClosingEmissionTests
 
     private sealed record LiteralBody(long Value) : MethodBody;
 
-    private sealed record GroupBody(Method Slot, AbstractType Self, IMistType Argument) : MethodBody;
+    private sealed record GroupBody(Method Slot, AbstractType Self, IMistType Argument) : MethodBody
+    {
+        public Parameter? On { get; init; }
+
+        public ConstructedType? DefaultClosing { get; init; }
+    }
 
     private sealed record CallBody(Method Callee, Parameter? On = null, params Parameter[] Arguments) : MethodBody
     {

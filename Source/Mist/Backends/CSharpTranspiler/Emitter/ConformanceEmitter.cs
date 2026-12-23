@@ -65,7 +65,7 @@ internal static class ConformanceEmitter
         var (signature, arguments) = MethodEmitter.Forwarder(contract, mapping.Source, name, diagnostics, substitution);
         using var closed = substitution is null ? null : TypeNameEmitter.Substituting(substitution);
         SlotBridgeBody.EmitMapped(type, mapping.Source, contract, writer, signature,
-            $"{OverloadNames.Spelled(mapping.Source)}{typeParams}", arguments, mapping.Dispatch);
+            $"{MappedDefaultCall.Name(type, mapping.Source)}{typeParams}", arguments, mapping.Dispatch);
     }
 
     internal static bool IsDeclared(MethodMapping mapping)

@@ -56,7 +56,8 @@ internal static class SlotBridgeBody
         var completion = AsyncPromotion.IsPromoted(source) ? ".GetAwaiter().GetResult()" : "";
         if(completion.Length == 0 || source is null || !AsyncStructReceiver.AcceptsStorage(source))
         {
-            var receiver = source?.ImplementedClosing is null && HiddenBaseCall.ReceiverType(owner, source) is { } hidden ? $"(({TypeNameEmitter.Emit(hidden)})this)" : "this";
+            var hidden = MappedDefaultCall.Closing(owner, source) ?? (source?.ImplementedClosing is null ? HiddenBaseCall.ReceiverType(owner, source) : null);
+            var receiver = hidden is null ? "this" : $"(({TypeNameEmitter.Emit(hidden)})this)";
             var invocation = $"{receiver}.{member}({arguments}){completion}";
             var resultExpression = slot is null ? invocation : GenericReadonlyLoan.ForwardedResult(slot, source, invocation);
             writer.WriteLine($"{signature} => {resultExpression};");

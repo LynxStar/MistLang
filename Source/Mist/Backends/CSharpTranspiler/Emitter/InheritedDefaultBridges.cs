@@ -27,7 +27,7 @@ internal static class InheritedDefaultBridges
                     {
                         TypeEmitter.SeparateMember(writer, ref anyEmitted);
                         EmitMapping(type, method, arguments, UnionSpecialization.Copied(relay, arguments),
-                            arguments is null ? OverloadNames.Spelled(method.Source) : UnionSpecialization.Copied(method.SourceName, arguments), writer, diagnostics, isRelay: true);
+                            arguments is null ? MappedDefaultCall.Name(type, method.Source) : UnionSpecialization.Copied(method.SourceName, arguments), writer, diagnostics, isRelay: true);
                     }
 
                     break;

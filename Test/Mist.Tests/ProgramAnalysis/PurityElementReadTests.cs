@@ -8,6 +8,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
@@ -103,6 +104,46 @@ public sealed class PurityElementReadTests
         var finding = Assert.Single(findings);
         Assert.Equal("MIST0138", finding.Number.Value);
         Assert.Contains(refused, finding.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("coalesce", "a readonly field", true, null)]
+    [InlineData("switch", "a readonly field", true, null)]
+    [InlineData("coalesce", "a readonly field", false, null)]
+    [InlineData("switch", "a readonly field", false, null)]
+    [InlineData("coalesce", "a new value", true, null)]
+    [InlineData("coalesce", "a mutable field", true, "field 'Other'")]
+    [InlineData("switch", "a mutable field", true, "field 'Other'")]
+    public void APureMethodReadsAFieldOfTheStructItSelectsWhenEveryChoiceIsStable(string selection, string other, bool isAccess, string? refused)
+    {
+        var maybe = new UnionType([point, model.Type("Void")]);
+        var first = Static(Holder(selection == "coalesce" ? maybe : point, isStatic: true, isReadonly: true));
+        Expression second = other == "a new value"
+            ? new DefaultExpression(HandBuiltModel.Node(), point)
+            : Static(Declare(host, "Other", point, Public with { IsStatic = true, IsReadonly = other == "a readonly field" }));
+        var any = new CatchAllPattern(HandBuiltModel.Node(), integer, null);
+        Expression selected = selection == "coalesce"
+            ? new CoalesceExpression(HandBuiltModel.Node(), first, second, point)
+            : new SwitchExpression(HandBuiltModel.Node(), HandBuiltModel.Literal(integer, 0L),
+                [new SwitchArm(HandBuiltModel.Node(), new ComparisonPattern(HandBuiltModel.Node(), integer, ComparisonKind.Equal, HandBuiltModel.Literal(integer, 0L)), null, first),
+                    new SwitchArm(HandBuiltModel.Node(), any, null, second)], point);
+        var field = point.FieldsList[0];
+        Expression read = isAccess
+            ? Access(selected, field)
+            : new IsPatternExpression(HandBuiltModel.Node(), selected,
+                new PropertyPattern(HandBuiltModel.Node(), point, [new PropertySubpattern(HandBuiltModel.Node(), field.Name, any, integer, new FieldResult(field, point, []))]), model.Type("Boolean"));
+        var method = new Method("M", read.Type, [], Public with { IsStatic = true, IsPure = true })
+        {
+            DeclaringType = host,
+            Body = HandBuiltModel.Block(new ReturnStatement(read, read.Type)),
+        };
+        host.MethodsList.Add(method);
+
+        var findings = model.Analyze(new PurityAnalyzer(), method.Body, [bag, point, host], host, method);
+
+        Assert.Equal(refused is null ? [] : ["MIST0138"], findings.Select(finding => finding.Number.Value));
+        Assert.All(findings, finding => Assert.Contains(refused!, finding.Message, StringComparison.Ordinal));
     }
 
     private (IMistType Type, Field[] Path) Shape(string held)

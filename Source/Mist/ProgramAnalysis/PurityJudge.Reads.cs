@@ -36,6 +36,16 @@ internal static partial class PurityJudge
         };
     }
 
+    internal static Finding CaptureChanges(LocalReferenceExpression reference, ScopeDescription scope)
+    {
+        return new Finding(
+            ProgramAnalysisDiagnostics.PureScopeReadsMutable, reference.Node, [reference],
+            [
+                new NameValue($"captured variable '{reference.Local.Name}'"), new NameValue(scope.Text),
+                new NameValue("it can be assigned after the capture, so its value is not fixed for the lambda's life"),
+            ]);
+    }
+
     private sealed partial class Walk
     {
         private void JudgeFieldRead(Expression at, Field field, Expression? receiver)
@@ -46,7 +56,7 @@ internal static partial class PurityJudge
             }
 
             var origin = HolderOf(field, receiver);
-            var holder = new Held(origin, origin, receiver is not null && IsValueStorage(receiver));
+            var holder = new Held(origin, origin, receiver is not null && (IsValueStorage(receiver) || SelectsCopy(receiver)));
             JudgeFieldRead(field, holder, receiver?.Type, at.Node, at, receiver);
         }
 
@@ -56,6 +66,14 @@ internal static partial class PurityJudge
             {
                 JudgeStorageRead(holder.Storage, $"field '{field.Name}'", at, [about], chain);
             }
+        }
+
+        // A selection copies the value out of the storage it chooses, and that storage's own read is judged where it stands.
+        private bool SelectsCopy(Expression expression)
+        {
+            return Operands.Unwrapped(expression) is SwitchExpression or CoalesceExpression
+                && OwnedTypes.IsValueHolder(expression.Type) && !Origins.IsView(expression.Type)
+                && Operands.Selected(expression).All(leaf => IsValueStorage(leaf) || origins.OfStorage(leaf) is Origin.Own);
         }
 
         private void JudgeBackingFieldRead(BackingFieldReferenceExpression backing)
@@ -192,9 +210,8 @@ internal static partial class PurityJudge
                     return;
                 }
 
-                Refuse(
-                    ProgramAnalysisDiagnostics.PureScopeReadsMutable, reference.Node, [reference],
-                    new NameValue($"captured variable '{local.Name}'"), new NameValue(scope.Text), new NameValue("it can be assigned after the capture, so its value is not fixed for the lambda's life"));
+                var refused = CaptureChanges(reference, scope);
+                Refuse(refused.Descriptor, refused.At, refused.About, refused.Args);
                 return;
             }
 
@@ -338,7 +355,7 @@ internal static partial class PurityJudge
 
         private void JudgePattern(Pattern? pattern, Expression scrutinee)
         {
-            JudgePattern(pattern, new Held(origins.Of(scrutinee), origins.OfStorage(scrutinee), IsValueStorage(scrutinee)), scrutinee, scrutinee.Type);
+            JudgePattern(pattern, new Held(origins.Of(scrutinee), origins.OfStorage(scrutinee), IsValueStorage(scrutinee) || SelectsCopy(scrutinee)), scrutinee, scrutinee.Type);
         }
 
         private void JudgePattern(Pattern? pattern, Held scrutinee, Expression about, IMistType? level)

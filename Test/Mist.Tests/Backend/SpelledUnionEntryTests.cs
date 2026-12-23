@@ -76,6 +76,21 @@ public sealed class SpelledUnionEntryTests
     }
 
     [Fact]
+    public void ATupleArmWithACastElementEntersItsSlotBeforeTheArmsShareAType()
+    {
+        var target = Tuple(smallOrByte, h.Int);
+        var taken = h.Literal(200);
+        refinements.Enter(taken, h.Built.Type("Byte"), smallOrByte);
+        var choice = new SwitchExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(h.Int, "n"),
+        [
+            new SwitchArm(HandBuiltModel.Node(), h.Compare(h.Int, ComparisonKind.Equal, 1), null, Written(taken)),
+            new SwitchArm(HandBuiltModel.Node(), new CatchAllPattern(HandBuiltModel.Node(), h.Int, null), null, Written(HandBuiltRefinements.Local(small, "s"))),
+        ], target);
+
+        Assert.Equal("n switch { 1 => (((Union_Byte_Int32, int))((((byte)200), 1))), var _ => (s, 1) }", Entering(choice, target));
+    }
+
+    [Fact]
     public void ACompoundAssignmentsTargetIsReadAsItsConstituentAndWrittenAsItself()
     {
         var added = new Operator(OperatorKind.Plus, h.Int, [new Parameter("l", smallOrByte), new Parameter("r", h.String)], new MemberModifiers { IsStatic = true });
@@ -219,6 +234,11 @@ public sealed class SpelledUnionEntryTests
 
         Assert.Matches(@"string each = \(\(string\)\(\(Union_Int32_Int64\)\(\(\(long\)__element\d+\)\)\)\);", Emitted(loop));
         Assert.Matches(@"string each = \(\(string\)\(\(Union_Int32_Int64\)\(\(\(long\)__tuple\d+\.Item1\)\)\)\);", Emitted(parts));
+    }
+
+    private TupleLiteralExpression Written(Expression element)
+    {
+        return new TupleLiteralExpression(HandBuiltModel.Node(), [element, h.Literal(1)], [null, null], Tuple(element.Type, h.Int));
     }
 
     private CastOperator Declared(IMistType parameter)

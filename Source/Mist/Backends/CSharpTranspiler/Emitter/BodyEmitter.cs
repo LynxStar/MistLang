@@ -575,7 +575,6 @@ internal static partial class BodyEmitter
 
             case ExpressionStatement exprStmt:
                 {
-                    using var settled = SettleAwaitedStore(exprStmt.Expression, writer, diagnostics);
                     using var hoisted = EmitHoisted(exprStmt.Expression, writer, diagnostics, discarded: true);
 
                     if(hoisted.Consumes(exprStmt.Expression))
@@ -1092,7 +1091,7 @@ internal static partial class BodyEmitter
         {
             _ when AsyncAccessors.IsUse(expression) || AsyncOperators.Applies(AsyncOperators.Called(expression)) => true,
             NewExpression creation => AsyncConstruction.Applies(creation.Constructor),
-            InvocationExpression invocation => AsyncPromotion.IsPromoted(invocation.Method),
+            InvocationExpression invocation => QualifiedCall.RunsPromoted(invocation.Method, Operands.ReceiverOf(invocation)),
             IndexExpression { Slice.Method: { } slice } => AsyncPromotion.IsPromoted(slice),
             _ => false,
         };
@@ -1228,8 +1227,13 @@ internal static partial class BodyEmitter
                 ReportMissingIntrinsic(DiagnosticSnapshot.Symbol(unsupplied, IntrinsicSupply.Describe(unsupplied)), missing.Node, writer, diagnostics);
                 break;
 
-            case InvocationExpression losing when AsyncStructReceiver.LosesWrites(losing):
+            case InvocationExpression losing when AsyncStructReceiver.LosesWrites(losing) && !SuppliesStorageForm(losing):
                 AsyncStructReceiver.RefuseDefault(losing.Method!, losing.Node, diagnostics);
+                writer.Append("default!");
+                break;
+
+            case InvocationExpression held when LosesHeldStorage(held):
+                AsyncStructReceiver.RefuseHeld(held.Method!, held.Node, diagnostics);
                 writer.Append("default!");
                 break;
 
@@ -1739,7 +1743,7 @@ internal static partial class BodyEmitter
                     && !functionRef.Method.Modifiers.IsStatic
                     && (QualifiedCall.ThroughSelectedDefault(functionTarget.Type, functionRef.Method, functionRef.DefaultClosing)
                         ?? HiddenBaseCall.ReceiverType(functionTarget, functionRef.Method)
-                        ?? NativeDefaultCall.ReceiverType(functionTarget.Type, functionRef.Method)) is { } baseTarget)
+                        ?? NativeDefaultCall.ReceiverType(functionTarget.Type, functionRef.Method, spellsQualified: true)) is { } baseTarget)
                 {
                     writer.Append($"(({TypeNameEmitter.Emit(baseTarget)})");
                     EmitSubExpression(functionTarget, PrefixPrecedence, writer, diagnostics);
@@ -1779,7 +1783,7 @@ internal static partial class BodyEmitter
                     && !functionRef.Method.Modifiers.IsStatic
                     && (QualifiedCall.ThroughSelectedDefault(functionOwner, functionRef.Method, functionRef.DefaultClosing, BodyWriter)
                         ?? HiddenBaseCall.ReceiverType(functionOwner, functionRef.Method)
-                        ?? NativeDefaultCall.ReceiverType(functionOwner, functionRef.Method)) is { } functionBase)
+                        ?? NativeDefaultCall.ReceiverType(functionOwner, functionRef.Method, spellsQualified: true)) is { } functionBase)
                 {
                     writer.Append($"(({TypeNameEmitter.Emit(functionBase)}){ReceiverSpelling.This}).");
                 }

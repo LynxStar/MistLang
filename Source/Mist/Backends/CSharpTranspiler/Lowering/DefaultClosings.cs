@@ -6,19 +6,22 @@ using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Types;
+using ProgramModelClass = Mist.ProgramModel.Model.ProgramModel;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
 /// <summary>
 /// The closings a program gives each struct that declares a default, where a type parameter names what closes it. The
-/// arguments of one closing are followed together, so <c>Top</c> of both parameters of a <c>Bank</c> is closed once per
-/// <c>Bank</c> and not once per pairing of what either parameter is ever bound to. Every closing the source writes closed
-/// is followed. The ones reached from it are followed shallowest first up to <see cref="Limit"/> for each declaration,
-/// because a generic that nests itself has no finite list of them, and to <see cref="Nesting"/> levels, or as deep as the
-/// source writes one, because a type's name can double with each level. A type closed by two declarations takes the
-/// shallowest closings of both, up to <see cref="Paired"/> pairs, less those that break a constraint relating the two,
-/// which the program never forms and C# refuses to name. A captured value a C# name would spell is not
-/// followed, since only the capturing body can name it.
+/// arguments of one closing are followed together with those of the declarations around it
+/// (<see cref="ClosingFills"/>), so <c>Top</c> of a <c>Bank</c>'s parameter and its method's is closed once per call
+/// and not once per pairing of what either is ever bound to. Every closing the source writes closed is followed. The
+/// ones reached from it are followed shallowest first up to <see cref="Limit"/> for each declaration, because a generic
+/// that nests itself has no finite list of them, and to <see cref="Nesting"/> levels, or as deep as the source writes
+/// one, because a type's name can double with each level. The model also holds types that analysis derived from these,
+/// and following the written ones reaches those again, so only the <see cref="Derived"/> shallowest of them are read. A
+/// type no single declaration closes takes the shallowest closings of each, up to <see cref="Paired"/> pairs. The
+/// program may never form such a pair, so one that breaks a constraint between its arguments is dropped: C# refuses to
+/// name it. A captured value a C# name would spell is not followed, since only the capturing body can name it.
 /// </summary>
 internal sealed class DefaultClosings
 {
@@ -28,21 +31,28 @@ internal sealed class DefaultClosings
 
     private const int Nesting = 6;
 
+    private const int Derived = 16;
+
     private readonly Dictionary<TypeParameter, TypeParameter> owners = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<TypeParameter, List<TypeSubstitution>> known = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<TypeParameter, int> reached = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<(TypeParameter Owner, string Name)> seen = [];
     private readonly PriorityQueue<Closing, (int Depth, int Order)> pending = new();
-    private readonly List<Relation> relations;
+    private readonly Dictionary<TypeParameter, HashSet<TypeParameter>> scopes = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<ConstructedType, bool> admitted = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<TypeParameter, int[]> shallower = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<IMistType, int> depths = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<(IMistType, TypeSubstitution), string?> read = [];
+    private readonly Dictionary<(IMistType, bool), string> names = [];
     private readonly TypeInterner interner = new();
     private readonly CloneDerivation clones;
     private int nesting = Nesting;
+    private int paired;
 
-    private DefaultClosings(IEnumerable<TypeParameter> parameters, ILookup<TypeParameter, Fill> fills, CloneDerivation clones)
+    private DefaultClosings(IEnumerable<TypeParameter> parameters, ILookup<TypeParameter, ClosingFill> fills, CloneDerivation clones)
     {
         this.clones = clones;
-        var open = Open(parameters, fills).ToLookup(entry => entry.Source, entry => entry.Fill, (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
-        relations = [.. owners.Keys.SelectMany(Relations)];
+        var open = Open(parameters, fills).ToLookup(entry => entry.Source, entry => (entry.Fill, entry.Declarations), (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
 
         while(pending.TryDequeue(out var closing, out _))
         {
@@ -55,18 +65,22 @@ internal sealed class DefaultClosings
             reached[closing.Owner] = closing.IsWritten ? count : count + 1;
             Known(closing.Owner).Add(closing.Arguments);
 
-            foreach(var fill in open[closing.Owner])
+            foreach(var (fill, declarations) in open[closing.Owner])
             {
-                foreach(var substitution in Substitutions(fill.Arguments, closing).Take(Limit))
+                foreach(var substitution in Substitutions(declarations, closing, fill.Ties).Take(Limit))
                 {
-                    Follow(fill, substitution);
+                    if(declarations.Count > 1 && ++paired > Paired)
+                    {
+                        break;
+                    }
+
+                    Follow(fill, substitution, isWritten: closing.IsWritten && declarations.Count == 1 && !fill.Nests);
                 }
             }
         }
     }
 
-    public static IEnumerable<IMistType> Of(IReadOnlyList<IMistType> allocated, IEnumerable<IMistType> stored,
-        Func<IEnumerable<(IReadOnlyList<TypeParameter> Parameters, IReadOnlyList<IMistType> Arguments)>> fills, CloneDerivation clones)
+    public static IEnumerable<IMistType> Of(ProgramModelClass model, IReadOnlyList<IMistType> allocated, IEnumerable<IMistType> stored)
     {
         if(!allocated.Concat(stored).Any(IsFollowed))
         {
@@ -74,13 +88,21 @@ internal sealed class DefaultClosings
         }
 
         var open = allocated.Where(DeclaresDefault).Select(type => (Type: type, Parameters: Parameters(type))).Where(entry => entry.Parameters.Count > 0).ToList();
-        var byParameter = fills().Where(fill => fill.Parameters.Count > 0 && fill.Arguments.Count == fill.Parameters.Count
-                && !fill.Parameters.Zip(fill.Arguments).Any(pair => IsConfined(pair.First, pair.Second)))
-            .SelectMany(fill => fill.Parameters.Select(parameter => (Parameter: parameter, Fill: new Fill(fill.Parameters, fill.Arguments))))
+        var byParameter = ClosingFills.Of(model).Where(fill => !fill.Parameters.Zip(fill.Arguments).Any(pair => IsConfined(pair.First, pair.Second)))
+            .SelectMany(fill => fill.Own.Select(parameter => (Parameter: parameter, Fill: fill)))
             .ToLookup(entry => entry.Parameter, entry => entry.Fill, (IEqualityComparer<TypeParameter>)ReferenceEqualityComparer.Instance);
-        var closings = new DefaultClosings(open.SelectMany(entry => entry.Parameters), byParameter, clones);
+        var closings = new DefaultClosings(open.SelectMany(entry => entry.Parameters), byParameter, model.Clones);
 
-        return open.SelectMany(entry => closings.Substitutions([entry.Type], fixedAt: null).Select(substitution => substitution.Apply(entry.Type, interner: null)));
+        var written = ClosingFills.Written(model);
+        var derived = open.Where(entry => entry.Type is ConstructedType && !written.Contains(entry.Type.FullyQualifiedName)).Select(entry => entry.Type).ToHashSet();
+
+        return open.Select(entry => entry.Type).Where(type => !derived.Contains(type))
+            .Concat(derived.OrderBy(closings.Depth).Take(Derived))
+            .SelectMany(type => closings.Substitutions(closings.Declarations([type]), fixedAt: null, ties: [])
+                .Select(substitution => substitution.Apply(type, closings.interner))
+                .Where(closed => !derived.Contains(type) || closings.Depth(closed) <= closings.nesting))
+            .Distinct()
+            .Where(closings.IsAdmitted);
     }
 
     private static bool IsFollowed(IMistType type)
@@ -100,9 +122,10 @@ internal sealed class DefaultClosings
         return TypeParameterOccurrences.BearsCapture(argument) && (parameter.IsDependent || SlotSensitivity.RoutedClosings(argument).Count > 0);
     }
 
-    private List<(TypeParameter Source, Fill Fill)> Open(IEnumerable<TypeParameter> parameters, ILookup<TypeParameter, Fill> fills)
+    private List<(TypeParameter Source, ClosingFill Fill, List<TypeParameter> Declarations)> Open(IEnumerable<TypeParameter> parameters, ILookup<TypeParameter, ClosingFill> fills)
     {
-        var found = new List<(TypeParameter, Fill)>();
+        var found = new List<ClosingFill>();
+        var closed = new List<ClosingFill>();
         var unfollowed = new Stack<TypeParameter>(parameters);
 
         while(unfollowed.TryPop(out var parameter))
@@ -112,101 +135,171 @@ internal sealed class DefaultClosings
                 continue;
             }
 
-            foreach(var declared in fills[parameter].First().Parameters)
+            foreach(var declared in fills[parameter].First().Own)
             {
                 owners[declared] = fills[parameter].First().Owner;
             }
 
-            foreach(var fill in fills[parameter])
+            scopes[owners[parameter]] = fills[parameter].Select(fill => fill.Parameters.ToHashSet<TypeParameter>(ReferenceEqualityComparer.Instance))
+                .Aggregate((common, scope) => [.. common.Where(scope.Contains)]);
+
+            var derived = fills[parameter].Where(fill => !fill.IsWritten && fill.Sources.Any(source => Parameters(source).Count > 0))
+                .OrderBy(fill => fill.Arguments.Max(Depth)).Skip(Derived).ToHashSet<ClosingFill>(ReferenceEqualityComparer.Instance);
+
+            foreach(var fill in fills[parameter].Where(fill => !derived.Contains(fill)))
             {
-                var sources = fill.Arguments.SelectMany(Parameters).Distinct().ToList();
+                var sources = fill.Sources.SelectMany(Parameters).Distinct().ToList();
 
                 if(sources.Count == 0)
                 {
-                    nesting = Math.Max(nesting, fill.Arguments.Max(Depth));
-                    Enqueue(fill, fill.Arguments, isWritten: true);
+                    closed.Add(fill);
                     continue;
                 }
 
-                found.AddRange(sources.Select(source => (source, fill)));
+                found.Add(fill);
                 sources.ForEach(unfollowed.Push);
             }
         }
 
-        return [.. found.Where(entry => owners.ContainsKey(entry.Item1)).Select(entry => (Source: owners[entry.Item1], Fill: entry.Item2)).Distinct()];
+        nesting = closed.Where(fill => fill.IsWritten).SelectMany(fill => fill.Arguments).Select(Depth).Append(nesting).Max();
+
+        foreach(var fill in closed.OrderByDescending(fill => fill.IsWritten).Where(fill => IsKept(fill.Owner, fill.Arguments.Max(Depth), fill.IsWritten)))
+        {
+            Enqueue(fill, fill.Arguments, fill.IsWritten);
+        }
+
+        return [.. found.Select(fill => (Fill: fill, Declarations: Declarations(fill.Sources)))
+            .SelectMany(entry => entry.Declarations.Select(owner => (Source: owner, entry.Fill, entry.Declarations)))];
     }
 
-    private void Follow(Fill fill, TypeSubstitution substitution)
+    private void Follow(ClosingFill fill, TypeSubstitution substitution, bool isWritten)
     {
-        var arguments = fill.Arguments.Select(argument => substitution.Apply(argument, interner: null)).ToList();
+        var arguments = fill.Arguments.Select(argument => substitution.Apply(argument, interner)).ToList();
 
-        if(arguments.TrueForAll(argument => Depth(argument) <= nesting))
+        if(IsKept(fill.Owner, arguments.Max(Depth), isWritten) && arguments.TrueForAll(IsAdmitted)
+            && Holds(fill.Own, TypeSubstitution.ForParameters(fill.Parameters, arguments)))
         {
-            Enqueue(fill, arguments, isWritten: false);
+            Enqueue(fill, arguments, isWritten);
         }
     }
 
-    private void Enqueue(Fill fill, IReadOnlyList<IMistType> arguments, bool isWritten)
+    private bool IsKept(TypeParameter owner, int depth, bool isWritten)
+    {
+        return depth <= nesting && (isWritten || !shallower.TryGetValue(owner, out var counts) || counts.Take(depth).Sum() < Limit);
+    }
+
+    private void Enqueue(ClosingFill fill, IReadOnlyList<IMistType> arguments, bool isWritten)
     {
         var closed = fill.Parameters.Zip(arguments).ToList();
-        var name = string.Join("|", closed.Select(pair => pair.First.IsDependent ? pair.Second.FullyQualifiedName : TypeNameEmitter.Emit(pair.Second)));
+        var name = string.Join("|", closed.Select(pair => Name(pair.First, pair.Second)));
 
         if(seen.Add((fill.Owner, name)))
         {
             var substitution = closed.Aggregate(TypeSubstitution.Empty, (all, pair) => all.With(pair.First, pair.Second));
-            pending.Enqueue(new Closing(fill.Owner, substitution, isWritten), (arguments.Max(Depth), seen.Count));
-        }
-    }
+            var depth = arguments.Max(Depth);
+            pending.Enqueue(new Closing(fill.Owner, substitution, isWritten), (depth, seen.Count));
 
-    private IEnumerable<TypeSubstitution> Substitutions(IEnumerable<IMistType> types, Closing? fixedAt)
-    {
-        var declarations = types.SelectMany(Parameters).Select(parameter => owners.GetValueOrDefault(parameter)).Distinct().ToList();
-
-        if(declarations.Contains(null))
-        {
-            return [];
-        }
-
-        var width = Width(declarations);
-
-        var pairs = declarations.Aggregate((IEnumerable<TypeSubstitution>)[TypeSubstitution.Empty], (all, owner) => ReferenceEquals(owner, fixedAt?.Owner)
-            ? all.Select(substitution => substitution.Extend(fixedAt!.Arguments))
-            : all.SelectMany(substitution => Known(owner!).Take(width).Select(substitution.Extend)));
-        var related = relations.FindAll(relation => relation.Declarations.TrueForAll(declarations.Contains));
-
-        return related.Count == 0 ? pairs : pairs.Where(substitution => related.TrueForAll(relation => Holds(relation, substitution)));
-    }
-
-    private IEnumerable<Relation> Relations(TypeParameter parameter)
-    {
-        foreach(var constraint in parameter.ConstraintsList)
-        {
-            var named = constraint switch
+            if(!isWritten)
             {
-                TypeConstraint typed => Parameters(typed.ConstraintType),
-                ConstructorConstraint constructor => [.. constructor.ParameterTypes.SelectMany(Parameters)],
-                _ => [],
-            };
-            var declarations = named.Append(parameter).Select(each => owners.GetValueOrDefault(each)).Distinct().ToList();
-
-            if(declarations.Count > 1 && !declarations.Contains(null))
-            {
-                yield return new Relation(parameter, constraint, declarations);
+                shallower.TryAdd(fill.Owner, new int[nesting + 1]);
+                shallower[fill.Owner][depth]++;
             }
         }
     }
 
-    private bool Holds(Relation relation, TypeSubstitution substitution)
+    private IEnumerable<TypeSubstitution> Substitutions(
+        List<TypeParameter> declarations, Closing? fixedAt, IReadOnlyList<(TypeParameter Slot, IMistType Implemented)> ties)
     {
-        var closing = new TypeArgumentClosing(relation.Parameter, substitution.Apply(relation.Parameter, interner), null!, substitution);
-        return ConstraintAnalyzer.Admits(closing, interner, clones, constraint => ReferenceEquals(constraint, relation.Constraint));
+        if(declarations.Count == 0)
+        {
+            return [];
+        }
+
+        var width = ties.Count > 0 ? int.MaxValue : Width(declarations);
+
+        return declarations.Aggregate((IEnumerable<TypeSubstitution>)[TypeSubstitution.Empty], (all, owner) => ReferenceEquals(owner, fixedAt?.Owner)
+            ? all.Select(substitution => substitution.Extend(fixedAt!.Arguments))
+            : all.SelectMany(substitution => Known(owner).Take(width).Where(closing => ties.All(tie => Agrees(tie, substitution, closing))).Select(substitution.Extend)));
     }
 
-    private int Width(List<TypeParameter?> declarations)
+    private bool Agrees((TypeParameter Slot, IMistType Implemented) tie, TypeSubstitution first, TypeSubstitution second)
     {
-        var width = declarations.Count == 0 ? 0 : declarations.Max(owner => Known(owner!).Count);
+        return (Read(tie.Slot, first) ?? Read(tie.Slot, second)) is not { } slot
+            || (Read(tie.Implemented, first) ?? Read(tie.Implemented, second)) is not { } implemented
+            || slot == implemented;
+    }
 
-        while(declarations.Count > 1 && declarations.Aggregate(1L, (pairs, owner) => pairs * Math.Min(Known(owner!).Count, width)) > Paired)
+    private string? Read(IMistType type, TypeSubstitution closing)
+    {
+        if(!read.TryGetValue((type, closing), out var name))
+        {
+            name = Parameters(type).TrueForAll(closing.Bindings.ContainsKey) ? TypeNameEmitter.Emit(closing.Apply(type, interner)) : null;
+            read[(type, closing)] = name;
+        }
+
+        return name;
+    }
+
+    private string Name(TypeParameter parameter, IMistType argument)
+    {
+        if(!names.TryGetValue((argument, parameter.IsDependent), out var name))
+        {
+            name = parameter.IsDependent ? argument.FullyQualifiedName : TypeNameEmitter.Emit(argument);
+            names[(argument, parameter.IsDependent)] = name;
+        }
+
+        return name;
+    }
+
+    private List<TypeParameter> Declarations(IEnumerable<IMistType> types)
+    {
+        var named = types.SelectMany(Parameters).Distinct().ToList();
+
+        if(!named.TrueForAll(owners.ContainsKey))
+        {
+            return [];
+        }
+
+        var declarations = named.Select(parameter => owners[parameter]).Distinct().ToList();
+        return declarations.Find(owner => named.TrueForAll(scopes[owner].Contains)) is { } innermost ? [innermost] : declarations;
+    }
+
+    private bool IsAdmitted(IMistType type)
+    {
+        return SlotSensitivity.Constructed(type).All(constructed =>
+        {
+            if(!admitted.TryGetValue(constructed, out var holds))
+            {
+                holds = constructed.Definition is not IHasTypeParameters definition || Holds(definition.TypeParametersList, TypeSubstitution.ForReceiver(constructed));
+                admitted[constructed] = holds;
+            }
+
+            return holds;
+        });
+    }
+
+    private bool Holds(IReadOnlyList<TypeParameter> parameters, TypeSubstitution closing)
+    {
+        return parameters.Where(parameter => parameter.ConstraintsList.Exists(constraint => RelatesOthers(parameter, constraint)))
+            .All(parameter => ConstraintAnalyzer.Admits(new TypeArgumentClosing(parameter, closing.Apply(parameter, interner), null!, closing),
+                interner, clones, constraint => RelatesOthers(parameter, constraint)));
+    }
+
+    private static bool RelatesOthers(TypeParameter parameter, TypeParameterConstraint constraint)
+    {
+        return constraint switch
+        {
+            TypeConstraint typed => Parameters(typed.ConstraintType).Exists(named => !ReferenceEquals(named, parameter)),
+            ConstructorConstraint constructor => constructor.ParameterTypes.SelectMany(Parameters).Any(named => !ReferenceEquals(named, parameter)),
+            _ => false,
+        };
+    }
+
+    private int Width(List<TypeParameter> declarations)
+    {
+        var width = declarations.Count == 0 ? 0 : declarations.Max(owner => Known(owner).Count);
+
+        while(declarations.Count > 1 && declarations.Aggregate(1L, (pairs, owner) => pairs * Math.Min(Known(owner).Count, width)) > Paired)
         {
             width /= 2;
         }
@@ -230,18 +323,17 @@ internal sealed class DefaultClosings
         return [.. TypeParameterReach.Collect(type).Union(TypeParameterReach.Spelled(type))];
     }
 
-    private static int Depth(IMistType type)
+    private int Depth(IMistType type)
     {
-        IEnumerable<IMistType> enclosing = type is ConstructedType { Enclosing: { } around } ? [around] : [];
-        return 1 + CarrierVisibility.Parts(type).Concat(enclosing).Select(Depth).DefaultIfEmpty().Max();
-    }
+        if(!depths.TryGetValue(type, out var depth))
+        {
+            IEnumerable<IMistType> enclosing = type is ConstructedType { Enclosing: { } around } ? [around] : [];
+            depth = 1 + CarrierVisibility.Parts(type).Concat(enclosing).Select(Depth).DefaultIfEmpty().Max();
+            depths[type] = depth;
+        }
 
-    private sealed record Relation(TypeParameter Parameter, TypeParameterConstraint Constraint, List<TypeParameter?> Declarations);
+        return depth;
+    }
 
     private sealed record Closing(TypeParameter Owner, TypeSubstitution Arguments, bool IsWritten);
-
-    private sealed record Fill(IReadOnlyList<TypeParameter> Parameters, IReadOnlyList<IMistType> Arguments)
-    {
-        public TypeParameter Owner => Parameters[0];
-    }
 }

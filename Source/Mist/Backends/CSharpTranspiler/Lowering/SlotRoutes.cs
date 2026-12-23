@@ -614,6 +614,11 @@ internal sealed partial class SlotRoutes : IDisposable
 
     public static IEnumerable<(Method Slot, Method Answer)> Answers(ProgramModelClass model, Func<Method, bool> slots)
     {
+        return ClosedAnswers(model, slots).Select(answer => (answer.Slot, answer.Answer.Member));
+    }
+
+    public static IEnumerable<(Method Slot, ConformanceAnswers.MethodAnswer Answer, TypeSubstitution Closing)> ClosedAnswers(ProgramModelClass model, Func<Method, bool> slots)
+    {
         var interner = model.TypeInterner;
 
         foreach(var type in model.TypesByFQN.Values)
@@ -642,7 +647,7 @@ internal sealed partial class SlotRoutes : IDisposable
 
                     if(ConformanceAnswers.Method(slot, substitution, fillers, mappings, interner) is { } answer)
                     {
-                        yield return (slot, answer.Member);
+                        yield return (slot, answer, substitution);
                     }
                 }
             }

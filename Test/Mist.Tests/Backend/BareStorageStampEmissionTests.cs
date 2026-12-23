@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -154,6 +155,58 @@ public sealed class BareStorageStampEmissionTests
 
         Assert.Contains("if(type == typeof(Probe.Top<(string, string)>))", runtime, StringComparison.Ordinal);
         Assert.InRange(runtime.Split("if(type == typeof(").Length - 1, 2, 8);
+    }
+
+    [Fact]
+    public void DeclaredDefaultOfAGenericStruct_IsNotFollowedDeeperForAClosingNoSourceWrites()
+    {
+        var bank = shapes.Type("Bank");
+        var held = Parameter(bank);
+        IMistType derived = shapes.Integer;
+
+        for(var level = 0; level < 9; level++)
+        {
+            derived = new TupleType([derived, derived]);
+        }
+
+        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [derived]);
+        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [shapes.String]);
+        _ = model.TypeInterner.GetOrCreateConstructedType(bank, [new TupleType([held, held])]);
+
+        var runtime = RegistrarFor(Construct(Top(), held));
+
+        Assert.Contains("if(type == typeof(Probe.Top<(string, string)>))", runtime, StringComparison.Ordinal);
+        Assert.InRange(runtime.Split("if(type == typeof(").Length - 1, 2, 8);
+    }
+
+    [Fact]
+    public void DeclaredDefaultOfAGenericStruct_IsRegisteredForWhatOneCallClosesTogether()
+    {
+        var table = shapes.Type("Table");
+        var held = Parameter(table, "A");
+        var scope = new MethodScope(new TypeScope(null, table));
+        var first = new Method("First", shapes.Integer, [], DeclarationFragments.Public) { DeclaringType = table, Scope = scope };
+        var ranked = new TypeParameter("K", 0, scope, null) { DeclaringMethod = first };
+        first.TypeParametersList.Add(ranked);
+        scope.DeclareType("K", ranked);
+        var duo = shapes.Type("Duo", isStruct: true);
+        _ = (Parameter(duo, "A"), Parameter(duo, "K"));
+        _ = Slot(duo, "N", shapes.Integer, HandBuiltModel.Literal(shapes.Integer, 7L));
+
+        foreach(var (closing, name) in new[] { ((IMistType)shapes.Integer, "ByInt"), (shapes.String, "ByText") })
+        {
+            IMistType[] ranking = [shapes.Type(name)];
+            _ = model.TypeInterner.GetOrCreateConstructedType(table, [closing]);
+            model.GenericCalls.Record(first, ranking);
+            model.ConstructorConstraintClosures.RecordMethod(
+                first, ranking, TypeSubstitution.ForParameters([held, ranked], [closing, .. ranking]), HandBuiltModel.Node());
+        }
+
+        var runtime = RegistrarFor(Construct(duo, held, ranked));
+
+        Assert.Contains("if(type == typeof(Probe.Duo<int, ByInt>))", runtime, StringComparison.Ordinal);
+        Assert.Contains("if(type == typeof(Probe.Duo<string, ByText>))", runtime, StringComparison.Ordinal);
+        Assert.Equal(2, runtime.Split("if(type == typeof(").Length - 1);
     }
 
     [Theory]

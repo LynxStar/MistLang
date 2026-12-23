@@ -18,7 +18,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// re-encoded value. The binding, and any slot compared at run time, is the value re-encoded to the tested closing's C#
 /// type. A union carrier holds a closing at its whole-domain carrier, and a box or a union carrier holds a tuple or
 /// function type holding one with that closing at its whole-domain carrier, so a value is re-encoded to that spelling
-/// where it is erased, and a test there names that spelling and re-encodes what it binds.
+/// where it is erased, and a test there names that spelling and re-encodes what it binds. A closing that holds
+/// <c>unknown</c> is asked of the object at run time instead, unless <see cref="Unstated"/> names a part of it that the
+/// question could not establish.
 /// </summary>
 internal static partial class BodyEmitter
 {
@@ -26,7 +28,7 @@ internal static partial class BodyEmitter
     {
         return Unaliased(TypeNameEmitter.Closed(tested)) is ConstructedType closing
             && TypeNameEmitter.IsWholeCase(closing)
-            && UnknownClosings.Of(closing) is null
+            && (UnknownClosings.Of(closing) is null || Unstated(tested) is not null)
             && (subject is null || TypeNameEmitter.Emit(subject) != TypeNameEmitter.Emit(closing))
                 ? closing
                 : null;

@@ -2502,15 +2502,16 @@ internal static partial class BodyEmitter
 
     private static void ReportUnstatedElements(IMistType type, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)
     {
-        var shared = SharesUnionEntry(patternSubject, type);
-
-        if(ErasedShape.UnstatedElements(type, shared) is { } sequence)
+        if(Unstated(type) is { } unstated)
         {
-            ReportSizedElementTest(sequence, node, diagnostics);
-            return;
+            ReportSizedElementTest(unstated, node, diagnostics);
         }
+    }
 
-        ReportUnstatedArguments(type, shared ? null : heldSubject, node, diagnostics);
+    private static IMistType? Unstated(IMistType type)
+    {
+        var shared = SharesUnionEntry(patternSubject, type);
+        return ErasedShape.UnstatedElements(type, shared) ?? ErasedArguments.Unstated(type, shared ? null : heldSubject);
     }
 
     private static void ReportUnstatedArguments(IMistType type, IMistType? subject, Storm.Runtime.SyntaxNode node, DiagnosticBag diagnostics)

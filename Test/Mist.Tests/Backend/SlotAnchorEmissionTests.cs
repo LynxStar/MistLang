@@ -63,19 +63,45 @@ public sealed class SlotAnchorEmissionTests
     [InlineData(true, " && (bool)(((dynamic)__e1).__M == 3)")]
     public void ATestHoldingAnUnknownArgumentAsksTheObjectWhateverItsAnchorIs(bool literal, string compared)
     {
-        var grid = HandBuiltModel.Struct("Grid<,>");
-        grid.TypeParametersList.Add(new TypeParameter("T", 0, grid.Scope, grid));
-        var slot = new TypeParameter("M", 1, grid.Scope, grid) { IsDependent = true, Domain = (MistType)slots.Int };
-        grid.TypeParametersList.Add(slot);
+        var grid = Grid(out var slot, "T");
         var asked = slots.Closed(grid, UnknownType.Instance, literal ? slots.Literal(3) : UnknownType.Instance);
         using var routes = SlotRoutes.Enter([slot]);
         using var anchors = SlotAnchors.Enter([]);
-        var test = new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"),
-            new TypeTestPattern(HandBuiltModel.Node(), asked, null), slots.Refinements.Bool);
 
         Assert.Equal(
             $"(x is object __e1 && MistǀUnknownClosing.Is(__e1, typeof(Probe.Grid<object, MistǀUnknownClosing.AnyIntegral>)){compared})",
-            PropertyPatternEmissionTests.Emit(test));
+            Asked(asked));
+    }
+
+    [Fact]
+    public void ATestHoldingAnUnknownArgumentBesideASlotTheObjectCannotStateNamesTheView()
+    {
+        var grid = Grid(out var slot, "T");
+        var sized = Grid(out var sizedSlot, "T", "U");
+        using var routes = SlotRoutes.Enter([slot, sizedSlot]);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.StartsWith(
+            "(x is Probe.Gridǀ<dynamic> __e2 && ",
+            Asked(slots.Closed(grid, slots.Closed(grid, UnknownType.Instance, slots.Literal(3)), UnknownType.Instance)));
+        Assert.StartsWith(
+            "(x is Probe.Gridǀ<object, int[]> __e2 && ",
+            Asked(slots.Closed(sized, UnknownType.Instance, slots.ArrayOf(slots.Literal(4)), UnknownType.Instance)));
+    }
+
+    private string Asked(IMistType asked)
+    {
+        return PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"),
+            new TypeTestPattern(HandBuiltModel.Node(), asked, null), slots.Refinements.Bool));
+    }
+
+    private StructType Grid(out TypeParameter slot, params string[] names)
+    {
+        var grid = HandBuiltModel.Struct($"Grid<{new string(',', names.Length)}>");
+        grid.TypeParametersList.AddRange(names.Select((name, ordinal) => new TypeParameter(name, ordinal, grid.Scope, grid)));
+        slot = new TypeParameter("M", names.Length, grid.Scope, grid) { IsDependent = true, Domain = (MistType)slots.Int };
+        grid.TypeParametersList.Add(slot);
+        return grid;
     }
 
     [Fact]

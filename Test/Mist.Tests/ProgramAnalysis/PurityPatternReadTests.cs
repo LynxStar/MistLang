@@ -50,6 +50,47 @@ public sealed class PurityPatternReadTests
 
     [Theory]
     [Trait("Tier", "2")]
+    [InlineData("struct", "static", false)]
+    [InlineData("tuple", "static", false)]
+    [InlineData("struct", "this", false)]
+    [InlineData("tuple", "this", false)]
+    [InlineData("struct", "parameter", false)]
+    [InlineData("tuple", "parameter", false)]
+    [InlineData("struct", "static", true)]
+    [InlineData("tuple", "static", true)]
+    [InlineData("struct-in-struct", "static", false)]
+    [InlineData("tuple-in-struct", "static", false)]
+    [InlineData("struct-in-tuple", "static", false)]
+    [InlineData("tuple-in-tuple", "static", true)]
+    [InlineData("struct-at-a-position", "static", false)]
+    [InlineData("tuple-at-a-position", "static", true)]
+    public void APropertyPatternOverAValueInAReadonlyFieldIsAdmitted(string shape, string heldIn, bool switched)
+    {
+        Assert.Empty(new PurityFragments().StoredPatternRead(shape, heldIn, isReadonly: true, switched));
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
+    [InlineData("struct", "static", false, "field 'K'")]
+    [InlineData("tuple", "static", false, "field 'K'")]
+    [InlineData("struct-in-struct", "this", false, "field 'K'")]
+    [InlineData("struct-at-a-position", "parameter", false, "field 'K'")]
+    [InlineData("object", "static", true, "field 'N'")]
+    [InlineData("object", "this", true, "field 'N'")]
+    [InlineData("object-in-struct", "static", true, "field 'N'")]
+    [InlineData("object-in-tuple", "static", true, "field 'N'")]
+    [InlineData("object-at-a-position", "static", true, "field 'N'")]
+    [InlineData("struct-in-object", "static", true, "field 'Held'")]
+    public void APropertyPatternThatReachesAnUnstableFieldIsRefusedOnceAtThatField(string shape, string heldIn, bool isReadonly, string named)
+    {
+        var finding = Assert.Single(new PurityFragments().StoredPatternRead(shape, heldIn, isReadonly));
+
+        Assert.Equal(ReadsMutable, finding.Number.Value);
+        Assert.Contains($"Cannot read {named}", finding.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [Trait("Tier", "2")]
     [InlineData("pure-getter-reads-the-backing-field-of-a-get-only-property", null)]
     [InlineData("pure-getter-reads-the-backing-field-of-an-init-only-property", null)]
     [InlineData("pure-getter-reads-the-backing-field-of-a-settable-property", ReadsMutable)]

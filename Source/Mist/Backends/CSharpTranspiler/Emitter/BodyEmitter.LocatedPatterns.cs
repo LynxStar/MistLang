@@ -210,7 +210,7 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            var name = BaseMembers.PatternForwarder(property, part) ?? IdentifierSpelling.Of(part.MemberName);
+            var name = BaseMembers.PatternName(property, part);
             tests.Add(RenderLocatedMember(part.Pattern, $"{location}.{name}", part.MemberType, diagnostics));
         }
 

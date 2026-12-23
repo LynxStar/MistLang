@@ -253,7 +253,7 @@ internal static partial class BodyEmitter
                 EmitPattern(subpattern.Pattern, 0, hoisted, tested, diagnostics);
             }
 
-            clause.Add($"{BaseMembers.PatternForwarder(property, subpattern) ?? IdentifierSpelling.Of(subpattern.MemberName)}: {tested}");
+            clause.Add($"{BaseMembers.PatternName(property, subpattern)}: {tested}");
         }
 
         return next;

@@ -227,7 +227,7 @@ internal static partial class BodyEmitter
 
         public static string Access(PropertyPattern property, PropertySubpattern subpattern)
         {
-            return $".{BaseMembers.PatternForwarder(property, subpattern) ?? IdentifierSpelling.Of(subpattern.MemberName)}";
+            return $".{BaseMembers.PatternName(property, subpattern)}";
         }
 
         private Cell? At(object node, string place)

@@ -511,11 +511,12 @@ public sealed class AbsorbedAbstractsTests
         Assert.Contains("int IHold.GetHashCode()", text, StringComparison.Ordinal);
         Assert.Contains(".GetHashCode\u01C0Default();", text, StringComparison.Ordinal);
         Assert.Equal(!isReadonly, text.Contains($"this = ({type.Name})", StringComparison.Ordinal));
-        Assert.Equal(!isReadonly, text.Contains($"int IHold.Other()\n        => {IdentifierSpelling.Generated("__mistSelf", "0")}<{type.Name}>(ref this);", StringComparison.Ordinal));
+        Assert.DoesNotContain("Other", text, StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData("keeps", true)]
+    [InlineData("ignores", false)]
     [InlineData("hands out", false)]
     [InlineData("captures", false)]
     [InlineData("calls one that hands out", false)]
@@ -532,6 +533,7 @@ public sealed class AbsorbedAbstractsTests
         var label = written("Label", body switch
         {
             "keeps" => bare(held),
+            "ignores" => HandBuiltModel.Literal(integer, 4L),
             "hands out" => new InvocationExpression(node, new MethodReferenceExpression(node, taken), [self], integer, taken, [hold]),
             "captures" => new InvocationExpression(node, new LambdaExpression(node, [], bare(held), null, false, new FunctionType([], integer)), [], integer, null, []),
             _ => bare(shares),

@@ -135,7 +135,9 @@ public sealed class QualifiedDefaultRestatementTests
         var (first, second) = (shape.Fragment.Abstract("IFirst"), shape.Fragment.Abstract("ISecond"));
         var structure = new StructType("Value", "Refusal", null, null, null);
         structure.BaseAbstractTypes.AddRange([first, second]);
-        Expression answer = shares ? new ThisExpression(HandBuiltModel.Node(), first) : HandBuiltModel.Literal(shape.Integer);
+        first.Assembly = new MistAssembly("Refusal", MistAssemblyKind.Self);
+        var held = DeclarationFragments.Method(first, "Held", shape.Integer);
+        Expression answer = shares ? new ThisExpression(HandBuiltModel.Node(), first) : CloneFragments.Call(held, receiver: null, 40);
         var note = CloneFragments.Method(first, "Note", answer.Type, DeclarationFragments.Returning(answer));
         _ = CloneFragments.Method(second, "Note", answer.Type, DeclarationFragments.Returning(answer));
         var add = CloneFragments.Method(first, "Add", answer.Type, DeclarationFragments.Returning(CloneFragments.Call(note, receiver: null, 30)));

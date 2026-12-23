@@ -15,7 +15,8 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// receiver. C# runs a default the struct leaves to the interface on a boxed copy, which loses the body's writes. Written
 /// as a struct member instead, the body's calls would bind to the struct's overloads and names rather than the
 /// abstract's. A body that hands out or captures its receiver stays with the interface, because there every use shares
-/// the one box; so does a body that calls such a default.
+/// the one box; so does a body that calls such a default. A body that never reaches its
+/// receiver stays too, having no write to lose.
 /// </summary>
 internal static class SelfRunDefaults
 {
@@ -28,9 +29,9 @@ internal static class SelfRunDefaults
             return [];
         }
 
-        var running = kept.FindAll(entry => !entry.NeedsAsyncStorage && InheritedAbstracts.Holds(type, entry.Closing) && Runs(entry.Method)
+        var running = kept.FindAll(entry => !entry.NeedsAsyncStorage && InheritedAbstracts.Holds(type, entry.Closing) && Reaches(entry) && Runs(entry.Method)
             && !BodyEmitter.NeedsClosedConstruction(entry.Method, DefaultMemberDuplication.Closing(type, entry)));
-        while(running.RemoveAll(entry => DefaultMemberDuplication.CalledOnThis(type, entry, kept).Exists(called => !running.Contains(called))) > 0)
+        while(running.RemoveAll(entry => DefaultMemberDuplication.CalledOnThis(type, entry, kept).Exists(called => Reaches(called) && !running.Contains(called))) > 0)
         {
         }
 
@@ -45,6 +46,11 @@ internal static class SelfRunDefaults
             && !method.TypeParametersList.Exists(parameter => parameter.IsPack) && !owner.TypeParametersList.Exists(parameter => parameter.IsPack)
             && ClosingWitnesses.Stored(owner).Count == 0 && OwnedReceivers.Of(method) is null
             && KeepsReceiver(body, parent: null);
+    }
+
+    private static bool Reaches(RestatedDefault entry)
+    {
+        return ThisReach.Reaches(entry.Method.Body!);
     }
 
     private static bool KeepsReceiver(object node, object? parent)

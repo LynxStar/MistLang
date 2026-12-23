@@ -429,6 +429,34 @@ public sealed class ClosedOperatorSelectionTests
         Assert.Same(item, Binary(item, Text, BinaryOperatorKind.Subtract).Type);
     }
 
+    [Fact]
+    public void AParameterClosedAtATypeParameter_TakesOnlyWhatConvertsToIt()
+    {
+        var (box, held) = Generic("Box");
+        var plus = Declare(box, OperatorKind.Plus, Text, Of(box, held), held);
+        var item = Open("U");
+        var (wrap, wrapped) = Generic("Wrap");
+        _ = HandBuiltModel.Conversion(wrap, Of(wrap, wrapped), wrapped);
+        var left = Of(box, item);
+
+        Assert.Null(Binary(left, Integer).Type);
+        Assert.Null(Binary(left, Integer, constants: [null, 5]).Selected);
+        Assert.Null(Binary(left, left).Type);
+        Assert.Same(plus, Binary(left, item).Selected?.Declaration);
+        Assert.Same(plus, Binary(left, HandBuiltModel.Refined(item)).Selected?.Declaration);
+        Assert.Same(plus, Binary(left, Of(wrap, item)).Selected?.Declaration);
+    }
+
+    [Fact]
+    public void AnOperatorTakingATypeParameter_DoesNotTieWithTheOneTheOperandReaches()
+    {
+        var (box, held) = Generic("Box");
+        _ = Declare(box, OperatorKind.Plus, Text, Of(box, held), held);
+        var wide = Declare(box, OperatorKind.Plus, Text, Of(box, held), built.Type("Int64"));
+
+        Assert.Same(wide, Binary(Of(box, Open("U")), Integer).Selected?.Declaration);
+    }
+
     private static TypeParameter Open(string name, IMistType? constraint = null)
     {
         var parameter = new TypeParameter(name, 0, new Scope(null), null);

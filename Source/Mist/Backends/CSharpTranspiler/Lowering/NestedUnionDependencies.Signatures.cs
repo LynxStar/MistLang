@@ -57,6 +57,15 @@ internal sealed partial class NestedUnionDependencies
         return Named(signature).All(type => Admits(type, access, places));
     }
 
+    public (Accessibility Access, bool IsAssemblyOnly) InheritedAccess(IMistType signature, IMistType owner)
+    {
+        var places = Places(owner).ToList();
+        var refused = Named(signature).Where(type => !Admits(type, Accessibility.Protected, places)).Select(Spell).ToList();
+        return refused.TrueForAll(type => type.Access == Accessibility.Internal || type.IsWidened)
+            ? (Accessibility.Protected, refused.Count > 0)
+            : (Accessibility.Private, false);
+    }
+
     private IEnumerable<IMistType> Widenable(IEnumerable<IMistType> signature, Accessibility access, List<IMistType> places)
     {
         return signature.SelectMany(Named).Where(type => IsRestricted(type) && !IsRespelled(type) && !Admits(type, access, places) && CanWiden(type));

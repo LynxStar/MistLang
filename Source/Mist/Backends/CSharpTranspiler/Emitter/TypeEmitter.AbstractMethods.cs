@@ -4,6 +4,7 @@ using Mist.Common.Diagnostics;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
@@ -12,7 +13,8 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static partial class TypeEmitter
 {
     /// <summary>
-    /// No accessibility modifier: C# interface members are implicitly public. A C# default interface method is
+    /// No accessibility modifier: C# interface members are implicitly public. Only a copy closed by a type less visible
+    /// than the interface is written with one. A C# default interface method is
     /// reachable on exactly the abstract-typed references Mist expects a default on, and a concrete-typed one
     /// reaches it through <see cref="DefaultMemberDuplication"/>. A default of a member that differs by value, or
     /// one C# would let a member of <c>object</c> answer, keeps its body in a non-virtual copy the virtual member
@@ -39,6 +41,12 @@ internal static partial class TypeEmitter
             {
                 ConstructionDispatch.EmitConstrainedMethod(method, prefix, writer, diagnostics);
             }
+        }
+
+        if(UnionSpecialization.CopyOf(method) is not null)
+        {
+            var access = UnionSpecialization.CopyAccessibility(method, method.DeclaringType, Accessibility.Public);
+            prefix = (access == Accessibility.Public ? "" : MemberModifierEmitter.Spell(access)) + prefix;
         }
 
         AttributeEmitter.EmitLines(method.DeclaredAttributesList, writer, diagnostics);

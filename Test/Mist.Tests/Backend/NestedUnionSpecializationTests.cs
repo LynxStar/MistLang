@@ -600,6 +600,37 @@ public sealed class NestedUnionSpecializationTests
             derivedSource, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(Accessibility.Public)]
+    [InlineData(Accessibility.Internal)]
+    public void ACarrierOfAProtectedDotNetTypeIsDeclaredInEachMistClassThatEntersItsHierarchy(Accessibility access)
+    {
+        var native = Declare("Native");
+        var part = Declare("Part", native);
+        part.Modifiers = Public with { Accessibility = Accessibility.Protected };
+        native.Assembly = part.Assembly = new MistAssembly("Framework", MistAssemblyKind.Ambient);
+        var (entry, leaf, other) = (Declare("Entry"), Declare("Leaf"), Declare("Other"));
+        (entry.BaseType, leaf.BaseType, other.BaseType) = (native, entry, native);
+        entry.Modifiers = Public with { Accessibility = access };
+        var union = Assert.IsType<UnionType>(built.Interner.GetOrCreateUnionType([part, built.Type("String")]));
+        foreach(var type in new[] { entry, leaf })
+        {
+            type.FieldsList.Add(new Field("Held", union, OwnershipKind.Unrestricted, Public with { Accessibility = Accessibility.Protected }) { DeclaringType = type });
+        }
+
+        var diagnostics = new DiagnosticBag();
+        using var specialization = UnionSpecialization.Enter(built.Model, diagnostics);
+        using var names = UnionCarrierNames.Disambiguating([union]);
+        using var carriers = UnionCarriers.Enter([union], [entry, leaf, other]);
+        var (inEntry, inLeaf) = (Emit(entry, diagnostics), Emit(leaf, diagnostics));
+
+        Assert.Contains("\n    protected readonly struct Union_Part_String", inEntry.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Contains("struct Union_Part_String", Emit(other, diagnostics), StringComparison.Ordinal);
+        Assert.DoesNotContain("struct Union_Part_String", inLeaf, StringComparison.Ordinal);
+        Assert.Contains("protected Union_Part_String Held;", inEntry, StringComparison.Ordinal);
+        Assert.Contains("protected Union_Part_String Held;", inLeaf, StringComparison.Ordinal);
+    }
+
     private ClassType Declare(string name, ClassType? declaring = null)
     {
         var type = new ClassType(name, "Probe", new Scope(declaring?.Scope), declaring, null) { Modifiers = Public };

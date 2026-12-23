@@ -13,10 +13,13 @@ internal sealed class UnionCarriers
     private static UnionCarriers? active;
 
     private readonly SortedDictionary<string, Carrier> carriers = new(StringComparer.Ordinal);
+    private readonly List<Carrier> placed = [];
     private readonly ILookup<MemberType?, Carrier> byOwner;
 
-    private UnionCarriers(IEnumerable<UnionType> unions)
+    private UnionCarriers(IEnumerable<UnionType> unions, IEnumerable<ClassType> classes)
     {
+        var entries = new Lazy<List<IMistType>>(() => [.. classes.Where(type => type.BaseType is { } parent && IsAmbient(parent))
+            .SelectMany(type => UnionSpecialization.Specializes(type) ? UnionSpecialization.InstancesOf(type) : (IEnumerable<IMistType>)[type])]);
         foreach(var union in unions)
         {
             var name = UnionCarrierNames.CarrierName(union);
@@ -27,17 +30,31 @@ internal sealed class UnionCarriers
             var candidates = scopeRestrictions.Count == 0 ? restrictions : scopeRestrictions;
             var site = candidates.FirstOrDefault(candidate =>
                 scopeRestrictions.All(restriction => candidate.CanName(restriction, restriction.Access))) ?? candidates.FirstOrDefault();
-            carriers[name] = new Carrier(name, union, site);
+            var carrier = new Carrier(name, union, site) { IsInherited = site is not null && IsAmbient(site.Owner) };
+            carriers[name] = carrier;
+            placed.AddRange(!carrier.IsInherited ? [carrier]
+                : entries.Value.Where(site!.IsInheritedBy).Select(type => carrier with { Site = Inside(type) }));
         }
 
-        byOwner = carriers.Values.ToLookup(carrier => carrier.Site?.Owner);
+        byOwner = placed.ToLookup(carrier => carrier.Site?.Owner);
     }
 
-    public static IDisposable Enter(IEnumerable<UnionType> unions)
+    public static IDisposable Enter(IEnumerable<UnionType> unions, IEnumerable<ClassType>? classes = null)
     {
         var previous = active;
-        active = new UnionCarriers(unions);
+        active = new UnionCarriers(unions, classes ?? []);
         return new Scope(previous);
+    }
+
+    private static bool IsAmbient(IMistType type)
+    {
+        return (type is ConstructedType constructed ? constructed.Definition : type) is DeclaredType { Assembly.Kind: MistAssemblyKind.Ambient };
+    }
+
+    private static CarrierVisibility.Site Inside(IMistType type)
+    {
+        var construction = type as ConstructedType;
+        return new((MemberType)(construction?.Definition ?? type), construction, Accessibility.Protected);
     }
 
     public static string Reference(UnionType union)
@@ -86,7 +103,7 @@ internal sealed class UnionCarriers
 
     private IEnumerable<Carrier> VisibleFrom(CarrierVisibility.Site site)
     {
-        foreach(var carrier in carriers.Values)
+        foreach(var carrier in placed)
         {
             if(carrier.Site is null || site.CanName(carrier.Site, carrier.Access()))
             {
@@ -108,9 +125,13 @@ internal sealed class UnionCarriers
 
     internal sealed record Carrier(string Name, UnionType Union, CarrierVisibility.Site? Site)
     {
+        // Nothing can be declared in a .NET class, so each Mist class that derives from one directly holds the carriers of
+        // its protected types. Unrelated classes hold their own, and only the simple name finds the one in reach.
+        public bool IsInherited { get; init; }
+
         public string Reference()
         {
-            return Site is null ? TypeNames.Of("", Name) : $"{TypeNameEmitter.Emit((IMistType?)Site.Construction ?? Site.Owner)}.{Name}";
+            return Site is null ? TypeNames.Of("", Name) : IsInherited ? Name : $"{TypeNameEmitter.Emit((IMistType?)Site.Construction ?? Site.Owner)}.{Name}";
         }
 
         public Accessibility Access()
@@ -121,7 +142,8 @@ internal sealed class UnionCarriers
             }
 
             var protectedDomain = Declarations.Narrowest(Accessibility.Protected, Declarations.Effective(Site.Owner));
-            return Site.Access == Accessibility.Protected && Declarations.Effective(Union) == protectedDomain
+            var domain = IsInherited ? Declarations.Narrowest(Declarations.Effective(Union), Declarations.Effective(Site.Owner)) : Declarations.Effective(Union);
+            return Site.Access == Accessibility.Protected && domain == protectedDomain
                 ? Accessibility.Protected : Accessibility.Private;
         }
     }

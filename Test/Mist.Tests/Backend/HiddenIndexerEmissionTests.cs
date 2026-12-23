@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
@@ -23,6 +24,7 @@ public sealed class HiddenIndexerEmissionTests
 
     public HiddenIndexerEmissionTests()
     {
+        BodyEmitter.ResetTemporaries();
         var parent = new AbstractType("IParent", "Probe", new Scope(null), null, null);
         child.BaseAbstractTypes.Add(parent);
         selected = Indexer(parent, "Int32");
@@ -52,8 +54,8 @@ public sealed class HiddenIndexerEmissionTests
         using var relaying = HiddenSlotRelays.Enter();
         var element = Element(Bounded());
 
-        Assert.Equal("Hidden_Probe_IParent.Item0(ref held)[1]", Rendered(element));
-        Assert.Equal("Hidden_Probe_IParent.Item0(ref held)[1] = 5",
+        Assert.Equal("Hidden_Probe_IParent.Item0(ref Hidden_Probe_IParent.Held1(ref held, out var __e1))[1]", Rendered(element));
+        Assert.Equal("Hidden_Probe_IParent.Item0(ref Hidden_Probe_IParent.Held1(ref held, out var __e2))[1] = 5",
             Rendered(new AssignmentExpression(HandBuiltModel.Node(), element, HandBuiltModel.Literal(built.Type("Int32"), 5L), element.Type)));
         Assert.Equal(
             """
@@ -65,8 +67,26 @@ public sealed class HiddenIndexerEmissionTests
                     private Self receiver;
                     public int this[int at] { get => receiver[at]; set => receiver[at] = value; }
                 }
+                internal static ref Self Held1<Self>(ref Self receiver, [System.Diagnostics.CodeAnalysis.UnscopedRef] out Self held) where Self : allows ref struct
+                {
+                    held = typeof(Self).IsValueType ? default! : receiver;
+                    if(typeof(Self).IsValueType)
+                    {
+                        return ref receiver;
+                    }
+                    return ref held;
+                }
             }
             """, Relays());
+    }
+
+    [Fact]
+    public void ALoopsOwnVariableIsViewedInPlace()
+    {
+        using var relaying = HiddenSlotRelays.Enter();
+        var each = new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("each", Bounded()) { IsReadonly = true });
+
+        Assert.Contains("Held1(ref System.Runtime.CompilerServices.Unsafe.AsRef(in each), out var", Rendered(Element(each)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -74,13 +94,44 @@ public sealed class HiddenIndexerEmissionTests
     {
         using var relaying = HiddenSlotRelays.Enter();
         var element = Element(Bounded());
-        var later = new Method("Later", element.Type, [], Public with { IsStatic = true }) { DeclaringType = HandBuiltModel.Class("Program") };
-        var awaited = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), later), [], element.Type, later, null);
-        built.Model.TaskDrops.RecordDrop(later);
+        var awaited = Awaited(element.Type);
         using var promoting = AsyncPromotion.Enter(built.Model);
 
-        Assert.Equal("Hidden_Probe_IParent.Set0(ref held, 1, await Later())", Rendered(new AssignmentExpression(HandBuiltModel.Node(), element, awaited, element.Type)));
-        Assert.Contains("static int Set0<Self>(ref Self receiver, int at, int value) where Self : IParent => receiver[at] = value;", Relays(), StringComparison.Ordinal);
+        Assert.Equal("Hidden_Probe_IParent.Set0(true, ref held, (held is var __e2 ? __e2 : default!), 1, await Later())", Rendered(new AssignmentExpression(HandBuiltModel.Node(), element, awaited, element.Type)));
+        Assert.Contains("static int Set0<Self>(bool bound, ref readonly Self receiver, Self held, int at, int value) where Self : IParent => "
+            + "(typeof(Self).IsValueType ? ref System.Runtime.CompilerServices.Unsafe.AsRef(in receiver) : ref System.Runtime.CompilerServices.Unsafe.AsRef(in held))[at] = value;",
+            Relays(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AChangeAnAwaitSplitsEvaluatesItsReceiverAndIndexOnce(bool isCoalescing)
+    {
+        using var relaying = HiddenSlotRelays.Enter();
+        var bounded = Bounded();
+        var cell = HandBuiltModel.Class("Cell");
+        var field = new Field("Value", bounded, OwnershipKind.Owned, default) { DeclaringType = cell };
+        var get = new Method("Get", cell, [], Public with { IsStatic = true }) { DeclaringType = HandBuiltModel.Class("Program") };
+        var got = new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), get), [], cell, get, null);
+        var element = Element(new MemberAccessExpression(HandBuiltModel.Node(), got, "Value", bounded, member: new FieldResult(field, cell, [])));
+        var awaited = Awaited(element.Type);
+        using var promoting = AsyncPromotion.Enter(built.Model);
+
+        var written = Rendered(isCoalescing
+            ? new AssignmentExpression(HandBuiltModel.Node(), element, awaited, element.Type, isCoalescing: true)
+            : new CompoundAssignmentExpression(HandBuiltModel.Node(), element, BinaryOperatorKind.Add, awaited, element.Type, null, IncrementForm.None));
+
+        Assert.Single(Regex.Matches(written, @"\bGet\(\)"));
+        Assert.Matches(@"Set\d\(true, ref (__e\d+)\.Value, __e\d+, __e\d+, ", written);
+        Assert.DoesNotContain("=>", written, StringComparison.Ordinal);
+    }
+
+    private InvocationExpression Awaited(IMistType type)
+    {
+        var later = new Method("Later", type, [], Public with { IsStatic = true }) { DeclaringType = HandBuiltModel.Class("Program") };
+        built.Model.TaskDrops.RecordDrop(later);
+        return new InvocationExpression(HandBuiltModel.Node(), new MethodReferenceExpression(HandBuiltModel.Node(), later), [], type, later, null);
     }
 
     private static string Relays()
@@ -116,7 +167,12 @@ public sealed class HiddenIndexerEmissionTests
 
     private IndexExpression Element(IMistType receiver)
     {
-        return new IndexExpression(HandBuiltModel.Node(), new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", receiver)),
+        return Element(new LocalReferenceExpression(HandBuiltModel.Node(), new LocalVariable("held", receiver)));
+    }
+
+    private IndexExpression Element(Expression receiver)
+    {
+        return new IndexExpression(HandBuiltModel.Node(), receiver,
             HandBuiltModel.Literal(built.Type("Int32"), 1L), selected.Type)
         { Indexer = selected };
     }

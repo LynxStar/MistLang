@@ -11,16 +11,22 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 /// <summary>
 /// The ways a body reaches a <see cref="HiddenSlot"/> through a type parameter. A cast to the ancestor would box a struct
 /// and lose what the member writes, so the slot is reached through a parameter only the ancestor bounds. Each is written
-/// once, beside the members of the type whose bodies use it, over the ancestor's own type parameters. A receiver passed by
-/// value as well is the one a reference type is called on, whatever a later argument assigns to its location.
+/// once, beside the members of the type whose bodies use it, over the ancestor's own type parameters. A reference is held
+/// before the operands after it run, as C# holds it, since one of them may assign another to its location.
 /// </summary>
 internal sealed class HiddenSlotRelays
 {
     private const string Self = "ǀSelf";
     private const string Receiver = "ǀreceiver";
+    private const string HeldValue = "ǀheld";
+    private const string Suspended = $"bool ǀbound, ref readonly {Self} {Receiver}, {Self} {HeldValue}";
 
     [ThreadStatic]
     private static HiddenSlotRelays? current;
+
+    private static string Reached => $"(typeof({Self}).IsValueType ? ref {Unsafely}.AsRef(in {Receiver}) : ref {Unsafely}.AsRef(in {HeldValue}))";
+
+    private static string Unsafely => TypeNames.Of("System.Runtime.CompilerServices.Unsafe");
 
     private readonly Dictionary<string, Holder> holders = new(StringComparer.Ordinal);
 
@@ -31,18 +37,33 @@ internal sealed class HiddenSlotRelays
         return scope;
     }
 
+    public static string Held(IMistType closing)
+    {
+        return Reach(nameof(Held), "Held", closing, (_, name) =>
+        [
+            $"internal static ref {Self} {name}<{Self}>(ref {Self} {Receiver}, [{TypeNames.Attribute("System.Diagnostics.CodeAnalysis.UnscopedRef")}] out {Self} {HeldValue}) where {Self} : allows ref struct",
+            "{",
+            $"    {HeldValue} = typeof({Self}).IsValueType ? default! : {Receiver};",
+            $"    if(typeof({Self}).IsValueType)",
+            "    {",
+            $"        return ref {Receiver};",
+            "    }",
+            $"    return ref {HeldValue};",
+            "}",
+        ]);
+    }
+
     public static string View(Indexer slot, IMistType closing, DiagnosticBag diagnostics)
     {
         return Reach(slot, "Item", closing, (contract, name) =>
         {
-            var (type, parameters, element) = Element(slot, diagnostics);
-            var unsafely = TypeNames.Of("System.Runtime.CompilerServices.Unsafe");
+            var (type, parameters, element) = Element(slot, diagnostics, Receiver);
             var accessors = slot.Modifiers.IsRef
                 ? $"=> ref {element};"
                 : $"{{ {(slot.Getter is null ? "" : $"get => {element}; ")}{(slot.Setter is null ? "" : $"set => {element} = value; ")}}}";
             return
             [
-                $"internal static ref {name}ǀView<{Self}> {name}<{Self}>(ref {Self} {Receiver}) where {Self} : {contract} => ref {unsafely}.As<{Self}, {name}ǀView<{Self}>>(ref {Receiver});",
+                $"internal static ref {name}ǀView<{Self}> {name}<{Self}>(ref {Self} {Receiver}) where {Self} : {contract} => ref {Unsafely}.As<{Self}, {name}ǀView<{Self}>>(ref {Receiver});",
                 $"internal struct {name}ǀView<{Self}> where {Self} : {contract}",
                 "{",
                 $"    private {Self} {Receiver};",
@@ -56,8 +77,8 @@ internal sealed class HiddenSlotRelays
     {
         return Reach(slot, "Get", closing, (contract, name) =>
         {
-            var (_, parameters, element) = Element(slot, diagnostics);
-            return [$"internal static {TypeNameEmitter.Emit(slot.Type)} {name}<{Self}>(ref {Self} {Receiver}, {parameters}) where {Self} : {contract} => {element};"];
+            var (_, parameters, element) = Element(slot, diagnostics, Reached);
+            return [$"internal static {TypeNameEmitter.Emit(slot.Type)} {name}<{Self}>({Suspended}, {parameters}) where {Self} : {contract} => {element};"];
         });
     }
 
@@ -65,33 +86,32 @@ internal sealed class HiddenSlotRelays
     {
         return Reach(slot, "Set", closing, (contract, name) =>
         {
-            var (_, parameters, element) = Element(slot, diagnostics);
+            var (_, parameters, element) = Element(slot, diagnostics, Reached);
             var type = TypeNameEmitter.Emit(slot.Type);
-            return [$"internal static {type} {name}<{Self}>(ref {Self} {Receiver}, {parameters}, {type} ǀvalue) where {Self} : {contract} => {element} = ǀvalue;"];
+            return [$"internal static {type} {name}<{Self}>({Suspended}, {parameters}, {type} ǀvalue) where {Self} : {contract} => {element} = ǀvalue;"];
         });
     }
 
-    public static string Call(Method slot, IMistType closing, IReadOnlyList<IMistType> typeArguments, bool captures, DiagnosticBag diagnostics)
+    public static string Call(Method slot, IMistType closing, IReadOnlyList<IMistType> typeArguments, bool suspends, DiagnosticBag diagnostics)
     {
         var arguments = typeArguments.Select(TypeNameEmitter.Closed).ToList();
         var specializes = UnionSpecialization.Specializes(slot);
         var widths = MonomorphReference.MethodWidths(arguments, slot.TypeParametersList);
         var stem = specializes ? UnionSpecialization.Name(slot, arguments) : widths is null ? slot.Name : MonomorphSet.SpecializedName(slot.Name, widths);
-        return Reach(slot, captures ? $"{stem}Captured" : stem, closing, (contract, name) =>
+        return Reach(slot, suspends ? $"{stem}Suspended" : stem, closing, (contract, name) =>
         {
             using var copied = specializes ? TypeEmitter.Specializing(slot, arguments)
                 : widths is null ? null : Monomorph.For(slot.TypeParametersList, widths, AccessorTarget.Parameters(slot.DeclaringType!, target: null))?.Enter();
             var target = MethodEmitter.EmitSignature(slot, diagnostics, out var called);
             var signature = MethodEmitter.EmitSignature(slot, diagnostics, name,
-                leadingParameter: $"ref {Self} {Receiver}{(captures ? $", {Self} ǀcaptured" : "")}", leadingTypeParameter: Self);
-            var receiver = captures ? $"(typeof({Self}).IsValueType ? ref {Receiver} : ref ǀcaptured)" : Receiver;
+                leadingParameter: suspends ? Suspended : $"scoped ref {Self} {Receiver}", leadingTypeParameter: Self);
             return
             [
                 $"internal static {signature}",
                 $"    where {Self} : {contract}, allows ref struct",
                 .. MethodEmitter.ConstraintLines(slot).Select(line => $"    {line}"),
                 "{",
-                $"    {AbstractDispatch.Returning(target)}{receiver}.{called}({AbstractDispatch.DefaultArguments(slot)});",
+                $"    {AbstractDispatch.Returning(target)}{(suspends ? Reached : Receiver)}.{called}({AbstractDispatch.DefaultArguments(slot)});",
                 "}",
             ];
         });
@@ -115,7 +135,7 @@ internal sealed class HiddenSlotRelays
         }
     }
 
-    private static (string Type, string Parameters, string Element) Element(Indexer slot, DiagnosticBag diagnostics)
+    private static (string Type, string Parameters, string Element) Element(Indexer slot, DiagnosticBag diagnostics, string receiver)
     {
         var parameters = ParameterEmitter.Emit(slot.ParametersList, diagnostics, isIndexer: true);
         var arguments = string.Join(", ", slot.ParametersList.Select(parameter => IdentifierSpelling.Of(parameter.Name)));
@@ -125,7 +145,7 @@ internal sealed class HiddenSlotRelays
             arguments = $"{OverloadNames.MarkerArgument(marker)}, {arguments}";
         }
 
-        return (RefKeywords.For(slot.Modifiers.IsRef, slot.Modifiers.ReturnsReadonlyRef) + TypeNameEmitter.Emit(slot.Type), parameters, $"{Receiver}[{arguments}]");
+        return (RefKeywords.For(slot.Modifiers.IsRef, slot.Modifiers.ReturnsReadonlyRef) + TypeNameEmitter.Emit(slot.Type), parameters, $"{receiver}[{arguments}]");
     }
 
     private static string Reach(object slot, string stem, IMistType closing, Func<string, string, string[]> declare)

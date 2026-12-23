@@ -44,4 +44,20 @@ internal static class DynamicOperands
     {
         return TypeNameEmitter.Emit(type).TrimEnd('?') == TypeNameEmitter.Dynamic;
     }
+
+    public static string? StaticType(Expression argument, Parameter parameter, IMistType? closed, Method? callee)
+    {
+        return Is(argument) && ArgumentKeywords.Prefix(parameter, callee, closed).Length == 0 ? StaticType(closed ?? parameter.Type) : null;
+    }
+
+    public static string Forwarded(Parameter parameter, Constructor constructor)
+    {
+        var name = ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name);
+        return Spells(parameter.Type) && ArgumentKeywords.Prefix(parameter, constructor).Length == 0 ? $"({StaticType(parameter.Type)}){name}" : name;
+    }
+
+    private static string StaticType(IMistType type)
+    {
+        return Spells(type) ? "object" : TypeNameEmitter.Emit(type);
+    }
 }

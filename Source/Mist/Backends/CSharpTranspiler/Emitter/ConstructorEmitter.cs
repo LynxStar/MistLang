@@ -70,7 +70,7 @@ internal static class ConstructorEmitter
             parts.Add(parameters);
         }
 
-        var passed = constructor.ParametersList.Select(parameter => ArgumentKeywords.Prefix(parameter, constructor) + IdentifierSpelling.Of(parameter.Name)).ToList();
+        var passed = constructor.ParametersList.Select(parameter => DynamicOperands.Forwarded(parameter, constructor)).ToList();
 
         var twinned = routed.Count > 0 && ContextKeyWitnesses.Parameters(constructor).Count == 0 && ClosingWitnesses.ConstructsPlain(concrete);
 
@@ -262,7 +262,7 @@ internal static class ConstructorEmitter
 
             writer.Append(forwarded is not { Count: > 0 } ? "" : string.Join(", ", forwarded) + (passes ? ", " : ""));
             BodyEmitter.WithInlineArgumentClones(() => BodyEmitter.EmitArguments(constructor.ChainArgumentsList,
-                chain?.ParametersList, constructor.ChainParameterTypes, writer, diagnostics, chain, chainConstruction, inline, packs: ends is not null));
+                chain?.ParametersList, constructor.ChainParameterTypes, writer, diagnostics, chain, chainConstruction, inline, packs: ends is not null, initializes: true));
             writer.Append(ends is null ? ")"
                 : (passes ? ", " : "") + ChainGuards.Entering(ends, chain!, constructor.ChainKind == ConstructorChainKind.Base ? targetType : null) + ")");
         }

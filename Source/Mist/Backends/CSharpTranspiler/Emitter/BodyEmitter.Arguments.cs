@@ -21,7 +21,8 @@ internal static partial class BodyEmitter
         DiagnosticBag diagnostics,
         Method? callee = null, string? construction = null,
         UnitHoisting.InlineArguments? inline = null,
-        bool packs = false)
+        bool packs = false,
+        bool initializes = false)
     {
         if(callee?.SourceDeclaration is not null)
         {
@@ -82,6 +83,8 @@ internal static partial class BodyEmitter
             }
 
             var closedTarget = collected is var (slot, element) && index >= slot ? element : target;
+            var bound = initializes && parameter is not null ? DynamicOperands.StaticType(argument, parameter, closedTarget, callee) : null;
+            writer.Append(bound is null ? "" : $"({bound})(");
             if(construction is not null && parameter is { Modifier.IsRef: false } && ConstructionLowering.Carries(parameter.Type))
             {
                 writer.Append($"{construction}.Argument({i}, ");
@@ -105,6 +108,8 @@ internal static partial class BodyEmitter
                     writer.Append($", ref {flag ?? $"{construction}.Fallback({i})"}");
                 }
             }
+
+            writer.Append(bound is null ? "" : ")");
         }
 
         if(packs && collected is var (first, _))

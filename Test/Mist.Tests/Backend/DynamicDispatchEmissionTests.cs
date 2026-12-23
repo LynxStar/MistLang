@@ -43,6 +43,34 @@ public sealed class DynamicDispatchEmissionTests
         Assert.Equal(expected, Emit(ValueRouteProbes.Through(receiver, make, [slots.Int], [], [])));
     }
 
+    [Theory]
+    [InlineData(true, " : base((object)(k), 3)")]
+    [InlineData(false, " : base(k, 3)")]
+    public void AConstructorInitializerPassesAnArgumentSpelledDynamicAsAnObject(bool unknown, string expected)
+    {
+        var type = unknown ? held : slots.Closed(box, slots.Int);
+        var parent = HandBuiltModel.Class("Plain");
+        var reached = new Constructor("Plain", parent, [new Parameter("k", type), new Parameter("n", slots.Int)], new MemberModifiers()) { DeclaringType = parent };
+        parent.ConstructorsList.Add(reached);
+        var derived = HandBuiltModel.Class("Derived", parent);
+        var given = new Parameter("k", type);
+        var source = new Constructor("Derived", derived, [given], new MemberModifiers())
+        {
+            DeclaringType = derived,
+            ChainKind = ConstructorChainKind.Base,
+            ChainedConstructor = reached,
+            ChainParameterTypes = [type, slots.Int],
+            Body = HandBuiltModel.Block(),
+        };
+        source.ChainArgumentsList.Add(HandBuiltRefinements.Local(type, "k"));
+        source.ChainArgumentsList.Add(HandBuiltModel.Literal(slots.Int, 3L));
+        var writer = new CSharpWriter();
+
+        ConstructorEmitter.Emit(source, derived, writer, new DiagnosticBag());
+
+        Assert.Contains(expected, writer.ToString(), StringComparison.Ordinal);
+    }
+
     private static string Emit(Expression expression)
     {
         var writer = new CSharpWriter();

@@ -21,7 +21,7 @@ internal static partial class UnitHoisting
             InvocationExpression invocation => [.. Callee(invocation), .. CallArguments(invocation)],
             NewExpression creation => [.. Arguments(creation.Arguments, creation.Constructor?.ParametersList, conditional: false, creation.Constructor, emptySpreads: creation.EmptySpreads),
                 .. creation.Initializer.Select(entry => new Operand(entry.Value, Initializer: true))],
-            MemberAccessExpression { Member: PropertyResult } access => [MemberReceiver(access, [])],
+            MemberAccessExpression { Member: PropertyResult } access => [MemberReceiver(access)],
             MemberAccessExpression access => [Receiver(access.Receiver)],
             IndexExpression index => [Receiver(index.Receiver), IndexArgument(index)],
             ExtensionPropertyAccessExpression located when ExtensionPropertyCalls.Getter(located) is { Method: { } method } getter && StructReceivers.ByLocation(method) => [.. Callee(getter)],
@@ -236,7 +236,7 @@ internal static partial class UnitHoisting
                 when call.Method is { } member && BodyEmitter.LendsReceiverBeforeAwait(member, access.Receiver, call.Arguments)
                     && (BodyEmitter.IsSuspendingPlainSelection(access.Receiver) || BodyEmitter.CanReplayLocalLocation(access.Receiver))
                 => [new Operand(access.Receiver, Reading: Reading.Location)],
-            MemberAccessExpression access => [MemberReceiver(access, call.Arguments)],
+            MemberAccessExpression access => [MemberReceiver(access)],
             _ => [new Operand(call.Receiver)],
         };
     }
@@ -363,9 +363,9 @@ internal static partial class UnitHoisting
         return new[] { arm.Guard, arm.Result }.OfType<Expression>().Select(part => new Operand(part, Conditional: true));
     }
 
-    private static Operand MemberReceiver(MemberAccessExpression access, IReadOnlyList<Expression> arguments)
+    private static Operand MemberReceiver(MemberAccessExpression access)
     {
-        return !access.IsConditional && BodyEmitter.LendsHeldSelection(access.Receiver) && !arguments.Any(BodyEmitter.ContainsAwait)
+        return !access.IsConditional && BodyEmitter.LendsHeldSelection(access.Receiver)
             ? new Operand(access.Receiver, Reading: Reading.Location)
             : Receiver(access.Receiver);
     }

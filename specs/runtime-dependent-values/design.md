@@ -2076,8 +2076,13 @@ a receiver `r` of `Ring<x>`, `Take(Ring<N>)` takes a `Ring<r.N>`. The argument
 Stage 5 gives. Overload resolution admits the same closing: a candidate whose
 parameter differs from the argument's closing in a slot Stage 5 can still
 prove applies, and is then ranked as any applicable candidate is. A closing
-that only erases a value, a sized array for an unsized one, owes no proof and
-is judged as before. So the binder chooses `Take(Ring<N>)`, and a second
+that only erases a value, a sized array for an unsized one, owes no proof. Such
+candidates are considered only when none takes the arguments with their lengths,
+and are then ranked as they would be for an argument of the unsized type, a
+parameter that keeps more of the lengths first. So `Put(int[3], Object)` still
+answers an `int[3]` beside `Put(int[], string)`, and `Take(int[])` answers it
+beside `Take(string)`. `new T(...)` does not take this second step: a choice it
+cannot make is left to C#. So the binder chooses `Take(Ring<N>)`, and a second
 overload no longer changes which member a call reaches; where the proof fails,
 the call is refused with MIST0640, as it is with `Take(Ring<N>)` alone (A
 closing fits by refinement above).
@@ -2097,6 +2102,7 @@ closing fits by refinement above).
 | `new Ring<5>().Take(new Ring<x>())` beside `Take(Object)` | `same ring`, by C# | MIST0640, as alone |
 | `r.Take(u)` for `u` a `Ring<unknown>`, beside `Take(Object)` | `same ring`, by C# | MIST0640, as alone |
 | `Put(int[3], Object)` beside `Put(int[], string)`, given `int[3]` | `three object` | `three object` |
+| `Take(int[])` beside `Take(string)`, given `[1, 2]` or an `int[2]` (MIST-3301) | MIST0390 | the array member |
 
 ### Identity by value: a union of two closings of one type
 

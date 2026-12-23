@@ -103,6 +103,44 @@ public sealed class StackSuspensionTests
     }
 
     [Theory]
+    [InlineData("leaves the loop", 1)]
+    [InlineData("leaves the method", 1)]
+    [InlineData("leaves from a branch", 1)]
+    [InlineData("leaves a loop nested in it", 0)]
+    [InlineData("leaves whatever the branch does", 0)]
+    [InlineData("leaves before the task starts", 0)]
+    [InlineData("leaves after awaiting in place", 0)]
+    public void AnEnumeratorIsRefusedWhereCSharpHasAPendingTasksExitRunOnIntoTheNextRound(string shape, int expected)
+    {
+        var walk = HandBuiltModel.Struct("Walk");
+        walk.Modifiers = new MemberModifiers { IsRef = true };
+        var pending = Call(new Method("Later", f.Model.Interner.GetOrCreateConstructedType(f.Model.Type("Task<>"), [f.Integer]), [],
+            new MemberModifiers { IsStatic = true }) { DeclaringType = f.Box }, null, 0);
+        var condition = HandBuiltModel.Literal(f.Model.Type("Boolean"));
+        Statement leave = new BreakStatement();
+        Statement[] body = shape switch
+        {
+            "leaves the loop" => [Run(pending), leave],
+            "leaves the method" => [Run(pending), Return(HandBuiltModel.Literal(f.Integer, 1))],
+            "leaves from a branch" => [new IfStatement(condition, HandBuiltModel.Block(Run(pending), leave), null)],
+            "leaves a loop nested in it" => [new WhileStatement(condition, HandBuiltModel.Block(Run(pending), leave)), leave],
+            "leaves whatever the branch does" => [new IfStatement(condition, HandBuiltModel.Block(Run(pending), leave), null), leave],
+            "leaves before the task starts" => [new IfStatement(condition, HandBuiltModel.Block(leave), null), HandBuiltModel.Block(Run(pending)), leave],
+            _ => [Run(Slow()), leave],
+        };
+        var loop = new ForEachStatement(Local("x", f.Integer), Ref(Local("q", f.Box), 37), HandBuiltModel.Block(body))
+        {
+            GetEnumerator = new Method("GetEnumerator", walk, [], default) { DeclaringType = f.Box },
+        };
+
+        var found = Judge([Run(Slow()), loop]);
+
+        Assert.Equal(expected, found.Count);
+        Assert.All(found, diagnostic => Assert.Contains("keep 'q' across an await: the loop that iterates it awaits", diagnostic.Message, StringComparison.Ordinal));
+        Assert.All(found, diagnostic => Assert.Equal(37, Assert.IsType<SourceRange>(diagnostic.Location).Offset));
+    }
+
+    [Theory]
     [InlineData("read after the await", 1)]
     [InlineData("finished before the await", 0)]
     [InlineData("in a lambda that blocks instead", 0)]

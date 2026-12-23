@@ -211,7 +211,14 @@ internal static class StackSuspensions
         var flow = new StackSuspensionFlow(locals, new LocalAssignmentSlots(locals, root), awaits, deferred);
         var found = new Dictionary<object, (SyntaxNode At, string Value, string Reason)>(ReferenceEqualityComparer.Instance);
 
-        FlowSolution<StackSuspensionFlow.State>.Solve(graph, flow, StackSuspensionFlow.Entry).Replay((state, step) =>
+        var solution = FlowSolution<StackSuspensionFlow.State>.Solve(graph, flow, StackSuspensionFlow.Entry);
+        var emitted = SuspendedExits.RunningOn(graph, solution, flow);
+        if(!ReferenceEquals(emitted, graph))
+        {
+            solution = FlowSolution<StackSuspensionFlow.State>.Solve(emitted, flow, StackSuspensionFlow.Entry);
+        }
+
+        solution.Replay((state, step) =>
         {
             foreach(var read in flow.LostReads(state, step))
             {

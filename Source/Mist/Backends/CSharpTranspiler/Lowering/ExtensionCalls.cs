@@ -23,6 +23,11 @@ internal static class ExtensionCalls
             && method.DeclaringBlock?.ResolvedReceiverType is UnknownType;
     }
 
+    public static IMistType? Extended(Method method)
+    {
+        return method.Modifiers.IsStatic ? null : (method.SourceDeclaration ?? method).DeclaringBlock?.ResolvedReceiverType;
+    }
+
     public static string? Carrier(Method? method)
     {
         if(method is not { DeclaringBlock: { DeclarationNode: not null } block }

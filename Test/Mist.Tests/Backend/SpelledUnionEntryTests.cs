@@ -132,7 +132,9 @@ public sealed class SpelledUnionEntryTests
         var target = Tuple(Union(small, h.Built.Type("Int64")), Union(Tuple(h.Built.Type("Int64"), h.Int), Tuple(small, h.Int), h.String));
         var value = HandBuiltRefinements.Local(Tuple(h.Int, Tuple(h.Int, h.Int)), "t");
 
-        Assert.Matches(@"^\(t is var (\w+) \? \(\(\(long\)\1\.Item1\), \(\(\(long, int\)\)\1\.Item2\)\) : default\)$", Entering(value, target));
+        Assert.Matches(
+            @"^\(t is var (\w+) \? \(\(Union_Int32_Int64\)\(\(long\)\1\.Item1\), \(\w+\)\(\(\(long, int\)\)\1\.Item2\)\) : default\)$",
+            Entering(value, target));
     }
 
     private ITupleType Tuple(params IMistType[] elements)

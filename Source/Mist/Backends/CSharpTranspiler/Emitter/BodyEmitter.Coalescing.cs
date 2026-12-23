@@ -53,11 +53,23 @@ internal static partial class BodyEmitter
             return;
         }
 
-        if(EnteringBase(coalesce.Right.Type, fallback) is var (opening, closing))
+        if((EnteringBase(coalesce.Right.Type, fallback) ?? UnknownUnions.Reading(coalesce.Right, fallback)) is var (opening, closing))
         {
             writer.Append(opening);
             EmitSubExpression(coalesce.Right, PrefixPrecedence, writer, diagnostics);
             writer.Append(closing);
+            return;
+        }
+
+        if(SlotPredicates.EnteringTuple(coalesce.Right, fallback) is not null)
+        {
+            EmitEntering(coalesce.Right, fallback, writer, diagnostics);
+            return;
+        }
+
+        if(IsDecomposed(coalesce.Right, fallback))
+        {
+            writer.Append(RenderDecomposed(coalesce.Right, fallback, diagnostics));
             return;
         }
 

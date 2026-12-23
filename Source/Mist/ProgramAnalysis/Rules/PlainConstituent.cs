@@ -23,7 +23,7 @@ internal enum PlainEntry
 /// converts to the most specific of the rest. C# would enter an unproven <c>int</c> into <c>Small | long</c> as the
 /// <c>int</c>-based Small, so there <see cref="Admits"/> names the constituent for emission to spell. An object
 /// stays an instance of its plain class or abstract whichever constituent it entered as. The result of a declared
-/// operator is widened by its own conversion, so it enters the other way from its position. C# may give a switch's
+/// operator is widened by its own conversion, which calls the factory at every position. C# may give a switch's
 /// arms one type before any enters the union, so an <see cref="PlainEntry.Arm"/> has its constituent spelled even
 /// where Takes holds. An object that fits several unrelated constituents has none to spell and enters by itself.
 /// </summary>
@@ -37,7 +37,7 @@ internal static class PlainConstituent
             return false;
         }
 
-        var callsFactory = entry == PlainEntry.Factory != value is ImplicitConversionExpression { Operator: not null };
+        var callsFactory = entry == PlainEntry.Factory || value is ImplicitConversionExpression { Operator: not null };
         if(Entering(value.Type, union, callsFactory) is not { } from)
         {
             return false;

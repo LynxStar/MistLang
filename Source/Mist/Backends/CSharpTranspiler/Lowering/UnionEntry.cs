@@ -6,7 +6,6 @@ using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Types;
-using SyntaxNode = Storm.Runtime.SyntaxNode;
 
 namespace Mist.Backends.CSharpTranspiler.Lowering;
 
@@ -53,64 +52,111 @@ internal static class UnionEntry
         return underlying;
     }
 
-    public static string? Decomposed(SyntaxNode node, IMistType from, IMistType? slot, string bound)
+    public static string? Decomposed(IMistType from, IMistType? slot, string bound, bool isLiteral = false)
     {
-        if(TypeNameEmitter.TupleSlots(slot) is not { Count: > 1 } slots
-            || TypeNameEmitter.TupleSlots(from) is not { } elements
-            || elements.Count != slots.Count)
+        var present = OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(from)));
+
+        if(slot is null || TypeNameEmitter.TupleSlots(present ?? from) is not { } elements)
         {
             return null;
         }
 
-        var parts = new string[elements.Count];
-        var entered = false;
-
-        for(var i = 0; i < elements.Count; i++)
+        if(present is not null)
         {
-            var read = $"{bound}.Item{i + 1}";
-
-            if(Spelled(new ElementReadExpression(node, elements[i]), slots[i]) is var (before, after))
-            {
-                parts[i] = $"{before}{read}{after}";
-                entered = true;
-            }
-            else if(Factory(elements[i], slots[i]) is { } factory)
-            {
-                parts[i] = $"{factory}({read})";
-                entered = true;
-            }
-            else if(Decomposed(node, elements[i], slots[i], read) is { } nested)
-            {
-                parts[i] = nested;
-                entered = true;
-            }
-            else if(BodyEmitter.EnteringBase(elements[i], slots[i]) is var (opening, closing))
-            {
-                parts[i] = $"{opening}{read}{closing}";
-                entered = true;
-            }
-            else
-            {
-                parts[i] = read;
-            }
+            return Lifted(present, slot, bound);
         }
 
-        return entered ? $"({string.Join(", ", parts)})" : null;
+        if(OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(slot))) is { } wanted)
+        {
+            return Decomposed(from, wanted, bound, isLiteral);
+        }
+
+        if(!isLiteral && Unproven(from, slot) is not null)
+        {
+            return Entering(from, slot, bound);
+        }
+
+        if(Arm(from, slot) is var (constituent, entry))
+        {
+            return Decomposed(from, constituent, bound) is { } entering ? $"{entry}({entering})" : null;
+        }
+
+        if(TypeNameEmitter.TupleSlots(slot) is not { Count: > 1 } slots || elements.Count != slots.Count)
+        {
+            return null;
+        }
+
+        var parts = elements.Select((element, i) => Element(element, slots[i], $"{bound}.Item{i + 1}")).ToList();
+        return parts.Exists(part => part is not null)
+            ? $"({string.Join(", ", parts.Select((part, i) => part ?? $"{bound}.Item{i + 1}"))})"
+            : null;
     }
 
-    private static (string Opening, string Closing)? Spelled(ElementReadExpression element, IMistType slot)
+    private static string? Element(IMistType from, IMistType slot, string read)
     {
-        if(SlotPredicates.EnteringTuple(element, slot) is var (_, opening, closing))
+        if(Decomposed(from, slot, read) is { } nested)
         {
-            return (opening, closing);
+            return nested;
+        }
+
+        if(OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(from))) is { } present && Lifted(present, slot, read) is { } lifted)
+        {
+            return lifted;
+        }
+
+        return Unproven(from, slot) is not null ? Entering(from, slot, read)
+            : Factory(from, slot) is { } factory ? $"{factory}({read})"
+            : (BodyEmitter.EnteringBase(from, slot) ?? UnknownUnions.Reading(from, slot)) is var (opening, closing) ? $"{opening}{read}{closing}"
+            : null;
+    }
+
+    private static string? Lifted(IMistType present, IMistType slot, string read)
+    {
+        var wanted = OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(slot)));
+
+        if((wanted is null && TaggedOptional.VoidArm(slot) is null) || held(read) is null)
+        {
+            return null;
+        }
+
+        var bound = BodyEmitter.TemporaryName();
+        var absent = wanted is null ? DefaultSynthesis.Expression(slot) : $"default({TypeNameEmitter.Emit(slot)})";
+        return $"({read} is {{ }} {bound} ? {held(bound)} : {absent})";
+
+        string? held(string value)
+        {
+            return wanted is null ? Entering(present, slot, value) : Decomposed(present, wanted, value);
+        }
+    }
+
+    public static string? Entering(IMistType from, IMistType? slot, string value)
+    {
+        if(slot is not null && Carrier(slot) is { } union && Unproven(from, slot) is { } held)
+        {
+            return $"{Entry(held, union, slot)}(({TypeNameEmitter.EmitUnannotated(held)}){Decomposed(from, held, value) ?? value})";
+        }
+
+        return Arm(from, slot) is var (constituent, entry) ? $"{entry}({Decomposed(from, constituent, value) ?? value})" : null;
+    }
+
+    /// <summary>The constituent holding a value read from storage, by its type, where C# would select a refined one it does not prove.</summary>
+    public static IMistType? Unproven(IMistType from, IMistType slot)
+    {
+        var read = new ElementReadExpression(null!, from);
+        if(TupleEntry.Of(read, slot, (_, _) => false) is { } tuple)
+        {
+            return tuple.Constituent;
         }
 
         return ConversionClassifier.Normalized(slot, interner: null) is UnionType union
-            && PlainConstituent.Converted(element, union) is { } selected && Requirement.Refined(selected) is not null && !RefinementDecision.Satisfies(element, selected)
-            && !union.Constituents.Any(constituent => Requirement.Refined(constituent) is not null && RefinementDecision.Satisfies(element, constituent))
-            && PlainConstituent.Admits(slot, element, PlainEntry.Conversion, out var plain) && plain is not null
-                ? SlotPredicates.Spelled(plain, slot, element.Type)
-                : null;
+            && PlainConstituent.Converted(read, union) is { } selected && Requirement.Refined(selected) is not null
+            && !union.Constituents.Any(constituent => Requirement.Refined(constituent) is not null && RefinementDecision.Satisfies(read, constituent))
+            && PlainConstituent.Admits(slot, read, PlainEntry.Conversion, out var plain) ? plain : null;
+    }
+
+    public static (IMistType Tuple, string Entry) Literal(IMistType from, IMistType slot)
+    {
+        return OptionalUnion.InnerType(Unaliased(TypeNameEmitter.Closed(slot))) is { } wanted ? Literal(from, wanted) : Arm(from, slot) ?? (slot, "");
     }
 
     public static (IMistType Constituent, string Entry)? Arm(IMistType from, IMistType? slot)

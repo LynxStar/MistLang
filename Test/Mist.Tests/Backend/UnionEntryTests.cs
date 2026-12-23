@@ -196,11 +196,11 @@ public sealed class UnionEntryTests
     public void ATupleValue_IsRebuiltOnlyAroundTheElementsThatEnterThroughAFactory()
     {
         Assert.Equal("(Union_Int32Array3_Int32Array5.FromInt32Array3(t.Item1), t.Item2)",
-            UnionEntry.Decomposed(HandBuiltModel.Node(), TupleOf(Three, StringType), TupleOf(Sized, StringType), "t"));
+            UnionEntry.Decomposed(TupleOf(Three, StringType), TupleOf(Sized, StringType), "t"));
         Assert.Equal("((Union_Int32Array3_Int32Array5.FromInt32Array5(t.Item1.Item1), t.Item1.Item2), t.Item2)",
-            UnionEntry.Decomposed(HandBuiltModel.Node(), TupleOf(TupleOf(Five, IntegerType), StringType), TupleOf(TupleOf(Sized, IntegerType), StringType), "t"));
-        Assert.Null(UnionEntry.Decomposed(HandBuiltModel.Node(), TupleOf(IntegerType, StringType), TupleOf(new UnionType([IntegerType, StringType]), StringType), "t"));
-        Assert.Null(UnionEntry.Decomposed(HandBuiltModel.Node(), TupleOf(Three, StringType), TupleOf(Three, StringType), "t"));
+            UnionEntry.Decomposed(TupleOf(TupleOf(Five, IntegerType), StringType), TupleOf(TupleOf(Sized, IntegerType), StringType), "t"));
+        Assert.Null(UnionEntry.Decomposed(TupleOf(IntegerType, StringType), TupleOf(new UnionType([IntegerType, StringType]), StringType), "t"));
+        Assert.Null(UnionEntry.Decomposed(TupleOf(Three, StringType), TupleOf(Three, StringType), "t"));
     }
 
     [Fact]

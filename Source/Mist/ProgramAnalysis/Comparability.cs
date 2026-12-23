@@ -32,7 +32,7 @@ internal static class Comparability
     public static bool Supports(IMistType type)
     {
         var underlying = Requirement.Unrefined(type);
-        return underlying is EnumType { UnderlyingType: { } integral }
+        return EnumClosings.Underlying(underlying) is { } integral
             ? Supports(integral)
             : Array.IndexOf(ComparableNames, underlying.FullyQualifiedName) >= 0;
     }
@@ -49,7 +49,7 @@ internal static class Comparability
         {
             LiteralExpression => true,
             UnaryExpression { OperatorKind: UnaryOperatorKind.Negate, Operand: LiteralExpression } => true,
-            MemberAccessExpression { Type: EnumType } => true,
+            MemberAccessExpression access => EnumClosings.Declared(access.Type) is not null,
             _ => false,
         };
     }
@@ -103,7 +103,7 @@ internal static class Comparability
 
     public static bool MayReach(IMistType held, Expression bound, TypeInterner interner)
     {
-        if(bound.Type is EnumType || LiteralFamily(bound.Type) is not { } constant)
+        if(EnumClosings.Declared(bound.Type) is not null || LiteralFamily(bound.Type) is not { } constant)
         {
             return true;
         }
@@ -111,7 +111,7 @@ internal static class Comparability
         var scalar = Scalar(held);
 
         return LiteralFamily(scalar) is { } family ? family == constant
-            : Requirement.Unrefined(held) is EnumType || !(scalar is ITupleType or IFunctionType || IsDeclared(scalar))
+            : EnumClosings.Declared(Requirement.Unrefined(held)) is not null || !(scalar is ITupleType or IFunctionType || IsDeclared(scalar))
                 || HoldsConstant(scalar, bound, interner) || StandardConversion.Exists(bound.Type, scalar, interner);
     }
 
@@ -122,7 +122,7 @@ internal static class Comparability
 
     private static IMistType Scalar(IMistType type)
     {
-        return Requirement.Unrefined(type) is EnumType { UnderlyingType: { } underlying } ? Scalar(underlying) : Requirement.Unrefined(type);
+        return EnumClosings.Underlying(Requirement.Unrefined(type)) is { } underlying ? Scalar(underlying) : Requirement.Unrefined(type);
     }
 
     private static WellKnownType? LiteralFamily(IMistType type)

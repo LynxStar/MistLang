@@ -89,10 +89,51 @@ public sealed class SlotAnchorEmissionTests
             Asked(slots.Closed(sized, UnknownType.Instance, slots.ArrayOf(slots.Literal(4)), UnknownType.Instance)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ATestHoldingAnUnknownArgumentBindsACopyOfTheStructsOwnType(bool conjoined)
+    {
+        var grid = Grid(out var slot, "T");
+        var asked = slots.Closed(grid, UnknownType.Instance, UnknownType.Instance);
+        var bound = new LocalVariable("c", asked);
+        Pattern pattern = conjoined
+            ? new ConjunctionPattern(HandBuiltModel.Node(), asked,
+                [new TypeTestPattern(HandBuiltModel.Node(), asked, null), new CatchAllPattern(HandBuiltModel.Node(), asked, bound)])
+            : new TypeTestPattern(HandBuiltModel.Node(), asked, bound);
+        using var routes = SlotRoutes.Enter([slot]);
+        using var anchors = SlotAnchors.Enter([]);
+
+        var emitted = Asked(pattern);
+
+        Assert.Matches(@"^\(x is Probe\.Gridǀ<object> (__e\d+) && \(\1\.ǀAs<Anchor_Integral_Min_Max>\(\) is var ", emitted);
+        Assert.DoesNotContain("(dynamic)", emitted);
+    }
+
+    [Fact]
+    public void AnAsHoldingAnUnknownArgumentAsksTheObjectAndAnswersACopyOfIt()
+    {
+        var grid = Grid(out var slot, "T");
+        var asked = slots.Closed(grid, UnknownType.Instance, UnknownType.Instance);
+        using var routes = SlotRoutes.Enter([slot]);
+        using var anchors = SlotAnchors.Enter([]);
+
+        var emitted = PropertyPatternEmissionTests.Emit(new AsExpression(
+            HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"), asked, AsConversionKind.Narrowing, null, asked));
+
+        Assert.StartsWith("(x is object __as0 && MistǀUnknownClosing.Is(__as0, ", emitted);
+        Assert.Contains(" ? (dynamic)System.Runtime.CompilerServices.RuntimeHelpers.GetObjectValue(__as0) : ", emitted);
+    }
+
     private string Asked(IMistType asked)
     {
+        return Asked(new TypeTestPattern(HandBuiltModel.Node(), asked, null));
+    }
+
+    private string Asked(Pattern pattern)
+    {
         return PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"),
-            new TypeTestPattern(HandBuiltModel.Node(), asked, null), slots.Refinements.Bool));
+            pattern, slots.Refinements.Bool));
     }
 
     private StructType Grid(out TypeParameter slot, params string[] names)

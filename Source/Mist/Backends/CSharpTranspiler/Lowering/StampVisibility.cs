@@ -15,7 +15,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// every link that hides it (<see cref="MemberAccess"/>), because only there could the source have named
 /// it. A body whose enclosing type the emitter does not track, an accessor's, is trusted on its mention
 /// alone for the same reason. Such a body also has to spell the type (<see cref="Spells"/>): one that derives from a
-/// generic declaring type names it through its own closing of that type, never by that type's parameters.
+/// generic declaring type names it through its own closing of that type, never by that type's parameters. A type emitted
+/// once per closing hides a nested type of one copy from every other, so each copy registers what it can name
+/// (<see cref="UnionSpecialization.CanName"/>).
 /// </summary>
 internal static class StampVisibility
 {
@@ -58,8 +60,9 @@ internal static class StampVisibility
 
     public static bool Registers(object body, HashSet<ConcreteType> mentioned, IMistType? enclosing, IMistType type)
     {
-        return Hidden(type) is var parts && parts.Any(mentioned.Contains) && parts.All(part => Reaches(enclosing, part))
-            && Spells(enclosing ?? FieldReceiver.Emitting, body, type);
+        var place = enclosing ?? FieldReceiver.Emitting;
+        return Hidden(type) is var parts && parts.Any(mentioned.Contains) && parts.All(part => Reaches(enclosing, part)) && Spells(place, body, type)
+            && (place is null || Owner(place) is not { } owner || UnionSpecialization.CanName(type, owner));
     }
 
     public static bool Spells(IMistType? enclosing, object body, IMistType type)

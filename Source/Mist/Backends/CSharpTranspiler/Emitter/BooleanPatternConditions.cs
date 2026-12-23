@@ -131,7 +131,7 @@ internal static class BooleanPatternConditions
                 $"({EnumValue(comparison.NarrowedType, value, "?.").Text} {Symbol(comparison.Kind)} {EnumValue(comparison.Bound.Type, expression(comparison.Bound), ".").Text})",
             NegatedPattern negated => $"!({Render(negated.Operand, value, subject, structural, expression, tested)})",
             ConjunctionPattern conjunction when conjunction.Operands.Any(BodyEmitter.TestsAncestor) || BodyEmitter.UnboxesForMemberReads(conjunction, subject)
-                || NarrowsForSlot(conjunction, subject)
+                || NarrowsForOperand(conjunction, subject)
                 => match(conjunction, value),
             ConjunctionPattern conjunction => $"({string.Join(" && ", conjunction.Operands.Select(operand => Render(operand, value, subject, structural, expression, tested)))})",
             DisjunctionPattern disjunction => $"({string.Join(" || ", disjunction.Operands.Select(operand => Render(operand, value, subject, structural, expression, tested)))})",
@@ -172,10 +172,10 @@ internal static class BooleanPatternConditions
         }
     }
 
-    private static bool NarrowsForSlot(ConjunctionPattern conjunction, IMistType? subject)
+    private static bool NarrowsForOperand(ConjunctionPattern conjunction, IMistType? subject)
     {
-        return BodyEmitter.ReadsSlot(conjunction) && !ContainsUnselectedVoid(conjunction)
-            && (subject is null || !BodyEmitter.SameLocationType(subject, conjunction.NarrowedType));
+        return !ContainsUnselectedVoid(conjunction) && (BodyEmitter.ReadsNarrowedType(conjunction, subject)
+            || (BodyEmitter.ReadsSlot(conjunction) && (subject is null || !BodyEmitter.SameLocationType(subject, conjunction.NarrowedType))));
     }
 
     private static string Refined(TypeTestPattern typeTest, Pattern refinement, string value, Func<Pattern, string, string> structural, Func<Expression, string> expression, Func<TypeTestPattern, string> tested)

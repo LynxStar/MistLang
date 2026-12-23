@@ -125,6 +125,31 @@ public sealed class ConstructorConstraintInterfaceEmissionTests
             ConstructorConstraintInterfaces.InterfaceName([new ConstructedType(box, [integer])]));
     }
 
+    [Fact]
+    public void ConstraintsApartOnlyInTupleElementNames_ShareOneFactoryThatNamesNoElement()
+    {
+        var pair = new TupleType([integer, integer]);
+        var named = new NamedTupleType(pair, ["a", "b"]);
+        widget.ConstructorsList.Add(new Constructor("Widget", widget, [new Parameter("p", pair)], Public)
+        {
+            DeclaringType = widget,
+            Body = HandBuiltModel.Block(),
+        });
+        foreach(var (name, required) in new (string, IMistType)[] { ("Top<>", pair), ("In<>", named) })
+        {
+            var declaration = HandBuiltModel.Class(name);
+            var product = new TypeParameter("T", 0, declaration.Scope, declaration);
+            product.ConstraintsList.Add(new ConstructorConstraint([required]));
+            declaration.TypeParametersList.Add(product);
+            built.Model.ConstructorConstraintClosures.RecordType(declaration, [widget], HandBuiltModel.Node());
+        }
+
+        var lines = Lines(EmitDeclaration(widget));
+
+        Assert.Equal("public static Widget __New((int, int) arg0)", Assert.Single(lines, line => line.Contains("__New(", StringComparison.Ordinal)));
+        Assert.Equal(2, Regex.Count(Assert.Single(lines, line => line.StartsWith("public class Widget", StringComparison.Ordinal)), "__IConstruct_"));
+    }
+
     private static List<string> DeclaredInterfaces()
     {
         var writer = new CSharpWriter();

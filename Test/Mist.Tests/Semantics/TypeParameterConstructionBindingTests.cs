@@ -89,6 +89,28 @@ public sealed class TypeParameterConstructionBindingTests
     }
 
     [Theory]
+    [InlineData("none", 0)]
+    [InlineData("none", 1)]
+    [InlineData("empty", 0)]
+    [InlineData("empty", 1)]
+    public void AnEmptySpread_LeavesEachArgumentItsOwnExpressionToBindAgain(string spread, int position)
+    {
+        var f = new BindingFragments();
+        Declare(f, "long pair array");
+        f.Scope.DeclareLocalFunction(BindingFragments.At<LocalFunctionDeclarationNode>(), f.Function("none", new TupleType([])), f.Diagnostics);
+        _ = f.Local("empty", new TupleType([]));
+        var written = Targets("pair array").ToList();
+        written.Insert(position, spread == "none"
+            ? BindingFragments.Expression(BindingFragments.Identifier("none"), new InvocationSuffixPostfixSuffixNode(), new SpreadSuffixPostfixSuffixNode())
+            : BindingFragments.Expression(BindingFragments.Identifier("empty"), new SpreadSuffixPostfixSuffixNode()));
+
+        var creation = Assert.IsType<NewExpression>(Construct(f, [.. written]));
+
+        Assert.Equal("(long, int)[1]", TypeDisplay.Mist(Assert.Single(creation.Arguments).Type));
+        Assert.Empty(f.Diagnostics.ToImmutableArray());
+    }
+
+    [Theory]
     [InlineData("lambda", "long function", "func<int, int>")]
     [InlineData("lambda", "long function|long", "func<int, int>")]
     [InlineData("array", "animal array", "Cat[1]")]

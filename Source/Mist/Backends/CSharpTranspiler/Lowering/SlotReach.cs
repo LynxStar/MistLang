@@ -146,6 +146,30 @@ internal sealed class SlotReach : IDisposable
         return false;
     }
 
+    public static IDisposable? OfStructWitness(IMistType closed, IMistType? enclosing, out string? held)
+    {
+        var read = TypeParameterReach.Collect(closed).Distinct<TypeParameter>(ReferenceEqualityComparer.Instance)
+            .Where(parameter => ClosingWitnesses.IsWitnessed(parameter) && parameter.DeclaringMethod is null
+                && (enclosing is StructType || parameter.DeclaringType is StructType) && Read(parameter) == SlotRoutes.Hidden(parameter)).ToList();
+        if(read.Count == 0)
+        {
+            held = null;
+            return null;
+        }
+
+        var names = read.ConvertAll(parameter => $"{SlotRoutes.Hidden(parameter)}ǀheld");
+        held = read.Count == 1
+            ? $"{Read(read[0])} switch {{ var {names[0]} => "
+            : $"({string.Join(", ", read.Select(Read))}) switch {{ var ({string.Join(", ", names)}) => ";
+        var sources = new Dictionary<TypeParameter, string?>(ReferenceEqualityComparer.Instance);
+        for(var i = 0; i < read.Count; i++)
+        {
+            sources[read[i]] = names[i];
+        }
+
+        return new SlotReach(sources, every: false, "a witness's test");
+    }
+
     internal static IEnumerable<object> StructClosureNodes(object body, bool includeFunctionReferences = false)
     {
         return BodyWalker.DescendantsAndSelf(body, false,

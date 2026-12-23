@@ -63,6 +63,24 @@ public sealed class StructClosureWitnessTests
         Assert.DoesNotContain(lines, line => line.Contains("__closing_T.Is(", StringComparison.Ordinal) || line.Contains("__closing_U.Is(", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AWitnessBuiltFromAStructsOwnHoldsItOutsideTheTest(bool structure)
+    {
+        ConcreteType tester = structure ? HandBuiltModel.Struct("Tester<>") : HandBuiltModel.Class("Tester<>");
+        var t = new TypeParameter("T", 0, tester.Scope, tester);
+        tester.TypeParametersList.Add(t);
+        var pair = Generic("Pair<>");
+        using var routes = SlotRoutes.Enter([]);
+        using var witnesses = ClosingWitnesses.Enter([t, pair.TypeParametersList[0]]);
+
+        var witness = BodyEmitter.Witness(slots.Closed(pair, t), new DiagnosticBag());
+
+        Assert.Equal(structure, witness.StartsWith("(__closing_T switch { var __closing_Tǀheld => new ", StringComparison.Ordinal));
+        Assert.Contains(structure ? "Same([..__closing_Tǀheld.Values])" : "Same([..__closing_T.Values])", witness, StringComparison.Ordinal);
+    }
+
     private List<string> Emitted(ConcreteType type, string shape)
     {
         return Written(type, Checked(type, "T", shape));

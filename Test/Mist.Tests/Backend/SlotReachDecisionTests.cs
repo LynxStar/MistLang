@@ -2,6 +2,7 @@ using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
@@ -80,6 +81,16 @@ public sealed class SlotReachDecisionTests
 
         Assert.True(OperatorMethods.Applies(from));
         Assert.Equal("__Capacity", SlotReach.Read(capacity));
+    }
+
+    [Fact]
+    public void AnOperandThatCarriesTheSlotKeepsTheOperatorWhereADerivedStructClosesIt()
+    {
+        using var routes = SlotRoutes.Enter([capacity]);
+        var into = new CastOperator(slots.Int, new Parameter("a", slots.Closed(ring, capacity)), isImplicit: false, new MemberModifiers { IsStatic = true }) { DeclaringType = ring };
+        using var absorbed = TypeNameEmitter.Substituting(TypeSubstitution.ForParameters([capacity], [slots.Literal(3)]));
+
+        Assert.False(OperatorMethods.Applies(into));
     }
 
     [Fact]

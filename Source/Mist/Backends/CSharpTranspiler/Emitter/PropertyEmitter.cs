@@ -33,7 +33,7 @@ internal static class PropertyEmitter
         var closing = property.ImplementedClosing;
         var modifiers = MemberModifierEmitter.Emit(property.Modifiers, memberReadonly, fillsNativeSlot, access.Member);
         var typeName = TypeNameEmitter.Emit(property.Type);
-        var name = closing is null ? IdentifierSpelling.Of(property.Name) : QualifiedCall.HiddenName(property);
+        var name = IdentifierSpelling.Of(BackingStorage.MemberName(property));
         var reference = RefKeywords.For(property.Modifiers.IsRef, property.Modifiers.ReturnsReadonlyRef);
         var declaration = $"{modifiers}{(hides ? "new " : "")}{reference}{typeName} {name}";
         var storage = BackingStorage.DeclaredField(property);
@@ -144,7 +144,7 @@ internal static class PropertyEmitter
             writer.Append($"{ConstructionLowering.Runtime()}.StageInitializer<{TypeNameEmitter.Emit(property.Type)}>(");
         }
 
-        var hosted = StatementHost.Emit(initializer, $"__Initialize{property.Name}", property.Type, [], writer, diagnostics, flag, constructionValue: instance);
+        var hosted = StatementHost.Emit(initializer, $"__Initialize{BackingStorage.MemberName(property)}", property.Type, [], writer, diagnostics, flag, constructionValue: instance);
         if(instance)
         {
             writer.Append(")");

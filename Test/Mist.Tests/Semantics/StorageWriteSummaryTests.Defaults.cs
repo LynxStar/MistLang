@@ -2,9 +2,7 @@ using Mist.Generated;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
-using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
-using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -52,8 +50,8 @@ public sealed partial class StorageWriteSummaryTests
     public void StorageLeftToItsDefaultWritesForTheDefaultAndForEveryDeclaredConstructor(Held held, bool isProperty, bool expected)
     {
         var types = new HeldTypes(this);
-        var implicitly = Holding("Implicit");
-        var declared = Holding("Declared");
+        var implicitly = holding("Implicit");
+        var declared = holding("Declared");
         var constructor = declared.Constructor([], Body());
 
         var writes = Gather([.. types.All, implicitly, declared]);
@@ -61,7 +59,7 @@ public sealed partial class StorageWriteSummaryTests
         Assert.Equal(expected ? Set(implicitly.T) : Set(), writes[(implicitly.Type, StorageAccess.Read)]);
         Assert.Equal(expected ? Set(declared.T) : Set(), writes[(constructor, StorageAccess.Read)]);
 
-        Generic Holding(string name)
+        Generic holding(string name)
         {
             var holder = new Generic(name, "H");
             var type = types.Closed(held, holder.T);

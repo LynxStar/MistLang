@@ -227,9 +227,11 @@ internal static partial class BodyEmitter
         CheckListSlice(list, diagnostics);
         var size = TemporaryName();
         var slice = SlicePosition(list);
+        var dispatched = DynamicOperands.Spells(list.NarrowedType);
+        location = dispatched ? $"(({TypeNameEmitter.Dynamic}){location})" : location;
         var tests = new List<string>
         {
-            $"{shared(null, ClosingProperties.Through(list.CountMember, list.NarrowedType, location, diagnostics) ?? $"{location}.{CountName(list)}").Text} is var {size}",
+            $"{shared(null, ClosingProperties.Through(list.CountMember, list.NarrowedType, location, diagnostics) ?? $"{(dispatched ? "(int)" : "")}{location}.{CountName(list)}").Text} is var {size}",
             $"{size} {(slice < 0 ? "==" : ">=")} {FixedSize(list)}",
         };
         for(var i = 0; i < list.Elements.Count; i++)
@@ -239,7 +241,8 @@ internal static partial class BodyEmitter
                 continue;
             }
 
-            var read = shared(i, LocatedElement(list, location, size, i));
+            var element = LocatedElement(list, location, size, i);
+            var read = shared(i, dispatched && !DynamicOperands.Spells(type) && !TypeParameterOccurrences.BearsUnknown(type) ? $"({TypeNameEmitter.Emit(type)}){element}" : element);
             tests.Add(read.InPlace ? read.Test(RenderLocatedPattern(part, read.Text, type, diagnostics)) : RenderLocatedMember(part, read.Text, type, diagnostics));
         }
 
@@ -253,7 +256,8 @@ internal static partial class BodyEmitter
 
     private static string CountName(ListPattern list)
     {
-        return PatternCalls.CountOf(list) is { } count ? IdentifierSpelling.Of(count.Name) : "Length";
+        return (PatternCalls.CountOf(list) ?? Indexability.Count(OptionalPatternSubject(list.NarrowedType) ?? list.NarrowedType, scope: null)?.Property) is { } count
+            ? IdentifierSpelling.Of(count.Name) : "Length";
     }
 
     private static int FixedSize(ListPattern list)

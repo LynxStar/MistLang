@@ -22,7 +22,7 @@ internal static partial class BodyEmitter
 
         var casts = string.Concat(steps.Reverse().Select(step => $"({TypeNameEmitter.Emit(step)})"));
 
-        return OperatorChains.EntersAbstract(slot) && EnteringBase(steps[^1], slot) is var (opening, closing)
+        return OperatorChains.EntersInterface(slot) && EnteringBase(steps[^1], slot) is var (opening, closing)
             ? ($"{opening}{casts}", closing)
             : ($"{UnionEntry.Factory(steps[^1], slot)}({casts}", ")");
     }
@@ -42,7 +42,7 @@ internal static partial class BodyEmitter
         var present = OptionalUnion.InnerType(compared);
         var held = ConversionRelation.Unrefined(Unaliased(present ?? compared));
 
-        if(held is not UnionType && !OperatorChains.EntersAbstract(held) && EnteringChain(variant.Type, held) is var (entering, entered))
+        if(held is not UnionType && !OperatorChains.EntersInterface(held) && EnteringChain(variant.Type, held) is var (entering, entered))
         {
             return $"{value} == (({TypeNameEmitter.Emit(held)}){entering}{RenderAt(variant, PrefixPrecedence, diagnostics)}{entered})";
         }

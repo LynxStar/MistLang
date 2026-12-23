@@ -144,6 +144,47 @@ public sealed class AbstractClosingDecisionTests
     }
 
     [Fact]
+    public void AnEnumEntersAClosingAsTheClassItHolds()
+    {
+        var one = Implementing("One", 1);
+        var sealedOne = Implementing("SealedOne", 1);
+        sealedOne.Modifiers = new MemberModifiers { IsSealed = true };
+        var unknown = slots.Closed(sized, new UnknownValueType(slots.Int));
+        var open = EnumOver(one);
+        var alternatives = slots.Refinements.Built.Interner.GetOrCreateUnionType([open, unknown]);
+
+        Assert.Equal(UnprovenKind.NeedsExactClass, Entering(open, unknown)?.Kind);
+        Assert.Equal(UnprovenKind.NeedsExactClass, Entering(EnumOver(open), unknown)?.Kind);
+        Assert.Null(Entering(EnumOver(sealedOne), unknown));
+        Assert.Null(Entering(open, slots.Closed(sized, slots.Literal(1))));
+        Assert.Null(Entering(open, alternatives));
+        Assert.True(SlotIdentity.Owes(open, unknown));
+        Assert.False(SlotIdentity.Owes(open, open));
+    }
+
+    [Fact]
+    public void ASlotOfTheClassAnEnumHoldsIsJudgedByItsRefinement()
+    {
+        var cell = (ClassType)HandBuiltSlots.Generic(HandBuiltModel.Class("Cell"), "N", slots.Int);
+        var held = EnumOver(slots.Closed(cell, Between(1, 5, "Low")));
+
+        Assert.Null(Entering(held, slots.Closed(cell, Between(0, 9, "Digit"))));
+        Assert.Equal(UnprovenKind.Slot, Entering(held, slots.Closed(cell, slots.Literal(3)))?.Kind);
+    }
+
+    private UnprovenSlot? Entering(EnumType source, IMistType target)
+    {
+        return SlotIdentity.Judge(FactState.Empty, HandBuiltRefinements.Local(source, "e"), target, reading);
+    }
+
+    private static EnumType EnumOver(IMistType underlying)
+    {
+        var type = HandBuiltModel.Enum("Named", underlying);
+        type.Assembly = new MistAssembly("Probe", MistAssemblyKind.Self);
+        return type;
+    }
+
+    [Fact]
     public void AValueHeldAsAClosingNeverWidensAndTheRefusalSuggestsTheMethodOverTheSlot()
     {
         var range = slots.Closed(sized, Between(11, 29, "Range"));

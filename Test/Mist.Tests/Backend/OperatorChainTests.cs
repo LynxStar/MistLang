@@ -6,6 +6,7 @@ using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Statements;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
@@ -87,6 +88,22 @@ public sealed class OperatorChainTests
     public void OnlyAChainOfOperatorsIsWrittenOutAndItsLastStepIsLeftToTheTarget(string from, string to, string steps)
     {
         Assert.Equal(steps, string.Join(",", OperatorChains.Steps(types[from], types[to]).Select(step => step.Name)));
+    }
+
+    [Theory]
+    [Trait("Tier", "1")]
+    [InlineData(false, "Box")]
+    [InlineData(true, "Boxes,Box")]
+    public void AnAbstractClosedOverUnknownIsEnteredFromTheClass(bool nested, string steps)
+    {
+        var slots = new HandBuiltSlots();
+        var contract = (AbstractType)HandBuiltSlots.Generic(new AbstractType("IBox<>", "Probe", new Scope(null), null, null), "N", slots.Int);
+        var box = HandBuiltModel.Class("Box");
+        box.BaseAbstractTypes.Add(slots.Closed(contract, slots.Literal(3)));
+        var boxes = Enum("Boxes", box);
+
+        Assert.Equal(steps, string.Join(",", OperatorChains.Steps(
+            nested ? Enum("MoreBoxes", boxes) : boxes, slots.Closed(contract, new UnknownValueType(slots.Int))).Select(step => step.Name)));
     }
 
     [Theory]

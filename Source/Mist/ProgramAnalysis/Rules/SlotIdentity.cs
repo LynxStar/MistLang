@@ -132,8 +132,9 @@ internal static partial class SlotIdentity
         }
 
         (source, target, var meeting) = Own(source, target, through, fitting.Meeting);
-        var held = Held(source, target);
-        fitting = fitting with { Held = held, Meeting = meeting };
+        var entering = Held(source, target);
+        var held = Underlying(entering, target);
+        fitting = fitting with { Held = held, Meeting = meeting, Written = ReferenceEquals(held, entering) ? fitting.Written : null };
         UnprovenSlot? first = null;
 
         if(fitting.Written is not TupleLiteralExpression && UnprovenRefinement(ref state, StructuralSlots(held, target), target, fitting) is { } apart)
@@ -330,6 +331,8 @@ internal static partial class SlotIdentity
 
     public static bool Owes(IMistType? source, IMistType? target, bool created = false)
     {
+        source = source is null || target is null ? source : Underlying(source, target);
+
         return source is not null && target is not null
             && (StructuralSlots(source, target).Any() || Constituents(target).Any(constituent => Entered(source, target, constituent) is { } entered
                 ? Elements(entered.Source, entered.Target).Any(element => Owes(element.Source, element.Target) || Owes(element.Target, element.Source))
@@ -599,6 +602,18 @@ internal static partial class SlotIdentity
     private static IMistType Held(IMistType source, IMistType target)
     {
         return OptionalUnion.IsOptional(SlotReads.Plain(target)) ? SlotReads.Receiving(source) : source;
+    }
+
+    // An enum enters any type but its own as the value it holds, whose slots no expression over the enum reads.
+    private static IMistType Underlying(IMistType source, IMistType target)
+    {
+        while(SlotReads.Plain(source) is EnumType { Assembly.HasMistSource: true, UnderlyingType: { } underlying } declared
+            && !Constituents(target).Any(constituent => ConversionRelation.IsIdentity(declared, SlotReads.Plain(constituent))))
+        {
+            source = underlying;
+        }
+
+        return source;
     }
 
     private static IReadOnlyList<IMistType> Constituents(IMistType target)

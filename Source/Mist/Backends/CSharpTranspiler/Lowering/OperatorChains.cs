@@ -10,8 +10,9 @@ namespace Mist.Backends.CSharpTranspiler.Lowering;
 /// The types an enum's value is cast to, in order, before C# converts it to a target by itself. An enum reaches its
 /// underlying type, a newtype its source and a constituent its union each by an operator of its own, and C# applies
 /// one operator in a conversion. Mist counts none of them as a user-declared conversion, so the chain is lowered here
-/// and not refused (cast-operators spec Requirement 8.13). The last operator is left to C#, except into an abstract and
-/// out of a .NET enum: C# applies no operator on the way to an interface, and takes its own enum for a number only when told to.
+/// and not refused (cast-operators spec Requirement 8.13). The last operator is left to C#, except into a type
+/// spelled as an interface and out of a .NET enum: C# applies no operator on the way to an interface, and takes its own
+/// enum for a number only when told to.
 /// </summary>
 internal static class OperatorChains
 {
@@ -28,7 +29,7 @@ internal static class OperatorChains
         var held = declared;
         var steps = new List<IMistType>();
 
-        while(!ConversionRelation.IsWithinAsItself(held, target) && chained && Next(held) is { } next)
+        while(!Holds(target, held) && chained && Next(held) is { } next)
         {
             steps.Add(next);
             held = Plain(next);
@@ -36,17 +37,26 @@ internal static class OperatorChains
 
         var entered = UnionEntry.Unwrapped(declared, to);
 
-        if(!ConversionRelation.IsWithinAsItself(held, target))
+        if(!Holds(target, held))
         {
             return entered is null ? [] : [entered];
         }
 
-        return entered is null && !EntersAbstract(to) && !LeavesClrEnum(steps) ? [.. steps.SkipLast(1)] : steps;
+        return entered is null && !EntersInterface(to) && !LeavesClrEnum(steps) ? [.. steps.SkipLast(1)] : steps;
     }
 
-    public static bool EntersAbstract(IMistType? to)
+    public static bool EntersInterface(IMistType? to)
     {
-        return to is not null && Plain(OptionalUnion.InnerType(Plain(to)) ?? to) is AbstractType or ConstructedType { Definition: AbstractType };
+        var present = to is null ? null : Plain(OptionalUnion.InnerType(Plain(to)) ?? to);
+
+        return present is AbstractType or ConstructedType { Definition: AbstractType } || SlotBases.Answered(present) is not null;
+    }
+
+    private static bool Holds(IMistType target, IMistType held)
+    {
+        return ConversionRelation.IsWithinAsItself(held, target)
+            || (EntersInterface(target) && held is ClassType or StructType or ConstructedType && ConversionRelation.CloneSourceOf(held) is null
+                && ConversionClassifier.IsFree(held, target, interner: null));
     }
 
     public static string Unwound(IMistType from, IMistType? to, string operand)

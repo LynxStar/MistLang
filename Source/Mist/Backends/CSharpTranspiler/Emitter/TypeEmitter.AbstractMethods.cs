@@ -9,11 +9,10 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static partial class TypeEmitter
 {
     /// <summary>
-    /// No accessibility modifier: C# interface members are implicitly public. A body makes this a
-    /// default implementation rather than a slot, and needs no lowering: a C# default interface method
-    /// is reachable on exactly the abstract-typed references Mist expects it on. A concrete-typed
-    /// reference reaches it through <see cref="DefaultMemberDuplication"/>. A default of a member that differs
-    /// by value keeps its body in a non-virtual copy the virtual member forwards to, so an implementing type's
+    /// No accessibility modifier: C# interface members are implicitly public. A C# default interface method is
+    /// reachable on exactly the abstract-typed references Mist expects a default on, and a concrete-typed one
+    /// reaches it through <see cref="DefaultMemberDuplication"/>. A default of a member that differs by value
+    /// keeps its body in a non-virtual copy the virtual member forwards to, so an implementing type's
     /// dispatcher can reach it for the closings the default answers.
     /// </summary>
     internal static void EmitInterfaceMethod(Method method, CSharpWriter writer, DiagnosticBag diagnostics, bool hides = false)

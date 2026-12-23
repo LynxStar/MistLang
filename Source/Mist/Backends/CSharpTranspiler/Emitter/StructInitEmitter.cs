@@ -25,14 +25,9 @@ namespace Mist.Backends.CSharpTranspiler.Emitter;
 internal static class StructInitEmitter
 {
     /// <summary>
-    /// The initializer name per ancestor, chosen once so every overload of one ancestor's
-    /// constructors shares it and a call can name it without knowing which overload it will bind to.
-    /// <para>
-    /// A legal C# identifier, so unlike <c>.ctor</c> or a compiler-generated backing field it cannot be
-    /// made collision-proof by construction -- the CLR and the C# compiler both reserve names using
-    /// characters no source identifier may contain, which emitting C# source rules out. Hence the
-    /// check against names the struct already uses.
-    /// </para>
+    /// Every overload of one ancestor's constructors shares a name, so a call can name it without knowing
+    /// which overload it will bind to. C# source cannot spell the reserved characters that keep a name like
+    /// <c>.ctor</c> from colliding, hence the check against names the struct already uses.
     /// </summary>
     public static Dictionary<StructType, string> BuildNames(FlattenedStruct flattened)
     {
@@ -89,8 +84,6 @@ internal static class StructInitEmitter
 
         foreach(var constructor in ancestor.Definition.ConstructorsList)
         {
-            // A static constructor initializes the type rather than an instance, so nothing chains
-            // to it; a bodiless one has no initialization to run.
             if(constructor.Modifiers.IsStatic || constructor.Body is null || AsyncConstruction.Applies(constructor))
             {
                 continue;
@@ -134,8 +127,6 @@ internal static class StructInitEmitter
 
         var target = constructor.ChainKind switch
         {
-            // Delegating within one struct lands on that struct's own initializer: the same name,
-            // resolved to a different overload by the argument list.
             ConstructorChainKind.This => declaringStruct,
             ConstructorChainKind.Base => UnwrapBaseStruct(declaringStruct.BaseType),
             ConstructorChainKind.None when implicitConstructor?.Body is not null => UnwrapBaseStruct(declaringStruct.BaseType),

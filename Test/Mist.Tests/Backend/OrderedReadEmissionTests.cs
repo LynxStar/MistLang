@@ -76,14 +76,18 @@ public sealed class OrderedReadEmissionTests
         Assert.Equal("b switch { { Ratio: var __e2 } __e3 when (__e2 > 2.5) && (__e3 is { First: 5 }) => 1, var _ => 0 }", text);
     }
 
-    [Fact]
-    public void AStructWhoseGetterWritesItIsTestedMemberByMemberInPlace()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AStructWhoseGetterWritesItIsTestedMemberByMemberInPlace(bool throughACall)
     {
         var structure = Struct("Count");
         var hits = new Field("Hits", integer, default, new MemberModifiers()) { DeclaringType = structure };
         var write = new ExpressionStatement(new AssignmentExpression(
             Node(), new MemberAccessExpression(Node(), new ThisExpression(Node(), structure), hits.Name, integer, member: new FieldResult(hits, structure, [])), Literal(integer, 1), integer));
-        var next = Getter("Next", structure, Block(write, new ReturnStatement(Literal(integer, 1), integer)));
+        var up = new Method("Up", integer, [], new MemberModifiers()) { DeclaringType = structure, Body = Block(write, new ReturnStatement(Literal(integer, 1), integer)) };
+        var call = new ReturnStatement(new InvocationExpression(Node(), new MethodReferenceExpression(Node(), up), [], integer, up, []), integer);
+        var next = Getter("Next", structure, throughACall ? Block(call) : up.Body);
 
         var text = Text(Is(Tests(structure, Part(Ratio(structure), Above(1.0)), Part(next, Equal(1)))));
 

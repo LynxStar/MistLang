@@ -41,6 +41,8 @@ internal static partial class BodyEmitter
         public string? Copy { get; init; }
 
         public string Tested => Copy ?? Location;
+
+        public string? TestedLoan => Copy is null ? Loan ?? AsyncOptionalLoan : null;
     }
 
     private static PatternStorage? LocatePatternSource(Expression scrutinee, DiagnosticBag diagnostics, PatternLocationBinding[] bindings)
@@ -377,7 +379,7 @@ internal static partial class BodyEmitter
             using var planned = reads?.Enter();
             var condition = sharedReads?.Forwards(choice.Scrutinee.Type) == true
                 ? sharedReads.RenderForwarded(arm, storage.Tested, choice.Scrutinee.Type, diagnostics)
-                : RenderLocatedPattern(arm.Pattern, storage.Tested, choice.Scrutinee.Type, diagnostics);
+                : RenderLocatedPattern(arm.Pattern, storage.Tested, choice.Scrutinee.Type, diagnostics, storage.TestedLoan);
             writer.Append($"var _{guardLead}{(reads is null ? "" : $"{reads.Cells(storage.Tested)} && ")}{condition}");
             if(includeGuard && emitGuard is not null && (arm.Guard is not null || forceGuard))
             {

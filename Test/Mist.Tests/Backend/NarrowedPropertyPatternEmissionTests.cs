@@ -1,0 +1,94 @@
+using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramAnalysis;
+using Mist.ProgramAnalysis.Flow;
+using Mist.ProgramAnalysis.Ownership;
+using Mist.ProgramModel.Construction;
+using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
+using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
+using Mist.ProgramModel.Model.Statements;
+using Mist.ProgramModel.Model.Types;
+using Mist.Tests.Helpers;
+
+namespace Mist.Tests.Backend;
+
+/// <summary>
+/// A getter a nested property pattern runs on an owned struct runs on the struct the matched value holds, however wide the type
+/// the value is matched from (ownership-v3 Requirements 7.2 and 10.1).
+/// </summary>
+[Trait("Tier", "2")]
+public sealed class NarrowedPropertyPatternEmissionTests
+{
+    private readonly CheckFragments c = new();
+    private readonly Property up;
+    private readonly Field edge;
+
+    public NarrowedPropertyPatternEmissionTests()
+    {
+        var count = OwnedSlotFragments.Hold(c.U.Blade, "Count", Integer);
+        var raised = new AssignmentExpression(HandBuiltModel.Node(), new FieldReferenceExpression(HandBuiltModel.Node(), count), HandBuiltModel.Literal(Integer, 1L), Integer);
+        up = new Property("Up", Integer, default)
+        {
+            DeclaringType = c.U.Blade,
+            Getter = new PropertyAccessor { Body = HandBuiltModel.Block(new ReturnStatement(raised, Integer)) },
+        };
+        c.U.Blade.PropertiesList.Add(up);
+        edge = OwnedSlotFragments.Hold(c.U.Gauge, "Edge", c.U.Blade);
+    }
+
+    [Theory]
+    [InlineData("class")]
+    [InlineData("optional")]
+    [InlineData("union")]
+    public void AGetterRunsOnTheStructTheMatchedClassHolds(string shape)
+    {
+        IMistType matched = shape switch
+        {
+            "class" => c.U.Gauge,
+            "optional" => new UnionType([c.U.Gauge, c.U.F.Model.Type("Void")]),
+            _ => new UnionType([c.U.Gauge, c.U.Text]),
+        };
+
+        var emitted = Emit(matched, Clause(c.U.Gauge, new PropertySubpattern(HandBuiltModel.Node(), edge.Name, Ups(), c.U.Blade, new FieldResult(edge, c.U.Gauge, []))));
+
+        Assert.Matches(@" (__e\d+) && .*\b\1\.Edge\.Up is 1", emitted);
+        Assert.DoesNotContain("Edge: {", emitted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AGetterRunsOnTheStructAnOptionalHolds()
+    {
+        var emitted = Emit(new UnionType([c.U.Blade, c.U.F.Model.Type("Void")]), Ups());
+
+        Assert.Matches(@"MistOwnership\.NarrowedPayload\(in held\)\)*\.Up is 1", emitted);
+    }
+
+    private IMistType Integer => c.U.F.Int32;
+
+    private PropertyPattern Ups()
+    {
+        var one = new ComparisonPattern(HandBuiltModel.Node(), Integer, ComparisonKind.Equal, HandBuiltModel.Literal(Integer, 1L));
+        return Clause(c.U.Blade, new PropertySubpattern(HandBuiltModel.Node(), up.Name, one, Integer, new PropertyResult(up, c.U.Blade, [])));
+    }
+
+    private static PropertyPattern Clause(IMistType narrowed, PropertySubpattern part)
+    {
+        return new PropertyPattern(HandBuiltModel.Node(), narrowed, [part], null, new TypeTestPattern(HandBuiltModel.Node(), narrowed, null, narrowed));
+    }
+
+    private string Emit(IMistType matched, PropertyPattern pattern)
+    {
+        var held = new LocalVariable("held", matched) { Ownership = OwnershipKind.Owned };
+        var test = new IsPatternExpression(HandBuiltModel.Node(), UsesFragments.Ref(held), pattern, c.U.F.Model.Type("Boolean"));
+        _ = c.Static("Probe", [], new LocalDeclarationStatement(held, null), CheckFragments.Run(test));
+        using var graphs = FlowGraphs.Enter(c.U.F.Model.Model);
+        var program = c.Program with { Bodies = [.. c.Program.Bodies, new SourceRoot(up.Getter!.Body!, c.U.Blade, MistAssembly.Synthetic, up)] };
+        _ = OwnershipResults.Of(program, c.U.F.Model.Interner, new CloneDerivation(program.Types), _ => Promise.None);
+        BodyEmitter.ResetTemporaries();
+        return PropertyPatternEmissionTests.Emit(test);
+    }
+}

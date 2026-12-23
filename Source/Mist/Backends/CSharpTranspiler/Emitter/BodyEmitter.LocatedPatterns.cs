@@ -9,6 +9,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 
 namespace Mist.Backends.CSharpTranspiler.Emitter;
 
@@ -102,7 +103,7 @@ internal static partial class BodyEmitter
     }
 
     // C# structural patterns can copy a struct scrutinee before calling an accessor.
-    private static string RenderLocatedPattern(Pattern pattern, string location, IMistType type, DiagnosticBag diagnostics)
+    private static string RenderLocatedPattern(Pattern pattern, string location, IMistType type, DiagnosticBag diagnostics, string? loan = null)
     {
         if(sharedReads?.Forwards(type) == true && AlwaysHolds(pattern, type))
         {
@@ -117,15 +118,17 @@ internal static partial class BodyEmitter
                     return RenderBindingLast(repeated, () => RenderLocatedProperties(property, location, type, diagnostics));
                 case PropertyPattern property when SameLocationType(type, property.NarrowedType):
                     return RenderLocatedProperties(property, location, type, diagnostics);
+                case PropertyPattern property when WritesPatternReceiver(property) && RenderNarrowedProperties(property, location, loan, type, diagnostics) is { } narrowed:
+                    return narrowed;
                 case ListPattern list when SameLocationType(type, list.NarrowedType) && (PatternCalls.CountOf(list) is not null || sharedReads?.Forwards(type) == true):
                     return RenderLocatedList(list, location, diagnostics);
                 case ConjunctionPattern conjunction:
                     var bound = ClosingProperties.Any && !RunsGetterBesideInstanceSlot(StructClauses(conjunction, type)) ? StructBindings(conjunction, location, type).ToList() : [];
-                    return RenderBindingLast(bound, () => string.Join(" && ", conjunction.Operands.Select(part => RenderLocatedPattern(part, location, type, diagnostics))));
+                    return RenderBindingLast(bound, () => string.Join(" && ", conjunction.Operands.Select(part => RenderLocatedPattern(part, location, type, diagnostics, loan))));
                 case DisjunctionPattern disjunction:
-                    return "(" + string.Join(" || ", disjunction.Operands.Select(part => RenderLocatedPattern(part, location, type, diagnostics))) + ")";
+                    return "(" + string.Join(" || ", disjunction.Operands.Select(part => RenderLocatedPattern(part, location, type, diagnostics, loan))) + ")";
                 case NegatedPattern negated:
-                    return $"!({RenderLocatedPattern(negated.Operand, location, type, diagnostics)})";
+                    return $"!({RenderLocatedPattern(negated.Operand, location, type, diagnostics, loan)})";
             }
         }
 
@@ -133,6 +136,33 @@ internal static partial class BodyEmitter
         return EnumVariantTested(pattern) is { } variant
             ? $"({VariantTest(location, variant, diagnostics)})"
             : RenderPatternCondition(pattern, location, diagnostics);
+    }
+
+    private static string? RenderNarrowedProperties(PropertyPattern property, string location, string? loan, IMistType type, DiagnosticBag diagnostics)
+    {
+        var held = TypeNameEmitter.Closed(property.NarrowedType);
+        var payload = TypeNameEmitter.IsReferenceKind(held) ? null
+            : loan is null ? StoredLocations.Of(location, type, property.NarrowedType, narrowed: true)
+            : BorrowedCarrier.Member(type, property.NarrowedType) is { } member ? $"{loan}.{member}" : null;
+        if(payload is null && !TypeNameEmitter.IsReferenceKind(held))
+        {
+            return null;
+        }
+
+        var holder = payload is null ? new LocalVariable(TemporaryName(), property.NarrowedType) : null;
+        string test;
+        using(Subject(type))
+        {
+            test = RenderPatternCondition(new PropertyPattern(property.Node, property.NarrowedType, [], holder, property.TypeTest), location, diagnostics);
+        }
+
+        if(payload is not null)
+        {
+            LifetimeLowering.RequireRuntime();
+        }
+
+        var members = new PropertyPattern(property.Node, property.NarrowedType, property.Subpatterns, property.Binding);
+        return $"({test} && {RenderLocatedPattern(members, payload ?? holder!.Name, property.NarrowedType, diagnostics)})";
     }
 
     private static string RenderBindingLast(List<(LocalVariable Binding, string Location)> late, Func<string> render)

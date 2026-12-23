@@ -1752,7 +1752,7 @@ internal static partial class BodyEmitter
                 }
                 else if(functionRef.Receiver is { } functionTarget
                     && !functionRef.Method.Modifiers.IsStatic
-                    && (QualifiedCall.ThroughSelectedDefault(functionTarget.Type, functionRef.Method, functionRef.DefaultClosing)
+                    && (QualifiedCall.ThroughSelectedDefault(functionTarget.Type, functionRef.Method, functionRef.DefaultClosing, target: functionTarget)
                         ?? HiddenSlot.Closing(functionRef)
                         ?? HiddenBaseCall.ReceiverType(functionTarget, functionRef.Method)
                         ?? NativeDefaultCall.ReceiverType(functionTarget.Type, functionRef.Method, spellsQualified: true)) is { } baseTarget)
@@ -2015,7 +2015,7 @@ internal static partial class BodyEmitter
             marker = UnknownLocationRelays.StatedArguments(relay, invocation);
         }
         else if(invocation.Receiver is MemberAccessExpression selectedCallee
-            && QualifiedCall.ThroughSelectedDefault(selectedCallee.Receiver.Type, invocation.Method, invocation.DefaultClosing) is { } selectedClosing)
+            && QualifiedCall.ThroughSelectedDefault(selectedCallee.Receiver.Type, invocation.Method, invocation.DefaultClosing, target: selectedCallee.Receiver) is { } selectedClosing)
         {
             EmitMemberAccess(selectedCallee, ExtensionBlockEmitter.CallTypeArguments(invocation.Method, selectedCallee.TypeArguments),
                 writer, diagnostics, CollidingName(invocation.Method, selectedClosing, selectedCallee.Receiver, throughClosing: true), selectedClosing,

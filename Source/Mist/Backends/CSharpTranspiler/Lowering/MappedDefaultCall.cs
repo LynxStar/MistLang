@@ -24,7 +24,15 @@ internal static class MappedDefaultCall
     public static string Name(ConcreteType owner, Method source)
     {
         return (owner is StructType && source is { DefaultClosing: { } closing, DefaultDeclaration: { } declared }
-            ? QualifiedCall.Name(owner, declared, closing) : null) ?? OverloadNames.Spelled(source);
+            ? QualifiedCall.Name(owner, declared, closing) : null) ?? CopyName(owner, source) ?? OverloadNames.Spelled(source);
+    }
+
+    private static string? CopyName(ConcreteType owner, Method source)
+    {
+        return owner is StructType && source is { DefaultClosing: null, Body: not null, DeclaringType: AbstractType }
+            && DefaultMemberDuplication.For(owner, owner.MethodsList).FindAll(entry =>
+                !entry.Explicit && ReferenceEquals(entry.Method, source.SourceDeclaration ?? source)) is [var only]
+            ? only.GeneratedName : null;
     }
 
     private static bool Restated(ConcreteType owner, Method declared, IMistType closing)

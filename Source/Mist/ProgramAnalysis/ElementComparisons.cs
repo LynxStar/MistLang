@@ -1,4 +1,5 @@
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
@@ -72,7 +73,8 @@ internal static class ElementComparisons
                 return Equality(refined.BaseType, viaObject, visited);
             case Newtype { SourceType: { } source }:
                 return Equality(source, viaObject, visited);
-            case EnumType or IFunctionType:
+            case IFunctionType:
+            case var _ when EnumClosings.Declared(type) is not null:
                 return [];
         }
 
@@ -120,7 +122,7 @@ internal static class ElementComparisons
                 return Ordering(aliased, visiting);
             case RefinedType refined:
                 return Ordering(refined.BaseType, visiting);
-            case EnumType:
+            case var _ when EnumClosings.Declared(type) is not null:
                 return [];
         }
 

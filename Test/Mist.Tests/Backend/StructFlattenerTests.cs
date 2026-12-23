@@ -158,6 +158,32 @@ public sealed class StructFlattenerTests
         }
     }
 
+    [Fact]
+    public void AnInheritedOverloadsConstraint_IsReadThroughTheBaseClause_WhereBothSpellAParameterOfOneName()
+    {
+        var pair = Struct("Pair<>");
+        _ = AddTypeParameter(pair, "Item");
+        var root = Struct("Root<>");
+        var element = AddTypeParameter(root, "T");
+        var leaf = Struct("Leaf<>", new ConstructedType(root, [Int32]));
+        var own = AddTypeParameter(leaf, "T");
+        var inherited = declare(root, "Take", element);
+        var declared = declare(leaf, "Take", own);
+        _ = declare(root, "Same", element);
+        var again = declare(leaf, "Same", Int32);
+
+        Assert.Equal<Method>([inherited, declared, again], Flatten(leaf).Methods);
+
+        Method declare(StructType owner, string name, IMistType argument)
+        {
+            var item = new TypeParameter("U", 0, new Scope(null), null);
+            item.ConstraintsList.Add(new TypeConstraint(new ConstructedType(pair, [argument])));
+            var method = DeclarationFragments.Method(owner, name, Int32, item);
+            method.TypeParametersList.Add(item);
+            return method;
+        }
+    }
+
     [Theory]
     [InlineData(Accessibility.Public, Accessibility.Public)]
     [InlineData(Accessibility.Private, Accessibility.Private)]

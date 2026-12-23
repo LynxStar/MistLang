@@ -25,6 +25,11 @@
     <ProjectReference Include="..\Mist\Mist.csproj" />
   </ItemGroup>
 
+  <!-- A build keeps calling new methods, and the default 100 ms delay restarts at each one, so hot methods would wait seconds for optimized code. -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Runtime.TieredCompilation.CallCountingDelayMs" Value="0" />
+  </ItemGroup>
+
   <!--
     Package the Mist Standard Library alongside the compiler binary so that
     StdlibLoader.LoadFor can resolve AppContext.BaseDirectory/Standard/ at

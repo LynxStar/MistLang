@@ -34,4 +34,60 @@ public sealed class HiddenClassBoundDecisionTests
         Assert.Same(ancestor, cast.Definition);
         Assert.Same(integer, Assert.Single(cast.TypeArguments));
     }
+
+    [Theory]
+    [InlineData("overload", true)]
+    [InlineData("arity", false)]
+    [InlineData("none", false)]
+    public void AnAbstractReceiverIsReadAsTheParentWhoseSlotItsOwnOverloadHides(string own, bool casts)
+    {
+        var fragment = new DeclarationFragments();
+        var (integer, wide) = (fragment.Built.Type("Int32"), fragment.Built.Type("Int64"));
+        var parent = fragment.Abstract("IParent");
+        var selected = DeclarationFragments.Method(parent, "Add", integer, integer);
+        var child = fragment.Abstract("IChild");
+        child.BaseAbstractTypes.Add(parent);
+        if(own != "none")
+        {
+            _ = DeclarationFragments.Method(child, "Add", integer, own == "arity" ? [wide, wide] : [wide]);
+        }
+
+        Assert.Same(casts ? parent : null, HiddenBaseCall.ReceiverType(child, selected));
+        Assert.Null(HiddenBaseCall.ReceiverType(parent, selected));
+    }
+
+    [Theory]
+    [InlineData(0, 2, true)]
+    [InlineData(0, 1, true)]
+    [InlineData(1, 3, true)]
+    [InlineData(1, 0, false)]
+    public void AParentsParamsSlotIsHiddenByAnOverloadOfAnyCountItExpandsTo(int before, int own, bool casts)
+    {
+        var fragment = new DeclarationFragments();
+        var (integer, wide) = (fragment.Built.Type("Int32"), fragment.Built.Type("Int64"));
+        var parent = fragment.Abstract("IParent");
+        var selected = DeclarationFragments.Method(parent, "Add", integer, [.. Enumerable.Repeat(integer, before)]);
+        selected.ParametersList.Add(new Parameter("rest", SizedSequenceTypes.ArrayOf(integer, null)) { IsFlattened = true });
+        var child = fragment.Abstract("IChild");
+        child.BaseAbstractTypes.Add(parent);
+        _ = DeclarationFragments.Method(child, "Add", integer, [.. Enumerable.Repeat(wide, own)]);
+
+        Assert.Same(casts ? parent : null, HiddenBaseCall.ReceiverType(child, selected));
+    }
+
+    [Fact]
+    public void ATypeParameterAnAbstractBoundsKeepsItsReceiverSoAStructIsNotBoxed()
+    {
+        var fragment = new DeclarationFragments();
+        var (integer, wide) = (fragment.Built.Type("Int32"), fragment.Built.Type("Int64"));
+        var parent = fragment.Abstract("IParent");
+        var selected = DeclarationFragments.Method(parent, "Add", integer, integer);
+        var child = fragment.Abstract("IChild");
+        child.BaseAbstractTypes.Add(parent);
+        _ = DeclarationFragments.Method(child, "Add", integer, wide);
+        var receiver = new TypeParameter("T", 0, child.Scope, child);
+        receiver.ConstraintsList.Add(new TypeConstraint(child));
+
+        Assert.Null(HiddenBaseCall.ReceiverType(receiver, selected));
+    }
 }

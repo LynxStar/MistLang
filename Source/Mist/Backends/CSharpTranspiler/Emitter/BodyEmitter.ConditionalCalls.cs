@@ -11,6 +11,7 @@ using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 
@@ -21,8 +22,8 @@ internal static partial class BodyEmitter
     internal static bool NeedsConditionalBranch(InvocationExpression call)
     {
         return call.Receiver is MemberAccessExpression { IsConditional: true, Receiver: var receiver }
-            && (TaggedOptional.VoidArm(receiver.Type) is not null || UnsafeReach.RefusesConditional(call) || CompletesPromoted(call) || BindsCallOperands(call)
-                || LendsConditionalReceiver(call)
+            && (TaskResult.Dropped(call) is not null || TaggedOptional.VoidArm(receiver.Type) is not null || UnsafeReach.RefusesConditional(call) || CompletesPromoted(call) || BindsCallOperands(call)
+                || LendsConditionalReceiver(call) || (call.Method is null && UnknownUnions.Carrier(call.Type) is not null)
                 || GenericReadonlyLoan.ReturnsLoan(call.Method) || RoutesExtensionReceiver(call)
                 || (OptionalUnion.InnerType(receiver.Type) is { } present && ConvertedReceivers.Of(call.Method, present) is not null)
                 || Unconsumed(call).Any(Evaluates));
@@ -35,8 +36,18 @@ internal static partial class BodyEmitter
             && OwnedTypes.IsValue(Requirement.Unrefined(Unaliased(payload)))
             && (ExtensionCalls.Carrier(method) is not null
                 ? StructReceivers.ByLocation(method)
-                : (method.SourceDeclaration ?? method).DeclaringType is StructType && StructReceivers.Level(method) == ThisTier.Borrowed
+                : (((method.SourceDeclaration ?? method).DeclaringType is StructType && StructReceivers.Level(method) == ThisTier.Borrowed)
+                        || WritesStoredPayload(call, method, receiver, payload))
                     && (!AwaitsConditionalArguments(call) || ResumesConditionalReceiver(receiver)));
+    }
+
+    private static bool WritesStoredPayload(InvocationExpression call, Method method, Expression receiver, IMistType payload)
+    {
+        return (method.SourceDeclaration ?? method).DeclaringType is StructType or AbstractType
+            && PurityJudge.DefinitionOf(payload) is not MemberType { IsReadonly: true }
+            && StructReceivers.Level(method) is ThisTier.None or ThisTier.Borrowed && !StructReceivers.KeepsReceiver(method)
+            && !NeedsWritableTemporary(Operands.Unwrapped(receiver))
+            && (PlanLocation(receiver).MayHoldSource || ChainedOptionalField(receiver, AwaitsConditionalArguments(call)) is not null);
     }
 
     private static IMistType? ConditionalPayload(Expression receiver)
@@ -124,7 +135,7 @@ internal static partial class BodyEmitter
 
         void emitPresent()
         {
-            if(lends && lead is null && LifetimeLowering.Active.EndsAtStatement(call))
+            if((lends || TaskResult.Dropped(call) is not null) && lead is null && LifetimeLowering.Active.EndsAtStatement(call))
             {
                 var result = TemporaryName();
                 EmitSequenced(present, $"{TypeNameEmitter.EmitInferable(call.Type)} {result} = ", writer, diagnostics);
@@ -196,8 +207,7 @@ internal static partial class BodyEmitter
 
     private static void EmitAbsentCall(InvocationExpression call, CSharpWriter writer, DiagnosticBag diagnostics)
     {
-        if(TaggedOptional.VoidArm(((MemberAccessExpression)call.Receiver).Receiver.Type) is not null
-            && UnknownUnions.Carrier(call.Type)?.Constituents.FirstOrDefault(OptionalUnion.IsVoid) is { } absent)
+        if(UnknownUnions.Carrier(call.Type)?.Constituents.FirstOrDefault(OptionalUnion.IsVoid) is { } absent)
         {
             writer.Append($"({TypeNameEmitter.Emit(call.Type)})");
             EmitEntering(new VoidLiteralExpression(call.Node, VoidReading.Singleton, absent), call.Type, writer, diagnostics);
@@ -205,6 +215,21 @@ internal static partial class BodyEmitter
         }
 
         writer.Append($"default({TypeNameEmitter.Emit(call.Type)})");
+    }
+
+    private static void EmitLiftedCarrier(Expression value, int precedence, CSharpWriter writer, DiagnosticBag diagnostics)
+    {
+        if(!EmitNullableCarrierEntry(value, value.Type, writer, diagnostics))
+        {
+            EmitSubExpression(value, precedence, writer, diagnostics);
+        }
+    }
+
+    internal static string RenderAbsentCall(InvocationExpression call, DiagnosticBag diagnostics)
+    {
+        var writer = new CSharpWriter();
+        EmitAbsentCall(call, writer, diagnostics);
+        return writer.ToString();
     }
 
     private static BoundCallScope? BindPresentCall(

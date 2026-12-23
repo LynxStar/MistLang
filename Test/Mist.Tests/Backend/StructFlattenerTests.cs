@@ -2,7 +2,9 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Common.Diagnostics;
 using Mist.Generated;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -114,6 +116,70 @@ public sealed class StructFlattenerTests
 
         Assert.Equal<Method>(sameClosing ? [leafHeld] : [held, leafHeld], flattened.Methods);
         Assert.Equal<Property>(sameClosing ? [leafSize] : [size, leafSize], flattened.Properties);
+    }
+
+    [Theory]
+    [InlineData("call", true)]
+    [InlineData("group", true)]
+    [InlineData("read", true)]
+    [InlineData("implicit", true)]
+    [InlineData("other", false)]
+    public void AnInheritedQualifiedMember_StaysWhereAnInheritedBodySelectsItOnThis(string body, bool kept)
+    {
+        var hold = new AbstractType("IHold", "Probe", new Scope(null), null, null);
+        var slot = new Method("Held", Int32, [], DeclarationFragments.Public) { DeclaringType = hold };
+        var sized = new Property("Size", Int32, DeclarationFragments.Public) { DeclaringType = hold, Getter = Settable() };
+        hold.MethodsList.Add(slot);
+        hold.PropertiesList.Add(sized);
+        var root = Struct("Root");
+        root.BaseAbstractTypes.Add(hold);
+        var held = AddMethod(root, "Held", Int32, closing: hold);
+        var size = AddProperty(root, "Size", Int32, setter: null, closing: hold);
+        var self = new ThisExpression(HandBuiltModel.Node(), root);
+        var reader = new Method("Reader", Int32, [], DeclarationFragments.Public)
+        {
+            DeclaringType = root,
+            Body = HandBuiltModel.Block(CloneFragments.Return(body switch
+            {
+                "call" => CloneFragments.Call(slot, self, 0),
+                "group" => new FunctionReferenceExpression(HandBuiltModel.Node(), self, slot, new FunctionType([], Int32)),
+                "read" => new MemberAccessExpression(HandBuiltModel.Node(), self, "Size", Int32, member: new PropertyResult(sized, hold, [])),
+                "implicit" => CloneFragments.Call(slot, receiver: null, 0),
+                _ => CloneFragments.Call(slot, new DefaultExpression(HandBuiltModel.Node(), root), 0),
+            })),
+        };
+        root.MethodsList.Add(reader);
+        var leaf = Struct("Leaf", root);
+        leaf.BaseAbstractTypes.Add(hold);
+        var leafHeld = AddMethod(leaf, "Held", Int32, closing: hold);
+        var leafSize = AddProperty(leaf, "Size", Int32, setter: null, closing: hold);
+
+        var flattened = Flatten(leaf);
+
+        Assert.Equal<Method>(kept && body != "read" ? [held, reader, leafHeld] : [reader, leafHeld], flattened.Methods);
+        Assert.Equal<Property>(body == "read" ? [size, leafSize] : [leafSize], flattened.Properties);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnInheritedOverload_IsDroppedOnlyWhereTheDescendantRepeatsItsConstraint(bool repeats)
+    {
+        var root = Struct("Root");
+        var leaf = Struct("Leaf", root);
+        var inherited = declare(root, Int32);
+        var own = declare(leaf, repeats ? Int32 : Int64);
+
+        Assert.Equal<Method>(repeats ? [own] : [inherited, own], Flatten(leaf).Methods);
+
+        static Method declare(StructType owner, IMistType bound)
+        {
+            var item = new TypeParameter("T", 0, new Scope(null), null);
+            item.ConstraintsList.Add(new TypeConstraint(bound));
+            var method = DeclarationFragments.Method(owner, "Take", Int32, new TupleType([Int32, item]));
+            method.TypeParametersList.Add(item);
+            return method;
+        }
     }
 
     [Theory]

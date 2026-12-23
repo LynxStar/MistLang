@@ -42,15 +42,27 @@ internal static class OverloadSignature
         return $"{own.Count}({string.Join(", ", parameters)})";
     }
 
-    internal static IEnumerable<string> Conditions(IOverload method)
+    internal static IEnumerable<string> Conditions(IOverload method, TypeSubstitution? closing = null)
     {
         var slots = method is Method declared ? method.TypeParametersList.Concat(declared.EnclosingConditions) : method.TypeParametersList;
-        return slots.SelectMany(parameter => parameter.ConstraintsList.Select(constraint => (parameter.EnclosingParameter is null ? "" : "outer:") + constraint switch
+        return slots.SelectMany(parameter => parameter.ConstraintsList.Select(constraint => slot(parameter) + constraint switch
         {
-            TypeConstraint bound => $"{parameter.Ordinal}:type:{Render(bound.ConstraintType, method.TypeParametersList)}",
-            ConstructorConstraint constructor => $"{parameter.Ordinal}:new:{string.Join(",", constructor.ParameterTypes.Select(type => Render(type, method.TypeParametersList)))}",
-            _ => $"{parameter.Ordinal}:{constraint.Kind}",
+            TypeConstraint bound => $":type:{render(bound.ConstraintType)}",
+            ConstructorConstraint constructor => $":new:{string.Join(",", constructor.ParameterTypes.Select(render))}",
+            _ => $":{constraint.Kind}",
         })).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal);
+
+        string? render(IMistType type)
+        {
+            return Render(closing is null ? type : closing.Apply(type, interner: null), method.TypeParametersList);
+        }
+
+        string slot(TypeParameter parameter)
+        {
+            return parameter.EnclosingParameter is not { } enclosing ? $"{parameter.Ordinal}"
+                : closing is null ? $"outer:{parameter.Ordinal}"
+                : $"outer:{render(enclosing)}";
+        }
     }
 
     public static bool Repeats(
@@ -60,7 +72,8 @@ internal static class OverloadSignature
             && earlier.DeclarationNode is not null
             && Of(later, TypeSubstitution.Empty, null) is { } signature
             && signature == Of(earlier, inherited ?? TypeSubstitution.Empty, interner)
-            && (later is not Method || earlier is not Method || Conditions(later).SequenceEqual(Conditions(earlier)));
+            && (later is not Method || earlier is not Method
+                || Conditions(later, inherited is null ? null : TypeSubstitution.Empty).SequenceEqual(Conditions(earlier, inherited)));
     }
 
     /// <summary>

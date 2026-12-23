@@ -64,11 +64,10 @@ internal sealed partial class UnionSpecialization
 
     private static List<MethodUse> Calls(ProgramModelClass model, HashSet<Method> requiredMethods)
     {
-        return [.. model.GenericCalls.All().Select(call => new MethodUse(
-            call.Method.SourceDeclaration is { } source
-                && (source.DeclaringBlock?.DeclarationNode is not null || requiredMethods.Contains(source))
-                ? source : call.Method,
-            call.TypeArguments))];
+        return [.. model.GenericCalls.All().Select(call => call.Method.SourceDeclaration is { } source && requiredMethods.Contains(source)
+                ? new MethodUse(source, call.TypeArguments) { BlockArguments = MethodUse.OfBlock(call.Method) }
+                : MethodUse.Of(call.Method, call.TypeArguments)),
+            .. model.GenericCalls.OfBlocks().Select(method => MethodUse.Of(method, []))];
     }
 
     private static List<MethodUse> Dispatched(List<MethodUse> calls, DispatchedMethods dispatched)
@@ -79,6 +78,21 @@ internal sealed partial class UnionSpecialization
 
     private sealed record MethodUse(Method Method, IReadOnlyList<IMistType> Arguments, Method? Slot = null)
     {
+        public IReadOnlyList<IMistType> BlockArguments { get; init; } = [];
+
+        public static MethodUse Of(Method called, IReadOnlyList<IMistType> arguments)
+        {
+            var declared = called.SourceDeclaration is { DeclaringBlock.DeclarationNode: not null } source ? source : called;
+            return new MethodUse(declared, arguments) { BlockArguments = OfBlock(called) };
+        }
+
+        public static IReadOnlyList<IMistType> OfBlock(Method called)
+        {
+            return called.DeclaringBlock is { DeclarationNode: not null } block
+                ? block.TypeParametersList.ConvertAll(parameter => called.BlockClosing.Apply(parameter, interner: null))
+                : [];
+        }
+
         public bool Admits(IReadOnlyList<IMistType> closing)
         {
             return Slot is null || (CopyVisibility.AdmitsInAssembly(Slot.DeclaringType!, Slot, closing)

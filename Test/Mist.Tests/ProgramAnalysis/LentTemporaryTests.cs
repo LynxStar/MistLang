@@ -197,16 +197,16 @@ public sealed class LentTemporaryTests
     }
 
     [Theory]
-    [InlineData("class", true)]
-    [InlineData("struct", true)]
-    [InlineData("ref-struct", false)]
-    public void AFreshReceiverReadThroughAnIndexerIsHeldUnlessItIsStackOnly(string shape, bool held)
+    [InlineData("class")]
+    [InlineData("struct")]
+    [InlineData("ref-struct")]
+    public void AFreshLinearReceiverReadThroughAnIndexerIsHeld(string shape)
     {
         var made = Fresh(f.DisciplinedValue(shape, SubstructuralDiscipline.Linear));
         var read = ReadAt(made, isRef: false);
 
-        Assert.Equal(held ? [made] : [], LentValues.HeldReceiver(read));
-        Assert.Equal(held ? [made] : [], LentValues.InitializerReceivers(read));
+        Assert.Equal([made], LentValues.HeldReceiver(read));
+        Assert.Equal([made], LentValues.InitializerReceivers(read));
     }
 
     [Fact]

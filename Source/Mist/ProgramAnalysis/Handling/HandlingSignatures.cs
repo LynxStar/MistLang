@@ -87,9 +87,24 @@ internal sealed class HandlingSignatures(PurityInference purity, CloneDerivation
             return known[called.Member];
         }
 
+        var moves = new Dictionary<object, IReadOnlyDictionary<string, ImmutableHashSet<Held>>?>(ReferenceEqualityComparer.Instance);
+
+        IReadOnlyDictionary<string, ImmutableHashSet<Held>>? movesOf(CalledMember called)
+        {
+            if(signatureOf(called) is null || moves.TryGetValue(called.Member!, out var left))
+            {
+                return called.Member is null ? null : moves.GetValueOrDefault(called.Member);
+            }
+
+            moves[called.Member!] = null;
+            return moves[called.Member!] = new HeldValues([.. ReadonlyInference.Roots(called.Member!)], called.Member!, called.DeclaringType, Changeability, signatureOf, movesOf).Left;
+        }
+
         var values = new HeldValues(body.Roots, body.Member, body.Enclosing, Changeability, signatureOf);
         var check = new HandlingCheck(body.Member, body.Roots, values, purity, Changeability, signatureOf, FormattedBy);
-        body.Uses = body.Roots.ToDictionary(root => root, IReadOnlyList<HandlingUse> (root) => [.. check.Of(root).Where(use => !use.Held.IsEmpty)], ReferenceEqualityComparer.Instance);
+        var ordered = body.Member is Constructor && values.HasMoves && !values.Stored.IsEmpty
+            ? new HandlingCheck(body.Member, body.Roots, new HeldValues(body.Roots, body.Member, body.Enclosing, Changeability, signatureOf, movesOf), purity, Changeability, signatureOf, FormattedBy) : null;
+        body.Uses = body.Roots.ToDictionary(root => root, IReadOnlyList<HandlingUse> (root) => [.. check.Of(root).Concat(ordered?.Of(root) ?? []).Where(use => !use.Held.IsEmpty)], ReferenceEqualityComparer.Instance);
         ImmutableHashSet<Misuse> misuses = [.. body.Uses.Values.SelectMany(uses => uses).Where(use => !use.IsInOwnInstance).SelectMany(use => use.Held.Select(held => new Misuse(held.Source, use.Kind, held.OnlyIf)))];
 
         foreach(var function in body.Functions)

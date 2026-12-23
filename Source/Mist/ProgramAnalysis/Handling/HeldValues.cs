@@ -27,8 +27,10 @@ internal sealed partial class HeldValues
     private readonly Dictionary<object, Expression> readFrom = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, NewExpression> building = new(ReferenceEqualityComparer.Instance);
 
-    public HeldValues(IReadOnlyList<object> roots, object member, MistType? enclosing, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf)
+    public HeldValues(IReadOnlyList<object> roots, object member, MistType? enclosing, Changeability changeability, Func<CalledMember, HandlingSignature?> signatureOf,
+        Func<CalledMember, IReadOnlyDictionary<string, ImmutableHashSet<Held>>?>? movesOf = null)
     {
+        this.movesOf = movesOf;
         this.changeability = changeability;
         this.signatureOf = signatureOf;
         this.enclosing = enclosing;
@@ -154,13 +156,8 @@ internal sealed partial class HeldValues
             case ThisExpression or BackingFieldReferenceExpression:
                 return Instance;
 
-            case FieldReferenceExpression { Field.Modifiers.IsStatic: false } or PropertyReferenceExpression { Property: { Modifiers.IsStatic: false, Getter.IsAuto: true } }
-                or MemberAccessExpression
-            {
-                Receiver: ThisExpression,
-                Member: FieldResult { Field.Modifiers.IsStatic: false } or PropertyResult { Property: { Modifiers.IsStatic: false, Getter.IsAuto: true } },
-            }:
-                return InstanceAt(PlaceOf(expression));
+            case var place when IsOwnPlace(place):
+                return InstanceAt(place);
 
             case FieldReferenceExpression or LiteralExpression or TypeReferenceExpression:
                 return Held.Nothing;

@@ -83,8 +83,15 @@ internal sealed partial class HeldValues
         };
     }
 
-    private ImmutableHashSet<Held> InstanceAt(string place)
+    private ImmutableHashSet<Held> InstanceAt(Expression read)
     {
+        if(movesOf is not null)
+        {
+            return found.GetValueOrDefault(read, Held.Nothing).Union(stored.GetValueOrDefault(WholeInstance, Held.Nothing));
+        }
+
+        var place = PlaceOf(read);
+
         return stored.GetValueOrDefault(place, Held.Nothing).Union(stored.GetValueOrDefault(WholeInstance, Held.Nothing)).Add(new Held(new InstancePart(place)));
     }
 
@@ -116,6 +123,7 @@ internal sealed partial class HeldValues
         if(HomeOf(called).Contains(Held.This))
         {
             Link(called);
+            state = Move(state, called);
         }
 
         return StoredBy(called) is { IsEmpty: false } held ? Put(state, HomeOf(called), WholeInstance, held, isLinked: false) : state;
@@ -133,6 +141,7 @@ internal sealed partial class HeldValues
 
         foreach(var (place, held) in signature.Stored)
         {
+            HasMoves |= own && called.RunsOnInstance && place is not WholeInstance && held.Source is InstancePart { Place: not WholeInstance };
             Link(own ? place : PlaceOf(called.Receiver!), held.Source is InstancePart part && own
                 ? changeability.Closed(held.OnlyIf, called.Closing).Select(parameter => new Held(part, parameter))
                 : Mapped(called, held.Source, held.OnlyIf));

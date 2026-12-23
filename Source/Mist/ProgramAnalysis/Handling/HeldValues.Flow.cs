@@ -52,6 +52,11 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
         running = graph;
         var solution = FlowSolution<Holdings>.Solve(graph, this, entry);
 
+        if(ReferenceEquals(graph, outermost))
+        {
+            Leave(solution);
+        }
+
         if(graph.Nested.Count == 0)
         {
             return;
@@ -132,6 +137,11 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
     public Holdings Transfer(Holdings state, FlowStep step)
     {
+        if(movesOf is not null && step.Kind is FlowStepKind.Evaluate or FlowStepKind.Run && step.Node is not FunctionReferenceExpression)
+        {
+            state = ImpliedCalls(step.Node).Aggregate(state, Move);
+        }
+
         switch(step)
         {
             case { Kind: FlowStepKind.Evaluate, Node: LocalReferenceExpression local }:
@@ -193,6 +203,10 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
                 Declared(local);
                 return ScrutineeOf(pattern) is { } scrutinee ? Set(state, local, Element(scrutinee, step.BindingElements ?? []), mayKeep: false) : state;
 
+            case { Kind: FlowStepKind.Evaluate, Node: Expression place } when IsOwnPlace(place):
+                Find(place, state);
+                return state;
+
             case { Kind: FlowStepKind.Evaluate, Node: Expression evaluated }:
                 return CallsAt(evaluated).Aggregate(state, StoreThrough);
 
@@ -210,7 +224,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
         return SetterAt(target, value) is { Member: PropertyAccessor { IsAuto: false } } setter
             ? StoreThrough(state, setter)
-            : Put(state, StoragesOf(target), PlaceOf(target), held);
+            : Fill(Put(state, StoragesOf(target), PlaceOf(target), held), target, held, mayKeep);
     }
 
     private Holdings Set(Holdings state, LocalVariable local, ImmutableHashSet<Held> held, bool mayKeep)
@@ -253,9 +267,16 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
 
     private void ObserveWithin(object target, Holdings state)
     {
-        foreach(var reference in BodyWalker.DescendantsAndSelf(target).OfType<LocalReferenceExpression>())
+        foreach(var read in BodyWalker.DescendantsAndSelf(target).OfType<Expression>())
         {
-            Observe(reference, state);
+            if(read is LocalReferenceExpression reference)
+            {
+                Observe(reference, state);
+            }
+            else if(IsOwnPlace(read))
+            {
+                Find(read, state);
+            }
         }
     }
 
@@ -265,6 +286,7 @@ internal sealed partial class HeldValues : IFlowLattice<Holdings>
             : local.IsReceiver ? [new Held(Held.This)]
             : local.Parameter is { } parameter ? [new Held(parameter)]
             : ReferenceEquals(local, handedValue) ? [new Held(local)]
+            : local is FieldSlot ? [new Held(new InstancePart(local.Name))]
             : Held.Nothing;
 
         return IsSource(local) ? assigned.Add(new Held(local)) : assigned;

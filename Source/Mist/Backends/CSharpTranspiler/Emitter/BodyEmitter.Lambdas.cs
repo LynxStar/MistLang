@@ -164,7 +164,7 @@ internal static partial class BodyEmitter
         {
             var ending = LifetimeLowering.Active.EndsAtStatement(result);
             var unit = YieldsUnit(lambda);
-            var discarded = EndedValues.ReturnsNothing(lambda) && (!unit || ending || lambda.IsAsync);
+            var discarded = EndedValues.ReturnsNothing(lambda) && (!unit || ending || lambda.IsAsync || !OptionalUnion.IsVoid(result.Type));
             var discard = discarded && !ending ? DiscardedResult.Lead(result) : null;
             var owners = LifetimeLowering.Active.Bound(result);
 

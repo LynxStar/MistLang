@@ -47,8 +47,10 @@ public sealed class PlainConstituentTests
     [InlineData("Person", "Grown, Elder, Named", true, false)]
     [InlineData("Student", "Grown, Named, Walker", true, true)]
     [InlineData("Code", "Coded, IClonable", false, false)]
-    [InlineData("Money to Int32", "Pos, Int32", false, true)]
+    [InlineData("Money to Int32", "Pos, Int32", true, true)]
     [InlineData("Money to Int32", "Ratio, Int64", true, true)]
+    [InlineData("Money to Int32", "Pos, Adult", false, false)]
+    [InlineData("Money to Int32", "Pos, Int64", false, false)]
     public void AValueIsTakenByAPlainConstituentOnlyWhereNoRefinedOneWouldHoldIt(string value, string target, bool byFactory, bool byConversion)
     {
         var h = new HandBuiltRefinements();

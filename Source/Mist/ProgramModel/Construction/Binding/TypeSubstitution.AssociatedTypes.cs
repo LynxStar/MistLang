@@ -1,6 +1,7 @@
 using Mist.ProgramModel.Construction.Resolution;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
 
 namespace Mist.ProgramModel.Construction.Binding;
@@ -27,6 +28,43 @@ internal sealed partial class TypeSubstitution
         }
 
         return Extend(new TypeSubstitution(slots));
+    }
+
+    /// <summary>
+    /// The substitution a member selected on <paramref name="source"/> is read under. A default that a concrete type
+    /// inherits is written in the slots of its abstract, which that type fills.
+    /// </summary>
+    public TypeSubstitution WithAssociatedTypes(IMistType? source, IOverload member, TypeInterner? interner)
+    {
+        var projected = WithAssociatedTypes(source, interner);
+        if(member is not Method { Body: not null, DeclaringType: AbstractType definition } || Conformer(source) is not { } conformer)
+        {
+            return projected;
+        }
+
+        var fillers = new Dictionary<TypeParameter, IMistType>();
+        foreach(var slot in AbstractInheritance.Reached([definition], interner).SelectMany(reached => reached.Definition.TypeSlotsList))
+        {
+            if(slot.TypeParametersList.Count == 0 && !projected.bindings.ContainsKey(slot) && TypeSlots.Close(slot, conformer, [], interner) is { } filler)
+            {
+                fillers[slot] = filler;
+            }
+        }
+
+        return fillers.Count == 0 ? projected : projected.Extend(new TypeSubstitution(fillers));
+    }
+
+    private static IMistType? Conformer(IMistType? source)
+    {
+        return source switch
+        {
+            IQualifiedType qualified => Conformer(qualified.ReferentType),
+            RefinedType refined => Conformer(refined.BaseType),
+            TypeParameter parameter => parameter.ConstraintsList.OfType<TypeConstraint>()
+                .Select(constraint => Conformer(constraint.ConstraintType)).FirstOrDefault(constraint => constraint is not null),
+            ConcreteType or ConstructedType { Definition: ConcreteType } => source,
+            _ => null,
+        };
     }
 
     private IMistType? ApplyAssociatedType(IMistType type, TypeInterner? interner)

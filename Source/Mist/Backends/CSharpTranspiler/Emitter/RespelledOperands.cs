@@ -51,7 +51,7 @@ internal static class RespelledOperands
         return position >= declared.ParametersList.Count
             ? null
             : OverloadPinning.CastFor(operand, declared.ParametersList[position], parameters[position], declared)
-                ?? InheritedStructOperands.Conversion(operand.Type, parameters[position])
+                ?? InheritedStructOperands.Conversion(operand, parameters[position])
                 ?? ClrEnumNumber.Cast(operand.Type, parameters[position]);
     }
 

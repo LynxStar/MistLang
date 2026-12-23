@@ -3,6 +3,7 @@ using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
 using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
@@ -46,16 +47,80 @@ public sealed class NestedStructClosingTestTests
         Assert.Equal(!isNested, writer.ToString().Contains("internal readonly struct Ring", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void AUnionHoldsANestedStructAtItsOwnTypeAndIsTestedByIt()
+    {
+        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
+        var three = slots.Closed(ring, slots.Literal(3));
+        var union = new UnionType([three, slots.Refinements.String]);
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+        var carrier = new CSharpWriter();
+
+        UnionCarrierEmitter.Emit(UnionCarrierNames.CarrierName(union), union, new Dictionary<string, UnionType>(), carrier);
+
+        Assert.Contains("operator Union_Ring_1_Int32_String(Probe.Outer.Ring<Const_3> value)", carrier.ToString(), StringComparison.Ordinal);
+        Assert.Contains("_value is Probe.Outer.Ring<Const_3> { __N: 3 } matched", carrier.ToString(), StringComparison.Ordinal);
+        Assert.Contains("is Probe.Outer.Ring<Const_3> { __N: 3 } r", Asked(ring, slots.Literal(3), "r", union), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WhatIsConjoinedAfterTheTestReadsTheStructUnderANegationAndBesideASiblingOfTheUnion()
+    {
+        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
+        var x = new Field("X", slots.Int, default, default);
+        ring.FieldsList.Add(x);
+        var shown = new DeclarationFragments().Abstract("IShow");
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+
+        Assert.Matches(@"!\(\((__e\d+) is Probe\.Outer\.Ringǀ \{ __N: 3 \} (__e\d+) && \(\2\.ǀAs<Const_3>\(\) is var (__e\d+)\) && \(\3 is \{ X: ",
+            Emit(new NegatedPattern(HandBuiltModel.Node(), UnknownType.Instance, Conjoined(ring, x, constituent: null)), UnknownType.Instance));
+        Assert.Matches(@"OrNull: Probe\.Outer\.Ringǀ \{ __N: 3 \} (__e\d+) \} && \(\1\.ǀAs<Const_3>\(\) is var (__e\d+)\) && \(\2 is \{ X: ",
+            Emit(Conjoined(ring, x, shown), new UnionType([shown, slots.Refinements.String])));
+    }
+
+    [Theory]
+    [InlineData(1, "Ringǀ")]
+    [InlineData(2, "Ringǀ2")]
+    public void TheInterfaceIsNamedForTheNumberOfSlotsSoStructsOfOneNameDeclareTheirOwn(int count, string expected)
+    {
+        var ring = Ring(new Scope(null), HandBuiltModel.Class("Outer"));
+        if(count == 2)
+        {
+            ring.TypeParametersList.Add(new TypeParameter("M", 1, ring.Scope, ring) { IsDependent = true, Domain = (MistType)slots.Int });
+        }
+
+        using var routes = SlotRoutes.Enter(ring.TypeParametersList);
+        using var anchors = SlotAnchors.Enter([]);
+        var closing = slots.Closed(ring, [.. ring.TypeParametersList.Select(_ => slots.Literal(3))]);
+
+        Assert.Equal(expected, SlotAnchors.ViewDeclared(ring));
+        Assert.Equal($"Probe.Outer.{expected}", TypeNameEmitter.EmitView(closing));
+    }
+
     private StructType Ring(Scope scope, MistType? outer)
     {
         return (StructType)HandBuiltSlots.Generic(new StructType("Ring<>", "Probe", scope, outer, null), "N", slots.Int);
     }
 
-    private string Asked(StructType ring, IMistType argument, string? bound)
+    private ConjunctionPattern Conjoined(StructType ring, Field read, IMistType? constituent)
+    {
+        var three = slots.Closed(ring, slots.Literal(3));
+        var member = new PropertySubpattern(HandBuiltModel.Node(), read.Name, new CatchAllPattern(HandBuiltModel.Node(), read.Type, null), read.Type, new FieldResult(read, three, []));
+        return new ConjunctionPattern(HandBuiltModel.Node(), three,
+            [new TypeTestPattern(HandBuiltModel.Node(), three, null, constituent), new PropertyPattern(HandBuiltModel.Node(), three, [member])]);
+    }
+
+    private string Emit(Pattern pattern, IMistType subject)
+    {
+        return PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(subject, "x"), pattern, slots.Refinements.Bool));
+    }
+
+    private string Asked(StructType ring, IMistType argument, string? bound, IMistType? subject = null)
     {
         var asked = slots.Closed(ring, argument);
         var binding = bound is null ? null : new LocalVariable(bound, asked);
-        return PropertyPatternEmissionTests.Emit(new IsPatternExpression(HandBuiltModel.Node(), HandBuiltRefinements.Local(UnknownType.Instance, "x"),
-            new TypeTestPattern(HandBuiltModel.Node(), asked, binding), slots.Refinements.Bool));
+        return Emit(new TypeTestPattern(HandBuiltModel.Node(), asked, binding, subject is null ? null : asked), subject ?? UnknownType.Instance);
     }
 }

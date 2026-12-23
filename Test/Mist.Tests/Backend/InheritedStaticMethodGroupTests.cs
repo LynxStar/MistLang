@@ -1,5 +1,6 @@
 using Mist.Backends.CSharpTranspiler.Emitter;
 using Mist.Backends.CSharpTranspiler.Lowering;
+using Mist.ProgramModel.Model;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -49,7 +50,7 @@ public sealed class InheritedStaticMethodGroupTests
     [Theory]
     [InlineData(true, false, "() => Read(__closing_T)")]
     [InlineData(true, true, "() => Lone.Read(MistClosing<int>.Plain)")]
-    [InlineData(false, false, "() => Probe.Box<int>.Read(__closing_T)")]
+    [InlineData(false, false, "() => Lone.Read(__closing_T)")]
     public void AStaticGroupOfAStructSplitByLengthCallsTheAbsorbingStructsCopy(bool onlyForLengths, bool qualified, string expected)
     {
         var slots = new HandBuiltSlots();
@@ -83,5 +84,32 @@ public sealed class InheritedStaticMethodGroupTests
 
         Assert.Equal("() => Probe.Base<int>.Read(5)",
             RespelledGroups.BoundLambda(group, captured: null, receiverType: null, unitResult: false));
+    }
+
+    [Theory]
+    [InlineData(false, "() => Probe.Derived<U>.Read(__construct_U_0)")]
+    [InlineData(true, "() => Probe.Derived<U>.Read((() => new U()))")]
+    public void AnUnqualifiedStaticGroupThatBuildsTCallsTheDerivedStructsCopy(bool inStaticStorage, string expected)
+    {
+        var slots = new HandBuiltSlots();
+        var ancestor = Constructed("Base<>", "T");
+        var derived = Constructed("Derived<>", "U");
+        derived.BaseType = slots.Closed(ancestor, derived.TypeParametersList[0]);
+        var method = new Method("Read", slots.Int, [], new MemberModifiers { IsStatic = true }) { DeclaringType = ancestor };
+        var group = new FunctionReferenceExpression(HandBuiltModel.Node(), null, method, new FunctionType([], slots.Int));
+        using var routes = SlotRoutes.Enter([]);
+        using var holding = FieldReceiver.Holding(derived, "Probe.Derived<U>", []);
+        using var storage = inStaticStorage ? ConstructorWitnesses.NativeScope() : null;
+        using var inherited = TypeEmitter.Substituting([(ConstructedType)derived.BaseType]);
+
+        Assert.Equal(expected, RespelledGroups.BoundLambda(group, captured: null, receiverType: null, unitResult: false));
+    }
+
+    private static StructType Constructed(string name, string parameter)
+    {
+        var type = HandBuiltModel.Struct(name);
+        type.TypeParametersList.Add(new TypeParameter(parameter, 0, type.Scope, type));
+        type.TypeParametersList[0].ConstraintsList.Add(new ConstructorConstraint([]));
+        return type;
     }
 }

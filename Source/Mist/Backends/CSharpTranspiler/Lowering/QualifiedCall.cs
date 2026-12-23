@@ -383,7 +383,8 @@ internal static class QualifiedCall
 
     public static bool IsHidden(string name, Method method)
     {
-        return name.StartsWith($"__{method.Name}_", StringComparison.Ordinal) || InheritedDefaultBridges.IsRelay(name);
+        return name.StartsWith($"__{method.Name}_", StringComparison.Ordinal) || InheritedDefaultBridges.IsRelay(name)
+            || name.StartsWith(IdentifierSpelling.Generated("__mistDefault", ""), StringComparison.Ordinal);
     }
 
     /// <summary>

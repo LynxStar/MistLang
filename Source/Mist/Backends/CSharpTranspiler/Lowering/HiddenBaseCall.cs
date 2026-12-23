@@ -4,6 +4,7 @@ using Mist.ProgramAnalysis.Rules;
 using Mist.ProgramModel;
 using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
+using Mist.ProgramModel.Model.Enums;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Types;
@@ -36,7 +37,7 @@ internal static class HiddenBaseCall
         var closingClass = AbstractDispatch.Bounds(receiver).FirstOrDefault(bound =>
             (bound is ConstructedType constructed ? constructed.Definition : bound) is ClassType);
 
-        if(selected is null || selected.Modifiers.IsIntrinsic)
+        if(selected is null || (selected.Modifiers.IsIntrinsic && selected.DeclaringType is not ClassType))
         {
             return null;
         }
@@ -50,8 +51,8 @@ internal static class HiddenBaseCall
             return null;
         }
 
-        var checkDeclarations = !selected.Modifiers.IsClrProjected
-            && (closingClass is not null || ReferenceEquals(concrete, start));
+        var checkDeclarations = closingClass is not null || ReferenceEquals(concrete, start);
+        var foreign = selected.Modifiers.IsClrProjected || selected.Modifiers.IsIntrinsic;
         var hiddenByDeclaration = false;
         var hiddenByDefault = false;
 
@@ -63,7 +64,7 @@ internal static class HiddenBaseCall
                     ? TypeNameEmitter.Closed(reached) : null;
             }
 
-            if(checkDeclarations)
+            if(checkDeclarations && (!foreign || (selected.Modifiers.Accessibility == Accessibility.Public && candidate.Assembly.HasMistSource)))
             {
                 hiddenByDeclaration |= candidate.MethodsList.Exists(method => method.Name == selected.Name)
                     || candidate.PropertiesList.Exists(property => property.Name == selected.Name)
@@ -81,6 +82,16 @@ internal static class HiddenBaseCall
         }
 
         return null;
+    }
+
+    public static bool AddsThroughBase(NewExpression creation)
+    {
+        return creation.Initializer.Any(entry => entry.MemberName is null && ReceiverType(creation.Type, entry.Add) is not null);
+    }
+
+    public static string AddTarget(NewExpression creation, ObjectInitializerAssignment entry, string target)
+    {
+        return ReceiverType(creation.Type, entry.Add) is { } declaring ? $"(({TypeNameEmitter.Emit(declaring)}){target})" : target;
     }
 
     private static IMistType? RestatedOn(ConcreteType type, Method? selected)

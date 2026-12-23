@@ -1,6 +1,7 @@
 using Mist.Backends.CSharpTranspiler.Lowering;
 using Mist.Backends.CSharpTranspiler.Naming;
 using Mist.ProgramModel;
+using Mist.ProgramModel.Construction.Binding;
 using Mist.ProgramModel.Contracts.Types;
 using Mist.ProgramModel.Model.Expressions;
 using Mist.ProgramModel.Model.Patterns;
@@ -29,7 +30,7 @@ internal static class BooleanPatternConditions
             _ when HeldUnions.Tests(pattern, subject) => true,
             TypeTestPattern or PropertyPattern when AncestorPatterns.Tested(pattern, subject) is not null => true,
             RegexPattern => true,
-            TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is not null => true,
+            TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is not null || UnknownUnions.AsksAbsent(subject, HeldUnions.Asked(pattern)) => true,
             TypeTestPattern tested when BodyEmitter.Compared(tested.NarrowedType, comparisonSubject) => true,
             ComparisonPattern comparison => PromotesSingle(comparison) || ReadsEnumValue(comparison),
             NegatedPattern negated => ContainsCondition(negated.Operand, subject, comparisonSubject),
@@ -87,14 +88,14 @@ internal static class BooleanPatternConditions
     private static bool ReadsEnumValue(ComparisonPattern comparison)
     {
         return MistEnum(comparison.NarrowedType) is not null
-            && (comparison.Kind != ComparisonKind.Equal || comparison.Bound.Type is not EnumType)
+            && (comparison.Kind != ComparisonKind.Equal || EnumClosings.Declared(comparison.Bound.Type) is null)
             && (EnumValue(comparison.NarrowedType, "", "").Type is not UnionType union || OptionalUnion.IsOptional(union));
     }
 
     public static EnumType? MistEnum(IMistType type)
     {
         var unrefined = Unrefined(type);
-        return Unrefined(OptionalUnion.InnerType(unrefined) ?? unrefined) is EnumType { Assembly.HasMistSource: true } declared ? declared : null;
+        return EnumClosings.Declared(Unrefined(OptionalUnion.InnerType(unrefined) ?? unrefined)) is { Assembly.HasMistSource: true } declared ? declared : null;
     }
 
     private static (string Text, IMistType Type) EnumValue(IMistType type, string text, string access)
@@ -124,7 +125,7 @@ internal static class BooleanPatternConditions
         return pattern switch
         {
             ConjunctionPattern or TypeTestPattern when HeldUnions.Tests(pattern, subject) => match(pattern, value),
-            TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is { } asked => UnknownUnions.Test(asked, value, structural),
+            TypeTestPattern or PropertyPattern when UnknownUnions.Asked(pattern) is { } asked => UnknownUnions.Test(asked, value, subject, structural),
             RegexPattern regex => RegexLowering.IsFullMatch(value, RegexLowering.Quote(regex.Pattern)),
             ComparisonPattern comparison when PromotesSingle(comparison) => $"({value} {Symbol(comparison.Kind)} {expression(comparison.Bound)})",
             ComparisonPattern comparison when ReadsEnumValue(comparison) =>

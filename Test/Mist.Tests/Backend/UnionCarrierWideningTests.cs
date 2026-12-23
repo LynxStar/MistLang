@@ -1,5 +1,10 @@
+using System.Text.RegularExpressions;
+
 using Mist.Backends.CSharpTranspiler.Emitter;
+using Mist.ProgramModel.Model.Enums;
+using Mist.ProgramModel.Model.Members;
 using Mist.ProgramModel.Model.Patterns;
+using Mist.ProgramModel.Model.Scopes;
 using Mist.ProgramModel.Model.Types;
 using Mist.Tests.Helpers;
 
@@ -45,6 +50,67 @@ public sealed class UnionCarrierWideningTests
         Assert.Contains("public bool IsInt32 => _tag == 2;", emitted);
         Assert.Contains("new Union_Boolean_Int32_String(2, value.AsInt32)", emitted);
         Assert.Contains("new Union_Boolean_Int32_String(3, value.AsString)", emitted);
+    }
+
+    [Fact]
+    public void AConstituentReachingAWiderOne_EntersItsArm()
+    {
+        var built = new HandBuiltModel();
+        var text = built.Type("String");
+        var animal = HandBuiltModel.Class("Animal");
+
+        var emitted = Emit([new([HandBuiltModel.Class("Dog", animal), text]), new([animal, text])]);
+
+        Assert.Contains(
+            "implicit operator Union_Animal_String(Union_Dog_String value)\n        => value.IsDog ? new Union_Animal_String(1, value.AsDog) : new Union_Animal_String(2, value.AsString);",
+            emitted);
+        Assert.DoesNotContain("implicit operator Union_Dog_String(Union_Animal_String value)", emitted);
+    }
+
+    [Fact]
+    public void AConstituentReachingSeveral_EntersTheMostSpecific()
+    {
+        var text = new HandBuiltModel().Type("String");
+        var animal = HandBuiltModel.Class("Animal");
+        var dog = HandBuiltModel.Class("Dog", animal);
+
+        var emitted = Emit([new([HandBuiltModel.Class("Puppy", dog), text]), new([animal, dog, text])]);
+
+        Assert.Contains("value.IsPuppy ? new Union_Animal_Dog_String(2, value.AsPuppy)", emitted);
+    }
+
+    [Fact]
+    public void AConstituentReachingNothingInTheWiderUnion_GetsNoOperator()
+    {
+        var text = new HandBuiltModel().Type("String");
+
+        var emitted = Emit([new([HandBuiltModel.Class("Rock"), text]), new([HandBuiltModel.Class("Animal"), text])]);
+
+        Assert.DoesNotContain("(Union_Rock_String value)", emitted);
+        Assert.DoesNotContain("(Union_Animal_String value)", emitted);
+    }
+
+    [Fact]
+    public void AConstituentReachingAMoreAccessibleUnion_IsConvertedByTheNarrowerCarrier()
+    {
+        var text = Shared("String");
+        var animal = Shared("Animal");
+        var dog = new ClassType("Dog", "Probe", new Scope(null), null, null)
+        {
+            BaseType = animal,
+            Modifiers = new MemberModifiers { Accessibility = Accessibility.Internal }
+        };
+
+        var emitted = Emit([new([animal, text]), new([dog, text])]);
+
+        var narrower = emitted[emitted.IndexOf("struct Union_Dog_String", StringComparison.Ordinal)..];
+        Assert.Contains("implicit operator Union_Animal_String(Union_Dog_String value)", narrower);
+        _ = Assert.Single(Regex.Matches(emitted, "implicit operator Union_Animal_String\\(Union_Dog_String value\\)"));
+    }
+
+    private static ClassType Shared(string name)
+    {
+        return new ClassType(name, "Probe", new Scope(null), null, null) { Modifiers = new MemberModifiers { Accessibility = Accessibility.Public } };
     }
 
     private static string Emit(IReadOnlyList<UnionType> unions)

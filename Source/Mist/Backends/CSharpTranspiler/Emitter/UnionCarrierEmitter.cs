@@ -90,7 +90,8 @@ internal static partial class UnionCarrierEmitter
             // admits; the carrier is where C# can be told so once, rather than at each use site.
             foreach(var source in carriers)
             {
-                if(source.Name == name || Widening(source, carrier) is not var (narrow, wide, arms))
+                if(source.Name == name || Widening(source, carrier) is not var (narrow, wide, arms, reaches)
+                    || (reaches && !Declares(carrier, source)))
                 {
                     continue;
                 }
@@ -106,6 +107,8 @@ internal static partial class UnionCarrierEmitter
                     EmitWithoutVoid(wide, Entries(carrier, wide), narrow, Entries(source, narrow), narrowName, writer);
                 }
             }
+
+            EmitReachedFrom(carrier, carriers, writer);
         }
     }
 

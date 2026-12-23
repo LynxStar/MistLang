@@ -1121,7 +1121,7 @@ internal static partial class BodyEmitter
             case AsyncBlockExpression asyncBlock:
                 var awaits = !blockingAwaits && AsyncPromotion.EmitsAsync(asyncBlock);
                 writer.Append(asyncBlock.IsValueTask ? $"new {TypeNameEmitter.Emit(asyncBlock.Type)}(" : "");
-                writer.Append($"{TypeNames.Of("System.Threading.Tasks.Task")}.Run({(awaits ? "async " : "")}() =>");
+                writer.Append($"{TypeNames.Of("System.Threading.Tasks.Task")}.Run{(awaits ? "" : TaskProjection.RunArgument(asyncBlock.Type))}({(awaits ? "async " : "")}() =>");
                 writer.AppendLine();
 
                 using(writer.Block())

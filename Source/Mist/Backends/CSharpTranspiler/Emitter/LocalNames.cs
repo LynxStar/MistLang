@@ -81,6 +81,11 @@ internal static class LocalNames
         replayedLocations[local] = location;
     }
 
+    public static bool ReplaysLocation(LocalVariable local)
+    {
+        return replayedLocations?.ContainsKey(local) == true;
+    }
+
     public static bool ReplaysHeldField(LocalVariable binding)
     {
         return patternLocations?.GetValueOrDefault(binding).HeldField == true;

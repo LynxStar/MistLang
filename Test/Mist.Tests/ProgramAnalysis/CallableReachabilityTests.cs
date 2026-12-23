@@ -123,6 +123,51 @@ public sealed class CallableReachabilityTests
         Assert.Equal(escapes, Reach([.. statements]).Escaped.Any(use => ReferenceEquals(use.Group, risky)));
     }
 
+    [Fact]
+    public void AChainOfEscapedWritesSolvesEachClosureOncePerValueItCanReach()
+    {
+        const int length = 12;
+        var chain = Enumerable.Range(0, length).Select(index => new LocalVariable($"v{index}", callable)).ToArray();
+        List<Statement> statements = [.. chain.Select(variable => new LocalDeclarationStatement(variable, Lambda(Call(new Method(variable.Name, f.Int, [], Public), null, 0))))];
+        statements.AddRange(chain.Select((variable, index) => Outside(Lambda(HandBuiltModel.Block(
+            Write(variable, Ref(chain[(index + 1) % length])), new ReturnStatement(Invoke(variable), f.Int))))));
+        var lookups = 0;
+
+        var reached = Reach(() => lookups++, [.. statements]);
+
+        Assert.Equal(1 + 2 * length, reached.Bodies.Count);
+        Assert.InRange(lookups, 1, 4 * length * length);
+    }
+
+    [Fact]
+    public void AVariableACallCannotNameStillHoldsWhatAnEarlierCallCaptured()
+    {
+        var input = new LocalVariable("input", callable);
+        var given = new LocalVariable("given", callable);
+        var last = new LocalVariable("last", callable);
+        var keep = new LocalVariable("keep", callable);
+        var make = new Method("Make", callable, [new Parameter(input.Name, callable)], Public)
+        {
+            Body = HandBuiltModel.Block(new ReturnStatement(Lambda(Invoke(input)), callable)),
+        };
+        var remember = new Method("Remember", f.Int, [new Parameter(given.Name, callable)], Public)
+        {
+            Body = HandBuiltModel.Block(Write(last, Call(make, null, 0, Ref(given)))),
+        };
+
+        var invoked = Invoked(
+            new LocalDeclarationStatement(last, safe),
+            new LocalFunctionStatement(make, [input]),
+            new LocalFunctionStatement(remember, [given]),
+            new ExpressionStatement(Call(remember, null, 0, risky)),
+            new LocalDeclarationStatement(keep, Ref(last)),
+            Write(last, safe),
+            new ExpressionStatement(Call(remember, null, 0, safe)),
+            new ExpressionStatement(Invoke(keep)));
+
+        Assert.Contains(risky, invoked);
+    }
+
     private static MemberAccessExpression Element(LocalVariable pair, TupleType tuple, int index)
     {
         var field = tuple.PositionalFields[index];
@@ -136,9 +181,18 @@ public sealed class CallableReachabilityTests
 
     private static FunctionValueUses.Reachability Reach(params Statement[] statements)
     {
+        return Reach(() => { }, statements);
+    }
+
+    private static FunctionValueUses.Reachability Reach(Action lookup, params Statement[] statements)
+    {
         var root = new SourceRoot(HandBuiltModel.Block(statements), null, MistAssembly.Synthetic, null);
         return FunctionValueUses.FindReachability([root], Array.Empty<SourceRoot>().ToLookup(caller => caller.Root),
-            (_, method, closing) => [new FunctionValueUses.Target(method, closing)], (_, _) => [], ImmutableHashSet<object>.Empty,
+            (_, method, closing) =>
+            {
+                lookup();
+                return [new FunctionValueUses.Target(method, closing)];
+            }, (_, _) => [], ImmutableHashSet<object>.Empty,
             includeEscapes: true);
     }
 

@@ -38,6 +38,7 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
     private readonly HashSet<object> followed = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, HeldTask> tasks = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> owed = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<object> reached = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<object, Holding> entries = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<object> changing = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<Expression, List<LifetimeMark>> marks = new(ReferenceEqualityComparer.Instance);
@@ -271,9 +272,22 @@ internal sealed partial class LifetimePlan(IReadOnlyDictionary<LocalVariable, Lo
         }
     }
 
-    internal void Owe(object owner)
+    /// <summary>
+    /// Whether some path runs the release <see cref="ReleaseOf(object)"/> writes. The release guards every step the lowering
+    /// treats as able to throw, so one that guards only steps that cannot is written and never runs.
+    /// </summary>
+    public bool Reaches(object owner)
+    {
+        return reached.Contains(owner);
+    }
+
+    internal void Owe(object owner, bool isReached = true)
     {
         _ = owed.Add(owner);
+        if(isReached)
+        {
+            _ = reached.Add(owner);
+        }
     }
 
     internal void Mark(Expression at, object owner, bool owned, InvocationExpression? gate = null, bool atArgument = false,

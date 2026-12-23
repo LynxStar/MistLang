@@ -92,7 +92,7 @@ internal static class ParameterProjector
         var direction = DirectionOf(parameter, isRef);
 
         return new ParameterModifier(
-            direction == ByRefDirection.In, isRef, OwnershipKind.Unrestricted, direction, IsScopedRef(parameter));
+            direction == ByRefDirection.In, isRef, OwnershipKind.Unrestricted, direction, IsScoped(parameter) || (isRef && PredatesReferringResults(parameter.Member)));
     }
 
     /// <summary>
@@ -147,10 +147,19 @@ internal static class ParameterProjector
         return ClrAttributes.Contain(parameter.GetCustomAttributesData(), isReadOnly, requiresLocation);
     }
 
-    internal static bool IsScopedRef(ParameterInfo parameter)
+    internal static bool IsScoped(ParameterInfo parameter)
     {
-        return parameter.ParameterType.IsByRef
-            && ClrAttributes.Contain(parameter.GetCustomAttributesData(), "System.Runtime.CompilerServices.ScopedRefAttribute");
+        return ClrAttributes.Contain(parameter.GetCustomAttributesData(), "System.Runtime.CompilerServices.ScopedRefAttribute");
+    }
+
+    /// <summary>
+    /// C# reads a method by the ref-safety rules its module was compiled under. A module without the attribute predates
+    /// the rule that a ref struct result may refer to what a by-ref parameter names, so that parameter counts as scoped.
+    /// </summary>
+    private static bool PredatesReferringResults(MemberInfo? member)
+    {
+        return member is ConstructorInfo or MethodInfo { ReturnType.IsByRef: false }
+            && !ClrAttributes.Contain(member.Module.GetCustomAttributesData(), "System.Runtime.CompilerServices.RefSafetyRulesAttribute");
     }
 
     private static bool HasPointerType(Type type)

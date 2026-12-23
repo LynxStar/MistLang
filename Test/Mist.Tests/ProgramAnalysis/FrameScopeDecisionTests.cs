@@ -193,6 +193,34 @@ public sealed class FrameScopeDecisionTests
     }
 
     [Theory]
+    [InlineData("struct by ref", false, "local 's'")]
+    [InlineData("struct by ref", true, null)]
+    [InlineData("struct by in", false, "local 's'")]
+    [InlineData("struct by in", true, null)]
+    [InlineData("span by value", false, FrameScopes.StackMemory)]
+    [InlineData("span by value", true, null)]
+    [InlineData("span by ref", true, FrameScopes.StackMemory)]
+    [InlineData("span receiver by value", false, FrameScopes.StackMemory)]
+    [InlineData("span receiver by value", true, null)]
+    public void AResultRefersToNothingAScopedParameterWasHanded(string handed, bool isScoped, string? expected)
+    {
+        var direction = handed switch
+        {
+            "struct by ref" or "span by ref" => ByRefDirection.Ref,
+            "struct by in" => ByRefDirection.In,
+            _ => ByRefDirection.None,
+        };
+        var isSpan = handed.StartsWith("span", StringComparison.Ordinal);
+        var modifier = new ParameterModifier(direction == ByRefDirection.In, direction != ByRefDirection.None, OwnershipKind.Unrestricted, direction, isScoped);
+        var given = FrameFragments.Ref(isSpan ? stack : FrameFragments.Local("s", f.Point));
+        var call = handed == "span receiver by value"
+            ? FrameFragments.Call(new Method("Fresh", f.Span, [], new MemberModifiers { IsClrProjected = true }) { ClrReceiver = modifier }, given, 0)
+            : FrameFragments.Call(new Method("Fresh", f.Span, [new Parameter("c", given.Type, modifier)], new MemberModifiers { IsStatic = true }), null, 0, given);
+
+        Assert.Equal(expected, FrameScopes.Value(call, locals));
+    }
+
+    [Theory]
     [InlineData("heap-local", "local 'heap'")]
     [InlineData("parameter", "parameter 'p'")]
     [InlineData("field-of-this", "field 'Data' of 'this'")]
